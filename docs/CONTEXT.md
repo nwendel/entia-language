@@ -165,33 +165,44 @@ only what matters gets opened".
   action files say how it can be created, changed and deleted. Reading or
   fixing one action opens two small files, not every action;
   counterexamples name the action files on their path.
+- Action file layout (decided 2026-11-29): no per-entity folders. An action
+  file is named with the entity as a dotted prefix and sits next to the
+  entity file: `sales/Order.entia`, `sales/Order.place.entia`,
+  `sales/Order.confirm.entia`, `sales/Order.purge.entia`. The path mirrors
+  the declaration `Order.confirm`, and an entity's actions sort next to it
+  in any file listing. The compiler checks that the file name equals the
+  declared `Entity.name` (`E0213`), that the entity exists (`E0218`) and
+  that its file is in the same directory (`E0219`), which also enforces the
+  owning-group rule (SPEC §7.12.7). Rejected: a folder per entity
+  (`sales/Order/Order.entia` plus `sales/Order/confirm.entia`), because it
+  repeats the name; Niklas chose the dotted prefix.
 - Sketch (syntax not final beyond SPEC §7.12):
 
 ```
-// Order.entia
+// sales/Order.entia
 entity Order {
     lines: List<OrderLine>,
     lifecycle: state { Draft {}, Placed { placement: Placement, }, Confirmed { placement: Placement, confirmedBy: User, }, Cancelled {}, },
     invariant ...,
 }
 
-// OrderPlace.entia
+// sales/Order.place.entia
 action Order.place(customer: Customer, p: Placement) new {
     customer: customer,
     lifecycle: Placed { placement: p, },
 }
 
-// OrderConfirm.entia
+// sales/Order.confirm.entia
 action Order.confirm(by: User) {
     lifecycle: Placed -> Confirmed { confirmedBy: by, },
 }
 
-// OrderAddLine.entia
+// sales/Order.addLine.entia
 action Order.addLine(line: OrderLine) when lifecycle is Draft {
     lines.append(line),
 }
 
-// OrderPurge.entia
+// sales/Order.purge.entia
 action Order.purge() delete when lifecycle is Cancelled
 
 command confirmOrder(id: Order.id) requires confirmOrders {

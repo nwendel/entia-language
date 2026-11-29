@@ -26,7 +26,8 @@ every `.entia` file under `<dir>`.
 
 1.3 One thing per file: a file must contain exactly one top-level declaration
 (`E0212 one-declaration-per-file`). The declared name must equal the file name
-without extension (`E0213 file-name-mismatch`, at the declared name). Path is
+without extension (`E0213 file-name-mismatch`, at the declared name); for an
+action the declared name is its dotted name `Entity.name` (§7.12.7). Path is
 identity. A second declaration is reported at its first token and the rest of
 the file is ignored; a file with no declaration is reported at line 1,
 column 1. Any other token after the declaration is `E0100`.
@@ -286,8 +287,9 @@ action Entity.name(params) new { member, }               // creation
 action Entity.name(params) delete [when tag_expr]        // deletion
 ```
 
-An action must be declared in the same group as its entity (group =
-top-level folder, CONTEXT "Groups"). Action names are unique per entity
+An action's file sits next to its entity's file (§7.12.7), so an action is
+always declared in its entity's group (group = top-level folder, CONTEXT
+"Groups"). Action names are unique per entity
 across all three forms. Commands create, mutate and delete entities only by
 calling actions; they never assign fields. `action` is a reserved keyword
 from E3; `new` and `delete` are keywords only in the marker position after
@@ -324,6 +326,37 @@ references to a deleted entity is decided when references are specified.
 
 7.12.6 The `transitions` block is removed in E3 (a diagnostic with a fix
 rewrites it into change actions).
+
+7.12.7 **Action files (decided 2026-11-29).** An action's file is named
+after its dotted name and sits in the same directory as its entity's file.
+There are no per-entity folders. The path mirrors the declaration:
+
+```
+sales/Order.entia            entity Order { ... }
+sales/Order.place.entia      action Order.place(...) new { ... }
+sales/Order.confirm.entia    action Order.confirm(...) { ... }
+sales/Order.purge.entia      action Order.purge() delete when ...
+```
+
+The checks, in this order (a file that fails one is not checked further):
+
+- The file name without `.entia` equals the declared `Entity.name`
+  (`E0213 file-name-mismatch`, §1.3, at the declared name, with the file
+  name in `found` and the required file name in `expected`). Names are
+  compared exactly, including letter case. Because an entity, value or other
+  declaration name has no dot, a dotted file name that holds anything but an
+  action is `E0213` as well.
+- `Entity` names an entity of the program (`E0218 unknown-entity`, at the
+  entity name, with a `fix` to the closest entity name as in §5.2).
+- The entity's file is in the same directory as the action's file
+  (`E0219 action-not-beside-entity`, at the entity name, with the entity's
+  file in `related` and the required path in `expected`). This rule implies
+  the group rule of §7.12.1.
+
+Since every action of an entity lives in one directory under a name made of
+the entity name and the action name, action names are unique per entity by
+construction; the language server lists an entity's actions as the files
+`Entity.*.entia` beside it.
 
 ## 8. Formatting
 
@@ -446,6 +479,8 @@ usage or I/O errors.
 | E0215 | reserved-field-name | 4.3 | E1 |
 | E0216 | duplicate-invariant | 6.1 | E1 |
 | E0217 | empty-dimension | 7.1 | E1 |
+| E0218 | unknown-entity | 7.12.7 | E3 |
+| E0219 | action-not-beside-entity | 7.12.7 | E3 |
 | E0300 | invariant-violated | 7.8 | E2 |
 | W0301 | unreachable-state | 7.9 | E2 |
 | W0302 | dead-transition | 7.9 | E2 |

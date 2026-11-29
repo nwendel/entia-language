@@ -102,8 +102,11 @@ them gives `E0900 not-yet-supported`. Do not work around it; leave the
 construct out.
 
 Coming in E3 (SPEC §7.12), not usable yet: the `transitions` block is
-replaced by top-level `action` declarations, one per file, in the entity's
-group. `action Order.confirm(by: User) { lifecycle: Placed -> Confirmed {
+replaced by top-level `action` declarations, one per file. An action's file
+is named after its dotted name and sits next to the entity's file, with no
+per-entity folder: `sales/Order.entia`, `sales/Order.confirm.entia`,
+`sales/Order.place.entia` (`E0213` if the file name and the declared name
+differ, `E0219` if the file is not beside the entity). `action Order.confirm(by: User) { lifecycle: Placed -> Confirmed {
 confirmedBy: by, }, }` changes an entity, `action Order.place(...) new {
 ... }` creates one and sets its start states, and `action Order.purge()
 delete when lifecycle is Cancelled` deletes one. Commands will only call

@@ -55,8 +55,11 @@ forward; the phase list below stays the full map.
       syntax changed to `name: state { ... }`.
 
 - [ ] E3 Actions replace transitions (proposed 2026-11-29, SPEC §7.12):
-      top-level `action` declarations, one per file, same group as the
-      entity: plain `action Entity.name(params) when ... { moves, edits }`,
+      top-level `action` declarations, one per file, named with the entity
+      as a dotted prefix next to the entity file (`sales/Order.confirm.entia`
+      beside `sales/Order.entia`, no per-entity folders; file-name check
+      `E0213`, `E0218 unknown-entity`, `E0219 action-not-beside-entity`,
+      SPEC §7.12.7): plain `action Entity.name(params) when ... { moves, edits }`,
       `action Entity.name(params) new { fields, start states }` (gives the
       model checker its initial states) and `action Entity.name(params)
       delete when ...`; multi-file entity resolution; model-checker step =
