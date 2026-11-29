@@ -1,0 +1,16 @@
+{
+  "milestone": "E1",
+  "spec": [
+    "9"
+  ],
+  "description": "Reserved kinds are E0900 until their milestone.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0900",
+      "file": "approveOrder.entia",
+      "line": 1,
+      "column": 1
+    }
+  ]
+}

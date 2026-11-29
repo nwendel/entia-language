@@ -1,0 +1,3 @@
+value money {
+    amount: Decimal,
+}

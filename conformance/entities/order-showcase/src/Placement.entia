@@ -1,0 +1,4 @@
+value Placement {
+    placedAt: Instant,
+    customer: Customer,
+}

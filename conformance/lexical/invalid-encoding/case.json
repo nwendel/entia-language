@@ -1,0 +1,16 @@
+{
+  "milestone": "E0",
+  "spec": [
+    "1.1"
+  ],
+  "description": "A file that is not valid UTF-8 is E0004 at the first invalid byte.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0004",
+      "file": "Note.entia",
+      "line": 2,
+      "column": 11
+    }
+  ]
+}

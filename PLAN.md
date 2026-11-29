@@ -23,6 +23,34 @@ so the spec, the conformance suite, and the diagnostics ARE the quality system.
    semantics, host axioms) get fresh-eyes review; proofs themselves need no
    human reading.
 
+## Current track: entities first (decided 2026-11-29)
+
+Niklas chose to build the `entity` kind first, check-only: values and
+entities with fields, multiple state dimensions with state-carried fields,
+transitions with cross-dimension guards, and invariants proved over the
+transition graph with counterexample paths. Nothing executes yet. Every
+other kind and clause is rejected with `E0900 not-yet-supported` until its
+milestone. The track pulls the parts of phases 0, 1 and 2 that entities need
+forward; the phase list below stays the full map.
+
+- [x] E0 Groundwork: Rust workspace and CI (0.1, crates created when first
+      needed), SPEC.md v0 for values and entities (0.2), conformance format
+      and runner with cases for E0–E2 (0.3), authoring doc (0.4), Core IR v0
+      entities fragment in SPEC.md §11 and Lean (0.5, 0.6), lexer.
+      Exit: `scripts/check.sh` green; E1/E2 cases pending.
+- [ ] E1 Parse, format, and type-check values and entities (1.1, 1.2 for
+      this subset): rowan parser with recovery, canonical formatter, name
+      resolution, all E1 diagnostics. Exit: every E1 case passes.
+- [ ] E2 State model checker (2.3 for this subset): Rust BFS checker with
+      counterexamples and warnings; Rust exports Core IR JSON; the Lean
+      reference checker joins the conformance runner as a second
+      implementation; prove `check_complete` and `counterexample_valid` (2.6
+      for this subset). Exit: every case passes on both implementations;
+      no `sorry` in `proofs/Entia/Core/Check.lean`.
+
+After E2, return to Niklas for the next kind (likely commands, so
+transitions get `requires`/`where` and entities can change).
+
 ## Phase 0 — Foundations
 
 Goal: the three artifacts that let an unreviewed author be trusted.

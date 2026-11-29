@@ -1,0 +1,4 @@
+entity Basket {
+    items: List,
+    name: String<Int>,
+}

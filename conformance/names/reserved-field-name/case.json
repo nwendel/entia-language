@@ -1,0 +1,16 @@
+{
+  "milestone": "E1",
+  "spec": [
+    "4.3"
+  ],
+  "description": "Every entity has an implicit id; declaring one is an error.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0215",
+      "file": "Task.entia",
+      "line": 2,
+      "column": 5
+    }
+  ]
+}

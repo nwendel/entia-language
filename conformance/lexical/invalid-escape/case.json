@@ -1,0 +1,22 @@
+{
+  "milestone": "E0",
+  "spec": [
+    "2.5"
+  ],
+  "description": "Unknown escapes and non-scalar \\u escapes are E0005, one per escape.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0005",
+      "file": "Note.entia",
+      "line": 4,
+      "column": 3
+    },
+    {
+      "code": "E0005",
+      "file": "Note.entia",
+      "line": 4,
+      "column": 6
+    }
+  ]
+}

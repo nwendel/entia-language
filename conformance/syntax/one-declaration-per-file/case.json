@@ -1,0 +1,16 @@
+{
+  "milestone": "E1",
+  "spec": [
+    "1.3"
+  ],
+  "description": "A file holds exactly one declaration.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0212",
+      "file": "Money.entia",
+      "line": 4,
+      "column": 1
+    }
+  ]
+}

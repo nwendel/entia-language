@@ -1,0 +1,30 @@
+{
+  "milestone": "E2",
+  "spec": [
+    "7.5",
+    "7.6",
+    "7.8"
+  ],
+  "description": "Without a guard, shipping a cancelled order is reachable; the shortest path is reported.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0300",
+      "file": "Order.entia",
+      "line": 9,
+      "column": 15,
+      "path": [
+        {
+          "dimension": "lifecycle",
+          "from": "Draft",
+          "to": "Cancelled"
+        },
+        {
+          "dimension": "fulfillment",
+          "from": "NotShipped",
+          "to": "Shipped"
+        }
+      ]
+    }
+  ]
+}

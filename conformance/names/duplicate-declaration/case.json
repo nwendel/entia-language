@@ -1,0 +1,16 @@
+{
+  "milestone": "E1",
+  "spec": [
+    "6.1"
+  ],
+  "description": "Declaration names are unique across the program, folders included.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0200",
+      "file": "sales/Money.entia",
+      "line": 1,
+      "column": 7
+    }
+  ]
+}

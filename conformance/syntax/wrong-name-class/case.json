@@ -1,0 +1,16 @@
+{
+  "milestone": "E1",
+  "spec": [
+    "6.2"
+  ],
+  "description": "Type names are UpperName; a lowerName in type position is a syntax error.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0100",
+      "file": "money.entia",
+      "line": 1,
+      "column": 7
+    }
+  ]
+}

@@ -1,0 +1,5 @@
+value OrderLine {
+    description: String,
+    quantity: Int,
+    price: Money,
+}

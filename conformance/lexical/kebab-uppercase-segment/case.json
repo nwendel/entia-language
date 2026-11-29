@@ -1,0 +1,16 @@
+{
+  "milestone": "E0",
+  "spec": [
+    "2.3"
+  ],
+  "description": "A `-` joins a kebab-name only before a lowercase letter; here it stands alone and is E0001.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0001",
+      "file": "Task.entia",
+      "line": 4,
+      "column": 21
+    }
+  ]
+}

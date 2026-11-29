@@ -1,0 +1,22 @@
+{
+  "milestone": "E1",
+  "spec": [
+    "7.3"
+  ],
+  "description": "Source, target, and `is` states belong to the named dimension.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0206",
+      "file": "Task.entia",
+      "line": 5,
+      "column": 28
+    },
+    {
+      "code": "E0206",
+      "file": "Task.entia",
+      "line": 7,
+      "column": 48
+    }
+  ]
+}

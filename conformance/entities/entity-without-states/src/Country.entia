@@ -1,0 +1,4 @@
+entity Country {
+    code: String unique,
+    name: String,
+}

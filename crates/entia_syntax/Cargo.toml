@@ -1,0 +1,13 @@
+[package]
+name = "entia_syntax"
+description = "Lexer (SPEC.md §2); parser and formatter land in E1."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+entia_diagnostics.workspace = true
+
+[lints]
+workspace = true

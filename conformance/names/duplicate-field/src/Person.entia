@@ -1,0 +1,8 @@
+entity Person {
+    name: String,
+    name: String,
+    state membership {
+        Guest {},
+        Member { since: Date, since: Date, },
+    },
+}

@@ -1,0 +1,16 @@
+{
+  "milestone": "E1",
+  "spec": [
+    "6.1"
+  ],
+  "description": "State names are unique within a dimension.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0203",
+      "file": "Task.entia",
+      "line": 2,
+      "column": 32
+    }
+  ]
+}

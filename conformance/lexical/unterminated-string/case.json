@@ -1,0 +1,16 @@
+{
+  "milestone": "E0",
+  "spec": [
+    "2.5"
+  ],
+  "description": "A string not closed before end of line is E0002.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0002",
+      "file": "Note.entia",
+      "line": 4,
+      "column": 1
+    }
+  ]
+}

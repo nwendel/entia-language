@@ -1,0 +1,12 @@
+entity Order {
+    state lifecycle { Draft {}, Confirmed {}, },
+    state payment { Unpaid {}, Captured {}, },
+    state fulfillment { NotShipped {}, Shipped {}, },
+    transitions {
+        lifecycle: Draft -> Confirmed,
+        fulfillment: NotShipped -> Shipped when lifecycle is Confirmed,
+    },
+    invariant shipped-means-paid {
+        fulfillment is Shipped implies payment is Captured,
+    },
+}

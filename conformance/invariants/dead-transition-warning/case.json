@@ -1,0 +1,22 @@
+{
+  "milestone": "E2",
+  "spec": [
+    "7.9"
+  ],
+  "description": "A transition whose guard never holds in a reachable state is a warning.",
+  "verdict": "accepted",
+  "diagnostics": [
+    {
+      "code": "W0301",
+      "file": "Task.entia",
+      "line": 3,
+      "column": 32
+    },
+    {
+      "code": "W0302",
+      "file": "Task.entia",
+      "line": 6,
+      "column": 9
+    }
+  ]
+}

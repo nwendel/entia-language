@@ -1,0 +1,16 @@
+{
+  "milestone": "E2",
+  "spec": [
+    "7.9"
+  ],
+  "description": "A state no transition reaches is a warning; the program is still accepted.",
+  "verdict": "accepted",
+  "diagnostics": [
+    {
+      "code": "W0301",
+      "file": "Task.entia",
+      "line": 2,
+      "column": 41
+    }
+  ]
+}

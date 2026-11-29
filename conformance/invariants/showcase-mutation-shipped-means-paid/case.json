@@ -1,0 +1,34 @@
+{
+  "milestone": "E2",
+  "spec": [
+    "7.8"
+  ],
+  "description": "Dropping the payment guard on shipping breaks shipped-means-paid. The never-entered state is also reported as unreachable.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0300",
+      "file": "Order.entia",
+      "line": 9,
+      "column": 15,
+      "path": [
+        {
+          "dimension": "lifecycle",
+          "from": "Draft",
+          "to": "Confirmed"
+        },
+        {
+          "dimension": "fulfillment",
+          "from": "NotShipped",
+          "to": "Shipped"
+        }
+      ]
+    },
+    {
+      "code": "W0301",
+      "file": "Order.entia",
+      "line": 3,
+      "column": 32
+    }
+  ]
+}

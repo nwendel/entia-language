@@ -1,0 +1,16 @@
+{
+  "milestone": "E1",
+  "spec": [
+    "7.3"
+  ],
+  "description": "A guard must not mention the transition's own dimension.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0207",
+      "file": "Task.entia",
+      "line": 4,
+      "column": 38
+    }
+  ]
+}

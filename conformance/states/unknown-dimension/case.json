@@ -1,0 +1,16 @@
+{
+  "milestone": "E1",
+  "spec": [
+    "7.3"
+  ],
+  "description": "A transition names a dimension of its entity.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0205",
+      "file": "Task.entia",
+      "line": 4,
+      "column": 9
+    }
+  ]
+}

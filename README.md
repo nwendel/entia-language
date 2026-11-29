@@ -28,7 +28,11 @@ things, with the same language and types on server and client.
 
 ## Status
 
-Phase 0 (foundations). See [PLAN.md](PLAN.md).
+Entities track, milestone E0 done (groundwork). See [PLAN.md](PLAN.md),
+[SPEC.md](SPEC.md), and [docs/AUTHORING.md](docs/AUTHORING.md).
+
+Run everything with `scripts/check.sh` (needs Rust; Lean via elan for the
+proofs).
 
 Design notes and decision history live in the Claude doc
 "LOB Language - Design Notes" (claude.ai artifact 8zSQmw56vzt4FF42dPnf4B);

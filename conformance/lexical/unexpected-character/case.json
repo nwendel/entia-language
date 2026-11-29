@@ -1,0 +1,16 @@
+{
+  "milestone": "E0",
+  "spec": [
+    "2.7"
+  ],
+  "description": "A character outside the token set is E0001 at its position; lexing continues.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0001",
+      "file": "Note.entia",
+      "line": 2,
+      "column": 18
+    }
+  ]
+}

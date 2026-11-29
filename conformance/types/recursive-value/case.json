@@ -1,0 +1,16 @@
+{
+  "milestone": "E1",
+  "spec": [
+    "5.3"
+  ],
+  "description": "A value cycle without List, Option, or an entity reference has infinite size.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0208",
+      "file": "Left.entia",
+      "line": 1,
+      "column": 7
+    }
+  ]
+}

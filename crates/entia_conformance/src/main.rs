@@ -1,0 +1,300 @@
+//! Conformance runner. Implementation-agnostic: it runs any command that
+//! implements `check <dir> --format json` (SPEC.md §10) and compares the
+//! report with each case's `case.json`. Format: conformance/README.md.
+
+use serde::Deserialize;
+use serde_json::Value;
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::process::{Command, ExitCode};
+
+const USAGE: &str = "usage: entia-conformance --impl \"<command> [args]\" [--through E<n>] [--verbose] [<cases-dir>]";
+const MILESTONES: [&str; 3] = ["E0", "E1", "E2"];
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Case {
+    milestone: String,
+    spec: Vec<String>,
+    description: String,
+    verdict: String,
+    diagnostics: Vec<Expected>,
+}
+
+#[derive(Deserialize, Clone, PartialEq, Eq, PartialOrd, Ord, Debug)]
+#[serde(deny_unknown_fields)]
+struct Expected {
+    code: String,
+    file: String,
+    line: u64,
+    #[serde(default)]
+    column: Option<u64>,
+    #[serde(default)]
+    path: Option<Vec<Step>>,
+}
+
+#[derive(Deserialize, Clone, PartialEq, Eq, PartialOrd, Ord, Debug)]
+#[serde(deny_unknown_fields)]
+struct Step {
+    dimension: String,
+    from: String,
+    to: String,
+}
+
+struct Options {
+    implementation: Vec<String>,
+    through: Option<String>,
+    verbose: bool,
+    cases: PathBuf,
+}
+
+fn main() -> ExitCode {
+    let options = match parse_args() {
+        Ok(o) => o,
+        Err(message) => {
+            eprintln!("{message}");
+            return ExitCode::from(2);
+        }
+    };
+    match run(&options) {
+        Ok(true) => ExitCode::from(0),
+        Ok(false) => ExitCode::from(1),
+        Err(message) => {
+            eprintln!("{message}");
+            ExitCode::from(2)
+        }
+    }
+}
+
+fn parse_args() -> Result<Options, String> {
+    let mut implementation = None;
+    let mut through = None;
+    let mut verbose = false;
+    let mut cases = None;
+    let mut args = std::env::args().skip(1);
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "--impl" => {
+                implementation = Some(
+                    args.next()
+                        .ok_or(USAGE)?
+                        .split_whitespace()
+                        .map(String::from)
+                        .collect(),
+                )
+            }
+            "--through" => through = Some(args.next().ok_or(USAGE)?),
+            "--verbose" => verbose = true,
+            _ if cases.is_none() => cases = Some(PathBuf::from(arg)),
+            _ => return Err(USAGE.to_string()),
+        }
+    }
+    let implementation: Vec<String> = implementation.ok_or(USAGE)?;
+    if implementation.is_empty() {
+        return Err(USAGE.to_string());
+    }
+    Ok(Options {
+        implementation,
+        through,
+        verbose,
+        cases: cases.unwrap_or_else(|| PathBuf::from("conformance")),
+    })
+}
+
+fn milestone_rank(m: &str) -> Result<usize, String> {
+    MILESTONES
+        .iter()
+        .position(|x| *x == m)
+        .ok_or_else(|| format!("unknown milestone `{m}` (known: {MILESTONES:?})"))
+}
+
+fn run(options: &Options) -> Result<bool, String> {
+    let through = match &options.through {
+        Some(t) => t.clone(),
+        None => std::fs::read_to_string(options.cases.join("IMPLEMENTED"))
+            .map_err(|e| format!("cannot read IMPLEMENTED: {e}"))?
+            .trim()
+            .to_string(),
+    };
+    let through_rank = milestone_rank(&through)?;
+    let mut case_dirs = Vec::new();
+    find_cases(&options.cases, &mut case_dirs).map_err(|e| e.to_string())?;
+    case_dirs.sort();
+
+    let mut passed = 0;
+    let mut failed = Vec::new();
+    let mut pending = 0;
+    let mut pending_passing = 0;
+    let mut per_milestone: BTreeMap<String, usize> = BTreeMap::new();
+
+    for dir in &case_dirs {
+        let name = dir
+            .strip_prefix(&options.cases)
+            .unwrap_or(dir)
+            .display()
+            .to_string();
+        let case = load_case(dir).map_err(|e| format!("{name}: {e}"))?;
+        let rank = milestone_rank(&case.milestone).map_err(|e| format!("{name}: {e}"))?;
+        *per_milestone.entry(case.milestone.clone()).or_default() += 1;
+        let outcome = run_case(options, dir, &case).map_err(|e| format!("{name}: {e}"))?;
+        let required = rank <= through_rank;
+        match (required, outcome) {
+            (true, Ok(())) => passed += 1,
+            (true, Err(why)) => failed.push((name, why)),
+            (false, Ok(())) => {
+                pending += 1;
+                pending_passing += 1;
+            }
+            (false, Err(why)) => {
+                pending += 1;
+                if options.verbose {
+                    println!("pending {name} ({}): {why}", case.milestone);
+                }
+            }
+        }
+    }
+
+    for (name, why) in &failed {
+        println!("FAIL {name}\n{why}\n");
+    }
+    let milestones: Vec<String> = per_milestone
+        .iter()
+        .map(|(m, n)| format!("{m}: {n}"))
+        .collect();
+    println!(
+        "through {through}: {passed} passed, {} failed; {pending} pending for later milestones \
+         ({pending_passing} already pass); cases per milestone [{}]",
+        failed.len(),
+        milestones.join(", ")
+    );
+    Ok(failed.is_empty())
+}
+
+fn find_cases(dir: &Path, out: &mut Vec<PathBuf>) -> std::io::Result<()> {
+    if dir.join("case.json").is_file() {
+        out.push(dir.to_path_buf());
+        return Ok(());
+    }
+    for entry in std::fs::read_dir(dir)? {
+        let path = entry?.path();
+        if path.is_dir() {
+            find_cases(&path, out)?;
+        }
+    }
+    Ok(())
+}
+
+fn load_case(dir: &Path) -> Result<Case, String> {
+    let text = std::fs::read_to_string(dir.join("case.json")).map_err(|e| e.to_string())?;
+    let case: Case = serde_json::from_str(&text).map_err(|e| format!("case.json: {e}"))?;
+    if case.spec.is_empty() || case.description.trim().is_empty() {
+        return Err("case.json needs `spec` sections and a `description`".into());
+    }
+    if case.verdict != "accepted" && case.verdict != "rejected" {
+        return Err("verdict must be `accepted` or `rejected`".into());
+    }
+    if !dir.join("src").is_dir() {
+        return Err("case has no src/ directory".into());
+    }
+    Ok(case)
+}
+
+/// Ok(()) when the implementation's report matches; Err(explanation) otherwise.
+fn run_case(options: &Options, dir: &Path, case: &Case) -> Result<Result<(), String>, String> {
+    let output = Command::new(&options.implementation[0])
+        .args(&options.implementation[1..])
+        .arg("check")
+        .arg(dir.join("src"))
+        .args(["--format", "json"])
+        .output()
+        .map_err(|e| format!("cannot run implementation: {e}"))?;
+    let report: Value = match serde_json::from_slice(&output.stdout) {
+        Ok(v) => v,
+        Err(e) => {
+            return Ok(Err(format!(
+                "  implementation did not print a JSON report ({e}); stderr: {}",
+                String::from_utf8_lossy(&output.stderr)
+            )));
+        }
+    };
+    let verdict = report["verdict"]
+        .as_str()
+        .unwrap_or("<missing>")
+        .to_string();
+    let actual = actual_diagnostics(&report, &case.diagnostics);
+
+    let mut expected = case.diagnostics.clone();
+    expected.sort();
+    let mut problems = Vec::new();
+    if verdict != case.verdict {
+        problems.push(format!(
+            "  verdict: expected {}, found {verdict}",
+            case.verdict
+        ));
+    }
+    if actual != expected {
+        problems.push(format!(
+            "  diagnostics:\n    expected {}\n    found    {}",
+            render(&expected),
+            render(&actual)
+        ));
+    }
+    let expected_exit = if case.verdict == "accepted" { 0 } else { 1 };
+    if output.status.code() != Some(expected_exit) && verdict == case.verdict {
+        problems.push(format!(
+            "  exit code: expected {expected_exit}, found {:?}",
+            output.status.code()
+        ));
+    }
+    Ok(if problems.is_empty() {
+        Ok(())
+    } else {
+        Err(problems.join("\n"))
+    })
+}
+
+/// Projects the report onto the fields the case pins down: column and path
+/// are compared only when the case states them for that code.
+fn actual_diagnostics(report: &Value, expected: &[Expected]) -> Vec<Expected> {
+    let pins_column = |code: &str| {
+        expected
+            .iter()
+            .any(|e| e.code == code && e.column.is_some())
+    };
+    let pins_path = |code: &str| expected.iter().any(|e| e.code == code && e.path.is_some());
+    let mut out: Vec<Expected> = report["diagnostics"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default()
+        .iter()
+        .map(|d| {
+            let code = d["code"].as_str().unwrap_or("?").to_string();
+            let column =
+                pins_column(&code).then(|| d["span"]["start"]["column"].as_u64().unwrap_or(0));
+            let path = pins_path(&code)
+                .then(|| serde_json::from_value(d["path"].clone()).unwrap_or_default());
+            Expected {
+                file: d["file"].as_str().unwrap_or("?").to_string(),
+                line: d["span"]["start"]["line"].as_u64().unwrap_or(0),
+                code,
+                column,
+                path,
+            }
+        })
+        .collect();
+    out.sort();
+    out
+}
+
+fn render(list: &[Expected]) -> String {
+    if list.is_empty() {
+        return "(none)".into();
+    }
+    list.iter()
+        .map(|e| {
+            let column = e.column.map(|c| format!(":{c}")).unwrap_or_default();
+            format!("{} {}:{}{}", e.code, e.file, e.line, column)
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
+}

@@ -1,0 +1,19 @@
+[package]
+name = "entia_cli"
+description = "The `entia` command: check (format and build later)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "entia"
+path = "src/main.rs"
+
+[dependencies]
+entia_diagnostics.workspace = true
+entia_syntax.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,22 @@
+{
+  "milestone": "E1",
+  "spec": [
+    "3.3"
+  ],
+  "description": "A syntax error is E0100; the parser recovers and keeps checking later members.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0100",
+      "file": "Money.entia",
+      "line": 2,
+      "column": 12
+    },
+    {
+      "code": "E0201",
+      "file": "Money.entia",
+      "line": 3,
+      "column": 15
+    }
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "milestone": "E1",
+  "spec": [
+    "5.3"
+  ],
+  "description": "A value may contain itself through List or Option.",
+  "verdict": "accepted",
+  "diagnostics": []
+}

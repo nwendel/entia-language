@@ -1,0 +1,16 @@
+{
+  "milestone": "E1",
+  "spec": [
+    "5.2"
+  ],
+  "description": "Type names must resolve; the diagnostic suggests the closest name.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0201",
+      "file": "Order.entia",
+      "line": 2,
+      "column": 15
+    }
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "milestone": "E1",
+  "spec": [
+    "7.1"
+  ],
+  "description": "A state dimension has at least one state.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0217",
+      "file": "Task.entia",
+      "line": 2,
+      "column": 11
+    }
+  ]
+}

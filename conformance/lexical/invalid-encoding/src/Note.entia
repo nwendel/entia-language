@@ -1,0 +1,3 @@
+value Note {
+    text: ÿ String,
+}

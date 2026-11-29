@@ -1,0 +1,22 @@
+{
+  "milestone": "E1",
+  "spec": [
+    "6.1"
+  ],
+  "description": "Dimension names are unique and distinct from field names.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0204",
+      "file": "Task.entia",
+      "line": 4,
+      "column": 11
+    },
+    {
+      "code": "E0204",
+      "file": "Task.entia",
+      "line": 5,
+      "column": 11
+    }
+  ]
+}

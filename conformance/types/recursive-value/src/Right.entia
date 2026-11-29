@@ -1,0 +1,3 @@
+value Right {
+    left: Left,
+}

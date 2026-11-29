@@ -1,0 +1,4 @@
+value Note {
+    text: String,
+}
+"a\qb\u{D800}"

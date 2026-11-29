@@ -1,0 +1,34 @@
+{
+  "milestone": "E1",
+  "spec": [
+    "9"
+  ],
+  "description": "in, rule, scope, audit, requires, where are E0900; the rest of the entity is still checked.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0900",
+      "file": "Order.entia",
+      "line": 2,
+      "column": 5
+    },
+    {
+      "code": "E0900",
+      "file": "Order.entia",
+      "line": 5,
+      "column": 36
+    },
+    {
+      "code": "E0900",
+      "file": "Order.entia",
+      "line": 7,
+      "column": 5
+    },
+    {
+      "code": "E0201",
+      "file": "Order.entia",
+      "line": 8,
+      "column": 12
+    }
+  ]
+}

@@ -1,0 +1,6 @@
+value Money {
+    amount: Decimal,
+}
+value Currency {
+    code: String,
+}

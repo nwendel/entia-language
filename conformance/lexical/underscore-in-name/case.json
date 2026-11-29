@@ -1,0 +1,16 @@
+{
+  "milestone": "E0",
+  "spec": [
+    "2.3"
+  ],
+  "description": "Underscores are not allowed in identifiers.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0001",
+      "file": "Note.entia",
+      "line": 2,
+      "column": 9
+    }
+  ]
+}

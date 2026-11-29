@@ -1,0 +1,9 @@
+{
+  "milestone": "E1",
+  "spec": [
+    "2.2"
+  ],
+  "description": "Comments and doc comments may appear between any tokens.",
+  "verdict": "accepted",
+  "diagnostics": []
+}

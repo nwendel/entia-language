@@ -1,0 +1,24 @@
+{
+  "milestone": "E0",
+  "spec": [
+    "1.2",
+    "2.7",
+    "10.1"
+  ],
+  "description": "Every .entia file under the directory is checked, nested folders included; file paths use '/'.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0001",
+      "file": "Customer.entia",
+      "line": 2,
+      "column": 17
+    },
+    {
+      "code": "E0001",
+      "file": "billing/Invoice.entia",
+      "line": 2,
+      "column": 19
+    }
+  ]
+}

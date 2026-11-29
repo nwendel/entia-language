@@ -1,0 +1,3 @@
+entity Order {
+    placed: Instant unique,
+}

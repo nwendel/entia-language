@@ -1,0 +1,12 @@
+{
+  "milestone": "E1",
+  "spec": [
+    "3",
+    "4",
+    "5",
+    "7"
+  ],
+  "description": "The CONTEXT.md showcase, trimmed to the entities track: values, references, three dimensions, guards, invariants that hold.",
+  "verdict": "accepted",
+  "diagnostics": []
+}

@@ -1,0 +1,3 @@
+value Note {
+    body_text: String,
+}

@@ -1,0 +1,59 @@
+# Conformance suite
+
+Implementation-agnostic tests for SPEC.md. The suite, not the compiler code,
+is the record of what Entia means (PLAN.md working rule 2).
+
+## Case format
+
+Each case is a directory holding `case.json` and a `src/` program:
+
+```
+conformance/<area>/<case-name>/
+  case.json
+  src/<Name>.entia ...
+```
+
+`case.json`:
+
+```json
+{
+  "milestone": "E1",
+  "spec": ["5.2"],
+  "description": "Type names must resolve.",
+  "verdict": "rejected",
+  "diagnostics": [
+    { "code": "E0201", "file": "Order.entia", "line": 2, "column": 15 }
+  ]
+}
+```
+
+- `milestone`: the first milestone whose implementation must pass the case
+  (`E0`, `E1`, `E2`, in order).
+- `spec`: the SPEC.md sections the case exercises.
+- `verdict`: `accepted` or `rejected` (SPEC.md §10.1).
+- `diagnostics`: the exact multiset of diagnostics, warnings included.
+  `code`, `file` (relative to `src/`, `/`-separated) and `line` are always
+  compared. `column` and `path` (the `E0300` counterexample, a list of
+  `{ "dimension", "from", "to" }`) are compared when the case gives them.
+
+## Running
+
+```
+cargo build
+target/debug/entia-conformance --impl target/debug/entia
+```
+
+The runner calls `<impl> check <case>/src --format json` for every case. Any
+command with that interface can be tested, which is how the Lean reference
+implementation joins in E2.
+
+`IMPLEMENTED` names the milestone the implementation has reached. Cases up to
+it must pass; later cases run as **pending**. They are reported, not failed,
+and track the remaining work like unproved theorems do. `--through E<n>`
+overrides the file; `--verbose` shows why each pending case does not pass yet.
+
+## Adding a case
+
+Every SPEC.md rule gets at least one case, and every bug becomes a case
+before it is fixed. Name the case after the behavior, not the bug. Pin
+`column` for anything position-sensitive.

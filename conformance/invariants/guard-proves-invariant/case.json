@@ -1,0 +1,10 @@
+{
+  "milestone": "E2",
+  "spec": [
+    "7.5",
+    "7.8"
+  ],
+  "description": "Guards on both sides make the invariant hold in every reachable state.",
+  "verdict": "accepted",
+  "diagnostics": []
+}

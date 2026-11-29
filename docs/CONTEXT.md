@@ -292,6 +292,40 @@ of the trusted definitions a human must review, and the trusted runtime base.
   1.0/2.0; Wasm 3.0 is authored in SpecTec) — phase 1 spike decides; else we
   write it as reviewed trusted spec.
 
+## Entities-first track (decided 2026-11-29)
+
+- First build milestone is check-only entities: values, entities, state
+  dimensions with state-carried fields, transitions with `when` guards over
+  other dimensions, invariants model-checked with counterexamples. No
+  execution, persistence, commands or UI yet. Milestones E0 (groundwork), E1
+  (parse/format/type-check), E2 (model checker + Lean reference); see PLAN.md.
+- Decisions made in SPEC.md v0 while doing this:
+  - File extension `.entia`; CLI `entia check <dir> [--format json]`.
+  - The first listed state of a dimension is its initial state. Open: how
+    commands create entities in a later state (`create` may name allowed
+    initial states).
+  - Kebab-case names (invariants, later permissions) are single tokens; a
+    `-` joins only between lowercase parts. Consequence: binary minus is
+    always written with spaces (the formatter does this anyway).
+  - Values may hold entity-typed fields (as references). A value may contain
+    itself only through `List`, `Option`, or an entity reference.
+  - `unique` only on top-level entity fields of type String, Int, Date.
+  - Every entity has an implicit `id`; declaring `id` is an error.
+  - Transitions: `dim: A | B -> C when <tag expression>`; guards may not
+    mention their own dimension. Tag expressions have `not and or implies`.
+  - Counterexamples are deterministic: breadth-first search, transitions
+    tried in declaration order; each violated invariant reported once.
+  - Diagnostics positions: duplicates at the second occurrence, E0300 at the
+    invariant name, E0101 just after the member.
+- Conformance cases carry the milestone that must pass them; later ones run
+  as pending, tracked like `sorry`.
+- Lean 4.24.0 in `proofs/`, core library only (no Mathlib yet; add it when a
+  proof needs it). Semantics in `Entia/Core/StateGraph.lean` are trusted
+  definitions; `step_preserves_wf`, `reachable_wf`, and `check_sound` (from
+  `check_complete`) are proved; `check_complete` (per invariant) and
+  `counterexample_valid` (real, shortest path) are open (E2). The W0301/W0302
+  warnings are tested, not verified.
+
 ## Validations against real codebases
 
 **Traxible** (user's Gravitrax catalog app: C#/.NET 10, FastEndpoints, RavenDB,

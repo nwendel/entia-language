@@ -1,0 +1,16 @@
+{
+  "milestone": "E1",
+  "spec": [
+    "6.1"
+  ],
+  "description": "Invariant names are unique within an entity.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0216",
+      "file": "Task.entia",
+      "line": 4,
+      "column": 15
+    }
+  ]
+}

@@ -1,0 +1,6 @@
+/// A label.
+value Tag { // trailing comment
+    // a comment line
+    /// doc on a field
+    name: String, // after a member
+}
