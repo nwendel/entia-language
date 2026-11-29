@@ -63,7 +63,8 @@ shared/server/client placement.
 - Browsing is always dynamic: the language server computes views (by group,
   entity, relationship, task); named saved views shareable and double as AI
   context. CI bot summarizes structural changes in PRs (new dependencies,
-  loosened permissions).
+  loosened permissions). In the editor, views are writable composed
+  documents (see "Composed views in the editor").
 - Cross-group references are group-qualified at use sites
   (`invoicing.approveInvoice`) — greppable, no aliasing, no re-exports/barrels.
 
@@ -362,6 +363,252 @@ command confirmOrder(id: Order.id) requires confirmOrders {
   (`using time = time.fixed(...)`); formatter-propagated effect annotations
   (Ronacher).
 
+## Composed views in the editor (designed 2026-11-29)
+
+Niklas chose "virtual composed documents" for VS Code: the editor shows one
+editable document stitched from many small files, built around whatever the
+user is focused on, and saving it writes the real files back. Files stay the
+source of truth (path = identity, one declaration per file, git native); a
+view is never stored. Design only; the milestone is 4.4 in PLAN.md.
+
+### What a view is
+
+- A view is a **slice query from a focus declaration**: start at one
+  declaration, follow chosen edges of the program graph, collect the
+  declarations reached, and show each one's file as a section. It is not an
+  entity-centric template. Niklas, 2026-11-29: a command that touches
+  several entities through several actions should be "one" file in the
+  editor.
+- Edges the language server already knows or will know: `calls` (command
+  -> action, command -> query/function), `acts-on` (action -> its entity),
+  `actions-of` (entity -> its `action Entity.*`), `uses-type` (-> value or
+  entity), `requires` (-> permission), `on-path` (invariant -> actions on its
+  counterexample), `enabled-in` / `enters` (state -> actions whose `when`
+  admits it / that move into it, both from the model checker's reachable
+  states).
+- A view kind is a named slice rule: focus kind, edges followed, depth,
+  section order. The default view of each kind of declaration:
+
+| Focus | Default slice (sections, in order) |
+| --- | --- |
+| command | the command; then per entity it touches, in order of first call: the entity, then the actions the command calls on it, in call order; then permissions it requires |
+| action | the entity, then the action |
+| entity | the entity, then its `new` actions, plain actions, `delete` actions (alphabetical inside each) |
+| state (`Order@lifecycle.Placed`) | the entity, then actions that enter the state, then actions enabled in it |
+| invariant counterexample (`Order!noShippingCancelled`) | the entity, then the actions on the shortest counterexample path, in step order |
+| value | the value, then the entities and values that use it, depth 1 |
+
+- Later: query/screen slices (screen -> commands it calls, cross-wire),
+  "callers of" slices, and named saved views stored in the repo (CONTEXT
+  "Groups, files, browsing": saved views double as AI context). A saved view
+  is just a stored slice query; its syntax is decided when it is built.
+- Each file appears at most once per view. When an action is reached twice
+  (a command calling `Order.confirm` twice, a counterexample path repeating a
+  step) its section appears once and its separator lists every occurrence.
+- Sections are always whole files. Entity files pulled in as context (in a
+  command or counterexample view) open folded; the focus is unfolded.
+- The composed text is the same artifact for humans and the AI: the language
+  server's view query returns it, and `entia view <declaration> [--kind ...]`
+  prints it on the command line; `entia view --apply <file>` saves it back
+  (same split and plan code as the editor). That makes views testable in the
+  conformance suite and usable by agents and other editors.
+
+### Composed-document format
+
+```
+//@ view command sales/confirmOrder
+//@ sales/confirmOrder.entia
+command confirmOrder(id: Order.id) requires confirmOrders {
+    ...
+}
+
+//@ sales/Order.entia  entity, context
+entity Order {
+    ...
+}
+
+//@ sales/Order.confirm.entia  called at confirmOrder line 3
+action Order.confirm(by: User) when lifecycle is Placed {
+    ...
+}
+```
+
+- Line 1 is the view header `//@ view <kind> <focus> [<argument>]`. It tells
+  a reader (human or AI) what the document is, and VS Code detects the
+  language from it (`firstLine` in the language contribution), so view URIs
+  need no file extension.
+- Each section starts with a separator line at column 0:
+  `//@ <path relative to the project root>`, then optional annotations after
+  two spaces (role, call sites, counterexample step and state). The path is
+  the section's **origin**: the file it was read from. Annotations are
+  regenerated on every composition and ignored on save.
+- `//@` at the start of a line is reserved for views: a comment starting
+  with `//@` in a real file is an error (new diagnostic in the SPEC section
+  of 4.4), so splitting is never ambiguous. Everything else is ordinary
+  Entia, so highlighting, folding and the formatter work unchanged.
+- Layout: a section is the file's text exactly, ending in one newline (a
+  file without a final newline gets one; the formatter would add it
+  anyway), followed by one blank line before the next separator. Splitting
+  removes exactly that one blank line. Law, property-tested over every
+  conformance source: `split(compose(files)) == files`, and
+  `compose(split(view)) == view` for every well-formed view. Not a Lean
+  obligation (not soundness-relevant; LSP and formatter are tested too).
+
+### Saving: a diff of declarations, mapped to file operations
+
+Niklas, 2026-11-29: because declarations map to files by convention, the
+view is fully writable; new declarations create files, removed ones delete
+them, renamed ones move them.
+
+- On save the language server parses the view as a sequence of top-level
+  declarations (each with its leading comments and doc comments) and pairs
+  them with origins:
+  - **Modify**: a section whose origin is still present and whose single
+    declaration keeps its name; its file is rewritten if the text changed.
+  - **Create**: a declaration with no separator of its own (typed into the
+    view below another section's declaration, or after a new `//@` line the
+    user typed). Its path comes from the naming convention: an action goes
+    beside its entity (`Order.ship` -> `sales/Order.ship.entia`), any other
+    declaration goes into the directory of the section it was typed in. A
+    `//@ path` the user typed must equal the conventional path (else the
+    existing `E0213`-style mismatch is reported on the separator).
+  - **Delete**: an origin whose separator was removed, or whose section is
+    left empty (no declaration, only whitespace and comments).
+  - **Rename**: an origin section whose declaration now has a different
+    name; the file moves to the new conventional path (`Order.confirm` ->
+    `Order.approve` moves `sales/Order.confirm.entia` to
+    `sales/Order.approve.entia`). Renaming an entity and its actions with
+    find-and-replace across the view moves all their files in one save.
+    References outside the view are not updated by a save; the LSP rename
+    (4.1) does that and is the tool for cross-program renames.
+- Refused saves (the save fails with the message; the view stays dirty and
+  the same message is a diagnostic in the view while typing): two
+  declarations with the same target path; a target path that already exists
+  and is not in this view; a declaration whose name cannot be read (broken
+  header) when it is not a plain modify; a declaration starting mid-line
+  (format first; format-on-save does this); an origin separator that does
+  not belong to the view (edited or invented `//@` path).
+- The plan is applied as **one `WorkspaceEdit`** on the real file URIs
+  (`createFile` with contents, `deleteFile`, `renameFile`, full-text
+  `replace`), with `workspace.applyEdit`, then every touched document is
+  saved. All checks run before the edit (preflight), so a refused save
+  touches nothing. VS Code applies a WorkspaceEdit as one undo unit, so
+  "Undo" in a real file or the Explorer reverts the whole save; undo in the
+  view plus another save also works, because saving simply diffs again
+  (undoing a deletion recreates the file from the restored text).
+- Deletes and renames are confirmed: their edit entries carry
+  `needsConfirmation`, so VS Code shows its refactor preview listing the
+  file operations before anything happens. Creates and modifies apply
+  without a prompt. Setting `entia.views.confirmFileOperations`
+  (`deletesAndRenames` default, `always`, `never`). Cancelling the preview
+  cancels the save.
+- After a save, membership is recomputed and the view reloads. Membership is
+  **sticky** while the view is open: a declaration created or edited in the
+  view stays in it even if the slice no longer reaches it (a new action
+  nothing calls yet does not vanish on save).
+
+### Conflicts
+
+- The provider keeps, per open view, the **base**: the composed text it last
+  served or saved. Every section is compared three ways: base, view buffer,
+  current disk.
+  - Changed in the view only: written. Changed on disk only: left alone (the
+    view shows the new text after reload). Changed in both: conflict.
+  - A real file that is open and dirty in another editor cannot be written
+    by a view save that changes it: conflict ("unsaved changes in
+    sales/Order.confirm.entia").
+- VS Code's own save-conflict flow is reused: `stat` reports a version
+  (`mtime`) for the view. For a clean view any change to a member file or to
+  membership advances it, so VS Code reloads it. For a dirty view it advances
+  only when a changed file is one of the sections the user edited, so VS Code
+  shows its "file is newer" dialog only for real conflicts; Compare shows the
+  fresh composition against the buffer; Overwrite writes the buffer's
+  version of the conflicting sections and still leaves disk-only changes in
+  other sections alone.
+- Two open views sharing a file (an entity view and a command view both
+  holding `Order.confirm`): each is a separate document with its own base;
+  saving one is an external change for the other, handled as above. While
+  both are dirty on the same section, the language server uses the most
+  recently edited one and puts a warning on the other ("also edited in view
+  Order").
+
+### Language server inside a view
+
+- The server treats an open view as an **overlay** on the program: each
+  section's text replaces its origin file's content, new declarations are
+  checked as virtual files at their conventional paths, and deleted or
+  renamed origins are hidden. The program the server checks is therefore
+  the program as it will be after the save, and every declaration is seen
+  exactly once (no duplicate-declaration errors from the view and the real
+  file both being known). Precedence: open view > open real-file buffer >
+  disk, most recent edit first among views.
+- A view is never parsed as one Entia file (that would break one thing per
+  file); the server splits it and parses each declaration as its own file.
+- **Positions**: separators and sections are whole lines and a section is a
+  file's text unchanged, so a position maps by a line offset only: view
+  `(line, character)` = `(fileLine + sectionStartLine, character)`. No
+  column or UTF-16 conversion. A new declaration's virtual file starts at
+  the declaration's first line (leading comments included).
+- Requests on a view (hover, completion, definition, code actions,
+  formatting) are mapped to the section's file, answered there, and their
+  ranges mapped back. A location in another section of the same view maps
+  into the view; a location outside it stays a real-file URI (setting
+  `entia.views.preferViews` opens the target's default view instead).
+- Edits the server returns (rename, quick fixes) that touch a file held by
+  an open view are addressed to the view URI, so they land in the view's
+  buffer rather than dirtying the real file underneath it: one owner per
+  file while a view holds it.
+- **Diagnostics** are published on the real files as always and also, for
+  every open view, on the view URI with mapped ranges, including `related`
+  locations (an `E0300` counterexample's action steps land on the view's
+  sections). Problems lists the view as its own group; the duplication is
+  accepted over hiding real-file diagnostics. Structural save errors
+  (above) are diagnostics on the separator or declaration they concern.
+- Formatting a view formats each section by the normal rules and maps the
+  edits; separators and the blank lines between sections are not touched.
+- Folding ranges per section (separator line as the fold header) also drive
+  sticky scroll, so the current file stays visible at the top. Document
+  symbols are grouped per section for the outline and breadcrumbs.
+
+### VS Code API shape and constraints
+
+- `workspace.registerFileSystemProvider('entia', provider,
+  { isCaseSensitive: true })`. URIs: `entia:/sales/confirmOrder` (the
+  focus's path without `.entia`; default view of its kind),
+  `entia:/sales/Order@lifecycle.Placed` (state view),
+  `entia:/sales/Order!noShippingCancelled` (counterexample view), with
+  `?kind=` for non-default slices. The tab shows the last path segment
+  (`confirmOrder`, `Order@lifecycle.Placed`).
+- Provider methods: `readFile` asks the language server (custom request
+  `entia/composeView`) and records the base; `writeFile` asks for the plan
+  (`entia/planViewSave`, given base and buffer), re-checks file hashes just
+  before applying, and applies the WorkspaceEdit; `stat` returns the
+  version above; `watch` plus `onDidChangeFile` are driven by a
+  `**/*.entia` file watcher and the server's membership notifications;
+  `readDirectory`, `createDirectory`, `delete` and `rename` on view URIs are
+  not supported (views are opened, not managed as files).
+- Views are not added as a workspace folder (that would duplicate search
+  hits and confuse SCM). They open from: a "Entia views" tree in the
+  Explorer (groups -> declarations -> views), CodeLens/commands on a
+  declaration ("Open view"), and a counterexample diagnostic's code action
+  ("Open counterexample").
+- The LSP client's document selector includes `{ scheme: 'entia' }`; the
+  view text reaches the Rust server through `didOpen` / `didChange` like any
+  buffer, so the server never reads `entia:` URIs itself.
+- Writes go through `workspace.applyEdit` / `workspace.fs`, never Node `fs`,
+  so remote, WSL and dev-container workspaces work and open real-file
+  editors stay in sync.
+- Limits accepted: workspace text search (Ctrl+Shift+F) does not search
+  views (custom-scheme search providers are a proposed API); search hits on
+  real files offer "Open in view". No SCM gutter in views at first (a quick
+  diff provider per section is possible later). Auto save applies to views
+  too; a save refused for structure shows an error, so
+  `files.autoSaveWhenNoErrors` is recommended.
+- Considered and rejected: a notebook (one cell per file; per-cell editors
+  break find/replace, multi-cursor and plain-text editing across sections,
+  and the AI reads plain text), and read-only virtual documents with editing
+  in the real files (Niklas wants to edit in the view).
+
 ## Formal verification (decided 2026-11-29)
 
 Nobody reads the compiler, so machine-checked proofs are the reviewer that
@@ -559,8 +806,8 @@ analysis: formatter can only fix what syntax makes redundant).
   checker with counterexamples, edge preconditions, diagnostics v1.
 - Phase 3 Loop: salsa end-to-end, daemon, persistent cache, test impact, dev
   server reload tiers + reseed, CI budget benchmarks.
-- Phase 4 Editor: LSP, VS Code extension, tree-sitter, cross-wire navigation.
-  Editor parity release-blocking thereafter.
+- Phase 4 Editor: LSP, VS Code extension, tree-sitter, cross-wire navigation,
+  composed views (4.4). Editor parity release-blocking thereafter.
 - Phase 5 LOB breadth: forms, component library, user-context/auth, jobs,
   attachments, audit/outbox, typed queries + cache invalidation, migrations,
   deployment/sandboxed customer modules, localization, wire evolution,
@@ -589,6 +836,8 @@ Invariant syntax: keep `invariant name { ... }` or write it like a member,
 leave as is for now, revisit later). State-space size: the checker explores
 the product of all dimensions explicitly; no limit or budget yet (measure
 against the perf budget when entities grow).
+Composed views (2026-11-29): when to build them (after E3 in the CLI, or
+with the LSP in phase 4); the syntax of named saved views.
 Query syntax details (paging, row-scope weaving, map-reduce declarations);
 shape migration syntax; wire evolution/versioning (clients, services, public
 APIs); identity provider plug points (OIDC, Swedish e-id); interop fences (JS

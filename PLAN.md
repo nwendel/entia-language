@@ -71,6 +71,9 @@ forward; the phase list below stays the full map.
       migrated. Exit: every case passes on both implementations, no
       `sorry`.
 
+Composed views (4.4a) can run any time after E3 if Niklas wants them
+early; the editor half waits for the LSP.
+
 After E3, return to Niklas for the next kind (likely commands calling
 actions, with `requires`/`where`).
 
@@ -176,6 +179,24 @@ is breadth, not risk.
 - [ ] 4.2 VS Code extension + tree-sitter grammar.
 - [ ] 4.3 Cross-wire navigation (screen call <-> server command), rule-aware
       hover (permissions, transitions on entities).
+- [ ] 4.4 Composed views (designed 2026-11-29, CONTEXT "Composed views in
+      the editor"): one editable document per slice query from a focus
+      declaration (command -> its actions and their entities; entity ->
+      its actions; state; counterexample path), saved back as file
+      creates, deletes, renames and modifies.
+      - 4.4a Core, no editor: SPEC section (view format, `//@` reserved,
+        slice rules, save plan, refusals), compose/split/plan in Rust,
+        `entia view <declaration>` and `entia view --apply`, conformance
+        cases for compose, split and every save outcome, round-trip
+        property test. Needs E3 (actions); command slices land with
+        commands. Exit: cases green, round-trip law holds over every
+        conformance source.
+      - 4.4b VS Code: `entia:` FileSystemProvider, LSP overlays and
+        position mapping, diagnostics on views, one-WorkspaceEdit saves
+        with confirmation for deletes and renames, three-way conflicts,
+        views tree and "Open view" commands. Needs 4.1 and 4.2. Exit:
+        scripted VS Code integration tests for every save outcome and
+        conflict case; check after a view edit within the 200 ms budget.
 - Gate: editor parity is release-blocking for everything after this.
 
 ## Phase 5 — LOB breadth (each lands with spec + conformance + skills-doc)
