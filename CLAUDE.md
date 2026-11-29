@@ -1,0 +1,12 @@
+# Entia — instructions for AI sessions
+
+Before any work: read docs/CONTEXT.md (complete design state and decisions)
+and PLAN.md (phases, working rules, exit criteria).
+
+Non-negotiable working rules:
+- Spec first: no feature before its SPEC.md section exists.
+- Every behavior lands with conformance tests; every bug becomes a regression
+  test before the fix.
+- One milestone per session, ending green.
+- Performance budgets are CI-tested invariants (see PLAN.md).
+- Decisions that change the design go into docs/CONTEXT.md in the same session.
