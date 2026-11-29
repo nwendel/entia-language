@@ -38,8 +38,8 @@ Every declaration is one of a fixed set, each with compiler-enforced rules:
 | entity | Identity, mutable, tracked, persistable; equality by id; referenced (never embedded) |
 | function | Pure, no effects, usable in shared code |
 | query | Reads entities/external systems, changes nothing |
-| change | The only way an entity is mutated: a named, declared change (`change Order.confirm(...)`), one per file, in the entity's owning group; edits fields and/or moves state tags |
-| command | Coordinates writes: loads entities, calls declared changes on one or many; never sets fields directly; one transaction; permissions/validation/audit apply here |
+| action | The only way an entity is created, changed or deleted: a named, declared action (`action Order.confirm(...)`, `action Order.place(...) new`, `action Order.purge() delete`), one per file, in the entity's owning group; edits fields and/or moves state tags |
+| command | Coordinates writes: loads entities, calls declared actions on one or many; never sets fields directly; one transaction; permissions/validation/audit apply here |
 | job | Command triggered by schedule, event, or instance-scheduled action |
 | event | Immutable record of something that happened |
 | screen / component | Client UI (Elm-style) |
@@ -140,43 +140,59 @@ entity Order {
 
 Niklas: "I like that we have clear definitions for how an entity can be
 mutated"; "all mutations go through this, no setting of single properties
-from commands"; changes live outside the entity "based on my idea that only
-what matters gets opened".
+from commands"; mutations live outside the entity "based on my idea that
+only what matters gets opened".
 
-- One concept, the **change**: a named, declared way an entity can be
-  mutated. A change may edit fields (assign, list append/remove, set an
-  Option), move one or more state tags, or both. A transition is no longer a
-  separate declaration; it is the tag-moving part of a change. The entity's
-  `transitions` block is replaced by changes (SPEC §7.12, implemented in E3).
-- Every mutation after construction goes through a declared change. Commands never set a field
+- One concept, the **action**: a named, declared way an entity can be
+  created, changed or deleted, written with the single keyword `action`
+  (decided 2026-11-29, replacing separate `change` / `create` / `delete`
+  keywords). A plain action changes an existing entity: it may edit fields
+  (assign, list append/remove, set an Option), move one or more state tags,
+  or both. A transition is no longer a separate declaration; it is the
+  tag-moving part of an action. The entity's `transitions` block is
+  replaced by actions (SPEC §7.12, implemented in E3).
+- Creation is an action marked `new`, deletion an action marked `delete`;
+  the marker sits after the parameter list. Niklas chose one keyword with
+  markers over three keywords so that "how can an Order be touched" is one
+  list (`action Order.*`), one file kind, one rule set.
+- Every mutation goes through a declared action. Commands never set a field
   directly and there are no generated setters; even a plain edit is a
-  (small) declared change.
-- Changes are top-level declarations, one per file, tied to the entity by
+  (small) declared action.
+- Actions are top-level declarations, one per file, tied to the entity by
   name, and must live in the entity's owning group (the ownership rule:
-  other groups call changes through commands but cannot declare new ones).
+  other groups call actions through commands but cannot declare new ones).
   The entity file says what the entity is (data, states, invariants); the
-  change files say how it can change. Reading or fixing one change opens two
-  small files, not every change; counterexamples name the change files on
-  their path.
+  action files say how it can be created, changed and deleted. Reading or
+  fixing one action opens two small files, not every action;
+  counterexamples name the action files on their path.
 - Sketch (syntax not final beyond SPEC §7.12):
 
 ```
 // Order.entia
 entity Order {
     lines: List<OrderLine>,
-    lifecycle: state { Draft {}, Placed { placement: Placement, }, Confirmed { placement: Placement, confirmedBy: User, }, },
+    lifecycle: state { Draft {}, Placed { placement: Placement, }, Confirmed { placement: Placement, confirmedBy: User, }, Cancelled {}, },
     invariant ...,
 }
 
+// OrderPlace.entia
+action Order.place(customer: Customer, p: Placement) new {
+    customer: customer,
+    lifecycle: Placed { placement: p, },
+}
+
 // OrderConfirm.entia
-change Order.confirm(by: User) {
+action Order.confirm(by: User) {
     lifecycle: Placed -> Confirmed { confirmedBy: by, },
 }
 
 // OrderAddLine.entia
-change Order.addLine(line: OrderLine) when lifecycle is Draft {
+action Order.addLine(line: OrderLine) when lifecycle is Draft {
     lines.append(line),
 }
+
+// OrderPurge.entia
+action Order.purge() delete when lifecycle is Cancelled
 
 command confirmOrder(id: Order.id) requires confirmOrders {
     let order = load(id)?,
@@ -184,40 +200,41 @@ command confirmOrder(id: Order.id) requires confirmOrders {
 }
 ```
 
-- Checking: each change is one model-checker step. Its `when` is the guard,
-  its tag moves fire together (a change may move several dimensions at once,
-  e.g. `cancel` moving lifecycle and fulfillment). A change with no tag move
-  leaves the abstract state unchanged, so it cannot break a tag invariant.
-  The checker collects every `change Order.*` in the program; editing a
-  change body without touching its `when` or moves does not rerun the model
-  check.
-- `where` (data preconditions) sit on changes, over-approximated in the
+- Checking: each plain action is one model-checker step. Its `when` is the
+  guard, its tag moves fire together (an action may move several dimensions
+  at once, e.g. `cancel` moving lifecycle and fulfillment). An action with
+  no tag move leaves the abstract state unchanged, so it cannot break a tag
+  invariant. The checker collects every `action Order.*` in the program;
+  editing an action body without touching its `when` or moves does not
+  rerun the model check.
+- Creation: a `new` action sets every top-level field and chooses the start
+  state of each dimension (default: the first listed); it has no `when`.
+  Commands never build entities ad hoc; they call a `new` action. The model
+  checker's initial states are the start states of all `new` actions, which
+  settles "creating an entity in a later state".
+- Deletion (decided 2026-11-29, was open): a `delete` action, optionally
+  guarded by `when`, with no body. In the checker it is a step to "gone", so
+  it cannot break a tag invariant, but it gets dead-action warnings like
+  any other action. What happens to references to a deleted entity is
+  decided with references.
+- `where` (data preconditions) sit on actions, over-approximated in the
   model checker, and give the client per-entity can-checks. Data rules are
-  checked after each change / at command commit; rules spanning entities
+  checked after each action / at command commit; rules spanning entities
   are command-level data rules.
 - Commands may touch many entities in one transaction; they coordinate,
   check permissions, and emit events.
+- Loading from the database bypasses actions: hydration writes the stored
+  properties directly. That is runtime machinery, not user code, and not
+  expressible in Entia. Consequence: stored data is trusted to have been
+  produced by actions; shape migrations must preserve the invariants (a
+  later concern).
 - Rejected alternatives: commands editing fields directly (no clear
   definition of mutations); a separate pure `operation` kind beside
   transitions (two concepts for one thing); a `changes { }` block inside the
-  entity (every task opens the whole entity); changes declared from any group
-  (other groups could add mutation paths).
-- Construction from code follows the same pattern (Niklas, 2026-11-29): a
-  declared **create**, `create Order.place(customer: Customer, ...) {
-  customer: customer, lifecycle: Placed { placement: p, }, }`, one per file,
-  owning group only. It sets every top-level field and chooses the start
-  state of each dimension (default: the first listed). Commands never build
-  entities ad hoc; they call a create. The model checker's initial states
-  are the start states of all creates, which settles "creating an entity in
-  a later state".
-- Loading from the database bypasses creates and changes: hydration writes
-  the stored properties directly. That is runtime machinery, not user code,
-  and not expressible in Entia. Consequence: stored data is trusted to have
-  been produced by creates and changes; shape migrations must preserve the
-  invariants (a later concern).
-- Open: deletion. Proposed to follow the same pattern (`delete
-  Order.purge() when lifecycle is Cancelled`, one per file, owning group),
-  not yet confirmed.
+  entity (every task opens the whole entity); mutations declared from any
+  group (other groups could add mutation paths); separate `change`,
+  `create` and `delete` keywords (superseded the same day by one `action`
+  keyword with `new` / `delete` markers).
 
 ## Permissions and identity
 
@@ -385,9 +402,9 @@ of the trusted definitions a human must review, and the trusted runtime base.
   (parse/format/type-check), E2 (model checker + Lean reference); see PLAN.md.
 - Decisions made in SPEC.md v0 while doing this:
   - File extension `.entia`; CLI `entia check <dir> [--format json]`.
-  - The first listed state of a dimension is its initial state. Open: how
-    commands create entities in a later state (`create` may name allowed
-    initial states).
+  - The first listed state of a dimension is its initial state. Settled
+    2026-11-29: entities start where their `new` action puts them (see
+    "Mutation model").
   - No hyphenated names (decided 2026-11-29, replacing kebab-case from E0):
     invariants, and later permissions and other rule-like names, are
     lowerCamel like fields (`noShippingCancelled`, `approveTrackVideo`).
@@ -553,8 +570,8 @@ budgets are CI invariants; production backend never in the AI loop.
 
 Reusable entity parts (proposed 2026-11-29, not confirmed): a standalone
 `machine` used as a dimension type, invariants proved once, users may only
-add `when` guards to its changes (restriction preserves invariants); a
-`part` bundling fields, rules, machines and its own changes, pulled in with
+add `when` guards to its actions (restriction preserves invariants); a
+`part` bundling fields, rules, machines and its own actions, pulled in with
 `use`.
 Invariant syntax: keep `invariant name { ... }` or write it like a member,
 `name: invariant { ... }`, to match the dimension syntax (Niklas, 2026-11-29:

@@ -100,3 +100,11 @@ Commands, queries, functions, screens, permissions, `requires`/`where` on
 transitions, `in`, `rule`, `scope`, `audit`, nested state machines. Using
 them gives `E0900 not-yet-supported`. Do not work around it; leave the
 construct out.
+
+Coming in E3 (SPEC §7.12), not usable yet: the `transitions` block is
+replaced by top-level `action` declarations, one per file, in the entity's
+group. `action Order.confirm(by: User) { lifecycle: Placed -> Confirmed {
+confirmedBy: by, }, }` changes an entity, `action Order.place(...) new {
+... }` creates one and sets its start states, and `action Order.purge()
+delete when lifecycle is Cancelled` deletes one. Commands will only call
+actions, never set fields.
