@@ -1,0 +1,347 @@
+# Entia — Complete Design Context
+
+Handoff document for the Entia project. Captures the full design state, decisions
+with rationale, codebase validations, prior art, build plan, and open questions
+as of 2026-11-29. Repo: `C:\Dev\projects\entia-language`. Companion artifact:
+"LOB Language — Design Notes" (claude.ai artifact 8zSQmw56vzt4FF42dPnf4B).
+
+## What Entia is
+
+A statically typed, declaration-first programming language for general
+line-of-business (LOB) applications, designed for AI authorship. One language on
+server and client; shared types and validation across the wire. Motto: *entia
+non sunt multiplicanda praeter necessitatem* (Occam). The human steers by taste
+and acceptance-by-use; the AI writes all code; spec + conformance suite +
+diagnostics are the entire quality system.
+
+Core principles:
+- Facts are declared; sequences are imperative; every imperative island has
+  exactly one job (update functions are the only writers of UI state; commands
+  the only writers of entities; pure functions compute).
+- One way to do things: no macros, no operator overloading, no user build-time
+  code, canonical formatter, no abbreviations in names (word-list checked, small
+  sanctioned list: id, url, http).
+- Everything checkable is checked at compile time. Enforcement hierarchy:
+  unrepresentable by types > proven over the graph > checked at the declared
+  edge. Nothing below (no mid-body business-rule failures).
+- Explicit code over generation; declarative rules fence the explicit code
+  (~70% declarative / 30% imperative).
+- The AI edit→check loop is the primary performance metric of the language.
+
+## Kinds of things
+
+Every declaration is one of a fixed set, each with compiler-enforced rules:
+
+| Kind | Rules |
+| --- | --- |
+| value | Immutable, structural equality (Money, DateRange). Embedded in documents. |
+| entity | Identity, mutable, tracked, persistable; equality by id; referenced (never embedded) |
+| function | Pure, no effects, usable in shared code |
+| query | Reads entities/external systems, changes nothing |
+| command | Only writer of entities; one transaction; permissions/validation/audit apply here |
+| job | Command triggered by schedule, event, or instance-scheduled action |
+| event | Immutable record of something that happened |
+| screen / component | Client UI (Elm-style) |
+| permission | Declared guard referenced by code |
+
+No services: each function/command/query stands alone with its own contract
+(one thing per file). Effects are a small fixed capability set (Db, Http, Dom,
+Time, Random, Log...) declared in signatures, checked against
+shared/server/client placement.
+
+## Groups, files, browsing
+
+- One thing per file, plain text, path = identity, group derived from top-level
+  folder. Git/GitHub native — no custom VCS (Unison's codebase store is the
+  cautionary tale).
+- Groups are coarse business areas (~5–20 per app; ~20 at Blåappen scale), for
+  enforcement: entity ownership (only the owning group's commands mutate its
+  entities) and declared acyclic dependencies (`may use`). Reads mostly free;
+  owning group can mark fields private. Organization/browsing is NOT groups'
+  job.
+- Browsing is always dynamic: the language server computes views (by group,
+  entity, relationship, task); named saved views shareable and double as AI
+  context. CI bot summarizes structural changes in PRs (new dependencies,
+  loosened permissions).
+- Cross-group references are group-qualified at use sites
+  (`invoicing.approveInvoice`) — greppable, no aliasing, no re-exports/barrels.
+
+## Syntax
+
+- Braces for blocks (decided 2026-11-29 over significant whitespace: a
+  formatter can rebuild layout from braces, while a misindent in whitespace
+  syntax is valid code with silently changed meaning — the one failure the
+  compile-fix loop never catches). Formatter owns all layout.
+- Mandatory trailing commas; diff-stable constructs; prefix multi-line strings
+  (Zig-style); parentheses for calls; pipeline `|>`; keywords over symbols.
+- No null, no exceptions: Result/Option, exhaustive match, `?` propagation,
+  declared closed error sets.
+- Everything the LSP knows must be reconstructable from the files alone
+  (mandatory signatures, explicit effects) — no with-LSP/without-LSP split.
+
+## Entities and state
+
+- State machines built in, statechart-style. Each state carries its own fields;
+  reading state data requires matching the state; transitions are typed
+  constructors (moving to Approved demands the approval facts). Shared facts
+  live in value bundles that carry forward automatically when names/types line
+  up (e.g. `submission: Submission`).
+- Multiple independent state dimensions per entity (e.g. lifecycle + payment +
+  fulfillment). Dependent sub-machines nest as fields inside the states where
+  they exist (depth 2 max; deeper suggests a separate entity). Transitions
+  leaving a sub-machine's scope must guard, carry, or explicitly close it.
+- Combination invariants over state tags are proof obligations: the compiler
+  model-checks reachability over the transition graph and refuses to compile a
+  violating program, producing the counterexample path. Guards used in proofs
+  reference other dimensions' tags only (decidability).
+- Data conditions are declared preconditions, evaluated before the command body,
+  surfaced to the client as derived can-checks (disabled buttons with reasons).
+- Attachments are first-class: binary blobs saved atomically with the document,
+  typed streaming endpoints (HTTP range), `drops <attachment>` on transitions.
+- Entity-to-entity fields are references by construction (no `ref` keyword —
+  the kind system decides embedded vs referenced). Loading ("include") is
+  expressed in queries/commands, not declarations.
+
+Example:
+
+```
+entity Order {
+  in commerce,
+  number: String unique,
+  customer: Customer,
+  lines: List<OrderLine>,
+  rule totalCoversLines,
+  state lifecycle {
+    Draft {},
+    Placed    { placement: Placement },
+    Confirmed { placement: Placement, confirmedBy: User },
+    Cancelled { placement: Placement, reason: String },
+  }
+  state payment { Unpaid {}, Authorized { authorization: PaymentReference },
+    Captured { authorization: PaymentReference, capturedAt: Instant }, ... }
+  state fulfillment { NotShipped {}, Shipped { shipment: Shipment }, ... }
+  transitions {
+    lifecycle: Placed -> Confirmed requires confirm-order,
+    payment: Captured -> Refunded requires refund-payment(limit)
+      where order.total <= limit,
+    fulfillment: NotShipped -> Shipped requires ship-order
+      when lifecycle is Confirmed and payment is Captured,
+  }
+  invariant no-shipping-cancelled {
+    not (fulfillment is Shipped | Delivered and lifecycle is Cancelled),
+  }
+  scope customer-visibility { customer.owner == user.id unless see-all-orders, }
+  audit full,
+}
+```
+
+## Permissions and identity
+
+- Permission-based, never role-based in code. Permissions are declared things
+  owned by groups; roles are runtime data (admin-created bundles). Permission
+  implication is declared (`approve-track-video implies administrator`).
+- Compiler knows the catalog: dead-permission warnings, "what does X unlock"
+  queries, auto-derived client enable/hide from the same declarations.
+- Scoped permissions: parameterized grants (`approve-invoice(limit: Money)`)
+  and row-scope rules on entities, enforced in every query automatically.
+- Queries carry the same three layers as commands: call permission, row scope,
+  field visibility (`visible-with see-margins`).
+- Read audit is opt-in per query/entity (`audit reads`, retention declared);
+  write audit per-entity default. Audit is never code — the runtime writes
+  records from declarations (legally mandated in healthcare; Blåappen's
+  BusinessLogEntry validates).
+- `context user` is a language-defined ambient binding whose shape the app
+  declares as a tagged union of caller kinds (Anonymous, Patient, Professional,
+  System...). Scopes match kinds exhaustively — adding a kind refuses to
+  compile until every scope decides what it may see. Commands declare caller
+  kind (`requires Professional with assess-referral`) and narrow `user` in the
+  body. Jobs declare authority explicitly: `runs as system` / `runs as
+  scheduledBy`. The context is claims, not a loaded entity; a declared populate
+  function is where context and User entity meet. Pure functions cannot see
+  `user`.
+
+## Client model
+
+- Elm's architecture, not its syntax or purity: per-screen model, closed
+  message union (the screen's interaction contract), one update function as the
+  only writer — with direct mutation allowed inside update (centralization, not
+  immutability, is the discipline). Cross-screen state in a small shared app
+  model.
+- `bind model.field` sugar generates field-change messages and update cases
+  (kills Elm's input boilerplate) while staying in the message stream, so
+  replay/time-travel stays sound.
+- Screens own the loop; components are view-level with typed inputs/events;
+  compiler generates screen↔component routing (no foldChild hand-wiring).
+- Remote data is `Loading | Failed | Ready`, exhaustively matched — unhandled
+  loading/error states are compile errors. `fetch command into Message` re-
+  enters the loop as data.
+- Forms are a language construct bound to a command's input type: fields,
+  validation, per-field errors derived from shared declarations; same rules
+  client- and server-side.
+- Standard component library (tables, forms, dialogs, navigation) with
+  accessibility and keyboard handling done; theming via design tokens. Typed
+  routes. JS-interop hatch behind a typed interface.
+- Automatic query cache invalidation: compiler knows which entities every
+  command writes and every query reads → precise refetch, no annotations
+  (improves on Wasp's mechanism).
+
+## Persistence (RavenDB only)
+
+- Entity = document root; values and owned lists embed; entity references are
+  ids by construction. Command = Raven session = one atomic SaveChanges; change
+  tracking is the mutation semantics; optimistic concurrency via change vectors
+  → typed conflict errors.
+- `audit full` maps to revisions; events/jobs map to subscriptions; typed query
+  syntax compiles to RQL; declared static indexes including map-reduce and
+  computed/dynamic fields (Traxible's buildable-track filter is the stress
+  test); full-text search built in.
+- Events emitted by a command persist in the command's transaction (outbox in
+  the same session); cross-group handlers consume afterward — ownership and
+  atomicity both hold. Raven discouraging multi-aggregate transactions is
+  healthy pressure toward events.
+
+## Execution model (WASM)
+
+- Substrate: WASM (WasmGC) on server and client. No JS on the server. A thin
+  host (C# or Node — owns the RavenDB client) implements the effect interface
+  as capability imports: the sandbox enforces at runtime what the compiler
+  proves statically. All nondeterminism crosses this boundary → record/replay
+  of production commands and whole UI sessions.
+- Things are compile/cache units (content-hashed artifacts); groups are
+  compile-time constructs only; the deployable is the link unit — one fused
+  core module (component-model boundaries are shared-nothing/copy, so they
+  exist only where that is already the declared semantics: between deployables
+  (wire/events) and around untrusted per-customer modules).
+- Client: model/update/view logic in WASM; fixed thin JS runtime (evolved
+  Foldkit) catches events, calls update, applies returned patches — one
+  crossing per interaction. Per-screen modules lazy-load.
+- Deployment declarations assign groups to deployables; monolith first, split
+  by recompiling. Compiler checks split feasibility and names the queries that
+  pin groups together. Services may share the RavenDB server; ownership keeps
+  collections effectively private.
+- Dev loop reload tiers decided by interface hashes: body edit → incremental
+  relink (target tens of ms); additive shape change → hot with defaults;
+  breaking entity change → reseed dev database from declarative seeds (dev data
+  disposable by design). Client state survives relink via message replay.
+- Risk to spike in phase 1: WasmGC + component-model maturity in server
+  runtimes, incremental-link latency. Fallback: emit C# against the same host
+  interface (architecture is target-swappable).
+
+## Toolchain
+
+- Written in Rust: rowan (error-tolerant lossless syntax trees), salsa
+  (incremental queries), lsp-server — the rust-analyzer stack; arena/index-based
+  ASTs avoid borrow-checker churn. Rationale: construction speed is explicitly
+  not a priority; the shipped daemon/LSP latency is; rustc is a free second
+  reviewer for AI-authored code nobody reads. Conformance suite stays
+  implementation-agnostic (port path open).
+- Compiler and editor share one front end; error-tolerant parsing from day one;
+  editor-quality milestones are release blockers (Wasp's post-mortem: tooling
+  debt killed their DSL).
+- Incremental everything: daemon + persistent cache; `check` split from
+  `build`; the production backend is never in the AI loop. Budgets as
+  CI-tested invariants: check after body edit p95 < 200 ms at 5,000 things;
+  impacted-test loop < 2 s.
+- Diagnostics: structured JSON, root-cause-first, cascades collapsed, suggested
+  fixes, token-lean (an AI reader pays per token). Language server doubles as
+  the AI query interface (what's in scope, who calls this, what does this rule
+  unlock) and as the "file system" for dynamic browsing.
+- Tests deterministic by construction: every effect supplied explicitly
+  (`using time = time.fixed(...)`); formatter-propagated effect annotations
+  (Ronacher).
+
+## Validations against real codebases
+
+**Traxible** (user's Gravitrax catalog app: C#/.NET 10, FastEndpoints, RavenDB,
+Foldkit Elm-style TS client): concepts map 1:1. Features folders = 6 groups
+with the predicted dependency DAG; behavior-first entities with status guards =
+state dimensions (TrackVideo is the showcase: status-dependent fields, hand
+EnsureStatus guards); endpoints = commands (hand-written 409 precondition
+checks become generated); permission classes with `IPermission<Administrator>`
+= catalog + implication; UserEvent closed hierarchy + JSON discriminator
+registry = tagged unions with generated encoding; Foldkit = the client model.
+Gaps it exposed → attachments, map-reduce indexes, permission implication,
+transactional outbox, declarative seeding, auth as customizable flow.
+
+**Blåappen** (large Swedish healthcare platform: ~4,700 server files, Vue
+client, EF/SQL 189 migrations, Cosmic/Webdoc/Inera SOAP/FHIR integrations):
+confirms at scale. Questionnaire carries Status + ConfirmationStatus +
+AlertHandleStatus (multi-dimension state proven; constructor guards like
+"publish spec only when Scheduled" = state-carried data); BusinessLogEntry =
+legally mandated read audit; form/document definitions are a fluent C# builder
+DSL straining against the host language (declarations natively in Entia);
+~20 ScheduledAction classes = instance-level job scheduling; Ehrintegration as
+separate deployable confirms the deployment design. New requirements it
+exposed → localization (typed catalogs per locale AND audience:
+patient/professional/admin), audiences (the user-context union), instance
+scheduling, versioned user-facing definitions, per-customer modules.
+
+## Prior art (and what to take)
+
+- **Wasp** (nearest relative; retreated from its DSL to a TS SDK 2026-05 —
+  post-mortem: tooling debt was the "final nail"; value was concepts, not
+  syntax). Steal: concept inventory (auth, entities, queries/actions, jobs,
+  crons, email), cache invalidation, auth-with-escape-hatches, one-command
+  deploy.
+- Typed full-stack academic languages: Ur/Web, Links, Opa, Eliom — proved
+  shared types; none targeted LOB.
+- LOB languages at scale: SAP ABAP, Microsoft X++, Salesforce Apex (vendor
+  prisons); 4GLs (Clarion, Progress ABL, PowerBuilder, FoxPro) — the original
+  declarative-LOB wave, killed by platform shifts.
+- Platforms: lsFusion, Jmix, OutSystems, Mendix — validate built-in concerns;
+  not languages.
+- Structured code: Unison (custom VCS cautionary tale), Darklang, Smalltalk,
+  JetBrains MPS. Client: Elm, Foldkit.
+- AI-first 2025–26 wave (all general-purpose, none LOB): nanolang, Anka
+  (arXiv 2512.23214), ll-lang, Synapse; essays: Ronacher "A Language for
+  Agents" (2026-02), Simon Willison on LLMs lowering language-launch costs.
+- The combination — AI-first + LOB-specific + full-stack typed + real
+  language — appears unclaimed.
+
+Ronacher's agent findings incorporated: results over exceptions; no macros; no
+barrels/aliasing; greppability; dependency-aware builds; one uniform
+pass/fail command; effect markers with formatter propagation; effect-mocked
+tests; trailing commas/diff stability; braces over whitespace (we agreed after
+analysis: formatter can only fix what syntax makes redundant).
+
+## Build plan (summary — full detail in PLAN.md in the repo)
+
+- Phase 0 Foundations: repo layout (Rust workspace), SPEC.md v0 (grammar,
+  kinds, semantics contract, diagnostics format), conformance harness, AI
+  authoring doc (SKILL.md style).
+- Phase 1 Vertical slice (go/no-go): lexer/parser/formatter; checker subset;
+  host interface v0 + thin host; WasmGC spike with recorded verdict; client
+  spike (one screen, patch applier, one wire call); mini-invoices example.
+- Phase 2 Checkers: ownership, DAG, permission catalog, reachability model
+  checker with counterexamples, edge preconditions, diagnostics v1.
+- Phase 3 Loop: salsa end-to-end, daemon, persistent cache, test impact, dev
+  server reload tiers + reseed, CI budget benchmarks.
+- Phase 4 Editor: LSP, VS Code extension, tree-sitter, cross-wire navigation.
+  Editor parity release-blocking thereafter.
+- Phase 5 LOB breadth: forms, component library, user-context/auth, jobs,
+  attachments, audit/outbox, typed queries + cache invalidation, migrations,
+  deployment/sandboxed customer modules, localization, wire evolution,
+  record/replay debugger.
+- Phase 6 Dogfood: rebuild a Traxible slice; agent benchmarks; feed back into
+  spec.
+
+Working rules: spec first; tests are memory (every bug → regression test);
+one green milestone per session; fresh-eyes review by non-author agents;
+budgets are CI invariants; production backend never in the AI loop.
+
+## Open questions
+
+Query syntax details (paging, row-scope weaving, map-reduce declarations);
+shape migration syntax; wire evolution/versioning (clients, services, public
+APIs); identity provider plug points (OIDC, Swedish e-id); interop fences (JS
+components, .NET libraries, SOAP/FHIR clients); configuration values;
+declarative seeding details; localization design; audiences; instance
+scheduling syntax; versioned form/document definitions; per-customer feature
+configuration; WasmGC/component-model maturity (phase 1 spike decides).
+
+## Naming
+
+Language: **Entia** (Latin plural of *ens* — "entities"; Occam's razor motto).
+Repo folder named `entia-language` because an unrelated C# game-dev ECS
+framework already uses "Entia". File extension and CLI naming to be settled in
+phase 0 (candidates: `.entia`, `entia check/test/build`).
