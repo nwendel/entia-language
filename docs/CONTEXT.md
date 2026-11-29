@@ -121,16 +121,16 @@ entity Order {
     Captured { authorization: PaymentReference, capturedAt: Instant }, ... }
   state fulfillment { NotShipped {}, Shipped { shipment: Shipment }, ... }
   transitions {
-    lifecycle: Placed -> Confirmed requires confirm-order,
-    payment: Captured -> Refunded requires refund-payment(limit)
+    lifecycle: Placed -> Confirmed requires confirmOrder,
+    payment: Captured -> Refunded requires refundPayment(limit)
       where order.total <= limit,
-    fulfillment: NotShipped -> Shipped requires ship-order
+    fulfillment: NotShipped -> Shipped requires shipOrder
       when lifecycle is Confirmed and payment is Captured,
   }
-  invariant no-shipping-cancelled {
+  invariant noShippingCancelled {
     not (fulfillment is Shipped | Delivered and lifecycle is Cancelled),
   }
-  scope customer-visibility { customer.owner == user.id unless see-all-orders, }
+  scope customerVisibility { customer.owner == user.id unless seeAllOrders, }
   audit full,
 }
 ```
@@ -139,13 +139,13 @@ entity Order {
 
 - Permission-based, never role-based in code. Permissions are declared things
   owned by groups; roles are runtime data (admin-created bundles). Permission
-  implication is declared (`approve-track-video implies administrator`).
+  implication is declared (`approveTrackVideo implies administrator`).
 - Compiler knows the catalog: dead-permission warnings, "what does X unlock"
   queries, auto-derived client enable/hide from the same declarations.
-- Scoped permissions: parameterized grants (`approve-invoice(limit: Money)`)
+- Scoped permissions: parameterized grants (`approveInvoice(limit: Money)`)
   and row-scope rules on entities, enforced in every query automatically.
 - Queries carry the same three layers as commands: call permission, row scope,
-  field visibility (`visible-with see-margins`).
+  field visibility (`visibleWith seeMargins`).
 - Read audit is opt-in per query/entity (`audit reads`, retention declared);
   write audit per-entity default. Audit is never code — the runtime writes
   records from declarations (legally mandated in healthcare; Blåappen's
@@ -154,7 +154,7 @@ entity Order {
   declares as a tagged union of caller kinds (Anonymous, Patient, Professional,
   System...). Scopes match kinds exhaustively — adding a kind refuses to
   compile until every scope decides what it may see. Commands declare caller
-  kind (`requires Professional with assess-referral`) and narrow `user` in the
+  kind (`requires Professional with assessReferral`) and narrow `user` in the
   body. Jobs declare authority explicitly: `runs as system` / `runs as
   scheduledBy`. The context is claims, not a loaded entity; a declared populate
   function is where context and User entity meet. Pure functions cannot see
@@ -304,9 +304,12 @@ of the trusted definitions a human must review, and the trusted runtime base.
   - The first listed state of a dimension is its initial state. Open: how
     commands create entities in a later state (`create` may name allowed
     initial states).
-  - Kebab-case names (invariants, later permissions) are single tokens; a
-    `-` joins only between lowercase parts. Consequence: binary minus is
-    always written with spaces (the formatter does this anyway).
+  - No hyphenated names (decided 2026-11-29, replacing kebab-case from E0):
+    invariants, and later permissions and other rule-like names, are
+    lowerCamel like fields (`noShippingCancelled`, `approveTrackVideo`).
+    Reason: a `-` inside names made spacing significant (`a-b` vs `a - b`),
+    which is exactly the kind of rule an AI author trips over. Underscores
+    stay banned, so camelCase is the only way to join words.
   - Values may hold entity-typed fields (as references). A value may contain
     itself only through `List`, `Option`, or an entity reference.
   - `unique` only on top-level entity fields of type String, Int, Date.
@@ -317,6 +320,30 @@ of the trusted definitions a human must review, and the trusted runtime base.
     tried in declaration order; each violated invariant reported once.
   - Diagnostics positions: duplicates at the second occurrence, E0300 at the
     invariant name, E0101 just after the member.
+- Decisions made while building E1 (2026-11-29):
+  - Parser: hand-written recursive descent over a lossless rowan tree.
+    Every member (field, dimension, state, transition, invariant) is an
+    error-recovery unit: one syntax error per member, recovery at the next
+    `,` or `}`, and the broken member is dropped from all checks.
+  - Cascade collapsing: a syntax error in a member that also holds a
+    lexer-reported token is not reported; names of declarations whose header
+    is broken, and of reserved-kind declarations, are never "unknown";
+    unknown-state checks are skipped when a state of that dimension was
+    dropped.
+  - Missing comma before `}` or before a member on the next line is E0101
+    and parsing continues; elsewhere a missing comma is E0100.
+  - Diagnostics carry `fix` edits (closest name for unknown types,
+    dimensions and states; renamed casing for wrong name classes; inserted
+    comma) and `related` (first occurrence of duplicates).
+  - Built-in type names are predeclared (declaring `String` is E0200);
+    E0208 is reported once per value cycle, at its first file in path order.
+  - Formatter layout: declarations, dimensions, `transitions` and invariants
+    are multi-line with one member per line; fields, states, transitions and
+    tag expressions are one-line (`Placed { placement: Placement, }`). Entity
+    members are grouped fields / dimensions / transitions / invariants with
+    a blank line between groups. Comments travel with the member that follows
+    them; comments inside one-line constructs move to the line before.
+  - E0999 (the E0 placeholder) is retired and never reused.
 - Conformance cases carry the milestone that must pass them; later ones run
   as pending, tracked like `sorry`.
 - Lean 4.24.0 in `proofs/`, core library only (no Mathlib yet; add it when a

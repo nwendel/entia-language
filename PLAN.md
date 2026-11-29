@@ -38,9 +38,12 @@ forward; the phase list below stays the full map.
       and runner with cases for E0–E2 (0.3), authoring doc (0.4), Core IR v0
       entities fragment in SPEC.md §11 and Lean (0.5, 0.6), lexer.
       Exit: `scripts/check.sh` green; E1/E2 cases pending.
-- [ ] E1 Parse, format, and type-check values and entities (1.1, 1.2 for
-      this subset): rowan parser with recovery, canonical formatter, name
-      resolution, all E1 diagnostics. Exit: every E1 case passes.
+- [x] E1 Parse, format, and type-check values and entities (1.1, 1.2 for
+      this subset): rowan parser with recovery, canonical formatter
+      (`entia format`), name resolution, all E1 diagnostics. Exit: every E1
+      case passes. Done 2026-11-29: 37 E1 cases pass; formatter idempotence
+      and tree/comment preservation tested over every conformance source.
+      Hyphenated (kebab) names dropped in favour of lowerCamel.
 - [ ] E2 State model checker (2.3 for this subset): Rust BFS checker with
       counterexamples and warnings; Rust exports Core IR JSON; the Lean
       reference checker joins the conformance runner as a second
