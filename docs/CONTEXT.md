@@ -38,7 +38,8 @@ Every declaration is one of a fixed set, each with compiler-enforced rules:
 | entity | Identity, mutable, tracked, persistable; equality by id; referenced (never embedded) |
 | function | Pure, no effects, usable in shared code |
 | query | Reads entities/external systems, changes nothing |
-| command | Only writer of entities; one transaction; permissions/validation/audit apply here |
+| change | The only way an entity is mutated: a named, declared change (`change Order.confirm(...)`), one per file, in the entity's owning group; edits fields and/or moves state tags |
+| command | Coordinates writes: loads entities, calls declared changes on one or many; never sets fields directly; one transaction; permissions/validation/audit apply here |
 | job | Command triggered by schedule, event, or instance-scheduled action |
 | event | Immutable record of something that happened |
 | screen / component | Client UI (Elm-style) |
@@ -134,6 +135,89 @@ entity Order {
   audit full,
 }
 ```
+
+## Mutation model (decided 2026-11-29)
+
+Niklas: "I like that we have clear definitions for how an entity can be
+mutated"; "all mutations go through this, no setting of single properties
+from commands"; changes live outside the entity "based on my idea that only
+what matters gets opened".
+
+- One concept, the **change**: a named, declared way an entity can be
+  mutated. A change may edit fields (assign, list append/remove, set an
+  Option), move one or more state tags, or both. A transition is no longer a
+  separate declaration; it is the tag-moving part of a change. The entity's
+  `transitions` block is replaced by changes (SPEC §7.12, implemented in E3).
+- Every mutation after construction goes through a declared change. Commands never set a field
+  directly and there are no generated setters; even a plain edit is a
+  (small) declared change.
+- Changes are top-level declarations, one per file, tied to the entity by
+  name, and must live in the entity's owning group (the ownership rule:
+  other groups call changes through commands but cannot declare new ones).
+  The entity file says what the entity is (data, states, invariants); the
+  change files say how it can change. Reading or fixing one change opens two
+  small files, not every change; counterexamples name the change files on
+  their path.
+- Sketch (syntax not final beyond SPEC §7.12):
+
+```
+// Order.entia
+entity Order {
+    lines: List<OrderLine>,
+    lifecycle: state { Draft {}, Placed { placement: Placement, }, Confirmed { placement: Placement, confirmedBy: User, }, },
+    invariant ...,
+}
+
+// OrderConfirm.entia
+change Order.confirm(by: User) {
+    lifecycle: Placed -> Confirmed { confirmedBy: by, },
+}
+
+// OrderAddLine.entia
+change Order.addLine(line: OrderLine) when lifecycle is Draft {
+    lines.append(line),
+}
+
+command confirmOrder(id: Order.id) requires confirmOrders {
+    let order = load(id)?,
+    order.confirm(user)?,
+}
+```
+
+- Checking: each change is one model-checker step. Its `when` is the guard,
+  its tag moves fire together (a change may move several dimensions at once,
+  e.g. `cancel` moving lifecycle and fulfillment). A change with no tag move
+  leaves the abstract state unchanged, so it cannot break a tag invariant.
+  The checker collects every `change Order.*` in the program; editing a
+  change body without touching its `when` or moves does not rerun the model
+  check.
+- `where` (data preconditions) sit on changes, over-approximated in the
+  model checker, and give the client per-entity can-checks. Data rules are
+  checked after each change / at command commit; rules spanning entities
+  are command-level data rules.
+- Commands may touch many entities in one transaction; they coordinate,
+  check permissions, and emit events.
+- Rejected alternatives: commands editing fields directly (no clear
+  definition of mutations); a separate pure `operation` kind beside
+  transitions (two concepts for one thing); a `changes { }` block inside the
+  entity (every task opens the whole entity); changes declared from any group
+  (other groups could add mutation paths).
+- Construction from code follows the same pattern (Niklas, 2026-11-29): a
+  declared **create**, `create Order.place(customer: Customer, ...) {
+  customer: customer, lifecycle: Placed { placement: p, }, }`, one per file,
+  owning group only. It sets every top-level field and chooses the start
+  state of each dimension (default: the first listed). Commands never build
+  entities ad hoc; they call a create. The model checker's initial states
+  are the start states of all creates, which settles "creating an entity in
+  a later state".
+- Loading from the database bypasses creates and changes: hydration writes
+  the stored properties directly. That is runtime machinery, not user code,
+  and not expressible in Entia. Consequence: stored data is trusted to have
+  been produced by creates and changes; shape migrations must preserve the
+  invariants (a later concern).
+- Open: deletion. Proposed to follow the same pattern (`delete
+  Order.purge() when lifecycle is Cancelled`, one per file, owning group),
+  not yet confirmed.
 
 ## Permissions and identity
 
@@ -467,29 +551,11 @@ budgets are CI invariants; production backend never in the AI loop.
 
 ## Open questions
 
-Mutation model (discussed 2026-11-29, NOT decided; Niklas: "needs more
-thought"). Agreed direction so far: transitions are only for state changes;
-other mutations exist (field edits, list append/remove, setting an Option,
-create/delete); edits must stay open by default, with any restriction
-opt-in (Niklas: don't limit ourselves). Field data is not in the abstract
-state (SPEC §7.4), so edits never affect tag invariants; data rules are
-checked at command commit. Commands may touch many entities in one
-transaction. Open: whether single-entity changes get their own kind.
-Alternatives discussed:
-- Commands only: commands do everything, transitions checked inside command
-  bodies; least ceremony, proofs and reuse per command.
-- Operations plus commands: a pure `operation` (one entity in, changed
-  entity out) is the only place transitions fire and restricted fields
-  change, and owns `where`; commands coordinate operations and may edit
-  unrestricted fields directly. Local proofs, reusable, client can-checks.
-- Operations for all writes: every entity change goes through an operation;
-  stricter.
-Possible opt-in field restrictions (names provisional): `editable when <tag
-expr>`, `fixed`, `appendOnly`.
 Reusable entity parts (proposed 2026-11-29, not confirmed): a standalone
 `machine` used as a dimension type, invariants proved once, users may only
-add `when` guards (restriction preserves invariants); a `part` bundling
-fields, rules and machines, pulled in with `use`.
+add `when` guards to its changes (restriction preserves invariants); a
+`part` bundling fields, rules, machines and its own changes, pulled in with
+`use`.
 Invariant syntax: keep `invariant name { ... }` or write it like a member,
 `name: invariant { ... }`, to match the dimension syntax (Niklas, 2026-11-29:
 leave as is for now, revisit later). State-space size: the checker explores

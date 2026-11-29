@@ -54,8 +54,21 @@ forward; the phase list below stays the full map.
       Rust-vs-Lean differential test; both theorems proved. Dimension
       syntax changed to `name: state { ... }`.
 
-After E2, return to Niklas for the next kind (likely commands, so
-transitions get `requires`/`where` and entities can change).
+- [ ] E3 Changes replace transitions (proposed 2026-11-29, SPEC §7.12):
+      top-level `change Entity.name(params) when ... { moves, edits }`
+      and `create Entity.name(params) { fields, start states }`
+      declarations, one per file, same group as the entity (creates give
+      the model checker its initial states); multi-file
+      entity resolution; model-checker step = change (several dimensions
+      may move at once); target-state fields supplied or carried; field
+      edits limited to params (`f = p`, `list.append(p)`) until expressions
+      exist; `transitions` block removed with a migrating fix; Lean
+      StateGraph step generalised and E2 theorems re-proved; E2 cases
+      migrated. Exit: every case passes on both implementations, no
+      `sorry`.
+
+After E3, return to Niklas for the next kind (likely commands calling
+changes, with `requires`/`where`).
 
 ## Phase 0 — Foundations
 

@@ -266,12 +266,48 @@ state (`W0301 unreachable-state`, at the state's name); a transition that is
 enabled in no reachable abstract state (`W0302 dead-transition`, at the
 transition's dimension name).
 
-7.10 Data guards (`where`, preconditions) arrive with commands. They will be
+7.10 Data guards (`where`, preconditions) arrive with changes (§7.12). They will be
 over-approximated as "may be true" in the abstraction, which keeps §7.8 sound
 (a counterexample may then be spurious, never a missed violation).
 
 7.11 Nested sub-machines (dimensions inside states) are reserved
 (`E0900`).
+
+7.12 **Changes (decided 2026-11-29; replaces the `transitions` block in
+E3).** Until E3, §3 and §7.3–§7.9 apply as written. From E3:
+
+7.12.1 Every mutation of an entity is a **change**: a top-level declaration
+`change Entity.name(params) [when tag_expr] { member, }`, one per file.
+A change must be declared in the same group as its entity (group = top-level
+folder, CONTEXT "Groups"). Change names are unique per entity. Commands
+mutate entities only by calling changes; they never assign fields.
+
+7.12.2 Members of a change body are **tag moves** `d: A | B -> C [{ field:
+param, }]` and **field edits** (assignment, list append/remove, setting an
+Option; expressions arrive with functions). A change has at most one move
+per dimension. Fields of the target state that have the same name and type
+in every source state carry forward; the others must be supplied in the
+move. The `when` guard must not mention a dimension the change moves.
+
+7.12.3 Step relation: a change is enabled in σ when σ(d) ∈ S_d for every
+dimension d it moves and its `when` holds in σ; firing sets every moved
+dimension to its target at once. A change with no moves leaves σ unchanged.
+§7.6–§7.9 then apply with "change" for "transition"; a counterexample step
+names the change and its moves. `where` data preconditions belong to changes
+and are over-approximated as in §7.10.
+
+7.12.4 Entities are constructed from code only through a declared
+**create**, `create Entity.name(params) { member, }`, one per file, same
+group as the entity. It sets every top-level field and may choose the start
+state of each dimension (`d: State { field: param, }`); a dimension it does
+not mention starts in its first listed state. Commands never construct
+entities otherwise. The initial abstract states of §7.6 are the start states
+of the entity's creates (with no create declared, the first listed states).
+Loading a stored entity is runtime hydration: it writes the stored
+properties directly and is not a create or a change. Deletion is open.
+
+7.12.5 The `transitions` block is removed in E3 (a diagnostic with a fix
+rewrites it into change declarations).
 
 ## 8. Formatting
 
