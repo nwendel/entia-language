@@ -467,6 +467,29 @@ budgets are CI invariants; production backend never in the AI loop.
 
 ## Open questions
 
+Mutation model (discussed 2026-11-29, NOT decided; Niklas: "needs more
+thought"). Agreed direction so far: transitions are only for state changes;
+other mutations exist (field edits, list append/remove, setting an Option,
+create/delete); edits must stay open by default, with any restriction
+opt-in (Niklas: don't limit ourselves). Field data is not in the abstract
+state (SPEC §7.4), so edits never affect tag invariants; data rules are
+checked at command commit. Commands may touch many entities in one
+transaction. Open: whether single-entity changes get their own kind.
+Alternatives discussed:
+- Commands only: commands do everything, transitions checked inside command
+  bodies; least ceremony, proofs and reuse per command.
+- Operations plus commands: a pure `operation` (one entity in, changed
+  entity out) is the only place transitions fire and restricted fields
+  change, and owns `where`; commands coordinate operations and may edit
+  unrestricted fields directly. Local proofs, reusable, client can-checks.
+- Operations for all writes: every entity change goes through an operation;
+  stricter.
+Possible opt-in field restrictions (names provisional): `editable when <tag
+expr>`, `fixed`, `appendOnly`.
+Reusable entity parts (proposed 2026-11-29, not confirmed): a standalone
+`machine` used as a dimension type, invariants proved once, users may only
+add `when` guards (restriction preserves invariants); a `part` bundling
+fields, rules and machines, pulled in with `use`.
 Invariant syntax: keep `invariant name { ... }` or write it like a member,
 `name: invariant { ... }`, to match the dimension syntax (Niklas, 2026-11-29:
 leave as is for now, revisit later). State-space size: the checker explores
