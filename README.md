@@ -1,0 +1,35 @@
+# Entia
+
+A statically typed, declaration-first programming language for line-of-business
+applications, designed for AI authorship: strict, provable, one way to do
+things, with the same language and types on server and client.
+
+*Entia non sunt multiplicanda praeter necessitatem.*
+
+## What it is
+
+- Fixed kinds of things: `value`, `entity`, `function`, `query`, `command`,
+  `job`, `event`, `screen`, `component`, `permission`. Each kind carries
+  compiler-enforced rules.
+- Declarative facts (entities, state machines, permissions, validation,
+  scopes, audit), imperative islands (command bodies, update functions) with
+  exactly one job each.
+- State dimensions with state-carried data; combination invariants are proved
+  over the transition graph at compile time, with counterexample paths.
+- Permission-based authorization (roles are admin-side data), declared read
+  audit, row scopes woven into every query.
+- Elm-style client (per-screen model / message union / update), compiled to
+  WASM with a thin JS patch-applier runtime.
+- Execution substrate: WASM (WasmGC). Effects are host-interface imports, so
+  the sandbox enforces at runtime what the compiler proves statically.
+  Persistence: RavenDB, behind the host.
+- Toolchain in Rust (rowan + salsa + lsp-server lineage). Incremental
+  everything; the AI edit->check loop is the primary performance metric.
+
+## Status
+
+Phase 0 (foundations). See [PLAN.md](PLAN.md).
+
+Design notes and decision history live in the Claude doc
+"LOB Language - Design Notes" (claude.ai artifact 8zSQmw56vzt4FF42dPnf4B);
+the spec in this repo supersedes it as sections are formalized.
