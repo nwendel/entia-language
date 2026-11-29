@@ -1,5 +1,5 @@
 entity Task {
-    state lifecycle { Open {}, Done {}, },
+    lifecycle: state { Open {}, Done {}, },
     invariant sane {
         lifecycel is Closed or lifecycle is Open | Closd,
     },

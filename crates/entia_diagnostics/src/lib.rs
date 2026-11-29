@@ -49,6 +49,9 @@ pub enum Code {
     ReservedFieldName,
     DuplicateInvariant,
     EmptyDimension,
+    InvariantViolated,
+    UnreachableState,
+    DeadTransition,
     NotYetSupported,
 }
 
@@ -88,12 +91,18 @@ impl Code {
             ReservedFieldName => ("E0215", "reserved-field-name"),
             DuplicateInvariant => ("E0216", "duplicate-invariant"),
             EmptyDimension => ("E0217", "empty-dimension"),
+            InvariantViolated => ("E0300", "invariant-violated"),
+            UnreachableState => ("W0301", "unreachable-state"),
+            DeadTransition => ("W0302", "dead-transition"),
             NotYetSupported => ("E0900", "not-yet-supported"),
         }
     }
 
     pub fn severity(self) -> Severity {
-        Severity::Error
+        match self {
+            Code::UnreachableState | Code::DeadTransition => Severity::Warning,
+            _ => Severity::Error,
+        }
     }
 }
 
@@ -121,6 +130,14 @@ impl Fix {
     }
 }
 
+/// One step of an `E0300` counterexample: `dimension: from -> to` (SPEC.md §7.8).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct PathStep {
+    pub dimension: String,
+    pub from: String,
+    pub to: String,
+}
+
 /// Another location that explains a diagnostic (SPEC.md §10.1).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Related {
@@ -145,6 +162,9 @@ pub struct Diagnostic {
     pub fix: Option<Fix>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub related: Vec<Related>,
+    /// The counterexample of an `E0300`; present (possibly empty) only there.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub path: Option<Vec<PathStep>>,
 }
 
 impl Diagnostic {
@@ -165,7 +185,13 @@ impl Diagnostic {
             found: None,
             fix: None,
             related: Vec::new(),
+            path: None,
         }
+    }
+
+    pub fn with_path(mut self, path: Vec<PathStep>) -> Self {
+        self.path = Some(path);
+        self
     }
 
     pub fn with_found(mut self, found: impl Into<String>) -> Self {
@@ -251,6 +277,22 @@ mod tests {
         assert_eq!(Code::UnexpectedToken.id(), "E0100");
         assert_eq!(Code::NotYetSupported.name(), "not-yet-supported");
         assert_eq!(Code::EmptyDimension.id(), "E0217");
+        assert_eq!(Code::InvariantViolated.id(), "E0300");
+        assert_eq!(Code::DeadTransition.name(), "dead-transition");
+    }
+
+    #[test]
+    fn state_warnings_do_not_reject() {
+        let r = Report::new(vec![
+            Diagnostic::new(Code::UnreachableState, "a.entia", at(1, 1), "x"),
+            Diagnostic::new(Code::DeadTransition, "a.entia", at(2, 1), "x"),
+        ]);
+        assert_eq!(r.verdict, Verdict::Accepted);
+        let r = Report::new(vec![
+            Diagnostic::new(Code::InvariantViolated, "a.entia", at(1, 1), "x").with_path(vec![]),
+        ]);
+        assert_eq!(r.verdict, Verdict::Rejected);
+        assert!(r.to_json().contains("\"path\": []"));
     }
 
     #[test]

@@ -111,15 +111,15 @@ entity Order {
   customer: Customer,
   lines: List<OrderLine>,
   rule totalCoversLines,
-  state lifecycle {
+  lifecycle: state {
     Draft {},
     Placed    { placement: Placement },
     Confirmed { placement: Placement, confirmedBy: User },
     Cancelled { placement: Placement, reason: String },
   }
-  state payment { Unpaid {}, Authorized { authorization: PaymentReference },
+  payment: state { Unpaid {}, Authorized { authorization: PaymentReference },
     Captured { authorization: PaymentReference, capturedAt: Instant }, ... }
-  state fulfillment { NotShipped {}, Shipped { shipment: Shipment }, ... }
+  fulfillment: state { NotShipped {}, Shipped { shipment: Shipment }, ... }
   transitions {
     lifecycle: Placed -> Confirmed requires confirmOrder,
     payment: Captured -> Refunded requires refundPayment(limit)
@@ -344,14 +344,42 @@ of the trusted definitions a human must review, and the trusted runtime base.
     a blank line between groups. Comments travel with the member that follows
     them; comments inside one-line constructs move to the line before.
   - E0999 (the E0 placeholder) is retired and never reused.
+- Dimension syntax (decided 2026-11-29, Niklas): a state dimension is
+  written like a field, `lifecycle: state { Draft {}, Placed {}, }`, not
+  `state lifecycle { ... }`. Reason: a dimension is a property of the entity
+  whose value is one of its states, it shares the field namespace (E0204),
+  and it leaves room for named, reusable state machines later
+  (`lifecycle: OrderLifecycle`). Transitions keep `lifecycle: A -> B`; the
+  `state` keyword or the `->` tells the two apart. The keyword-first form is
+  a syntax error.
+- Decisions made while building E2 (2026-11-29):
+  - The state checks (E0300, W0301, W0302) run only on a program with no
+    errors from the earlier checks; warnings are reported even when an
+    invariant is violated.
+  - E0300 carries the shortest counterexample in `path` (empty when the
+    initial state already violates), the violating state in `found`, and
+    "holds in every reachable state" in `expected`.
+  - `entia core <dir>` prints the Core IR of an accepted program as JSON
+    (SPEC §11.1). `entia --model-checker "<cmd>" check ...` hands the state
+    checks to an external program speaking that JSON (results use
+    transition indices). This is how the Lean reference joins the
+    conformance suite as a second implementation: `proofs/Main.lean` builds
+    `entia-ref`, and `scripts/check.sh` runs every case on both.
+  - A randomized differential test (`crates/entia_check/tests/differential.rs`,
+    400 random entities) compares Rust and Lean results exactly, and checks
+    path validity and minimal length against an independent BFS.
+  - The Lean checker is level-by-level BFS (`levels`/`expand`/`addNew`),
+    chosen because it makes the proofs short; discovery order equals the
+    queue BFS the spec describes.
 - Conformance cases carry the milestone that must pass them; later ones run
   as pending, tracked like `sorry`.
 - Lean 4.24.0 in `proofs/`, core library only (no Mathlib yet; add it when a
   proof needs it). Semantics in `Entia/Core/StateGraph.lean` are trusted
-  definitions; `step_preserves_wf`, `reachable_wf`, and `check_sound` (from
-  `check_complete`) are proved; `check_complete` (per invariant) and
-  `counterexample_valid` (real, shortest path) are open (E2). The W0301/W0302
-  warnings are tested, not verified.
+  definitions; `step_preserves_wf`, `reachable_wf`, `check_complete` (per
+  invariant), `counterexample_valid` (real, shortest path) and `check_sound`
+  are proved (E2, no `sorry`; axioms only propext, Classical.choice,
+  Quot.sound). The W0301/W0302 warnings, the JSON decoding in `Main.lean`
+  and the Rust elaboration into Core are tested, not verified.
 
 ## Validations against real codebases
 
@@ -439,6 +467,11 @@ budgets are CI invariants; production backend never in the AI loop.
 
 ## Open questions
 
+Invariant syntax: keep `invariant name { ... }` or write it like a member,
+`name: invariant { ... }`, to match the dimension syntax (Niklas, 2026-11-29:
+leave as is for now, revisit later). State-space size: the checker explores
+the product of all dimensions explicitly; no limit or budget yet (measure
+against the perf budget when entities grow).
 Query syntax details (paging, row-scope weaving, map-reduce declarations);
 shape migration syntax; wire evolution/versioning (clients, services, public
 APIs); identity provider plug points (OIDC, Swedish e-id); interop fences (JS

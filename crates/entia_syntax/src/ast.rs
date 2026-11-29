@@ -368,7 +368,7 @@ mod tests {
     #[test]
     fn lowers_an_entity() {
         let file = lower_text(
-            "entity Order {\n    n: List<Int> unique,\n    state s { A {}, B { x: Int, }, },\n    transitions { s: A | B -> B when not (t is C) and true, },\n    invariant ij { s is A implies false, },\n}\n",
+            "entity Order {\n    n: List<Int> unique,\n    s: state { A {}, B { x: Int, }, },\n    transitions { s: A | B -> B when not (t is C) and true, },\n    invariant ij { s is A implies false, },\n}\n",
         );
         let decl = file.decl.unwrap();
         assert_eq!(decl.kind, DeclKind::Entity);
@@ -389,7 +389,7 @@ mod tests {
     #[test]
     fn broken_members_are_dropped_and_recorded() {
         let file =
-            lower_text("entity T {\n    a Int,\n    state s { A {}, b {}, },\n    c: Int,\n}");
+            lower_text("entity T {\n    a Int,\n    s: state { A {}, b {}, },\n    c: Int,\n}");
         let decl = file.decl.unwrap();
         assert!(decl.has_broken_members);
         assert_eq!(decl.fields.len(), 1);

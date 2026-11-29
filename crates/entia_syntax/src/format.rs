@@ -291,16 +291,16 @@ mod tests {
 
     #[test]
     fn canonical_layout() {
-        let input = "entity  Order{invariant ab{not(s is A|B),},transitions{s:A->B when t is C,},\nstate s{A{},B{x:List< Int >,y:Int,},},n:String unique,\nstate t {C{},},}";
+        let input = "entity  Order{invariant ab{not(s is A|B),},transitions{s:A->B when t is C,},\ns :state{A{},B{x:List< Int >,y:Int,},},n:String unique,\nt: state {C{},},}";
         let expected = "\
 entity Order {
     n: String unique,
 
-    state s {
+    s: state {
         A {},
         B { x: List<Int>, y: Int, },
     },
-    state t {
+    t: state {
         C {},
     },
 
@@ -359,16 +359,16 @@ value Tag { // open
     #[test]
     fn comments_move_with_reordered_members() {
         let input =
-            "entity T {\n    // about s\n    state s { A {}, },\n    // about n\n    n: Int,\n}\n";
-        let expected = "entity T {\n    // about n\n    n: Int,\n\n    // about s\n    state s {\n        A {},\n    },\n}\n";
+            "entity T {\n    // about s\n    s: state { A {}, },\n    // about n\n    n: Int,\n}\n";
+        let expected = "entity T {\n    // about n\n    n: Int,\n\n    // about s\n    s: state {\n        A {},\n    },\n}\n";
         assert_eq!(fmt(input), expected);
     }
 
     #[test]
     fn header_comments_are_hoisted() {
-        let input = "entity T {\n    state // why\n    s { A {}, }, // after s\n}\n";
+        let input = "entity T {\n    s: // why\n    state { A {}, }, // after s\n}\n";
         let expected =
-            "entity T {\n    // why\n    state s {\n        A {},\n    }, // after s\n}\n";
+            "entity T {\n    // why\n    s: state {\n        A {},\n    }, // after s\n}\n";
         assert_eq!(fmt(input), expected);
         assert_eq!(fmt(expected), expected);
     }

@@ -54,12 +54,12 @@ only exists in some states inside those states.
 entity Order {
     number: String unique,
 
-    state lifecycle {
+    lifecycle: state {
         Draft {},
         Placed { placement: Placement, },
         Cancelled { placement: Placement, reason: String, },
     },
-    state payment {
+    payment: state {
         Unpaid {},
         Captured { capturedAt: Instant, },
     },
@@ -88,6 +88,11 @@ entity Order {
   weakening the invariant.
 - Warnings for unreachable states and transitions that can never fire
   usually mean a missing transition or a contradictory guard.
+- A dimension is written like a field: `lifecycle: state { ... }`. The old
+  keyword-first form `state lifecycle { ... }` is a syntax error.
+- Reading an `E0300`: `path` lists the steps from the initial state
+  (`dimension: From -> To`), `found` the state that breaks the rule. Pick the
+  step that should not have been allowed there and guard it with `when`.
 
 ## Not yet available
 

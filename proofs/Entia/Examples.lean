@@ -3,10 +3,10 @@ import Entia.Core.Check
 /-!
 # Hand-elaborated conformance cases
 
-Core IR for the E2 conformance cases and the showcase entity, checked with
-the reference checker at build time (`#guard`). Until the Rust front end
-exports Core IR (E2), these keep the reference checker and the expected
-results in `conformance/` in agreement by hand.
+Core IR for some E2 conformance cases and the showcase entity, checked with
+the reference checker at build time (`#guard`). The conformance suite now
+runs the reference checker on Rust-exported Core IR for every case (see
+`Main.lean`); these remain as fast build-time smoke tests.
 -/
 
 namespace Entia.Examples
@@ -70,7 +70,7 @@ def startsDone : EntityDecl where
 
 #guard startsDone.summary == ["E0300 startsDone: []", "W0301 lifecycle.Done"]
 
-/-- conformance/invariants/showcase-mutation-shippedMeansPaid -/
+/-- conformance/invariants/showcase-mutation-shipped-means-paid -/
 def shippedUnpaid : EntityDecl where
   name := "Order"
   dims := [dim "lifecycle" ["Draft", "Confirmed"],

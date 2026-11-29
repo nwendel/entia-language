@@ -1,6 +1,6 @@
 entity Task {
     priority: Int,
-    state lifecycle { Open {}, Done {}, },
-    state lifecycle { Active {}, },
-    state priority { Low {}, High {}, },
+    lifecycle: state { Open {}, Done {}, },
+    lifecycle: state { Active {}, },
+    priority: state { Low {}, High {}, },
 }

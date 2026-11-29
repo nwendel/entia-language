@@ -1,0 +1,17 @@
+{
+  "milestone": "E1",
+  "spec": [
+    "3.0",
+    "6.2"
+  ],
+  "description": "Dimension names are lowerName; an UpperName before `: state` is a syntax error with a rename fix.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0100",
+      "file": "Task.entia",
+      "line": 2,
+      "column": 5
+    }
+  ]
+}

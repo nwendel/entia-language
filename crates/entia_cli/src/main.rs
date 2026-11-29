@@ -4,14 +4,18 @@
 //!   parses and checks every `.entia` file under `<dir>`.
 //! - `entia format [--check] <path>...` (SPEC.md §8.1): rewrites files into
 //!   the canonical layout, or lists the files that are not canonical.
+//! - `entia core <dir>` (SPEC.md §11.1): prints the Core IR of an accepted
+//!   program as JSON.
+//! - `entia --model-checker "<command>" check ...` (SPEC.md §11.1): runs the
+//!   state checks of §7.8–§7.9 with an external model checker instead of the
+//!   built-in one (the conformance suite uses this to run the Lean reference).
 
 use entia_diagnostics::{Diagnostic, Report, Verdict};
 use entia_syntax::{ParsedFile, parse_source};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-const USAGE: &str =
-    "usage: entia check <dir> [--format json|text]\n       entia format [--check] <path>...";
+const USAGE: &str = "usage: entia [--model-checker \"<command>\"] check <dir> [--format json|text]\n       entia format [--check] <path>...\n       entia core <dir>";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Format {
@@ -19,11 +23,32 @@ enum Format {
     Text,
 }
 
+/// Which implementation runs the state checks (SPEC.md §7.8–§7.9).
+enum ModelChecker {
+    BuiltIn,
+    External(Vec<String>),
+}
+
 fn main() -> ExitCode {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let mut args: Vec<String> = std::env::args().skip(1).collect();
+    let mut model_checker = ModelChecker::BuiltIn;
+    if args.first().is_some_and(|a| a == "--model-checker") {
+        if args.len() < 2 {
+            eprintln!("{USAGE}");
+            return ExitCode::from(2);
+        }
+        let command: Vec<String> = args[1].split_whitespace().map(String::from).collect();
+        if command.is_empty() {
+            eprintln!("{USAGE}");
+            return ExitCode::from(2);
+        }
+        model_checker = ModelChecker::External(command);
+        args.drain(..2);
+    }
     let result = match args.split_first() {
-        Some((command, rest)) if command == "check" => run_check(rest),
+        Some((command, rest)) if command == "check" => run_check(rest, &model_checker),
         Some((command, rest)) if command == "format" => run_format(rest),
+        Some((command, rest)) if command == "core" => run_core(rest),
         Some((command, _)) => Err(format!("unknown command `{command}`\n{USAGE}")),
         None => Err(USAGE.to_string()),
     };
@@ -39,7 +64,7 @@ fn main() -> ExitCode {
 
 // ---- check -------------------------------------------------------------
 
-fn run_check(args: &[String]) -> Result<bool, String> {
+fn run_check(args: &[String], model_checker: &ModelChecker) -> Result<bool, String> {
     let mut dir = None;
     let mut format = Format::Text;
     let mut iter = args.iter();
@@ -57,7 +82,7 @@ fn run_check(args: &[String]) -> Result<bool, String> {
         }
     }
     let dir = dir.ok_or(USAGE)?;
-    let report = check(&dir)?;
+    let report = check(&dir, model_checker)?;
     match format {
         Format::Json => println!("{}", report.to_json()),
         Format::Text => print_text(&report),
@@ -87,7 +112,47 @@ fn source_files(dir: &Path) -> Result<Vec<(String, PathBuf)>, String> {
     Ok(named)
 }
 
-fn check(dir: &Path) -> Result<Report, String> {
+fn run_core(args: &[String]) -> Result<bool, String> {
+    let [dir] = args else {
+        return Err(USAGE.to_string());
+    };
+    let front = front_end(Path::new(dir))?;
+    if front.has_errors() {
+        print_text(&Report::new(front.diagnostics));
+        return Ok(false);
+    }
+    let program = front.with_files(|files| entia_check::core::elaborate(files).program);
+    println!(
+        "{}",
+        serde_json::to_string_pretty(&program).expect("Core IR serializes")
+    );
+    Ok(true)
+}
+
+/// Parsed and front-end-checked files (SPEC.md §1–§7.3).
+struct FrontEnd {
+    lowered: Vec<(String, entia_syntax::ast::SourceFile)>,
+    diagnostics: Vec<Diagnostic>,
+}
+
+impl FrontEnd {
+    fn has_errors(&self) -> bool {
+        self.diagnostics
+            .iter()
+            .any(|d| d.severity == entia_diagnostics::Severity::Error)
+    }
+
+    fn with_files<T>(&self, f: impl FnOnce(&[entia_check::File<'_>]) -> T) -> T {
+        let files: Vec<entia_check::File<'_>> = self
+            .lowered
+            .iter()
+            .map(|(path, syntax)| entia_check::File { path, syntax })
+            .collect();
+        f(&files)
+    }
+}
+
+fn front_end(dir: &Path) -> Result<FrontEnd, String> {
     let mut parsed: Vec<(String, ParsedFile)> = Vec::new();
     for (relative, path) in source_files(dir)? {
         let bytes =
@@ -97,18 +162,77 @@ fn check(dir: &Path) -> Result<Report, String> {
     }
     let mut diagnostics: Vec<Diagnostic> = Vec::new();
     let lowered: Vec<_> = parsed
-        .iter()
+        .into_iter()
         .map(|(relative, file)| {
             diagnostics.extend(file.diagnostics.iter().cloned());
-            (relative.as_str(), file.lower())
+            let syntax = file.lower();
+            (relative, syntax)
         })
         .collect();
-    let files: Vec<entia_check::File<'_>> = lowered
-        .iter()
-        .map(|(path, syntax)| entia_check::File { path, syntax })
-        .collect();
-    diagnostics.extend(entia_check::check(&files));
-    Ok(Report::new(diagnostics))
+    let mut front = FrontEnd {
+        lowered,
+        diagnostics,
+    };
+    let more = front.with_files(entia_check::check);
+    front.diagnostics.extend(more);
+    Ok(front)
+}
+
+/// The front end, then — only for a program without errors — the state
+/// checks of SPEC.md §7.8–§7.9.
+fn check(dir: &Path, model_checker: &ModelChecker) -> Result<Report, String> {
+    let mut front = front_end(dir)?;
+    if !front.has_errors() {
+        let elaborated = front.with_files(entia_check::core::elaborate);
+        let results = match model_checker {
+            ModelChecker::BuiltIn => elaborated
+                .program
+                .entities
+                .iter()
+                .map(entia_check::model::check_entity)
+                .collect(),
+            ModelChecker::External(command) => external_model_check(command, &elaborated.program)?,
+        };
+        front
+            .diagnostics
+            .extend(entia_check::model::diagnostics(&elaborated, &results)?);
+    }
+    Ok(Report::new(front.diagnostics))
+}
+
+/// Runs an external model checker: Core IR JSON on stdin, one result per
+/// entity as a JSON array on stdout (SPEC.md §11.1).
+fn external_model_check(
+    command: &[String],
+    program: &entia_check::core::Program,
+) -> Result<Vec<entia_check::model::EntityResult>, String> {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+    let mut child = Command::new(&command[0])
+        .args(&command[1..])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("cannot run model checker `{}`: {e}", command[0]))?;
+    let input = serde_json::to_vec(program).expect("Core IR serializes");
+    if let Err(e) = child.stdin.take().expect("piped stdin").write_all(&input) {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err(format!("cannot write to model checker: {e}"));
+    }
+    let output = child
+        .wait_with_output()
+        .map_err(|e| format!("model checker failed: {e}"))?;
+    if !output.status.success() {
+        return Err(format!(
+            "model checker exited with {}: {}",
+            output.status,
+            String::from_utf8_lossy(&output.stderr)
+        ));
+    }
+    serde_json::from_slice(&output.stdout)
+        .map_err(|e| format!("model checker printed no valid result ({e})"))
 }
 
 fn collect(dir: &Path, files: &mut Vec<PathBuf>) -> std::io::Result<()> {
@@ -132,6 +256,14 @@ fn print_diagnostic(d: &Diagnostic) {
         "{}:{}:{}: {severity}[{}] {}",
         d.file, d.span.start.line, d.span.start.column, d.code, d.message
     );
+    if let Some(path) = &d.path {
+        for step in path {
+            println!("    {}: {} -> {}", step.dimension, step.from, step.to);
+        }
+        if let Some(found) = &d.found {
+            println!("    reaches {found}");
+        }
+    }
 }
 
 fn print_text(report: &Report) {

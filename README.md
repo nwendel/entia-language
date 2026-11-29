@@ -28,8 +28,9 @@ things, with the same language and types on server and client.
 
 ## Status
 
-Entities track, milestones E0 (groundwork) and E1 (parse, format,
-type-check values and entities) done; E2 (state model checker) is next. See [PLAN.md](PLAN.md),
+Entities track, milestones E0 (groundwork), E1 (parse, format, type-check
+values and entities) and E2 (state model checker, with a proved Lean
+reference checker) done; the next kind is Niklas's call. See [PLAN.md](PLAN.md),
 [SPEC.md](SPEC.md), and [docs/AUTHORING.md](docs/AUTHORING.md).
 
 Run everything with `scripts/check.sh` (needs Rust; Lean via elan for the

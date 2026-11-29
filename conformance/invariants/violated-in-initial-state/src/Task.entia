@@ -1,4 +1,4 @@
 entity Task {
-    state lifecycle { Open {}, Done {}, },
+    lifecycle: state { Open {}, Done {}, },
     invariant startsDone { lifecycle is Done, },
 }

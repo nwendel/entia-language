@@ -1,0 +1,28 @@
+{
+  "milestone": "E2",
+  "spec": [
+    "7.8"
+  ],
+  "description": "The counterexample is a shortest path: the direct `Triaged -> Closed` beats the longer route through earlier-declared transitions.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0300",
+      "file": "Ticket.entia",
+      "line": 10,
+      "column": 15,
+      "path": [
+        {
+          "dimension": "stage",
+          "from": "New",
+          "to": "Triaged"
+        },
+        {
+          "dimension": "stage",
+          "from": "Triaged",
+          "to": "Closed"
+        }
+      ]
+    }
+  ]
+}

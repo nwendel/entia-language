@@ -14,6 +14,8 @@ version = "0.0.0"
 dependencies = [
  "entia_diagnostics",
  "entia_syntax",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

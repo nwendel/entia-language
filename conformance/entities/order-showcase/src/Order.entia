@@ -5,18 +5,18 @@ entity Order {
     lines: List<OrderLine>,
     note: Option<String>,
 
-    state lifecycle {
+    lifecycle: state {
         Draft {},
         Placed { placement: Placement, },
         Confirmed { placement: Placement, confirmedAt: Instant, },
         Cancelled { placement: Placement, reason: String, },
     },
-    state payment {
+    payment: state {
         Unpaid {},
         Captured { capturedAt: Instant, },
         Refunded { refundedAt: Instant, },
     },
-    state fulfillment {
+    fulfillment: state {
         NotShipped {},
         Shipped { shippedAt: Date, },
         Delivered { deliveredAt: Date, },

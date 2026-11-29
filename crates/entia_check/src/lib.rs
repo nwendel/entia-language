@@ -3,6 +3,9 @@
 //! already dropped there, and the checker skips diagnostics that would only
 //! repeat an earlier error (cascade collapsing, SPEC.md §10.1).
 
+pub mod core;
+pub mod model;
+
 use entia_diagnostics::{Code, Diagnostic, Fix, Span};
 use entia_syntax::ast::{Decl, DeclKind, Dimension, Expr, Field, Name, SourceFile, TypeRef};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -670,7 +673,7 @@ mod tests {
     #[test]
     fn field_dimension_clash_in_either_order() {
         assert_eq!(
-            codes(&[("T.entia", "entity T { state p { A {}, }, p: Int, }")]),
+            codes(&[("T.entia", "entity T { p: state { A {}, }, p: Int, }")]),
             ["E0204"]
         );
     }
@@ -682,7 +685,7 @@ mod tests {
             Vec::<&str>::new()
         );
         assert_eq!(
-            codes(&[("T.entia", "entity T { state s { A { id: Int, }, }, }")]),
+            codes(&[("T.entia", "entity T { s: state { A { id: Int, }, }, }")]),
             ["E0215"]
         );
     }
@@ -692,7 +695,7 @@ mod tests {
         assert_eq!(
             codes(&[(
                 "T.entia",
-                "entity T { a: Int unique, b: Date unique, c: Option<String> unique, state s { A { d: String unique, }, }, }"
+                "entity T { a: Int unique, b: Date unique, c: Option<String> unique, s: state { A { d: String unique, }, }, }"
             )]),
             ["E0211", "E0211"]
         );
@@ -729,7 +732,7 @@ mod tests {
         assert_eq!(
             codes(&[(
                 "T.entia",
-                "entity T { state s { A {}, }, invariant i { s is A or t is A or s is B, }, }"
+                "entity T { s: state { A {}, }, invariant i { s is A or t is A or s is B, }, }"
             )]),
             ["E0205", "E0206"]
         );
@@ -740,7 +743,7 @@ mod tests {
         assert_eq!(
             codes(&[(
                 "T.entia",
-                "entity T { state s { A {}, }, transitions { x: Q -> R, }, }"
+                "entity T { s: state { A {}, }, transitions { x: Q -> R, }, }"
             )]),
             ["E0205"]
         );
@@ -752,7 +755,7 @@ mod tests {
         assert_eq!(
             codes(&[(
                 "T.entia",
-                "entity T { state s { b {}, }, transitions { s: A -> B, }, }"
+                "entity T { s: state { b {}, }, transitions { s: A -> B, }, }"
             )]),
             Vec::<&str>::new()
         );

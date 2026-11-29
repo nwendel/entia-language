@@ -1,6 +1,6 @@
 entity Task {
-    state lifecycle { Open {}, Done {}, },
-    state review { Pending {}, Approved {}, },
+    lifecycle: state { Open {}, Done {}, },
+    review: state { Pending {}, Approved {}, },
     transitions {
         lifecycle: Open -> Closed,
         review: Pending -> Approved,

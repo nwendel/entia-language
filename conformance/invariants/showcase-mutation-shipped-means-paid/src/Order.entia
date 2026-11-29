@@ -1,7 +1,7 @@
 entity Order {
-    state lifecycle { Draft {}, Confirmed {}, },
-    state payment { Unpaid {}, Captured {}, },
-    state fulfillment { NotShipped {}, Shipped {}, },
+    lifecycle: state { Draft {}, Confirmed {}, },
+    payment: state { Unpaid {}, Captured {}, },
+    fulfillment: state { NotShipped {}, Shipped {}, },
     transitions {
         lifecycle: Draft -> Confirmed,
         fulfillment: NotShipped -> Shipped when lifecycle is Confirmed,

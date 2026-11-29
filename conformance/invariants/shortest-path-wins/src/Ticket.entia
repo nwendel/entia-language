@@ -1,0 +1,11 @@
+entity Ticket {
+    stage: state { New {}, Triaged {}, Planned {}, Started {}, Closed {}, },
+    transitions {
+        stage: New -> Triaged,
+        stage: Triaged -> Planned,
+        stage: Planned -> Started,
+        stage: Started -> Closed,
+        stage: Triaged -> Closed,
+    },
+    invariant neverClosed { not (stage is Closed), },
+}

@@ -658,16 +658,21 @@ fn value_member(p: &mut Parser<'_>) -> SyntaxKind {
     }
 }
 
+/// `name: state { ... }` is a state dimension (SPEC.md §3).
+fn at_state_dim(p: &Parser<'_>) -> bool {
+    at_field(p) && p.nth_kind(2) == Some(TokenKind::Keyword(Keyword::State))
+}
+
 fn entity_member(p: &mut Parser<'_>) -> SyntaxKind {
     match p.peek_kind() {
+        _ if at_state_dim(p) => state_dim(p),
         Some(TokenKind::LowerName) => field(p),
         _ if at_field(p) => field(p),
-        Some(TokenKind::Keyword(Keyword::State)) => state_dim(p),
         Some(TokenKind::Keyword(Keyword::Transitions)) => transitions(p),
         Some(TokenKind::Keyword(Keyword::Invariant)) => invariant(p),
         Some(k) if is_unsupported_member(k) => unsupported_member(p),
         _ => {
-            p.error_unexpected("a field, `state`, `transitions`, or `invariant`");
+            p.error_unexpected("a field, a state dimension, `transitions`, or `invariant`");
             SyntaxKind::Error
         }
     }
@@ -719,8 +724,9 @@ fn type_ref(p: &mut Parser<'_>) {
 }
 
 fn state_dim(p: &mut Parser<'_>) -> SyntaxKind {
-    p.bump(); // state
     p.expect_name(NameClass::Lower);
+    p.expect(TokenKind::Colon, "`:`");
+    p.expect(TokenKind::Keyword(Keyword::State), "`state`");
     if p.expect(TokenKind::LeftBrace, "`{`") {
         p.list(state_case);
         p.close_brace();
@@ -922,7 +928,7 @@ mod tests {
 
     #[test]
     fn lossless() {
-        let text = "/// doc\nentity T { // c\n  a: List<Int> unique,\n  state s { A {}, B { x: Int, }, },\n  transitions { s: A | B -> B when not (s is A), },\n  invariant ij { true implies false or true, },\n}\n";
+        let text = "/// doc\nentity T { // c\n  a: List<Int> unique,\n  s: state { A {}, B { x: Int, }, },\n  transitions { s: A | B -> B when not (s is A), },\n  invariant ij { true implies false or true, },\n}\n";
         let (root, diagnostics) = parse_text(text);
         assert!(diagnostics.is_empty(), "{diagnostics:?}");
         assert_eq!(root.text().to_string(), text);

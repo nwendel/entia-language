@@ -1,7 +1,7 @@
 entity Person {
     name: String,
     name: String,
-    state membership {
+    membership: state {
         Guest {},
         Member { since: Date, since: Date, },
     },

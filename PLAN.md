@@ -44,12 +44,15 @@ forward; the phase list below stays the full map.
       case passes. Done 2026-11-29: 37 E1 cases pass; formatter idempotence
       and tree/comment preservation tested over every conformance source.
       Hyphenated (kebab) names dropped in favour of lowerCamel.
-- [ ] E2 State model checker (2.3 for this subset): Rust BFS checker with
+- [x] E2 State model checker (2.3 for this subset): Rust BFS checker with
       counterexamples and warnings; Rust exports Core IR JSON; the Lean
       reference checker joins the conformance runner as a second
       implementation; prove `check_complete` and `counterexample_valid` (2.6
       for this subset). Exit: every case passes on both implementations;
-      no `sorry` in `proofs/Entia/Core/Check.lean`.
+      no `sorry` in `proofs/Entia/Core/Check.lean`. Done 2026-11-29: 9 E2
+      cases (56 total) pass on both implementations; randomized
+      Rust-vs-Lean differential test; both theorems proved. Dimension
+      syntax changed to `name: state { ... }`.
 
 After E2, return to Niklas for the next kind (likely commands, so
 transitions get `requires`/`where` and entities can change).

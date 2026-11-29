@@ -1,5 +1,5 @@
 entity Task {
-    state lifecycle { Open {}, Done {}, },
+    lifecycle: state { Open {}, Done {}, },
     transitions {
         lifecycle: Open -> Done when lifecycle is Open,
     },

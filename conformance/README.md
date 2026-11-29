@@ -44,8 +44,15 @@ target/debug/entia-conformance --impl target/debug/entia
 ```
 
 The runner calls `<impl> check <case>/src --format json` for every case. Any
-command with that interface can be tested, which is how the Lean reference
-implementation joins in E2.
+command with that interface can be tested. The second implementation is the
+Rust front end with the Lean reference model checker (SPEC.md §11.1):
+
+```
+(cd proofs && lake build)
+target/debug/entia-conformance --impl "target/debug/entia --model-checker proofs/.lake/build/bin/entia-ref"
+```
+
+`scripts/check.sh` runs every case on both.
 
 `IMPLEMENTED` names the milestone the implementation has reached. Cases up to
 it must pass; later cases run as **pending**. They are reported, not failed,

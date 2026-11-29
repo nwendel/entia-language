@@ -1,6 +1,6 @@
 entity Order {
     in commerce,
-    state lifecycle { Draft {}, Placed {}, },
+    lifecycle: state { Draft {}, Placed {}, },
     transitions {
         lifecycle: Draft -> Placed requires placeOrder,
     },

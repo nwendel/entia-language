@@ -1,0 +1,17 @@
+{
+  "milestone": "E1",
+  "spec": [
+    "3",
+    "3.0"
+  ],
+  "description": "A state dimension is written `name: state { ... }`; the keyword-first form `state name { ... }` is a syntax error at `state`.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0100",
+      "file": "Task.entia",
+      "line": 2,
+      "column": 5
+    }
+  ]
+}

@@ -66,3 +66,26 @@ fn format_rewrites_and_check_mode_detects() {
     assert_eq!(code, 1);
     assert!(out.contains("E0100"), "{out}");
 }
+
+#[test]
+fn check_reports_counterexample_and_core_exports_ir() {
+    let dir = scratch("states");
+    std::fs::write(
+        dir.join("Task.entia"),
+        "entity Task {\n    lifecycle: state { Open {}, Done {}, },\n    transitions {\n        lifecycle: Open -> Done,\n    },\n    invariant staysOpen { lifecycle is Open, },\n}\n",
+    )
+    .unwrap();
+    let path = dir.to_str().unwrap();
+    let (code, out) = entia(&["check", path]);
+    assert_eq!(code, 1);
+    assert!(out.contains("error[E0300]"), "{out}");
+    assert!(out.contains("    lifecycle: Open -> Done"), "{out}");
+    let (code, out) = entia(&["core", path]);
+    assert_eq!(code, 0);
+    let ir: serde_json::Value = serde_json::from_str(&out).expect("Core IR is JSON");
+    assert_eq!(ir["entities"][0]["transitions"][0]["guard"]["lit"], true);
+    assert_eq!(ir["entities"][0]["invariants"][0]["expr"]["is"][1][0], 0);
+    assert_eq!(entia(&["--model-checker"]).0, 2);
+    let (code, _) = entia(&["--model-checker", "/nonexistent/checker", "check", path]);
+    assert_eq!(code, 2);
+}

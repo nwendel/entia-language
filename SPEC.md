@@ -1,6 +1,6 @@
 # Entia Language Specification — v0 (entities track)
 
-Status: v0, milestone E1. Covers the **entities track** only: `value` and
+Status: v0, milestone E2. Covers the **entities track** only: `value` and
 `entity` declarations, fields and types, state dimensions with state-carried
 fields, transitions with cross-dimension guards, and invariants over state
 tags. Every other kind is reserved and rejected with `E0900` (see §9).
@@ -92,7 +92,7 @@ entity_member = field | state_dim | transitions | invariant ;
 field         = lowerName ":" type [ "unique" ] ;
 type          = UpperName [ "<" type { "," type } ">" ] ;
 
-state_dim     = "state" lowerName "{" { state_case "," } "}" ;
+state_dim     = lowerName ":" "state" "{" { state_case "," } "}" ;
 state_case    = UpperName "{" { field "," } "}" ;
 
 transitions   = "transitions" "{" { transition "," } "}" ;
@@ -110,6 +110,12 @@ unary         = "not" unary | atom ;
 atom          = lowerName "is" state_set | "true" | "false"
               | "(" tag_expr ")" ;
 ```
+
+3.0 A state dimension is written like a field whose type is a `state { ... }`
+block (`lifecycle: state { Draft {}, Placed {}, }`): a dimension is a property
+of the entity whose value is one of its states. A member that starts with
+`name :` is a state dimension when the next token is `state`, otherwise a
+field.
 
 3.1 Members of an entity may appear in any order; the formatter writes them
 in the order fields, state dimensions, transitions, invariants.
@@ -247,6 +253,13 @@ tries transitions in declaration order. Each violated invariant is reported
 once, in declaration order. Soundness
 theorem: the checker accepts only when no reachable state violates any
 invariant; every reported counterexample is a real path under §7.5.
+
+7.8.1 The checks of §7.8 and §7.9 run only on a program for which the
+earlier checks (§1–§7.3) report no error. Warnings are reported whether or not
+an invariant is violated. An `E0300` diagnostic has the counterexample in
+`path` (empty when the initial state violates the invariant), the violating
+state in `found` (`dimension is State`, joined by `, `), and `expected` "holds
+in every reachable state".
 
 7.9 Warnings (do not reject): a state that occurs in no reachable abstract
 state (`W0301 unreachable-state`, at the state's name); a transition that is
@@ -416,11 +429,34 @@ Elaboration: `implies` becomes `Or (Not a) b`; a missing `when` becomes
 `Lit true`; names in tag expressions and transitions are resolved to indices;
 a `List<E>` of an entity type `E` becomes `List (EntityRef E)`.
 
-Theorem statements (see `proofs/Entia/Core/StateGraph.lean`):
+11.1 **JSON form.** `entia core <dir>` prints the Core program of an
+accepted program (exit 0), or the diagnostics as text (exit 1). Objects use
+the field names above (`Field.type` for its type); a `Type` is one of the
+strings `"bool" "int" "decimal" "string" "date" "instant"` or an object
+`{"list": T}`, `{"option": T}`, `{"valueRef": name}`, `{"entityRef": name}`;
+a `TagExpr` is `{"is": [d, [s, ...]]}`, `{"not": e}`, `{"and": [a, b]}`,
+`{"or": [a, b]}`, or `{"lit": b}`. Indices are 0-based. Values and entities
+appear in file path order.
+
+An external model checker (`entia --model-checker "<command>" check ...`)
+reads this JSON on stdin and prints a JSON array with one object per entity,
+in order: `{"violations": [{"invariant": i, "path": [k, ...]}],
+"unreachable": [[d, s], ...], "dead": [k, ...]}`, where `k` are transition
+indices. `entia` validates the result (indices in range, each path a run of
+enabled transitions ending in a violating state) and renders the diagnostics
+of §7.8–§7.9 from it, so both implementations produce identical reports.
+`proofs/Main.lean` (`entia-ref`) is the Lean reference implementation of this
+interface.
+
+Theorem statements (all proved; see `proofs/Entia/Core/StateGraph.lean` and
+`proofs/Entia/Core/Check.lean`):
 - `step_preserves_wf`: a step from a well-formed abstract state yields a
   well-formed abstract state.
+- `check_complete`: an invariant the checker does not report holds in every
+  reachable abstract state.
 - `check_sound`: if the checker accepts an entity, every invariant holds in
   every reachable abstract state.
 - `counterexample_valid`: every counterexample the checker returns is a path
   of enabled steps from the initial state ending in a state that violates the
-  named invariant.
+  named invariant, and no path of declared transitions reaches a violating
+  state in fewer steps.
