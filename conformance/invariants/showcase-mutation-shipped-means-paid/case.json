@@ -3,7 +3,7 @@
   "spec": [
     "7.8"
   ],
-  "description": "Dropping the payment guard on shipping breaks shipped-means-paid. The never-entered state is also reported as unreachable.",
+  "description": "Dropping the payment guard on shipping breaks shippedMeansPaid. The never-entered state is also reported as unreachable.",
   "verdict": "rejected",
   "diagnostics": [
     {

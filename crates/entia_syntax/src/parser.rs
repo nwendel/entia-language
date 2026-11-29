@@ -1,0 +1,1036 @@
+//! Error-tolerant recursive-descent parser (SPEC.md §3) that builds a lossless
+//! rowan tree. Every token, trivia included, ends up in the tree.
+//!
+//! Error handling (SPEC.md §3.3, §3.4):
+//! - Each member (field, state dimension, state, transition, invariant,
+//!   condition) and the declaration header run in a *scope*. The first syntax
+//!   error in a scope puts it in failed mode: later expectations are no-ops,
+//!   and at the end of the member the parser skips to the next `,` or `}` at
+//!   the same depth. A failed member becomes an `Error` node, which lowering
+//!   drops from all later checks.
+//! - Syntax errors in a scope that also contains a lexer-reported token are
+//!   dropped: the lexical diagnostic is the root cause.
+//! - `E0101` is reported instead of `E0100` when a comma is missing before `}`
+//!   or before a token on a later line; parsing continues as if it were there.
+
+use crate::lexer::{Keyword, Token, TokenKind};
+use crate::syntax_kind::{SyntaxKind, SyntaxNode};
+use entia_diagnostics::{Code, Diagnostic, Fix, Position, Span};
+use rowan::{Checkpoint, GreenNode, GreenNodeBuilder};
+
+/// The result of parsing one file.
+#[derive(Debug, Clone)]
+pub struct Parse {
+    pub green: GreenNode,
+    pub diagnostics: Vec<Diagnostic>,
+}
+
+impl Parse {
+    pub fn syntax(&self) -> SyntaxNode {
+        SyntaxNode::new_root(self.green.clone())
+    }
+}
+
+/// Parses the tokens of one file. `truncated` is set when the file was not
+/// valid UTF-8 and only its valid prefix was lexed; syntax errors are then not
+/// reported (SPEC.md §3.4).
+pub fn parse(file: &str, tokens: &[Token], truncated: bool) -> Parse {
+    let eof = tokens
+        .last()
+        .map(|t| t.span.end)
+        .unwrap_or(Position { line: 1, column: 1 });
+    let mut p = Parser {
+        file,
+        tokens,
+        pos: 0,
+        builder: GreenNodeBuilder::new(),
+        scopes: Vec::new(),
+        out: Vec::new(),
+        last_end: Position { line: 1, column: 1 },
+        eof,
+    };
+    p.source_file();
+    let mut diagnostics = p.out;
+    if truncated {
+        diagnostics.retain(|d| {
+            d.code != Code::UnexpectedToken.id() && d.code != Code::MissingTrailingComma.id()
+        });
+    }
+    Parse {
+        green: p.builder.finish(),
+        diagnostics,
+    }
+}
+
+#[derive(Default)]
+struct Scope {
+    errors: Vec<Diagnostic>,
+    failed: bool,
+    lexical: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum NameClass {
+    Upper,
+    Lower,
+}
+
+impl NameClass {
+    fn kind(self) -> TokenKind {
+        match self {
+            NameClass::Upper => TokenKind::UpperName,
+            NameClass::Lower => TokenKind::LowerName,
+        }
+    }
+
+    fn describe(self) -> &'static str {
+        match self {
+            NameClass::Upper => "an UpperName",
+            NameClass::Lower => "a lowerName",
+        }
+    }
+}
+
+fn is_name(kind: TokenKind) -> bool {
+    matches!(kind, TokenKind::UpperName | TokenKind::LowerName)
+}
+
+fn words(name: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut current = String::new();
+    for c in name.chars() {
+        if c.is_ascii_uppercase() && !current.is_empty() {
+            out.push(std::mem::take(&mut current));
+        }
+        current.push(c.to_ascii_lowercase());
+    }
+    if !current.is_empty() {
+        out.push(current);
+    }
+    out
+}
+
+fn capitalize(word: &str) -> String {
+    let mut chars = word.chars();
+    match chars.next() {
+        Some(first) => first.to_ascii_uppercase().to_string() + chars.as_str(),
+        None => String::new(),
+    }
+}
+
+/// Rewrites a name into another lexical class (SPEC.md §3.4), when possible.
+fn convert_name(name: &str, class: NameClass) -> Option<String> {
+    let words = words(name);
+    if words.is_empty() || !words[0].starts_with(|c: char| c.is_ascii_lowercase()) {
+        return None;
+    }
+    let converted = match class {
+        NameClass::Upper => words.iter().map(|w| capitalize(w)).collect(),
+        NameClass::Lower => {
+            let mut s = words[0].clone();
+            s.extend(words[1..].iter().map(|w| capitalize(w)));
+            s
+        }
+    };
+    (converted != name).then_some(converted)
+}
+
+fn is_declaration_keyword(kind: TokenKind) -> bool {
+    use Keyword::*;
+    matches!(
+        kind,
+        TokenKind::Keyword(
+            Value
+                | Entity
+                | Function
+                | Query
+                | Command
+                | Job
+                | Event
+                | Screen
+                | Component
+                | Permission
+        )
+    )
+}
+
+fn is_unsupported_member(kind: TokenKind) -> bool {
+    use Keyword::*;
+    matches!(kind, TokenKind::Keyword(In | Rule | Scope | Audit))
+}
+
+fn keyword_text(kind: TokenKind, text: &str) -> String {
+    match kind {
+        TokenKind::Keyword(_) => format!("keyword `{text}`"),
+        _ => format!("`{text}`"),
+    }
+}
+
+struct Parser<'a> {
+    file: &'a str,
+    tokens: &'a [Token],
+    pos: usize,
+    builder: GreenNodeBuilder<'static>,
+    scopes: Vec<Scope>,
+    out: Vec<Diagnostic>,
+    last_end: Position,
+    eof: Position,
+}
+
+type Item = fn(&mut Parser<'_>) -> SyntaxKind;
+
+impl Parser<'_> {
+    // ---- token access -------------------------------------------------
+
+    fn is_trivia(token: &Token) -> bool {
+        matches!(
+            token.kind,
+            TokenKind::Whitespace | TokenKind::Comment | TokenKind::DocComment | TokenKind::Error
+        )
+    }
+
+    fn nth_token(&self, n: usize) -> Option<&Token> {
+        self.tokens[self.pos..]
+            .iter()
+            .filter(|t| !Self::is_trivia(t))
+            .nth(n)
+    }
+
+    fn peek(&self) -> Option<&Token> {
+        self.nth_token(0)
+    }
+
+    fn peek_kind(&self) -> Option<TokenKind> {
+        self.peek().map(|t| t.kind)
+    }
+
+    fn nth_kind(&self, n: usize) -> Option<TokenKind> {
+        self.nth_token(n).map(|t| t.kind)
+    }
+
+    fn failed(&self) -> bool {
+        self.scopes.last().is_some_and(|s| s.failed)
+    }
+
+    /// Whether the next significant token has this kind (never in failed mode).
+    fn at(&self, kind: TokenKind) -> bool {
+        !self.failed() && self.peek_kind() == Some(kind)
+    }
+
+    fn at_keyword(&self, keyword: Keyword) -> bool {
+        self.at(TokenKind::Keyword(keyword))
+    }
+
+    fn skip_trivia(&mut self) {
+        while let Some(token) = self.tokens.get(self.pos) {
+            if !Self::is_trivia(token) {
+                break;
+            }
+            if token.kind == TokenKind::Error
+                && let Some(scope) = self.scopes.last_mut()
+            {
+                scope.lexical = true;
+            }
+            self.builder.token(
+                rowan::SyntaxKind(SyntaxKind::from(token.kind) as u16),
+                &token.text,
+            );
+            self.pos += 1;
+        }
+    }
+
+    fn bump(&mut self) {
+        self.skip_trivia();
+        if let Some(token) = self.tokens.get(self.pos) {
+            self.builder.token(
+                rowan::SyntaxKind(SyntaxKind::from(token.kind) as u16),
+                &token.text,
+            );
+            self.last_end = token.span.end;
+            self.pos += 1;
+        }
+    }
+
+    fn start_node(&mut self, kind: SyntaxKind) {
+        self.skip_trivia();
+        self.builder.start_node(rowan::SyntaxKind(kind as u16));
+    }
+
+    fn finish_node(&mut self) {
+        self.builder.finish_node();
+    }
+
+    fn checkpoint(&mut self) -> Checkpoint {
+        self.skip_trivia();
+        self.builder.checkpoint()
+    }
+
+    fn wrap(&mut self, checkpoint: Checkpoint, kind: SyntaxKind) {
+        self.builder
+            .start_node_at(checkpoint, rowan::SyntaxKind(kind as u16));
+        self.builder.finish_node();
+    }
+
+    // ---- diagnostics --------------------------------------------------
+
+    fn current_span(&self) -> Span {
+        match self.peek() {
+            Some(t) => t.span,
+            None => Span {
+                start: self.eof,
+                end: self.eof,
+            },
+        }
+    }
+
+    fn found(&self) -> String {
+        match self.peek() {
+            Some(t) => keyword_text(t.kind, &t.text),
+            None => "end of file".to_string(),
+        }
+    }
+
+    /// Records a diagnostic in the innermost scope (or the output).
+    fn push(&mut self, diagnostic: Diagnostic) {
+        match self.scopes.last_mut() {
+            Some(scope) => scope.errors.push(diagnostic),
+            None => self.out.push(diagnostic),
+        }
+    }
+
+    /// Reports `E0100` at the next token and enters failed mode.
+    fn error_unexpected(&mut self, expected: &str) {
+        self.error_unexpected_with(expected, None);
+    }
+
+    fn error_unexpected_with(&mut self, expected: &str, fix: Option<Fix>) {
+        if self.failed() {
+            return;
+        }
+        let found = self.found();
+        let diagnostic = Diagnostic::new(
+            Code::UnexpectedToken,
+            self.file,
+            self.current_span(),
+            format!("expected {expected}, found {found}"),
+        )
+        .with_expected(expected)
+        .with_found(found)
+        .with_fix(fix);
+        self.push(diagnostic);
+        if let Some(scope) = self.scopes.last_mut() {
+            scope.failed = true;
+        }
+    }
+
+    fn missing_comma(&mut self) {
+        let at = Span {
+            start: self.last_end,
+            end: self.last_end,
+        };
+        let diagnostic = Diagnostic::new(
+            Code::MissingTrailingComma,
+            self.file,
+            at,
+            "every member ends with `,`, the last one too",
+        )
+        .with_expected("`,`")
+        .with_fix(Some(Fix {
+            title: "insert `,`".to_string(),
+            edits: vec![entia_diagnostics::Edit {
+                span: at,
+                text: ",".to_string(),
+            }],
+        }));
+        self.push(diagnostic);
+    }
+
+    fn not_supported(&mut self, what: &str) {
+        let span = self.current_span();
+        let name = self.peek().map(|t| t.text.clone()).unwrap_or_default();
+        let diagnostic = Diagnostic::new(
+            Code::NotYetSupported,
+            self.file,
+            span,
+            format!("{what} `{name}` is not supported yet in the entities track"),
+        )
+        .with_found(name);
+        self.push(diagnostic);
+    }
+
+    fn begin(&mut self) {
+        self.scopes.push(Scope::default());
+    }
+
+    /// Closes a scope; returns whether it failed. Its diagnostics move to the
+    /// enclosing scope unless a lexer-reported token was inside it.
+    fn end(&mut self) -> bool {
+        let scope = self.scopes.pop().expect("balanced scopes");
+        if !scope.lexical {
+            match self.scopes.last_mut() {
+                Some(outer) => outer.errors.extend(scope.errors),
+                None => self.out.extend(scope.errors),
+            }
+        }
+        scope.failed
+    }
+
+    // ---- expectations -------------------------------------------------
+
+    fn expect(&mut self, kind: TokenKind, expected: &str) -> bool {
+        if self.failed() {
+            return false;
+        }
+        if self.peek_kind() == Some(kind) {
+            self.bump();
+            true
+        } else {
+            self.error_unexpected(expected);
+            false
+        }
+    }
+
+    fn expect_name(&mut self, class: NameClass) -> bool {
+        if self.failed() {
+            return false;
+        }
+        match self.peek() {
+            Some(t) if t.kind == class.kind() => {
+                self.bump();
+                true
+            }
+            Some(t) if is_name(t.kind) => {
+                let fix = convert_name(&t.text, class).map(|text| Fix::replace(t.span, text));
+                self.error_unexpected_with(class.describe(), fix);
+                false
+            }
+            _ => {
+                self.error_unexpected(class.describe());
+                false
+            }
+        }
+    }
+
+    /// Skips to the next `,` (consumed) or `}` (not consumed) at depth 0.
+    fn recover(&mut self) {
+        let mut depth = 0usize;
+        while let Some(kind) = self.nth_kind(0) {
+            match kind {
+                TokenKind::Comma if depth == 0 => {
+                    self.bump();
+                    return;
+                }
+                TokenKind::RightBrace | TokenKind::RightParen if depth == 0 => return,
+                TokenKind::LeftBrace | TokenKind::LeftParen => depth += 1,
+                TokenKind::RightBrace | TokenKind::RightParen => depth -= 1,
+                _ => {}
+            }
+            self.bump();
+        }
+    }
+
+    /// Skips tokens up to (not including) one of `stops` at depth 0.
+    fn skip_until(&mut self, stops: &[TokenKind]) {
+        let mut depth = 0usize;
+        while let Some(kind) = self.nth_kind(0) {
+            if depth == 0 && (stops.contains(&kind) || kind == TokenKind::RightBrace) {
+                return;
+            }
+            match kind {
+                TokenKind::LeftBrace | TokenKind::LeftParen => depth += 1,
+                TokenKind::RightBrace | TokenKind::RightParen => depth = depth.saturating_sub(1),
+                _ => {}
+            }
+            self.bump();
+        }
+    }
+
+    // ---- lists and members --------------------------------------------
+
+    /// Parses members up to the closing `}` (not consumed). Returns the start
+    /// position of each member.
+    fn list(&mut self, item: Item) -> Vec<Span> {
+        let mut starts = Vec::new();
+        loop {
+            match self.peek_kind() {
+                None | Some(TokenKind::RightBrace) => return starts,
+                Some(_) => {
+                    starts.push(self.current_span());
+                    self.member(item);
+                }
+            }
+        }
+    }
+
+    /// One member and its trailing comma, in its own scope (module docs).
+    fn member(&mut self, item: Item) {
+        let checkpoint = self.checkpoint();
+        self.begin();
+        let kind = item(self);
+        if !self.failed() {
+            match self.peek() {
+                Some(t) if t.kind == TokenKind::Comma => self.bump(),
+                Some(t) if t.kind == TokenKind::RightBrace => self.missing_comma(),
+                None => {}
+                Some(t) if t.span.start.line > self.last_end.line => self.missing_comma(),
+                Some(_) => self.error_unexpected("`,`"),
+            }
+        }
+        if self.failed() {
+            self.recover();
+        }
+        let failed = self.end();
+        self.wrap(checkpoint, if failed { SyntaxKind::Error } else { kind });
+    }
+
+    /// Ends a braced body: expects `}`.
+    fn close_brace(&mut self) {
+        self.expect(TokenKind::RightBrace, "`}`");
+    }
+
+    // ---- file and declarations ----------------------------------------
+
+    fn source_file(&mut self) {
+        self.builder
+            .start_node(rowan::SyntaxKind(SyntaxKind::SourceFile as u16));
+        match self.peek_kind() {
+            None => {
+                let start = Position { line: 1, column: 1 };
+                self.out.push(Diagnostic::new(
+                    Code::OneDeclarationPerFile,
+                    self.file,
+                    Span { start, end: start },
+                    "the file holds no declaration; it must hold exactly one",
+                ));
+            }
+            Some(_) => self.declaration(),
+        }
+        if let Some(token) = self.peek().cloned() {
+            if is_declaration_keyword(token.kind) {
+                self.out.push(Diagnostic::new(
+                    Code::OneDeclarationPerFile,
+                    self.file,
+                    token.span,
+                    "a file holds exactly one declaration; move this one to its own file",
+                ));
+            } else {
+                self.out.push(
+                    Diagnostic::new(
+                        Code::UnexpectedToken,
+                        self.file,
+                        token.span,
+                        format!(
+                            "expected end of file, found {}",
+                            keyword_text(token.kind, &token.text)
+                        ),
+                    )
+                    .with_expected("end of file")
+                    .with_found(keyword_text(token.kind, &token.text)),
+                );
+            }
+            self.start_node(SyntaxKind::Error);
+            while self.peek().is_some() {
+                self.bump();
+            }
+            self.finish_node();
+        }
+        self.skip_trivia();
+        self.finish_node();
+    }
+
+    fn declaration(&mut self) {
+        match self.peek_kind() {
+            Some(TokenKind::Keyword(Keyword::Value)) => {
+                self.decl(SyntaxKind::ValueDecl, value_member)
+            }
+            Some(TokenKind::Keyword(Keyword::Entity)) => {
+                self.decl(SyntaxKind::EntityDecl, entity_member)
+            }
+            Some(kind) if is_declaration_keyword(kind) => self.unsupported_decl(),
+            _ => {
+                let found = self.found();
+                self.out.push(
+                    Diagnostic::new(
+                        Code::UnexpectedToken,
+                        self.file,
+                        self.current_span(),
+                        format!("expected `value` or `entity`, found {found}"),
+                    )
+                    .with_expected("`value` or `entity`")
+                    .with_found(found),
+                );
+                self.start_node(SyntaxKind::Error);
+                while self.peek().is_some() {
+                    self.bump();
+                }
+                self.finish_node();
+            }
+        }
+    }
+
+    fn decl(&mut self, kind: SyntaxKind, item: Item) {
+        self.start_node(kind);
+        // The header runs in a scope so that a lexical error in it suppresses
+        // syntax errors (SPEC.md §3.4). A bad name does not stop parsing.
+        self.begin();
+        self.bump(); // keyword
+        match self.peek().cloned() {
+            Some(t) if t.kind == TokenKind::UpperName => self.bump(),
+            Some(t) if is_name(t.kind) => {
+                let fix =
+                    convert_name(&t.text, NameClass::Upper).map(|text| Fix::replace(t.span, text));
+                self.error_unexpected_with("an UpperName", fix);
+                self.start_node(SyntaxKind::Error);
+                self.bump();
+                self.finish_node();
+            }
+            _ => self.error_unexpected("an UpperName"),
+        }
+        // Resume normal mode for the body.
+        if let Some(scope) = self.scopes.last_mut() {
+            scope.failed = false;
+        }
+        if self.peek_kind() != Some(TokenKind::LeftBrace) {
+            self.error_unexpected("`{`");
+            self.start_node(SyntaxKind::Error);
+            while self.peek_kind().is_some_and(|k| k != TokenKind::LeftBrace) {
+                self.bump();
+            }
+            self.finish_node();
+        }
+        let has_body = self.peek_kind() == Some(TokenKind::LeftBrace);
+        if has_body {
+            self.bump();
+        }
+        self.end();
+        if has_body {
+            self.list(item);
+            if self.peek_kind() == Some(TokenKind::RightBrace) {
+                self.bump();
+            } else {
+                self.error_unexpected("`}`");
+            }
+        }
+        self.finish_node();
+    }
+
+    fn unsupported_decl(&mut self) {
+        self.not_supported("declaration kind");
+        self.start_node(SyntaxKind::UnsupportedDecl);
+        self.bump();
+        while self.peek_kind().is_some_and(|k| k != TokenKind::LeftBrace) {
+            self.bump();
+        }
+        let mut depth = 0usize;
+        while let Some(kind) = self.peek_kind() {
+            self.bump();
+            match kind {
+                TokenKind::LeftBrace => depth += 1,
+                TokenKind::RightBrace => {
+                    depth -= 1;
+                    if depth == 0 {
+                        break;
+                    }
+                }
+                _ => {}
+            }
+        }
+        self.finish_node();
+    }
+}
+
+// ---- members ---------------------------------------------------------------
+
+/// A name of any class followed by `:` is parsed as a field, so that a field
+/// name of the wrong class gets a rename fix (SPEC.md §3.4).
+fn at_field(p: &Parser<'_>) -> bool {
+    p.peek_kind().is_some_and(is_name) && p.nth_kind(1) == Some(TokenKind::Colon)
+}
+
+fn value_member(p: &mut Parser<'_>) -> SyntaxKind {
+    match p.peek_kind() {
+        Some(k) if is_name(k) => field(p),
+        Some(k) if is_unsupported_member(k) => unsupported_member(p),
+        _ => {
+            p.error_unexpected("a field `name: Type`");
+            SyntaxKind::Error
+        }
+    }
+}
+
+fn entity_member(p: &mut Parser<'_>) -> SyntaxKind {
+    match p.peek_kind() {
+        Some(TokenKind::LowerName) => field(p),
+        _ if at_field(p) => field(p),
+        Some(TokenKind::Keyword(Keyword::State)) => state_dim(p),
+        Some(TokenKind::Keyword(Keyword::Transitions)) => transitions(p),
+        Some(TokenKind::Keyword(Keyword::Invariant)) => invariant(p),
+        Some(k) if is_unsupported_member(k) => unsupported_member(p),
+        _ => {
+            p.error_unexpected("a field, `state`, `transitions`, or `invariant`");
+            SyntaxKind::Error
+        }
+    }
+}
+
+fn field_member(p: &mut Parser<'_>) -> SyntaxKind {
+    if p.peek_kind().is_some_and(is_name) {
+        field(p)
+    } else {
+        p.error_unexpected("a field `name: Type`");
+        SyntaxKind::Error
+    }
+}
+
+fn unsupported_member(p: &mut Parser<'_>) -> SyntaxKind {
+    p.not_supported("clause");
+    p.skip_until(&[TokenKind::Comma]);
+    SyntaxKind::UnsupportedClause
+}
+
+fn field(p: &mut Parser<'_>) -> SyntaxKind {
+    p.expect_name(NameClass::Lower);
+    p.expect(TokenKind::Colon, "`:`");
+    type_ref(p);
+    if p.at_keyword(Keyword::Unique) {
+        p.bump();
+    }
+    SyntaxKind::Field
+}
+
+fn type_ref(p: &mut Parser<'_>) {
+    if p.failed() {
+        return;
+    }
+    p.start_node(SyntaxKind::Type);
+    p.expect_name(NameClass::Upper);
+    if p.at(TokenKind::LeftAngle) {
+        p.start_node(SyntaxKind::TypeArgs);
+        p.bump();
+        type_ref(p);
+        while p.at(TokenKind::Comma) {
+            p.bump();
+            type_ref(p);
+        }
+        p.expect(TokenKind::RightAngle, "`>`");
+        p.finish_node();
+    }
+    p.finish_node();
+}
+
+fn state_dim(p: &mut Parser<'_>) -> SyntaxKind {
+    p.bump(); // state
+    p.expect_name(NameClass::Lower);
+    if p.expect(TokenKind::LeftBrace, "`{`") {
+        p.list(state_case);
+        p.close_brace();
+    }
+    SyntaxKind::StateDim
+}
+
+fn state_case(p: &mut Parser<'_>) -> SyntaxKind {
+    p.expect_name(NameClass::Upper);
+    if p.expect(TokenKind::LeftBrace, "`{`") {
+        p.list(field_member);
+        p.close_brace();
+    }
+    SyntaxKind::StateCase
+}
+
+fn transitions(p: &mut Parser<'_>) -> SyntaxKind {
+    p.bump(); // transitions
+    if p.expect(TokenKind::LeftBrace, "`{`") {
+        p.list(transition);
+        p.close_brace();
+    }
+    SyntaxKind::Transitions
+}
+
+fn transition(p: &mut Parser<'_>) -> SyntaxKind {
+    if !at_field(p) {
+        p.error_unexpected("a transition `dimension: From -> To`");
+        return SyntaxKind::Error;
+    }
+    p.expect_name(NameClass::Lower);
+    p.expect(TokenKind::Colon, "`:`");
+    state_set(p);
+    p.expect(TokenKind::Arrow, "`->`");
+    p.expect_name(NameClass::Upper);
+    loop {
+        if p.at_keyword(Keyword::When) {
+            p.start_node(SyntaxKind::Guard);
+            p.bump();
+            expr(p);
+            p.finish_node();
+        } else if p.at_keyword(Keyword::Requires) || p.at_keyword(Keyword::Where) {
+            p.not_supported("transition clause");
+            p.start_node(SyntaxKind::UnsupportedClause);
+            p.bump();
+            p.skip_until(&[
+                TokenKind::Comma,
+                TokenKind::Keyword(Keyword::When),
+                TokenKind::Keyword(Keyword::Requires),
+                TokenKind::Keyword(Keyword::Where),
+            ]);
+            p.finish_node();
+        } else {
+            break;
+        }
+    }
+    SyntaxKind::Transition
+}
+
+fn state_set(p: &mut Parser<'_>) {
+    if p.failed() {
+        return;
+    }
+    p.start_node(SyntaxKind::StateSet);
+    p.expect_name(NameClass::Upper);
+    while p.at(TokenKind::Pipe) {
+        p.bump();
+        p.expect_name(NameClass::Upper);
+    }
+    p.finish_node();
+}
+
+fn invariant(p: &mut Parser<'_>) -> SyntaxKind {
+    p.bump(); // invariant
+    p.expect_name(NameClass::Lower);
+    if p.expect(TokenKind::LeftBrace, "`{`") {
+        let starts = p.list(condition);
+        if starts.is_empty() {
+            let found = p.found();
+            let diagnostic = Diagnostic::new(
+                Code::UnexpectedToken,
+                p.file,
+                p.current_span(),
+                format!("expected a tag expression, found {found}"),
+            )
+            .with_expected("a tag expression")
+            .with_found(found);
+            p.push(diagnostic);
+        } else if let Some(second) = starts.get(1) {
+            let diagnostic = Diagnostic::new(
+                Code::UnexpectedToken,
+                p.file,
+                *second,
+                "an invariant holds exactly one tag expression; combine them with `and`",
+            )
+            .with_expected("`}`");
+            p.push(diagnostic);
+        }
+        p.close_brace();
+    }
+    SyntaxKind::Invariant
+}
+
+fn condition(p: &mut Parser<'_>) -> SyntaxKind {
+    expr(p);
+    SyntaxKind::Condition
+}
+
+// ---- tag expressions (SPEC.md §3, `tag_expr`) ------------------------------
+
+fn expr(p: &mut Parser<'_>) {
+    let checkpoint = p.checkpoint();
+    or_expr(p);
+    if p.at_keyword(Keyword::Implies) {
+        p.bump();
+        expr(p); // right-associative
+        p.wrap(checkpoint, SyntaxKind::ImpliesExpr);
+    }
+}
+
+fn or_expr(p: &mut Parser<'_>) {
+    let checkpoint = p.checkpoint();
+    and_expr(p);
+    while p.at_keyword(Keyword::Or) {
+        p.bump();
+        and_expr(p);
+        p.wrap(checkpoint, SyntaxKind::OrExpr);
+    }
+}
+
+fn and_expr(p: &mut Parser<'_>) {
+    let checkpoint = p.checkpoint();
+    unary(p);
+    while p.at_keyword(Keyword::And) {
+        p.bump();
+        unary(p);
+        p.wrap(checkpoint, SyntaxKind::AndExpr);
+    }
+}
+
+fn unary(p: &mut Parser<'_>) {
+    if p.at_keyword(Keyword::Not) {
+        p.start_node(SyntaxKind::NotExpr);
+        p.bump();
+        unary(p);
+        p.finish_node();
+    } else {
+        atom(p);
+    }
+}
+
+fn atom(p: &mut Parser<'_>) {
+    if p.failed() {
+        return;
+    }
+    match p.peek_kind() {
+        Some(k) if is_name(k) && p.nth_kind(1) == Some(TokenKind::Keyword(Keyword::Is)) => {
+            p.start_node(SyntaxKind::IsExpr);
+            p.expect_name(NameClass::Lower);
+            p.expect(TokenKind::Keyword(Keyword::Is), "`is`");
+            state_set(p);
+            p.finish_node();
+        }
+        Some(TokenKind::Keyword(Keyword::True | Keyword::False)) => {
+            p.start_node(SyntaxKind::LiteralExpr);
+            p.bump();
+            p.finish_node();
+        }
+        Some(TokenKind::LeftParen) => {
+            p.start_node(SyntaxKind::ParenExpr);
+            p.bump();
+            expr(p);
+            p.expect(TokenKind::RightParen, "`)`");
+            p.finish_node();
+        }
+        _ => p.error_unexpected("a tag expression (`dimension is State`, `not`, `true`, `(`)"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::lexer::lex;
+
+    fn parse_text(text: &str) -> (SyntaxNode, Vec<Diagnostic>) {
+        let (tokens, mut diagnostics) = lex("T.entia", text);
+        let parse = parse("T.entia", &tokens, false);
+        diagnostics.extend(parse.diagnostics.clone());
+        (parse.syntax(), diagnostics)
+    }
+
+    fn codes(text: &str) -> Vec<(&'static str, u32, u32)> {
+        parse_text(text)
+            .1
+            .iter()
+            .map(|d| (d.code, d.span.start.line, d.span.start.column))
+            .collect()
+    }
+
+    #[test]
+    fn lossless() {
+        let text = "/// doc\nentity T { // c\n  a: List<Int> unique,\n  state s { A {}, B { x: Int, }, },\n  transitions { s: A | B -> B when not (s is A), },\n  invariant ij { true implies false or true, },\n}\n";
+        let (root, diagnostics) = parse_text(text);
+        assert!(diagnostics.is_empty(), "{diagnostics:?}");
+        assert_eq!(root.text().to_string(), text);
+    }
+
+    #[test]
+    fn expression_shapes() {
+        let (root, _) = parse_text(
+            "entity T { invariant ij { a is A and b is B or not c is C implies true implies false, }, }",
+        );
+        let kinds: Vec<SyntaxKind> = root
+            .descendants()
+            .map(|n| n.kind())
+            .filter(|k| k.is_expr())
+            .collect();
+        use SyntaxKind::*;
+        assert_eq!(
+            kinds,
+            [
+                ImpliesExpr,
+                OrExpr,
+                AndExpr,
+                IsExpr,
+                IsExpr,
+                NotExpr,
+                IsExpr,
+                ImpliesExpr,
+                LiteralExpr,
+                LiteralExpr
+            ]
+        );
+    }
+
+    #[test]
+    fn recovers_per_member() {
+        assert_eq!(
+            codes("value T {\n    a Int,\n    b: ,\n    c: Int,\n}"),
+            [("E0100", 2, 7), ("E0100", 3, 8)]
+        );
+    }
+
+    #[test]
+    fn missing_comma_before_brace_and_newline() {
+        assert_eq!(
+            codes("value T {\n    a: Int\n    b: Int\n}"),
+            [("E0101", 2, 11), ("E0101", 3, 11)]
+        );
+        assert_eq!(codes("value T { a: Int b: Int, }"), [("E0100", 1, 18)]);
+    }
+
+    #[test]
+    fn wrong_name_class_has_fix() {
+        let (_, diagnostics) = parse_text("entity T { invariant AlwaysHolds { true, }, }");
+        let fix = diagnostics[0].fix.as_ref().expect("fix");
+        assert_eq!(fix.edits[0].text, "alwaysHolds");
+        let (_, diagnostics) = parse_text("value T { Amount: Int, }");
+        assert_eq!(diagnostics[0].fix.as_ref().unwrap().edits[0].text, "amount");
+        assert_eq!(
+            convert_name("money", NameClass::Upper).as_deref(),
+            Some("Money")
+        );
+        assert_eq!(
+            convert_name("orderLine", NameClass::Upper).as_deref(),
+            Some("OrderLine")
+        );
+    }
+
+    #[test]
+    fn lexical_errors_suppress_syntax_errors_in_their_member() {
+        assert_eq!(codes("value T {\n    a_b: Int,\n}"), [("E0001", 2, 6)]);
+        // A lexical error elsewhere does not hide a syntax error in another member.
+        assert_eq!(
+            codes("value T {\n    a: Int#,\n    b Int,\n}"),
+            [("E0001", 2, 11), ("E0100", 3, 7)]
+        );
+    }
+
+    #[test]
+    fn declarations_per_file() {
+        assert_eq!(codes(""), [("E0212", 1, 1)]);
+        assert_eq!(codes("// only a comment\n"), [("E0212", 1, 1)]);
+        assert_eq!(codes("value A {}\nentity B {}"), [("E0212", 2, 1)]);
+        assert_eq!(codes("value A {} x"), [("E0100", 1, 12)]);
+        assert_eq!(codes("x"), [("E0100", 1, 1)]);
+    }
+
+    #[test]
+    fn unsupported_constructs() {
+        assert_eq!(codes("query listOrders { a b { c } }"), [("E0900", 1, 1)]);
+        assert_eq!(
+            codes(
+                "entity T { scope s { x == y, }, transitions { s: A -> B where x requires y when s is A, }, }"
+            ),
+            [("E0900", 1, 12), ("E0900", 1, 57), ("E0900", 1, 65)]
+        );
+    }
+
+    #[test]
+    fn invariant_holds_one_expression() {
+        assert_eq!(codes("entity T { invariant ab {}, }"), [("E0100", 1, 26)]);
+        assert_eq!(
+            codes("entity T { invariant ab { true, false, }, }"),
+            [("E0100", 1, 33)]
+        );
+    }
+
+    #[test]
+    fn eof_inside_declaration() {
+        assert_eq!(codes("value T {\n    a: Int,\n"), [("E0100", 3, 1)]);
+    }
+}

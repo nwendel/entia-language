@@ -1,0 +1,23 @@
+{
+  "milestone": "E1",
+  "spec": [
+    "3.4",
+    "10.1"
+  ],
+  "description": "A syntax error in a member that holds a lexer-reported token is not reported, and the member is not checked; other members are.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0001",
+      "file": "Order.entia",
+      "line": 2,
+      "column": 19
+    },
+    {
+      "code": "E0201",
+      "file": "Order.entia",
+      "line": 3,
+      "column": 12
+    }
+  ]
+}

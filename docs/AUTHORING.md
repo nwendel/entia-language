@@ -13,7 +13,12 @@ with the milestone that implements it.
 - One declaration per file. The file is named after it: `Order.entia` holds
   `entity Order`. Folders are free for now (groups arrive later).
 - Run `entia check <dir> --format json` after every edit. Fix the first
-  error first; later ones are often caused by it.
+  error first; later ones are often caused by it. Many diagnostics carry a
+  `fix` with exact replacement edits (misspelled type, wrong name casing,
+  missing comma): apply it rather than guessing.
+- Run `entia format <dir>` after editing; never hand-tune layout. It refuses
+  files that have syntax errors, so check first. `entia format --check <dir>`
+  lists files that are not in the canonical layout.
 
 ## Values and entities
 
@@ -37,7 +42,8 @@ entity Customer {
 - `unique` only on top-level entity fields of type `String`, `Int`, `Date`.
 - Every member ends with a comma, the last one too.
 - Names: types and states `UpperCamel`, fields and dimensions `lowerCamel`,
-  invariants `kebab-case`. No underscores, no abbreviations.
+  invariants `lowerCamel` too
+  (`noShippingCancelled`). No hyphens, no underscores, no abbreviations.
 
 ## State dimensions
 
@@ -47,6 +53,7 @@ only exists in some states inside those states.
 ```
 entity Order {
     number: String unique,
+
     state lifecycle {
         Draft {},
         Placed { placement: Placement, },
@@ -56,12 +63,14 @@ entity Order {
         Unpaid {},
         Captured { capturedAt: Instant, },
     },
+
     transitions {
         lifecycle: Draft -> Placed,
         lifecycle: Draft | Placed -> Cancelled when payment is Unpaid,
         payment: Unpaid -> Captured when lifecycle is Placed,
     },
-    invariant cancelled-is-unpaid {
+
+    invariant cancelledIsUnpaid {
         lifecycle is Cancelled implies payment is Unpaid,
     },
 }

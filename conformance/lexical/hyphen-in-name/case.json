@@ -3,7 +3,7 @@
   "spec": [
     "2.3"
   ],
-  "description": "A `-` joins a kebab-name only before a lowercase letter; here it stands alone and is E0001.",
+  "description": "Names never contain `-` (no hyphenated names; words join in camelCase). The `-` is E0001 and the parser reports nothing more for that member.",
   "verdict": "rejected",
   "diagnostics": [
     {

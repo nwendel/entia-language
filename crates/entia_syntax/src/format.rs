@@ -1,0 +1,383 @@
+//! Canonical formatter (SPEC.md §8). Works on the lossless tree of a file
+//! without lexical or syntax diagnostics; comments are kept (§8.3).
+
+use crate::syntax_kind::{SyntaxElement, SyntaxKind, SyntaxNode, SyntaxToken};
+
+const INDENT: &str = "    ";
+
+/// Formats a file. The caller guarantees the tree has no errors.
+pub fn format(root: &SyntaxNode) -> String {
+    let mut out = Writer::default();
+    let mut leading = Vec::new();
+    let mut after_decl = false;
+    let mut newline_seen = true;
+    let mut trailing: Option<String> = None;
+    let mut rest = Vec::new();
+    for element in root.children_with_tokens() {
+        match element {
+            SyntaxElement::Node(node) => {
+                for comment in leading.drain(..) {
+                    out.line(0, comment);
+                }
+                block(&mut out, &node, 0, "", None);
+                after_decl = true;
+                newline_seen = false;
+            }
+            SyntaxElement::Token(token) => {
+                if token.kind() == SyntaxKind::Whitespace && token.text().contains('\n') {
+                    newline_seen = true;
+                } else if token.kind().is_comment() {
+                    let text = comment_text(&token);
+                    if !after_decl {
+                        leading.push(text);
+                    } else if !newline_seen && trailing.is_none() {
+                        trailing = Some(text);
+                    } else {
+                        rest.push(text);
+                    }
+                }
+            }
+        }
+    }
+    if let Some(comment) = trailing {
+        out.append_to_last(&comment);
+    }
+    for comment in leading.into_iter().chain(rest) {
+        out.line(0, comment);
+    }
+    out.finish()
+}
+
+#[derive(Default)]
+struct Writer {
+    lines: Vec<String>,
+}
+
+impl Writer {
+    fn line(&mut self, indent: usize, text: impl AsRef<str>) {
+        self.lines
+            .push(format!("{}{}", INDENT.repeat(indent), text.as_ref()));
+    }
+
+    fn blank(&mut self) {
+        self.lines.push(String::new());
+    }
+
+    fn append_to_last(&mut self, comment: &str) {
+        if let Some(last) = self.lines.last_mut() {
+            last.push(' ');
+            last.push_str(comment);
+        }
+    }
+
+    fn finish(self) -> String {
+        let mut text = self.lines.join("\n");
+        text.push('\n');
+        text
+    }
+}
+
+fn comment_text(token: &SyntaxToken) -> String {
+    token.text().trim_end().to_string()
+}
+
+/// All comments inside a node, in order.
+fn comments_in(node: &SyntaxNode) -> Vec<String> {
+    node.descendants_with_tokens()
+        .filter_map(|e| e.into_token())
+        .filter(|t| t.kind().is_comment())
+        .map(|t| comment_text(&t))
+        .collect()
+}
+
+fn element_comments(element: &SyntaxElement) -> Vec<String> {
+    match element {
+        SyntaxElement::Node(node) => comments_in(node),
+        SyntaxElement::Token(token) if token.kind().is_comment() => vec![comment_text(token)],
+        SyntaxElement::Token(_) => Vec::new(),
+    }
+}
+
+/// Significant tokens of a node or token, in order.
+fn significant(element: &SyntaxElement) -> Vec<SyntaxToken> {
+    match element {
+        SyntaxElement::Node(node) => node
+            .descendants_with_tokens()
+            .filter_map(|e| e.into_token())
+            .filter(|t| !t.kind().is_trivia())
+            .collect(),
+        SyntaxElement::Token(token) if !token.kind().is_trivia() => vec![token.clone()],
+        SyntaxElement::Token(_) => Vec::new(),
+    }
+}
+
+/// Joins tokens on one line with the spacing rules of SPEC.md §8.2.
+fn join(tokens: &[SyntaxToken]) -> String {
+    use SyntaxKind::{
+        Colon, Comma, LeftAngle, LeftBrace, LeftParen, RightAngle, RightBrace, RightParen,
+    };
+    let mut out = String::new();
+    let mut previous: Option<SyntaxKind> = None;
+    for token in tokens {
+        let kind = token.kind();
+        let space = match previous {
+            None => false,
+            Some(LeftParen | LeftAngle) => false,
+            Some(LeftBrace) if kind == RightBrace => false,
+            Some(_) => !matches!(kind, Comma | Colon | RightParen | LeftAngle | RightAngle),
+        };
+        if space {
+            out.push(' ');
+        }
+        out.push_str(token.text());
+        previous = Some(kind);
+    }
+    out
+}
+
+/// One member of a braced body with the comments that travel with it.
+struct Item {
+    node: SyntaxNode,
+    leading: Vec<String>,
+    trailing: Option<String>,
+}
+
+fn group(kind: SyntaxKind) -> usize {
+    match kind {
+        SyntaxKind::Field => 0,
+        SyntaxKind::StateDim => 1,
+        SyntaxKind::Transitions => 2,
+        _ => 3,
+    }
+}
+
+fn is_multi_line(kind: SyntaxKind) -> bool {
+    matches!(
+        kind,
+        SyntaxKind::ValueDecl
+            | SyntaxKind::EntityDecl
+            | SyntaxKind::StateDim
+            | SyntaxKind::Transitions
+            | SyntaxKind::Invariant
+    )
+}
+
+/// Writes a multi-line construct: header, `{`, members, `}` + `suffix`.
+/// `trailing` is the comment after the construct's `,` in its parent.
+fn block(
+    out: &mut Writer,
+    node: &SyntaxNode,
+    indent: usize,
+    suffix: &str,
+    trailing: Option<String>,
+) {
+    let children: Vec<SyntaxElement> = node.children_with_tokens().collect();
+    let open = children
+        .iter()
+        .position(|e| e.kind() == SyntaxKind::LeftBrace)
+        .expect("a block has `{`");
+    let close = children
+        .iter()
+        .rposition(|e| e.kind() == SyntaxKind::RightBrace)
+        .expect("a block has `}`");
+
+    // Comments in the header or after `}` move before the construct (§8.3).
+    let mut hoisted = Vec::new();
+    let mut header = Vec::new();
+    for element in children[..open].iter() {
+        hoisted.extend(element_comments(element));
+        header.extend(significant(element));
+    }
+    for element in children[close + 1..].iter() {
+        hoisted.extend(element_comments(element));
+    }
+    for comment in hoisted {
+        out.line(indent, comment);
+    }
+    let header = join(&header);
+
+    // Body: members with their leading and trailing comments.
+    let mut items: Vec<Item> = Vec::new();
+    let mut pending = Vec::new();
+    let mut open_comment: Option<String> = None;
+    let mut newline_seen = false;
+    let mut after_open = true;
+    for element in &children[open + 1..close] {
+        match element {
+            SyntaxElement::Node(node) => {
+                items.push(Item {
+                    node: node.clone(),
+                    leading: std::mem::take(&mut pending),
+                    trailing: None,
+                });
+                newline_seen = false;
+                after_open = false;
+            }
+            SyntaxElement::Token(token) => {
+                if token.kind() == SyntaxKind::Whitespace && token.text().contains('\n') {
+                    newline_seen = true;
+                } else if token.kind().is_comment() {
+                    let text = comment_text(token);
+                    match items.last_mut() {
+                        _ if newline_seen => pending.push(text),
+                        _ if after_open && open_comment.is_none() => open_comment = Some(text),
+                        Some(item) if item.trailing.is_none() && !after_open => {
+                            item.trailing = Some(text)
+                        }
+                        _ => pending.push(text),
+                    }
+                }
+            }
+        }
+    }
+
+    let open_suffix = open_comment.map(|c| format!(" {c}")).unwrap_or_default();
+    if items.is_empty() && pending.is_empty() && open_suffix.is_empty() {
+        out.line(indent, format!("{header} {{}}{suffix}"));
+    } else {
+        out.line(indent, format!("{header} {{{open_suffix}"));
+        let reorder = node.kind() == SyntaxKind::EntityDecl;
+        if reorder {
+            items.sort_by_key(|item| group(item.node.kind()));
+        }
+        let mut previous_group = None;
+        for item in items {
+            let g = group(item.node.kind());
+            if reorder && previous_group.is_some_and(|p| p != g) {
+                out.blank();
+            }
+            previous_group = Some(g);
+            member(out, item, indent + 1);
+        }
+        for comment in pending {
+            out.line(indent + 1, comment);
+        }
+        out.line(indent, format!("}}{suffix}"));
+    }
+    if let Some(comment) = trailing {
+        out.append_to_last(&comment);
+    }
+}
+
+fn member(out: &mut Writer, item: Item, indent: usize) {
+    for comment in &item.leading {
+        out.line(indent, comment);
+    }
+    if is_multi_line(item.node.kind()) {
+        block(out, &item.node, indent, ",", item.trailing);
+    } else {
+        for comment in comments_in(&item.node) {
+            out.line(indent, comment);
+        }
+        let mut line = join(&significant(&SyntaxElement::Node(item.node.clone())));
+        if let Some(comment) = item.trailing {
+            line.push(' ');
+            line.push_str(&comment);
+        }
+        out.line(indent, line);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::parse_source;
+
+    fn fmt(text: &str) -> String {
+        let parsed = parse_source("T.entia", text.as_bytes());
+        assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
+        format(&parsed.syntax())
+    }
+
+    #[test]
+    fn canonical_layout() {
+        let input = "entity  Order{invariant ab{not(s is A|B),},transitions{s:A->B when t is C,},\nstate s{A{},B{x:List< Int >,y:Int,},},n:String unique,\nstate t {C{},},}";
+        let expected = "\
+entity Order {
+    n: String unique,
+
+    state s {
+        A {},
+        B { x: List<Int>, y: Int, },
+    },
+    state t {
+        C {},
+    },
+
+    transitions {
+        s: A -> B when t is C,
+    },
+
+    invariant ab {
+        not (s is A | B),
+    },
+}
+";
+        assert_eq!(fmt(input), expected);
+        assert_eq!(fmt(expected), expected);
+    }
+
+    #[test]
+    fn empty_bodies() {
+        assert_eq!(fmt("value A{}"), "value A {}\n");
+        assert_eq!(
+            fmt("entity A{transitions{},}"),
+            "entity A {\n    transitions {},\n}\n"
+        );
+    }
+
+    #[test]
+    fn comments_are_kept() {
+        let input = "\
+// file comment
+/// doc
+value Tag { // open
+    // leading
+    name: String, // trailing
+    other: // inside
+        Int,
+    // dangling
+} // after
+// end
+";
+        let expected = "\
+// file comment
+/// doc
+value Tag { // open
+    // leading
+    name: String, // trailing
+    // inside
+    other: Int,
+    // dangling
+} // after
+// end
+";
+        assert_eq!(fmt(input), expected);
+        assert_eq!(fmt(expected), expected);
+    }
+
+    #[test]
+    fn comments_move_with_reordered_members() {
+        let input =
+            "entity T {\n    // about s\n    state s { A {}, },\n    // about n\n    n: Int,\n}\n";
+        let expected = "entity T {\n    // about n\n    n: Int,\n\n    // about s\n    state s {\n        A {},\n    },\n}\n";
+        assert_eq!(fmt(input), expected);
+    }
+
+    #[test]
+    fn header_comments_are_hoisted() {
+        let input = "entity T {\n    state // why\n    s { A {}, }, // after s\n}\n";
+        let expected =
+            "entity T {\n    // why\n    state s {\n        A {},\n    }, // after s\n}\n";
+        assert_eq!(fmt(input), expected);
+        assert_eq!(fmt(expected), expected);
+    }
+
+    #[test]
+    fn crlf_input_gives_lf_output() {
+        assert_eq!(
+            fmt("value A {\r\n    a: Int,\r\n}\r\n"),
+            "value A {\n    a: Int,\n}\n"
+        );
+    }
+}

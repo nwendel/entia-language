@@ -30,35 +30,103 @@ pub enum Code {
     MalformedNumber,
     InvalidEncoding,
     InvalidEscape,
-    NotYetImplemented,
+    UnexpectedToken,
+    MissingTrailingComma,
+    DuplicateDeclaration,
+    UnknownType,
+    DuplicateField,
+    DuplicateState,
+    DuplicateDimension,
+    UnknownDimension,
+    UnknownState,
+    GuardMentionsOwnDimension,
+    RecursiveValue,
+    WrongTypeArity,
+    InvalidUnique,
+    OneDeclarationPerFile,
+    FileNameMismatch,
+    DuplicateTransitionsBlock,
+    ReservedFieldName,
+    DuplicateInvariant,
+    EmptyDimension,
+    NotYetSupported,
 }
 
 impl Code {
     pub fn id(self) -> &'static str {
-        match self {
-            Code::UnexpectedCharacter => "E0001",
-            Code::UnterminatedString => "E0002",
-            Code::MalformedNumber => "E0003",
-            Code::InvalidEncoding => "E0004",
-            Code::InvalidEscape => "E0005",
-            Code::NotYetImplemented => "E0999",
-        }
+        self.entry().0
     }
 
     pub fn name(self) -> &'static str {
+        self.entry().1
+    }
+
+    fn entry(self) -> (&'static str, &'static str) {
+        use Code::*;
         match self {
-            Code::UnexpectedCharacter => "unexpected-character",
-            Code::UnterminatedString => "unterminated-string",
-            Code::MalformedNumber => "malformed-number",
-            Code::InvalidEncoding => "invalid-encoding",
-            Code::InvalidEscape => "invalid-escape",
-            Code::NotYetImplemented => "not-yet-implemented",
+            UnexpectedCharacter => ("E0001", "unexpected-character"),
+            UnterminatedString => ("E0002", "unterminated-string"),
+            MalformedNumber => ("E0003", "malformed-number"),
+            InvalidEncoding => ("E0004", "invalid-encoding"),
+            InvalidEscape => ("E0005", "invalid-escape"),
+            UnexpectedToken => ("E0100", "unexpected-token"),
+            MissingTrailingComma => ("E0101", "missing-trailing-comma"),
+            DuplicateDeclaration => ("E0200", "duplicate-declaration"),
+            UnknownType => ("E0201", "unknown-type"),
+            DuplicateField => ("E0202", "duplicate-field"),
+            DuplicateState => ("E0203", "duplicate-state"),
+            DuplicateDimension => ("E0204", "duplicate-dimension"),
+            UnknownDimension => ("E0205", "unknown-dimension"),
+            UnknownState => ("E0206", "unknown-state"),
+            GuardMentionsOwnDimension => ("E0207", "guard-mentions-own-dimension"),
+            RecursiveValue => ("E0208", "recursive-value"),
+            WrongTypeArity => ("E0209", "wrong-type-arity"),
+            InvalidUnique => ("E0211", "invalid-unique"),
+            OneDeclarationPerFile => ("E0212", "one-declaration-per-file"),
+            FileNameMismatch => ("E0213", "file-name-mismatch"),
+            DuplicateTransitionsBlock => ("E0214", "duplicate-transitions-block"),
+            ReservedFieldName => ("E0215", "reserved-field-name"),
+            DuplicateInvariant => ("E0216", "duplicate-invariant"),
+            EmptyDimension => ("E0217", "empty-dimension"),
+            NotYetSupported => ("E0900", "not-yet-supported"),
         }
     }
 
     pub fn severity(self) -> Severity {
         Severity::Error
     }
+}
+
+/// One text replacement of a suggested fix (SPEC.md §10.1).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Edit {
+    pub span: Span,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Fix {
+    pub title: String,
+    pub edits: Vec<Edit>,
+}
+
+impl Fix {
+    /// A fix that replaces one span.
+    pub fn replace(span: Span, text: impl Into<String>) -> Self {
+        let text = text.into();
+        Fix {
+            title: format!("replace with `{text}`"),
+            edits: vec![Edit { span, text }],
+        }
+    }
+}
+
+/// Another location that explains a diagnostic (SPEC.md §10.1).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Related {
+    pub file: String,
+    pub span: Span,
+    pub message: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -73,6 +141,10 @@ pub struct Diagnostic {
     pub expected: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub found: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fix: Option<Fix>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub related: Vec<Related>,
 }
 
 impl Diagnostic {
@@ -91,6 +163,8 @@ impl Diagnostic {
             span,
             expected: None,
             found: None,
+            fix: None,
+            related: Vec::new(),
         }
     }
 
@@ -101,6 +175,25 @@ impl Diagnostic {
 
     pub fn with_expected(mut self, expected: impl Into<String>) -> Self {
         self.expected = Some(expected.into());
+        self
+    }
+
+    pub fn with_fix(mut self, fix: Option<Fix>) -> Self {
+        self.fix = fix;
+        self
+    }
+
+    pub fn with_related(
+        mut self,
+        file: impl Into<String>,
+        span: Span,
+        message: impl Into<String>,
+    ) -> Self {
+        self.related.push(Related {
+            file: file.into(),
+            span,
+            message: message.into(),
+        });
         self
     }
 }
@@ -154,6 +247,23 @@ mod tests {
     }
 
     #[test]
+    fn codes_have_stable_ids_and_names() {
+        assert_eq!(Code::UnexpectedToken.id(), "E0100");
+        assert_eq!(Code::NotYetSupported.name(), "not-yet-supported");
+        assert_eq!(Code::EmptyDimension.id(), "E0217");
+    }
+
+    #[test]
+    fn fix_serializes_with_edits() {
+        let d = Diagnostic::new(Code::UnknownType, "a.entia", at(1, 1), "x")
+            .with_fix(Some(Fix::replace(at(1, 1), "Customer")))
+            .with_related("b.entia", at(2, 3), "first here");
+        let json = Report::new(vec![d]).to_json();
+        assert!(json.contains("\"title\": \"replace with `Customer`\""));
+        assert!(json.contains("\"related\""));
+    }
+
+    #[test]
     fn errors_reject_and_sort_by_file_then_position() {
         let r = Report::new(vec![
             Diagnostic::new(Code::UnexpectedCharacter, "b.entia", at(1, 1), "x"),
@@ -180,5 +290,6 @@ mod tests {
         let json = r.to_json();
         assert!(json.contains("\"verdict\": \"rejected\""));
         assert!(!json.contains("\"expected\":"));
+        assert!(!json.contains("\"related\":"));
     }
 }

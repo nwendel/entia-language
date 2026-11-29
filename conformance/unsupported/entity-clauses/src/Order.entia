@@ -2,7 +2,7 @@ entity Order {
     in commerce,
     state lifecycle { Draft {}, Placed {}, },
     transitions {
-        lifecycle: Draft -> Placed requires place-order,
+        lifecycle: Draft -> Placed requires placeOrder,
     },
     audit full,
     total: Mony,

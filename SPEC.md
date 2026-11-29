@@ -1,6 +1,6 @@
 # Entia Language Specification — v0 (entities track)
 
-Status: v0, milestone E0. Covers the **entities track** only: `value` and
+Status: v0, milestone E1. Covers the **entities track** only: `value` and
 `entity` declarations, fields and types, state dimensions with state-carried
 fields, transitions with cross-dimension guards, and invariants over state
 tags. Every other kind is reserved and rejected with `E0900` (see §9).
@@ -26,7 +26,10 @@ every `.entia` file under `<dir>`.
 
 1.3 One thing per file: a file must contain exactly one top-level declaration
 (`E0212 one-declaration-per-file`). The declared name must equal the file name
-without extension (`E0213 file-name-mismatch`). Path is identity.
+without extension (`E0213 file-name-mismatch`, at the declared name). Path is
+identity. A second declaration is reported at its first token and the rest of
+the file is ignored; a file with no declaration is reported at line 1,
+column 1. Any other token after the declaration is `E0100`.
 
 1.4 Line endings are `\n` or `\r\n`. Columns count Unicode scalar values,
 starting at 1; lines start at 1.
@@ -42,13 +45,11 @@ member.
 
 2.3 **Identifiers**
 - `UpperName`: `[A-Z][A-Za-z0-9]*` — type names, state names.
-- `lowerName`: `[a-z][A-Za-z0-9]*` — field names, dimension names.
-- `kebab-name`: `[a-z][a-z0-9]*(-[a-z][a-z0-9]*)+` — rule-like names
-  (invariants; later: permissions). A `-` belongs to a kebab name only when it
-  is immediately preceded by a lowercase letter or digit and immediately
-  followed by a lowercase letter, with no whitespace. Every segment of a kebab
-  name is lowercase (`E0001` otherwise). (Consequence, recorded for later phases: binary minus must be
-  surrounded by whitespace; the formatter always writes it that way.)
+- `lowerName`: `[a-z][A-Za-z0-9]*` — field names, dimension names,
+  invariant names (later also permissions and other rule-like names).
+- There is no hyphenated name class: `-` is never part of a name, so
+  `always-true` is the name `always`, an `E0001` at `-`, and the name `true`.
+  Words are joined in camelCase (`noShippingCancelled`).
 - Underscores are not allowed in identifiers (`E0001 unexpected-character`).
 
 2.4 **Keywords** (reserved, cannot be used as identifiers):
@@ -96,9 +97,10 @@ state_case    = UpperName "{" { field "," } "}" ;
 
 transitions   = "transitions" "{" { transition "," } "}" ;
 transition    = lowerName ":" state_set "->" UpperName [ "when" tag_expr ] ;
+                (* `requires` / `where` clauses parse as E0900, §9 *)
 state_set     = UpperName { "|" UpperName } ;
 
-invariant     = "invariant" kebab-name "{" tag_expr "," "}" ;
+invariant     = "invariant" lowerName "{" tag_expr "," "}" ;
 
 tag_expr      = implies_expr ;
 implies_expr  = or_expr [ "implies" implies_expr ] ;      (* right-assoc *)
@@ -115,10 +117,27 @@ in the order fields, state dimensions, transitions, invariants.
 3.2 An entity has at most one `transitions` block (`E0214
 duplicate-transitions-block`).
 
-3.3 A syntax error is `E0100 unexpected-token` with `expected` and `found`.
-The parser is error-tolerant: it recovers at the next `,` or `}` at the same
-nesting depth and continues. Tokens that the lexer already reported (§2.7) are skipped
-by the parser without further diagnostics (cascade collapsing, §10.1).
+3.3 A syntax error is `E0100 unexpected-token` with `expected` and `found`,
+reported at the unexpected token (or at the end of the file). The parser is
+error-tolerant: it recovers at the next `,` or `}` at the same nesting depth
+and continues. One syntax error is reported per member; a member (field,
+state dimension, state, transition, invariant) that contains a syntax error is
+dropped from all later checks. Tokens that the lexer already reported (§2.7)
+are skipped by the parser without further diagnostics (cascade collapsing,
+§10.1).
+
+3.4 Cascade rules for syntax errors:
+- A syntax error is not reported when the member it occurs in (or, before the
+  first `{`, the declaration header) contains a token the lexer reported, nor
+  anywhere in a file that is not valid UTF-8. The lexical diagnostic is the
+  root cause.
+- A missing trailing comma is `E0101`, not `E0100`, when the next token is
+  the closing `}` or starts on a later line; parsing then continues as if the
+  comma were there.
+- A name of the wrong lexical class (§6.2) is `E0100` with a `fix` that
+  rewrites the name into the expected class (`money` -> `Money`,
+  `AlwaysHolds` -> `alwaysHolds`). A declaration whose name is wrong is not
+  declared, and uses of the file's name are not reported as unknown.
 
 ## 4. Kinds in the entities track
 
@@ -131,8 +150,9 @@ entity, a value, a state case, or inside `List`/`Option`) is a **reference**
 (the referenced entity's id), never an embedding. There is no `ref` keyword:
 the kind of the named type decides.
 
-4.3 Every entity has an implicit `id` field. Declaring a field named `id` is
-`E0215 reserved-field-name`.
+4.3 Every entity has an implicit `id` field. Declaring a field named `id` in
+an entity (top level or inside a state) is `E0215 reserved-field-name`.
+Values may have an `id` field.
 
 ## 5. Types
 
@@ -142,16 +162,21 @@ error at runtime — semantics contract in a later milestone), `Decimal`
 `Instant`, `List<T>`, `Option<T>`. There is no null.
 
 5.2 A type name must resolve to a built-in type or to a `value` or `entity`
-declared in the program (`E0201 unknown-type`). `List` and `Option` take
-exactly one type argument; other types take none (`E0209
-wrong-type-arity`).
+declared in the program (`E0201 unknown-type`, at the name, with a `fix` to
+the closest known name when one is close: optimal-string-alignment distance
+at most one third of the name's length, and at least 1). `List` and `Option`
+take exactly one type argument; other types take none (`E0209
+wrong-type-arity`, at the type name). Built-in type names are predeclared:
+declaring one is `E0200`.
 
 5.3 Values must not contain themselves by embedding: a cycle of value types
 through fields that does not pass through `List`, `Option`, or an entity
-reference is `E0208 recursive-value` (it would have infinite size).
+reference is `E0208 recursive-value` (it would have infinite size). Each
+cycle is reported once, at the name of the value in the cycle whose file
+comes first in path order (§10.1).
 
 5.4 `unique` is allowed only on a field declared directly in an entity whose
-type is `String`, `Int`, or `Date` (`E0211 invalid-unique`).
+type is `String`, `Int`, or `Date` (`E0211 invalid-unique`, at `unique`).
 
 ## 6. Names
 
@@ -161,7 +186,10 @@ duplicate-declaration`). Within an entity or value: field names are unique
 distinct from field names (`E0204 duplicate-dimension`); within a dimension,
 state names are unique (`E0203 duplicate-state`); invariant names are unique
 (`E0216 duplicate-invariant`). A state case's fields are unique within that
-case (`E0202`).
+case (`E0202`). Duplicates are reported at the second occurrence in source
+order (for declarations: in file path order, §10.1), with the first one in
+`related`. A field and a dimension with the same name are `E0204`, whichever
+comes second.
 
 6.2 Case conventions are enforced by the lexical classes in §2.3; using the
 wrong class in a position is a syntax error (`E0100`) with a suggested fix
@@ -186,8 +214,12 @@ supplied by whatever performs the transition (commands, a later milestone).
 (`E0205 unknown-dimension`). Every state in the source set and the target
 must be a state of `d` (`E0206 unknown-state`). A transition from a state to
 itself is allowed. The guard `g` must not mention `d` itself (`E0207
-guard-mentions-own-dimension`): the source set already constrains `d`. A
-state named in any `is` atom must belong to the named dimension (`E0206`).
+guard-mentions-own-dimension`, at the dimension name in the `is` atom): the
+source set already constrains `d`. An `is` atom in a guard or an invariant
+names a dimension of the entity (`E0205`) and states of that dimension
+(`E0206`). `E0205` and `E0206` are reported at the unknown name, with a `fix`
+to the closest name as in §5.2; the states of an unknown dimension are not
+checked.
 
 7.4 **Abstract state.** The abstract state of an entity is a tuple holding
 one state tag per dimension. Field data is not part of it. **[Lean]**
@@ -219,8 +251,7 @@ invariant; every reported counterexample is a real path under §7.5.
 7.9 Warnings (do not reject): a state that occurs in no reachable abstract
 state (`W0301 unreachable-state`, at the state's name); a transition that is
 enabled in no reachable abstract state (`W0302 dead-transition`, at the
-transition's dimension name). Duplicate-name positions (§6.1) are at the
-second occurrence.
+transition's dimension name).
 
 7.10 Data guards (`where`, preconditions) arrive with commands. They will be
 over-approximated as "may be true" in the abstraction, which keeps §7.8 sound
@@ -231,20 +262,53 @@ over-approximated as "may be true" in the abstraction, which keeps §7.8 sound
 
 ## 8. Formatting
 
-8.1 `entia format` produces the single canonical layout: four-space indent,
-one member per line, mandatory trailing commas, one space around `->`, `:`
-followed by one space, no blank lines inside a declaration except between
-member groups (fields / dimensions / transitions / invariants). Formatting is
-idempotent and preserves the syntax tree (comments included). Exact rules
-land with E1.
+8.1 `entia format <path>...` rewrites each `.entia` file (directories are
+walked) into the single canonical layout; `--check` changes nothing and lists
+the files that are not canonical. A file with lexical or syntax diagnostics
+is not formatted: its diagnostics are printed instead. Exit code 0 when every
+file is (now) canonical, 1 when `--check` found a file to change or a file
+has errors, 2 on usage or I/O errors.
+
+8.2 Layout rules:
+- Four-space indentation per brace level; `\n` line endings; no trailing
+  whitespace; the file ends with exactly one newline.
+- Multi-line constructs: a declaration, a state dimension, a `transitions`
+  block, and an invariant open `{` at the end of their header line, put each
+  member on its own line ending with `,`, and close with `}` on its own line
+  (followed by `,` when the construct is itself a member). An empty body is
+  written `{}`.
+- One-line constructs: a field, a type, a state (`Placed { placement:
+  Placement, }`, or `Draft {}` without fields), a transition (its `when`
+  guard included), and a tag expression are written on one line.
+- Spacing inside a line: one space between tokens, except none before `,`
+  `:` `)` `<` `>`, none after `(` `<`, and none inside `{}`.
+- Entity members are ordered fields, state dimensions, `transitions`,
+  invariants (§3.1), keeping source order within each group, with one blank
+  line between non-empty groups. There are no other blank lines.
+- Parentheses in tag expressions are kept as written.
+
+8.3 Comments are kept. A comment on its own line stays before the member that
+follows it and moves with it; at the end of a body it stays at the end. A
+comment after a member's `,`, or after a header's `{`, on the same line stays
+there. A comment anywhere inside a one-line construct, or inside a header
+before its `{`, is moved to its own line before that construct.
+
+8.4 Formatting is idempotent, and the formatted file parses to the same
+declaration, members (up to the reordering of §8.2), and comments. These are
+tested properties (PLAN.md: parser and formatter are tested, not proved).
 
 ## 9. Not yet supported
 
 Any declaration of a reserved kind (`function`, `query`, `command`, `job`,
 `event`, `screen`, `component`, `permission`), and any entity clause `in`,
 `rule`, `scope`, `audit`, or transition clause `requires` / `where`, is
-reported as `E0900 not-yet-supported` with the construct's name. The parser
-skips the construct and continues.
+reported as `E0900 not-yet-supported` with the construct's name, at its
+keyword. The parser skips the construct and continues: a reserved-kind
+declaration up to its closing `}`; an entity clause up to the next `,` or `}`
+at the same depth; a transition clause up to the next `,`, `}`, `when`,
+`requires`, or `where` at the same depth (the transition itself is still
+checked). Names declared by reserved kinds are not reported as unknown when
+used.
 
 ## 10. Diagnostics
 
@@ -276,6 +340,12 @@ skips the construct and continues.
 - `file` is relative to `<dir>`, using `/` separators.
 - `expected`, `found`, `fix`, `related`, `path` are optional. `path` is the
   counterexample for `E0300`: a list of `{ "dimension", "from", "to" }`.
+- `fix` is `{ "title", "edits": [ { "span", "text" } ] }`: replacing each
+  span (in the diagnostic's file) by its text applies the fix.
+- `related` is a list of `{ "file", "span", "message" }`, for example the
+  first occurrence of a duplicate name.
+- Files are processed in path order: byte order of the relative,
+  `/`-separated path.
 - Diagnostics are ordered by file, then line, then column. Cascades are
   collapsed: a diagnostic caused only by an earlier one (for example, uses of
   a declaration that failed to parse) is not reported.
@@ -315,10 +385,10 @@ usage or I/O errors.
 | W0301 | unreachable-state | 7.9 | E2 |
 | W0302 | dead-transition | 7.9 | E2 |
 | E0900 | not-yet-supported | 9 | E1 |
-| E0999 | not-yet-implemented | — | E0 only |
+| E0999 | not-yet-implemented | — | retired in E1 |
 
-`E0999` is a placeholder emitted by the E0 implementation after lexing
-succeeds, because parsing does not exist yet. It disappears in E1.
+`E0999` was a placeholder emitted by the E0 implementation after lexing
+succeeded. It was retired in E1 and is never reused.
 
 ## 11. Entia Core IR v0 (entities fragment)
 

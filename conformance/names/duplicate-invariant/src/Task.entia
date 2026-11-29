@@ -1,5 +1,5 @@
 entity Task {
     state lifecycle { Open {}, },
-    invariant always-holds { true, },
-    invariant always-holds { true, },
+    invariant alwaysHolds { true, },
+    invariant alwaysHolds { true, },
 }

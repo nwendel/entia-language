@@ -1,0 +1,22 @@
+{
+  "milestone": "E1",
+  "spec": [
+    "7.3"
+  ],
+  "description": "Invariant atoms name dimensions and states of the entity; the states of an unknown dimension are not checked.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0205",
+      "file": "Task.entia",
+      "line": 4,
+      "column": 9
+    },
+    {
+      "code": "E0206",
+      "file": "Task.entia",
+      "line": 4,
+      "column": 52
+    }
+  ]
+}

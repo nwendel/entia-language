@@ -1,0 +1,16 @@
+{
+  "milestone": "E1",
+  "spec": [
+    "1.3"
+  ],
+  "description": "A file with only comments holds no declaration; reported at 1:1.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0212",
+      "file": "Empty.entia",
+      "line": 1,
+      "column": 1
+    }
+  ]
+}

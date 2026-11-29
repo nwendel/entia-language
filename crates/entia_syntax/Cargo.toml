@@ -1,6 +1,6 @@
 [package]
 name = "entia_syntax"
-description = "Lexer (SPEC.md §2); parser and formatter land in E1."
+description = "Lexer (SPEC.md §2), error-tolerant rowan parser (§3), syntax-tree lowering, and canonical formatter (§8)."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -8,6 +8,7 @@ publish.workspace = true
 
 [dependencies]
 entia_diagnostics.workspace = true
+rowan.workspace = true
 
 [lints]
 workspace = true

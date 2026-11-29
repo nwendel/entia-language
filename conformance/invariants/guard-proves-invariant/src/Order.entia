@@ -6,7 +6,7 @@ entity Order {
         lifecycle: Draft | Confirmed -> Cancelled when fulfillment is NotShipped,
         fulfillment: NotShipped -> Shipped when lifecycle is Confirmed,
     },
-    invariant cancelled-is-not-shipped {
+    invariant cancelledIsNotShipped {
         not (lifecycle is Cancelled and fulfillment is Shipped),
     },
 }

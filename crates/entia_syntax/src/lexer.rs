@@ -95,7 +95,6 @@ pub enum TokenKind {
     DocComment,
     UpperName,
     LowerName,
-    KebabName,
     Keyword(Keyword),
     Integer,
     Decimal,
@@ -178,10 +177,6 @@ struct Lexer<'a> {
     diagnostics: Vec<Diagnostic>,
 }
 
-fn is_lower_or_digit(c: char) -> bool {
-    c.is_ascii_lowercase() || c.is_ascii_digit()
-}
-
 impl Lexer<'_> {
     fn peek(&self, offset: usize) -> Option<char> {
         self.chars.get(self.index + offset).copied()
@@ -248,7 +243,7 @@ impl Lexer<'_> {
                 self.word_chars();
                 TokenKind::UpperName
             }
-            'a'..='z' => self.lower_word(start),
+            'a'..='z' => self.lower_word(),
             '0'..='9' => self.number(start),
             '"' => self.string(start),
             '-' if self.peek(1) == Some('>') => {
@@ -276,12 +271,11 @@ impl Lexer<'_> {
                     '|' => TokenKind::Pipe,
                     _ => {
                         let message = if c == '-' {
-                            "`-` is not part of a name here: kebab-name segments are lowercase, \
-                             and binary minus is written with spaces"
+                            "`-` is not allowed in names; join words in camelCase \
+                             (`noShippingCancelled`)"
                                 .to_string()
                         } else if c == '_' {
-                            "underscores are not allowed in names; use camelCase or kebab-case"
-                                .to_string()
+                            "underscores are not allowed in names; use camelCase".to_string()
                         } else {
                             format!("unexpected character `{}`", c.escape_debug())
                         };
@@ -299,33 +293,11 @@ impl Lexer<'_> {
         }
     }
 
-    /// lowerName, keyword, or kebab-name (SPEC.md §2.3): a `-` joins a kebab
-    /// name only when preceded by a lowercase letter or digit and followed by
-    /// a lowercase letter, with no whitespace.
-    fn lower_word(&mut self, start: Position) -> TokenKind {
+    /// lowerName or keyword (SPEC.md §2.3).
+    fn lower_word(&mut self) -> TokenKind {
         let start_index = self.index;
         self.word_chars();
-        let mut kebab = false;
-        while self.peek(0) == Some('-')
-            && self.peek(1).is_some_and(|c| c.is_ascii_lowercase())
-            && is_lower_or_digit(self.chars[self.index - 1])
-        {
-            kebab = true;
-            self.bump();
-            self.word_chars();
-        }
         let word: String = self.chars[start_index..self.index].iter().collect();
-        if kebab {
-            if word.chars().any(|c| c.is_ascii_uppercase()) {
-                self.report(
-                    Code::UnexpectedCharacter,
-                    start,
-                    format!("kebab-name `{word}` must be all lowercase"),
-                );
-                return TokenKind::Error;
-            }
-            return TokenKind::KebabName;
-        }
         match Keyword::from_word(&word) {
             Some(keyword) => TokenKind::Keyword(keyword),
             None => TokenKind::LowerName,
@@ -497,11 +469,11 @@ mod tests {
     fn names_and_keywords() {
         use TokenKind::*;
         assert_eq!(
-            kinds("entity Order no-shipping-cancelled placedAt is"),
+            kinds("entity Order noShippingCancelled placedAt is"),
             [
                 Keyword(self::Keyword::Entity),
                 UpperName,
-                KebabName,
+                LowerName,
                 LowerName,
                 Keyword(self::Keyword::Is)
             ]
@@ -509,10 +481,12 @@ mod tests {
     }
 
     #[test]
-    fn minus_with_spaces_is_not_kebab() {
+    fn hyphen_is_not_part_of_a_name() {
         assert_eq!(codes("a - b"), ["E0001"]);
-        assert_eq!(codes("always-True"), ["E0001"]);
-        assert_eq!(codes("always-tRue"), ["E0001"]);
+        assert_eq!(codes("always-true"), ["E0001"]);
+        let (tokens, _) = lex("t.entia", "always-true");
+        assert_eq!(tokens[0].kind, TokenKind::LowerName);
+        assert_eq!(tokens[0].text, "always");
     }
 
     #[test]

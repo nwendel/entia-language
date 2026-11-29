@@ -1,0 +1,798 @@
+//! Name resolution and type checking for values and entities (SPEC.md §1.3,
+//! §4–§7.3). Runs on the lowered AST of every file; syntax-broken pieces were
+//! already dropped there, and the checker skips diagnostics that would only
+//! repeat an earlier error (cascade collapsing, SPEC.md §10.1).
+
+use entia_diagnostics::{Code, Diagnostic, Fix, Span};
+use entia_syntax::ast::{Decl, DeclKind, Dimension, Expr, Field, Name, SourceFile, TypeRef};
+use std::collections::{BTreeMap, HashMap, HashSet};
+
+/// Built-in types and their number of type arguments (SPEC.md §5.1).
+const BUILTINS: [(&str, usize); 8] = [
+    ("Bool", 0),
+    ("Int", 0),
+    ("Decimal", 0),
+    ("String", 0),
+    ("Date", 0),
+    ("Instant", 0),
+    ("List", 1),
+    ("Option", 1),
+];
+
+/// One file of the program: its path relative to the checked directory
+/// (`/`-separated) and its lowered syntax. Files are given in path order.
+pub struct File<'a> {
+    pub path: &'a str,
+    pub syntax: &'a SourceFile,
+}
+
+struct Declared<'a> {
+    kind: DeclKind,
+    path: &'a str,
+    decl: &'a Decl,
+}
+
+pub fn check(files: &[File<'_>]) -> Vec<Diagnostic> {
+    let mut checker = Checker {
+        declared: BTreeMap::new(),
+        unknown_ok: HashSet::new(),
+        out: Vec::new(),
+    };
+    checker.declare(files);
+    for file in files {
+        if let Some(decl) = &file.syntax.decl {
+            checker.decl(file.path, decl);
+        }
+    }
+    checker.recursive_values(files);
+    checker.out
+}
+
+struct Checker<'a> {
+    declared: BTreeMap<&'a str, Declared<'a>>,
+    /// Names whose declaration failed to parse or is of a reserved kind:
+    /// uses of them are not reported as unknown (SPEC.md §3.4, §9).
+    unknown_ok: HashSet<String>,
+    out: Vec<Diagnostic>,
+}
+
+fn file_stem(path: &str) -> &str {
+    let name = path.rsplit('/').next().unwrap_or(path);
+    name.strip_suffix(".entia").unwrap_or(name)
+}
+
+/// Optimal string alignment distance (edits plus adjacent transpositions).
+fn distance(a: &str, b: &str) -> usize {
+    let a: Vec<char> = a.chars().collect();
+    let b: Vec<char> = b.chars().collect();
+    let mut d = vec![vec![0usize; b.len() + 1]; a.len() + 1];
+    for (i, row) in d.iter_mut().enumerate() {
+        row[0] = i;
+    }
+    for (j, cell) in d[0].iter_mut().enumerate() {
+        *cell = j;
+    }
+    for i in 1..=a.len() {
+        for j in 1..=b.len() {
+            let cost = usize::from(a[i - 1] != b[j - 1]);
+            let mut best = (d[i - 1][j] + 1)
+                .min(d[i][j - 1] + 1)
+                .min(d[i - 1][j - 1] + cost);
+            if i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1] {
+                best = best.min(d[i - 2][j - 2] + 1);
+            }
+            d[i][j] = best;
+        }
+    }
+    d[a.len()][b.len()]
+}
+
+/// The closest candidate within SPEC.md §5.2's threshold; ties go to the
+/// alphabetically first.
+fn closest<'c>(name: &str, candidates: impl IntoIterator<Item = &'c str>) -> Option<&'c str> {
+    let limit = (name.chars().count() / 3).max(1);
+    candidates
+        .into_iter()
+        .filter(|c| *c != name)
+        .map(|c| (distance(name, c), c))
+        .filter(|(d, _)| *d <= limit)
+        .min()
+        .map(|(_, c)| c)
+}
+
+fn suggestion<'c>(name: &Name, candidates: impl IntoIterator<Item = &'c str>) -> Option<Fix> {
+    closest(&name.text, candidates).map(|c| Fix::replace(name.span, c))
+}
+
+/// Reports a name that repeats an earlier one in the same scope.
+struct Seen<'n> {
+    names: HashMap<&'n str, Span>,
+}
+
+impl<'n> Seen<'n> {
+    fn new() -> Self {
+        Seen {
+            names: HashMap::new(),
+        }
+    }
+
+    /// Returns the first occurrence when `name` was already seen.
+    fn add(&mut self, name: &'n Name) -> Option<Span> {
+        match self.names.get(name.text.as_str()) {
+            Some(first) => Some(*first),
+            None => {
+                self.names.insert(&name.text, name.span);
+                None
+            }
+        }
+    }
+}
+
+impl<'a> Checker<'a> {
+    fn report(&mut self, diagnostic: Diagnostic) {
+        self.out.push(diagnostic);
+    }
+
+    fn duplicate(&mut self, code: Code, path: &str, name: &Name, first: Span, what: &str) {
+        self.report(
+            Diagnostic::new(
+                code,
+                path,
+                name.span,
+                format!("{what} `{}` is declared twice", name.text),
+            )
+            .with_found(name.text.clone())
+            .with_related(path, first, "first declared here"),
+        );
+    }
+
+    // ---- declarations (SPEC.md §1.3, §6.1) ------------------------------
+
+    fn declare(&mut self, files: &[File<'a>]) {
+        for file in files {
+            if let Some(name) = &file.syntax.unsupported_name {
+                self.unknown_ok.insert(name.clone());
+            }
+            let Some(decl) = &file.syntax.decl else {
+                self.unknown_ok.insert(file_stem(file.path).to_string());
+                continue;
+            };
+            let Some(name) = &decl.name else {
+                self.unknown_ok.insert(file_stem(file.path).to_string());
+                continue;
+            };
+            if BUILTINS.iter().any(|(b, _)| *b == name.text) {
+                self.report(
+                    Diagnostic::new(
+                        Code::DuplicateDeclaration,
+                        file.path,
+                        name.span,
+                        format!("`{}` is a built-in type and cannot be declared", name.text),
+                    )
+                    .with_found(name.text.clone()),
+                );
+            } else if let Some(first) = self.declared.get(name.text.as_str()) {
+                let diagnostic = Diagnostic::new(
+                    Code::DuplicateDeclaration,
+                    file.path,
+                    name.span,
+                    format!("`{}` is already declared in {}", name.text, first.path),
+                )
+                .with_found(name.text.clone())
+                .with_related(
+                    first.path,
+                    first
+                        .decl
+                        .name
+                        .as_ref()
+                        .map(|n| n.span)
+                        .unwrap_or(name.span),
+                    "first declared here",
+                );
+                self.report(diagnostic);
+            } else {
+                self.declared.insert(
+                    &name.text,
+                    Declared {
+                        kind: decl.kind,
+                        path: file.path,
+                        decl,
+                    },
+                );
+            }
+            let stem = file_stem(file.path);
+            if name.text != stem {
+                self.report(
+                    Diagnostic::new(
+                        Code::FileNameMismatch,
+                        file.path,
+                        name.span,
+                        format!(
+                            "`{}` is declared in `{stem}.entia`; the file must be named `{}.entia`",
+                            name.text, name.text
+                        ),
+                    )
+                    .with_expected(stem)
+                    .with_found(name.text.clone())
+                    .with_fix(Some(Fix::replace(name.span, stem))),
+                );
+            }
+        }
+    }
+
+    fn decl(&mut self, path: &str, decl: &Decl) {
+        let entity = decl.kind == DeclKind::Entity;
+
+        // Fields and dimensions share one namespace (§6.1); in source order.
+        let mut members: Vec<(&Name, bool)> = decl
+            .fields
+            .iter()
+            .map(|f| (&f.name, false))
+            .chain(decl.dimensions.iter().map(|d| (&d.name, true)))
+            .collect();
+        members.sort_by_key(|(name, _)| name.span.start);
+        let mut seen: HashMap<&str, bool> = HashMap::new();
+        let mut first: HashMap<&str, Span> = HashMap::new();
+        for (name, is_dimension) in members {
+            match seen.get(name.text.as_str()) {
+                Some(&earlier_dimension) => {
+                    let code = if is_dimension || earlier_dimension {
+                        Code::DuplicateDimension
+                    } else {
+                        Code::DuplicateField
+                    };
+                    let what = if is_dimension { "dimension" } else { "field" };
+                    self.duplicate(code, path, name, first[name.text.as_str()], what);
+                }
+                None => {
+                    seen.insert(&name.text, is_dimension);
+                    first.insert(&name.text, name.span);
+                }
+            }
+        }
+
+        for field in &decl.fields {
+            self.field(path, field, entity, true);
+        }
+        for dimension in &decl.dimensions {
+            self.dimension(path, dimension);
+        }
+
+        let dimensions: HashMap<&str, &Dimension> = decl
+            .dimensions
+            .iter()
+            .rev() // the first of duplicate dimensions wins
+            .map(|d| (d.name.text.as_str(), d))
+            .collect();
+        let resolver = Resolver {
+            path,
+            dimensions: &dimensions,
+            names: decl
+                .dimensions
+                .iter()
+                .map(|d| d.name.text.as_str())
+                .collect(),
+            // A dimension may have been dropped for a syntax error (§3.3).
+            dimensions_complete: !decl.has_broken_members,
+        };
+
+        for (i, block) in decl.transitions.iter().enumerate() {
+            if i > 0 {
+                self.report(Diagnostic::new(
+                    Code::DuplicateTransitionsBlock,
+                    path,
+                    block.keyword,
+                    "an entity has at most one `transitions` block; merge them",
+                ));
+                continue;
+            }
+            for transition in &block.transitions {
+                let Some(dimension) = resolver.dimension(self, &transition.dimension) else {
+                    if let Some(guard) = &transition.guard {
+                        resolver.expr(self, guard, None);
+                    }
+                    continue;
+                };
+                for state in transition.sources.iter().chain([&transition.target]) {
+                    resolver.state(self, dimension, state);
+                }
+                if let Some(guard) = &transition.guard {
+                    resolver.expr(self, guard, Some(&transition.dimension.text));
+                }
+            }
+        }
+
+        let mut seen = Seen::new();
+        for invariant in &decl.invariants {
+            if let Some(first) = seen.add(&invariant.name) {
+                self.duplicate(
+                    Code::DuplicateInvariant,
+                    path,
+                    &invariant.name,
+                    first,
+                    "invariant",
+                );
+            }
+            resolver.expr(self, &invariant.expr, None);
+        }
+    }
+
+    fn dimension(&mut self, path: &str, dimension: &Dimension) {
+        if dimension.states.is_empty() && !dimension.has_broken_states {
+            self.report(Diagnostic::new(
+                Code::EmptyDimension,
+                path,
+                dimension.name.span,
+                format!(
+                    "state dimension `{}` has no states; list at least one (the first is the initial state)",
+                    dimension.name.text
+                ),
+            ));
+        }
+        let mut seen = Seen::new();
+        for state in &dimension.states {
+            if let Some(first) = seen.add(&state.name) {
+                self.duplicate(Code::DuplicateState, path, &state.name, first, "state");
+            }
+            let mut fields = Seen::new();
+            for field in &state.fields {
+                if let Some(first) = fields.add(&field.name) {
+                    self.duplicate(Code::DuplicateField, path, &field.name, first, "field");
+                }
+                self.field(path, field, true, false);
+            }
+        }
+    }
+
+    /// Checks one field. `entity`: the field belongs to an entity (directly or
+    /// in a state); `top_level`: declared directly in the declaration.
+    fn field(&mut self, path: &str, field: &Field, entity: bool, top_level: bool) {
+        if entity && field.name.text == "id" {
+            self.report(Diagnostic::new(
+                Code::ReservedFieldName,
+                path,
+                field.name.span,
+                "every entity has an implicit `id`; do not declare one",
+            ));
+        }
+        self.type_ref(path, &field.ty);
+        if let Some(unique) = field.unique {
+            let allowed_type = field.ty.args.is_none()
+                && matches!(field.ty.name.text.as_str(), "String" | "Int" | "Date");
+            let reason = if !(entity && top_level) {
+                Some("`unique` is allowed only on fields declared directly in an entity")
+            } else if !allowed_type {
+                Some("`unique` is allowed only on fields of type `String`, `Int`, or `Date`")
+            } else {
+                None
+            };
+            if let Some(reason) = reason {
+                self.report(Diagnostic::new(Code::InvalidUnique, path, unique, reason));
+            }
+        }
+    }
+
+    fn type_ref(&mut self, path: &str, ty: &TypeRef) {
+        let name = &ty.name;
+        let arity = BUILTINS
+            .iter()
+            .find(|(b, _)| *b == name.text)
+            .map(|(_, a)| *a)
+            .or_else(|| self.declared.get(name.text.as_str()).map(|_| 0));
+        match arity {
+            None if self.unknown_ok.contains(&name.text) => {}
+            None => {
+                let candidates: Vec<&str> = BUILTINS
+                    .iter()
+                    .map(|(b, _)| *b)
+                    .chain(self.declared.keys().copied())
+                    .collect();
+                let fix = suggestion(name, candidates);
+                self.report(
+                    Diagnostic::new(
+                        Code::UnknownType,
+                        path,
+                        name.span,
+                        format!("unknown type `{}`", name.text),
+                    )
+                    .with_expected("a built-in type, value, or entity")
+                    .with_found(name.text.clone())
+                    .with_fix(fix),
+                );
+            }
+            Some(expected) => {
+                let given = ty.args.as_ref().map_or(0, Vec::len);
+                if given != expected {
+                    let message = match expected {
+                        0 => format!("`{}` takes no type arguments", name.text),
+                        _ => format!("`{}` takes exactly one type argument", name.text),
+                    };
+                    self.report(
+                        Diagnostic::new(Code::WrongTypeArity, path, name.span, message)
+                            .with_expected(expected.to_string())
+                            .with_found(given.to_string()),
+                    );
+                }
+            }
+        }
+        for arg in ty.args.iter().flatten() {
+            self.type_ref(path, arg);
+        }
+    }
+
+    // ---- recursive values (SPEC.md §5.3) --------------------------------
+
+    fn recursive_values(&mut self, files: &[File<'a>]) {
+        // Values in path order, with edges to values they embed directly.
+        let declared = &self.declared;
+        let values: Vec<&Declared<'a>> = files
+            .iter()
+            .filter_map(|f| {
+                let name = f.syntax.decl.as_ref()?.name.as_ref()?;
+                let declared = declared.get(name.text.as_str())?;
+                (declared.path == f.path && declared.kind == DeclKind::Value).then_some(declared)
+            })
+            .collect();
+        let index: HashMap<&str, usize> = values
+            .iter()
+            .enumerate()
+            .filter_map(|(i, v)| Some((v.decl.name.as_ref()?.text.as_str(), i)))
+            .collect();
+        let edges: Vec<Vec<usize>> = values
+            .iter()
+            .map(|v| {
+                v.decl
+                    .fields
+                    .iter()
+                    .filter(|f| f.ty.args.is_none())
+                    .filter_map(|f| index.get(f.ty.name.text.as_str()).copied())
+                    .collect()
+            })
+            .collect();
+        for component in strongly_connected(&edges) {
+            let cyclic = component.len() > 1 || edges[component[0]].contains(&component[0]);
+            if !cyclic {
+                continue;
+            }
+            let first = *component.iter().min().expect("nonempty");
+            let value = values[first];
+            let name = value
+                .decl
+                .name
+                .as_ref()
+                .expect("declared values have names");
+            let mut members: Vec<usize> = component.clone();
+            members.sort();
+            let cycle: Vec<&str> = members
+                .iter()
+                .filter_map(|&i| Some(values[i].decl.name.as_ref()?.text.as_str()))
+                .collect();
+            self.out.push(Diagnostic::new(
+                Code::RecursiveValue,
+                value.path,
+                name.span,
+                format!(
+                    "values {} contain each other by embedding and would have infinite size; \
+                     wrap one field in `Option` or `List`, or make one of them an entity",
+                    cycle
+                        .iter()
+                        .map(|n| format!("`{n}`"))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ),
+            ));
+        }
+    }
+}
+
+/// Tarjan's algorithm; returns the strongly connected components.
+fn strongly_connected(edges: &[Vec<usize>]) -> Vec<Vec<usize>> {
+    struct State<'e> {
+        edges: &'e [Vec<usize>],
+        index: Vec<Option<usize>>,
+        low: Vec<usize>,
+        on_stack: Vec<bool>,
+        stack: Vec<usize>,
+        next: usize,
+        out: Vec<Vec<usize>>,
+    }
+    fn visit(s: &mut State<'_>, v: usize) {
+        s.index[v] = Some(s.next);
+        s.low[v] = s.next;
+        s.next += 1;
+        s.stack.push(v);
+        s.on_stack[v] = true;
+        for &w in &s.edges[v] {
+            match s.index[w] {
+                None => {
+                    visit(s, w);
+                    s.low[v] = s.low[v].min(s.low[w]);
+                }
+                Some(iw) if s.on_stack[w] => s.low[v] = s.low[v].min(iw),
+                Some(_) => {}
+            }
+        }
+        if Some(s.low[v]) == s.index[v] {
+            let mut component = Vec::new();
+            while let Some(w) = s.stack.pop() {
+                s.on_stack[w] = false;
+                component.push(w);
+                if w == v {
+                    break;
+                }
+            }
+            s.out.push(component);
+        }
+    }
+    let n = edges.len();
+    let mut s = State {
+        edges,
+        index: vec![None; n],
+        low: vec![0; n],
+        on_stack: vec![false; n],
+        stack: Vec::new(),
+        next: 0,
+        out: Vec::new(),
+    };
+    for v in 0..n {
+        if s.index[v].is_none() {
+            visit(&mut s, v);
+        }
+    }
+    s.out
+}
+
+/// Resolves dimension and state names inside one entity (SPEC.md §7.3).
+struct Resolver<'r> {
+    path: &'r str,
+    dimensions: &'r HashMap<&'r str, &'r Dimension>,
+    names: Vec<&'r str>,
+    dimensions_complete: bool,
+}
+
+impl Resolver<'_> {
+    fn dimension<'d>(&'d self, checker: &mut Checker<'_>, name: &Name) -> Option<&'d Dimension> {
+        if let Some(d) = self.dimensions.get(name.text.as_str()) {
+            return Some(d);
+        }
+        if self.dimensions_complete {
+            checker.report(
+                Diagnostic::new(
+                    Code::UnknownDimension,
+                    self.path,
+                    name.span,
+                    format!("unknown state dimension `{}`", name.text),
+                )
+                .with_expected("a state dimension of this entity")
+                .with_found(name.text.clone())
+                .with_fix(suggestion(name, self.names.iter().copied())),
+            );
+        }
+        None
+    }
+
+    fn state(&self, checker: &mut Checker<'_>, dimension: &Dimension, state: &Name) {
+        if dimension.states.iter().any(|s| s.name.text == state.text) || dimension.has_broken_states
+        {
+            return;
+        }
+        checker.report(
+            Diagnostic::new(
+                Code::UnknownState,
+                self.path,
+                state.span,
+                format!(
+                    "`{}` is not a state of dimension `{}`",
+                    state.text, dimension.name.text
+                ),
+            )
+            .with_expected(format!("a state of `{}`", dimension.name.text))
+            .with_found(state.text.clone())
+            .with_fix(suggestion(
+                state,
+                dimension.states.iter().map(|s| s.name.text.as_str()),
+            )),
+        );
+    }
+
+    /// Checks the atoms of a tag expression. `own` is the transition's own
+    /// dimension, which its guard must not mention (E0207).
+    fn expr(&self, checker: &mut Checker<'_>, expr: &Expr, own: Option<&str>) {
+        for (dimension, states) in expr.atoms() {
+            if own == Some(dimension.text.as_str()) {
+                checker.report(Diagnostic::new(
+                    Code::GuardMentionsOwnDimension,
+                    self.path,
+                    dimension.span,
+                    format!(
+                        "a guard must not mention its own dimension `{}`; \
+                         list the allowed states before `->` instead",
+                        dimension.text
+                    ),
+                ));
+                continue;
+            }
+            if let Some(d) = self.dimension(checker, dimension) {
+                for state in states {
+                    self.state(checker, d, state);
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use entia_syntax::parse_source;
+
+    fn check_files(sources: &[(&str, &str)]) -> Vec<(&'static str, String, u32, u32)> {
+        let lowered: Vec<(String, SourceFile)> = sources
+            .iter()
+            .map(|(path, text)| {
+                let parsed = parse_source(path, text.as_bytes());
+                (path.to_string(), parsed.lower())
+            })
+            .collect();
+        let files: Vec<File<'_>> = lowered
+            .iter()
+            .map(|(path, syntax)| File { path, syntax })
+            .collect();
+        let mut out: Vec<_> = check(&files)
+            .into_iter()
+            .map(|d| (d.code, d.file, d.span.start.line, d.span.start.column))
+            .collect();
+        out.sort();
+        out
+    }
+
+    fn codes(sources: &[(&str, &str)]) -> Vec<&'static str> {
+        check_files(sources).into_iter().map(|d| d.0).collect()
+    }
+
+    #[test]
+    fn distance_counts_transpositions() {
+        assert_eq!(distance("lifecycel", "lifecycle"), 1);
+        assert_eq!(distance("Custmer", "Customer"), 1);
+        assert_eq!(distance("", "abc"), 3);
+        assert_eq!(closest("Strin", ["String", "Int"]), Some("String"));
+        assert_eq!(closest("Closed", ["Open", "Done"]), None);
+    }
+
+    #[test]
+    fn builtin_names_cannot_be_declared() {
+        assert_eq!(
+            codes(&[("String.entia", "value String { a: Int, }")]),
+            ["E0200"]
+        );
+    }
+
+    #[test]
+    fn field_dimension_clash_in_either_order() {
+        assert_eq!(
+            codes(&[("T.entia", "entity T { state p { A {}, }, p: Int, }")]),
+            ["E0204"]
+        );
+    }
+
+    #[test]
+    fn values_may_have_id_but_entity_states_may_not() {
+        assert_eq!(
+            codes(&[("V.entia", "value V { id: Int, }")]),
+            Vec::<&str>::new()
+        );
+        assert_eq!(
+            codes(&[("T.entia", "entity T { state s { A { id: Int, }, }, }")]),
+            ["E0215"]
+        );
+    }
+
+    #[test]
+    fn unique_rules() {
+        assert_eq!(
+            codes(&[(
+                "T.entia",
+                "entity T { a: Int unique, b: Date unique, c: Option<String> unique, state s { A { d: String unique, }, }, }"
+            )]),
+            ["E0211", "E0211"]
+        );
+    }
+
+    #[test]
+    fn self_recursive_value_and_entity_cycles() {
+        assert_eq!(codes(&[("V.entia", "value V { v: V, }")]), ["E0208"]);
+        // Entity references break cycles; entities may reference themselves.
+        assert_eq!(
+            codes(&[
+                ("A.entia", "entity A { b: B, }"),
+                ("B.entia", "value B { a: A, }"),
+                ("N.entia", "entity N { parent: Option<N>, next: N, }"),
+            ]),
+            Vec::<&str>::new()
+        );
+    }
+
+    #[test]
+    fn one_report_per_cycle_at_first_file() {
+        assert_eq!(
+            check_files(&[
+                ("A.entia", "value A { b: B, }"),
+                ("B.entia", "value B { c: C, }"),
+                ("C.entia", "value C { a: A, }"),
+            ]),
+            [("E0208", "A.entia".to_string(), 1, 7)]
+        );
+    }
+
+    #[test]
+    fn invariant_atoms_are_resolved() {
+        assert_eq!(
+            codes(&[(
+                "T.entia",
+                "entity T { state s { A {}, }, invariant i { s is A or t is A or s is B, }, }"
+            )]),
+            ["E0205", "E0206"]
+        );
+    }
+
+    #[test]
+    fn unknown_dimension_skips_its_states() {
+        assert_eq!(
+            codes(&[(
+                "T.entia",
+                "entity T { state s { A {}, }, transitions { x: Q -> R, }, }"
+            )]),
+            ["E0205"]
+        );
+    }
+
+    #[test]
+    fn cascades_from_broken_syntax_are_collapsed() {
+        // The broken state `b {}` might have been the missing one.
+        assert_eq!(
+            codes(&[(
+                "T.entia",
+                "entity T { state s { b {}, }, transitions { s: A -> B, }, }"
+            )]),
+            Vec::<&str>::new()
+        );
+        // A declaration with a broken name is not declared, and not unknown.
+        assert_eq!(
+            codes(&[
+                ("Money.entia", "value money { a: Int, }"),
+                ("T.entia", "value T { m: Money, }"),
+            ]),
+            Vec::<&str>::new()
+        );
+        // Reserved-kind declarations are not unknown either.
+        assert_eq!(
+            codes(&[
+                ("OrderPlaced.entia", "event OrderPlaced { }"),
+                ("T.entia", "value T { e: OrderPlaced, }"),
+            ]),
+            Vec::<&str>::new()
+        );
+    }
+
+    #[test]
+    fn unknown_type_suggests_closest() {
+        let lowered = parse_source("T.entia", b"value T { c: Custmer, }").lower();
+        let customer = parse_source("Customer.entia", b"entity Customer { }").lower();
+        let files = [
+            File {
+                path: "Customer.entia",
+                syntax: &customer,
+            },
+            File {
+                path: "T.entia",
+                syntax: &lowered,
+            },
+        ];
+        let diagnostics = check(&files);
+        assert_eq!(diagnostics.len(), 1);
+        assert_eq!(
+            diagnostics[0].fix.as_ref().unwrap().edits[0].text,
+            "Customer"
+        );
+    }
+}

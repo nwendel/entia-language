@@ -1,0 +1,17 @@
+{
+  "milestone": "E1",
+  "spec": [
+    "5.2",
+    "6.1"
+  ],
+  "description": "Built-in type names are predeclared; declaring one is E0200.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0200",
+      "file": "String.entia",
+      "line": 1,
+      "column": 7
+    }
+  ]
+}

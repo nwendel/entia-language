@@ -32,8 +32,8 @@ def orderShowcase : EntityDecl where
     { dim := 2, sources := [0], target := 1, guard := .and (.is 0 [2]) (.is 1 [1]) },
     { dim := 2, sources := [1], target := 2 }]
   invariants := [
-    ⟨"no-shipping-cancelled", .not (.and (.is 2 [1, 2]) (.is 0 [3]))⟩,
-    ⟨"shipped-means-paid", .or (.not (.is 2 [1, 2])) (.is 1 [1])⟩]
+    ⟨"noShippingCancelled", .not (.and (.is 2 [1, 2]) (.is 0 [3]))⟩,
+    ⟨"shippedMeansPaid", .or (.not (.is 2 [1, 2])) (.is 1 [1])⟩]
 
 #guard orderShowcase.summary == []
 
@@ -46,10 +46,10 @@ def unguardedShipping : EntityDecl where
     { dim := 0, sources := [0], target := 1 },
     { dim := 0, sources := [0, 1], target := 2 },
     { dim := 1, sources := [0], target := 1 }]
-  invariants := [⟨"cancelled-is-not-shipped", .not (.and (.is 0 [2]) (.is 1 [1]))⟩]
+  invariants := [⟨"cancelledIsNotShipped", .not (.and (.is 0 [2]) (.is 1 [1]))⟩]
 
 #guard unguardedShipping.summary ==
-  ["E0300 cancelled-is-not-shipped: [lifecycle: Draft -> Cancelled, \
+  ["E0300 cancelledIsNotShipped: [lifecycle: Draft -> Cancelled, \
     fulfillment: NotShipped -> Shipped]"]
 
 /-- conformance/invariants/guard-proves-invariant -/
@@ -66,11 +66,11 @@ def guardedShipping : EntityDecl :=
 def startsDone : EntityDecl where
   name := "Task"
   dims := [dim "lifecycle" ["Open", "Done"]]
-  invariants := [⟨"starts-done", .is 0 [1]⟩]
+  invariants := [⟨"startsDone", .is 0 [1]⟩]
 
-#guard startsDone.summary == ["E0300 starts-done: []", "W0301 lifecycle.Done"]
+#guard startsDone.summary == ["E0300 startsDone: []", "W0301 lifecycle.Done"]
 
-/-- conformance/invariants/showcase-mutation-shipped-means-paid -/
+/-- conformance/invariants/showcase-mutation-shippedMeansPaid -/
 def shippedUnpaid : EntityDecl where
   name := "Order"
   dims := [dim "lifecycle" ["Draft", "Confirmed"],
@@ -79,10 +79,10 @@ def shippedUnpaid : EntityDecl where
   transitions := [
     { dim := 0, sources := [0], target := 1 },
     { dim := 2, sources := [0], target := 1, guard := .is 0 [1] }]
-  invariants := [⟨"shipped-means-paid", .or (.not (.is 2 [1])) (.is 1 [1])⟩]
+  invariants := [⟨"shippedMeansPaid", .or (.not (.is 2 [1])) (.is 1 [1])⟩]
 
 #guard shippedUnpaid.summary ==
-  ["E0300 shipped-means-paid: [lifecycle: Draft -> Confirmed, \
+  ["E0300 shippedMeansPaid: [lifecycle: Draft -> Confirmed, \
     fulfillment: NotShipped -> Shipped]",
    "W0301 payment.Captured"]
 

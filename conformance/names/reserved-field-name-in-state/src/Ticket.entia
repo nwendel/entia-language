@@ -1,0 +1,5 @@
+entity Ticket {
+    state lifecycle {
+        Open { id: Int, },
+    },
+}

@@ -1,0 +1,414 @@
+//! Lowering from the lossless syntax tree to a small owned AST for the
+//! checker. `Error` nodes (members with a syntax error) are dropped here, and
+//! the places where something was dropped are recorded so the checker can
+//! collapse cascades (SPEC.md §10.1).
+
+use crate::syntax_kind::{SyntaxKind, SyntaxNode, SyntaxToken};
+use entia_diagnostics::{Position, Span};
+use rowan::TextSize;
+
+/// Byte offset to line/column (columns count Unicode scalar values).
+pub struct LineIndex<'a> {
+    text: &'a str,
+    line_starts: Vec<usize>,
+}
+
+impl<'a> LineIndex<'a> {
+    pub fn new(text: &'a str) -> Self {
+        let mut line_starts = vec![0];
+        line_starts.extend(text.match_indices('\n').map(|(i, _)| i + 1));
+        LineIndex { text, line_starts }
+    }
+
+    pub fn position(&self, offset: TextSize) -> Position {
+        let offset = usize::from(offset);
+        let line = self.line_starts.partition_point(|&s| s <= offset) - 1;
+        let column = self.text[self.line_starts[line]..offset].chars().count();
+        Position {
+            line: line as u32 + 1,
+            column: column as u32 + 1,
+        }
+    }
+
+    pub fn span(&self, range: rowan::TextRange) -> Span {
+        Span {
+            start: self.position(range.start()),
+            end: self.position(range.end()),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Name {
+    pub text: String,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DeclKind {
+    Value,
+    Entity,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TypeRef {
+    pub name: Name,
+    /// `Some` when `<...>` was written, even if empty.
+    pub args: Option<Vec<TypeRef>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Field {
+    pub name: Name,
+    pub ty: TypeRef,
+    /// The span of the `unique` keyword, when present.
+    pub unique: Option<Span>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StateCase {
+    pub name: Name,
+    pub fields: Vec<Field>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Dimension {
+    pub name: Name,
+    pub states: Vec<StateCase>,
+    /// A state of this dimension had a syntax error and was dropped.
+    pub has_broken_states: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Expr {
+    Is { dimension: Name, states: Vec<Name> },
+    Literal(bool),
+    Not(Box<Expr>),
+    And(Box<Expr>, Box<Expr>),
+    Or(Box<Expr>, Box<Expr>),
+    Implies(Box<Expr>, Box<Expr>),
+}
+
+impl Expr {
+    /// Every `is` atom, in source order.
+    pub fn atoms(&self) -> Vec<(&Name, &[Name])> {
+        let mut out = Vec::new();
+        self.collect_atoms(&mut out);
+        out
+    }
+
+    fn collect_atoms<'a>(&'a self, out: &mut Vec<(&'a Name, &'a [Name])>) {
+        match self {
+            Expr::Is { dimension, states } => out.push((dimension, states)),
+            Expr::Literal(_) => {}
+            Expr::Not(e) => e.collect_atoms(out),
+            Expr::And(a, b) | Expr::Or(a, b) | Expr::Implies(a, b) => {
+                a.collect_atoms(out);
+                b.collect_atoms(out);
+            }
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Transition {
+    pub dimension: Name,
+    pub sources: Vec<Name>,
+    pub target: Name,
+    pub guard: Option<Expr>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TransitionsBlock {
+    pub keyword: Span,
+    pub transitions: Vec<Transition>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Invariant {
+    pub name: Name,
+    pub expr: Expr,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Decl {
+    pub kind: DeclKind,
+    /// `None` when the name had a syntax error (the declaration is then not
+    /// declared, SPEC.md §3.4).
+    pub name: Option<Name>,
+    pub fields: Vec<Field>,
+    pub dimensions: Vec<Dimension>,
+    pub transitions: Vec<TransitionsBlock>,
+    pub invariants: Vec<Invariant>,
+    /// Some member had a syntax error and was dropped.
+    pub has_broken_members: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct SourceFile {
+    pub decl: Option<Decl>,
+    /// The name of a reserved-kind declaration (SPEC.md §9), if any.
+    pub unsupported_name: Option<String>,
+}
+
+pub fn lower(root: &SyntaxNode, text: &str) -> SourceFile {
+    let index = LineIndex::new(text);
+    let lower = Lower { index: &index };
+    let mut file = SourceFile::default();
+    for node in root.children() {
+        match node.kind() {
+            SyntaxKind::ValueDecl if file.decl.is_none() => {
+                file.decl = Some(lower.decl(&node, DeclKind::Value))
+            }
+            SyntaxKind::EntityDecl if file.decl.is_none() => {
+                file.decl = Some(lower.decl(&node, DeclKind::Entity))
+            }
+            SyntaxKind::UnsupportedDecl => {
+                file.unsupported_name = tokens(&node)
+                    .find(|t| matches!(t.kind(), SyntaxKind::UpperName | SyntaxKind::LowerName))
+                    .map(|t| t.text().to_string());
+            }
+            _ => {}
+        }
+    }
+    file
+}
+
+fn tokens(node: &SyntaxNode) -> impl Iterator<Item = SyntaxToken> {
+    node.children_with_tokens()
+        .filter_map(|element| element.into_token())
+}
+
+struct Lower<'a> {
+    index: &'a LineIndex<'a>,
+}
+
+impl Lower<'_> {
+    fn name(&self, node: &SyntaxNode, kind: SyntaxKind) -> Option<Name> {
+        tokens(node)
+            .find(|t| t.kind() == kind)
+            .map(|t| self.token_name(&t))
+    }
+
+    fn token_name(&self, token: &SyntaxToken) -> Name {
+        Name {
+            text: token.text().to_string(),
+            span: self.index.span(token.text_range()),
+        }
+    }
+
+    fn decl(&self, node: &SyntaxNode, kind: DeclKind) -> Decl {
+        let mut decl = Decl {
+            kind,
+            name: self.name(node, SyntaxKind::UpperName),
+            fields: Vec::new(),
+            dimensions: Vec::new(),
+            transitions: Vec::new(),
+            invariants: Vec::new(),
+            has_broken_members: false,
+        };
+        for child in node.children() {
+            match child.kind() {
+                SyntaxKind::Field => decl.fields.extend(self.field(&child)),
+                SyntaxKind::StateDim => decl.dimensions.extend(self.dimension(&child)),
+                SyntaxKind::Transitions => decl.transitions.push(self.transitions(&child)),
+                SyntaxKind::Invariant => decl.invariants.extend(self.invariant(&child)),
+                SyntaxKind::Error => decl.has_broken_members = true,
+                _ => {}
+            }
+        }
+        decl
+    }
+
+    fn field(&self, node: &SyntaxNode) -> Option<Field> {
+        let unique = tokens(node)
+            .find(|t| t.kind() == SyntaxKind::Keyword && t.text() == "unique")
+            .map(|t| self.index.span(t.text_range()));
+        Some(Field {
+            name: self.name(node, SyntaxKind::LowerName)?,
+            ty: self.type_ref(&node.children().find(|n| n.kind() == SyntaxKind::Type)?)?,
+            unique,
+        })
+    }
+
+    fn type_ref(&self, node: &SyntaxNode) -> Option<TypeRef> {
+        let args = node
+            .children()
+            .find(|n| n.kind() == SyntaxKind::TypeArgs)
+            .map(|args| {
+                args.children()
+                    .filter(|n| n.kind() == SyntaxKind::Type)
+                    .filter_map(|n| self.type_ref(&n))
+                    .collect()
+            });
+        Some(TypeRef {
+            name: self.name(node, SyntaxKind::UpperName)?,
+            args,
+        })
+    }
+
+    fn dimension(&self, node: &SyntaxNode) -> Option<Dimension> {
+        let mut dimension = Dimension {
+            name: self.name(node, SyntaxKind::LowerName)?,
+            states: Vec::new(),
+            has_broken_states: false,
+        };
+        for child in node.children() {
+            match child.kind() {
+                SyntaxKind::StateCase => {
+                    if let Some(name) = self.name(&child, SyntaxKind::UpperName) {
+                        let fields = child
+                            .children()
+                            .filter(|n| n.kind() == SyntaxKind::Field)
+                            .filter_map(|n| self.field(&n))
+                            .collect();
+                        dimension.states.push(StateCase { name, fields });
+                    }
+                }
+                SyntaxKind::Error => dimension.has_broken_states = true,
+                _ => {}
+            }
+        }
+        Some(dimension)
+    }
+
+    fn transitions(&self, node: &SyntaxNode) -> TransitionsBlock {
+        let keyword = tokens(node)
+            .find(|t| t.kind() == SyntaxKind::Keyword)
+            .map(|t| self.index.span(t.text_range()))
+            .unwrap_or_else(|| self.index.span(node.text_range()));
+        TransitionsBlock {
+            keyword,
+            transitions: node
+                .children()
+                .filter(|n| n.kind() == SyntaxKind::Transition)
+                .filter_map(|n| self.transition(&n))
+                .collect(),
+        }
+    }
+
+    fn state_set(&self, node: &SyntaxNode) -> Vec<Name> {
+        tokens(node)
+            .filter(|t| t.kind() == SyntaxKind::UpperName)
+            .map(|t| self.token_name(&t))
+            .collect()
+    }
+
+    fn transition(&self, node: &SyntaxNode) -> Option<Transition> {
+        let sources = self.state_set(&node.children().find(|n| n.kind() == SyntaxKind::StateSet)?);
+        let guard = match node.children().find(|n| n.kind() == SyntaxKind::Guard) {
+            Some(guard) => Some(self.expr(&guard.children().find(|n| n.kind().is_expr())?)?),
+            None => None,
+        };
+        Some(Transition {
+            dimension: self.name(node, SyntaxKind::LowerName)?,
+            sources,
+            target: self.name(node, SyntaxKind::UpperName)?,
+            guard,
+        })
+    }
+
+    fn invariant(&self, node: &SyntaxNode) -> Option<Invariant> {
+        let condition = node
+            .children()
+            .find(|n| n.kind() == SyntaxKind::Condition)?;
+        Some(Invariant {
+            name: self.name(node, SyntaxKind::LowerName)?,
+            expr: self.expr(&condition.children().find(|n| n.kind().is_expr())?)?,
+        })
+    }
+
+    fn expr(&self, node: &SyntaxNode) -> Option<Expr> {
+        let mut operands = node.children().filter(|n| n.kind().is_expr());
+        let mut binary = |make: fn(Box<Expr>, Box<Expr>) -> Expr| -> Option<Expr> {
+            let a = self.expr(&operands.next()?)?;
+            let b = self.expr(&operands.next()?)?;
+            Some(make(Box::new(a), Box::new(b)))
+        };
+        Some(match node.kind() {
+            SyntaxKind::IsExpr => Expr::Is {
+                dimension: self.name(node, SyntaxKind::LowerName)?,
+                states: self
+                    .state_set(&node.children().find(|n| n.kind() == SyntaxKind::StateSet)?),
+            },
+            SyntaxKind::LiteralExpr => Expr::Literal(tokens(node).any(|t| t.text() == "true")),
+            SyntaxKind::ParenExpr => return self.expr(&operands.next()?),
+            SyntaxKind::NotExpr => Expr::Not(Box::new(self.expr(&operands.next()?)?)),
+            SyntaxKind::AndExpr => binary(Expr::And)?,
+            SyntaxKind::OrExpr => binary(Expr::Or)?,
+            SyntaxKind::ImpliesExpr => binary(Expr::Implies)?,
+            _ => return None,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::parse_source;
+
+    fn lower_text(text: &str) -> SourceFile {
+        let parsed = parse_source("T.entia", text.as_bytes());
+        lower(&parsed.syntax(), &parsed.text)
+    }
+
+    #[test]
+    fn line_index_counts_scalar_values() {
+        let index = LineIndex::new("ab\nå x\n");
+        assert_eq!(
+            index.position(TextSize::from(6)),
+            Position { line: 2, column: 3 }
+        );
+        assert_eq!(
+            index.position(TextSize::from(8)),
+            Position { line: 3, column: 1 }
+        );
+    }
+
+    #[test]
+    fn lowers_an_entity() {
+        let file = lower_text(
+            "entity Order {\n    n: List<Int> unique,\n    state s { A {}, B { x: Int, }, },\n    transitions { s: A | B -> B when not (t is C) and true, },\n    invariant ij { s is A implies false, },\n}\n",
+        );
+        let decl = file.decl.unwrap();
+        assert_eq!(decl.kind, DeclKind::Entity);
+        assert_eq!(decl.name.unwrap().text, "Order");
+        assert_eq!(decl.fields[0].ty.args.as_ref().unwrap()[0].name.text, "Int");
+        assert!(decl.fields[0].unique.is_some());
+        assert_eq!(decl.dimensions[0].states[1].fields[0].name.text, "x");
+        let t = &decl.transitions[0].transitions[0];
+        assert_eq!(t.sources.len(), 2);
+        assert_eq!(t.target.text, "B");
+        let guard = t.guard.as_ref().unwrap();
+        assert!(matches!(guard, Expr::And(a, _) if matches!(**a, Expr::Not(_))));
+        assert_eq!(guard.atoms()[0].0.text, "t");
+        assert!(matches!(decl.invariants[0].expr, Expr::Implies(_, _)));
+        assert!(!decl.has_broken_members);
+    }
+
+    #[test]
+    fn broken_members_are_dropped_and_recorded() {
+        let file =
+            lower_text("entity T {\n    a Int,\n    state s { A {}, b {}, },\n    c: Int,\n}");
+        let decl = file.decl.unwrap();
+        assert!(decl.has_broken_members);
+        assert_eq!(decl.fields.len(), 1);
+        assert!(decl.dimensions[0].has_broken_states);
+        assert_eq!(decl.dimensions[0].states.len(), 1);
+    }
+
+    #[test]
+    fn wrong_class_name_is_not_declared() {
+        assert_eq!(
+            lower_text("value money { a: Int, }").decl.unwrap().name,
+            None
+        );
+    }
+
+    #[test]
+    fn unsupported_declaration_name() {
+        let file = lower_text("event OrderPlaced { }");
+        assert_eq!(file.unsupported_name.as_deref(), Some("OrderPlaced"));
+        assert!(file.decl.is_none());
+    }
+}

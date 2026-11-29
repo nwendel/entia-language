@@ -6,7 +6,7 @@ entity Order {
         lifecycle: Draft -> Confirmed,
         fulfillment: NotShipped -> Shipped when lifecycle is Confirmed,
     },
-    invariant shipped-means-paid {
+    invariant shippedMeansPaid {
         fulfillment is Shipped implies payment is Captured,
     },
 }

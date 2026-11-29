@@ -1,0 +1,16 @@
+{
+  "milestone": "E1",
+  "spec": [
+    "4.3"
+  ],
+  "description": "An entity's state fields cannot be named id either; values may have an id field.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0215",
+      "file": "Ticket.entia",
+      "line": 3,
+      "column": 16
+    }
+  ]
+}

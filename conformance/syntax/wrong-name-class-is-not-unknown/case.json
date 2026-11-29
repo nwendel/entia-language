@@ -1,0 +1,17 @@
+{
+  "milestone": "E1",
+  "spec": [
+    "3.4",
+    "6.2"
+  ],
+  "description": "A declaration with a wrongly cased name is not declared, and uses of the file's name are not reported as unknown.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0100",
+      "file": "Money.entia",
+      "line": 1,
+      "column": 7
+    }
+  ]
+}

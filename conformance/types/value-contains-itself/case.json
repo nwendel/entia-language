@@ -1,0 +1,16 @@
+{
+  "milestone": "E1",
+  "spec": [
+    "5.3"
+  ],
+  "description": "A value that embeds itself directly is E0208; through Option it is allowed.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0208",
+      "file": "Node.entia",
+      "line": 1,
+      "column": 7
+    }
+  ]
+}

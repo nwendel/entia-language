@@ -4,6 +4,7 @@ entity Order {
     customer: Customer,
     lines: List<OrderLine>,
     note: Option<String>,
+
     state lifecycle {
         Draft {},
         Placed { placement: Placement, },
@@ -20,6 +21,7 @@ entity Order {
         Shipped { shippedAt: Date, },
         Delivered { deliveredAt: Date, },
     },
+
     transitions {
         lifecycle: Draft -> Placed,
         lifecycle: Placed -> Confirmed,
@@ -27,14 +29,14 @@ entity Order {
         lifecycle: Confirmed -> Cancelled when fulfillment is NotShipped,
         payment: Unpaid -> Captured when lifecycle is Placed | Confirmed,
         payment: Captured -> Refunded when lifecycle is Cancelled,
-        fulfillment: NotShipped -> Shipped
-            when lifecycle is Confirmed and payment is Captured,
+        fulfillment: NotShipped -> Shipped when lifecycle is Confirmed and payment is Captured,
         fulfillment: Shipped -> Delivered,
     },
-    invariant no-shipping-cancelled {
+
+    invariant noShippingCancelled {
         not (fulfillment is Shipped | Delivered and lifecycle is Cancelled),
     },
-    invariant shipped-means-paid {
+    invariant shippedMeansPaid {
         fulfillment is Shipped | Delivered implies payment is Captured,
     },
 }
