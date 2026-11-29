@@ -10,3 +10,5 @@ Non-negotiable working rules:
 - One milestone per session, ending green.
 - Performance budgets are CI-tested invariants (see PLAN.md).
 - Decisions that change the design go into docs/CONTEXT.md in the same session.
+- Soundness-relevant spec sections get a Lean 4 theorem statement in proofs/;
+  unproved obligations are tracked like failing tests.

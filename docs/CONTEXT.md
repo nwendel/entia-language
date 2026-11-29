@@ -250,6 +250,48 @@ entity Order {
   (`using time = time.fixed(...)`); formatter-propagated effect annotations
   (Ronacher).
 
+## Formal verification (decided 2026-11-29)
+
+Nobody reads the compiler, so machine-checked proofs are the reviewer that
+never tires: the AI writes proofs, the human reviews only theorem statements
+and trusted definitions. Effort is not the constraint (AI does the work); the
+real constraints are language churn, WasmGC semantics availability, the size
+of the trusted definitions a human must review, and the trusted runtime base.
+
+- **Entia Core IR**: a small, deliberately stable core calculus the surface
+  language elaborates into. Surface syntax may churn in Rust; proofs target
+  Core, so they survive language evolution. Frozen early (phase 0).
+- **Lean 4** is the proof language. Core semantics in Lean are executable and
+  serve as the reference interpreter; the conformance harness runs it beside
+  the Rust implementation (differential testing ties proofs to real code).
+- Proved in Lean: type and effect soundness; state-abstraction soundness and
+  invariant model-checker correctness (data guards over-approximated: sound,
+  may give spurious counterexamples); permission/precondition at the edge (no
+  mid-body rule failure); row-scope non-bypass against an abstract query
+  algebra.
+- **Verified checkers**: `entia build` re-checks exported Core IR with Lean
+  type and invariant checkers, so the Rust front end is untrusted for
+  production builds.
+- **Verified backend** (staged, CompCert/CakeML-style): Core -> WasmGC in
+  Lean, construct by construct as constructs stabilize, against a mechanized
+  WasmGC semantics plus host-interface axioms. Only for production builds;
+  the fast Rust codegen stays in the dev loop. Fits the existing rule that the
+  production backend is never in the edit loop. Committing to this means the
+  C# fallback, if ever used, is unverified.
+- **TLA+** (TLC) for runtime protocols, specified before code: outbox +
+  subscriptions + handlers, optimistic concurrency, instance-scheduled jobs,
+  lazy migrations.
+- **Kani** for Rust semantics-contract primitives (integer/decimal/money
+  arithmetic, overflow, code points).
+- Not proved, tested instead: parser/formatter (round-trip, idempotence),
+  salsa incrementality (incremental == from-scratch), LSP, RQL emission,
+  client UI. Verus/Creusot and Alloy not used (Occam).
+- Trusted base: Lean kernel, reviewed semantics definitions and host axioms,
+  Wasm runtime, host, RavenDB, JS patch applier.
+- Open: whether a proof-ready WasmGC semantics exists (WasmCert covers Wasm
+  1.0/2.0; Wasm 3.0 is authored in SpecTec) — phase 1 spike decides; else we
+  write it as reviewed trusted spec.
+
 ## Validations against real codebases
 
 **Traxible** (user's Gravitrax catalog app: C#/.NET 10, FastEndpoints, RavenDB,
@@ -324,9 +366,14 @@ analysis: formatter can only fix what syntax makes redundant).
   record/replay debugger.
 - Phase 6 Dogfood: rebuild a Traxible slice; agent benchmarks; feed back into
   spec.
+- Formal methods threaded through: Core IR + Lean reference interpreter
+  (phase 0), slice soundness proofs + Kani (1), checker proofs + verified
+  checkers (2), row-scope proof + TLA+ protocol specs (5), and Phase F, the
+  staged verified Core -> WasmGC production backend (alongside 3–6).
 
 Working rules: spec first; tests are memory (every bug → regression test);
 one green milestone per session; fresh-eyes review by non-author agents;
+every soundness-relevant spec section gets a Lean theorem statement;
 budgets are CI invariants; production backend never in the AI loop.
 
 ## Open questions
@@ -337,7 +384,8 @@ APIs); identity provider plug points (OIDC, Swedish e-id); interop fences (JS
 components, .NET libraries, SOAP/FHIR clients); configuration values;
 declarative seeding details; localization design; audiences; instance
 scheduling syntax; versioned form/document definitions; per-customer feature
-configuration; WasmGC/component-model maturity (phase 1 spike decides).
+configuration; WasmGC/component-model maturity (phase 1 spike decides);
+mechanized WasmGC semantics for the verified backend (phase 1 spike decides).
 
 ## Naming
 

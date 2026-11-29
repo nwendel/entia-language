@@ -17,6 +17,11 @@ so the spec, the conformance suite, and the diagnostics ARE the quality system.
    incremental relink measured from day one.
 6. The AI edit->check loop is the product. The production backend (full WASM
    link + deploy) is never in that loop.
+7. Proofs are memory too: every soundness-relevant SPEC section gets a Lean 4
+   theorem statement. Unproved obligations (`sorry`) are tracked like failing
+   tests. Theorem statements and trusted definitions (Core semantics, WasmGC
+   semantics, host axioms) get fresh-eyes review; proofs themselves need no
+   human reading.
 
 ## Phase 0 — Foundations
 
@@ -34,9 +39,16 @@ Goal: the three artifacts that let an unreviewed author be trusted.
       implementation-agnostic format, golden-file runner, first trivial cases.
 - [ ] 0.4 AI authoring doc (SKILL.md style): how to write Entia, fed to agents.
       Grows with every phase.
+- [ ] 0.5 Entia Core IR: a small, deliberately stable core calculus (values,
+      entities with state-tagged data, Result/Option, exhaustive match,
+      effects) that the surface language elaborates into. Surface syntax may
+      churn; Core changes rarely, so proofs survive language evolution.
+- [ ] 0.6 Lean 4 project (`proofs/`): Core syntax, typing and executable
+      semantics; theorem statements for type and effect soundness (proofs may
+      be `sorry`). The Lean semantics doubles as the reference interpreter.
 
 Exit: harness runs; spec covers the slice subset; a syntactically valid
-example parses on paper.
+example parses on paper; Core IR v0 defined in SPEC.md and in Lean.
 
 ## Phase 1 — Vertical slice (go/no-go gate)
 
@@ -50,15 +62,24 @@ Goal: one mini-app, end to end, proving every risky joint.
       prototype (Node or C#) implementing it.
 - [ ] 1.4 WASM spike: emit WasmGC for pure functions + one command; run in
       Wasmtime behind the host. VERDICT RECORDED: WasmGC maturity, link
-      latency, debugging experience. Fallback path: emit C# against the same
-      host interface.
+      latency, debugging experience. Also verdict on a mechanized WasmGC
+      (Wasm 3.0) semantics usable from Lean (WasmCert, SpecTec output, or
+      write our own). Fallback path: emit C# against the same host interface
+      (note: the C# path cannot be formally verified; see Phase F).
 - [ ] 1.5 Client spike: one screen (model/message/update) compiled to WASM in
       the browser, thin JS patch applier, one wire call to the server query.
 - [ ] 1.6 Example app "mini-invoices": 1 entity (state dimension with carried
       data), 1 command with precondition, 1 query, 1 screen. Runs.
+- [ ] 1.7 Proofs for the slice subset: progress + preservation, effect
+      soundness (pure functions perform no effects; effects within declared
+      set). Rust front end exports Core IR; conformance harness runs the Lean
+      reference interpreter as a second implementation (differential test).
+- [ ] 1.8 Kani harnesses for the semantics-contract primitives: integer and
+      decimal/money arithmetic, overflow, string code-point handling.
 
 Exit / gate: the example runs on both sides; reachability of the state graph
-is at least hand-checked; WASM verdict decided. If the slice stands, the rest
+is at least hand-checked; WASM verdict decided; Lean interpreter and Rust
+implementation agree on every conformance case. If the slice stands, the rest
 is breadth, not risk.
 
 ## Phase 2 — The checkers (the differentiators)
@@ -72,6 +93,16 @@ is breadth, not risk.
       mid-body rule failure.
 - [ ] 2.5 Diagnostics v1: structured JSON, root-cause-first, cascades
       collapsed, one-click fixes; token-lean output mode.
+- [ ] 2.6 Proof: state abstraction soundness (commands change state only via
+      declared transitions; data guards over-approximated) and model-checker
+      correctness (accept => no reachable invariant violation; counterexamples
+      are real paths in the abstraction).
+- [ ] 2.7 Proof: preconditions at the edge (every entity write happens after
+      its permission and precondition checks passed; no mid-body rule
+      failure).
+- [ ] 2.8 Verified checkers in Lean: Core type checker and invariant checker,
+      run by `entia build` on the exported Core IR. A bug in the Rust checker
+      can then never reach a production build.
 
 ## Phase 3 — The loop
 
@@ -118,6 +149,38 @@ is breadth, not risk.
 - [ ] 5.10 Localization: typed catalogs per locale and audience.
 - [ ] 5.11 Wire evolution rules + versioned form/document definitions.
 - [ ] 5.12 Record/replay debugger (effect-boundary recording, session replay).
+
+Formal-methods items inside phase 5:
+- [ ] 5.13 Proof: row-scope non-bypass (every row a query returns satisfies
+      the caller's scope; exhaustive scopes over user kinds); scope weaving
+      proved against an abstract query algebra. RQL emission stays tested.
+- [ ] 5.14 TLA+ specs, model-checked with TLC, written before the code: outbox
+      + subscriptions + cross-group handlers (5.6), optimistic concurrency,
+      instance-scheduled jobs (5.4), lazy migrations concurrent with writes
+      (5.8).
+
+## Phase F — Verified production compiler (runs alongside phases 3–6)
+
+Staged, CompCert/CakeML-style, in Lean 4. Only for `entia build`; the Rust
+front end and fast codegen stay in the dev loop.
+
+- [ ] F.1 Mechanized WasmGC semantics in Lean (reuse if the 1.4 verdict found
+      one; otherwise write it, and it becomes reviewed trusted spec).
+- [ ] F.2 Host axioms: the effect interface (Db, Time, Log, ...) specified as
+      axioms the host must honor. Reviewed like spec text.
+- [ ] F.3 Verified Core -> WasmGC backend, one construct at a time as
+      constructs stabilize; theorem: Core semantics + host axioms are
+      preserved by the generated module.
+- [ ] F.4 Production builds use the verified backend; differential tests
+      against the Rust codegen keep both honest.
+
+Trusted base after F: Lean kernel, the reviewed semantics definitions and
+host axioms, the Wasm runtime (Wasmtime / browser), the host, RavenDB, the JS
+patch applier.
+
+Not proved (tested instead): parser/formatter (round-trip and idempotence
+property tests), salsa incrementality (incremental == from-scratch), LSP,
+RQL emission, client UI. Verus/Creusot not used; Alloy not used.
 
 ## Phase 6 — Dogfood and measure
 
