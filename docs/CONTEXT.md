@@ -260,8 +260,9 @@ something else, with some kind of saga support".
 - Events stay for slow work, external services and other deployables, not
   for one group changing another's entities.
 - Later, separate from commands: work across deployables (microservices)
-  as its own construct with saga support (steps with compensations), not
-  a single command. Not designed.
+  as its own construct with saga support (steps with compensations)
+  built into the language (Niklas, 2026-11-30), not a single command.
+  Not designed.
 - Loading from the database bypasses actions: hydration writes the stored
   properties directly. That is runtime machinery, not user code, and not
   expressible in Entia. Consequence: stored data is trusted to have been
