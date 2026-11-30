@@ -65,8 +65,9 @@ shared/server/client placement.
   (whether an owning group can hide fields is an open question).
   Organization/browsing is NOT groups' job.
 - Browsing is always dynamic: the language server computes views (by group,
-  aggregate, relationship, task); named saved views shareable and double as AI
-  context. CI bot summarizes structural changes in PRs (new dependencies,
+  aggregate, relationship, task). No named saved views (Niklas, 2026-11-30,
+  dropping the earlier idea): opening the relevant things must be easy
+  enough that saving a view is not needed. CI bot summarizes structural changes in PRs (new dependencies,
   loosened permissions). In the editor, views are writable composed
   documents (see "Composed views in the editor").
 - Cross-group references are group-qualified at use sites
@@ -619,9 +620,25 @@ since 2026-11-30 (Niklas) until the editor phase.
 | value | the value, then the aggregates and values that use it, depth 1 |
 
 - Later: query/screen slices (screen -> commands it calls, cross-wire),
-  "callers of" slices, and named saved views stored in the repo (CONTEXT
-  "Groups, files, browsing": saved views double as AI context). A saved view
-  is just a stored slice query; its syntax is decided when it is built.
+  "callers of" slices.
+- No named saved views (Niklas, 2026-11-30: "not convinced"; "it should be
+  easy to open relevant stuff so this isn't needed"). A view is always
+  computed from a focus, never stored or named. The effort goes into
+  opening instead:
+  - "Open view" on the symbol under the cursor, with a keybinding, like
+    go-to-definition: on a command name it opens the command's view, on a
+    state its state view, on an action its action view. Works in real files
+    and inside views.
+  - A quick pick ("Entia: Open view", fuzzy search over every declaration,
+    recently opened first), so any view is a few keystrokes away.
+  - "Add to this view" on a reference inside a view pulls that declaration
+    (and optionally its default slice) into the open view, so a view grows
+    toward what the task needs instead of being designed up front. Added
+    declarations are sticky like created ones (see saving below) and are
+    forgotten when the view closes.
+  - CodeLens on declarations, the counterexample code action, the views
+    tree, and search hits ("Open in view"), listed under the VS Code
+    section.
 - Each file appears at most once per view. When an action is reached twice
   (a command calling `Order.confirm` twice, a counterexample path repeating a
   step) its section appears once and its separator lists every occurrence.
@@ -1117,8 +1134,9 @@ leave as is for now, revisit later). State-space size: the checker explores
 the product of all dimensions explicitly; no limit or budget yet (measure
 against the perf budget when aggregates grow).
 Composed views (2026-11-29): on hold (Niklas, 2026-11-30), built with the
-editor in phase 4 (PLAN 4.4), not pulled forward. Still open: the syntax of
-named saved views; whether deletes and renames ask for confirmation.
+editor in phase 4 (PLAN 4.4), not pulled forward. Still open: whether
+deletes and renames ask for confirmation. Named saved views are dropped
+(Niklas, 2026-11-30).
 Query syntax details (paging, row-scope weaving, map-reduce declarations);
 shape migration syntax; wire evolution/versioning (clients, services, public
 APIs); identity provider plug points (OIDC, Swedish e-id); interop fences (JS
