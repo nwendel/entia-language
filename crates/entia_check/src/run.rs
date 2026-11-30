@@ -29,6 +29,11 @@ pub enum Fill {
     Param(usize),
     /// The field of the same name in the state the dimension is in.
     Carry,
+    /// For an `Option<T>` field that not every source has with that type:
+    /// the field of the same name in the state the dimension is in, as it
+    /// is when it is an `Option<T>`, wrapped when it is a `T`, and `None`
+    /// when that state has no such field.
+    CarryOption,
 }
 
 /// A failure payload value (SPEC.md §7.15.2).
@@ -393,7 +398,20 @@ impl Cx<'_> {
             .map(
                 |f| match m.supplies.iter().find(|s| s.field.text == f.name) {
                     Some(supply) => Fill::Param(env[supply.param.text.as_str()]),
-                    None => Fill::Carry,
+                    None => {
+                        let plain = core.sources.iter().all(|s| {
+                            let source = &dims[core.dim].states[*s];
+                            source
+                                .fields
+                                .iter()
+                                .any(|g| g.name == f.name && g.ty == f.ty)
+                        });
+                        if plain {
+                            Fill::Carry
+                        } else {
+                            Fill::CarryOption
+                        }
+                    }
                 },
             )
             .collect();

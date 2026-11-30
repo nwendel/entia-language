@@ -1023,6 +1023,15 @@ of the trusted definitions a human must review, and the trusted runtime base.
     has the same name and type in every source state; anything else is
     `E0223 missing-field`. An `Option<T>` field accepts a `T` parameter in
     edits and in `new`; supplied state fields need the exact type.
+  - Carrying as an option (Niklas, 2026-11-30, SPEC §7.12.3.1): an
+    unsupplied `Option<T>` target field takes the same-named field of the
+    source state, a `T` wrapped, an `Option<T>` as it is, none when the
+    source state lacks it. So a cancelled order keeps `confirmedAt` when it
+    was confirmed. Claude's choices, to change freely: it applies only when
+    at least one source has the field (otherwise still `E0223`, so a typo
+    never becomes a silent none), and an `Option<T>` never carries into a
+    `T`. Run form: `Fill` gained `CarryOption`. Not in Lean: the model
+    checker sees only tags; the Lean executor (W1b) has to follow it.
   - A `new` action sets every top-level field, lists and options included
     (no implicit empty/none yet), and must choose a start state for a
     dimension whose first state has fields.

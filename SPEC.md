@@ -412,13 +412,26 @@ action has at most one move per dimension and edits each field at most once
 (`E0222 conflicting-change`, at the second one). The target state's fields
 are filled in this order: a field supplied in the move's braces takes the
 parameter; otherwise a field that has the same name and type in every source
-state **carries** forward; any other target field is `E0223 missing-field`
+state **carries** forward; otherwise a field of type `Option<T>` **carries
+as an option** (§7.12.3.1); any other target field is `E0223 missing-field`
 (at the target state's name, listing the missing fields in `expected`). A
 supplied name that is not a field of the target state is `E0224`; supplying a
 field twice is `E0222`; the parameter's type must be the field's type
 (`E0226`). The `when` guard must not mention a dimension that the action
 moves (`E0207 guard-mentions-moved-dimension`, at the dimension name in the
 `is` atom): the move's sources already constrain it.
+
+7.12.3.1 **Carrying as an option.** A target field `f: Option<T>` that is
+not supplied and does not carry carries as an option when at least one
+source state has a field `f`, and every source state that has a field `f`
+has it with type `T` or `Option<T>`. Its value comes from the source state
+the dimension is in: a `T` becomes an option holding it, an `Option<T>` is
+kept as it is, and a state without `f` gives an empty option. So `Cancelled
+{ confirmedAt: Option<Instant>, }` reached by `Draft | Confirmed ->
+Cancelled` keeps the `confirmedAt` of a confirmed order and has none for a
+draft. When no source has `f`, or one has it with another type, the field is
+`E0223` as before: an option is never left empty only because nothing was
+said. An `Option<T>` never carries into a `T`.
 
 7.12.4 **Creation.** A `new` action constructs an aggregate. Its body sets
 every top-level field exactly once (`f: p`, typed as in §7.12.2; a missing
@@ -1320,7 +1333,7 @@ definition; in short:
 
 ```
 Val      ::= Param ParamIndex | Some ParamIndex         -- Some: wrapped into an Option field
-Fill     ::= Param ParamIndex | Carry                   -- per field of a move's target state
+Fill     ::= Param ParamIndex | Carry | CarryOption     -- per field of a move's target state (§7.12.3, §7.12.3.1)
 Payload  ::= Param ParamIndex | Entity FieldIndex       -- a field of the loop's entity
 RStmt    ::= Move (dim, sources, target, fill : [Fill]) -- inside ForEach: of the loop's entity, a filter
            | Set (field, value : Val)                   -- inside ForEach / At: a field of the entity
@@ -1387,7 +1400,8 @@ followed in order, and the first thing that fails decides the failure:
 2. Each member of the expanded body, in order:
    - `d: S -> T { ... }`: when `a`'s state of `d` is not in `S`,
      `NotEnabled`. Otherwise `d` becomes `T`, its fields taken from the
-     arguments, or carried from `a`'s state of `d` (§7.12.3).
+     arguments, or carried from `a`'s state of `d` (§7.12.3), as an
+     option where §7.12.3.1 says so.
    - `f = p` sets the field; when `f` is an `Option<T>` and `p` a `T`, the
      option holds `p`. `f.append(p)` adds `p` at the end of the list.
      `f.remove(p)` removes the first element equal to `p` (§12.3.1); when

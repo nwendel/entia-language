@@ -1,0 +1,15 @@
+command closeAll() {
+    let draft = Ticket.open("draft"),
+    draft.close("never started"),
+    let confirmed = Ticket.open("confirmed"),
+    confirmed.confirm("2026-11-30T10:00:00Z", 7),
+    confirmed.close("done"),
+    let paused = Ticket.open("paused"),
+    paused.confirm("2026-11-30T11:00:00Z", 8),
+    paused.pause(),
+    paused.close("gave up"),
+    let untimed = Ticket.open("untimed"),
+    untimed.confirm("2026-11-30T12:00:00Z", 9),
+    untimed.pauseUntimed(none),
+    untimed.close("lost"),
+}

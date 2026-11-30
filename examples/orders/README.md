@@ -1,15 +1,18 @@
 # Orders: a program you can run
 
-An order with lines (entities with their own states), its actions, and two
-commands. `sales/shipOrder.entia` runs an order through to shipped;
+An order with lines (entities with their own states), its actions, and
+three commands. `sales/shipOrder.entia` runs an order through to shipped;
 `sales/shipTooEarly.entia` tries to ship while a line is still open, so the
-action fails and the command keeps nothing.
+action fails and the command keeps nothing; `sales/cancelConfirmed.entia`
+cancels a confirmed order and a draft: the first keeps its `confirmedAt`,
+the second has none (SPEC.md §7.12.3.1).
 
 ```
 entia check examples/orders
 entia run examples/orders shipOrder
 entia run examples/orders shipOrder --trace     # the order after every member
 entia run examples/orders shipTooEarly          # result "failed", exit code 1
+entia run examples/orders cancelConfirmed       # a cancelled order keeps its confirmation time
 entia build examples/orders -o orders.wasm      # the WebAssembly module
 ```
 

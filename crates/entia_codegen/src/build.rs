@@ -1148,23 +1148,33 @@ impl Gen<'_> {
         for (field, how) in states[to].fields.iter().zip(fill) {
             match how {
                 Fill::Param(p) => f.op(I::LocalGet(Self::param(cx, *p))),
-                Fill::Carry => {
+                Fill::Carry | Fill::CarryOption => {
                     let rep = self.rep(&field.ty);
-                    // The field of the same name in whichever source it is in.
+                    // The field of the same name in whichever source it is
+                    // in; for an option carry a source may hold the bare
+                    // value (wrapped here) or lack the field (`None`).
                     for (k, source) in sources.iter().enumerate() {
                         let ty = base + 1 + *source as u32;
-                        let slot = states[*source]
-                            .fields
-                            .iter()
-                            .position(|g| g.name == field.name);
-                        let slot = slot.expect("a carried field is in every source") as u32;
                         let last = k + 1 == sources.len();
                         if !last {
                             f.get(from);
                             f.ops([I::RefTestNonNull(heap(ty)), I::If(BlockType::Result(rep))]);
                         }
-                        f.get(from);
-                        f.ops([I::RefCastNonNull(heap(ty)), get(ty, slot)]);
+                        let found = states[*source]
+                            .fields
+                            .iter()
+                            .enumerate()
+                            .find(|(_, g)| g.name == field.name);
+                        match found {
+                            Some((slot, g)) => {
+                                f.get(from);
+                                f.ops([I::RefCastNonNull(heap(ty)), get(ty, slot as u32)]);
+                                if g.ty != field.ty {
+                                    self.wrap(f, &g.ty);
+                                }
+                            }
+                            None => f.op(I::RefNull(heap_of(rep))),
+                        }
                         if !last {
                             f.op(I::Else);
                         }

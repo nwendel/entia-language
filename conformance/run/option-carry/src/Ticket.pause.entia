@@ -1,0 +1,3 @@
+action Ticket.pause() {
+    phase: Confirmed -> Paused,
+}

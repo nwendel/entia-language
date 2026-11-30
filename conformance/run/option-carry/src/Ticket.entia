@@ -1,0 +1,10 @@
+aggregate Ticket {
+    title: String,
+
+    phase: state {
+        Draft {},
+        Confirmed { at: Instant, weight: Int, },
+        Paused { at: Option<Instant>, weight: Int, },
+        Closed { reason: String, at: Option<Instant>, weight: Option<Int>, },
+    },
+}

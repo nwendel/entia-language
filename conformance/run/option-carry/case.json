@@ -1,0 +1,65 @@
+{
+  "milestone": "W1",
+  "spec": [
+    "7.12.3",
+    "12.3"
+  ],
+  "description": "An unsupplied `Option<T>` field of a target state is carried as an option: the same-named field of the state the dimension is in, wrapped when it is a `T`, as it is when it is an `Option<T>`, and none when that state has no such field.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "closeAll",
+      "output": {
+        "command": "closeAll",
+        "result": "ok",
+        "aggregates": [
+          {
+            "aggregate": "Ticket",
+            "id": "Ticket/1",
+            "title": "draft",
+            "phase": {
+              "state": "Closed",
+              "reason": "never started",
+              "at": null,
+              "weight": null
+            }
+          },
+          {
+            "aggregate": "Ticket",
+            "id": "Ticket/2",
+            "title": "confirmed",
+            "phase": {
+              "state": "Closed",
+              "reason": "done",
+              "at": "2026-11-30T10:00:00Z",
+              "weight": 7
+            }
+          },
+          {
+            "aggregate": "Ticket",
+            "id": "Ticket/3",
+            "title": "paused",
+            "phase": {
+              "state": "Closed",
+              "reason": "gave up",
+              "at": "2026-11-30T11:00:00Z",
+              "weight": 8
+            }
+          },
+          {
+            "aggregate": "Ticket",
+            "id": "Ticket/4",
+            "title": "untimed",
+            "phase": {
+              "state": "Closed",
+              "reason": "lost",
+              "at": null,
+              "weight": 9
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

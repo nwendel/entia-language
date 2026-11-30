@@ -1,0 +1,3 @@
+action Order.cancelConfirmed(closedOn: Option<Date>) {
+    lifecycle: Draft | Confirmed -> Cancelled { closedOn: closedOn, },
+}

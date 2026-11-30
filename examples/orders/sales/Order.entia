@@ -7,7 +7,7 @@ aggregate Order {
     lifecycle: state {
         Draft {},
         Confirmed { confirmedAt: Instant, },
-        Cancelled { reason: String, },
+        Cancelled { reason: String, confirmedAt: Option<Instant>, },
     },
     fulfillment: state {
         Pending {},

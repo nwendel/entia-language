@@ -1,0 +1,3 @@
+action Ticket.close(reason: String) {
+    phase: Draft | Confirmed | Paused -> Closed { reason: reason, },
+}

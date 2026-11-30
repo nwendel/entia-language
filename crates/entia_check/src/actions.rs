@@ -221,24 +221,45 @@ fn capitalize(word: &str) -> String {
     }
 }
 
-/// The fields of `target` that do not carry from every source (§7.12.3).
+/// Whether an unsupplied target field is filled from the sources of a move
+/// (§7.12.3): it carries when every source has it with the same type, and
+/// an `Option<T>` field carries as an option when at least one source has
+/// it and every source that has it has it as a `T` or an `Option<T>`.
+fn carries(dimension: &Dimension, sources: &[Name], field: &Field) -> bool {
+    let in_source = |s: &Name| {
+        dimension
+            .states
+            .iter()
+            .find(|state| state.name.text == s.text)
+            .map(|state| state.fields.iter().find(|g| g.name.text == field.name.text))
+    };
+    if sources
+        .iter()
+        .all(|s| in_source(s).is_some_and(|g| g.is_some_and(|g| same_type(&g.ty, &field.ty))))
+    {
+        return true;
+    }
+    let inner = match (&field.ty.name.text[..], field.ty.args.as_deref()) {
+        ("Option", Some([inner])) => inner,
+        _ => return false,
+    };
+    sources.iter().any(|s| in_source(s).flatten().is_some())
+        && sources.iter().all(|s| {
+            in_source(s).is_some_and(|g| {
+                g.is_none_or(|g| same_type(&g.ty, inner) || same_type(&g.ty, &field.ty))
+            })
+        })
+}
+
+/// The fields of `target` that the sources do not fill (§7.12.3).
 fn uncarried<'d>(dimension: &'d Dimension, sources: &[Name], target: &Name) -> Vec<&'d Field> {
-    let state = |name: &str| dimension.states.iter().find(|s| s.name.text == name);
-    let Some(target) = state(&target.text) else {
+    let Some(target) = dimension.states.iter().find(|s| s.name.text == target.text) else {
         return Vec::new();
     };
     target
         .fields
         .iter()
-        .filter(|f| {
-            !sources.iter().all(|s| {
-                state(&s.text).is_some_and(|s| {
-                    s.fields
-                        .iter()
-                        .any(|g| g.name.text == f.name.text && same_type(&g.ty, &f.ty))
-                })
-            })
-        })
+        .filter(|f| !carries(dimension, sources, f))
         .collect()
 }
 

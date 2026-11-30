@@ -1,0 +1,3 @@
+action Order.reopen() {
+    lifecycle: Confirmed -> Reopened,
+}

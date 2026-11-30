@@ -189,7 +189,7 @@ fn build_writes_a_module() {
     let (code, text) = entia(&["build", &example("orders"), "-o", out.to_str().unwrap()]);
     assert_eq!(code, 0, "{text}");
     assert!(
-        text.contains("2 command(s): shipOrder, shipTooEarly"),
+        text.contains("3 command(s): cancelConfirmed, shipOrder, shipTooEarly"),
         "{text}"
     );
     let module = std::fs::read(&out).unwrap();
