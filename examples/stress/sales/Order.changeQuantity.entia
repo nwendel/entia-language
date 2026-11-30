@@ -1,9 +1,7 @@
-// GAP G7: the parameter is the key of an owned item. Every action that takes
-// a key also needs "the key exists" as a precondition.
-action Order.changeQuantity(line: LineKey, quantity: Int)
-    when lifecycle is Draft
-    where lines.has(line) else fail UnknownLine { line: line, }
-    where quantity > 0 else fail InvalidQuantity { quantity: quantity, }
-{
-    lines[line].quantity = quantity,
+// SPEC 7.14.3: `lines[lineId]` fails with the built-in NotFound when absent.
+action Order.changeQuantity(lineId: String, quantity: Int) fails InvalidQuantity when lifecycle is Draft {
+    if quantity <= 0 {
+        fail InvalidQuantity { quantity: quantity, }, // GAP G6: data condition
+    },
+    lines[lineId].quantity = quantity,
 }

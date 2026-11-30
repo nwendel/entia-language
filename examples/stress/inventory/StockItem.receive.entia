@@ -1,6 +1,9 @@
-action StockItem.receive(quantity: Int)
-    where quantity > 0 else fail InvalidQuantity { quantity: quantity, }
-{
-    // GAP G6: expressions in action bodies (today only `field = param`).
+// SPEC 7.15 failure form: `fails` in the header, `fail` inside `if`.
+// GAP G6: `quantity <= 0` is a data condition (E0900 `expression` today), and
+// `onHand + quantity` is an expression in an edit.
+action StockItem.receive(quantity: Int) fails InvalidQuantity {
+    if quantity <= 0 {
+        fail InvalidQuantity { quantity: quantity, },
+    },
     onHand = onHand + quantity,
 }

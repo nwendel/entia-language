@@ -3,7 +3,8 @@ command refundOrder(payment: Payment.id, amount: Money, reason: String) -> Resul
     uses Db
 {
     let payment = load(payment)?,
-    payment.requestRefund(amount, reason, user.staff)?,
-    emit RefundRequested { payment: payment, refund: payment.refunds.last().key, },
+    let refundId = newId(), // GAP: line keys are caller-supplied Strings (7.14.1)
+    payment.requestRefund(Refund { refundId: refundId, amount: amount, reason: reason, requestedBy: user.staff, })?,
+    emit RefundRequested { payment: payment, refundId: refundId, },
     payment
 }

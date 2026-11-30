@@ -9,6 +9,9 @@ current design (SPEC v0, E0–E3, E4 private actions) cannot follow.
 The gap report is [GAPS.md](GAPS.md). Every `// GAP Gn` comment in a file
 points at a numbered gap there.
 
+The examples were first written against the owned-lines proposal and then
+aligned with SPEC §7.14 and §7.15 as committed in 496681a.
+
 `scripts/check.sh` and the conformance runner do not look at `examples/`,
 so these files never break the build. `entia check examples/stress` reports
 hundreds of `E0900` and `E0100` diagnostics, which is expected.
@@ -31,14 +34,14 @@ Marked by where it comes from, so nobody reads a guess as a decision.
 | Construct | Example | Source |
 | --- | --- | --- |
 | entities, dimensions, tag invariants, `new`/`delete`/change actions, `when`, moves, `private action` | `Order.entia`, `Order.cancel.entia` | SPEC §7.12, §7.13 (decided) |
-| owned items with their own dimension, `lines[key].status: A -> B`, `for each ... where`, `all`/`any`/`no` | `Order.place.entia` | Option B, proposed in another thread; item declaration syntax `items { ... }` and `lines.add { ... }` guessed here |
-| `fail Name { ... }`, actions returning a Result | `StockItem.reserve.entia` | Option B, proposed |
-| `where <expr> else fail ...` data preconditions on actions | `StockItem.reserve.entia` | CONTEXT names `where` on actions; the `else fail` form is a guess |
+| owned lines (`value OrderLine` with `key` and a dimension, `List<OrderLine>`), `lines[id].status: A -> B`, `for each`, `if` on tags, `all`/`any`/`no lines.status is S` | `OrderLine.entia`, `Order.place.entia` | SPEC §7.14 (decided, E5) |
+| `fails A | B` in the header, `fail Name { ... }`, built-in `NotEnabled`/`NotFound`/`DuplicateKey` | `StockItem.reserve.entia` | SPEC §7.15 (decided, E5) |
+| data conditions in `if` (`quantity <= 0`), quantifiers over line data (`all line in lines: line.quantity > 0`), `fail` payloads that are fields | `StockItem.reserve.entia` | not designed; E0900 `expression` in SPEC 7.14.6 (G6) |
 | expressions in action bodies (`reserved = reserved + quantity`) | everywhere | not designed (G6) |
 | `rule name { <bool expr>, }` data rules on entities | `StockItem.entia` | CONTEXT sketch (`rule totalCoversLines`); semantics not designed (G3) |
 | derived fields `name: Type = expr` | `StockItem.available` | guess (G15) |
-| `union` kind | `Currency`, `CancelReason` | guess (G8) |
-| `failure` kind | `OutOfStock` | guess (G13) |
+| `union` kind | `Currency`, `CancelReason`, command failure sets | guess (G8) |
+| `fail` inside a `new` action | `Shipment.prepare.entia` | reserved in SPEC 7.15.2 (G13) |
 | `command`, `query`, `event`, `job`, `permission`, `function` | `placeOrder.entia` | reserved kinds; bodies sketched from CONTEXT |
 | `job ... on <event>`, `job ... for Order on enter ... at ...` | `expireUnpaidOrder.entia` | CONTEXT "instance scheduling", syntax guessed (G10) |
 | `endpoint ... authenticated by ...` | `pspWebhook.entia` | new, no kind exists (G11) |

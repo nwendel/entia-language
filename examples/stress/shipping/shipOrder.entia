@@ -7,17 +7,17 @@
 // failure (e.g. Order.shipLines finds a line Cancelled because the
 // customer cancelled concurrently) has no way to undo the dispatch: it
 // needs a compensating flow that nothing forces anyone to write.
-command shipOrder(order: Order.id, lines: List<LineKey>, carrier: Carrier, trackingNumber: String)
+command shipOrder(order: Order.id, lines: List<String>, carrier: Carrier, trackingNumber: String)
     -> Result<Shipment, ShipFailure>
     requires Staff with shipOrders
     uses Db, Time
 {
     let order = load(order)?, // a cross-group READ: allowed
-    let refs = lines.map(key -> LineRef {
+    let refs = lines.map(lineId -> LineRef {
         order: order,
-        line: key,
-        sku: order.lines[key].sku,
-        quantity: order.lines[key].quantity,
+        lineId: lineId,
+        sku: order.lines[lineId].sku,
+        quantity: order.lines[lineId].quantity,
     }),
     let shipment = Shipment.prepare(order, user.warehouse, refs, carrier)?,
     shipment.dispatch(trackingNumber, now())?,

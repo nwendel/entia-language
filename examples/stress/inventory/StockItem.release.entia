@@ -1,5 +1,6 @@
-action StockItem.release(quantity: Int)
-    where quantity > 0 and quantity <= reserved else fail InvalidQuantity { quantity: quantity, }
-{
+action StockItem.release(quantity: Int) fails InvalidQuantity {
+    if quantity <= 0 or quantity > reserved {
+        fail InvalidQuantity { quantity: quantity, },
+    },
     reserved = reserved - quantity,
 }

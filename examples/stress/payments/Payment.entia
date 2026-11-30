@@ -6,17 +6,7 @@ entity Payment {
     captured: Money,
     refunded: Money,
 
-    // Option B owned items: each refund has its own lifecycle at the PSP.
-    refunds: items {
-        amount: Money,
-        reason: String,
-        requestedBy: User,
-        status: state {
-            Requested {},
-            Succeeded { pspReference: String, at: Instant, },
-            Failed { error: String, at: Instant, },
-        },
-    },
+    refunds: List<Refund>, // owned lines (SPEC 7.14)
 
     status: state {
         Pending {},
@@ -28,7 +18,7 @@ entity Payment {
     },
 
     invariant refundsOnlyWhenCaptured {
-        any refund in refunds: true implies status is Captured,
+        any refunds.status is Requested | Succeeded | Failed implies status is Captured,
     },
 
     // GAP G3 + G9 + G14: the money rules. Comparisons of Money need a

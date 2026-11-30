@@ -1,7 +1,14 @@
+// GAP G13: validating input on creation is the common case, but `fail` in a
+// `new` action is reserved (SPEC 7.15.2, E0900 `fail in new`). Written the
+// way it is needed:
 action Shipment.prepare(order: Order, warehouse: Warehouse, lines: List<LineRef>, carrier: Carrier)
-    where lines.size() > 0 else fail EmptyShipment {}
-    where all line in lines: line.order == order else fail LineFromOtherOrder {}
+    fails EmptyShipment | LineFromOtherOrder
 new {
+    if lines.size() == 0 {
+        fail EmptyShipment {},
+    } else if any line in lines: line.order != order { // GAP G6
+        fail LineFromOtherOrder {},
+    },
     order: order,
     warehouse: warehouse,
     lines: lines,

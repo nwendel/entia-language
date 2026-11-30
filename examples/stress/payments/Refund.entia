@@ -1,0 +1,13 @@
+// A line type (SPEC 7.14.1) owned by Payment: each refund has its own
+// lifecycle at the payment service provider.
+value Refund {
+    refundId: String key,
+    amount: Money,
+    reason: String,
+    requestedBy: User,
+    status: state {
+        Requested {},
+        Succeeded { pspReference: String, at: Instant, },
+        Failed { error: String, at: Instant, },
+    },
+}

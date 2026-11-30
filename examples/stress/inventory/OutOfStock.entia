@@ -1,5 +1,0 @@
-failure OutOfStock {
-    sku: Sku,
-    requested: Int,
-    available: Int,
-}

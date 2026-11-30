@@ -5,19 +5,8 @@ entity Order {
     shippingAddress: Address,
     vatRate: Decimal,
 
-    // Option B (proposed in another thread): owned line items with their own
-    // state dimension, addressed as lines[key]. Syntax guessed here.
-    lines: items {
-        sku: Sku,
-        quantity: Int,
-        unitPrice: Money,
-        status: state {
-            Open {},
-            Reserved {},
-            Shipped { shipment: Shipment, },
-            Cancelled {},
-        },
-    },
+    // Owned lines with their own state (SPEC 7.14, decided, E5).
+    lines: List<OrderLine>,
     // GAP G15: derived, recomputed on read.
     total: Money = sumMoney(lines.map(line -> lineTotal(line.quantity, line.unitPrice, vatRate)), currency),
 
@@ -66,18 +55,20 @@ entity Order {
         lifecycle is Completed implies fulfillment is Delivered,
     },
 
-    // Option B quantifiers over line states (count abstraction).
+    // Quantifiers over line states (SPEC 7.14.5, capped counts).
     invariant shippedMeansNoOpenLines {
-        fulfillment is Shipped | Delivered implies no line in lines: line.status is Open | Reserved,
+        fulfillment is Shipped | Delivered implies no lines.status is Open | Reserved,
     },
     invariant cancelledReleasesLines {
-        lifecycle is Cancelled implies no line in lines: line.status is Reserved,
+        lifecycle is Cancelled implies no lines.status is Reserved,
+    },
+    invariant placedHasLines {
+        lifecycle is Placed | Confirmed implies any lines.status is Reserved | Shipped,
     },
 
-    // GAP G3: data rules. Not provable by the tag checker.
+    // GAP G3: data rules over fields of lines. 7.14.5 quantifiers read tags
+    // only; these need expressions (G6) and are not provable by the tag
+    // checker.
     rule positiveQuantities { all line in lines: line.quantity > 0, },
     rule oneCurrency { all line in lines: line.unitPrice.currency == currency, },
-    rule placedHasLines {
-        lifecycle is not Draft implies any line in lines: line.status is not Cancelled,
-    },
 }

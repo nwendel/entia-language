@@ -1,8 +1,11 @@
-action Order.addLine(sku: Sku, quantity: Int, unitPrice: Money)
-    when lifecycle is Draft
-    where quantity > 0 else fail InvalidQuantity { quantity: quantity, }
-    where unitPrice.currency == currency else fail CurrencyMismatch { left: currency, right: unitPrice.currency, }
-{
-    // Option B: creating an owned item; its key is assigned by the runtime.
-    lines.add { sku: sku, quantity: quantity, unitPrice: unitPrice, status: Open, },
+// SPEC 7.14.3: append starts the line in its first states (Open); an existing
+// key fails with the built-in DuplicateKey.
+// GAP G6: both checks are data conditions.
+action Order.addLine(line: OrderLine) fails InvalidQuantity | CurrencyMismatch when lifecycle is Draft {
+    if line.quantity <= 0 {
+        fail InvalidQuantity { quantity: line.quantity, },
+    } else if line.unitPrice.currency != currency {
+        fail CurrencyMismatch { left: currency, right: line.unitPrice.currency, },
+    },
+    lines.append(line),
 }

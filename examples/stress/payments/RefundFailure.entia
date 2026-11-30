@@ -3,5 +3,5 @@ union RefundFailure {
     CurrencyMismatch { left: Currency, right: Currency, },
     InvalidAmount { amount: Money, },
     RefundExceedsCapture { requested: Money, refundable: Money, },
-    NotEnabled { action: String, },
+    NotEnabled {}, // built-in (7.15.1)
 }

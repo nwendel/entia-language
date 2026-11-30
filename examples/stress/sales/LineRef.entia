@@ -1,9 +1,11 @@
-// GAP G7: another entity (Shipment) needs to point at ONE line of an order.
-// Option B gives lines keys inside their order; a typed reference to an
-// owned item from outside is a new kind of reference.
+// GAP G7: Shipment needs to point at ONE line of an order. SPEC 7.14.1 says
+// lines that need a lifecycle across entities should be entities; that
+// would lose the count abstraction and the one-step-per-order actions and
+// bring back G1. So the reference is a plain (order, lineId) pair, untyped
+// as far as the checker knows.
 value LineRef {
     order: Order,
-    line: LineKey, // LineKey: the key type of Order.lines (Option B)
+    lineId: String,
     sku: Sku,
     quantity: Int,
 }

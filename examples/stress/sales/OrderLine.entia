@@ -1,0 +1,13 @@
+// A line type (SPEC 7.14.1): a value with a state dimension, owned by Order.
+value OrderLine {
+    lineId: String key,
+    sku: Sku,
+    quantity: Int,
+    unitPrice: Money,
+    status: state {
+        Open {},
+        Reserved {},
+        Shipped { shipment: Shipment, },
+        Cancelled {},
+    },
+}

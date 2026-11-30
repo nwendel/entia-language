@@ -1,0 +1,3 @@
+action Order.removeLine(lineId: String) when lifecycle is Draft {
+    lines.remove(lineId),
+}

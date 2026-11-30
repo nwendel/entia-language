@@ -2,10 +2,12 @@
 // count is below `reserved`, refusing the action does not make the goods
 // reappear; the real system must accept it and the rule `reservedWithinStock`
 // is then false. Rules over physical reality need an "oversold" state, not
-// a rejection. Written here the naive way, which is wrong:
-action StockItem.adjust(counted: Int, reason: String)
-    where counted >= 0 else fail InvalidQuantity { quantity: counted, }
-    where counted >= reserved else fail StockBelowReserved { counted: counted, reserved: reserved, }
-{
+// a failure. Written here the naive way, which is wrong:
+action StockItem.adjust(counted: Int, reason: String) fails InvalidQuantity | StockBelowReserved {
+    if counted < 0 {
+        fail InvalidQuantity { quantity: counted, },
+    } else if counted < reserved {
+        fail StockBelowReserved { counted: counted, reserved: reserved, },
+    },
     onHand = counted,
 }

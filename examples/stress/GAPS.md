@@ -1,10 +1,9 @@
 # Gap report: order flow stress test
 
 Date: 2026-11-30. Input: SPEC v0 (E3, plus E4 private actions as
-designed), docs/CONTEXT.md, PLAN.md, and the Option B proposal from the
-parallel thread (owned line items with their own dimension, `for each`,
-`if`/`match` on state, `all`/`any`/`no`, count abstraction, typed `fail`),
-which is treated as proposed and not redesigned here. The example is in
+designed), SPEC §7.14 owned lines and §7.15 failure (decided, E5,
+commit 496681a, used as written and not redesigned here),
+docs/CONTEXT.md and PLAN.md. The example is in
 this folder; see [README.md](README.md) for the syntax it assumes.
 
 ## Verdict
@@ -57,14 +56,14 @@ tags.
 | G4 | Summary dimensions and data-decided targets give spurious counterexamples | High | usefulness of the model checker |
 | G5 | Group ownership rule is contradictory in CONTEXT; strict reading forces events for the core flow | Critical | ownership, atomicity |
 | G6 | Expressions in action bodies | High | Core v1, Lean semantics size |
-| G7 | References to an owned item from another entity | Medium | Option B scope |
+| G7 | References to an owned line from another entity | Medium | SPEC 7.14.1 |
 | G8 | No union / enum kind | High | — |
 | G9 | Money and decimal arithmetic without operator overloading | Medium | "no operator overloading" |
 | G10 | Time, durations, deadlines, instance-scheduled jobs | Medium | — |
 | G11 | External calls, inbound webhooks, idempotency | High | one-transaction commands |
 | G12 | Commands are sequential, action bodies are pasted in | High | E4 semantics, G2 |
-| G13 | Failure sets of commands, "action not enabled" as a failure | Medium | Option B |
-| G14 | Sums over owned items in rules and edits; loops vs one-edit-per-field | Medium | E4 E0222, Option B |
+| G13 | Failures: data can-checks lost, `fail` in `new`, shapes across actions, command failure sets | Medium | SPEC 7.15, CONTEXT can-checks |
+| G14 | Sums over owned lines in rules and edits | Medium | SPEC 7.14.4 (E0235) |
 | G15 | Derived fields | Medium | — |
 | G16 | Queries and aggregates | Medium | known open |
 | G17 | Deletion, references, anonymization | Medium | known open |
@@ -184,8 +183,9 @@ the author did not plan for.
 
 **Direction (recommended).** Check data rules **locally, per action, not by
 exploration**: for every action and every rule of its entity, prove
-`rule(pre) and where(pre) implies rule(post)`, where `post` is the
-action's edits applied to `pre`. This is a Hoare-style obligation per
+`rule(pre) and path(pre) implies rule(post)` for every branch path of the
+action that does not reach `fail` (SPEC 7.14.6 variants), where `post` is
+that path's edits applied to `pre`. This is a Hoare-style obligation per
 action. It needs no state graph, so finiteness is untouched, and it is
 decidable when rules, guards and edits stay in **linear integer and
 decimal arithmetic** over the entity's own fields (Presburger arithmetic
@@ -273,9 +273,17 @@ that mean "a number crossed a threshold", and the model gets worse.
 - **Derived dimensions**: a dimension whose state is computed from the
   item counts, never moved by an action, for example
   `fulfillment: derived state { Shipped when no line in lines: line.status is Open | Reserved, ... }`.
-  With Option B's count abstraction the checker evaluates it exactly, so
-  the summary can never disagree with the lines and needs no proof.
+  With the capped counts of SPEC 7.14.7 the checker evaluates it exactly,
+  so the summary can never disagree with the lines and needs no proof.
   Cheap, and it removes a whole class of invariants.
+- A **`one lines.status is S`** atom. The capped count already tracks
+  "exactly one" (7.14.7), but no quantifier exposes it. With it, shipping
+  one line by key can choose `Shipped` when it is the last Reserved line,
+  exactly, without data.
+- Even with these, an `E0300` over lines is marked `"approximate"`
+  (7.14.7). Authors will learn to ignore approximate counterexamples
+  unless replaying them with real lines (the "later step" in 7.14.7)
+  arrives early. Recommend scheduling it with E5, not after.
 - For thresholds over numbers (partial vs full refund): let a G3 rule tie
   a tag to data (`rule fullMeansAll { payment is Refunded implies refunded == captured, }`)
   and check it locally per action. The tag checker still over-approximates,
@@ -294,7 +302,7 @@ expressions, so Core v2 (or v3) gets an expression language with a Lean
 semantics, and every later proof (G3) depends on it.
 
 **Direction.** Design one small pure expression language, shared by
-`where`, `rule`, edits, derived fields (G15) and functions, with its Core
+data `if` conditions, `rule`, edits, derived fields (G15) and functions, with its Core
 form and Lean semantics in one milestone. Keep it total (no partial
 operations) except for arithmetic overflow, which the semantics contract
 already makes a checked error.
@@ -372,11 +380,15 @@ consistent with the per-entity proofs.
 ### G7. References to an owned item from another entity
 
 `Shipment.lines` must point at one line of one order (`sales/LineRef.entia`).
-Option B gives lines keys inside their order; a typed reference
-`(Order, LineKey)` from outside is new. It also inherits G17 (what if the
-line is removed) and G1 (nothing ties the shipment's copy of `quantity` to
-the line's). Direction: a built-in `ItemRef<Order.lines>` type, read-only,
-resolved through its owner; no mutation through it.
+SPEC 7.14.1 says lines that need a lifecycle across entities should be
+entities. Making `OrderLine` an entity would lose the capped counts and
+the one-step-per-order actions, and bring back G1 for every line, so the
+reference is a plain `(Order, lineId: String)` pair the checker knows
+nothing about. It inherits G17 (the line is removed) and G1 (nothing ties
+the shipment's copy of `quantity` to the line's). Line keys are also
+caller-supplied (`refundOrder` has to invent a `refundId`). Direction: a
+built-in read-only `LineRef<Order.lines>` type resolved through its owner,
+no mutation through it; and an optional runtime-generated key.
 
 ### G9. Money and decimal arithmetic
 
@@ -399,24 +411,38 @@ deadline is data (over-approximated). Direction: `Duration` built-in, `on
 enter` scheduling as designed in PLAN 5.4, re-check by calling the
 action (it is simply not enabled anymore).
 
-### G13. Failure sets
+### G13. Failures
 
-Command failure unions (`PlaceOrderFailure`, `RefundFailure`) are the union
-of their calls' failures plus their own. Written by hand they drift; fully
-inferred, the wire contract becomes implicit. And every action call can
-fail with "not enabled", which has no declared shape. Direction (for the
-Option B thread): infer and let the formatter write the inferred union
-into the signature (CONTEXT already plans formatter-propagated effect
-annotations, same mechanism); one built-in `NotEnabled { action, }`
-failure.
+SPEC 7.15 settles failure for actions (header `fails` list, built-in
+`NotEnabled` / `NotFound` / `DuplicateKey`, no change on failure). The
+order flow still hits four things:
 
-### G14. Sums over owned items; loops vs one-edit-per-field
+- **Data can-checks are gone.** CONTEXT promised that `where` data
+  preconditions on actions give the client can-checks (disabled buttons
+  with reasons). 7.15.1 makes `when` (tags only) the only thing a client
+  can see before trying; "out of stock" is known only by trying
+  (`StockItem.reserve`). Either accept that and say so in CONTEXT, or keep
+  a `where` clause for data preconditions that are pure functions of the
+  entity and the parameters, evaluated client-side.
+- **`fail` in `new` is reserved** (7.15.2), but validating input on
+  creation is the common case (`Shipment.prepare`).
+- **Shapes are consistent per action only** (E0237). `InvalidQuantity`
+  raised by `StockItem.reserve` and by `Order.addLine` can differ, and a
+  command that calls both gets two incompatible cases of one name.
+  Direction: a failure name declared once per group (or a `failure` kind),
+  like any other type.
+- **Commands** need their failure union (`PlaceOrderFailure`). Direction:
+  same as actions, a `fails` list in the command header, with a `fix` that
+  adds missing names (as E0238 already does).
+
+### G14. Sums over owned lines
 
 `Payment.refundsWithinCapture` sums over refunds in some states.
 That is outside linear arithmetic over fields (G3 fragment) unless sums
-are kept as counter fields. And an Option B `for each` whose body edits a
-field of the entity (adding up a total) conflicts with E0222's
-one-edit-per-field rule in the pasted-in expansion. Direction: allow
+are kept as counter fields. And a `for each` may not edit the entity
+(E0235), so a running total cannot be updated per line inside the loop;
+`Order.total` and `Payment.refunded` must be derived or edited outside
+it. Direction: allow
 **aggregate edits** inside `for each` only as a declared fold
 (`total = sum(line in lines ...: ...)` written once, outside the loop), and
 keep running totals as fields maintained by the same action that changes
@@ -460,7 +486,7 @@ final failure reaches the caller. Spec it with the TLA+ work (PLAN 5.14).
 ### G21. State-space size
 
 Order: lifecycle 5 x payment 6 x fulfillment 5 = 150 tag states. With
-Option B's count abstraction (0, 1, many per line state), 4 line states
+the capped counts of SPEC 7.14.7 (none, one, many per line tag), 4 line states
 give 3^4 = 81, so 12,150 abstract states. A realistic order with returns
 and invoicing dimensions and 6 line states reaches about 10^6. BFS over
 that is fine as a batch check but is close to the 200 ms edit-loop budget.
@@ -500,6 +526,11 @@ exist if valid), and `unique` on single-field values.
   order change". No pressure to bring back setters.
 - **State-carried fields.** `Placed { placedAt }`, `Captured { capturedAt }`,
   `Cancelled { reason }`: nothing nullable anywhere in the example.
+- **Owned lines (SPEC 7.14).** Order lines and refunds fit as line types;
+  `for each` with filtering moves, `if` on tags and the quantifiers wrote
+  `place`, `releaseLines` and three line invariants with no workaround.
+  The limits found are all about data and about references from outside
+  (G4, G7, G14), not about the line design itself.
 - **Several dimensions.** lifecycle, payment and fulfillment are naturally
   independent and the tag invariants between them
   (`noShippingUnpaid`, `cancelledHoldsNoMoney`) are exactly the kind the
@@ -509,5 +540,5 @@ exist if valid), and `unique` on single-field values.
 - **Private actions** (`Order.releaseLines`) earned their place: cancel and
   expire share the release moves, and pasted-in semantics is what a step
   should mean. The tension is only at the command boundary (G12).
-- **Dotted file layout.** 105 files in six groups stay navigable; the
+- **Dotted file layout.** 93 files in six groups stay navigable; the
   composed views would make `placeOrder` one document.

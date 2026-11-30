@@ -1,4 +1,0 @@
-failure StockBelowReserved {
-    counted: Int,
-    reserved: Int,
-}
