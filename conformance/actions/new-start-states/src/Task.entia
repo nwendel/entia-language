@@ -1,0 +1,7 @@
+entity Task {
+    lifecycle: state { Draft {}, Open {}, Done {}, },
+
+    invariant neverDone {
+        not (lifecycle is Done),
+    },
+}

@@ -1,0 +1,3 @@
+action Order.skip(by: String) {
+    lifecycle: Draft | Placed -> Confirmed { confirmedBy: by, },
+}

@@ -1,0 +1,3 @@
+action Order.Pay() {
+    payment: Unpaid -> Paid,
+}

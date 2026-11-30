@@ -1,0 +1,40 @@
+{
+  "milestone": "E3",
+  "spec": [
+    "7.6",
+    "7.8",
+    "7.8.1",
+    "7.12.4"
+  ],
+  "description": "The initial states are the start states of the `new` actions; the counterexample starts with the creating action, whose moves have no `from`. With no route from Draft, Task.create alone cannot reach Done.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0300",
+      "file": "Task.entia",
+      "line": 4,
+      "column": 15,
+      "path": [
+        {
+          "action": "Task.import",
+          "moves": [
+            {
+              "dimension": "lifecycle",
+              "to": "Open"
+            }
+          ]
+        },
+        {
+          "action": "Task.finish",
+          "moves": [
+            {
+              "dimension": "lifecycle",
+              "from": "Open",
+              "to": "Done"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

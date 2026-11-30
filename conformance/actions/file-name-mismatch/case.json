@@ -1,0 +1,23 @@
+{
+  "milestone": "E3",
+  "spec": [
+    "1.3",
+    "7.12.9"
+  ],
+  "description": "An action file is named after the dotted action name, compared exactly (letter case included).",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0213",
+      "file": "Order.paid.entia",
+      "line": 1,
+      "column": 8
+    },
+    {
+      "code": "E0213",
+      "file": "Order.Refund.entia",
+      "line": 1,
+      "column": 8
+    }
+  ]
+}

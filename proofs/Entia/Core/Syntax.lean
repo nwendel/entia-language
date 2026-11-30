@@ -1,5 +1,5 @@
 /-!
-# Entia Core IR v0 — syntax (entities fragment)
+# Entia Core IR v1 — syntax (entities fragment)
 
 Mirrors SPEC.md §11 exactly. TRUSTED DEFINITION: changes here need
 fresh-eyes review (PLAN.md working rule 7).
@@ -32,7 +32,7 @@ structure State where
   fields : List Field := []
   deriving Repr
 
-/-- A state dimension. Its head state is the initial state (SPEC §7.1).
+/-- A state dimension. Its head state is the default start state (SPEC §7.1).
 Nonemptiness is required by `EntityDecl.Wf`, which every theorem assumes. -/
 structure Dimension where
   name : Name
@@ -49,12 +49,26 @@ inductive TagExpr where
   | lit (b : Bool)
   deriving Repr, DecidableEq
 
-/-- `dim: sources -> target when guard` (SPEC §7.3). A missing `when` is `lit true`. -/
-structure Transition where
+/-- One dimension an action moves: `dim: sources -> target` (SPEC §7.12.3). -/
+structure Move where
   dim : Nat
   sources : List Nat
   target : Nat
+  deriving Repr, DecidableEq
+
+/-- A change action (`delete = false`) or a delete action (SPEC §7.12).
+A missing `when` is `lit true`. Field edits are not part of Core v1. -/
+structure Action where
+  name : Name := ""
+  delete : Bool := false
+  moves : List Move := []
   guard : TagExpr := .lit true
+  deriving Repr, DecidableEq
+
+/-- A `new` action: the start state it creates, one tag per dimension (§7.12.4). -/
+structure Create where
+  name : Name := ""
+  start : List Nat
   deriving Repr, DecidableEq
 
 structure Invariant where
@@ -66,7 +80,8 @@ structure EntityDecl where
   name : Name
   fields : List Field := []
   dims : List Dimension
-  transitions : List Transition := []
+  creates : List Create := []
+  actions : List Action := []
   invariants : List Invariant := []
   deriving Repr
 

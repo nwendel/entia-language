@@ -9,16 +9,18 @@
 //! the conformance suite runs the Lean checker as a second implementation.
 
 use crate::core::{Elaborated, EntityDecl};
-use entia_diagnostics::{Code, Diagnostic, PathStep};
+use entia_diagnostics::{Code, Diagnostic, MoveStep, PathStep};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
-/// A violated invariant: its index and the counterexample as transition
-/// indices, from the initial state.
+/// A violated invariant: its index, the initial state the counterexample
+/// starts in (an index into `EntityDecl::initials`), and the change actions
+/// taken from there (indices into `EntityDecl::actions`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Violation {
     pub invariant: usize,
+    pub start: usize,
     pub path: Vec<usize>,
 }
 
@@ -30,58 +32,82 @@ pub struct EntityResult {
     pub violations: Vec<Violation>,
     /// `(dimension, state)` pairs that occur in no reachable state.
     pub unreachable: Vec<(usize, usize)>,
-    /// Transitions enabled in no reachable state.
+    /// Actions (change or delete) enabled in no reachable state.
     pub dead: Vec<usize>,
 }
 
-/// Explores the reachable abstract states breadth-first, trying transitions
-/// in declaration order (SPEC.md §7.8).
+/// How the BFS first reached a state.
+#[derive(Clone, Copy)]
+enum Parent {
+    /// An initial state, by its index in `initials`.
+    Start(usize),
+    /// From a discovered state, by a change action.
+    Step(usize, usize),
+}
+
+/// Explores the reachable abstract states breadth-first from the initial
+/// states in order, trying change actions in action order (SPEC.md §7.8).
 pub fn check_entity(e: &EntityDecl) -> EntityResult {
-    let initial = vec![0usize; e.dims.len()];
     // Discovery order doubles as the BFS queue; `parent` records the first
     // path that reached each state.
-    let mut states: Vec<Vec<usize>> = vec![initial.clone()];
-    let mut parent: Vec<Option<(usize, usize)>> = vec![None];
-    let mut index: HashMap<Vec<usize>, usize> = HashMap::from([(initial, 0)]);
-    let mut enabled_somewhere = vec![false; e.transitions.len()];
+    let mut states: Vec<Vec<usize>> = Vec::new();
+    let mut parent: Vec<Parent> = Vec::new();
+    let mut index: HashMap<Vec<usize>, usize> = HashMap::new();
+    for (c, start) in e.initials().into_iter().enumerate() {
+        if !index.contains_key(&start) {
+            index.insert(start.clone(), states.len());
+            states.push(start);
+            parent.push(Parent::Start(c));
+        }
+    }
+    let mut enabled_somewhere = vec![false; e.actions.len()];
     let mut next = 0;
     while next < states.len() {
-        for (k, t) in e.transitions.iter().enumerate() {
-            if !t.enabled(&states[next]) {
+        for (k, a) in e.actions.iter().enumerate() {
+            if !a.enabled(&states[next]) {
                 continue;
             }
             enabled_somewhere[k] = true;
-            let mut successor = states[next].clone();
-            successor[t.dim] = t.target;
+            if a.delete {
+                continue;
+            }
+            let successor = a.fire(&states[next]);
             if !index.contains_key(&successor) {
                 index.insert(successor.clone(), states.len());
                 states.push(successor);
-                parent.push(Some((next, k)));
+                parent.push(Parent::Step(next, k));
             }
         }
         next += 1;
     }
     let path_to = |mut i: usize| {
         let mut path = Vec::new();
-        while let Some((p, k)) = parent[i] {
-            path.push(k);
-            i = p;
+        loop {
+            match parent[i] {
+                Parent::Step(p, k) => {
+                    path.push(k);
+                    i = p;
+                }
+                Parent::Start(c) => {
+                    path.reverse();
+                    return (c, path);
+                }
+            }
         }
-        path.reverse();
-        path
     };
     let violations = e
         .invariants
         .iter()
         .enumerate()
         .filter_map(|(i, inv)| {
-            states
-                .iter()
-                .position(|s| !inv.expr.eval(s))
-                .map(|found| Violation {
+            states.iter().position(|s| !inv.expr.eval(s)).map(|found| {
+                let (start, path) = path_to(found);
+                Violation {
                     invariant: i,
-                    path: path_to(found),
-                })
+                    start,
+                    path,
+                }
+            })
         })
         .collect();
     let unreachable = e
@@ -91,7 +117,7 @@ pub fn check_entity(e: &EntityDecl) -> EntityResult {
         .flat_map(|(i, d)| (0..d.states.len()).map(move |j| (i, j)))
         .filter(|&(i, j)| !states.iter().any(|s| s[i] == j))
         .collect();
-    let dead = (0..e.transitions.len())
+    let dead = (0..e.actions.len())
         .filter(|&k| !enabled_somewhere[k])
         .collect();
     EntityResult {
@@ -104,7 +130,7 @@ pub fn check_entity(e: &EntityDecl) -> EntityResult {
 /// Turns the model checker's results into diagnostics. `results` holds one
 /// entry per entity of `elaborated`, in order. Fails when a result refers to
 /// something the entity does not have, or a path is not a run of enabled
-/// transitions (results may come from an external checker).
+/// change actions (results may come from an external checker).
 pub fn diagnostics(
     elaborated: &Elaborated,
     results: &[EntityResult],
@@ -120,28 +146,58 @@ pub fn diagnostics(
     let mut out = Vec::new();
     for ((e, source), result) in entities.iter().zip(&elaborated.sources).zip(results) {
         let bad = |what: &str| format!("model checker result for `{}`: {what}", e.name);
+        let initials = e.initials();
         for v in &result.violations {
             let inv = e
                 .invariants
                 .get(v.invariant)
                 .ok_or_else(|| bad("invariant out of range"))?;
-            let mut state = vec![0usize; e.dims.len()];
+            let mut state = initials
+                .get(v.start)
+                .ok_or_else(|| bad("start out of range"))?
+                .clone();
+            if initials[..v.start].contains(&state) {
+                return Err(bad(
+                    "start is not the first `new` action with that start state",
+                ));
+            }
             let mut steps = Vec::new();
-            for &k in &v.path {
-                let t = e
-                    .transitions
-                    .get(k)
-                    .ok_or_else(|| bad("transition out of range"))?;
-                if !t.enabled(&state) {
-                    return Err(bad("counterexample takes a disabled transition"));
-                }
-                let dim = &e.dims[t.dim];
+            if let Some(create) = e.creates.get(v.start) {
                 steps.push(PathStep {
-                    dimension: dim.name.clone(),
-                    from: dim.states[state[t.dim]].name.clone(),
-                    to: dim.states[t.target].name.clone(),
+                    action: format!("{}.{}", e.name, create.name),
+                    moves: e
+                        .dims
+                        .iter()
+                        .zip(&create.start)
+                        .map(|(d, &s)| MoveStep {
+                            dimension: d.name.clone(),
+                            from: None,
+                            to: d.states[s].name.clone(),
+                        })
+                        .collect(),
                 });
-                state[t.dim] = t.target;
+            }
+            for &k in &v.path {
+                let a = e.actions.get(k).ok_or_else(|| bad("action out of range"))?;
+                if a.delete || !a.enabled(&state) {
+                    return Err(bad("counterexample takes a disabled or delete action"));
+                }
+                steps.push(PathStep {
+                    action: format!("{}.{}", e.name, a.name),
+                    moves: a
+                        .moves
+                        .iter()
+                        .map(|m| {
+                            let dim = &e.dims[m.dim];
+                            MoveStep {
+                                dimension: dim.name.clone(),
+                                from: Some(dim.states[state[m.dim]].name.clone()),
+                                to: dim.states[m.target].name.clone(),
+                            }
+                        })
+                        .collect(),
+                });
+                state = a.fire(&state);
             }
             if inv.expr.eval(&state) {
                 return Err(bad(
@@ -159,10 +215,10 @@ pub fn diagnostics(
             } else {
                 shown.join(", ")
             };
-            let how = if steps.is_empty() {
-                "already in the initial state".to_string()
-            } else {
-                format!("after {} transition(s)", steps.len())
+            let how = match (v.path.len(), e.creates.get(v.start)) {
+                (0, None) => "already in the initial state".to_string(),
+                (0, Some(c)) => format!("right after `{}.{}`", e.name, c.name),
+                (n, _) => format!("after {n} action(s)"),
             };
             out.push(
                 Diagnostic::new(
@@ -193,26 +249,17 @@ pub fn diagnostics(
             ));
         }
         for &k in &result.dead {
-            let span = source
-                .transitions
+            let (file, span) = source
+                .actions
                 .get(k)
-                .ok_or_else(|| bad("transition out of range"))?;
-            let t = &e.transitions[k];
-            let dim = &e.dims[t.dim];
-            let sources: Vec<&str> = t
-                .sources
-                .iter()
-                .map(|&s| dim.states[s].name.as_str())
-                .collect();
+                .ok_or_else(|| bad("action out of range"))?;
             out.push(Diagnostic::new(
-                Code::DeadTransition,
-                &source.file,
+                Code::DeadAction,
+                file,
                 *span,
                 format!(
-                    "transition `{}: {} -> {}` is never enabled in a reachable state",
-                    dim.name,
-                    sources.join(" | "),
-                    dim.states[t.target].name
+                    "action `{}.{}` is never enabled in a reachable state",
+                    e.name, e.actions[k].name
                 ),
             ));
         }

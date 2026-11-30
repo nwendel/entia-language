@@ -3,6 +3,7 @@
 //! already dropped there, and the checker skips diagnostics that would only
 //! repeat an earlier error (cascade collapsing, SPEC.md §10.1).
 
+mod actions;
 pub mod core;
 pub mod model;
 
@@ -48,6 +49,7 @@ pub fn check(files: &[File<'_>]) -> Vec<Diagnostic> {
         }
     }
     checker.recursive_values(files);
+    checker.actions(files);
     checker.out
 }
 
@@ -157,7 +159,9 @@ impl<'a> Checker<'a> {
                 self.unknown_ok.insert(name.clone());
             }
             let Some(decl) = &file.syntax.decl else {
-                self.unknown_ok.insert(file_stem(file.path).to_string());
+                if file.syntax.action.is_none() {
+                    self.unknown_ok.insert(file_stem(file.path).to_string());
+                }
                 continue;
             };
             let Some(name) = &decl.name else {
@@ -279,31 +283,7 @@ impl<'a> Checker<'a> {
             dimensions_complete: !decl.has_broken_members,
         };
 
-        for (i, block) in decl.transitions.iter().enumerate() {
-            if i > 0 {
-                self.report(Diagnostic::new(
-                    Code::DuplicateTransitionsBlock,
-                    path,
-                    block.keyword,
-                    "an entity has at most one `transitions` block; merge them",
-                ));
-                continue;
-            }
-            for transition in &block.transitions {
-                let Some(dimension) = resolver.dimension(self, &transition.dimension) else {
-                    if let Some(guard) = &transition.guard {
-                        resolver.expr(self, guard, None);
-                    }
-                    continue;
-                };
-                for state in transition.sources.iter().chain([&transition.target]) {
-                    resolver.state(self, dimension, state);
-                }
-                if let Some(guard) = &transition.guard {
-                    resolver.expr(self, guard, Some(&transition.dimension.text));
-                }
-            }
-        }
+        self.transitions_removed(path, decl);
 
         let mut seen = Seen::new();
         for invariant in &decl.invariants {
@@ -316,7 +296,7 @@ impl<'a> Checker<'a> {
                     "invariant",
                 );
             }
-            resolver.expr(self, &invariant.expr, None);
+            resolver.expr(self, &invariant.expr, &[]);
         }
     }
 
@@ -598,17 +578,17 @@ impl Resolver<'_> {
         );
     }
 
-    /// Checks the atoms of a tag expression. `own` is the transition's own
-    /// dimension, which its guard must not mention (E0207).
-    fn expr(&self, checker: &mut Checker<'_>, expr: &Expr, own: Option<&str>) {
+    /// Checks the atoms of a tag expression. `moved` are the dimensions the
+    /// action moves, which its guard must not mention (E0207).
+    fn expr(&self, checker: &mut Checker<'_>, expr: &Expr, moved: &[&str]) {
         for (dimension, states) in expr.atoms() {
-            if own == Some(dimension.text.as_str()) {
+            if moved.contains(&dimension.text.as_str()) {
                 checker.report(Diagnostic::new(
                     Code::GuardMentionsOwnDimension,
                     self.path,
                     dimension.span,
                     format!(
-                        "a guard must not mention its own dimension `{}`; \
+                        "a guard must not mention `{}`, which the action moves; \
                          list the allowed states before `->` instead",
                         dimension.text
                     ),
@@ -741,10 +721,10 @@ mod tests {
     #[test]
     fn unknown_dimension_skips_its_states() {
         assert_eq!(
-            codes(&[(
-                "T.entia",
-                "entity T { s: state { A {}, }, transitions { x: Q -> R, }, }"
-            )]),
+            codes(&[
+                ("T.entia", "entity T { s: state { A {}, }, }"),
+                ("T.go.entia", "action T.go() { x: Q -> R, }"),
+            ]),
             ["E0205"]
         );
     }
@@ -753,10 +733,10 @@ mod tests {
     fn cascades_from_broken_syntax_are_collapsed() {
         // The broken state `b {}` might have been the missing one.
         assert_eq!(
-            codes(&[(
-                "T.entia",
-                "entity T { s: state { b {}, }, transitions { s: A -> B, }, }"
-            )]),
+            codes(&[
+                ("T.entia", "entity T { s: state { b {}, }, }"),
+                ("T.go.entia", "action T.go() { s: A -> B, }"),
+            ]),
             Vec::<&str>::new()
         );
         // A declaration with a broken name is not declared, and not unknown.
@@ -774,6 +754,256 @@ mod tests {
                 ("T.entia", "value T { e: OrderPlaced, }"),
             ]),
             Vec::<&str>::new()
+        );
+    }
+
+    const ORDER: &str = "entity Order {
+        number: String,
+        note: Option<String>,
+        lines: List<Int>,
+        lifecycle: state { Draft {}, Placed { at: Date, }, Confirmed { at: Date, by: String, }, },
+        payment: state { Unpaid {}, Paid {}, },
+    }";
+
+    fn with_order(path: &str, text: &str) -> Vec<(&'static str, String, u32, u32)> {
+        let path: &'static str = Box::leak(path.to_string().into_boxed_str());
+        let text: &'static str = Box::leak(text.to_string().into_boxed_str());
+        check_files(&[("sales/Order.entia", ORDER), (path, text)])
+    }
+
+    fn order_codes(path: &str, text: &str) -> Vec<&'static str> {
+        with_order(path, text).into_iter().map(|d| d.0).collect()
+    }
+
+    #[test]
+    fn transitions_block_is_removed_with_a_fix() {
+        let parsed = parse_source(
+            "sales/Order.entia",
+            b"entity Order {\n    lifecycle: state { Draft {}, Placed { at: Date, }, Gone {}, },\n    transitions {\n        lifecycle: Draft -> Placed,\n        lifecycle: Draft -> Gone,\n        lifecycle: Placed -> Gone when not (lifecycle is Draft or true),\n    },\n}\n",
+        )
+        .lower();
+        let diagnostics = check(&[File {
+            path: "sales/Order.entia",
+            syntax: &parsed,
+        }]);
+        assert_eq!(diagnostics.len(), 1);
+        assert_eq!(diagnostics[0].code, "E0220");
+        let fix = diagnostics[0].fix.as_ref().unwrap();
+        let files: Vec<(&str, &str)> = fix
+            .files
+            .iter()
+            .map(|f| (f.file.as_str(), f.text.as_str()))
+            .collect();
+        assert_eq!(
+            files,
+            [
+                (
+                    "sales/Order.toPlaced.entia",
+                    "action Order.toPlaced(at: Date) {\n    lifecycle: Draft -> Placed { at: at, },\n}\n"
+                ),
+                (
+                    "sales/Order.toGoneFromDraft.entia",
+                    "action Order.toGoneFromDraft() {\n    lifecycle: Draft -> Gone,\n}\n"
+                ),
+                (
+                    "sales/Order.toGoneFromPlaced.entia",
+                    "action Order.toGoneFromPlaced() when not (lifecycle is Draft or true) {\n    lifecycle: Placed -> Gone,\n}\n"
+                ),
+            ]
+        );
+        assert_eq!(fix.edits[0].text, "");
+        assert_eq!(fix.edits[0].span.start.line, 3);
+    }
+
+    #[test]
+    fn action_files_sit_beside_their_entity() {
+        assert_eq!(
+            order_codes("sales/Order.go.entia", "action Order.go() {}"),
+            Vec::<&str>::new()
+        );
+        assert_eq!(
+            order_codes("sales/Order.gone.entia", "action Order.go() {}"),
+            ["E0213"]
+        );
+        assert_eq!(
+            order_codes("sales/order.go.entia", "action Order.go() {}"),
+            ["E0213"]
+        );
+        assert_eq!(
+            order_codes("sales/Ordr.go.entia", "action Ordr.go() {}"),
+            ["E0218"]
+        );
+        assert_eq!(
+            order_codes("other/Order.go.entia", "action Order.go() {}"),
+            ["E0219"]
+        );
+        assert_eq!(
+            order_codes("Order.go.entia", "action Order.go() {}"),
+            ["E0219"]
+        );
+        // A dotted file holding anything but an action.
+        assert_eq!(
+            order_codes("sales/Order.go.entia", "value Go { a: Int, }"),
+            ["E0213"]
+        );
+        // A value is not an entity.
+        assert_eq!(
+            codes(&[
+                ("V.entia", "value V { a: Int, }"),
+                ("V.go.entia", "action V.go() {}")
+            ]),
+            ["E0218"]
+        );
+        // An entity whose name is broken is not unknown.
+        assert_eq!(
+            codes(&[
+                ("t.entia", "entity t { }"),
+                ("t.go.entia", "action t.go() {}")
+            ]),
+            ["E0100"; 0]
+        );
+    }
+
+    #[test]
+    fn change_action_rules() {
+        let c = |body: &str| {
+            order_codes(
+                "sales/Order.go.entia",
+                &format!("action Order.go(d: Date, s: String, i: Int, o: Option<String>) {body}"),
+            )
+        };
+        assert_eq!(
+            c("{ lifecycle: Draft -> Placed { at: d, }, }"),
+            Vec::<&str>::new()
+        );
+        // Placed -> Confirmed carries `at`; `by` must be supplied.
+        assert_eq!(c("{ lifecycle: Placed -> Confirmed, }"), ["E0223"]);
+        assert_eq!(
+            c("{ lifecycle: Placed -> Confirmed { by: s, }, }"),
+            Vec::<&str>::new()
+        );
+        // Draft | Placed -> Confirmed: `at` does not carry from Draft.
+        assert_eq!(
+            c("{ lifecycle: Draft | Placed -> Confirmed { by: s, }, }"),
+            ["E0223"]
+        );
+        assert_eq!(c("{ lifecycle: Draft -> Placed { at: s, }, }"), ["E0226"]);
+        assert_eq!(c("{ lifecycle: Draft -> Placed { at: x, }, }"), ["E0225"]);
+        assert_eq!(
+            c("{ lifecycle: Draft -> Placed { at: d, by: s, }, }"),
+            ["E0224"]
+        );
+        assert_eq!(
+            c("{ lifecycle: Draft -> Placed { at: d, at: d, }, }"),
+            ["E0222"]
+        );
+        assert_eq!(
+            c("{ lifecycle: Draft -> Placed { at: d, }, lifecycle: Placed -> Draft, }"),
+            ["E0222"]
+        );
+        assert_eq!(
+            c("{ lifecycle: Draft -> Placed { at: d, }, payment: Unpaid -> Paid, }"),
+            Vec::<&str>::new()
+        );
+        assert_eq!(
+            c("when payment is Paid { lifecycle: Draft -> Placed { at: d, }, }"),
+            Vec::<&str>::new()
+        );
+        assert_eq!(
+            c("when lifecycle is Draft { lifecycle: Draft -> Placed { at: d, }, }"),
+            ["E0207"]
+        );
+        assert_eq!(c("{ lifecycl: Draft -> Placed, }"), ["E0205"]);
+        assert_eq!(c("{ lifecycle: Draft -> Plced, }"), ["E0206"]);
+        // Field edits.
+        assert_eq!(
+            c("{ number = s, note = s, lines.append(i), lines.remove(i), }"),
+            ["E0222"]
+        );
+        assert_eq!(
+            c("{ number = s, note = o, lines.append(i), }"),
+            Vec::<&str>::new()
+        );
+        assert_eq!(c("{ number = i, }"), ["E0226"]);
+        assert_eq!(c("{ numbr = s, }"), ["E0224"]);
+        assert_eq!(c("{ lifecycle = s, }"), ["E0224"]);
+        assert_eq!(c("{ lines.push(i), }"), ["E0227"]);
+        assert_eq!(c("{ number.append(s), }"), ["E0226"]);
+        assert_eq!(c("{ lines.append(s), }"), ["E0226"]);
+        assert_eq!(c("{ note = o, number = q, }"), ["E0225"]);
+        // Parameters.
+        assert_eq!(
+            order_codes(
+                "sales/Order.go.entia",
+                "action Order.go(a: Int, a: Strin) {}"
+            ),
+            ["E0201", "E0221"]
+        );
+    }
+
+    #[test]
+    fn new_action_rules() {
+        let c = |body: &str| {
+            order_codes(
+                "sales/Order.place.entia",
+                &format!(
+                    "action Order.place(d: Date, s: String, l: List<Int>, o: Option<String>) new {body}"
+                ),
+            )
+        };
+        assert_eq!(c("{ number: s, note: o, lines: l, }"), Vec::<&str>::new());
+        assert_eq!(
+            c("{ number: s, note: s, lines: l, lifecycle: Placed { at: d, }, payment: Paid, }"),
+            Vec::<&str>::new()
+        );
+        assert_eq!(c("{ number: s, lines: l, }"), ["E0223"]);
+        assert_eq!(
+            c("{ number: s, note: o, lines: l, lifecycle: Placed, }"),
+            ["E0223"]
+        );
+        assert_eq!(c("{ number: s, number: s, note: o, lines: l, }"), ["E0222"]);
+        assert_eq!(
+            c("{ number: s, note: o, lines: l, payment: Paid, payment: Unpaid, }"),
+            ["E0222"]
+        );
+        assert_eq!(
+            c("{ number: s, note: o, lines: l, lifecycle: s, }"),
+            ["E0224"]
+        );
+        assert_eq!(
+            c("{ number: Draft, note: o, lines: l, }"),
+            ["E0223", "E0224"]
+        );
+        assert_eq!(c("{ number: d, note: o, lines: l, }"), ["E0226"]);
+        assert_eq!(
+            c("{ number: s, note: o, lines: l, payment: Pending, }"),
+            ["E0206"]
+        );
+        // A first state with fields must be chosen explicitly.
+        assert_eq!(
+            codes(&[
+                ("T.entia", "entity T { s: state { A { x: Int, }, B {}, }, }"),
+                ("T.make.entia", "action T.make() new {}"),
+            ]),
+            ["E0223"]
+        );
+    }
+
+    #[test]
+    fn delete_action_guard_is_checked() {
+        assert_eq!(
+            order_codes(
+                "sales/Order.purge.entia",
+                "action Order.purge() delete when payment is Paid"
+            ),
+            Vec::<&str>::new()
+        );
+        assert_eq!(
+            order_codes(
+                "sales/Order.purge.entia",
+                "action Order.purge() delete when paymnt is Paid"
+            ),
+            ["E0205"]
         );
     }
 

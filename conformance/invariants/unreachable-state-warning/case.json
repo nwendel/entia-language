@@ -1,9 +1,9 @@
 {
-  "milestone": "E2",
+  "milestone": "E3",
   "spec": [
     "7.9"
   ],
-  "description": "A state no transition reaches is a warning; the program is still accepted.",
+  "description": "A state no action reaches is a warning; the program is still accepted.",
   "verdict": "accepted",
   "diagnostics": [
     {

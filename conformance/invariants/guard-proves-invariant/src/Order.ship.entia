@@ -1,0 +1,3 @@
+action Order.ship() when lifecycle is Confirmed {
+    fulfillment: NotShipped -> Shipped,
+}

@@ -1,0 +1,3 @@
+action Order.cancel() when fulfillment is NotShipped {
+    lifecycle: Open -> Cancelled,
+}

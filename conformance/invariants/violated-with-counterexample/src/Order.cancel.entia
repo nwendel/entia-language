@@ -1,0 +1,3 @@
+action Order.cancel() {
+    lifecycle: Draft | Confirmed -> Cancelled,
+}

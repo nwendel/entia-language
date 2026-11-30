@@ -1,11 +1,7 @@
 entity Order {
     lifecycle: state { Draft {}, Confirmed {}, Cancelled {}, },
     fulfillment: state { NotShipped {}, Shipped {}, },
-    transitions {
-        lifecycle: Draft -> Confirmed,
-        lifecycle: Draft | Confirmed -> Cancelled,
-        fulfillment: NotShipped -> Shipped,
-    },
+
     invariant cancelledIsNotShipped {
         not (lifecycle is Cancelled and fulfillment is Shipped),
     },

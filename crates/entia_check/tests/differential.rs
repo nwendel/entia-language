@@ -1,11 +1,14 @@
-//! Differential test of the state model checker (PLAN.md E2): random Core
-//! entities are checked by the Rust checker and, when `ENTIA_REF` names the
+//! Differential test of the state model checker (PLAN.md E2, actions since
+//! E3): random Core entities, with multi-dimension moves, delete actions and
+//! several start states, are checked by the Rust checker and, when `ENTIA_REF` names the
 //! Lean reference program (`proofs/.lake/build/bin/entia-ref`), by the Lean
 //! checker too; the results must be identical. `scripts/check.sh` sets
 //! `ENTIA_REF`. Without it, only implementation-independent properties of
 //! the Rust results are checked.
 
-use entia_check::core::{Dimension, EntityDecl, Invariant, Program, State, TagExpr, Transition};
+use entia_check::core::{
+    Action, Create, Dimension, EntityDecl, Invariant, Move, Program, State, TagExpr,
+};
 use entia_check::model::{EntityResult, check_entity};
 use std::collections::{HashSet, VecDeque};
 use std::io::Write;
@@ -69,20 +72,42 @@ impl Rng {
                     .collect(),
             })
             .collect();
-        let transitions = (0..self.below(8))
-            .map(|_| {
-                let dim = self.below(sizes.len());
+        let actions = (0..self.below(8))
+            .map(|k| {
                 let guard = if self.below(2) == 0 {
                     TagExpr::Lit(true)
                 } else {
                     self.expr(&sizes, 2)
                 };
-                Transition {
-                    dim,
-                    sources: self.states(sizes[dim]),
-                    target: self.below(sizes[dim]),
+                let delete = self.below(6) == 0;
+                // Distinct dimensions, mostly one, sometimes several or none.
+                let count = if delete {
+                    0
+                } else {
+                    [1, 1, 1, 2, 3, 0][self.below(6)].min(sizes.len())
+                };
+                let mut dims: Vec<usize> = (0..sizes.len()).collect();
+                let mut moves = Vec::new();
+                for _ in 0..count {
+                    let dim = dims.remove(self.below(dims.len()));
+                    moves.push(Move {
+                        dim,
+                        sources: self.states(sizes[dim]),
+                        target: self.below(sizes[dim]),
+                    });
+                }
+                Action {
+                    name: format!("a{k}"),
+                    delete,
+                    moves,
                     guard,
                 }
+            })
+            .collect();
+        let creates = (0..[0, 0, 1, 2, 3][self.below(5)])
+            .map(|c| Create {
+                name: format!("new{c}"),
+                start: sizes.iter().map(|&s| self.below(s)).collect(),
             })
             .collect();
         let invariants = (0..self.below(4))
@@ -95,32 +120,51 @@ impl Rng {
             name: format!("E{n}"),
             fields: vec![],
             dims,
-            transitions,
+            creates,
+            actions,
             invariants,
         }
     }
 }
 
+/// Fires change action `k` independently of `Action::fire`.
 fn fire(e: &EntityDecl, state: &[usize], k: usize) -> Option<Vec<usize>> {
-    let t = &e.transitions[k];
-    t.enabled(state).then(|| {
+    let a = &e.actions[k];
+    let enabled = !a.delete
+        && a.moves.iter().all(|m| m.sources.contains(&state[m.dim]))
+        && a.guard.eval(state);
+    enabled.then(|| {
         let mut next = state.to_vec();
-        next[t.dim] = t.target;
+        for m in &a.moves {
+            next[m.dim] = m.target;
+        }
         next
     })
 }
 
-/// Shortest distance from the initial state to a state violating `inv`,
+fn initials(e: &EntityDecl) -> Vec<Vec<usize>> {
+    if e.creates.is_empty() {
+        vec![vec![0; e.dims.len()]]
+    } else {
+        e.creates.iter().map(|c| c.start.clone()).collect()
+    }
+}
+
+/// Shortest distance from any initial state to a state violating `inv`,
 /// by plain BFS (no paths, no ordering), or None.
 fn shortest_violation(e: &EntityDecl, inv: &TagExpr) -> Option<usize> {
-    let initial = vec![0; e.dims.len()];
-    let mut seen = HashSet::from([initial.clone()]);
-    let mut queue = VecDeque::from([(initial, 0)]);
+    let mut seen = HashSet::new();
+    let mut queue = VecDeque::new();
+    for start in initials(e) {
+        if seen.insert(start.clone()) {
+            queue.push_back((start, 0));
+        }
+    }
     while let Some((state, distance)) = queue.pop_front() {
         if !inv.eval(&state) {
             return Some(distance);
         }
-        for k in 0..e.transitions.len() {
+        for k in 0..e.actions.len() {
             if let Some(next) = fire(e, &state, k)
                 && seen.insert(next.clone())
             {
@@ -138,9 +182,9 @@ fn check_properties(e: &EntityDecl, r: &EntityResult) {
         let shortest = shortest_violation(e, &inv.expr);
         assert_eq!(reported.contains(&i), shortest.is_some(), "{e:?}");
         if let Some(v) = r.violations.iter().find(|v| v.invariant == i) {
-            let mut state = vec![0; e.dims.len()];
+            let mut state = initials(e)[v.start].clone();
             for &k in &v.path {
-                state = fire(e, &state, k).expect("path takes enabled transitions");
+                state = fire(e, &state, k).expect("path takes enabled change actions");
             }
             assert!(!inv.expr.eval(&state), "path ends in a violation: {e:?}");
             assert_eq!(Some(v.path.len()), shortest, "path is shortest: {e:?}");

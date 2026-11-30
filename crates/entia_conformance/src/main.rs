@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
 const USAGE: &str = "usage: entia-conformance --impl \"<command> [args]\" [--through E<n>] [--verbose] [<cases-dir>]";
-const MILESTONES: [&str; 3] = ["E0", "E1", "E2"];
+const MILESTONES: [&str; 4] = ["E0", "E1", "E2", "E3"];
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -33,11 +33,20 @@ struct Expected {
     path: Option<Vec<Step>>,
 }
 
+/// One counterexample step: an action and its moves (SPEC.md §7.8.1).
 #[derive(Deserialize, Clone, PartialEq, Eq, PartialOrd, Ord, Debug)]
 #[serde(deny_unknown_fields)]
 struct Step {
+    action: String,
+    moves: Vec<MoveStep>,
+}
+
+#[derive(Deserialize, Clone, PartialEq, Eq, PartialOrd, Ord, Debug)]
+#[serde(deny_unknown_fields)]
+struct MoveStep {
     dimension: String,
-    from: String,
+    #[serde(default)]
+    from: Option<String>,
     to: String,
 }
 

@@ -1,0 +1,22 @@
+{
+  "milestone": "E3",
+  "spec": [
+    "7.12.3"
+  ],
+  "description": "A target-state field that does not carry from every source state must be supplied (E0223 at the target state).",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0223",
+      "file": "Order.confirm.entia",
+      "line": 2,
+      "column": 26
+    },
+    {
+      "code": "E0223",
+      "file": "Order.skip.entia",
+      "line": 2,
+      "column": 34
+    }
+  ]
+}

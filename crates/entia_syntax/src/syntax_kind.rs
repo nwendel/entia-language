@@ -27,6 +27,7 @@ pub enum SyntaxKind {
     Pipe,
     Arrow,
     EqualEqual,
+    Equals,
     /// Text the lexer reported (SPEC.md §2.7). Skipped by the parser.
     ErrorToken,
     // Nodes.
@@ -47,6 +48,24 @@ pub enum SyntaxKind {
     /// An entity or transition clause that is not supported yet (SPEC.md §9).
     UnsupportedClause,
     Invariant,
+    /// `action Entity.name(params) ...` (SPEC.md §7.12).
+    ActionDecl,
+    ParamList,
+    Param,
+    /// `new` or `delete` after an action's parameters.
+    Marker,
+    /// `d: A | B -> C { field: param, }` in a change action.
+    Move,
+    /// `{ field: param, }` after a move or a start state.
+    Supplies,
+    /// `field: param` inside supplies, or a field set by a `new` action.
+    FieldInit,
+    /// `field = param`.
+    Assign,
+    /// `field.append(param)`.
+    ListEdit,
+    /// `d: State { ... }` in a `new` action.
+    StartState,
     /// The single tag expression (with its comma) in an invariant body.
     Condition,
     ImpliesExpr,
@@ -60,7 +79,7 @@ pub enum SyntaxKind {
     Error,
 }
 
-const ALL: [SyntaxKind; 46] = {
+const ALL: [SyntaxKind; 57] = {
     use SyntaxKind::*;
     [
         Whitespace,
@@ -84,6 +103,7 @@ const ALL: [SyntaxKind; 46] = {
         Pipe,
         Arrow,
         EqualEqual,
+        Equals,
         ErrorToken,
         SourceFile,
         ValueDecl,
@@ -100,6 +120,16 @@ const ALL: [SyntaxKind; 46] = {
         Guard,
         UnsupportedClause,
         Invariant,
+        ActionDecl,
+        ParamList,
+        Param,
+        Marker,
+        Move,
+        Supplies,
+        FieldInit,
+        Assign,
+        ListEdit,
+        StartState,
         Condition,
         ImpliesExpr,
         OrExpr,
@@ -160,6 +190,7 @@ impl From<TokenKind> for SyntaxKind {
             TokenKind::Pipe => SyntaxKind::Pipe,
             TokenKind::Arrow => SyntaxKind::Arrow,
             TokenKind::EqualEqual => SyntaxKind::EqualEqual,
+            TokenKind::Equals => SyntaxKind::Equals,
             TokenKind::Error => SyntaxKind::ErrorToken,
         }
     }

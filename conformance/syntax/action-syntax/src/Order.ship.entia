@@ -1,0 +1,4 @@
+action Order.ship() {
+    payment: Unpaid ->,
+    note = ,
+}

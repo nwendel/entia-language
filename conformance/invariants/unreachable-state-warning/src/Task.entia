@@ -1,6 +1,3 @@
 entity Task {
     lifecycle: state { Open {}, Done {}, Archived {}, },
-    transitions {
-        lifecycle: Open -> Done,
-    },
 }

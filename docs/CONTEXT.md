@@ -177,7 +177,8 @@ only what matters gets opened".
   owning-group rule (SPEC §7.12.7). Rejected: a folder per entity
   (`sales/Order/Order.entia` plus `sales/Order/confirm.entia`), because it
   repeats the name; Niklas chose the dotted prefix.
-- Sketch (syntax not final beyond SPEC §7.12):
+- Sketch from the design discussion (the implemented E3 syntax and rules
+  are SPEC §7.12; a real `new` action must also set every field):
 
 ```
 // sales/Order.entia
@@ -739,6 +740,53 @@ of the trusted definitions a human must review, and the trusted runtime base.
   are proved (E2, no `sorry`; axioms only propext, Classical.choice,
   Quot.sound). The W0301/W0302 warnings, the JSON decoding in `Main.lean`
   and the Rust elaboration into Core are tested, not verified.
+- Decisions made while building E3 (2026-11-29; details my choice unless
+  noted, all in SPEC §7.12 and open to Niklas's taste):
+  - Parameters are `(name: Type, ...)` on one line (trailing comma allowed,
+    dropped by the formatter). `new` and `delete` are markers only after
+    the parameter list, not keywords; `action` is a keyword. `=` is a new
+    token, for field assignment.
+  - Bodies use parameters as values (no expressions yet): moves
+    `d: A | B -> C { field: param, }`, edits `f = p`, `list.append(p)`,
+    `list.remove(p)`; a `new` action writes `field: param` and
+    `dimension: State { field: param, }`.
+  - Filling a target state: supplied beats carried; a field carries when it
+    has the same name and type in every source state; anything else is
+    `E0223 missing-field`. An `Option<T>` field accepts a `T` parameter in
+    edits and in `new`; supplied state fields need the exact type.
+  - A `new` action sets every top-level field, lists and options included
+    (no implicit empty/none yet), and must choose a start state for a
+    dimension whose first state has fields.
+  - New codes: E0220 transitions-removed (with a fix that creates the action
+    files), E0221 duplicate-parameter, E0222 conflicting-change (a dimension
+    moved or a field edited twice), E0223 missing-field, E0224
+    unknown-field, E0225 unknown-parameter, E0226 type-mismatch, E0227
+    unknown-operation. E0214 is retired; E0207 is now
+    guard-mentions-moved-dimension and W0302 dead-action (same meanings).
+  - Action order is file path order (so, by name). The checker starts BFS
+    from the start states of the `new` actions in that order, deduplicated,
+    and tries change actions in that order. A counterexample step is
+    `{ action, moves }`; when the entity has `new` actions the first step is
+    the creating one, whose moves have no `from`.
+  - Core v1: `Action` (name, delete flag, moves, guard) and `Create` (name,
+    start state) replace `Transition`; field edits, supplies and parameters
+    stay in the front end until expressions join Core. The external checker
+    result gains `start` (index of the initial state).
+  - `entia fix <dir>` applies only the E0220 migration (other fixes are
+    guesses). Migrated actions are named `to` + target, disambiguated with
+    `From` + sources, then the dimension, then a number; parameters are the
+    target fields that do not carry. It refuses to overwrite a file. The
+    conformance cases were migrated by hand to verb names instead.
+  - Lean: BFS entries carry their start state; `Step` fires a change action
+    (`EntityDecl.changes` filters out deletes); `Reachable.init` starts from
+    any initial state; `check_complete`, `counterexample_valid` (now: from
+    an initial state, shortest over all initial states) and `check_sound`
+    are re-proved with no `sorry`.
+  - Known gaps from the E3 proof review (not bugs): `Main.lean` does not
+    check `Wf` before running (Rust only sends front-end-checked Core);
+    BFS order, the per-invariant report order and the reported start index
+    are differentially tested, not proved; Rust's validation of an external
+    result checks ranges and the start index, not shortestness.
 
 ## Validations against real codebases
 

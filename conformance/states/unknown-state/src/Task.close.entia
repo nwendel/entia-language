@@ -1,0 +1,3 @@
+action Task.close() {
+    lifecycle: Open -> Closed,
+}

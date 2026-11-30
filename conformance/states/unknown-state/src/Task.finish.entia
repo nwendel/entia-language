@@ -1,0 +1,3 @@
+action Task.finish() when review is Done {
+    lifecycle: Open -> Done,
+}

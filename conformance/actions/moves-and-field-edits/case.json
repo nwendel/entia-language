@@ -1,0 +1,18 @@
+{
+  "milestone": "E3",
+  "spec": [
+    "7.12.2",
+    "7.12.3",
+    "7.12.5"
+  ],
+  "description": "Fields that carry (placedOn from Placed to Confirmed) need not be supplied; field edits take parameters (T into Option<T>); an action without moves is never dead.",
+  "verdict": "accepted",
+  "diagnostics": [
+    {
+      "code": "W0301",
+      "file": "Order.entia",
+      "line": 13,
+      "column": 9
+    }
+  ]
+}

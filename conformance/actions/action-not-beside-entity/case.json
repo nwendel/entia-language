@@ -1,0 +1,22 @@
+{
+  "milestone": "E3",
+  "spec": [
+    "7.12.9"
+  ],
+  "description": "An action's file sits in the same directory as its entity's file, which keeps actions in the entity's group.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0219",
+      "file": "billing/Order.pay.entia",
+      "line": 1,
+      "column": 8
+    },
+    {
+      "code": "E0219",
+      "file": "Order.confirm.entia",
+      "line": 1,
+      "column": 8
+    }
+  ]
+}

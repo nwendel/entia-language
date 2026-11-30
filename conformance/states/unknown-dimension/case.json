@@ -1,16 +1,16 @@
 {
-  "milestone": "E1",
+  "milestone": "E3",
   "spec": [
     "7.3"
   ],
-  "description": "A transition names a dimension of its entity.",
+  "description": "A move names a dimension of its entity.",
   "verdict": "rejected",
   "diagnostics": [
     {
       "code": "E0205",
-      "file": "Task.entia",
-      "line": 4,
-      "column": 9
+      "file": "Task.finish.entia",
+      "line": 2,
+      "column": 5
     }
   ]
 }

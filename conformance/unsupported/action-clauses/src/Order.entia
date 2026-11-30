@@ -1,0 +1,4 @@
+entity Order {
+    lifecycle: state { Draft {}, Placed {}, },
+    payment: state { Unpaid {}, Paid {}, },
+}

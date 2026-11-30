@@ -54,7 +54,7 @@ forward; the phase list below stays the full map.
       Rust-vs-Lean differential test; both theorems proved. Dimension
       syntax changed to `name: state { ... }`.
 
-- [ ] E3 Actions replace transitions (proposed 2026-11-29, SPEC §7.12):
+- [x] E3 Actions replace transitions (proposed 2026-11-29, SPEC §7.12):
       top-level `action` declarations, one per file, named with the entity
       as a dotted prefix next to the entity file (`sales/Order.confirm.entia`
       beside `sales/Order.entia`, no per-entity folders; file-name check
@@ -69,7 +69,14 @@ forward; the phase list below stays the full map.
       exist; `transitions` block removed with a migrating fix; Lean
       StateGraph step generalised and E2 theorems re-proved; E2 cases
       migrated. Exit: every case passes on both implementations, no
-      `sorry`.
+      `sorry`. Done 2026-11-29: 75 cases (33 at E3) pass on both
+      implementations; Core v1 (actions with moves, delete flag, `new`
+      start states); `entia fix` migrates `transitions` blocks; Lean
+      `Step` fires one change action from any initial state and
+      `check_complete`, `counterexample_valid`, `check_sound` are re-proved;
+      the randomized Rust-vs-Lean differential test covers multi-dimension
+      moves, delete actions and several start states. New codes
+      E0220–E0227; E0214 retired.
 
 Composed views (4.4a) can run any time after E3 if Niklas wants them
 early; the editor half waits for the LSP.

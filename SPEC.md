@@ -1,9 +1,9 @@
 # Entia Language Specification — v0 (entities track)
 
-Status: v0, milestone E2. Covers the **entities track** only: `value` and
+Status: v0, milestone E3. Covers the **entities track** only: `value` and
 `entity` declarations, fields and types, state dimensions with state-carried
-fields, transitions with cross-dimension guards, and invariants over state
-tags. Every other kind is reserved and rejected with `E0900` (see §9).
+fields, actions (the only way to create, change and delete an entity, with
+tag moves guarded by other dimensions), and invariants over state tags. Every other kind is reserved and rejected with `E0900` (see §9).
 
 This document is normative. Words "must", "must not", "may" are used in their
 RFC 2119 sense. Each rule that a checker enforces names the diagnostic code it
@@ -12,7 +12,8 @@ Sections marked **[Lean]** have a theorem statement in `proofs/`.
 
 Milestones referenced below: **E0** groundwork (this spec, lexer, harness,
 Lean Core v0), **E1** parse + format + type-check values and entities, **E2**
-state model checker with counterexample paths.
+state model checker with counterexample paths, **E3** actions replace
+transitions.
 
 ---
 
@@ -27,7 +28,7 @@ every `.entia` file under `<dir>`.
 1.3 One thing per file: a file must contain exactly one top-level declaration
 (`E0212 one-declaration-per-file`). The declared name must equal the file name
 without extension (`E0213 file-name-mismatch`, at the declared name); for an
-action the declared name is its dotted name `Entity.name` (§7.12.7). Path is
+action the declared name is its dotted name `Entity.name` (§7.12.9). Path is
 identity. A second declaration is reported at its first token and the rest of
 the file is ignored; a file with no declaration is reported at line 1,
 column 1. Any other token after the declaration is `E0100`.
@@ -54,8 +55,8 @@ member.
 - Underscores are not allowed in identifiers (`E0001 unexpected-character`).
 
 2.4 **Keywords** (reserved, cannot be used as identifiers):
-`value entity state transitions invariant when is not and or implies unique
-true false` and, reserved for later kinds and clauses:
+`value entity action state transitions invariant when is not and or implies
+unique true false` and, reserved for later kinds and clauses:
 `function query command job event screen component permission in rule scope
 audit requires where match let return using may use`.
 
@@ -68,7 +69,7 @@ audit requires where match let return using may use`.
   closing quote, or end of file, is `E0002 unterminated-string`. An unknown
   escape is `E0005 invalid-escape`.
 
-2.6 **Punctuation**: `{ } ( ) < > , : . | -> ==`.
+2.6 **Punctuation**: `{ } ( ) < > , : . | -> == =`.
 
 2.7 Any other character is `E0001 unexpected-character`. The lexer recovers by
 skipping the character and continues, so one file can report several lexical
@@ -84,24 +85,39 @@ formatter decides layout.
 
 ```ebnf
 file          = declaration ;
-declaration   = value_decl | entity_decl ;
+declaration   = value_decl | entity_decl | action_decl ;
 
 value_decl    = "value" UpperName "{" { field "," } "}" ;
 entity_decl   = "entity" UpperName "{" { entity_member "," } "}" ;
-entity_member = field | state_dim | transitions | invariant ;
+entity_member = field | state_dim | invariant
+              | transitions ;           (* removed in E3: always E0220, §7.12.6 *)
 
 field         = lowerName ":" type [ "unique" ] ;
 type          = UpperName [ "<" type { "," type } ">" ] ;
 
 state_dim     = lowerName ":" "state" "{" { state_case "," } "}" ;
 state_case    = UpperName "{" { field "," } "}" ;
-
-transitions   = "transitions" "{" { transition "," } "}" ;
-transition    = lowerName ":" state_set "->" UpperName [ "when" tag_expr ] ;
-                (* `requires` / `where` clauses parse as E0900, §9 *)
 state_set     = UpperName { "|" UpperName } ;
 
 invariant     = "invariant" lowerName "{" tag_expr "," "}" ;
+
+action_decl   = "action" UpperName "." lowerName params action_body ;
+params        = "(" [ param { "," param } [ "," ] ] ")" ;
+param         = lowerName ":" type ;
+action_body   = [ "when" tag_expr ] "{" { change_member "," } "}"   (* change *)
+              | "new" "{" { new_member "," } "}"                  (* creation *)
+              | "delete" [ "when" tag_expr ] ;                    (* deletion *)
+                (* `requires` / `where` after the parameters parse as E0900, §9 *)
+change_member = move | assign | list_edit ;
+move          = lowerName ":" state_set "->" UpperName [ supplies ] ;
+assign        = lowerName "=" lowerName ;                  (* field = param *)
+list_edit     = lowerName "." lowerName "(" lowerName ")" ; (* field.append(param) *)
+new_member    = lowerName ":" lowerName                    (* field: param *)
+              | lowerName ":" UpperName [ supplies ] ;     (* dimension: State *)
+supplies      = "{" { lowerName ":" lowerName "," } "}" ;  (* stateField: param *)
+
+transitions   = "transitions" "{" { transition "," } "}" ;
+transition    = lowerName ":" state_set "->" UpperName [ "when" tag_expr ] ;
 
 tag_expr      = implies_expr ;
 implies_expr  = or_expr [ "implies" implies_expr ] ;      (* right-assoc *)
@@ -112,6 +128,11 @@ atom          = lowerName "is" state_set | "true" | "false"
               | "(" tag_expr ")" ;
 ```
 
+`new` and `delete` are not keywords: they are lowerNames that act as markers
+only in the position right after an action's parameter list. A `new_member`
+whose value is a lowerName sets a field; one whose value is an UpperName
+chooses a dimension's start state.
+
 3.0 A state dimension is written like a field whose type is a `state { ... }`
 block (`lifecycle: state { Draft {}, Placed {}, }`): a dimension is a property
 of the entity whose value is one of its states. A member that starts with
@@ -119,17 +140,25 @@ of the entity whose value is one of its states. A member that starts with
 field.
 
 3.1 Members of an entity may appear in any order; the formatter writes them
-in the order fields, state dimensions, transitions, invariants.
+in the order fields, state dimensions, (`transitions`,) invariants.
 
-3.2 An entity has at most one `transitions` block (`E0214
-duplicate-transitions-block`).
+3.2 Retired in E3: `E0214 duplicate-transitions-block` is no longer
+reported, since every `transitions` block is `E0220` (§7.12.6). The code is
+never reused.
+
+3.2.1 Parameters are written on one line; a trailing comma after the last
+parameter is allowed and the formatter drops it. Every other list follows
+the trailing-comma rule above.
 
 3.3 A syntax error is `E0100 unexpected-token` with `expected` and `found`,
 reported at the unexpected token (or at the end of the file). The parser is
 error-tolerant: it recovers at the next `,` or `}` at the same nesting depth
 and continues. One syntax error is reported per member; a member (field,
-state dimension, state, transition, invariant) that contains a syntax error is
-dropped from all later checks. Tokens that the lexer already reported (§2.7)
+state dimension, state, transition, invariant, move, field edit, field or
+start state of a `new` action, supplied field) that contains a syntax error
+is dropped from all later checks. An action header (everything before the
+body's `{`, or the whole of a `delete` action) is one unit: a syntax error in
+it drops the action from all later checks. Tokens that the lexer already reported (§2.7)
 are skipped by the parser without further diagnostics (cascade collapsing,
 §10.1).
 
@@ -205,39 +234,36 @@ that rewrites the name.
 6.3 No abbreviations in names (word-list check) is reserved for a later
 milestone.
 
-## 7. State dimensions, transitions, invariants
+## 7. State dimensions, actions, invariants
 
 7.1 An entity has zero or more **state dimensions**. Each dimension has one
 or more **states** (`E0217 empty-dimension`). The **first listed state is the
-initial state** of the dimension.
+default start state** of the dimension (§7.12.4).
 
 7.2 Each state carries its own fields. A state's fields exist only while the
 entity is in that state; reading them requires matching the state (enforced
-when expressions arrive). Fields with the same name and type in the source
-and target state of a transition carry forward automatically; the others are
-supplied by whatever performs the transition (commands, a later milestone).
+when expressions arrive). How a move or a creation fills them is §7.12.3 and
+§7.12.4.
 
-7.3 A **transition** `d: A | B -> C when g` belongs to dimension `d`
-(`E0205 unknown-dimension`). Every state in the source set and the target
-must be a state of `d` (`E0206 unknown-state`). A transition from a state to
-itself is allowed. The guard `g` must not mention `d` itself (`E0207
-guard-mentions-own-dimension`, at the dimension name in the `is` atom): the
-source set already constrains `d`. An `is` atom in a guard or an invariant
-names a dimension of the entity (`E0205`) and states of that dimension
-(`E0206`). `E0205` and `E0206` are reported at the unknown name, with a `fix`
-to the closest name as in §5.2; the states of an unknown dimension are not
-checked.
+7.3 An `is` atom in a guard or an invariant names a dimension of the entity
+(`E0205 unknown-dimension`) and states of that dimension (`E0206
+unknown-state`). `E0205` and `E0206` are reported at the unknown name, with a
+`fix` to the closest name as in §5.2; the states of an unknown dimension are
+not checked. The same holds for the dimension and the states of a move or a
+start state (§7.12).
 
 7.4 **Abstract state.** The abstract state of an entity is a tuple holding
 one state tag per dimension. Field data is not part of it. **[Lean]**
 
-7.5 **Step relation.** A transition `d: S -> t when g` is **enabled** in
-abstract state σ when σ(d) ∈ S and g holds in σ. Firing it yields σ with
-σ(d) := t. Exactly one transition fires per step. **[Lean]**
+7.5 **Step relation.** One step fires one enabled change action (§7.12.5);
+`new` actions start an entity (§7.6) and `delete` actions end it (§7.12.7),
+so neither is a step. **[Lean]**
 
-7.6 **Reachability.** The initial abstract state maps every dimension to its
-initial state. The reachable states are the closure of the initial state
-under the step relation. **[Lean]**
+7.6 **Reachability.** The **initial abstract states** are the start states of
+the entity's `new` actions (§7.12.4), or, when it declares none, the one
+state that maps every dimension to its first listed state. The reachable
+states are the closure of the initial states under the step relation.
+**[Lean]**
 
 7.7 **Tag expressions** are evaluated over an abstract state: `d is S` holds
 when σ(d) ∈ S; `not`, `and`, `or`, `implies` have their classical meaning.
@@ -246,40 +272,50 @@ when σ(d) ∈ S; `not`, `and`, `or`, `implies` have their classical meaning.
 7.8 **Invariants.** Every invariant must hold in every reachable abstract
 state. If one does not, the program is rejected with `E0300
 invariant-violated`, reported at the invariant's name, which carries a
-**counterexample**: a shortest sequence of transitions from the initial state
-to a violating state, each step listed as `dimension: From -> To`, plus the
-violating state. **[Lean]** The counterexample is deterministic: it is the
-first violating path found by breadth-first search from the initial state that
-tries transitions in declaration order. Each violated invariant is reported
-once, in declaration order. Soundness
-theorem: the checker accepts only when no reachable state violates any
-invariant; every reported counterexample is a real path under §7.5.
+**counterexample**: the `new` action the entity starts with (when it has
+`new` actions), then a shortest sequence of change actions from that start
+to a violating state, plus the violating state. **[Lean]** The
+counterexample is deterministic: it is the first violating path found by
+breadth-first search that starts from the initial states in the order of
+their `new` actions (a start state equal to an earlier `new` action's
+start state is not visited again) and tries the change actions in action order
+(§7.12.8). "Shortest" counts change actions. Each violated invariant is
+reported once, in declaration order (this determinism is differentially
+tested against the Rust checker, not proved). Soundness theorem: the checker accepts
+only when no reachable state violates any invariant; every reported
+counterexample is a real path under §7.5 from an initial state.
 
 7.8.1 The checks of §7.8 and §7.9 run only on a program for which the
-earlier checks (§1–§7.3) report no error. Warnings are reported whether or not
-an invariant is violated. An `E0300` diagnostic has the counterexample in
-`path` (empty when the initial state violates the invariant), the violating
-state in `found` (`dimension is State`, joined by `, `), and `expected` "holds
-in every reachable state".
+earlier checks (§1–§7.3, §7.12) report no error. Warnings are reported
+whether or not an invariant is violated. An `E0300` diagnostic has the
+counterexample in `path`, the violating state in `found` (`dimension is
+State`, joined by `, `; "the initial state" for an entity without
+dimensions), and `expected` "holds in every reachable state". Each element
+of `path` is a step `{ "action", "moves" }`: `action` is the dotted action
+name (`Order.confirm`), `moves` lists `{ "dimension", "from", "to" }` for
+each dimension the action moves, in the order the action writes them. The
+first step is the creating `new` action when the entity has any; its moves
+list every dimension with its start state, in dimension order, and have no
+`from`. A path is empty when the entity has no `new` action and the default
+start state violates the invariant.
 
 7.9 Warnings (do not reject): a state that occurs in no reachable abstract
-state (`W0301 unreachable-state`, at the state's name); a transition that is
-enabled in no reachable abstract state (`W0302 dead-transition`, at the
-transition's dimension name).
+state (`W0301 unreachable-state`, at the state's name); a change or delete
+action that is enabled in no reachable abstract state (`W0302 dead-action`,
+at the action's name after the dot, in the action's file). `new` actions
+have no `W0302`.
 
-7.10 Data guards (`where`, preconditions) arrive with actions (§7.12). They will be
-over-approximated as "may be true" in the abstraction, which keeps §7.8 sound
-(a counterexample may then be spurious, never a missed violation).
+7.10 Data guards (`where`, preconditions) belong to actions and arrive in a
+later milestone. They will be over-approximated as "may be true" in the
+abstraction, which keeps §7.8 sound (a counterexample may then be spurious,
+never a missed violation).
 
 7.11 Nested sub-machines (dimensions inside states) are reserved
 (`E0900`).
 
-7.12 **Actions (decided 2026-11-29; replaces the `transitions` block in
-E3).** Until E3, §3 and §7.3–§7.9 apply as written. From E3:
-
-7.12.1 Every mutation of an entity, its construction and its deletion
-included, is an **action**: a top-level declaration, one per file, in one of
-three forms:
+7.12 **Actions (decided 2026-11-29, E3).** Every mutation of an entity, its
+construction and its deletion included, is an **action**: a top-level
+declaration, one per file, in one of three forms:
 
 ```
 action Entity.name(params) [when tag_expr] { member, }   // change
@@ -287,47 +323,93 @@ action Entity.name(params) new { member, }               // creation
 action Entity.name(params) delete [when tag_expr]        // deletion
 ```
 
-An action's file sits next to its entity's file (§7.12.7), so an action is
-always declared in its entity's group (group = top-level folder, CONTEXT
-"Groups"). Action names are unique per entity
-across all three forms. Commands create, mutate and delete entities only by
-calling actions; they never assign fields. `action` is a reserved keyword
-from E3; `new` and `delete` are keywords only in the marker position after
-the parameter list.
+Commands (a later milestone) create, mutate and delete entities only by
+calling actions; they never assign fields. Loading a stored entity is
+runtime hydration: it writes the stored properties directly and is not an
+action.
 
-7.12.2 Members of a change action's body are **tag moves** `d: A | B -> C
-[{ field: param, }]` and **field edits** (assignment, list append/remove,
-setting an Option; expressions arrive with functions). An action has at most
-one move per dimension. Fields of the target state that have the same name
-and type in every source state carry forward; the others must be supplied in
-the move. The `when` guard must not mention a dimension the action moves.
+7.12.1 **Names and parameters.** An action's **dotted name** is
+`Entity.name`. Its file sits next to its entity's file (§7.12.9), so an
+action is always declared in its entity's group. Parameter names are unique
+within an action (`E0221 duplicate-parameter`, at the second one, with the
+first in `related`) and parameter types follow §5.2. Wherever an action body
+uses a lowerName as a value, it names a parameter (`E0225
+unknown-parameter`, with a `fix` to the closest parameter name as in §5.2).
 
-7.12.3 Step relation: a change action is enabled in σ when σ(d) ∈ S_d for
-every dimension d it moves and its `when` holds in σ; firing sets every
-moved dimension to its target at once. A change action with no moves leaves
-σ unchanged. §7.6–§7.9 then apply with "action" for "transition"; a
-counterexample step names the action and its moves. `where` data
-preconditions belong to actions and are over-approximated as in §7.10.
+7.12.2 **Field edits** (change actions). `f = p` sets the top-level field
+`f` to parameter `p`; `f.append(p)` adds `p` to the list field `f`;
+`f.remove(p)` removes it. The field must be a top-level field of the entity
+(`E0224 unknown-field`, at the field name, with a closest-name `fix`; naming
+a dimension is `E0224` too, since dimensions change only through moves). A
+list edit names `append` or `remove` (`E0227 unknown-operation`, at the
+operation) and needs a field of type `List<T>`. The parameter's type must be
+the field's type, or, for a field `Option<T>`, `T`; for a list edit it must
+be the element type `T` (`E0226 type-mismatch`, at the parameter, with the
+required type in `expected` and the parameter's type in `found`). Types are
+compared by name and arguments.
 
-7.12.4 A `new` action constructs an entity. Its body sets every top-level
-field and may choose the start state of each dimension (`d: State { field:
-param, }`); a dimension it does not mention starts in its first listed
-state. It has no `when` guard (there is no prior state). Commands never
-construct entities otherwise. The initial abstract states of §7.6 are the
-start states of the entity's `new` actions (with none declared, the first
-listed states). Loading a stored entity is runtime hydration: it writes the
-stored properties directly and is not an action.
+7.12.3 **Moves** (change actions). A move `d: A | B -> C [{ field: param, }]`
+moves dimension `d` from one of the source states to the target state. An
+action has at most one move per dimension and edits each field at most once
+(`E0222 conflicting-change`, at the second one). The target state's fields
+are filled in this order: a field supplied in the move's braces takes the
+parameter; otherwise a field that has the same name and type in every source
+state **carries** forward; any other target field is `E0223 missing-field`
+(at the target state's name, listing the missing fields in `expected`). A
+supplied name that is not a field of the target state is `E0224`; supplying a
+field twice is `E0222`; the parameter's type must be the field's type
+(`E0226`). The `when` guard must not mention a dimension that the action
+moves (`E0207 guard-mentions-moved-dimension`, at the dimension name in the
+`is` atom): the move's sources already constrain it.
 
-7.12.5 A `delete` action removes the entity and has no body. It is enabled
-in σ when its `when` holds (always, without one) and has no successor
-state, so it cannot break a tag invariant; it is still subject to §7.9
-(`W0302` when it is enabled in no reachable state). What happens to
-references to a deleted entity is decided when references are specified.
+7.12.4 **Creation.** A `new` action constructs an entity. Its body sets
+every top-level field exactly once (`f: p`, typed as in §7.12.2; a missing
+field is `E0223` at the action's name; a repeated one `E0222`) and may
+choose the start state of each dimension at most once (`d: State { field:
+param, }`, `E0222` when repeated). A start state's fields must all be
+supplied, since nothing carries into a new entity (`E0223` at the state's
+name); a dimension the body does not mention starts in its first listed
+state, whose fields must then be empty (`E0223` at the action's name). A
+`new` action has no `when` guard (there is no prior state). The **start
+state** of a `new` action is the abstract state it creates. A dimension
+name given a lowerName value, or a field given an UpperName, is `E0224`.
 
-7.12.6 The `transitions` block is removed in E3 (a diagnostic with a fix
-rewrites it into change actions).
+7.12.5 **Step relation** (refines §7.5). A change action is **enabled** in σ
+when σ(d) is one of the move's sources for every dimension d it moves and
+its `when` guard holds in σ (a missing `when` holds). Firing it sets every
+moved dimension to its target at once. A change action without moves is
+enabled where its guard holds and leaves σ unchanged. Field edits do not
+affect the abstract state. **[Lean]**
 
-7.12.7 **Action files (decided 2026-11-29).** An action's file is named
+7.12.6 **No `transitions` block.** From E3 an entity has no `transitions`
+block. Each one is `E0220 transitions-removed`, at the `transitions`
+keyword, and is not checked further. Its `fix` removes the block from the
+entity file and creates one change action file per transition (`fix.files`,
+§10.1): `d: S -> T when g` becomes `action Entity.name(...) when g { d: S ->
+T, }`, with one parameter per target-state field that does not carry
+(§7.12.3), named after the field and supplied in the move. The action is
+named `to` + target (`toPlaced`); when several transitions of the entity
+would get the same name, each of them gets `From` + its source states joined
+by `Or` appended (`toCancelledFromDraftOrPlaced`), then the dimension name
+prepended (`lifecycleToCancelled...`), then a number. `entia fix <dir>`
+applies these fixes (§10.4). The migrated entity keeps its default start
+states, and with actions tried in file order a counterexample may differ
+from the E2 one in which shortest path it shows.
+
+7.12.7 **Deletion.** A `delete` action removes the entity and has no body.
+It is enabled in σ when its `when` guard holds (always, without one) and
+has no successor state, so it cannot break a tag invariant; it is still
+subject to §7.9 (`W0302`). Its guard is checked like any (§7.3). What
+happens to references to a deleted entity is decided when references are
+specified.
+
+7.12.8 **Action order.** An entity's actions are ordered by the path of
+their files (§10.1). Since they share a directory and the prefix `Entity.`,
+this is the order of their names in byte order. The model checker tries
+change actions in this order, and `new` actions define the initial states in
+this order.
+
+7.12.9 **Action files (decided 2026-11-29).** An action's file is named
 after its dotted name and sits in the same directory as its entity's file.
 There are no per-entity folders. The path mirrors the declaration:
 
@@ -347,7 +429,9 @@ The checks, in this order (a file that fails one is not checked further):
   declaration name has no dot, a dotted file name that holds anything but an
   action is `E0213` as well.
 - `Entity` names an entity of the program (`E0218 unknown-entity`, at the
-  entity name, with a `fix` to the closest entity name as in §5.2).
+  entity name, with a `fix` to the closest entity name as in §5.2). A value
+  is not an entity. An entity whose declaration has a syntax error in its
+  name, or a reserved-kind declaration, is not reported (cascade, §3.4).
 - The entity's file is in the same directory as the action's file
   (`E0219 action-not-beside-entity`, at the entity name, with the entity's
   file in `related` and the required path in `expected`). This rule implies
@@ -357,6 +441,11 @@ Since every action of an entity lives in one directory under a name made of
 the entity name and the action name, action names are unique per entity by
 construction; the language server lists an entity's actions as the files
 `Entity.*.entia` beside it.
+
+7.12.10 An action's body is checked against its entity's declaration
+(§7.3, §7.12.1–§7.12.4) only when the checks of §7.12.9 pass. When the
+entity had a member dropped for a syntax error, unknown-dimension and
+unknown-field reports in its actions are skipped (cascade, §3.4).
 
 ## 8. Formatting
 
@@ -370,16 +459,23 @@ has errors, 2 on usage or I/O errors.
 8.2 Layout rules:
 - Four-space indentation per brace level; `\n` line endings; no trailing
   whitespace; the file ends with exactly one newline.
-- Multi-line constructs: a declaration, a state dimension, a `transitions`
-  block, and an invariant open `{` at the end of their header line, put each
-  member on its own line ending with `,`, and close with `}` on its own line
-  (followed by `,` when the construct is itself a member). An empty body is
-  written `{}`.
-- One-line constructs: a field, a type, a state (`Placed { placement:
-  Placement, }`, or `Draft {}` without fields), a transition (its `when`
-  guard included), and a tag expression are written on one line.
+- Multi-line constructs: a declaration with a body (an action's header
+  includes its parameters, marker and `when` guard), a state dimension, a
+  `transitions` block, and an invariant open `{` at the end of their header
+  line, put each member on its own line ending with `,`, and close with `}`
+  on its own line (followed by `,` when the construct is itself a member).
+  An empty body is written `{}`. A `delete` action has no body and is one
+  line.
+- One-line constructs: a field, a type, a parameter list, a state
+  (`Placed { placement: Placement, }`, or `Draft {}` without fields), a
+  transition (its `when` guard included), a move or start state with its
+  supplied fields (`lifecycle: Placed -> Confirmed { confirmedBy: by, }`), a
+  field edit, and a tag expression are written on one line.
 - Spacing inside a line: one space between tokens, except none before `,`
-  `:` `)` `<` `>`, none after `(` `<`, and none inside `{}`.
+  `:` `)` `<` `>` `.`, none after `(` `<` `.`, none before a `(` that follows
+  a name (`Order.confirm(by: User)`, `lines.append(line)`; `not (a is B)`
+  keeps its space), and none inside `{}` or `()`. The trailing comma of a
+  parameter list is dropped (§3.2.1).
 - Entity members are ordered fields, state dimensions, `transitions`,
   invariants (§3.1), keeping source order within each group, with one blank
   line between non-empty groups. There are no other blank lines.
@@ -399,14 +495,15 @@ tested properties (PLAN.md: parser and formatter are tested, not proved).
 
 Any declaration of a reserved kind (`function`, `query`, `command`, `job`,
 `event`, `screen`, `component`, `permission`), and any entity clause `in`,
-`rule`, `scope`, `audit`, or transition clause `requires` / `where`, is
-reported as `E0900 not-yet-supported` with the construct's name, at its
-keyword. The parser skips the construct and continues: a reserved-kind
-declaration up to its closing `}`; an entity clause up to the next `,` or `}`
-at the same depth; a transition clause up to the next `,`, `}`, `when`,
-`requires`, or `where` at the same depth (the transition itself is still
-checked). Names declared by reserved kinds are not reported as unknown when
-used.
+`rule`, `scope`, `audit`, or action clause `requires` / `where` (written
+after the parameter list), is reported as `E0900 not-yet-supported` with the
+construct's name, at its keyword. The parser skips the construct and
+continues: a reserved-kind declaration up to its closing `}`; an entity
+clause up to the next `,` or `}` at the same depth; an action clause up to
+the next `{`, `when`, `requires`, or `where`, or a `new` or `delete` marker,
+at the same depth (the action itself is still checked). Inside a
+`transitions` block (E0220) the same clauses are skipped silently. Names
+declared by reserved kinds are not reported as unknown when used.
 
 ## 10. Diagnostics
 
@@ -437,9 +534,14 @@ used.
   otherwise `"accepted"`.
 - `file` is relative to `<dir>`, using `/` separators.
 - `expected`, `found`, `fix`, `related`, `path` are optional. `path` is the
-  counterexample for `E0300`: a list of `{ "dimension", "from", "to" }`.
-- `fix` is `{ "title", "edits": [ { "span", "text" } ] }`: replacing each
-  span (in the diagnostic's file) by its text applies the fix.
+  counterexample for `E0300`: a list of steps `{ "action", "moves": [ {
+  "dimension", "from", "to" } ] }` (§7.8.1; `from` is absent in the moves
+  of a creating `new` action).
+- `fix` is `{ "title", "edits": [ { "span", "text" } ], "files": [ {
+  "file", "text" } ] }`: replacing each span (in the diagnostic's file) by
+  its text and creating each file (its path relative to `<dir>`, `/`
+  separated; it must not exist yet) with its text applies the fix. `files`
+  is omitted when empty.
 - `related` is a list of `{ "file", "span", "message" }`, for example the
   first occurrence of a duplicate name.
 - Files are processed in path order: byte order of the relative,
@@ -450,6 +552,13 @@ used.
 
 10.2 The process exits 0 when the verdict is accepted, 1 when rejected, 2 on
 usage or I/O errors.
+
+10.4 `entia fix <dir>` applies the fixes of the `E0220` diagnostics of the
+program under `<dir>` (the migration of §7.12.6; other fixes are guesses
+and stay manual). It writes nothing and exits 2 when a file it would create
+already exists; otherwise it applies every such fix, prints each file it
+changed or created, and exits 0. Running `entia check` afterwards may
+report new diagnostics (for example `E0300` with a different path, §7.12.6).
 
 10.3 Codes are stable: a code, once published, never changes meaning.
 
@@ -469,33 +578,45 @@ usage or I/O errors.
 | E0204 | duplicate-dimension | 6.1 | E1 |
 | E0205 | unknown-dimension | 7.3 | E1 |
 | E0206 | unknown-state | 7.3 | E1 |
-| E0207 | guard-mentions-own-dimension | 7.3 | E1 |
+| E0207 | guard-mentions-moved-dimension | 7.12.3 | E1 (renamed in E3) |
 | E0208 | recursive-value | 5.3 | E1 |
 | E0209 | wrong-type-arity | 5.2 | E1 |
 | E0211 | invalid-unique | 5.4 | E1 |
 | E0212 | one-declaration-per-file | 1.3 | E1 |
 | E0213 | file-name-mismatch | 1.3 | E1 |
-| E0214 | duplicate-transitions-block | 3.2 | E1 |
+| E0214 | duplicate-transitions-block | 3.2 | retired in E3 |
 | E0215 | reserved-field-name | 4.3 | E1 |
 | E0216 | duplicate-invariant | 6.1 | E1 |
 | E0217 | empty-dimension | 7.1 | E1 |
-| E0218 | unknown-entity | 7.12.7 | E3 |
-| E0219 | action-not-beside-entity | 7.12.7 | E3 |
+| E0218 | unknown-entity | 7.12.9 | E3 |
+| E0219 | action-not-beside-entity | 7.12.9 | E3 |
+| E0220 | transitions-removed | 7.12.6 | E3 |
+| E0221 | duplicate-parameter | 7.12.1 | E3 |
+| E0222 | conflicting-change | 7.12.3, 7.12.4 | E3 |
+| E0223 | missing-field | 7.12.3, 7.12.4 | E3 |
+| E0224 | unknown-field | 7.12.2–7.12.4 | E3 |
+| E0225 | unknown-parameter | 7.12.1 | E3 |
+| E0226 | type-mismatch | 7.12.2–7.12.4 | E3 |
+| E0227 | unknown-operation | 7.12.2 | E3 |
 | E0300 | invariant-violated | 7.8 | E2 |
 | W0301 | unreachable-state | 7.9 | E2 |
-| W0302 | dead-transition | 7.9 | E2 |
+| W0302 | dead-action | 7.9 | E2 (transitions until E3) |
 | E0900 | not-yet-supported | 9 | E1 |
 | E0999 | not-yet-implemented | — | retired in E1 |
 
 `E0999` was a placeholder emitted by the E0 implementation after lexing
-succeeded. It was retired in E1 and is never reused.
+succeeded. It was retired in E1 and is never reused. `E0214` was retired in
+E3 with the `transitions` block. `E0207` and `W0302` kept their meaning
+(a guard may not constrain what the step moves; a step that can never fire)
+and were renamed when actions replaced transitions.
 
-## 11. Entia Core IR v0 (entities fragment)
+## 11. Entia Core IR v1 (entities fragment)
 
 The surface language elaborates into Core; proofs and the Lean reference
-interpreter target Core, so they survive surface churn. Core v0 contains only
+interpreter target Core, so they survive surface churn. Core contains only
 what the entities track needs. It is defined identically in `proofs/Entia/Core/`
-(Lean) and serialized as JSON by the Rust front end (E2).
+(Lean) and serialized as JSON by the Rust front end (E2). Core v1 (E3)
+replaced v0's transitions with actions and added creations.
 
 ```
 Type      ::= Bool | Int | Decimal | String | Date | Instant
@@ -503,18 +624,27 @@ Type      ::= Bool | Int | Decimal | String | Date | Instant
 Field     ::= (name : Name, type : Type)
 ValueDecl ::= (name : Name, fields : [Field])
 State     ::= (name : Name, fields : [Field])
-Dimension ::= (name : Name, states : [State])          -- states nonempty; head is initial
+Dimension ::= (name : Name, states : [State])          -- states nonempty; head is the default start
 TagExpr   ::= Is DimIndex [StateIndex] | Not TagExpr | And TagExpr TagExpr
             | Or TagExpr TagExpr | Lit Bool
-Transition::= (dim : DimIndex, sources : [StateIndex], target : StateIndex, guard : TagExpr)
+Move      ::= (dim : DimIndex, sources : [StateIndex], target : StateIndex)
+Action    ::= (name : Name, delete : Bool, moves : [Move], guard : TagExpr)
+Create    ::= (name : Name, start : [StateIndex])      -- one start state per dimension
 EntityDecl::= (name : Name, fields : [Field], dims : [Dimension],
-               transitions : [Transition], invariants : [(Name, TagExpr)])
+               creates : [Create], actions : [Action], invariants : [(Name, TagExpr)])
 Program   ::= (values : [ValueDecl], entities : [EntityDecl])
 ```
 
 Elaboration: `implies` becomes `Or (Not a) b`; a missing `when` becomes
-`Lit true`; names in tag expressions and transitions are resolved to indices;
-a `List<E>` of an entity type `E` becomes `List (EntityRef E)`.
+`Lit true`; names in tag expressions, moves and start states are resolved to
+indices; a `List<E>` of an entity type `E` becomes `List (EntityRef E)`.
+`creates` holds the entity's `new` actions and `actions` its change and
+delete actions (`delete` true), each in action order (§7.12.8), named
+without the entity prefix. A `Create`'s `start` gives every dimension its
+start state (§7.12.4). Moves keep source order. Field edits, supplied fields
+and parameters are checked by the front end and are not part of Core v1;
+they join Core with expressions. The initial abstract states (§7.6) are the
+`start`s of `creates`, or the all-zero state when `creates` is empty.
 
 11.1 **JSON form.** `entia core <dir>` prints the Core program of an
 accepted program (exit 0), or the diagnostics as text (exit 1). Objects use
@@ -527,23 +657,24 @@ appear in file path order.
 
 An external model checker (`entia --model-checker "<command>" check ...`)
 reads this JSON on stdin and prints a JSON array with one object per entity,
-in order: `{"violations": [{"invariant": i, "path": [k, ...]}],
-"unreachable": [[d, s], ...], "dead": [k, ...]}`, where `k` are transition
-indices. `entia` validates the result (indices in range, each path a run of
-enabled transitions ending in a violating state) and renders the diagnostics
-of §7.8–§7.9 from it, so both implementations produce identical reports.
-`proofs/Main.lean` (`entia-ref`) is the Lean reference implementation of this
-interface.
+in order: `{"violations": [{"invariant": i, "start": c, "path": [k, ...]}],
+"unreachable": [[d, s], ...], "dead": [k, ...]}`, where `c` indexes the
+initial states (the `creates`, or 0 for the all-zero state) and `k` are
+indices into `actions`. `entia` validates the result (indices in range, each
+path a run of enabled change actions from the named initial state ending in
+a violating state) and renders the diagnostics of §7.8–§7.9 from it, so both
+implementations produce identical reports. `proofs/Main.lean` (`entia-ref`)
+is the Lean reference implementation of this interface.
 
 Theorem statements (all proved; see `proofs/Entia/Core/StateGraph.lean` and
 `proofs/Entia/Core/Check.lean`):
 - `step_preserves_wf`: a step from a well-formed abstract state yields a
-  well-formed abstract state.
+  well-formed abstract state; `initial_wf`: so is every initial state.
 - `check_complete`: an invariant the checker does not report holds in every
   reachable abstract state.
 - `check_sound`: if the checker accepts an entity, every invariant holds in
   every reachable abstract state.
-- `counterexample_valid`: every counterexample the checker returns is a path
-  of enabled steps from the initial state ending in a state that violates the
-  named invariant, and no path of declared transitions reaches a violating
-  state in fewer steps.
+- `counterexample_valid`: every counterexample the checker returns starts in
+  an initial state and is a path of enabled change actions ending in a state
+  that violates the named invariant, and no path of declared change actions
+  from any initial state reaches a violating state in fewer steps.

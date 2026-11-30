@@ -19,7 +19,18 @@ pub fn format(root: &SyntaxNode) -> String {
                 for comment in leading.drain(..) {
                     out.line(0, comment);
                 }
-                block(&mut out, &node, 0, "", None);
+                if node
+                    .children_with_tokens()
+                    .any(|e| e.kind() == SyntaxKind::LeftBrace)
+                {
+                    block(&mut out, &node, 0, "", None);
+                } else {
+                    // A `delete` action has no body: one line (SPEC.md §8.2).
+                    for comment in comments_in(&node) {
+                        out.line(0, comment);
+                    }
+                    out.line(0, join(&significant(&SyntaxElement::Node(node.clone()))));
+                }
                 after_decl = true;
                 newline_seen = false;
             }
@@ -114,17 +125,26 @@ fn significant(element: &SyntaxElement) -> Vec<SyntaxToken> {
 /// Joins tokens on one line with the spacing rules of SPEC.md §8.2.
 fn join(tokens: &[SyntaxToken]) -> String {
     use SyntaxKind::{
-        Colon, Comma, LeftAngle, LeftBrace, LeftParen, RightAngle, RightBrace, RightParen,
+        Colon, Comma, Dot, LeftAngle, LeftBrace, LeftParen, LowerName, RightAngle, RightBrace,
+        RightParen, UpperName,
     };
     let mut out = String::new();
     let mut previous: Option<SyntaxKind> = None;
-    for token in tokens {
+    for (i, token) in tokens.iter().enumerate() {
         let kind = token.kind();
+        // The trailing comma of a parameter list is dropped (§3.2.1).
+        if kind == Comma && tokens.get(i + 1).is_some_and(|t| t.kind() == RightParen) {
+            continue;
+        }
         let space = match previous {
             None => false,
-            Some(LeftParen | LeftAngle) => false,
+            Some(LeftParen | LeftAngle | Dot) => false,
             Some(LeftBrace) if kind == RightBrace => false,
-            Some(_) => !matches!(kind, Comma | Colon | RightParen | LeftAngle | RightAngle),
+            Some(LowerName | UpperName) if kind == LeftParen => false,
+            Some(_) => !matches!(
+                kind,
+                Comma | Colon | RightParen | LeftAngle | RightAngle | Dot
+            ),
         };
         if space {
             out.push(' ');
@@ -156,6 +176,7 @@ fn is_multi_line(kind: SyntaxKind) -> bool {
         kind,
         SyntaxKind::ValueDecl
             | SyntaxKind::EntityDecl
+            | SyntaxKind::ActionDecl
             | SyntaxKind::StateDim
             | SyntaxKind::Transitions
             | SyntaxKind::Invariant
@@ -371,6 +392,33 @@ value Tag { // open
             "entity T {\n    // why\n    s: state {\n        A {},\n    }, // after s\n}\n";
         assert_eq!(fmt(input), expected);
         assert_eq!(fmt(expected), expected);
+    }
+
+    #[test]
+    fn actions() {
+        let input = "action  Order.confirm ( by :User , n:List< Int >, ) when s is A|B{s:A->C{f:by,},n=m,lines . append ( line ),}";
+        let expected = "\
+action Order.confirm(by: User, n: List<Int>) when s is A | B {
+    s: A -> C { f: by, },
+    n = m,
+    lines.append(line),
+}
+";
+        assert_eq!(fmt(input), expected);
+        assert_eq!(fmt(expected), expected);
+        assert_eq!(
+            fmt("action O.purge( )delete when not(s is A)"),
+            "action O.purge() delete when not (s is A)\n"
+        );
+        assert_eq!(
+            fmt("action O.place(c:C)new{c:c,s:A{x:c,},t:B,}"),
+            "action O.place(c: C) new {\n    c: c,\n    s: A { x: c, },\n    t: B,\n}\n"
+        );
+        assert_eq!(fmt("action O.touch() {}"), "action O.touch() {}\n");
+        assert_eq!(
+            fmt("// c\naction O.d() delete // after\n"),
+            "// c\naction O.d() delete // after\n"
+        );
     }
 
     #[test]

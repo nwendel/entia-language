@@ -1,0 +1,3 @@
+action Order.capture(at: Instant) when lifecycle is Placed | Confirmed {
+    payment: Unpaid -> Captured { capturedAt: at, },
+}

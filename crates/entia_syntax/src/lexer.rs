@@ -10,6 +10,7 @@ pub enum Keyword {
     // Entities track (SPEC.md §2.4).
     Value,
     Entity,
+    Action,
     State,
     Transitions,
     Invariant,
@@ -51,6 +52,7 @@ impl Keyword {
         Some(match word {
             "value" => Value,
             "entity" => Entity,
+            "action" => Action,
             "state" => State,
             "transitions" => Transitions,
             "invariant" => Invariant,
@@ -111,6 +113,7 @@ pub enum TokenKind {
     Pipe,
     Arrow,
     EqualEqual,
+    Equals,
     /// Text that could not be lexed; a diagnostic was reported for it.
     Error,
 }
@@ -269,6 +272,7 @@ impl Lexer<'_> {
                     ':' => TokenKind::Colon,
                     '.' => TokenKind::Dot,
                     '|' => TokenKind::Pipe,
+                    '=' => TokenKind::Equals,
                     _ => {
                         let message = if c == '-' {
                             "`-` is not allowed in names; join words in camelCase \

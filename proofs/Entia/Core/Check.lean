@@ -13,12 +13,13 @@ and later the verified checker run by `entia build` (PLAN.md 2.8).
 
 namespace Entia.Core
 
-/-- A discovered state with the first path that reached it. -/
-abbrev Entry := AbsState × List Transition
+/-- A discovered state, with the initial state and the first path of change
+actions that reached it: `(state, start, path)`. -/
+abbrev Entry := AbsState × AbsState × List Action
 
-/-- Enabled transitions from `σ`, in declaration order, with their results. -/
-def successors (e : EntityDecl) (σ : AbsState) : List (Transition × AbsState) :=
-  e.transitions.filterMap fun t => if t.enabled σ then some (t, t.fire σ) else none
+/-- Enabled change actions from `σ`, in action order, with their results. -/
+def successors (e : EntityDecl) (σ : AbsState) : List (Action × AbsState) :=
+  e.changes.filterMap fun a => if a.enabled σ then some (a, a.fire σ) else none
 
 /-- Every abstract state over dimensions of the given sizes. -/
 def allStates : List Nat → List AbsState
@@ -31,7 +32,7 @@ def EntityDecl.stateSpaceSize (e : EntityDecl) : Nat :=
 
 /-- The successor entries of a BFS level, in order (states may repeat). -/
 def candidates (e : EntityDecl) (frontier : List Entry) : List Entry :=
-  frontier.flatMap fun x => (successors e x.1).map fun (t, σ') => (σ', x.2 ++ [t])
+  frontier.flatMap fun x => (successors e x.1).map fun (a, σ') => (σ', x.2.1, x.2.2 ++ [a])
 
 /-- Keeps the candidates whose state is not yet seen, first occurrence first. -/
 def addNew : List AbsState → List Entry → List Entry
@@ -51,15 +52,21 @@ def levels (e : EntityDecl) : Nat → List Entry → List Entry → List Entry
     let next := expand e visited (x :: xs)
     levels e fuel (visited ++ next) next
 
+/-- Level 0: the initial states in order, each first occurrence once. -/
+def startLevel (e : EntityDecl) : List Entry :=
+  addNew [] (e.initials.map fun σ => (σ, σ, []))
+
 /-- Every reachable state with a shortest path to it, in BFS discovery order. -/
 def explore (e : EntityDecl) : List Entry :=
-  levels e (e.stateSpaceSize + 1) [(e.initial, [])] [(e.initial, [])]
+  levels e (e.stateSpaceSize + 1) (startLevel e) (startLevel e)
 
 structure Violation where
   /-- Index into `EntityDecl.invariants`. -/
   index : Nat
   invariant : Name
-  path : List Transition
+  /-- The initial state the counterexample starts in. -/
+  start : AbsState
+  path : List Action
   state : AbsState
   deriving Repr
 
@@ -67,7 +74,7 @@ structure CheckResult where
   violations : List Violation
   /-- (dimension index, state index) pairs that occur in no reachable state. -/
   unreachable : List (Nat × Nat)
-  /-- Indices of transitions enabled in no reachable state. -/
+  /-- Indices of actions (change or delete) enabled in no reachable state. -/
   dead : List Nat
   deriving Repr
 
@@ -80,13 +87,13 @@ def check (e : EntityDecl) : CheckResult :=
     match e.invariants[i]? with
     | none => none
     | some inv =>
-      (reach.find? fun (σ, _) => !inv.expr.eval σ).map fun (σ, p) => ⟨i, inv.name, p, σ⟩
+      (reach.find? fun x => !inv.expr.eval x.1).map fun x => ⟨i, inv.name, x.2.1, x.2.2, x.1⟩
   let unreachable := (List.range e.dims.length).flatMap fun i =>
     (List.range ((e.dims.getD i ⟨"", []⟩).states.length)).filterMap fun j =>
-      if reach.any (fun (σ, _) => σ.getD i 0 == j) then none else some (i, j)
-  let dead := (List.range e.transitions.length).filter fun k =>
-    match e.transitions[k]? with
-    | some t => !(reach.any fun (σ, _) => t.enabled σ)
+      if reach.any (fun x => x.1.getD i 0 == j) then none else some (i, j)
+  let dead := (List.range e.actions.length).filter fun k =>
+    match e.actions[k]? with
+    | some a => !(reach.any fun x => a.enabled x.1)
     | none => false
   { violations, unreachable, dead }
 
@@ -98,29 +105,31 @@ def EntityDecl.dimName (e : EntityDecl) (i : Nat) : Name :=
 def EntityDecl.stateName (e : EntityDecl) (i j : Nat) : Name :=
   ((e.dims.getD i ⟨"?", []⟩).states.getD j ⟨"?", []⟩).name
 
-/-- Renders a path as `dimension: From -> To` steps (SPEC §7.8). -/
-def EntityDecl.renderPath (e : EntityDecl) (path : List Transition) : List String :=
-  (path.foldl (fun (σ, out) t =>
-      (t.fire σ, out ++ [s!"{e.dimName t.dim}: {e.stateName t.dim (σ.getD t.dim 0)} -> \
-        {e.stateName t.dim t.target}"]))
-    (e.initial, [])).2
+/-- Renders a path as `action { dimension: From -> To, ... }` steps (SPEC §7.8.1). -/
+def EntityDecl.renderPath (e : EntityDecl) (start : AbsState) (path : List Action) :
+    List String :=
+  (path.foldl (fun (σ, out) a =>
+      (a.fire σ, out ++ [s!"{a.name} " ++ toString (a.moves.map fun m =>
+        s!"{e.dimName m.dim}: {e.stateName m.dim (σ.getD m.dim 0)} -> \
+          {e.stateName m.dim m.target}")]))
+    (start, [])).2
 
-/-- Compact summary: violated invariants with paths, unreachable states, dead transitions. -/
+/-- Compact summary: violated invariants with paths, unreachable states, dead actions. -/
 def EntityDecl.summary (e : EntityDecl) : List String :=
   let r := check e
-  r.violations.map (fun v => s!"E0300 {v.invariant}: {e.renderPath v.path}") ++
+  r.violations.map (fun v => s!"E0300 {v.invariant}: {e.renderPath v.start v.path}") ++
   r.unreachable.map (fun (i, j) => s!"W0301 {e.dimName i}.{e.stateName i j}") ++
-  r.dead.map (fun k => s!"W0302 transition {k}")
+  r.dead.map (fun k => s!"W0302 action {k}")
 
 /-! ## Lemmas -/
 
 section Lemmas
 variable {e : EntityDecl}
 
-/-- Paths made of declared transitions. -/
-def Declared (e : EntityDecl) (p : List Transition) : Prop := ∀ t ∈ p, t ∈ e.transitions
+/-- Paths made of declared change actions. -/
+def Declared (e : EntityDecl) (p : List Action) : Prop := ∀ a ∈ p, a ∈ e.changes
 
-theorem runPath_append_single (σ : AbsState) (p : List Transition) (t : Transition) :
+theorem runPath_append_single (σ : AbsState) (p : List Action) (t : Action) :
     runPath σ (p ++ [t]) =
       (runPath σ p).bind fun σ₀ => if t.enabled σ₀ then some (t.fire σ₀) else none := by
   induction p generalizing σ with
@@ -131,7 +140,7 @@ theorem runPath_append_single (σ : AbsState) (p : List Transition) (t : Transit
     · exact ih _
     · rfl
 
-theorem declared_append {p q : List Transition} :
+theorem declared_append {p q : List Action} :
     Declared e (p ++ q) ↔ Declared e p ∧ Declared e q := by
   simp [Declared, or_imp, forall_and]
 
@@ -176,8 +185,8 @@ theorem nodup_length_le {α : Type} [DecidableEq α] :
     omega
 
 theorem mem_candidates {f : List Entry} {c : Entry} :
-    c ∈ candidates e f ↔ ∃ x ∈ f, ∃ t ∈ e.transitions, t.enabled x.1 = true ∧
-      c = (t.fire x.1, x.2 ++ [t]) := by
+    c ∈ candidates e f ↔ ∃ x ∈ f, ∃ t ∈ e.changes, t.enabled x.1 = true ∧
+      c = (t.fire x.1, x.2.1, x.2.2 ++ [t]) := by
   simp only [candidates, successors, List.mem_flatMap, List.mem_map, List.mem_filterMap]
   constructor
   · rintro ⟨x, hx, ⟨t, σ'⟩, ⟨t', ht', hen⟩, rfl⟩
@@ -262,36 +271,64 @@ end Lemmas
 
 /-- What holds after `k` levels: `v` is everything visited, `f` the last level. -/
 structure LevelInv (e : EntityDecl) (k : Nat) (v f : List Entry) : Prop where
-  valid : ∀ x ∈ v, Declared e x.2 ∧ runPath e.initial x.2 = some x.1
+  valid : ∀ x ∈ v, Declared e x.2.2 ∧ x.2.1 ∈ e.initials ∧ runPath x.2.1 x.2.2 = some x.1
   nodup : (v.map Prod.fst).Nodup
-  len_le : ∀ x ∈ v, x.2.length ≤ k
+  len_le : ∀ x ∈ v, x.2.2.length ≤ k
   front_sub : ∀ x ∈ f, x ∈ v
-  front_len : ∀ x ∈ f, x.2.length = k
-  len_eq_front : ∀ x ∈ v, x.2.length = k → x ∈ f
-  shortest : ∀ x ∈ v, ∀ q, Declared e q → runPath e.initial q = some x.1 →
-    x.2.length ≤ q.length
-  cover : ∀ q σ, Declared e q → runPath e.initial q = some σ → q.length ≤ k →
+  front_len : ∀ x ∈ f, x.2.2.length = k
+  len_eq_front : ∀ x ∈ v, x.2.2.length = k → x ∈ f
+  shortest : ∀ x ∈ v, ∀ σ₀ ∈ e.initials, ∀ q, Declared e q → runPath σ₀ q = some x.1 →
+    x.2.2.length ≤ q.length
+  cover : ∀ σ₀ ∈ e.initials, ∀ q σ, Declared e q → runPath σ₀ q = some σ → q.length ≤ k →
     σ ∈ v.map Prod.fst
-  sorted : v.Pairwise fun a b => a.2.length ≤ b.2.length
+  sorted : v.Pairwise fun a b => a.2.2.length ≤ b.2.2.length
   size : f ≠ [] → k + 1 ≤ v.length
 
+theorem mem_startLevel {e : EntityDecl} {x : Entry} (hx : x ∈ startLevel e) :
+    x.1 ∈ e.initials ∧ x.2.1 = x.1 ∧ x.2.2 = [] := by
+  have := addNew_sub [] _ x hx
+  obtain ⟨σ, hσ, rfl⟩ := List.mem_map.1 this
+  exact ⟨hσ, rfl, rfl⟩
+
 theorem levelInv_init (e : EntityDecl) :
-    LevelInv e 0 [(e.initial, [])] [(e.initial, [])] where
-  valid := by simp [Declared, runPath]
-  nodup := by simp
-  len_le := by simp
+    LevelInv e 0 (startLevel e) (startLevel e) where
+  valid := by
+    intro x hx
+    obtain ⟨hi, hs, hp⟩ := mem_startLevel hx
+    rw [hs, hp]
+    exact ⟨by simp [Declared], hi, by simp [runPath]⟩
+  nodup := (addNew_fresh [] _).1
+  len_le := by
+    intro x hx
+    simp [(mem_startLevel hx).2.2]
   front_sub := fun x hx => hx
-  front_len := by simp
+  front_len := by
+    intro x hx
+    simp [(mem_startLevel hx).2.2]
   len_eq_front := fun x hx _ => hx
-  shortest := by simp
+  shortest := by
+    intro x hx
+    simp [(mem_startLevel hx).2.2]
   cover := by
-    intro q σ _ hr hq
+    intro σ₀ hσ₀ q σ _ hr hq
     have : q = [] := List.eq_nil_of_length_eq_zero (by omega)
     subst this
     simp [runPath] at hr
-    simp [hr]
-  sorted := by simp
-  size := by simp
+    subst hr
+    have hc : (σ₀, σ₀, ([] : List Action)) ∈ e.initials.map fun σ => (σ, σ, ([] : List Action)) :=
+      List.mem_map.2 ⟨σ₀, hσ₀, rfl⟩
+    rcases addNew_cover [] _ _ hc with h | h
+    · simp at h
+    · exact h
+  sorted := by
+    rw [List.pairwise_iff_forall_sublist]
+    intro a b hab
+    rw [(mem_startLevel (hab.subset (by simp))).2.2, (mem_startLevel (hab.subset (by simp))).2.2]
+    exact Nat.le_refl _
+  size := by
+    intro hne
+    have := List.length_pos_iff.2 hne
+    omega
 
 theorem levelInv_step {e : EntityDecl} {k : Nat} {v f : List Entry}
     (I : LevelInv e k v f) (hf : f ≠ []) :
@@ -300,48 +337,49 @@ theorem levelInv_step {e : EntityDecl} {k : Nat} {v f : List Entry}
   have hsub := addNew_sub (v.map Prod.fst) (candidates e f)
   obtain ⟨hnd, hfresh⟩ := addNew_fresh (v.map Prod.fst) (candidates e f)
   have hcov := addNew_cover (v.map Prod.fst) (candidates e f)
-  have hnew : ∀ x ∈ expand e v f, ∃ y ∈ f, ∃ t ∈ e.transitions, t.enabled y.1 = true ∧
-      x = (t.fire y.1, y.2 ++ [t]) := fun x hx => mem_candidates.1 (hsub x hx)
-  have new_len : ∀ x ∈ expand e v f, x.2.length = k + 1 := by
+  have hnew : ∀ x ∈ expand e v f, ∃ y ∈ f, ∃ t ∈ e.changes, t.enabled y.1 = true ∧
+      x = (t.fire y.1, y.2.1, y.2.2 ++ [t]) := fun x hx => mem_candidates.1 (hsub x hx)
+  have new_len : ∀ x ∈ expand e v f, x.2.2.length = k + 1 := by
     intro x hx
     obtain ⟨y, hy, t, -, -, rfl⟩ := hnew x hx
     simp [I.front_len y hy]
-  have new_valid : ∀ x ∈ expand e v f, Declared e x.2 ∧ runPath e.initial x.2 = some x.1 := by
+  have new_valid : ∀ x ∈ expand e v f,
+      Declared e x.2.2 ∧ x.2.1 ∈ e.initials ∧ runPath x.2.1 x.2.2 = some x.1 := by
     intro x hx
     obtain ⟨y, hy, t, ht, hen, rfl⟩ := hnew x hx
-    obtain ⟨hd, hr⟩ := I.valid y (I.front_sub y hy)
-    refine ⟨declared_append.2 ⟨hd, by simp [Declared, ht]⟩, ?_⟩
+    obtain ⟨hd, hi, hr⟩ := I.valid y (I.front_sub y hy)
+    refine ⟨declared_append.2 ⟨hd, by simp [Declared, ht]⟩, hi, ?_⟩
     simp [runPath_append_single, hr, hen]
   -- Extending a covered path by one step.
-  have cover_succ : ∀ q σ, Declared e q → runPath e.initial q = some σ → q.length = k + 1 →
-      σ ∈ (v ++ expand e v f).map Prod.fst := by
-    intro q σ hd hr hl
+  have cover_succ : ∀ σ₀ ∈ e.initials, ∀ q σ, Declared e q → runPath σ₀ q = some σ →
+      q.length = k + 1 → σ ∈ (v ++ expand e v f).map Prod.fst := by
+    intro σ₀ hσ₀ q σ hd hr hl
     rcases List.eq_nil_or_concat q with rfl | ⟨q₀, t, rfl⟩
     · simp at hl
     rw [List.concat_eq_append] at hd hr hl
     obtain ⟨hd₀, ht⟩ := declared_append.1 hd
     rw [runPath_append_single] at hr
-    cases hr₀ : runPath e.initial q₀ with
+    cases hr₀ : runPath σ₀ q₀ with
     | none => simp [hr₀] at hr
-    | some σ₀ =>
+    | some σ₁ =>
       simp only [hr₀, Option.bind_some] at hr
       split at hr
       · next hen =>
         cases hr
         have hl₀ : q₀.length = k := by simpa using hl
-        obtain ⟨y, hy, hyσ⟩ := List.mem_map.1 (I.cover q₀ σ₀ hd₀ hr₀ (by omega))
+        obtain ⟨y, hy, hyσ⟩ := List.mem_map.1 (I.cover σ₀ hσ₀ q₀ σ₁ hd₀ hr₀ (by omega))
         subst hyσ
         have hyk := I.len_le y hy
         rcases Nat.lt_or_eq_of_le hyk with hlt | heq
         · -- Already closed: the path through `y` is short enough.
-          obtain ⟨hyd, hyr⟩ := I.valid y hy
-          have := I.cover (y.2 ++ [t]) (t.fire y.1)
+          obtain ⟨hyd, hyi, hyr⟩ := I.valid y hy
+          have := I.cover y.2.1 hyi (y.2.2 ++ [t]) (t.fire y.1)
             (declared_append.2 ⟨hyd, ht⟩) (by simp [runPath_append_single, hyr, hen])
             (by simp; omega)
           rw [List.map_append]
           exact List.mem_append_left _ this
         · have hyf := I.len_eq_front y hy heq
-          have hc : (t.fire y.1, y.2 ++ [t]) ∈ candidates e f :=
+          have hc : (t.fire y.1, y.2.1, y.2.2 ++ [t]) ∈ candidates e f :=
             mem_candidates.2 ⟨y, hyf, t, ht _ (by simp), hen, rfl⟩
           rw [List.map_append]
           rcases hcov _ hc with h | h
@@ -369,18 +407,18 @@ theorem levelInv_step {e : EntityDecl} {k : Nat} {v f : List Entry}
     rcases List.mem_append.1 hx with hx | hx
     · have := I.len_le x hx; omega
     · exact hx
-  · intro x hx q hd hr
+  · intro x hx σ₀ hσ₀ q hd hr
     rcases List.mem_append.1 hx with hx | hx
-    · exact I.shortest x hx q hd hr
+    · exact I.shortest x hx σ₀ hσ₀ q hd hr
     · rw [new_len x hx]
       apply Nat.not_lt.1
       intro hq
-      exact hfresh x hx (I.cover q x.1 hd hr (by omega))
-  · intro q σ hd hr hl
+      exact hfresh x hx (I.cover σ₀ hσ₀ q x.1 hd hr (by omega))
+  · intro σ₀ hσ₀ q σ hd hr hl
     rcases Nat.lt_or_eq_of_le hl with hlt | heq
     · rw [List.map_append]
-      exact List.mem_append_left _ (I.cover q σ hd hr (by omega))
-    · exact cover_succ q σ hd hr heq
+      exact List.mem_append_left _ (I.cover σ₀ hσ₀ q σ hd hr (by omega))
+    · exact cover_succ σ₀ hσ₀ q σ hd hr heq
   · rw [List.pairwise_append]
     refine ⟨I.sorted, ?_, ?_⟩
     · rw [List.pairwise_iff_forall_sublist]
@@ -402,9 +440,9 @@ theorem visited_le {e : EntityDecl} (hw : e.Wf) {k : Nat} {v f : List Entry}
   have h := nodup_length_le (v.map Prod.fst) (allStates (e.dims.map (·.states.length)))
     I.nodup fun σ hσ => by
       obtain ⟨x, hx, rfl⟩ := List.mem_map.1 hσ
-      obtain ⟨hd, hr⟩ := I.valid x hx
+      obtain ⟨hd, hi, hr⟩ := I.valid x hx
       exact wf_mem_allStates _
-        (reachable_wf e hw (runPath_reachable e x.2 _ _ .init hd hr))
+        (reachable_wf e hw (runPath_reachable e x.2.2 _ _ (.init hi) hd hr))
   rw [List.length_map, length_allStates] at h
   exact h
 
@@ -435,30 +473,30 @@ theorem explore_complete (e : EntityDecl) (hw : e.Wf) {σ : AbsState} (hr : Reac
     σ ∈ (explore e).map Prod.fst := by
   obtain ⟨k, I⟩ := explore_inv e hw
   induction hr with
-  | init => exact I.cover [] _ (by simp [Declared]) rfl (by simp)
+  | init h => exact I.cover _ h [] _ (by simp [Declared]) rfl (by simp)
   | step _ hs ih =>
     cases hs with
     | fire t σ ht hen =>
       obtain ⟨y, hy, rfl⟩ := List.mem_map.1 ih
-      obtain ⟨hyd, hyr⟩ := I.valid y hy
-      have hlt : y.2.length < k := by
+      obtain ⟨hyd, hyi, hyr⟩ := I.valid y hy
+      have hlt : y.2.2.length < k := by
         rcases Nat.lt_or_eq_of_le (I.len_le y hy) with h | h
         · exact h
         · exact absurd (I.len_eq_front y hy h) (by simp)
-      exact I.cover (y.2 ++ [t]) _ (declared_append.2 ⟨hyd, by simp [Declared, ht]⟩)
+      exact I.cover _ hyi (y.2.2 ++ [t]) _ (declared_append.2 ⟨hyd, by simp [Declared, ht]⟩)
         (by simp [runPath_append_single, hyr, hen]) (by simp; omega)
 
 theorem mem_violations {e : EntityDecl} {v : Violation} :
     v ∈ (check e).violations ↔ ∃ inv, e.invariants[v.index]? = some inv ∧
       inv.name = v.invariant ∧
-      (explore e).find? (fun x => !inv.expr.eval x.1) = some (v.state, v.path) := by
+      (explore e).find? (fun x => !inv.expr.eval x.1) = some (v.state, v.start, v.path) := by
   simp only [check, List.mem_filterMap, List.mem_range]
   constructor
   · rintro ⟨i, -, h⟩
     split at h
     · cases h
     · next inv hinv =>
-      obtain ⟨⟨σ, p⟩, hf, hv⟩ := Option.map_eq_some_iff.1 h
+      obtain ⟨⟨σ, σ₀, p⟩, hf, hv⟩ := Option.map_eq_some_iff.1 h
       subst hv
       exact ⟨inv, hinv, rfl, hf⟩
   · rintro ⟨inv, hinv, hname, hf⟩
@@ -469,7 +507,7 @@ theorem mem_violations {e : EntityDecl} {v : Violation} :
     cases v
     simp_all
 
-/-! ## Proof obligations (E2) -/
+/-! ## Proof obligations (E2, generalized to actions in E3) -/
 
 /-- Completeness per invariant (SPEC §7.8 "each violated invariant is
 reported"): an invariant with no reported violation holds in every reachable
@@ -481,35 +519,37 @@ theorem check_complete (e : EntityDecl) (hw : e.Wf) (i : Nat) (inv : Invariant)
   intro σ hr
   cases hf : (explore e).find? (fun x => !inv.expr.eval x.1) with
   | some x =>
-    exact absurd rfl (h ⟨i, inv.name, x.2, x.1⟩ (mem_violations.2 ⟨inv, hi, rfl, by simp [hf]⟩))
+    exact absurd rfl
+      (h ⟨i, inv.name, x.2.1, x.2.2, x.1⟩ (mem_violations.2 ⟨inv, hi, rfl, by simp [hf]⟩))
   | none =>
     obtain ⟨y, hy, rfl⟩ := List.mem_map.1 (explore_complete e hw hr)
     have := List.find?_eq_none.1 hf y hy
     simpa using this
 
-/-- Every reported counterexample is a real path of enabled declared
-transitions from the initial state, ending in a state that violates the
-invariant at `v.index`, and no shorter path reaches a violating state
-(SPEC §7.8 "shortest"). -/
+/-- Every reported counterexample starts in an initial state and is a real
+path of enabled declared change actions, ending in a state that violates the
+invariant at `v.index`, and no path from any initial state reaches a
+violating state in fewer steps (SPEC §7.8 "shortest"). -/
 theorem counterexample_valid (e : EntityDecl) (hw : e.Wf) (v : Violation)
     (h : v ∈ (check e).violations) :
     ∃ inv, e.invariants[v.index]? = some inv ∧ inv.name = v.invariant ∧
-      (∀ t ∈ v.path, t ∈ e.transitions) ∧
-      runPath e.initial v.path = some v.state ∧
+      v.start ∈ e.initials ∧
+      (∀ a ∈ v.path, a ∈ e.changes) ∧
+      runPath v.start v.path = some v.state ∧
       inv.expr.eval v.state = false ∧
-      ∀ (p : List Transition) (σ : AbsState), (∀ t ∈ p, t ∈ e.transitions) →
-        runPath e.initial p = some σ → inv.expr.eval σ = false →
+      ∀ σ₀ ∈ e.initials, ∀ (p : List Action) (σ : AbsState), (∀ a ∈ p, a ∈ e.changes) →
+        runPath σ₀ p = some σ → inv.expr.eval σ = false →
         v.path.length ≤ p.length := by
   obtain ⟨inv, hinv, hname, hf⟩ := mem_violations.1 h
   obtain ⟨k, I⟩ := explore_inv e hw
   have hmem := List.mem_of_find?_eq_some hf
-  obtain ⟨hd, hr⟩ := I.valid _ hmem
+  obtain ⟨hd, hi, hr⟩ := I.valid _ hmem
   have hbad : inv.expr.eval v.state = false := by simpa using List.find?_some hf
-  refine ⟨inv, hinv, hname, hd, hr, hbad, ?_⟩
-  intro p σ hp hpr hσ
+  refine ⟨inv, hinv, hname, hi, hd, hr, hbad, ?_⟩
+  intro σ₀ hσ₀ p σ hp hpr hσ
   obtain ⟨y, hy, rfl⟩ :=
-    List.mem_map.1 (explore_complete e hw (runPath_reachable e p _ _ .init hp hpr))
-  have hys := I.shortest y hy p hp hpr
+    List.mem_map.1 (explore_complete e hw (runPath_reachable e p _ _ (.init hσ₀) hp hpr))
+  have hys := I.shortest y hy σ₀ hσ₀ p hp hpr
   rcases find?_first I.sorted hf hy (by simpa using hσ) with heq | hle
   · rw [← heq] at hys; exact hys
   · exact Nat.le_trans hle hys

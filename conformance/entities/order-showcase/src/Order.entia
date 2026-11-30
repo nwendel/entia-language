@@ -22,17 +22,6 @@ entity Order {
         Delivered { deliveredAt: Date, },
     },
 
-    transitions {
-        lifecycle: Draft -> Placed,
-        lifecycle: Placed -> Confirmed,
-        lifecycle: Draft | Placed -> Cancelled,
-        lifecycle: Confirmed -> Cancelled when fulfillment is NotShipped,
-        payment: Unpaid -> Captured when lifecycle is Placed | Confirmed,
-        payment: Captured -> Refunded when lifecycle is Cancelled,
-        fulfillment: NotShipped -> Shipped when lifecycle is Confirmed and payment is Captured,
-        fulfillment: Shipped -> Delivered,
-    },
-
     invariant noShippingCancelled {
         not (fulfillment is Shipped | Delivered and lifecycle is Cancelled),
     },

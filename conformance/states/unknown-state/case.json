@@ -1,5 +1,5 @@
 {
-  "milestone": "E1",
+  "milestone": "E3",
   "spec": [
     "7.3"
   ],
@@ -8,15 +8,15 @@
   "diagnostics": [
     {
       "code": "E0206",
-      "file": "Task.entia",
-      "line": 5,
-      "column": 28
+      "file": "Task.close.entia",
+      "line": 2,
+      "column": 24
     },
     {
       "code": "E0206",
-      "file": "Task.entia",
-      "line": 7,
-      "column": 48
+      "file": "Task.finish.entia",
+      "line": 1,
+      "column": 37
     }
   ]
 }

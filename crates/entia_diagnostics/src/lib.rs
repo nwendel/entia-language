@@ -45,13 +45,22 @@ pub enum Code {
     InvalidUnique,
     OneDeclarationPerFile,
     FileNameMismatch,
-    DuplicateTransitionsBlock,
     ReservedFieldName,
     DuplicateInvariant,
     EmptyDimension,
+    UnknownEntity,
+    ActionNotBesideEntity,
+    TransitionsRemoved,
+    DuplicateParameter,
+    ConflictingChange,
+    MissingField,
+    UnknownField,
+    UnknownParameter,
+    TypeMismatch,
+    UnknownOperation,
     InvariantViolated,
     UnreachableState,
-    DeadTransition,
+    DeadAction,
     NotYetSupported,
 }
 
@@ -81,26 +90,35 @@ impl Code {
             DuplicateDimension => ("E0204", "duplicate-dimension"),
             UnknownDimension => ("E0205", "unknown-dimension"),
             UnknownState => ("E0206", "unknown-state"),
-            GuardMentionsOwnDimension => ("E0207", "guard-mentions-own-dimension"),
+            GuardMentionsOwnDimension => ("E0207", "guard-mentions-moved-dimension"),
             RecursiveValue => ("E0208", "recursive-value"),
             WrongTypeArity => ("E0209", "wrong-type-arity"),
             InvalidUnique => ("E0211", "invalid-unique"),
             OneDeclarationPerFile => ("E0212", "one-declaration-per-file"),
             FileNameMismatch => ("E0213", "file-name-mismatch"),
-            DuplicateTransitionsBlock => ("E0214", "duplicate-transitions-block"),
             ReservedFieldName => ("E0215", "reserved-field-name"),
             DuplicateInvariant => ("E0216", "duplicate-invariant"),
             EmptyDimension => ("E0217", "empty-dimension"),
+            UnknownEntity => ("E0218", "unknown-entity"),
+            ActionNotBesideEntity => ("E0219", "action-not-beside-entity"),
+            TransitionsRemoved => ("E0220", "transitions-removed"),
+            DuplicateParameter => ("E0221", "duplicate-parameter"),
+            ConflictingChange => ("E0222", "conflicting-change"),
+            MissingField => ("E0223", "missing-field"),
+            UnknownField => ("E0224", "unknown-field"),
+            UnknownParameter => ("E0225", "unknown-parameter"),
+            TypeMismatch => ("E0226", "type-mismatch"),
+            UnknownOperation => ("E0227", "unknown-operation"),
             InvariantViolated => ("E0300", "invariant-violated"),
             UnreachableState => ("W0301", "unreachable-state"),
-            DeadTransition => ("W0302", "dead-transition"),
+            DeadAction => ("W0302", "dead-action"),
             NotYetSupported => ("E0900", "not-yet-supported"),
         }
     }
 
     pub fn severity(self) -> Severity {
         match self {
-            Code::UnreachableState | Code::DeadTransition => Severity::Warning,
+            Code::UnreachableState | Code::DeadAction => Severity::Warning,
             _ => Severity::Error,
         }
     }
@@ -113,10 +131,19 @@ pub struct Edit {
     pub text: String,
 }
 
+/// A file a fix creates; `file` is relative to the checked directory.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct NewFile {
+    pub file: String,
+    pub text: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Fix {
     pub title: String,
     pub edits: Vec<Edit>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<NewFile>,
 }
 
 impl Fix {
@@ -126,16 +153,27 @@ impl Fix {
         Fix {
             title: format!("replace with `{text}`"),
             edits: vec![Edit { span, text }],
+            files: Vec::new(),
         }
     }
 }
 
-/// One step of an `E0300` counterexample: `dimension: from -> to` (SPEC.md §7.8).
+/// One dimension an action moves: `dimension: from -> to`. `from` is absent
+/// for the start states of a creating `new` action (SPEC.md §7.8.1).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct MoveStep {
+    pub dimension: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub from: Option<String>,
+    pub to: String,
+}
+
+/// One step of an `E0300` counterexample: an action and its moves.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct PathStep {
-    pub dimension: String,
-    pub from: String,
-    pub to: String,
+    /// The dotted action name, `Order.confirm`.
+    pub action: String,
+    pub moves: Vec<MoveStep>,
 }
 
 /// Another location that explains a diagnostic (SPEC.md §10.1).
@@ -278,14 +316,16 @@ mod tests {
         assert_eq!(Code::NotYetSupported.name(), "not-yet-supported");
         assert_eq!(Code::EmptyDimension.id(), "E0217");
         assert_eq!(Code::InvariantViolated.id(), "E0300");
-        assert_eq!(Code::DeadTransition.name(), "dead-transition");
+        assert_eq!(Code::DeadAction.name(), "dead-action");
+        assert_eq!(Code::TransitionsRemoved.id(), "E0220");
+        assert_eq!(Code::UnknownOperation.id(), "E0227");
     }
 
     #[test]
     fn state_warnings_do_not_reject() {
         let r = Report::new(vec![
             Diagnostic::new(Code::UnreachableState, "a.entia", at(1, 1), "x"),
-            Diagnostic::new(Code::DeadTransition, "a.entia", at(2, 1), "x"),
+            Diagnostic::new(Code::DeadAction, "a.entia", at(2, 1), "x"),
         ]);
         assert_eq!(r.verdict, Verdict::Accepted);
         let r = Report::new(vec![

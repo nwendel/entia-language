@@ -121,6 +121,8 @@ pub struct Transition {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TransitionsBlock {
     pub keyword: Span,
+    /// The whole member, its trailing comma included.
+    pub span: Span,
     pub transitions: Vec<Transition>,
 }
 
@@ -144,9 +146,96 @@ pub struct Decl {
     pub has_broken_members: bool,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ActionKind {
+    Change,
+    New,
+    Delete,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Param {
+    pub name: Name,
+    pub ty: TypeRef,
+}
+
+/// `field: param`: a supplied state field, or a field set by a `new` action.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FieldInit {
+    pub field: Name,
+    pub param: Name,
+}
+
+/// `d: A | B -> C { field: param, }` (SPEC.md §7.12.3).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Move {
+    pub dimension: Name,
+    pub sources: Vec<Name>,
+    pub target: Name,
+    pub supplies: Vec<FieldInit>,
+    /// A supplied field had a syntax error and was dropped.
+    pub has_broken_supplies: bool,
+}
+
+/// A field edit of a change action (SPEC.md §7.12.2).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FieldEdit {
+    /// `field = param`
+    Assign { field: Name, param: Name },
+    /// `field.operation(param)`
+    List {
+        field: Name,
+        operation: Name,
+        param: Name,
+    },
+}
+
+impl FieldEdit {
+    pub fn field(&self) -> &Name {
+        match self {
+            FieldEdit::Assign { field, .. } | FieldEdit::List { field, .. } => field,
+        }
+    }
+}
+
+/// `d: State { field: param, }` in a `new` action (SPEC.md §7.12.4).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StartState {
+    pub dimension: Name,
+    pub state: Name,
+    pub supplies: Vec<FieldInit>,
+    pub has_broken_supplies: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Action {
+    pub entity: Name,
+    pub name: Name,
+    /// The span of `Entity.name`.
+    pub dotted: Span,
+    pub params: Vec<Param>,
+    pub kind: ActionKind,
+    pub guard: Option<Expr>,
+    pub moves: Vec<Move>,
+    pub edits: Vec<FieldEdit>,
+    /// Fields set by a `new` action.
+    pub inits: Vec<FieldInit>,
+    pub starts: Vec<StartState>,
+    /// A body member had a syntax error and was dropped.
+    pub has_broken_members: bool,
+}
+
+impl Action {
+    pub fn dotted_name(&self) -> String {
+        format!("{}.{}", self.entity.text, self.name.text)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct SourceFile {
     pub decl: Option<Decl>,
+    /// An action whose header parsed (SPEC.md §3.3).
+    pub action: Option<Action>,
     /// The name of a reserved-kind declaration (SPEC.md §9), if any.
     pub unsupported_name: Option<String>,
 }
@@ -162,6 +251,9 @@ pub fn lower(root: &SyntaxNode, text: &str) -> SourceFile {
             }
             SyntaxKind::EntityDecl if file.decl.is_none() => {
                 file.decl = Some(lower.decl(&node, DeclKind::Entity))
+            }
+            SyntaxKind::ActionDecl if file.decl.is_none() && file.action.is_none() => {
+                file.action = lower.action(&node)
             }
             SyntaxKind::UnsupportedDecl => {
                 file.unsupported_name = tokens(&node)
@@ -218,6 +310,148 @@ impl Lower<'_> {
             }
         }
         decl
+    }
+
+    fn action(&self, node: &SyntaxNode) -> Option<Action> {
+        if node.children().any(|n| n.kind() == SyntaxKind::Error)
+            && !node.children().any(|n| n.kind() == SyntaxKind::ParamList)
+        {
+            return None;
+        }
+        let entity = self.name(node, SyntaxKind::UpperName)?;
+        let name = self.name(node, SyntaxKind::LowerName)?;
+        let params = node
+            .children()
+            .find(|n| n.kind() == SyntaxKind::ParamList)?
+            .children()
+            .filter(|n| n.kind() == SyntaxKind::Param)
+            .map(|n| {
+                Some(Param {
+                    name: self.name(&n, SyntaxKind::LowerName)?,
+                    ty: self.type_ref(&n.children().find(|c| c.kind() == SyntaxKind::Type)?)?,
+                })
+            })
+            .collect::<Option<Vec<_>>>()?;
+        let kind = match node
+            .children()
+            .find(|n| n.kind() == SyntaxKind::Marker)
+            .and_then(|m| tokens(&m).next())
+        {
+            Some(t) if t.text() == "new" => ActionKind::New,
+            Some(_) => ActionKind::Delete,
+            None => ActionKind::Change,
+        };
+        let guard = match node.children().find(|n| n.kind() == SyntaxKind::Guard) {
+            Some(guard) => Some(self.expr(&guard.children().find(|n| n.kind().is_expr())?)?),
+            None => None,
+        };
+        let mut action = Action {
+            dotted: Span {
+                start: entity.span.start,
+                end: name.span.end,
+            },
+            entity,
+            name,
+            params,
+            kind,
+            guard,
+            moves: Vec::new(),
+            edits: Vec::new(),
+            inits: Vec::new(),
+            starts: Vec::new(),
+            has_broken_members: false,
+        };
+        for child in node.children() {
+            match child.kind() {
+                SyntaxKind::Move => {
+                    let names: Vec<SyntaxToken> = tokens(&child)
+                        .filter(|t| t.kind() == SyntaxKind::UpperName)
+                        .collect();
+                    let (supplies, broken) = self.supplies(&child);
+                    action.moves.extend((|| {
+                        Some(Move {
+                            dimension: self.name(&child, SyntaxKind::LowerName)?,
+                            sources: self.state_set(
+                                &child
+                                    .children()
+                                    .find(|n| n.kind() == SyntaxKind::StateSet)?,
+                            ),
+                            target: self.token_name(names.last()?),
+                            supplies,
+                            has_broken_supplies: broken,
+                        })
+                    })());
+                }
+                SyntaxKind::Assign => {
+                    let names: Vec<Name> = self.lower_names(&child);
+                    if let [field, param] = names.as_slice() {
+                        action.edits.push(FieldEdit::Assign {
+                            field: field.clone(),
+                            param: param.clone(),
+                        });
+                    }
+                }
+                SyntaxKind::ListEdit => {
+                    let names: Vec<Name> = self.lower_names(&child);
+                    if let [field, operation, param] = names.as_slice() {
+                        action.edits.push(FieldEdit::List {
+                            field: field.clone(),
+                            operation: operation.clone(),
+                            param: param.clone(),
+                        });
+                    }
+                }
+                SyntaxKind::FieldInit => action.inits.extend(self.field_init(&child)),
+                SyntaxKind::StartState => {
+                    let (supplies, broken) = self.supplies(&child);
+                    action.starts.extend((|| {
+                        Some(StartState {
+                            dimension: self.name(&child, SyntaxKind::LowerName)?,
+                            state: self.name(&child, SyntaxKind::UpperName)?,
+                            supplies,
+                            has_broken_supplies: broken,
+                        })
+                    })());
+                }
+                SyntaxKind::Error => action.has_broken_members = true,
+                _ => {}
+            }
+        }
+        Some(action)
+    }
+
+    fn lower_names(&self, node: &SyntaxNode) -> Vec<Name> {
+        tokens(node)
+            .filter(|t| t.kind() == SyntaxKind::LowerName)
+            .map(|t| self.token_name(&t))
+            .collect()
+    }
+
+    fn field_init(&self, node: &SyntaxNode) -> Option<FieldInit> {
+        match self.lower_names(node).as_slice() {
+            [field, param] => Some(FieldInit {
+                field: field.clone(),
+                param: param.clone(),
+            }),
+            _ => None,
+        }
+    }
+
+    /// The supplied fields of a move or start state, and whether one broke.
+    fn supplies(&self, node: &SyntaxNode) -> (Vec<FieldInit>, bool) {
+        let Some(supplies) = node.children().find(|n| n.kind() == SyntaxKind::Supplies) else {
+            return (Vec::new(), false);
+        };
+        let mut out = Vec::new();
+        let mut broken = false;
+        for child in supplies.children() {
+            match child.kind() {
+                SyntaxKind::FieldInit => out.extend(self.field_init(&child)),
+                SyntaxKind::Error => broken = true,
+                _ => {}
+            }
+        }
+        (out, broken)
     }
 
     fn field(&self, node: &SyntaxNode) -> Option<Field> {
@@ -279,6 +513,7 @@ impl Lower<'_> {
             .unwrap_or_else(|| self.index.span(node.text_range()));
         TransitionsBlock {
             keyword,
+            span: self.index.span(node.text_range()),
             transitions: node
                 .children()
                 .filter(|n| n.kind() == SyntaxKind::Transition)
@@ -403,6 +638,35 @@ mod tests {
             lower_text("value money { a: Int, }").decl.unwrap().name,
             None
         );
+    }
+
+    #[test]
+    fn lowers_actions() {
+        let file = lower_text(
+            "action Order.confirm(by: User) when p is A {\n    s: A | B -> C { f: by, },\n    n = by,\n    lines.append(by),\n}\n",
+        );
+        let a = file.action.unwrap();
+        assert_eq!(a.dotted_name(), "Order.confirm");
+        assert_eq!(a.kind, ActionKind::Change);
+        assert_eq!(a.params[0].ty.name.text, "User");
+        assert!(a.guard.is_some());
+        assert_eq!(a.moves[0].sources.len(), 2);
+        assert_eq!(a.moves[0].target.text, "C");
+        assert_eq!(a.moves[0].supplies[0].param.text, "by");
+        assert_eq!(a.edits.len(), 2);
+        assert!(
+            matches!(&a.edits[1], FieldEdit::List { operation, .. } if operation.text == "append")
+        );
+        let file = lower_text("action Order.place(c: C) new { c: c, s: A { x: c, }, }");
+        let a = file.action.unwrap();
+        assert_eq!(a.kind, ActionKind::New);
+        assert_eq!(a.inits[0].field.text, "c");
+        assert_eq!(a.starts[0].state.text, "A");
+        let a = lower_text("action Order.purge() delete when s is A")
+            .action
+            .unwrap();
+        assert_eq!(a.kind, ActionKind::Delete);
+        assert!(lower_text("action Order.Purge() delete").action.is_none());
     }
 
     #[test]

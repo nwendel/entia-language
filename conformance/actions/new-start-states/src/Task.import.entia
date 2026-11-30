@@ -1,0 +1,3 @@
+action Task.import() new {
+    lifecycle: Open,
+}

@@ -1,0 +1,8 @@
+entity Order {
+    lifecycle: state { Open {}, Cancelled {}, },
+    fulfillment: state { NotShipped {}, Shipped {}, },
+
+    invariant cancelledIsNotShipped {
+        not (lifecycle is Cancelled and fulfillment is Shipped),
+    },
+}

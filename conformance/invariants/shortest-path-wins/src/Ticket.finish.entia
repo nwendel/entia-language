@@ -1,0 +1,3 @@
+action Ticket.finish() {
+    stage: Started -> Closed,
+}

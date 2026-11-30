@@ -1,8 +1,0 @@
-entity Task {
-    lifecycle: state { Open {}, Done {}, },
-    review: state { Pending {}, Approved {}, },
-    transitions {
-        lifecycle: Open -> Done,
-        review: Pending -> Approved when lifecycle is Open and lifecycle is Done,
-    },
-}

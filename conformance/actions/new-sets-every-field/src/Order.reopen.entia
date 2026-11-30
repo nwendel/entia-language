@@ -1,0 +1,6 @@
+action Order.reopen(number: String, lines: List<Int>, note: Option<String>) new {
+    number: number,
+    note: note,
+    lines: lines,
+    lifecycle: Placed,
+}

@@ -1,9 +1,9 @@
 {
-  "milestone": "E1",
+  "milestone": "E3",
   "spec": [
     "9"
   ],
-  "description": "in, rule, scope, audit, requires, where are E0900; the rest of the entity is still checked.",
+  "description": "in, rule, scope, audit, requires, where are E0900; the rest of the entity and the action are still checked.",
   "verdict": "rejected",
   "diagnostics": [
     {
@@ -14,20 +14,20 @@
     },
     {
       "code": "E0900",
-      "file": "Order.entia",
-      "line": 5,
-      "column": 36
+      "file": "Order.place.entia",
+      "line": 1,
+      "column": 22
     },
     {
       "code": "E0900",
       "file": "Order.entia",
-      "line": 7,
+      "line": 4,
       "column": 5
     },
     {
       "code": "E0201",
       "file": "Order.entia",
-      "line": 8,
+      "line": 5,
       "column": 12
     }
   ]

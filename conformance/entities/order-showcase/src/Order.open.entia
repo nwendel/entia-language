@@ -1,0 +1,6 @@
+action Order.open(number: String, customer: Customer, lines: List<OrderLine>, note: Option<String>) new {
+    number: number,
+    customer: customer,
+    lines: lines,
+    note: note,
+}

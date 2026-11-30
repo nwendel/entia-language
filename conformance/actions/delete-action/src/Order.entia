@@ -1,0 +1,7 @@
+entity Order {
+    lifecycle: state { Open {}, Closed {}, },
+
+    invariant neverClosed {
+        lifecycle is Open,
+    },
+}

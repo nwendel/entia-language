@@ -1,0 +1,23 @@
+{
+  "milestone": "E3",
+  "spec": [
+    "7.9",
+    "7.12.7"
+  ],
+  "description": "A delete action has no successor state, so it cannot break an invariant; it still gets W0302 when it is never enabled.",
+  "verdict": "accepted",
+  "diagnostics": [
+    {
+      "code": "W0301",
+      "file": "Order.entia",
+      "line": 2,
+      "column": 33
+    },
+    {
+      "code": "W0302",
+      "file": "Order.purgeClosed.entia",
+      "line": 1,
+      "column": 14
+    }
+  ]
+}

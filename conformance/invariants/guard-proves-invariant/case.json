@@ -1,10 +1,11 @@
 {
-  "milestone": "E2",
+  "milestone": "E3",
   "spec": [
     "7.5",
-    "7.8"
+    "7.8",
+    "7.12.5"
   ],
-  "description": "Guards on both sides make the invariant hold in every reachable state.",
+  "description": "Guards on both actions make the invariant hold in every reachable state.",
   "verdict": "accepted",
   "diagnostics": []
 }

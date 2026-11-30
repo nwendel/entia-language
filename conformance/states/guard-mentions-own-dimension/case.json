@@ -1,16 +1,28 @@
 {
-  "milestone": "E1",
+  "milestone": "E3",
   "spec": [
-    "7.3"
+    "7.12.3"
   ],
-  "description": "A guard must not mention the transition's own dimension.",
+  "description": "An action's guard must not mention a dimension the action moves (E0207 at the dimension in the `is` atom); dimensions it does not move are fine.",
   "verdict": "rejected",
   "diagnostics": [
     {
       "code": "E0207",
-      "file": "Task.entia",
-      "line": 4,
-      "column": 38
+      "file": "Task.finish.entia",
+      "line": 1,
+      "column": 27
+    },
+    {
+      "code": "E0207",
+      "file": "Task.approve.entia",
+      "line": 1,
+      "column": 28
+    },
+    {
+      "code": "E0207",
+      "file": "Task.approve.entia",
+      "line": 1,
+      "column": 50
     }
   ]
 }

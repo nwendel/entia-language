@@ -1,0 +1,3 @@
+action Order.refund(at: Instant) when lifecycle is Cancelled {
+    payment: Captured -> Refunded { refundedAt: at, },
+}

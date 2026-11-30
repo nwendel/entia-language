@@ -1,5 +1,5 @@
 {
-  "milestone": "E2",
+  "milestone": "E3",
   "spec": [
     "7.8"
   ],
@@ -9,18 +9,28 @@
     {
       "code": "E0300",
       "file": "Order.entia",
-      "line": 9,
+      "line": 6,
       "column": 15,
       "path": [
         {
-          "dimension": "lifecycle",
-          "from": "Draft",
-          "to": "Confirmed"
+          "action": "Order.confirm",
+          "moves": [
+            {
+              "dimension": "lifecycle",
+              "from": "Draft",
+              "to": "Confirmed"
+            }
+          ]
         },
         {
-          "dimension": "fulfillment",
-          "from": "NotShipped",
-          "to": "Shipped"
+          "action": "Order.ship",
+          "moves": [
+            {
+              "dimension": "fulfillment",
+              "from": "NotShipped",
+              "to": "Shipped"
+            }
+          ]
         }
       ]
     },

@@ -142,6 +142,7 @@ fn is_declaration_keyword(kind: TokenKind) -> bool {
         TokenKind::Keyword(
             Value
                 | Entity
+                | Action
                 | Function
                 | Query
                 | Command
@@ -341,6 +342,7 @@ impl Parser<'_> {
                 span: at,
                 text: ",".to_string(),
             }],
+            files: Vec::new(),
         }));
         self.push(diagnostic);
     }
@@ -546,6 +548,7 @@ impl Parser<'_> {
             Some(TokenKind::Keyword(Keyword::Entity)) => {
                 self.decl(SyntaxKind::EntityDecl, entity_member)
             }
+            Some(TokenKind::Keyword(Keyword::Action)) => self.action_decl(),
             Some(kind) if is_declaration_keyword(kind) => self.unsupported_decl(),
             _ => {
                 let found = self.found();
@@ -554,9 +557,9 @@ impl Parser<'_> {
                         Code::UnexpectedToken,
                         self.file,
                         self.current_span(),
-                        format!("expected `value` or `entity`, found {found}"),
+                        format!("expected `value`, `entity`, or `action`, found {found}"),
                     )
-                    .with_expected("`value` or `entity`")
+                    .with_expected("`value`, `entity`, or `action`")
                     .with_found(found),
                 );
                 self.start_node(SyntaxKind::Error);
@@ -612,6 +615,141 @@ impl Parser<'_> {
             }
         }
         self.finish_node();
+    }
+
+    /// `action Entity.name(params) ...` (SPEC.md §3, §7.12). The header (up
+    /// to the body's `{`, or all of a `delete` action) is one error unit: a
+    /// syntax error in it wraps it in an `Error` node, which drops the action.
+    fn action_decl(&mut self) {
+        self.start_node(SyntaxKind::ActionDecl);
+        let header = self.checkpoint();
+        self.begin();
+        self.bump(); // action
+        self.expect_name(NameClass::Upper);
+        self.expect(TokenKind::Dot, "`.`");
+        self.expect_name(NameClass::Lower);
+        self.params();
+        let mut marker: Option<String> = None;
+        let mut guard = false;
+        loop {
+            if self.failed() {
+                break;
+            }
+            let Some(token) = self.peek().cloned() else {
+                break;
+            };
+            match token.kind {
+                TokenKind::Keyword(Keyword::Requires | Keyword::Where) => {
+                    self.not_supported("action clause");
+                    self.start_node(SyntaxKind::UnsupportedClause);
+                    self.bump();
+                    self.skip_clause();
+                    self.finish_node();
+                }
+                TokenKind::LowerName
+                    if marker.is_none()
+                        && !guard
+                        && (token.text == "new" || token.text == "delete") =>
+                {
+                    self.start_node(SyntaxKind::Marker);
+                    self.bump();
+                    self.finish_node();
+                    marker = Some(token.text.clone());
+                }
+                TokenKind::Keyword(Keyword::When) if !guard && marker.as_deref() != Some("new") => {
+                    self.start_node(SyntaxKind::Guard);
+                    self.bump();
+                    expr(self);
+                    self.finish_node();
+                    guard = true;
+                }
+                _ => break,
+            }
+        }
+        let delete = marker.as_deref() == Some("delete");
+        if !delete && !self.at(TokenKind::LeftBrace) {
+            let expected = match (&marker, guard) {
+                (None, false) => "`{`, `when`, `new`, or `delete`",
+                _ => "`{`",
+            };
+            self.error_unexpected(expected);
+        }
+        let failed = self.failed();
+        if failed {
+            // Skip the rest of the header; a body after it is still parsed.
+            while self.peek_kind().is_some_and(|k| k != TokenKind::LeftBrace) {
+                self.bump();
+            }
+        }
+        self.end();
+        if failed {
+            self.wrap(header, SyntaxKind::Error);
+        }
+        if (failed || !delete) && self.peek_kind() == Some(TokenKind::LeftBrace) {
+            self.bump();
+            let item: Item = if marker.as_deref() == Some("new") {
+                new_member
+            } else {
+                change_member
+            };
+            self.list(item);
+            if self.peek_kind() == Some(TokenKind::RightBrace) {
+                self.bump();
+            } else {
+                self.error_unexpected("`}`");
+            }
+        }
+        self.finish_node();
+    }
+
+    /// `(name: Type, ...)`; a trailing comma is allowed (SPEC.md §3.2.1).
+    fn params(&mut self) {
+        if self.failed() {
+            return;
+        }
+        if !self.at(TokenKind::LeftParen) {
+            self.error_unexpected("`(`");
+            return;
+        }
+        self.start_node(SyntaxKind::ParamList);
+        self.bump();
+        while !self.failed() && !self.at(TokenKind::RightParen) {
+            self.start_node(SyntaxKind::Param);
+            self.expect_name(NameClass::Lower);
+            self.expect(TokenKind::Colon, "`:`");
+            type_ref(self);
+            self.finish_node();
+            if self.at(TokenKind::Comma) {
+                self.bump();
+            } else {
+                break;
+            }
+        }
+        self.expect(TokenKind::RightParen, "`,` or `)`");
+        self.finish_node();
+    }
+
+    /// Skips an unsupported action clause up to the next `{`, `when`,
+    /// `requires`, `where`, `new` or `delete` at depth 0 (SPEC.md §9).
+    fn skip_clause(&mut self) {
+        let mut depth = 0usize;
+        while let Some(token) = self.peek() {
+            let stop = match token.kind {
+                TokenKind::LeftBrace
+                | TokenKind::Keyword(Keyword::When | Keyword::Requires | Keyword::Where) => true,
+                TokenKind::LowerName => token.text == "new" || token.text == "delete",
+                _ => false,
+            };
+            if depth == 0 && stop {
+                return;
+            }
+            match token.kind {
+                TokenKind::LeftParen => depth += 1,
+                TokenKind::RightParen => depth = depth.saturating_sub(1),
+                _ => {}
+            }
+            self.bump();
+        }
     }
 
     fn unsupported_decl(&mut self) {
@@ -769,7 +907,7 @@ fn transition(p: &mut Parser<'_>) -> SyntaxKind {
             expr(p);
             p.finish_node();
         } else if p.at_keyword(Keyword::Requires) || p.at_keyword(Keyword::Where) {
-            p.not_supported("transition clause");
+            // The whole block is E0220 (SPEC.md §9, §7.12.6); no E0900 here.
             p.start_node(SyntaxKind::UnsupportedClause);
             p.bump();
             p.skip_until(&[
@@ -797,6 +935,84 @@ fn state_set(p: &mut Parser<'_>) {
         p.expect_name(NameClass::Upper);
     }
     p.finish_node();
+}
+
+// ---- action bodies (SPEC.md §3, §7.12) -------------------------------------
+
+fn change_member(p: &mut Parser<'_>) -> SyntaxKind {
+    match p.peek_kind() {
+        _ if at_field(p) => move_member(p),
+        Some(TokenKind::LowerName) if p.nth_kind(1) == Some(TokenKind::Equals) => {
+            p.bump();
+            p.bump();
+            p.expect_name(NameClass::Lower);
+            SyntaxKind::Assign
+        }
+        Some(TokenKind::LowerName) if p.nth_kind(1) == Some(TokenKind::Dot) => {
+            p.bump();
+            p.bump();
+            p.expect_name(NameClass::Lower);
+            p.expect(TokenKind::LeftParen, "`(`");
+            p.expect_name(NameClass::Lower);
+            p.expect(TokenKind::RightParen, "`)`");
+            SyntaxKind::ListEdit
+        }
+        _ => {
+            p.error_unexpected(
+                "a move `dimension: From -> To`, `field = param`, or `field.append(param)`",
+            );
+            SyntaxKind::Error
+        }
+    }
+}
+
+fn move_member(p: &mut Parser<'_>) -> SyntaxKind {
+    p.expect_name(NameClass::Lower);
+    p.expect(TokenKind::Colon, "`:`");
+    state_set(p);
+    p.expect(TokenKind::Arrow, "`->`");
+    p.expect_name(NameClass::Upper);
+    if p.at(TokenKind::LeftBrace) {
+        supplies(p);
+    }
+    SyntaxKind::Move
+}
+
+fn supplies(p: &mut Parser<'_>) {
+    p.start_node(SyntaxKind::Supplies);
+    p.bump();
+    p.list(field_init);
+    p.close_brace();
+    p.finish_node();
+}
+
+fn field_init(p: &mut Parser<'_>) -> SyntaxKind {
+    if !at_field(p) {
+        p.error_unexpected("a field `name: param`");
+        return SyntaxKind::Error;
+    }
+    p.expect_name(NameClass::Lower);
+    p.expect(TokenKind::Colon, "`:`");
+    p.expect_name(NameClass::Lower);
+    SyntaxKind::FieldInit
+}
+
+fn new_member(p: &mut Parser<'_>) -> SyntaxKind {
+    if !at_field(p) {
+        p.error_unexpected("a field `name: param` or a start state `dimension: State`");
+        return SyntaxKind::Error;
+    }
+    if p.nth_kind(2) == Some(TokenKind::UpperName) {
+        p.expect_name(NameClass::Lower);
+        p.bump(); // :
+        p.bump(); // State
+        if p.at(TokenKind::LeftBrace) {
+            supplies(p);
+        }
+        SyntaxKind::StartState
+    } else {
+        field_init(p)
+    }
 }
 
 fn invariant(p: &mut Parser<'_>) -> SyntaxKind {
@@ -1022,7 +1238,11 @@ mod tests {
             codes(
                 "entity T { scope s { x == y, }, transitions { s: A -> B where x requires y when s is A, }, }"
             ),
-            [("E0900", 1, 12), ("E0900", 1, 57), ("E0900", 1, 65)]
+            [("E0900", 1, 12)]
+        );
+        assert_eq!(
+            codes("action T.a() where x and y requires z when s is A { }"),
+            [("E0900", 1, 14), ("E0900", 1, 28)]
         );
     }
 
@@ -1033,6 +1253,44 @@ mod tests {
             codes("entity T { invariant ab { true, false, }, }"),
             [("E0100", 1, 33)]
         );
+    }
+
+    #[test]
+    fn actions() {
+        let text = "action Order.confirm(by: User, n: List<Int>,) when s is A {\n    s: A | B -> C { f: by, },\n    t: X -> Y,\n    n = m,\n    lines.append(line),\n}\n";
+        let (root, diagnostics) = parse_text(text);
+        assert!(diagnostics.is_empty(), "{diagnostics:?}");
+        assert_eq!(root.text().to_string(), text);
+        let kinds: Vec<SyntaxKind> = root.descendants().map(|n| n.kind()).collect();
+        use SyntaxKind::*;
+        for kind in [
+            ActionDecl, ParamList, Param, Guard, Move, Supplies, FieldInit, Assign, ListEdit,
+        ] {
+            assert!(kinds.contains(&kind), "{kind:?}");
+        }
+        assert_eq!(
+            codes("action O.p(c: C) new { c: c, s: A { x: y, }, t: B, }"),
+            []
+        );
+        assert_eq!(codes("action O.d() delete when s is A"), []);
+        assert_eq!(codes("action O.d() delete"), []);
+        assert_eq!(codes("action O.d() {}"), []);
+        assert_eq!(codes("action O.d {}"), [("E0100", 1, 12)]);
+        assert_eq!(codes("action O.p() new when s is A {}"), [("E0100", 1, 18)]);
+        assert_eq!(codes("action O.d() delete {}"), [("E0100", 1, 21)]);
+        assert_eq!(
+            codes("action O.d() { s: A -> , t = u, }"),
+            [("E0100", 1, 24)]
+        );
+    }
+
+    #[test]
+    fn action_header_error_drops_action() {
+        let (root, _) = parse_text("action O.D() { s: A -> B, }");
+        let decl = root.children().next().unwrap();
+        assert_eq!(decl.kind(), SyntaxKind::ActionDecl);
+        assert!(decl.children().any(|n| n.kind() == SyntaxKind::Error));
+        assert!(decl.children().any(|n| n.kind() == SyntaxKind::Move));
     }
 
     #[test]

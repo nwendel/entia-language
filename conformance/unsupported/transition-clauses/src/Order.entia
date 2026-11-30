@@ -1,7 +1,0 @@
-entity Order {
-    lifecycle: state { Draft {}, Placed {}, },
-    payment: state { Unpaid {}, Paid {}, },
-    transitions {
-        lifecycle: Draft -> Placed requires placeOrder where total and true when payment is Payd,
-    },
-}

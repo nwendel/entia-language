@@ -1,0 +1,3 @@
+action Task.finish() {
+    lifecycle: Open -> Done,
+}

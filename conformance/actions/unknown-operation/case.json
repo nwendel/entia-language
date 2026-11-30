@@ -1,0 +1,16 @@
+{
+  "milestone": "E3",
+  "spec": [
+    "7.12.2"
+  ],
+  "description": "A list edit is `append` or `remove`.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0227",
+      "file": "Order.addLine.entia",
+      "line": 2,
+      "column": 11
+    }
+  ]
+}

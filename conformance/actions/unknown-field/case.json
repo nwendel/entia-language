@@ -1,0 +1,29 @@
+{
+  "milestone": "E3",
+  "spec": [
+    "7.12.2",
+    "7.12.3"
+  ],
+  "description": "Edits name top-level fields (a dimension changes only by a move); supplied fields belong to the target state.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0224",
+      "file": "Order.edit.entia",
+      "line": 2,
+      "column": 5
+    },
+    {
+      "code": "E0224",
+      "file": "Order.edit.entia",
+      "line": 3,
+      "column": 5
+    },
+    {
+      "code": "E0224",
+      "file": "Order.edit.entia",
+      "line": 4,
+      "column": 48
+    }
+  ]
+}

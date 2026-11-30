@@ -1,0 +1,17 @@
+{
+  "milestone": "E3",
+  "spec": [
+    "1.3",
+    "7.12.9"
+  ],
+  "description": "A dotted file name holds only an action; any other declaration there is E0213.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0213",
+      "file": "Order.pay.entia",
+      "line": 1,
+      "column": 7
+    }
+  ]
+}

@@ -1,0 +1,3 @@
+action Order.refund() when lifecycle is Cancelled {
+    payment: Captured -> Refunded,
+}

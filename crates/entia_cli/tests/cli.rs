@@ -72,20 +72,70 @@ fn check_reports_counterexample_and_core_exports_ir() {
     let dir = scratch("states");
     std::fs::write(
         dir.join("Task.entia"),
-        "entity Task {\n    lifecycle: state { Open {}, Done {}, },\n    transitions {\n        lifecycle: Open -> Done,\n    },\n    invariant staysOpen { lifecycle is Open, },\n}\n",
+        "entity Task {\n    lifecycle: state { Open {}, Done {}, },\n    invariant staysOpen { lifecycle is Open, },\n}\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("Task.finish.entia"),
+        "action Task.finish() {\n    lifecycle: Open -> Done,\n}\n",
     )
     .unwrap();
     let path = dir.to_str().unwrap();
     let (code, out) = entia(&["check", path]);
     assert_eq!(code, 1);
     assert!(out.contains("error[E0300]"), "{out}");
-    assert!(out.contains("    lifecycle: Open -> Done"), "{out}");
+    assert!(
+        out.contains("    Task.finish { lifecycle: Open -> Done }"),
+        "{out}"
+    );
     let (code, out) = entia(&["core", path]);
     assert_eq!(code, 0);
     let ir: serde_json::Value = serde_json::from_str(&out).expect("Core IR is JSON");
-    assert_eq!(ir["entities"][0]["transitions"][0]["guard"]["lit"], true);
+    assert_eq!(ir["entities"][0]["actions"][0]["guard"]["lit"], true);
+    assert_eq!(ir["entities"][0]["actions"][0]["name"], "finish");
+    assert_eq!(ir["entities"][0]["actions"][0]["moves"][0]["target"], 1);
     assert_eq!(ir["entities"][0]["invariants"][0]["expr"]["is"][1][0], 0);
     assert_eq!(entia(&["--model-checker"]).0, 2);
     let (code, _) = entia(&["--model-checker", "/nonexistent/checker", "check", path]);
     assert_eq!(code, 2);
+}
+
+#[test]
+fn fix_migrates_transitions_into_action_files() {
+    let dir = scratch("fix");
+    std::fs::create_dir_all(dir.join("work")).unwrap();
+    std::fs::write(
+        dir.join("work/Task.entia"),
+        "entity Task {\n    lifecycle: state { Open {}, Done { note: String, }, },\n\n    transitions {\n        lifecycle: Open -> Done,\n    },\n\n    invariant open { lifecycle is Open | Done, },\n}\n",
+    )
+    .unwrap();
+    let path = dir.to_str().unwrap();
+    let (code, out) = entia(&["check", path]);
+    assert_eq!(code, 1);
+    assert!(out.contains("error[E0220]"), "{out}");
+    let (code, out) = entia(&["fix", path]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("migrated: work/Task.toDone.entia"), "{out}");
+    assert_eq!(
+        std::fs::read_to_string(dir.join("work/Task.entia")).unwrap(),
+        "entity Task {\n    lifecycle: state {\n        Open {},\n        Done { note: String, },\n    },\n\n    invariant open {\n        lifecycle is Open | Done,\n    },\n}\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(dir.join("work/Task.toDone.entia")).unwrap(),
+        "action Task.toDone(note: String) {\n    lifecycle: Open -> Done { note: note, },\n}\n"
+    );
+    assert_eq!(entia(&["check", path]).0, 0);
+    // An existing file stops the migration before anything is written.
+    std::fs::write(
+        dir.join("work/Task.entia"),
+        "entity Task {\n    lifecycle: state { Open {}, Done {}, },\n    transitions { lifecycle: Open -> Done, },\n}\n",
+    )
+    .unwrap();
+    let (code, _) = entia(&["fix", path]);
+    assert_eq!(code, 2);
+    assert!(
+        std::fs::read_to_string(dir.join("work/Task.entia"))
+            .unwrap()
+            .contains("transitions")
+    );
 }

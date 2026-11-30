@@ -1,0 +1,29 @@
+{
+  "milestone": "E3",
+  "spec": [
+    "7.6",
+    "7.12.4"
+  ],
+  "description": "A `new` action that chooses no start state starts every dimension in its first state, so nothing reaches Open or Done and the invariant holds.",
+  "verdict": "accepted",
+  "diagnostics": [
+    {
+      "code": "W0301",
+      "file": "Task.entia",
+      "line": 2,
+      "column": 34
+    },
+    {
+      "code": "W0301",
+      "file": "Task.entia",
+      "line": 2,
+      "column": 43
+    },
+    {
+      "code": "W0302",
+      "file": "Task.finish.entia",
+      "line": 1,
+      "column": 13
+    }
+  ]
+}

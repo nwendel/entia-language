@@ -1,9 +1,9 @@
 ---
 name: entia-authoring
-description: How to write Entia code. Read before writing or changing any .entia file. Covers the entities track (values, entities, state dimensions, transitions, invariants).
+description: How to write Entia code. Read before writing or changing any .entia file. Covers the entities track (values, entities, state dimensions, actions, invariants).
 ---
 
-# Writing Entia (entities track, v0)
+# Writing Entia (entities track, v0, through E3)
 
 SPEC.md is the authority; this is the working summary. Each section grows
 with the milestone that implements it.
@@ -51,6 +51,7 @@ Model lifecycle as states, not as status fields plus booleans. Put data that
 only exists in some states inside those states.
 
 ```
+// sales/Order.entia
 entity Order {
     number: String unique,
 
@@ -64,50 +65,84 @@ entity Order {
         Captured { capturedAt: Instant, },
     },
 
-    transitions {
-        lifecycle: Draft -> Placed,
-        lifecycle: Draft | Placed -> Cancelled when payment is Unpaid,
-        payment: Unpaid -> Captured when lifecycle is Placed,
-    },
-
     invariant cancelledIsUnpaid {
         lifecycle is Cancelled implies payment is Unpaid,
     },
 }
 ```
 
-- The first state listed is where every entity starts.
 - Independent concerns get separate dimensions (lifecycle, payment,
   fulfillment), not one dimension with combined states.
-- A transition belongs to one dimension. Its `when` guard may only talk
-  about the other dimensions.
-- Write the business rule as an `invariant`. The compiler explores every
-  reachable combination of states and rejects the program if the rule can
-  break, showing the shortest sequence of transitions that breaks it. Fix
-  that by adding a guard to one of the transitions on the path, not by
-  weakening the invariant.
-- Warnings for unreachable states and transitions that can never fire
-  usually mean a missing transition or a contradictory guard.
 - A dimension is written like a field: `lifecycle: state { ... }`. The old
   keyword-first form `state lifecycle { ... }` is a syntax error.
-- Reading an `E0300`: `path` lists the steps from the initial state
-  (`dimension: From -> To`), `found` the state that breaks the rule. Pick the
-  step that should not have been allowed there and guard it with `when`.
+- Write the business rule as an `invariant`. The compiler explores every
+  reachable combination of states and rejects the program if the rule can
+  break, showing the shortest sequence of actions that breaks it.
+
+## Actions: the only way to create, change and delete
+
+Every mutation is an `action`, one per file, named `Entity.name` and stored
+next to the entity's file (no per-entity folder):
+
+```
+// sales/Order.open.entia
+action Order.open(number: String) new {
+    number: number,
+}
+
+// sales/Order.place.entia
+action Order.place(placement: Placement) {
+    lifecycle: Draft -> Placed { placement: placement, },
+}
+
+// sales/Order.cancel.entia
+action Order.cancel(reason: String) when payment is Unpaid {
+    lifecycle: Placed -> Cancelled { reason: reason, },
+}
+
+// sales/Order.capture.entia
+action Order.capture(at: Instant) when lifecycle is Placed {
+    payment: Unpaid -> Captured { capturedAt: at, },
+}
+
+// sales/Order.purge.entia
+action Order.purge() delete when lifecycle is Cancelled
+```
+
+- The file name is the dotted name: `Order.cancel.entia` holds
+  `action Order.cancel` (`E0213` otherwise), the entity must exist (`E0218`)
+  and its file must be in the same folder (`E0219`).
+- A change action holds moves (`dimension: From | Other -> To`) and field
+  edits (`field = param`, `list.append(param)`, `list.remove(param)`). It may
+  move several dimensions at once, but each only once. Its `when` guard may
+  only talk about dimensions it does not move (`E0207`).
+- Fields of the target state that exist with the same name and type in
+  every source state carry over (`Cancelled` keeps `placement` above). Every
+  other target field must be supplied from a parameter:
+  `To { field: param, }` (`E0223` names the missing ones).
+- Values in a body are parameters only, of a fitting type (`E0225`,
+  `E0226`); expressions come later.
+- A `new` action sets every top-level field and may pick a start state per
+  dimension (`lifecycle: Placed { placement: p, }`); unmentioned dimensions
+  start in their first state. The model checker starts from the start states
+  of all `new` actions (or the first states if there are none).
+- A `delete` action has no body and only an optional `when`.
+- Reading an `E0300`: `path` lists the steps, each an `action` with its
+  `moves` (`dimension`, `from`, `to`); the first step is the creating `new`
+  action when there is one (its moves have no `from`). `found` is the state
+  that breaks the rule. Pick the step that should not have been allowed and
+  guard its action with `when` (or split the action), rather than weakening
+  the invariant.
+- Warnings for unreachable states (`W0301`) and actions that can never fire
+  (`W0302`) usually mean a missing action or a contradictory guard.
+- An old `transitions` block is `E0220`. Run `entia fix <dir>` to move each
+  transition into its own action file (named `toTarget`, with parameters for
+  the target fields that do not carry), then rename the actions to verbs.
 
 ## Not yet available
 
 Commands, queries, functions, screens, permissions, `requires`/`where` on
-transitions, `in`, `rule`, `scope`, `audit`, nested state machines. Using
-them gives `E0900 not-yet-supported`. Do not work around it; leave the
-construct out.
-
-Coming in E3 (SPEC §7.12), not usable yet: the `transitions` block is
-replaced by top-level `action` declarations, one per file. An action's file
-is named after its dotted name and sits next to the entity's file, with no
-per-entity folder: `sales/Order.entia`, `sales/Order.confirm.entia`,
-`sales/Order.place.entia` (`E0213` if the file name and the declared name
-differ, `E0219` if the file is not beside the entity). `action Order.confirm(by: User) { lifecycle: Placed -> Confirmed {
-confirmedBy: by, }, }` changes an entity, `action Order.place(...) new {
-... }` creates one and sets its start states, and `action Order.purge()
-delete when lifecycle is Cancelled` deletes one. Commands will only call
-actions, never set fields.
+actions, `in`, `rule`, `scope`, `audit`, nested state machines, expressions
+in action bodies. Using them gives `E0900 not-yet-supported` (or a syntax
+error). Do not work around it; leave the construct out. Commands will call
+actions; they never set fields.

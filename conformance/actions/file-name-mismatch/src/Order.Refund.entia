@@ -1,0 +1,3 @@
+action Order.refund() {
+    payment: Paid -> Unpaid,
+}

@@ -1,13 +1,7 @@
 entity Order {
     lifecycle: state { Draft {}, Confirmed {}, Cancelled {}, },
     payment: state { Unpaid {}, Captured {}, Refunded {}, },
-    transitions {
-        lifecycle: Draft -> Confirmed,
-        lifecycle: Draft | Confirmed -> Cancelled,
-        payment: Unpaid -> Captured when lifecycle is Confirmed,
-        payment: Captured -> Refunded when lifecycle is Cancelled,
-        payment: Refunded -> Refunded,
-    },
+
     invariant refundedMeansCancelled {
         payment is Refunded implies lifecycle is Cancelled,
     },

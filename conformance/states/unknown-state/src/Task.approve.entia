@@ -1,0 +1,3 @@
+action Task.approve() {
+    review: Pending -> Approved,
+}

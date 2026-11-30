@@ -1,11 +1,12 @@
 import Entia.Core.Syntax
 
 /-!
-# State-graph semantics (SPEC.md §7.4–§7.8)
+# State-graph semantics (SPEC.md §7.4–§7.8, §7.12.5)
 
-TRUSTED DEFINITIONS: `AbsState`, `TagExpr.eval`, `Transition.enabled`,
-`Transition.fire`, `Step`, `Reachable`, `EntityDecl.Safe`. These are the
-semantics every checker is measured against; review them like spec text.
+TRUSTED DEFINITIONS: `AbsState`, `EntityDecl.initial`, `EntityDecl.initials`,
+`TagExpr.eval`, `Action.enabled`, `Action.fire`, `EntityDecl.changes`, `Step`,
+`Reachable`, `EntityDecl.Safe`. These are the semantics every checker is
+measured against; review them like spec text.
 -/
 
 namespace Entia.Core
@@ -13,8 +14,16 @@ namespace Entia.Core
 /-- Abstract state: one state index per dimension, in dimension order (§7.4). -/
 abbrev AbsState := List Nat
 
+/-- The default start state: every dimension in its first listed state (§7.6). -/
 def EntityDecl.initial (e : EntityDecl) : AbsState :=
   e.dims.map fun _ => 0
+
+/-- §7.6: the start states of the `new` actions, or the default start state
+when the entity declares none. -/
+def EntityDecl.initials (e : EntityDecl) : List AbsState :=
+  match e.creates with
+  | [] => [e.initial]
+  | cs => cs.map (·.start)
 
 /-- Well-formed abstract state: one in-range tag per dimension. -/
 def EntityDecl.WfState (e : EntityDecl) (σ : AbsState) : Prop :=
@@ -30,21 +39,29 @@ def TagExpr.eval (σ : AbsState) : TagExpr → Bool
   | .or a b => a.eval σ || b.eval σ
   | .lit b => b
 
-/-- §7.5: enabled when the dimension's tag is a source and the guard holds. -/
-def Transition.enabled (t : Transition) (σ : AbsState) : Bool :=
-  t.sources.contains (σ.getD t.dim 0) && t.guard.eval σ
+/-- §7.12.5: enabled when every moved dimension's tag is one of its move's
+sources and the guard holds. -/
+def Action.enabled (a : Action) (σ : AbsState) : Bool :=
+  a.moves.all (fun m => m.sources.contains (σ.getD m.dim 0)) && a.guard.eval σ
 
-def Transition.fire (t : Transition) (σ : AbsState) : AbsState :=
-  σ.set t.dim t.target
+/-- §7.12.5: every moved dimension takes its target. The front end moves a
+dimension at most once per action (E0222), so applying the moves in order is
+the same as applying them at once. Delete actions have no moves. -/
+def Action.fire (a : Action) (σ : AbsState) : AbsState :=
+  a.moves.foldl (fun σ m => σ.set m.dim m.target) σ
 
-/-- One step: exactly one enabled transition fires (§7.5). -/
+/-- The change actions: the actions that are steps (delete actions are not, §7.12.7). -/
+def EntityDecl.changes (e : EntityDecl) : List Action :=
+  e.actions.filter fun a => !a.delete
+
+/-- One step: exactly one enabled change action fires (§7.5, §7.12.5). -/
 inductive Step (e : EntityDecl) : AbsState → AbsState → Prop where
-  | fire (t : Transition) (σ : AbsState) :
-      t ∈ e.transitions → t.enabled σ = true → Step e σ (t.fire σ)
+  | fire (a : Action) (σ : AbsState) :
+      a ∈ e.changes → a.enabled σ = true → Step e σ (a.fire σ)
 
-/-- §7.6: reflexive-transitive closure of `Step` from the initial state. -/
+/-- §7.6: closure of the initial states under `Step`. -/
 inductive Reachable (e : EntityDecl) : AbsState → Prop where
-  | init : Reachable e e.initial
+  | init {σ} : σ ∈ e.initials → Reachable e σ
   | step {σ σ'} : Reachable e σ → Step e σ σ' → Reachable e σ'
 
 /-- §7.8: every invariant holds in every reachable state. -/
@@ -59,61 +76,83 @@ def TagExpr.WfIn (dims : List Dimension) : TagExpr → Prop
   | .or a b => a.WfIn dims ∧ b.WfIn dims
   | .lit _ => True
 
-/-- Well-formed entity: what the E1 checker guarantees before E2 runs
-(SPEC §6.1, §7.1, §7.3). Inputs that are not `Wf` are out of scope for the
-theorems and for differential testing. -/
+/-- A move whose dimension and states are in range. -/
+def Move.WfIn (dims : List Dimension) (m : Move) : Prop :=
+  ∃ h : m.dim < dims.length,
+    m.target < dims[m.dim].states.length ∧ ∀ s ∈ m.sources, s < dims[m.dim].states.length
+
+/-- Well-formed entity: what the front end guarantees before the model
+checker runs (SPEC §6.1, §7.1, §7.3, §7.12). Inputs that are not `Wf` are
+out of scope for the theorems and for differential testing. -/
 def EntityDecl.Wf (e : EntityDecl) : Prop :=
   (∀ d ∈ e.dims, d.states ≠ []) ∧
-  (∀ t ∈ e.transitions, ∃ h : t.dim < e.dims.length,
-    t.target < e.dims[t.dim].states.length ∧
-    (∀ s ∈ t.sources, s < e.dims[t.dim].states.length) ∧
-    t.guard.WfIn e.dims) ∧
+  (∀ a ∈ e.actions, (∀ m ∈ a.moves, m.WfIn e.dims) ∧ a.guard.WfIn e.dims) ∧
+  (∀ c ∈ e.creates, e.WfState c.start) ∧
   (∀ inv ∈ e.invariants, inv.expr.WfIn e.dims) ∧
   (e.invariants.map (·.name)).Nodup
 
-/-- A path is a list of transitions, each enabled where it is taken. -/
-def runPath : AbsState → List Transition → Option AbsState
+/-- A path is a list of actions, each enabled where it is taken. -/
+def runPath : AbsState → List Action → Option AbsState
   | σ, [] => some σ
-  | σ, t :: ts => if t.enabled σ then runPath (t.fire σ) ts else none
+  | σ, a :: as => if a.enabled σ then runPath (a.fire σ) as else none
 
-theorem initial_wf (e : EntityDecl) (hw : e.Wf) : e.WfState e.initial := by
-  refine ⟨by simp [EntityDecl.initial], ?_⟩
-  intro i h h'
-  simp only [EntityDecl.initial, List.getElem_map]
-  have hne := hw.1 _ (List.getElem_mem h')
-  exact List.length_pos_iff.mpr hne
+theorem initial_wf (e : EntityDecl) (hw : e.Wf) {σ : AbsState} (h : σ ∈ e.initials) :
+    e.WfState σ := by
+  cases hc : e.creates with
+  | nil =>
+    simp only [EntityDecl.initials, hc, List.mem_singleton] at h
+    subst h
+    refine ⟨by simp [EntityDecl.initial], ?_⟩
+    intro i h h'
+    simp only [EntityDecl.initial, List.getElem_map]
+    have hne := hw.1 _ (List.getElem_mem h')
+    exact List.length_pos_iff.mpr hne
+  | cons c cs =>
+    simp only [EntityDecl.initials, hc] at h
+    obtain ⟨c', hc', rfl⟩ := List.mem_map.1 h
+    exact hw.2.2.1 c' (by rw [hc]; exact hc')
+
+theorem fire_wf (e : EntityDecl) :
+    ∀ (ms : List Move) (σ : AbsState), (∀ m ∈ ms, m.WfIn e.dims) → e.WfState σ →
+      e.WfState (ms.foldl (fun σ m => σ.set m.dim m.target) σ)
+  | [], σ, _, h => h
+  | m :: ms, σ, hm, hσ => by
+    simp only [List.foldl_cons]
+    apply fire_wf e ms _ (fun m' h' => hm m' (List.mem_cons_of_mem _ h'))
+    obtain ⟨hlen, hin⟩ := hσ
+    obtain ⟨hd, htgt, -⟩ := hm m (by simp)
+    refine ⟨by simp [hlen], ?_⟩
+    intro i h h'
+    simp only [List.getElem_set]
+    split
+    · subst_vars; exact htgt
+    · exact hin i (by simpa using h) h'
 
 theorem step_preserves_wf (e : EntityDecl) (hw : e.Wf) {σ σ' : AbsState}
     (hσ : e.WfState σ) (hs : Step e σ σ') : e.WfState σ' := by
   cases hs with
-  | fire t _ ht _ =>
-    obtain ⟨hlen, hin⟩ := hσ
-    obtain ⟨hd, htgt, -⟩ := hw.2.1 t ht
-    refine ⟨by simp [Transition.fire, hlen], ?_⟩
-    intro i h h'
-    simp only [Transition.fire, List.getElem_set]
-    split
-    · subst_vars; exact htgt
-    · exact hin i (by simpa [Transition.fire] using h) h'
+  | fire a _ ha _ =>
+    have ha' : a ∈ e.actions := (List.mem_filter.1 ha).1
+    exact fire_wf e a.moves σ (hw.2.1 a ha').1 hσ
 
 theorem reachable_wf (e : EntityDecl) (hw : e.Wf) {σ : AbsState}
     (hr : Reachable e σ) : e.WfState σ := by
   induction hr with
-  | init => exact initial_wf e hw
+  | init h => exact initial_wf e hw h
   | step _ hs ih => exact step_preserves_wf e hw ih hs
 
 theorem runPath_reachable (e : EntityDecl) :
-    ∀ (path : List Transition) (σ σ' : AbsState),
-      Reachable e σ → (∀ t ∈ path, t ∈ e.transitions) →
+    ∀ (path : List Action) (σ σ' : AbsState),
+      Reachable e σ → (∀ a ∈ path, a ∈ e.changes) →
       runPath σ path = some σ' → Reachable e σ'
   | [], σ, σ', hr, _, h => by
     simp [runPath] at h; subst h; exact hr
-  | t :: ts, σ, σ', hr, hmem, h => by
+  | a :: as, σ, σ', hr, hmem, h => by
     simp only [runPath] at h
     split at h
     · next hen =>
-      exact runPath_reachable e ts _ σ' (.step hr (.fire t σ (hmem t (by simp)) hen))
-        (fun t' ht' => hmem t' (by simp [ht'])) h
+      exact runPath_reachable e as _ σ' (.step hr (.fire a σ (hmem a (by simp)) hen))
+        (fun a' ha' => hmem a' (by simp [ha'])) h
     · contradiction
 
 end Entia.Core
