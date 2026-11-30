@@ -5,3 +5,6 @@ import Entia.Core.Private
 import Entia.Examples
 import Entia.Core.OwnedLines
 import Entia.Core.Lines
+import Entia.Core.Run
+import Entia.Core.Tags
+import Entia.Core.RunProofs

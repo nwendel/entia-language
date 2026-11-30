@@ -14,6 +14,7 @@ inductive Ty where
   | list (elem : Ty)
   | option (elem : Ty)
   | valueRef (name : Name)
+  | entityRef (name : Name)
   | aggregateRef (name : Name)
   deriving Repr, DecidableEq
 

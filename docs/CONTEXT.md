@@ -614,10 +614,28 @@ future".
     values (`Tree { children: List<Tree> }`) need nothing special.
   - Wasmtime is linked into `entia` (only the Cranelift, runtime and GC
     features). The debug binary grew to 224 MB.
-  - Not done: the Lean executor as second implementation and its theorems
-    (PLAN W1, open obligations). Until then the generator is tested against
-    expected results written by hand and by running the same module in two
-    engines.
+- The Lean executor (W1b, 2026-11-30, SPEC §12.3, §12.7):
+  `proofs/Entia/Core/Run.lean` runs the run form; `entia --executor` uses
+  it instead of the compiled module, and the conformance suite and a
+  random differential test compare the two on every run. What the theorems
+  give a language user, in plain words:
+  - `fail_unchanged`: when an action in a command fails, nothing the
+    command did is kept.
+  - `exec_preserves_wf`: an action never leaves an aggregate in a state its
+    declaration does not have, and never gives two entities of a list the
+    same key.
+  - `exec_abstracts`: whatever a successful action does at run time is a
+    step the model checker looked at; running code cannot take a step the
+    checker never saw.
+  - `run_safe`: if the checker accepted the program, no command can produce
+    an aggregate that breaks an invariant.
+  The first two are proved outright. The last two are proved up to one
+  link that is still open: that the checker's count abstraction (none /
+  one / many) covers whole actions (PLAN W1b, open obligations). That link
+  is tested on every run by `--audit`. The WebAssembly generator itself is
+  not proved; it is compared with the Lean executor.
+  Claude's choice, to change freely: the reference executor is asked for
+  with a separate flag (`--executor`), not folded into `--model-checker`.
 - WASM spike verdict (2026-11-30, PLAN 1.4, partial): a hand-built WasmGC
   module (an `Order` struct, a `lifecycle` dimension as a struct hierarchy
   with one subtype per state, the action `place` as a function returning a

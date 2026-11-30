@@ -1293,14 +1293,18 @@ the operation on capped counts; `for each` exactly), `all_iff` and `any_iff`
 (a simulation carries safety from the counts to the real lists). Because
 the lowered aggregate is an ordinary `AggregateDecl`, `check_sound`,
 `check_complete` and `counterexample_valid` apply to it once it is
-well-formed. **Open obligations** (PLAN.md E5): that the lowered aggregate
-is well-formed (`lower_wf` in `Lines.lean`, stated, not proved), and that
-its steps are exactly the steps of the counted semantics of
-`OwnedLines.lean` for whole actions (not yet stated in Lean). Until they
-are proved,
-the lowering is tested: against an independent executor of §7.14.7 on 1,500
-random aggregates (`crates/entia_check/tests/differential.rs`), and Rust
-against Lean on the same aggregates and on every conformance case.
+well-formed. **Open obligations** (PLAN.md E5, W1b): that the lowered
+aggregate is well-formed (`lower_wf` in `Lines.lean`), and that it
+simulates whole actions on real lists of entity tags, the semantics
+`TStep` of `proofs/Entia/Core/Tags.lean`: every `new` action gives a
+lowered initial state (`lower_init`), a lowered expression reads the counts
+as the expression reads the lists (`lower_expr`), and a successful action
+is a lowered step (`lower_steps`). All four are stated, not proved. Until
+they are proved, the lowering is tested: against an independent executor of
+§7.14.7 on 1,500 random aggregates
+(`crates/entia_check/tests/differential.rs`), Rust against Lean on the same
+aggregates and on every conformance case, and by the audit of §12.7 on
+every aggregate that a conformance run case or a random command produces.
 
 Private actions (§7.13), proved in `proofs/Entia/Core/Private.lean` for
 bodies of moves and calls (Core v2's `PAction`):
@@ -1327,9 +1331,10 @@ Theorem statements (all proved; see `proofs/Entia/Core/StateGraph.lean` and
 needs. The **run form** adds it: `entia core <dir> --run` prints, for an
 accepted program, `{ "values", "entities", "aggregates", "commands" }` with
 `values` and `entities` as in Core. It is what the code generator compiles
-(§12.5) and what a second executor reads. Until a second implementation
-reads it, the Rust definitions in `crates/entia_check/src/run.rs` are its
-definition; in short:
+(§12.5) and what the reference executor reads (§12.7). It is defined
+identically in `crates/entia_check/src/run.rs` (Rust, which serializes it)
+and `proofs/Entia/Core/Run.lean` (Lean, which gives it its meaning);
+in short:
 
 ```
 Val      ::= Param ParamIndex | Some ParamIndex         -- Some: wrapped into an Option field
@@ -1424,12 +1429,33 @@ followed in order, and the first thing that fails decides the failure:
    step 1.
 
 A failed action changes nothing (§7.15). Which failure is reported when
-several would apply follows from the order above. That a successful run of
-an action is exactly one step of the checked state graph (§7.5, §7.14.7),
-so that a program the checker accepts never produces an aggregate that
-breaks an invariant, is the obligation `exec_abstracts` (PLAN W1);
-it is stated for the Lean executor when that exists and is tested until
-then.
+several would apply follows from the order above.
+
+This section is `exec` in `proofs/Entia/Core/Run.lean`, the reference
+executor (§12.7). What is stated about it, in
+`proofs/Entia/Core/RunProofs.lean`:
+
+- `fail_unchanged` (proved): when a member fails, the run ends there with
+  that failure and no aggregate is kept.
+- `exec_preserves_wf` (proved): a successful action turns a well-formed
+  aggregate (every state one its declaration has, the keys of every owned
+  list distinct) into a well-formed aggregate.
+- `exec_tags` (proved): a successful action does to the tags and to the
+  entities of the owned lists exactly what its body as written says
+  (`proofs/Entia/Core/Tags.lean`: the action on real lists of entity tags,
+  without data); data decides only which entity a key names.
+- `exec_abstracts`: a successful action is exactly one step of the checked
+  state graph (§7.5, §11.2). `run_safe`: when the checker accepts an
+  aggregate, no command produces one that breaks an invariant. Both are
+  proved from `exec_tags` and the open obligations of §11.2 (that the
+  lowered aggregate simulates whole actions on real lists), so they are as
+  strong as those; until they are proved, the audit of §12.7 tests them on
+  every run of the conformance suite and of the differential test.
+
+The theorems assume what the front end guarantees (`RStmt.Ok`, `RunOk`,
+`RAggregate.Checked`): `E0222` and `E0234` along the branch path taken,
+owned lists that are distinct fields and never assigned, keys that are
+never assigned, and entities that are new where they are appended.
 
 12.3.1 **Equality.** `Bool` and `Int` are equal by value; `String`, `Date`
 and `Instant` by their text; `Decimal` by numeric value (`12.50` equals
@@ -1516,3 +1542,30 @@ no parameters, no result of its own, no `load`, and there is no store.
 Negative numbers, arithmetic and conditions on data are not in the language
 yet (§7.10, §7.14.6), so `Int` overflow cannot happen. A reference to an
 aggregate that a later member deletes stays as it is (§7.12.7).
+
+12.7 **A second executor (W1b).** `entia --executor "<command>" run <dir>
+<command> [--trace] [--compact]` checks the program as §12.1 says and then
+runs the command with an external executor instead of the compiled module:
+`<command> run <name> [--trace]` gets, on stdin, the run form (§11.3) as
+JSON with one more member per aggregate, `"invariants"` as in Core (§11.1),
+and prints the result (§12.4) as compact JSON; `entia` prints it and sets
+the exit code as in §12.1. `proofs/Main.lean` (`entia-ref run`) is the
+reference executor: it runs `Entia.Run.run` of
+`proofs/Entia/Core/Run.lean`, the Lean definition of §12.2–§12.3. Reading
+JSON, turning literals into values (a reference becomes the id its let
+gets, known before the run) and printing are not part of the verified
+definitions.
+
+With `entia --audit --executor ...` the executor is started with `--audit`
+before `run` and also checks the run against the model checker's state
+graph (§12.3): the Lean checker accepts every aggregate as the run form has
+it; every aggregate a `new` action makes is an initial state of the lowered
+aggregate (§11.2); every successful change action is a step of it, taken
+by one of that action's own flat actions; every invariant holds on every
+aggregate produced, and its lowered form reads the counts the same. A run
+that contradicts one of these prints what it found on stderr and exits
+with 3.
+
+The conformance suite runs every run case on both executors, with the
+audit; `crates/entia_cli/tests/run_differential.rs` does the same for
+random programs and commands.

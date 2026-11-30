@@ -112,11 +112,11 @@ forward; the phase list below stays the full map.
       1. `lower_wf` (`Lines.lean`, stated with `sorry`): lowering a
          well-formed aggregate gives a well-formed `AggregateDecl`, the
          assumption of `check_sound`.
-      2. `lower_steps` (not yet stated): the steps of the lowered aggregate
-         are exactly the steps of the counted semantics for whole actions
-         (calls, branches, `fail`, by-key groups, `for each`). It needs
-         that semantics in Lean; `OwnedLines.lean` has it per operation.
-         W1's `exec_abstracts` should be stated against it.
+      2. `lower_steps`: a successful run of a whole action (calls,
+         branches, `fail`, by-key groups, `for each`) on real lists is a
+         step of the lowered aggregate. Stated in W1b against the
+         semantics `TStep` of `Tags.lean`, with `lower_init` and
+         `lower_expr`; not proved (see W1b).
       3. The per-aggregate limit of 8 entity tags is a performance limit of
          the count abstraction (3^tags states, 3^tags steps per `for each`),
          not a language rule; lift it with a smarter encoding.
@@ -147,19 +147,59 @@ forward; the phase list below stays the full map.
       all of it starting the debug binary with Wasmtime; no budget set yet.
       `--unchecked` was dropped: nothing needs it.
       **Open obligations (tracked like failing tests):**
-      1. W1b: the Lean executor (`exec` on the run form, `entia-ref run`) as
-         the second implementation, with every run case compared and a
-         differential test over random commands. Until it exists the code
-         generator is tested only against expected results written by hand.
-      2. Theorems, not yet stated because they need `exec`:
-         `exec_abstracts` (a successful action is exactly one step of the
-         lowered state graph, SPEC §12.3), `exec_preserves_wf`, `run_safe`
-         (an accepted program never produces an aggregate that breaks an
-         invariant), `fail_unchanged`.
+      1. (Done in W1b.) The Lean executor as the second implementation.
+      2. (Stated in W1b; see there for what is proved.) The theorems.
       3. A `new` action trusts its arguments: distinct keys in an owned list
          are checked on the literals (`E0246`), not by the generated code.
          It must become a runtime check when arguments stop being literals.
-      4. Fresh-eyes review (rule 4) of the code generator and of SPEC §12.
+         (`Produced.create` in `RunProofs.lean` assumes exactly this.)
+      4. Fresh-eyes review (rule 4) of the code generator and of SPEC §12:
+         NOT DONE (see W1b, obligation 5).
+
+- [x] W1b The Lean executor and what is proved about running code (SPEC
+      §12.3, §12.7). Done 2026-11-30:
+      `proofs/Entia/Core/Run.lean` is the reference executor (`exec`,
+      `run`) on the run form; `entia-ref run` exposes it and `entia
+      --executor "<command>" run` uses it in place of the compiled module.
+      Every run case passes on WebAssembly and on Lean (153 cases, 23 run
+      entries); `crates/entia_cli/tests/run_differential.rs` generates
+      random programs and commands (25 programs by default; 150 programs,
+      1,653 runs compared by hand without a difference).
+      Proved, without `sorry` (`RunProofs.lean`): `fail_unchanged`,
+      `exec_preserves_wf`, and `exec_tags` (running code does to tags and
+      owned lists what the body as written says, `Tags.lean`).
+      `exec_abstracts` and `run_safe` are proved from `exec_tags`,
+      `check_sound` and the open obligations below.
+      The dependencies of the workspace are now built optimized in the dev
+      profile (Wasmtime compiled a module in 0.6–2 s unoptimized; now 0.07 s
+      for `entia run examples/orders shipOrder`).
+      **Open obligations (tracked like failing tests):**
+      1. `lower_init`, `lower_expr`, `lower_steps` (`Tags.lean`, stated with
+         `sorry`) and `lower_wf` (`Lines.lean`, from E5): the lowered
+         aggregate simulates whole actions on real lists of entity tags.
+         This is E5's obligation 2, now stated. `run_safe` and
+         `exec_abstracts` rest on them. Tested until proved: `entia --audit
+         --executor` checks all of them on every aggregate a run produces
+         (conformance run cases and the random commands).
+      2. The theorems assume what the front end guarantees (`RStmt.Ok`,
+         `RunOk`, `RAggregate.Checked`: `E0222`, `E0234`, keys and owned
+         lists never assigned, appended entities new). That the Rust front
+         end does guarantee it, and that the run form is the expansion of
+         the Core program the Rust checker checked, is not proved; the
+         audit re-checks the run form with the Lean checker on every run.
+      3. The code generator is tested against the Lean executor, not
+         proved (Phase F).
+      4. Found while testing, not fixed: a body member that starts with
+         `if (` parses as a call to an action named `if` (SPEC §3), so a
+         condition after `if` cannot start with a parenthesis.
+      5. Fresh-eyes review NOT DONE (started, stopped to save credits,
+         2026-11-30): rule 4 for `crates/entia_codegen` and SPEC §12, and
+         rule 7 for the new trusted definitions and theorem statements
+         (`Run.lean`, `Tags.lean`, the end of `RunProofs.lean`, and
+         whether `lower_init` / `lower_expr` / `lower_steps` are true as
+         stated). Corners the random test does not generate: nested
+         options and boxes, recursive values, results over 64 KiB,
+         `carryOption`.
 
 Composed views (4.4) are on hold (Niklas, 2026-11-30): designed, not
 scheduled in this track. They stay in Phase 4 with the editor.

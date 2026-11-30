@@ -1,0 +1,465 @@
+import Entia.Core.Lines
+
+/-!
+# Running a command: the reference executor (SPEC.md §11.3, §12, W1b)
+
+The run form of a program (SPEC.md §11.3) and its execution (§12.2–§12.3) on
+real data: aggregates with fields, state fields and owned lists of entities.
+This is the second implementation of `entia run`: the code generator
+(`crates/entia_codegen`, WebAssembly) is compared with it on every run case
+of the conformance suite and on random commands.
+
+TRUSTED DEFINITIONS: `Value`, `Value.eq`, the run form (`Val`, `Fill`,
+`Payload`, `EStmt`, `RStmt`, `RAction`, `RCreate`, `REntity`, `RAggregate`,
+`Step`, `Command`), `evalOn`, `exec`, `create`, `runSteps` and `run`. They are
+the meaning of §12.2 and §12.3; review them like spec text. What is proved
+about them is in `RunProofs.lean`.
+
+Not modelled here (done by the unverified glue of `Main.lean`): JSON, and
+turning a command's literals into values (a literal is typed by the
+parameter it is given for, §7.16.3; a reference becomes the id its let gets,
+which is known before the run because every let creates exactly one
+aggregate and nothing else does).
+-/
+
+namespace Entia.Run
+open Entia.Core
+
+/-! ## Values -/
+
+/-- A value at run time. `text` is a `String`, `Date` or `Instant`; `dec` a
+`Decimal` with its digits as written; an `entity` has its fields and, per
+dimension, the state it is in with that state's fields. -/
+inductive Value where
+  | bool (b : Bool)
+  | int (n : Int)
+  | text (s : String)
+  | dec (digits : String)
+  | none
+  | some (v : Value)
+  | list (items : List Value)
+  | record (name : Name) (fields : List Value)
+  | entity (name : Name) (fields : List Value) (dims : List (Nat × List Value))
+  | ref (aggregate : Name) (id : Nat)
+  deriving Repr, Inhabited
+
+/-- A dimension at run time: the index of its state and that state's fields. -/
+abbrev DimVal := Nat × List Value
+
+/-- The integer digits without leading zeros and the fraction digits without
+trailing zeros: two decimals are the same number when these agree. -/
+def decNorm (digits : String) : List Char × List Char :=
+  let parts := digits.splitOn "."
+  ((parts.getD 0 "").toList.dropWhile (· == '0'),
+   ((parts.getD 1 "").toList.reverse.dropWhile (· == '0')).reverse)
+
+mutual
+/-- Equality (SPEC §12.3.1). Entities are never compared as wholes: an entity
+is found by its key. -/
+def Value.eq : Value → Value → Bool
+  | .bool a, .bool b => a == b
+  | .int a, .int b => a == b
+  | .text a, .text b => a == b
+  | .dec a, .dec b => decNorm a == decNorm b
+  | .none, .none => true
+  | .some a, .some b => Value.eq a b
+  | .list as, .list bs => Value.eqAll as bs
+  | .record _ as, .record _ bs => Value.eqAll as bs
+  | .ref _ a, .ref _ b => a == b
+  | _, _ => false
+
+def Value.eqAll : List Value → List Value → Bool
+  | [], [] => true
+  | a :: as, b :: bs => Value.eq a b && Value.eqAll as bs
+  | _, _ => false
+end
+
+def Value.items : Value → List Value
+  | .list vs => vs
+  | _ => []
+
+/-- An entity taken apart. -/
+structure Ent where
+  name : Name := ""
+  fields : List Value := []
+  dims : List DimVal := []
+  deriving Repr, Inhabited
+
+def Value.toEnt : Value → Ent
+  | .entity name fields dims => ⟨name, fields, dims⟩
+  | _ => {}
+
+def Ent.toValue (e : Ent) : Value := .entity e.name e.fields e.dims
+
+/-- An aggregate at run time (§12.2): its id, fields and dimensions. -/
+structure AggVal where
+  id : Nat
+  fields : List Value
+  dims : List DimVal
+  deriving Repr, Inhabited
+
+/-- The state a dimension is in. -/
+def stateOf (dims : List DimVal) (d : Nat) : Nat := (dims.getD d (0, [])).1
+
+/-! ## The run form (SPEC §11.3) -/
+
+inductive Val where
+  | param (p : Nat)
+  | some (p : Nat)
+  deriving Repr, Inhabited
+
+inductive Fill where
+  | param (p : Nat)
+  | carry
+  /-- §7.12.3.1: into an `Option<T>` field, from a `T`, an `Option<T>` or nothing. -/
+  | carryOption
+  deriving Repr, Inhabited
+
+inductive Payload where
+  | param (p : Nat)
+  | entity (field : Nat)
+  deriving Repr, Inhabited
+
+/-- A change of one entity: a member of `for each`, where a move is a filter. -/
+inductive EStmt where
+  | move (dim : Nat) (sources : List Nat) (target : Nat) (fill : List Fill)
+  | set (field : Nat) (value : Val)
+  | ite (cond : LExpr) (thn els : List EStmt)
+  | fail (name : Name) (payload : List (Name × Payload))
+  deriving Repr, Inhabited
+
+/-- A member of an expanded body. `at` of §11.3 is `atMove` or `atSet`. -/
+inductive RStmt where
+  | move (dim : Nat) (sources : List Nat) (target : Nat) (fill : List Fill)
+  | set (field : Nat) (value : Val)
+  | append (field param : Nat)
+  | remove (field param : Nat)
+  | add (list param : Nat)
+  | drop (list key : Nat)
+  | atMove (list key dim : Nat) (sources : List Nat) (target : Nat) (fill : List Fill)
+  | atSet (list key field : Nat) (value : Val)
+  | forEach (list : Nat) (body : List EStmt)
+  | ite (cond : LExpr) (thn els : List RStmt)
+  | fail (name : Name) (payload : List (Name × Payload))
+  deriving Repr, Inhabited
+
+structure RAction where
+  name : Name := ""
+  delete : Bool := false
+  guards : List LExpr := []
+  body : List RStmt := []
+  deriving Repr, Inhabited
+
+structure RCreate where
+  name : Name := ""
+  fields : List Val := []
+  /-- Per dimension: the start state and the parameter of each of its fields. -/
+  start : List (Nat × List Nat) := []
+  deriving Repr, Inhabited
+
+/-- What execution needs of an entity: its key field and its dimensions. -/
+structure REntity where
+  name : Name := ""
+  key : Nat := 0
+  dims : List Dimension := []
+  deriving Repr, Inhabited
+
+structure RAggregate where
+  name : Name := ""
+  dims : List Dimension := []
+  /-- The owned lists: the field that holds each, and its entity. -/
+  lists : List (Nat × REntity) := []
+  creates : List RCreate := []
+  actions : List RAction := []
+  deriving Repr, Inhabited
+
+/-- A member of a command, its literals already values. -/
+inductive Step where
+  | create (bind aggregate create : Nat) (args : List Value)
+  | call (target aggregate action : Nat) (args : List Value)
+  deriving Repr, Inhabited
+
+structure Command where
+  name : Name := ""
+  /-- Per let, the index of its aggregate. -/
+  lets : List Nat := []
+  steps : List Step := []
+  deriving Repr, Inhabited
+
+/-! ## Running an action (SPEC §12.3) -/
+
+structure Failure where
+  name : Name
+  fields : List (Name × Value) := []
+  deriving Repr, Inhabited
+
+def notEnabled : Failure := ⟨"NotEnabled", []⟩
+
+def RAggregate.listField (r : RAggregate) (l : Nat) : Nat := (r.lists.getD l default).1
+
+def RAggregate.entity (r : RAggregate) (l : Nat) : REntity := (r.lists.getD l default).2
+
+/-- The entities of owned list `l` of `a`; an index that is not an owned
+list has none. -/
+def RAggregate.entities (r : RAggregate) (a : AggVal) (l : Nat) : List Value :=
+  match r.lists[l]? with
+  | some (field, _) => (a.fields.getD field .none).items
+  | none => []
+
+def RAggregate.setList (r : RAggregate) (a : AggVal) (l : Nat) (items : List Value) : AggVal :=
+  match r.lists[l]? with
+  | some (field, _) => { a with fields := a.fields.set field (.list items) }
+  | none => a
+
+/-- A tag expression on the aggregate before the step and, inside `for
+each`, on the loop's entity before the step (§7.7, §7.14.5). -/
+def evalOn (r : RAggregate) (a : AggVal) (entity : Option (List DimVal)) : LExpr → Bool
+  | .is d ss => ss.contains (stateOf a.dims d)
+  | .not e => !(evalOn r a entity e)
+  | .and x y => evalOn r a entity x && evalOn r a entity y
+  | .or x y => evalOn r a entity x || evalOn r a entity y
+  | .lit b => b
+  | .all l d ss => (r.entities a l).all fun e => ss.contains (stateOf e.toEnt.dims d)
+  | .any l d ss => (r.entities a l).any fun e => ss.contains (stateOf e.toEnt.dims d)
+  | .line d ss =>
+    match entity with
+    | some dims => ss.contains (stateOf dims d)
+    | none => false
+
+def arg (args : List Value) (p : Nat) : Value := args.getD p .none
+
+def Val.eval (args : List Value) : Val → Value
+  | .param p => arg args p
+  | .some p => .some (arg args p)
+
+/-- The position of the first element that satisfies `p`. -/
+def findIdx {α : Type} (p : α → Bool) : List α → Option Nat
+  | [] => none
+  | x :: xs => if p x then some 0 else (findIdx p xs).map (· + 1)
+
+/-- The fields of target state `target` of dimension `dim` (§7.12.3): from
+the arguments, or carried by name from the state the dimension was in; as
+an option (§7.12.3.1), a carried field of another type than the target's is
+a `T` and gets wrapped, and a state without the field gives `none`. -/
+def fillFields (decl : List Dimension) (old : List DimVal) (args : List Value)
+    (dim target : Nat) (fill : List Fill) : List Value :=
+  let states := (decl.getD dim ⟨"", []⟩).states
+  let (from_, held) := old.getD dim (0, [])
+  let source := (states.getD from_ { name := "" }).fields
+  ((states.getD target { name := "" }).fields.zip fill).map fun (field, how) =>
+    match how with
+    | .param p => arg args p
+    | .carry =>
+      match findIdx (fun (g : Field) => g.name == field.name) source with
+      | some i => held.getD i .none
+      | none => .none
+    | .carryOption =>
+      match findIdx (fun (g : Field) => g.name == field.name) source with
+      | some i =>
+        if (source.getD i field).ty = field.ty then held.getD i .none
+        else .some (held.getD i .none)
+      | none => .none
+
+def setDim (dims : List DimVal) (decl : List Dimension) (old : List DimVal) (args : List Value)
+    (dim target : Nat) (fill : List Fill) : List DimVal :=
+  dims.set dim (target, fillFields decl old args dim target fill)
+
+def payloadOf (args : List Value) (entity : Option Ent) (payload : List (Name × Payload)) :
+    List (Name × Value) :=
+  payload.map fun (name, p) =>
+    (name, match p with
+      | .param i => arg args i
+      | .entity f =>
+        match entity with
+        | some e => e.fields.getD f .none
+        | none => .none)
+
+mutual
+/-- One member of `for each` on one entity: `before` is the entity before
+the step, which every condition, source and carried field reads; `cur` is
+the entity being built. -/
+def execE (r : RAggregate) (decl : List Dimension) (a : AggVal) (args : List Value)
+    (before : Ent) : EStmt → Ent → Except Failure Ent
+  | .move d ss t fill, cur =>
+    if ss.contains (stateOf before.dims d) then
+      .ok { cur with dims := setDim cur.dims decl before.dims args d t fill }
+    else .ok cur
+  | .set f v, cur => .ok { cur with fields := cur.fields.set f (v.eval args) }
+  | .ite c thn els, cur =>
+    if evalOn r a (some before.dims) c then execEs r decl a args before thn cur
+    else execEs r decl a args before els cur
+  | .fail name payload, _ => .error ⟨name, payloadOf args (some before) payload⟩
+
+def execEs (r : RAggregate) (decl : List Dimension) (a : AggVal) (args : List Value)
+    (before : Ent) : List EStmt → Ent → Except Failure Ent
+  | [], cur => .ok cur
+  | s :: rest, cur =>
+    match execE r decl a args before s cur with
+    | .ok next => execEs r decl a args before rest next
+    | .error f => .error f
+end
+
+/-- `for each`: every entity of the list before the step, in list order;
+the first entity that reaches a `fail` ends the action. -/
+def eachEntity (r : RAggregate) (decl : List Dimension) (a : AggVal) (args : List Value)
+    (body : List EStmt) : List Value → Except Failure (List Value)
+  | [] => .ok []
+  | v :: rest =>
+    match execEs r decl a args v.toEnt body v.toEnt with
+    | .error f => .error f
+    | .ok e =>
+      match eachEntity r decl a args body rest with
+      | .error f => .error f
+      | .ok done => .ok (e.toValue :: done)
+
+/-- The position of the entity with key `key`. -/
+def findKey (entity : REntity) (items : List Value) (key : Value) : Option Nat :=
+  findIdx (fun v => (v.toEnt.fields.getD entity.key .none).eq key) items
+
+mutual
+/-- One member of an expanded body (§12.3, 2). `a` is the aggregate before
+the step: every condition, every source of a move, every carried field and
+every list is read from it. `cur` is the result being built. -/
+def execS (r : RAggregate) (a : AggVal) (args : List Value) : RStmt → AggVal → Except Failure AggVal
+  | .move d ss t fill, cur =>
+    if ss.contains (stateOf a.dims d) then
+      .ok { cur with dims := setDim cur.dims r.dims a.dims args d t fill }
+    else .error notEnabled
+  | .set f v, cur => .ok { cur with fields := cur.fields.set f (v.eval args) }
+  | .append f p, cur =>
+    .ok { cur with fields := cur.fields.set f (.list ((a.fields.getD f .none).items ++ [arg args p])) }
+  | .remove f p, cur =>
+    let old := (a.fields.getD f .none).items
+    match findIdx (fun v => v.eq (arg args p)) old with
+    | some i => .ok { cur with fields := cur.fields.set f (.list (old.eraseIdx i)) }
+    | none => .ok cur
+  | .add l p, cur =>
+    let old := r.entities a l
+    let key := (arg args p).toEnt.fields.getD (r.entity l).key .none
+    match findKey (r.entity l) old key with
+    | some _ => .error ⟨"DuplicateKey", [("key", key)]⟩
+    | none => .ok (r.setList cur l (old ++ [arg args p]))
+  | .drop l k, cur =>
+    let old := r.entities a l
+    match findKey (r.entity l) old (arg args k) with
+    | none => .error ⟨"NotFound", [("key", arg args k)]⟩
+    | some i => .ok (r.setList cur l (old.eraseIdx i))
+  | .atMove l k d ss t fill, cur =>
+    match findKey (r.entity l) (r.entities a l) (arg args k) with
+    | none => .error ⟨"NotFound", [("key", arg args k)]⟩
+    | some i =>
+      let before := ((r.entities a l).getD i .none).toEnt
+      if ss.contains (stateOf before.dims d) then
+        let now := r.entities cur l
+        let e := (now.getD i .none).toEnt
+        .ok (r.setList cur l (now.set i
+          { e with dims := setDim e.dims (r.entity l).dims before.dims args d t fill }.toValue))
+      else .error notEnabled
+  | .atSet l k f v, cur =>
+    match findKey (r.entity l) (r.entities a l) (arg args k) with
+    | none => .error ⟨"NotFound", [("key", arg args k)]⟩
+    | some i =>
+      let now := r.entities cur l
+      let e := (now.getD i .none).toEnt
+      .ok (r.setList cur l (now.set i { e with fields := e.fields.set f (v.eval args) }.toValue))
+  | .forEach l body, cur =>
+    match eachEntity r (r.entity l).dims a args body (r.entities a l) with
+    | .error f => .error f
+    | .ok items => .ok (r.setList cur l items)
+  | .ite c thn els, cur =>
+    if evalOn r a none c then execSs r a args thn cur else execSs r a args els cur
+  | .fail name payload, _ => .error ⟨name, payloadOf args none payload⟩
+
+def execSs (r : RAggregate) (a : AggVal) (args : List Value) :
+    List RStmt → AggVal → Except Failure AggVal
+  | [], cur => .ok cur
+  | s :: rest, cur =>
+    match execS r a args s cur with
+    | .ok next => execSs r a args rest next
+    | .error f => .error f
+end
+
+/-- The first guard that is false decides `NotEnabled` (§12.3, 1). -/
+def guardsHold (r : RAggregate) (a : AggVal) (guards : List LExpr) : Bool :=
+  guards.all fun g => evalOn r a none g
+
+/-- §12.3: runs action `act` on `a`. The result is the new aggregate, `none`
+for a delete action, or the failure. -/
+def exec (r : RAggregate) (act : RAction) (a : AggVal) (args : List Value) :
+    Except Failure (Option AggVal) :=
+  if guardsHold r a act.guards then
+    if act.delete then .ok none
+    else
+      match execSs r a args act.body a with
+      | .ok result => .ok (some result)
+      | .error f => .error f
+  else .error notEnabled
+
+/-- §12.2: a `new` action. Every field from the arguments, every dimension
+in the action's start state. -/
+def create (c : RCreate) (id : Nat) (args : List Value) : AggVal :=
+  { id,
+    fields := c.fields.map (·.eval args),
+    dims := c.start.map fun (state, fields) => (state, fields.map (arg args)) }
+
+/-! ## Running a command (SPEC §12.2) -/
+
+/-- What a run holds: per let its aggregate (none before its member ran and
+after a delete), and per aggregate type the number of ids given out. -/
+structure Store where
+  lets : List (Option AggVal) := []
+  made : List Nat := []
+  deriving Repr, Inhabited
+
+inductive Traced where
+  /-- The aggregate (of type `aggregate`) as it is after the member. -/
+  | aggregate (aggregate : Nat) (value : AggVal)
+  /-- The id of the aggregate a delete action removed. -/
+  | deleted (aggregate : Nat) (id : Nat)
+  deriving Repr, Inhabited
+
+/-- One member: the store after it and its trace entry, or the failure. -/
+def runStep (program : List RAggregate) (store : Store) : Step → Except Failure (Store × Traced)
+  | .create bind aggregate c args =>
+    let r := program.getD aggregate {}
+    let id := store.made.getD aggregate 0 + 1
+    let made := create (r.creates.getD c {}) id args
+    .ok ({ lets := store.lets.set bind (some made), made := store.made.set aggregate id },
+         .aggregate aggregate made)
+  | .call target aggregate action args =>
+    let r := program.getD aggregate {}
+    match store.lets.getD target none with
+    | none => .error ⟨"Gone", []⟩  -- ruled out by E0240 and E0244
+    | some a =>
+      match exec r (r.actions.getD action {}) a args with
+      | .error f => .error f
+      | .ok (some result) =>
+        .ok ({ store with lets := store.lets.set target (some result) }, .aggregate aggregate result)
+      | .ok none =>
+        .ok ({ store with lets := store.lets.set target none }, .deleted aggregate a.id)
+
+/-- The result of a command (§12.4), before it is written as JSON. -/
+structure Outcome where
+  /-- The 1-based number of the member that failed, and its failure. -/
+  failure : Option (Nat × Failure) := none
+  trace : List (Nat × Traced) := []
+  /-- The aggregates that exist at the end, per let. -/
+  aggregates : List (Option AggVal) := []
+  deriving Repr, Inhabited
+
+/-- The members in order; `number` is the 1-based number of the next one.
+A failing member ends the run and nothing is kept (§12.2). -/
+def runSteps (program : List RAggregate) :
+    List Step → Nat → Store → List (Nat × Traced) → Outcome
+  | [], _, store, trace => { trace := trace.reverse, aggregates := store.lets }
+  | step :: rest, number, store, trace =>
+    match runStep program store step with
+    | .error f => { failure := some (number, f), trace := trace.reverse, aggregates := [] }
+    | .ok (next, entry) => runSteps program rest (number + 1) next ((number, entry) :: trace)
+
+/-- §12.2: a run starts with no aggregates. -/
+def run (program : List RAggregate) (command : Command) : Outcome :=
+  runSteps program command.steps 1
+    { lets := command.lets.map fun _ => none, made := program.map fun _ => 0 } []
+
+end Entia.Run

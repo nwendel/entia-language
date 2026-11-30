@@ -58,11 +58,14 @@ target/debug/entia-conformance --impl target/debug/entia
 
 The runner calls `<impl> check <case>/src --format json` for every case. Any
 command with that interface can be tested. The second implementation is the
-Rust front end with the Lean reference model checker (SPEC.md §11.1):
+Rust front end with the Lean reference model checker (SPEC.md §11.1) and,
+for the run cases, the Lean reference executor with its audit (SPEC.md
+§12.7):
 
 ```
 (cd proofs && lake build)
-target/debug/entia-conformance --impl "target/debug/entia --model-checker proofs/.lake/build/bin/entia-ref"
+ref=$PWD/proofs/.lake/build/bin/entia-ref
+target/debug/entia-conformance --impl "target/debug/entia --audit --model-checker $ref --executor $ref"
 ```
 
 `scripts/check.sh` runs every case on both.

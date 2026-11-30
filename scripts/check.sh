@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The one pass/fail command: formatting, lints, unit tests, conformance on
 # both implementations (Rust, and the Rust front end with the Lean reference
-# model checker), the Lean build, and the open proof obligations.
+# model checker and executor), the Lean build, and the open proof obligations.
 # CI runs exactly this.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -16,8 +16,8 @@ if command -v lake >/dev/null 2>&1; then
   ENTIA_REF="$reference" cargo test --workspace --quiet
   echo "conformance: Rust implementation"
   target/debug/entia-conformance --impl target/debug/entia
-  echo "conformance: Rust front end + Lean reference model checker"
-  target/debug/entia-conformance --impl "target/debug/entia --model-checker $reference"
+  echo "conformance: Rust front end + Lean reference model checker and executor (audited)"
+  target/debug/entia-conformance --impl "target/debug/entia --audit --model-checker $reference --executor $reference"
   # Open obligations are tracked like failing tests. The model checker's
   # obligations (Check.lean) are closed; a new `sorry` there fails the build.
   sorries=$(grep -rn --include='*.lean' -w 'sorry' proofs/Entia | grep -v '^\s*--' || true)

@@ -24,6 +24,8 @@ fn scratch(name: &str) -> PathBuf {
 #[test]
 fn usage_errors_exit_2() {
     assert_eq!(entia(&[]).0, 2);
+    assert_eq!(entia(&["--executor"]).0, 2);
+    assert_eq!(entia(&["--audit", "--executor", " ", "run", ".", "x"]).0, 2);
     assert_eq!(entia(&["build"]).0, 2);
     assert_eq!(entia(&["format"]).0, 2);
 }

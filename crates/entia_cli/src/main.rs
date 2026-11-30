@@ -11,13 +11,18 @@
 //! - `entia --model-checker "<command>" check ...` (SPEC.md §11.1): runs the
 //!   state checks of §7.8–§7.9 with an external model checker instead of the
 //!   built-in one (the conformance suite uses this to run the Lean reference).
+//! - `entia build <dir>` and `entia run <dir> <command>` (SPEC.md §12.1):
+//!   compile an accepted program to WebAssembly and run a command.
+//! - `entia --executor "<command>" run ...` (SPEC.md §12.7): runs the command
+//!   with an external executor of the run form instead of the compiled
+//!   module (the conformance suite uses this to run the Lean reference).
 
 use entia_diagnostics::{Diagnostic, Report, Verdict};
 use entia_syntax::{ParsedFile, parse_source};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-const USAGE: &str = "usage: entia [--model-checker \"<command>\"] check <dir> [--format json|text]\n       entia format [--check] <path>...\n       entia fix <dir>\n       entia core <dir> [--run]\n       entia build <dir> [-o <file.wasm>]\n       entia run <dir> <command> [--trace] [--compact]";
+const USAGE: &str = "usage: entia [--audit] [--model-checker \"<command>\"] [--executor \"<command>\"] check <dir> [--format json|text]\n       entia format [--check] <path>...\n       entia fix <dir>\n       entia core <dir> [--run]\n       entia build <dir> [-o <file.wasm>]\n       entia run <dir> <command> [--trace] [--compact]";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Format {
@@ -34,17 +39,34 @@ enum ModelChecker {
 fn main() -> ExitCode {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
     let mut model_checker = ModelChecker::BuiltIn;
-    if args.first().is_some_and(|a| a == "--model-checker") {
-        if args.len() < 2 {
-            eprintln!("{USAGE}");
-            return ExitCode::from(2);
-        }
-        let command: Vec<String> = args[1].split_whitespace().map(String::from).collect();
+    let mut executor: Option<Vec<String>> = None;
+    let mut audit = false;
+    if args.first().is_some_and(|a| a == "--audit") {
+        audit = true;
+        args.remove(0);
+    }
+    while args
+        .first()
+        .is_some_and(|a| a == "--model-checker" || a == "--executor")
+    {
+        let command: Vec<String> = match args.get(1) {
+            Some(command) => command.split_whitespace().map(String::from).collect(),
+            None => Vec::new(),
+        };
         if command.is_empty() {
             eprintln!("{USAGE}");
             return ExitCode::from(2);
         }
-        model_checker = ModelChecker::External(command);
+        if args[0] == "--executor" {
+            executor = Some(command);
+            if audit {
+                // The executor also checks the run against the checker's
+                // state graph (SPEC.md §12.7).
+                executor.as_mut().expect("set").push("--audit".to_string());
+            }
+        } else {
+            model_checker = ModelChecker::External(command);
+        }
         args.drain(..2);
     }
     let result = match args.split_first() {
@@ -53,7 +75,9 @@ fn main() -> ExitCode {
         Some((command, rest)) if command == "core" => run_core(rest),
         Some((command, rest)) if command == "fix" => run_fix(rest),
         Some((command, rest)) if command == "build" => run_build(rest, &model_checker),
-        Some((command, rest)) if command == "run" => run_run(rest, &model_checker),
+        Some((command, rest)) if command == "run" => {
+            run_run(rest, &model_checker, executor.as_deref())
+        }
         Some((command, _)) => Err(format!("unknown command `{command}`\n{USAGE}")),
         None => Err(USAGE.to_string()),
     };
@@ -185,7 +209,11 @@ fn run_build(args: &[String], model_checker: &ModelChecker) -> Result<bool, Stri
     Ok(true)
 }
 
-fn run_run(args: &[String], model_checker: &ModelChecker) -> Result<bool, String> {
+fn run_run(
+    args: &[String],
+    model_checker: &ModelChecker,
+    executor: Option<&[String]>,
+) -> Result<bool, String> {
     let mut positional = Vec::new();
     let mut trace = false;
     let mut compact = false;
@@ -213,7 +241,26 @@ fn run_run(args: &[String], model_checker: &ModelChecker) -> Result<bool, String
             )
         });
     }
-    let output = execute(&module, command, trace).map_err(|e| format!("cannot run: {e:?}"))?;
+    let output = match executor {
+        Some(external) => {
+            // The invariants are not part of the run form; an executor that
+            // audits the run (SPEC.md §12.7) needs them.
+            let front = front_end(Path::new(dir))?;
+            let core = front.with_files(|files| entia_check::core::elaborate(files).program);
+            let mut input = serde_json::to_value(&program).expect("the run form serializes");
+            for (aggregate, checked) in input["aggregates"]
+                .as_array_mut()
+                .expect("aggregates")
+                .iter_mut()
+                .zip(&core.aggregates)
+            {
+                aggregate["invariants"] =
+                    serde_json::to_value(&checked.invariants).expect("invariants serialize");
+            }
+            external_execute(external, &input, command, trace)?
+        }
+        None => execute(&module, command, trace).map_err(|e| format!("cannot run: {e:?}"))?,
+    };
     let failed = output.contains("\"result\":\"failed\"");
     println!("{}", if compact { output } else { pretty(&output) });
     Ok(!failed)
@@ -235,6 +282,48 @@ fn execute(module: &[u8], command: &str, trace: bool) -> wasmtime::Result<String
         .get_memory(&mut store, "memory")
         .expect("the module exports its memory");
     Ok(String::from_utf8_lossy(&memory.data(&store)[..length]).into_owned())
+}
+
+/// Runs a command with an external executor (SPEC.md §12.7): the run form
+/// with every aggregate's invariants as JSON on stdin, `run <command> [--trace]` as arguments, the compact
+/// JSON result on stdout.
+fn external_execute(
+    executor: &[String],
+    program: &serde_json::Value,
+    command: &str,
+    trace: bool,
+) -> Result<String, String> {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+    let mut child = Command::new(&executor[0])
+        .args(&executor[1..])
+        .arg("run")
+        .arg(command)
+        .args(trace.then_some("--trace"))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("cannot run executor `{}`: {e}", executor[0]))?;
+    let input = serde_json::to_vec(program).expect("the run form serializes");
+    if let Err(e) = child.stdin.take().expect("piped stdin").write_all(&input) {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err(format!("cannot write to executor: {e}"));
+    }
+    let output = child
+        .wait_with_output()
+        .map_err(|e| format!("executor failed: {e}"))?;
+    if !output.status.success() {
+        return Err(format!(
+            "executor exited with {}: {}",
+            output.status,
+            String::from_utf8_lossy(&output.stderr)
+        ));
+    }
+    Ok(String::from_utf8_lossy(&output.stdout)
+        .trim_end()
+        .to_string())
 }
 
 /// Indents compact JSON, keeping the order of its members.
