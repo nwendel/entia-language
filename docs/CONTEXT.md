@@ -56,8 +56,10 @@ shared/server/client placement.
   folder. Git/GitHub native — no custom VCS (Unison's codebase store is the
   cautionary tale).
 - Groups are coarse business areas (~5–20 per app; ~20 at Blåappen scale), for
-  enforcement: entity ownership (only the owning group's commands mutate its
-  entities) and declared acyclic dependencies (`may use`). Reads mostly free
+  enforcement: entity ownership (only the owning group declares the
+  actions of its entities; commands of any group that `may use` it call
+  them, see "Commands coordinate across groups") and declared acyclic
+  dependencies (`may use`). Reads mostly free
   (whether an owning group can hide fields is an open question).
   Organization/browsing is NOT groups' job.
 - Browsing is always dynamic: the language server computes views (by group,
@@ -236,6 +238,30 @@ command confirmOrder(id: Order.id) requires confirmOrders {
   are command-level data rules.
 - Commands may touch many entities in one transaction; they coordinate,
   check permissions, and emit events.
+
+### Commands coordinate across groups (decided 2026-11-30)
+
+Niklas: commands "are more like a coordinating atomic workflow which
+touches multiple things"; "that is ok for now"; long term "we need to
+support microservice style things too, where they are in different
+places ... maybe the microservice things is not a single command but
+something else, with some kind of saga support".
+
+- A command is an atomic workflow: it loads entities from any group its
+  group `may use`, calls their public actions in order, and commits all of
+  it or nothing (one transaction). A failing action call aborts the whole
+  command. (Stress test G5; the all-or-nothing wording also answers G2,
+  whose Lean statement in PLAN 2.7 still needs rewriting.)
+- Ownership means: only the owning group declares an entity's actions.
+  Who may call them is governed by `may use`, which stays acyclic.
+- Consequence: every group a command touches is in the same deployable and
+  database. The compiler can later name the commands that pin groups
+  together.
+- Events stay for slow work, external services and other deployables, not
+  for one group changing another's entities.
+- Later, separate from commands: work across deployables (microservices)
+  as its own construct with saga support (steps with compensations), not
+  a single command. Not designed.
 - Loading from the database bypasses actions: hydration writes the stored
   properties directly. That is runtime machinery, not user code, and not
   expressible in Entia. Consequence: stored data is trusted to have been
@@ -951,11 +977,9 @@ budgets are CI invariants; production backend never in the AI loop.
 Stress test (2026-11-30): `examples/stress/` writes a full order flow in the
 syntax Entia should have; `examples/stress/GAPS.md` lists 22 gaps. Decisions
 it asks for before commands are specified: consistency tiers for
-cross-entity rules (G1); a command's guarantee, all-or-nothing instead of
-"no mid-body rule failure" (G2); data rules checked locally per action in
-linear arithmetic (G3); and which ownership rule holds, since "Groups"
-says only the owning group's commands mutate its entities while
-"Mutation model" says other groups call actions through commands (G5).
+cross-entity rules (G1); data rules checked locally per action in linear
+arithmetic (G3). G5 (ownership) and the all-or-nothing part of G2 are
+decided in "Commands coordinate across groups".
 
 Field visibility across groups (moved here 2026-11-30, was a line in
 "Groups, files, browsing"): may an owning group mark fields private so
