@@ -1,6 +1,6 @@
 # Entia Language Specification — v0 (entities track)
 
-Status: v0, milestone E3. Covers the **entities track** only: `value` and
+Status: v0, milestone E4. Covers the **entities track** only: `value` and
 `entity` declarations, fields and types, state dimensions with state-carried
 fields, actions (the only way to create, change and delete an entity, with
 tag moves guarded by other dimensions), and invariants over state tags. Every other kind is reserved and rejected with `E0900` (see §9).
@@ -13,7 +13,7 @@ Sections marked **[Lean]** have a theorem statement in `proofs/`.
 Milestones referenced below: **E0** groundwork (this spec, lexer, harness,
 Lean Core v0), **E1** parse + format + type-check values and entities, **E2**
 state model checker with counterexample paths, **E3** actions replace
-transitions, **E4** private actions (proposed, §7.13), **E5** owned lines,
+transitions, **E4** private actions (§7.13), **E5** owned lines,
 action logic and failure (proposed, §7.14–§7.15).
 
 ---
@@ -180,7 +180,8 @@ error-tolerant: it recovers at the next `,` or `}` at the same nesting depth
 and continues. One syntax error is reported per member; a member (field,
 state dimension, state, transition, invariant, move, field edit, field or
 start state of a `new` action, supplied field) that contains a syntax error
-is dropped from all later checks. An action header (everything before the
+is dropped from all later checks; a `)` that belongs to the broken member
+is skipped with it. An action header (everything before the
 body's `{`, or the whole of a `delete` action) is one unit: a syntax error in
 it drops the action from all later checks. Tokens that the lexer already reported (§2.7)
 are skipped by the parser without further diagnostics (cascade collapsing,
@@ -472,7 +473,7 @@ construction; the language server lists an entity's actions as the files
 entity had a member dropped for a syntax error, unknown-dimension and
 unknown-field reports in its actions are skipped (cascade, §3.4).
 
-7.13 **Private actions (decided 2026-11-30, E4; not implemented).** A
+7.13 **Private actions (decided 2026-11-30, E4).** A
 **private action** is a helper: a change action that only other actions can
 call, that is never a step of its own, and after which nothing is checked.
 It uses the action syntax with the marker `private` in front:
@@ -535,11 +536,12 @@ brings it in). Because of these rules the order of moves and calls in a body
 does not change the step. **[Lean]**
 
 7.13.4 **No recursion.** The calls of an entity's actions must not form a
-cycle (`E0231 recursive-action`, at the call that closes the cycle, in the
-file of the first action of the cycle in action order, with the other calls
-of the cycle in `related`). Each cycle is reported once. Without cycles the
-expansion is finite. **[Lean]** An action on a cycle, and every action that
-calls one, is not expanded and not checked further.
+cycle (`E0231 recursive-action`). Each group of actions that call each other
+in cycles is reported once: with a shortest cycle through the group's first
+action in action order (calls tried in body order), at that action's call on
+the cycle, with the other calls of the cycle in `related`. Without cycles
+the expansion is finite. **[Lean]** An action on a cycle, and every action
+that calls one, is not expanded and not checked further.
 
 7.13.5 **Checking.** The model checker (§7.6–§7.9) sees only the public
 change actions, each as its expansion, tried in action order (§7.12.8;
@@ -552,8 +554,11 @@ move (`["Order.stopFulfillment"]`). Moves are listed in expansion order. A path
 never contains a private action as a step.
 
 7.13.6 **Errors in callees.** A call to a private action whose header or
-body has an error is not checked for `E0222` or `E0207`, and the caller is
-not model-checked; the root error is reported in the callee's file.
+body has an error (an expansion error of §7.13.3 included) is not checked
+for `E0222` or `E0207`, and the caller is not model-checked; the root error
+is reported in the callee's file. A call that names an action whose file
+exists but did not parse, or a reserved `private new` / `private delete`
+action, reports nothing.
 
 7.14 **Owned lines and action logic (decided 2026-11-30, E5; not
 implemented).** An entity can own a list of **lines** that have their own
@@ -804,7 +809,9 @@ construct's name, at its keyword. The parser skips the construct and
 continues: a reserved-kind declaration up to its closing `}`; an entity
 clause up to the next `,` or `}` at the same depth; an action clause up to
 the next `{`, `when`, `requires`, or `where`, or a `new` or `delete` marker,
-at the same depth (the action itself is still checked). Inside a
+at the same depth (the action itself is still checked). `private` together
+with `new` or `delete` (at that marker) and a call in a `new` body (at its
+name) are `E0900` as well (§7.13.1, §7.13.2); such a call is not checked. Inside a
 `transitions` block (E0220) the same clauses are skipped silently. Names
 declared by reserved kinds are not reported as unknown when used.
 
@@ -838,8 +845,9 @@ declared by reserved kinds are not reported as unknown when used.
 - `file` is relative to `<dir>`, using `/` separators.
 - `expected`, `found`, `fix`, `related`, `path` are optional. `path` is the
   counterexample for `E0300`: a list of steps `{ "action", "moves": [ {
-  "dimension", "from", "to" } ] }` (§7.8.1; `from` is absent in the moves
-  of a creating `new` action).
+  "dimension", "from", "to", "via" } ] }` (§7.8.1; `from` is absent in the
+  moves of a creating `new` action; `via` is present only on a move a
+  private action wrote, §7.13.5).
 - `fix` is `{ "title", "edits": [ { "span", "text" } ], "files": [ {
   "file", "text" } ] }`: replacing each span (in the diagnostic's file) by
   its text and creating each file (its path relative to `<dir>`, `/`
@@ -901,10 +909,10 @@ report new diagnostics (for example `E0300` with a different path, §7.12.6).
 | E0225 | unknown-parameter | 7.12.1 | E3 |
 | E0226 | type-mismatch | 7.12.2–7.12.4 | E3 |
 | E0227 | unknown-operation | 7.12.2 | E3 |
-| E0228 | unknown-action | 7.13.2 | E4 (proposed) |
-| E0229 | calls-public-action | 7.13.2 | E4 (proposed) |
-| E0230 | argument-count | 7.13.2 | E4 (proposed) |
-| E0231 | recursive-action | 7.13.4 | E4 (proposed) |
+| E0228 | unknown-action | 7.13.2 | E4 |
+| E0229 | calls-public-action | 7.13.2 | E4 |
+| E0230 | argument-count | 7.13.2 | E4 |
+| E0231 | recursive-action | 7.13.4 | E4 |
 | E0232 | misplaced-line-type | 7.14.1 | E5 (proposed) |
 | E0233 | invalid-key | 7.14.1 | E5 (proposed) |
 | E0234 | several-lines-addressed | 7.14.3 | E5 (proposed) |
@@ -915,7 +923,7 @@ report new diagnostics (for example `E0300` with a different path, §7.12.6).
 | E0300 | invariant-violated | 7.8 | E2 |
 | W0301 | unreachable-state | 7.9 | E2 |
 | W0302 | dead-action | 7.9 | E2 (transitions until E3) |
-| W0303 | unused-private-action | 7.13.5 | E4 (proposed) |
+| W0303 | unused-private-action | 7.13.5 | E4 |
 | W0304 | unused-failure | 7.15.3 | E5 (proposed) |
 | E0900 | not-yet-supported | 9 | E1 |
 | E0999 | not-yet-implemented | — | retired in E1 |
@@ -926,13 +934,14 @@ E3 with the `transitions` block. `E0207` and `W0302` kept their meaning
 (a guard may not constrain what the step moves; a step that can never fire)
 and were renamed when actions replaced transitions.
 
-## 11. Entia Core IR v1 (entities fragment)
+## 11. Entia Core IR v2 (entities fragment)
 
 The surface language elaborates into Core; proofs and the Lean reference
 interpreter target Core, so they survive surface churn. Core contains only
 what the entities track needs. It is defined identically in `proofs/Entia/Core/`
 (Lean) and serialized as JSON by the Rust front end (E2). Core v1 (E3)
-replaced v0's transitions with actions and added creations.
+replaced v0's transitions with actions and added creations; Core v2 (E4)
+added `private` and `calls` to actions.
 
 ```
 Type      ::= Bool | Int | Decimal | String | Date | Instant
@@ -944,7 +953,8 @@ Dimension ::= (name : Name, states : [State])          -- states nonempty; head 
 TagExpr   ::= Is DimIndex [StateIndex] | Not TagExpr | And TagExpr TagExpr
             | Or TagExpr TagExpr | Lit Bool
 Move      ::= (dim : DimIndex, sources : [StateIndex], target : StateIndex)
-Action    ::= (name : Name, delete : Bool, moves : [Move], guard : TagExpr)
+Action    ::= (name : Name, delete : Bool, private : Bool, moves : [Move],
+               guard : TagExpr, calls : [ActionIndex])    -- as written
 Create    ::= (name : Name, start : [StateIndex])      -- one start state per dimension
 EntityDecl::= (name : Name, fields : [Field], dims : [Dimension],
                creates : [Create], actions : [Action], invariants : [(Name, TagExpr)])
@@ -959,7 +969,16 @@ delete actions (`delete` true), each in action order (§7.12.8), named
 without the entity prefix. A `Create`'s `start` gives every dimension its
 start state (§7.12.4). Moves keep source order. Field edits, supplied fields
 and parameters are checked by the front end and are not part of Core v1;
-they join Core with expressions. The initial abstract states (§7.6) are the
+they join Core with expressions. An `Action` is the action as written: its
+own moves and guard, and in `calls` the private actions it calls, as indices
+into the entity's `actions`, in body order (§7.13.2; delete actions have
+none). The **flattened entity** has one action per public action, in order:
+its expansion (§7.13.3), which is its own moves followed by the expansions
+of its callees in call order, with the conjunction of all guards. The step
+relation, reachability and the model checker (§7.5–§7.9) are defined on the
+flattened entity (in Lean: `PAction`, `expandCalls`, `flatten`,
+`EntityDecl.withPrivate` in `proofs/Entia/Core/Private.lean`; `Action` there
+is a step of the flattened entity). The initial abstract states (§7.6) are the
 `start`s of `creates`, or the all-zero state when `creates` is empty.
 
 11.1 **JSON form.** `entia core <dir>` prints the Core program of an
@@ -968,7 +987,8 @@ the field names above (`Field.type` for its type); a `Type` is one of the
 strings `"bool" "int" "decimal" "string" "date" "instant"` or an object
 `{"list": T}`, `{"option": T}`, `{"valueRef": name}`, `{"entityRef": name}`;
 a `TagExpr` is `{"is": [d, [s, ...]]}`, `{"not": e}`, `{"and": [a, b]}`,
-`{"or": [a, b]}`, or `{"lit": b}`. Indices are 0-based. Values and entities
+`{"or": [a, b]}`, or `{"lit": b}`. An action is `{"name", "delete",
+"private", "moves", "guard", "calls"}`. Indices are 0-based. Values and entities
 appear in file path order.
 
 An external model checker (`entia --model-checker "<command>" check ...`)
@@ -976,21 +996,19 @@ reads this JSON on stdin and prints a JSON array with one object per entity,
 in order: `{"violations": [{"invariant": i, "start": c, "path": [k, ...]}],
 "unreachable": [[d, s], ...], "dead": [k, ...]}`, where `c` indexes the
 initial states (the `creates`, or 0 for the all-zero state) and `k` are
-indices into `actions`. `entia` validates the result (indices in range, each
-path a run of enabled change actions from the named initial state ending in
-a violating state) and renders the diagnostics of §7.8–§7.9 from it, so both
+indices into `actions` as written; paths and `dead` name public actions
+only. `entia` validates the result (indices in range, no private action,
+each path a run of enabled expansions of public change actions from the
+named initial state ending in a violating state) and renders the diagnostics of §7.8–§7.9 from it, so both
 implementations produce identical reports. `proofs/Main.lean` (`entia-ref`)
 is the Lean reference implementation of this interface.
 
-Proposed for E4 (§7.13): Core v2 gives each change action `private : Bool`
-and `calls : [ActionIndex]`; the model checker runs on the flattened entity
-whose actions are the expansions of the public change actions. Theorems,
-proved in `proofs/Entia/Proposed/PrivateActions.lean`:
+Private actions (§7.13), proved in `proofs/Entia/Core/Private.lean`:
 - `fire_perm`, `moves_all_perm`: without a dimension moved twice, the order
   of moves (and so of calls) does not change the step.
 - `expand_stable`, `expand_total`: without call cycles, expansion is finite.
 - `step_iff`: every step of the flattened entity is the expansion of a
-  public action, so `check_sound`, `check_complete` and
+  public change action, so `check_sound`, `check_complete` and
   `counterexample_valid` apply to entities with private actions unchanged.
 
 Theorem statements (all proved; see `proofs/Entia/Core/StateGraph.lean` and

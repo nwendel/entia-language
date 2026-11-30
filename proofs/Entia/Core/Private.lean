@@ -1,7 +1,7 @@
 import Entia.Core.StateGraph
 
 /-!
-# Private actions (SPEC.md §7.13, proposed 2026-11-30 for E4)
+# Private actions (SPEC.md §7.13, Core v2, E4)
 
 A private action is a helper: a change action that only other actions call,
 that is never a step, and after which nothing is checked. A call is pasted
@@ -19,16 +19,20 @@ the three facts §7.13 relies on:
    flattened entity is an ordinary `EntityDecl`, `check_sound`,
    `check_complete` and `counterexample_valid` apply to it unchanged.
 
-PROPOSED, not part of Core yet: `PAction`, `expandCalls`, `Acyclic`, `flatten`
-become trusted definitions (Core v2) when E4 is approved.
+TRUSTED DEFINITIONS (Core v2, SPEC.md §11): `PAction` (an action as
+written), `expandCalls`, `Acyclic`, `flatten`, `EntityDecl.withPrivate`.
+`Action` (Syntax.lean) stays the step the model checker fires; an entity
+with private actions means its flattened entity.
 -/
 
 namespace Entia.Core
 
-/-- A change action as written, before expansion: its own moves and guard,
-plus the actions it calls (indices into the entity's action list). -/
+/-- An action as written, before expansion (SPEC §11 `Action`): its own
+moves and guard, plus the actions it calls (indices into the entity's action
+list). A delete action has no moves and no calls. -/
 structure PAction where
   name : Name := ""
+  delete : Bool := false
   priv : Bool := false
   moves : List Move := []
   guard : TagExpr := .lit true
@@ -39,10 +43,11 @@ structure PAction where
 the guard is the conjunction of all guards. `fuel` bounds the call depth;
 `expand_stable` shows it is irrelevant once it exceeds the depth. -/
 def expandCalls (acts : List PAction) : Nat → PAction → Action
-  | 0, a => { name := a.name, moves := a.moves, guard := a.guard }
+  | 0, a => { name := a.name, delete := a.delete, moves := a.moves, guard := a.guard }
   | n + 1, a =>
     let subs := (a.calls.filterMap fun i => acts[i]?).map (expandCalls acts n)
     { name := a.name,
+      delete := a.delete,
       moves := a.moves ++ subs.flatMap (·.moves),
       guard := subs.foldl (fun g s => .and g s.guard) a.guard }
 
@@ -138,7 +143,7 @@ theorem expand_total (acts : List PAction) (hac : Acyclic acts) (i : Nat)
 
 /-! ## 3. Only public actions are steps (§7.13.5) -/
 
-/-- The checker's view: one `Action` per public change action, its expansion. -/
+/-- The checker's view: one `Action` per public action, its expansion. -/
 def flatten (acts : List PAction) : List Action :=
   (acts.filter (fun a => !a.priv)).map (expandCalls acts acts.length)
 
@@ -146,24 +151,29 @@ def flatten (acts : List PAction) : List Action :=
 def EntityDecl.withPrivate (e : EntityDecl) (acts : List PAction) : EntityDecl :=
   { e with actions := flatten acts }
 
+theorem expandCalls_delete (acts : List PAction) (n : Nat) (a : PAction) :
+    (expandCalls acts n a).delete = a.delete := by
+  cases n <;> rfl
+
 theorem step_iff (e : EntityDecl) (acts : List PAction) (σ σ' : AbsState) :
     Step (e.withPrivate acts) σ σ' ↔
-      ∃ a ∈ acts, a.priv = false ∧
+      ∃ a ∈ acts, a.priv = false ∧ a.delete = false ∧
         (expandCalls acts acts.length a).enabled σ = true ∧
         σ' = (expandCalls acts acts.length a).fire σ := by
   constructor
   · rintro ⟨b, _, hb, hen⟩
     simp only [EntityDecl.changes, EntityDecl.withPrivate, flatten, List.mem_filter,
       List.mem_map] at hb
-    obtain ⟨⟨a, ha, rfl⟩, -⟩ := hb
+    obtain ⟨⟨a, ha, rfl⟩, hdel⟩ := hb
     simp only [Bool.not_eq_eq_eq_not, Bool.not_true] at ha
-    exact ⟨a, ha.1, ha.2, hen, rfl⟩
-  · rintro ⟨a, ha, hpriv, hen, rfl⟩
+    rw [expandCalls_delete] at hdel
+    exact ⟨a, ha.1, ha.2, by simpa using hdel, hen, rfl⟩
+  · rintro ⟨a, ha, hpriv, hdel, hen, rfl⟩
     refine .fire _ σ ?_ hen
     simp only [EntityDecl.changes, EntityDecl.withPrivate, flatten, List.mem_filter,
       List.mem_map]
     refine ⟨⟨a, ?_, rfl⟩, ?_⟩
     · simp [ha, hpriv]
-    · cases n : acts.length <;> simp [expandCalls]
+    · simp [expandCalls_delete, hdel]
 
 end Entia.Core

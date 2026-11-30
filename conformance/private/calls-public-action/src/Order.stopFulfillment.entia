@@ -1,0 +1,4 @@
+private action Order.stopFulfillment(note: String) {
+    fulfillment: Picking | Packed -> Stopped { note: note, },
+    pack(),
+}

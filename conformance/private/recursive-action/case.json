@@ -1,0 +1,22 @@
+{
+  "milestone": "E4",
+  "spec": [
+    "7.13.4"
+  ],
+  "description": "Calls must not form a cycle. Each group of mutually recursive actions is reported once, in the file of its first action; an action that calls into a cycle is not checked further.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0231",
+      "file": "Order.loop.entia",
+      "line": 2,
+      "column": 5
+    },
+    {
+      "code": "E0231",
+      "file": "Order.ping.entia",
+      "line": 2,
+      "column": 5
+    }
+  ]
+}

@@ -60,10 +60,13 @@ pub fn check_entity(e: &EntityDecl) -> EntityResult {
             parent.push(Parent::Start(c));
         }
     }
-    let mut enabled_somewhere = vec![false; e.actions.len()];
+    // The steps: the expansions of the public actions (§7.13.5), each with
+    // its index in `e.actions`.
+    let steps = e.flattened();
+    let mut enabled_somewhere = vec![false; steps.len()];
     let mut next = 0;
     while next < states.len() {
-        for (k, a) in e.actions.iter().enumerate() {
+        for (k, (_, a)) in steps.iter().enumerate() {
             if !a.enabled(&states[next]) {
                 continue;
             }
@@ -85,7 +88,7 @@ pub fn check_entity(e: &EntityDecl) -> EntityResult {
         loop {
             match parent[i] {
                 Parent::Step(p, k) => {
-                    path.push(k);
+                    path.push(steps[k].0);
                     i = p;
                 }
                 Parent::Start(c) => {
@@ -117,8 +120,9 @@ pub fn check_entity(e: &EntityDecl) -> EntityResult {
         .flat_map(|(i, d)| (0..d.states.len()).map(move |j| (i, j)))
         .filter(|&(i, j)| !states.iter().any(|s| s[i] == j))
         .collect();
-    let dead = (0..e.actions.len())
+    let dead = (0..steps.len())
         .filter(|&k| !enabled_somewhere[k])
+        .map(|k| steps[k].0)
         .collect();
     EntityResult {
         violations,
@@ -147,6 +151,7 @@ pub fn diagnostics(
     for ((e, source), result) in entities.iter().zip(&elaborated.sources).zip(results) {
         let bad = |what: &str| format!("model checker result for `{}`: {what}", e.name);
         let initials = e.initials();
+        let steps: HashMap<usize, crate::core::Action> = e.flattened().into_iter().collect();
         for v in &result.violations {
             let inv = e
                 .invariants
@@ -161,9 +166,9 @@ pub fn diagnostics(
                     "start is not the first `new` action with that start state",
                 ));
             }
-            let mut steps = Vec::new();
+            let mut path = Vec::new();
             if let Some(create) = e.creates.get(v.start) {
-                steps.push(PathStep {
+                path.push(PathStep {
                     action: format!("{}.{}", e.name, create.name),
                     moves: e
                         .dims
@@ -173,26 +178,32 @@ pub fn diagnostics(
                             dimension: d.name.clone(),
                             from: None,
                             to: d.states[s].name.clone(),
+                            via: Vec::new(),
                         })
                         .collect(),
                 });
             }
             for &k in &v.path {
-                let a = e.actions.get(k).ok_or_else(|| bad("action out of range"))?;
+                if k >= e.actions.len() {
+                    return Err(bad("action out of range"));
+                }
+                let a = steps
+                    .get(&k)
+                    .ok_or_else(|| bad("counterexample takes a private action"))?;
                 if a.delete || !a.enabled(&state) {
                     return Err(bad("counterexample takes a disabled or delete action"));
                 }
-                steps.push(PathStep {
+                path.push(PathStep {
                     action: format!("{}.{}", e.name, a.name),
-                    moves: a
-                        .moves
+                    moves: source.expansions[k]
                         .iter()
-                        .map(|m| {
+                        .map(|(m, via)| {
                             let dim = &e.dims[m.dim];
                             MoveStep {
                                 dimension: dim.name.clone(),
                                 from: Some(dim.states[state[m.dim]].name.clone()),
                                 to: dim.states[m.target].name.clone(),
+                                via: via.clone(),
                             }
                         })
                         .collect(),
@@ -229,7 +240,7 @@ pub fn diagnostics(
                 )
                 .with_expected("holds in every reachable state")
                 .with_found(shown)
-                .with_path(steps),
+                .with_path(path),
             );
         }
         for &(i, j) in &result.unreachable {
@@ -253,6 +264,9 @@ pub fn diagnostics(
                 .actions
                 .get(k)
                 .ok_or_else(|| bad("action out of range"))?;
+            if e.actions[k].private {
+                return Err(bad("a private action is reported as dead"));
+            }
             out.push(Diagnostic::new(
                 Code::DeadAction,
                 file,
@@ -262,6 +276,21 @@ pub fn diagnostics(
                     e.name, e.actions[k].name
                 ),
             ));
+        }
+        // §7.13.5: a private action no public action's expansion includes.
+        for (k, a) in e.actions.iter().enumerate() {
+            if a.private && !e.used(k) {
+                let (file, span) = &source.actions[k];
+                out.push(Diagnostic::new(
+                    Code::UnusedPrivateAction,
+                    file,
+                    *span,
+                    format!(
+                        "private action `{}.{}` is never called by a public action",
+                        e.name, a.name
+                    ),
+                ));
+            }
         }
     }
     Ok(out)

@@ -1,0 +1,58 @@
+{
+  "milestone": "E4",
+  "spec": [
+    "7.13.3",
+    "7.13.5"
+  ],
+  "description": "Helpers may call helpers; `via` lists the private actions from the public action down to the one that wrote the move.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "W0301",
+      "file": "Order.entia",
+      "line": 6,
+      "column": 9
+    },
+    {
+      "code": "W0301",
+      "file": "Order.entia",
+      "line": 10,
+      "column": 9
+    },
+    {
+      "code": "E0300",
+      "file": "Order.entia",
+      "line": 14,
+      "column": 15,
+      "path": [
+        {
+          "action": "Order.create",
+          "moves": [
+            {
+              "dimension": "lifecycle",
+              "to": "Placed"
+            },
+            {
+              "dimension": "fulfillment",
+              "to": "Picking"
+            }
+          ]
+        },
+        {
+          "action": "Order.hold",
+          "moves": [
+            {
+              "dimension": "fulfillment",
+              "from": "Picking",
+              "to": "Stopped",
+              "via": [
+                "Order.halt",
+                "Order.stopFulfillment"
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

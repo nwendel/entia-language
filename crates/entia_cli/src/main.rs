@@ -264,9 +264,15 @@ fn print_diagnostic(d: &Diagnostic) {
             let moves: Vec<String> = step
                 .moves
                 .iter()
-                .map(|m| match &m.from {
-                    Some(from) => format!("{}: {from} -> {}", m.dimension, m.to),
-                    None => format!("{}: {}", m.dimension, m.to),
+                .map(|m| {
+                    let via = match m.via.last() {
+                        Some(helper) => format!(" (via {helper})"),
+                        None => String::new(),
+                    };
+                    match &m.from {
+                        Some(from) => format!("{}: {from} -> {}{via}", m.dimension, m.to),
+                        None => format!("{}: {}", m.dimension, m.to),
+                    }
                 })
                 .collect();
             println!("    {} {{ {} }}", step.action, moves.join(", "));

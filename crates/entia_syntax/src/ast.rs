@@ -198,6 +198,25 @@ impl FieldEdit {
     }
 }
 
+/// `name(arg, ...)`: a call of a private action (SPEC.md §7.13.2).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Call {
+    pub name: Name,
+    pub args: Vec<Name>,
+    /// The whole call, from the name to `)`.
+    pub span: Span,
+}
+
+/// A member of a change action's body, as an index into `Action::moves`,
+/// `edits` or `calls`. `Action::members` keeps the body order, which is the
+/// expansion order of SPEC.md §7.13.3.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Member {
+    Move(usize),
+    Edit(usize),
+    Call(usize),
+}
+
 /// `d: State { field: param, }` in a `new` action (SPEC.md §7.12.4).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StartState {
@@ -213,11 +232,17 @@ pub struct Action {
     pub name: Name,
     /// The span of `Entity.name`.
     pub dotted: Span,
+    /// The `private` marker of a helper action (SPEC.md §7.13).
+    pub private: Option<Span>,
     pub params: Vec<Param>,
     pub kind: ActionKind,
     pub guard: Option<Expr>,
     pub moves: Vec<Move>,
     pub edits: Vec<FieldEdit>,
+    /// Calls of private actions (change actions only).
+    pub calls: Vec<Call>,
+    /// The moves, edits and calls in body order.
+    pub members: Vec<Member>,
     /// Fields set by a `new` action.
     pub inits: Vec<FieldInit>,
     pub starts: Vec<StartState>,
@@ -345,6 +370,10 @@ impl Lower<'_> {
             Some(guard) => Some(self.expr(&guard.children().find(|n| n.kind().is_expr())?)?),
             None => None,
         };
+        let private = node
+            .children()
+            .find(|n| n.kind() == SyntaxKind::PrivateMarker)
+            .map(|n| self.index.span(n.text_range()));
         let mut action = Action {
             dotted: Span {
                 start: entity.span.start,
@@ -352,11 +381,14 @@ impl Lower<'_> {
             },
             entity,
             name,
+            private,
             params,
             kind,
             guard,
             moves: Vec::new(),
             edits: Vec::new(),
+            calls: Vec::new(),
+            members: Vec::new(),
             inits: Vec::new(),
             starts: Vec::new(),
             has_broken_members: false,
@@ -368,6 +400,7 @@ impl Lower<'_> {
                         .filter(|t| t.kind() == SyntaxKind::UpperName)
                         .collect();
                     let (supplies, broken) = self.supplies(&child);
+                    let before = action.moves.len();
                     action.moves.extend((|| {
                         Some(Move {
                             dimension: self.name(&child, SyntaxKind::LowerName)?,
@@ -381,10 +414,32 @@ impl Lower<'_> {
                             has_broken_supplies: broken,
                         })
                     })());
+                    if action.moves.len() > before {
+                        action.members.push(Member::Move(before));
+                    }
+                }
+                SyntaxKind::Call if kind == ActionKind::Change => {
+                    let names: Vec<Name> = self.lower_names(&child);
+                    let significant: Vec<SyntaxToken> =
+                        tokens(&child).filter(|t| !t.kind().is_trivia()).collect();
+                    if let (Some((name, args)), Some(first), Some(last)) =
+                        (names.split_first(), significant.first(), significant.last())
+                    {
+                        action.members.push(Member::Call(action.calls.len()));
+                        action.calls.push(Call {
+                            name: name.clone(),
+                            args: args.to_vec(),
+                            span: Span {
+                                start: self.index.span(first.text_range()).start,
+                                end: self.index.span(last.text_range()).end,
+                            },
+                        });
+                    }
                 }
                 SyntaxKind::Assign => {
                     let names: Vec<Name> = self.lower_names(&child);
                     if let [field, param] = names.as_slice() {
+                        action.members.push(Member::Edit(action.edits.len()));
                         action.edits.push(FieldEdit::Assign {
                             field: field.clone(),
                             param: param.clone(),
@@ -394,6 +449,7 @@ impl Lower<'_> {
                 SyntaxKind::ListEdit => {
                     let names: Vec<Name> = self.lower_names(&child);
                     if let [field, operation, param] = names.as_slice() {
+                        action.members.push(Member::Edit(action.edits.len()));
                         action.edits.push(FieldEdit::List {
                             field: field.clone(),
                             operation: operation.clone(),

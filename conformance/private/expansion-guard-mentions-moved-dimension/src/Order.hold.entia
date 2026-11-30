@@ -1,0 +1,3 @@
+action Order.hold(why: String) when fulfillment is Picking and lifecycle is Placed {
+    stopFulfillment(why),
+}

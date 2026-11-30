@@ -5,6 +5,7 @@
 
 mod actions;
 pub mod core;
+mod expansion;
 pub mod model;
 
 use entia_diagnostics::{Code, Diagnostic, Fix, Span};
@@ -40,6 +41,8 @@ pub fn check(files: &[File<'_>]) -> Vec<Diagnostic> {
     let mut checker = Checker {
         declared: BTreeMap::new(),
         unknown_ok: HashSet::new(),
+        siblings: HashMap::new(),
+        stems: HashSet::new(),
         out: Vec::new(),
     };
     checker.declare(files);
@@ -58,6 +61,12 @@ struct Checker<'a> {
     /// Names whose declaration failed to parse or is of a reserved kind:
     /// uses of them are not reported as unknown (SPEC.md §3.4, §9).
     unknown_ok: HashSet<String>,
+    /// The actions whose file is named after them, by the path of the file
+    /// without `.entia` (`sales/Order.confirm`): what a call can name
+    /// (SPEC.md §7.13.2).
+    siblings: HashMap<String, &'a entia_syntax::ast::Action>,
+    /// Every file path without `.entia`.
+    stems: HashSet<String>,
     out: Vec<Diagnostic>,
 }
 

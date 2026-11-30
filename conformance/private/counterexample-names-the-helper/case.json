@@ -1,0 +1,51 @@
+{
+  "milestone": "E4",
+  "spec": [
+    "7.13.5",
+    "7.8.1"
+  ],
+  "description": "A move a callee wrote carries `via` in the counterexample; moves are listed in body order (the call comes first here), and the path holds only public actions.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "W0301",
+      "file": "Order.entia",
+      "line": 10,
+      "column": 9
+    },
+    {
+      "code": "E0300",
+      "file": "Order.entia",
+      "line": 14,
+      "column": 15,
+      "path": [
+        {
+          "action": "Order.create",
+          "moves": [
+            {
+              "dimension": "lifecycle",
+              "to": "Placed"
+            },
+            {
+              "dimension": "fulfillment",
+              "to": "Picking"
+            }
+          ]
+        },
+        {
+          "action": "Order.hold",
+          "moves": [
+            {
+              "dimension": "fulfillment",
+              "from": "Picking",
+              "to": "Stopped",
+              "via": [
+                "Order.stopFulfillment"
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

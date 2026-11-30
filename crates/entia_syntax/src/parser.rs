@@ -422,9 +422,11 @@ impl Parser<'_> {
                     self.bump();
                     return;
                 }
-                TokenKind::RightBrace | TokenKind::RightParen if depth == 0 => return,
+                TokenKind::RightBrace if depth == 0 => return,
                 TokenKind::LeftBrace | TokenKind::LeftParen => depth += 1,
-                TokenKind::RightBrace | TokenKind::RightParen => depth -= 1,
+                // A `)` whose `(` was consumed before the error (a broken
+                // call or list edit) belongs to the broken member.
+                TokenKind::RightBrace | TokenKind::RightParen => depth = depth.saturating_sub(1),
                 _ => {}
             }
             self.bump();
@@ -508,7 +510,7 @@ impl Parser<'_> {
             Some(_) => self.declaration(),
         }
         if let Some(token) = self.peek().cloned() {
-            if is_declaration_keyword(token.kind) {
+            if is_declaration_keyword(token.kind) || self.at_private_action() {
                 self.out.push(Diagnostic::new(
                     Code::OneDeclarationPerFile,
                     self.file,
@@ -549,6 +551,7 @@ impl Parser<'_> {
                 self.decl(SyntaxKind::EntityDecl, entity_member)
             }
             Some(TokenKind::Keyword(Keyword::Action)) => self.action_decl(),
+            Some(_) if self.at_private_action() => self.action_decl(),
             Some(kind) if is_declaration_keyword(kind) => self.unsupported_decl(),
             _ => {
                 let found = self.found();
@@ -620,10 +623,24 @@ impl Parser<'_> {
     /// `action Entity.name(params) ...` (SPEC.md §3, §7.12). The header (up
     /// to the body's `{`, or all of a `delete` action) is one error unit: a
     /// syntax error in it wraps it in an `Error` node, which drops the action.
+    /// `private` right in front of `action` (SPEC.md §7.13): a marker, not
+    /// a keyword.
+    fn at_private_action(&self) -> bool {
+        self.peek()
+            .is_some_and(|t| t.kind == TokenKind::LowerName && t.text == "private")
+            && self.nth_kind(1) == Some(TokenKind::Keyword(Keyword::Action))
+    }
+
     fn action_decl(&mut self) {
         self.start_node(SyntaxKind::ActionDecl);
         let header = self.checkpoint();
         self.begin();
+        let private = self.at_private_action();
+        if private {
+            self.start_node(SyntaxKind::PrivateMarker);
+            self.bump();
+            self.finish_node();
+        }
         self.bump(); // action
         self.expect_name(NameClass::Upper);
         self.expect(TokenKind::Dot, "`.`");
@@ -651,6 +668,18 @@ impl Parser<'_> {
                         && !guard
                         && (token.text == "new" || token.text == "delete") =>
                 {
+                    if private {
+                        // Reserved (SPEC.md §7.13.1).
+                        let construct = format!("private {}", token.text);
+                        let diagnostic = Diagnostic::new(
+                            Code::NotYetSupported,
+                            self.file,
+                            token.span,
+                            format!("`{construct}` actions are not supported yet"),
+                        )
+                        .with_found(construct);
+                        self.push(diagnostic);
+                    }
                     self.start_node(SyntaxKind::Marker);
                     self.bump();
                     self.finish_node();
@@ -957,13 +986,32 @@ fn change_member(p: &mut Parser<'_>) -> SyntaxKind {
             p.expect(TokenKind::RightParen, "`)`");
             SyntaxKind::ListEdit
         }
+        Some(TokenKind::LowerName) if p.nth_kind(1) == Some(TokenKind::LeftParen) => call(p),
         _ => {
             p.error_unexpected(
-                "a move `dimension: From -> To`, `field = param`, or `field.append(param)`",
+                "a move `dimension: From -> To`, `field = param`, `field.append(param)`, \
+                 or a call `name(param)`",
             );
             SyntaxKind::Error
         }
     }
+}
+
+/// `name(arg, ...)`: a call of a private action (SPEC.md §7.13.2). A
+/// trailing comma is allowed, as in a parameter list.
+fn call(p: &mut Parser<'_>) -> SyntaxKind {
+    p.bump(); // name
+    p.bump(); // (
+    while !p.failed() && !p.at(TokenKind::RightParen) {
+        p.expect_name(NameClass::Lower);
+        if p.at(TokenKind::Comma) {
+            p.bump();
+        } else {
+            break;
+        }
+    }
+    p.expect(TokenKind::RightParen, "`,` or `)`");
+    SyntaxKind::Call
 }
 
 fn move_member(p: &mut Parser<'_>) -> SyntaxKind {
@@ -998,6 +1046,18 @@ fn field_init(p: &mut Parser<'_>) -> SyntaxKind {
 }
 
 fn new_member(p: &mut Parser<'_>) -> SyntaxKind {
+    if p.peek_kind() == Some(TokenKind::LowerName) && p.nth_kind(1) == Some(TokenKind::LeftParen) {
+        // Reserved (SPEC.md §7.13.2).
+        let diagnostic = Diagnostic::new(
+            Code::NotYetSupported,
+            p.file,
+            p.current_span(),
+            "a call in a `new` action is not supported yet",
+        )
+        .with_found("call in new action");
+        p.push(diagnostic);
+        return call(p);
+    }
     if !at_field(p) {
         p.error_unexpected("a field `name: param` or a start state `dimension: State`");
         return SyntaxKind::Error;

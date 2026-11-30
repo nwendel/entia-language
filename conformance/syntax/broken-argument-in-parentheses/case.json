@@ -1,0 +1,23 @@
+{
+  "milestone": "E3",
+  "spec": [
+    "3.3",
+    "7.12.2"
+  ],
+  "description": "Regression: a syntax error after the `(` of a list edit is one error for that member, and the members after it are still checked (the parser used to hang on the `)`).",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0100",
+      "file": "Order.add.entia",
+      "line": 2,
+      "column": 18
+    },
+    {
+      "code": "E0226",
+      "file": "Order.add.entia",
+      "line": 3,
+      "column": 12
+    }
+  ]
+}

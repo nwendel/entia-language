@@ -276,7 +276,7 @@ something else, with some kind of saga support".
   `create` and `delete` keywords (superseded the same day by one `action`
   keyword with `new` / `delete` markers).
 
-### Private actions (decided 2026-11-30, implementation pending)
+### Private actions (decided 2026-11-30, implemented in E4)
 
 Niklas: private actions "were basically helpers without introducing a new
 concept since they have basically the same syntax, and an invariant isn't
@@ -311,9 +311,14 @@ alternatives".
 - Checker: steps are the expansions of public actions; counterexample paths
   list only public actions, with `via` on moves a helper wrote; an unused
   private action is W0303. New codes E0228 to E0231.
-- Spec: SPEC §7.13. Lean: `proofs/Entia/Proposed/PrivateActions.lean`
+- Spec: SPEC §7.13. Lean: `proofs/Entia/Core/Private.lean`
   (`fire_perm`, `expand_stable`, `expand_total`, `step_iff`, all proved,
-  no `sorry`). Implementation is milestone E4, not started.
+  no `sorry`). Implemented in E4 (2026-11-30): Core v2 carries `private`
+  and `calls`; both model checkers run on the flattened entity.
+- Decided while implementing: a cycle is reported once per group of
+  mutually recursive actions, at the first action's call on a shortest
+  cycle; a conflict brought in by a call is reported at the call, with the
+  first change in `related`.
 
 ### Owned lines, action logic and failure (decided 2026-11-30, implementation pending)
 
@@ -441,6 +446,44 @@ checker's finiteness and the Lean guarantee that a step ends).
 - Risk to spike in phase 1: WasmGC + component-model maturity in server
   runtimes, incremental-link latency. Fallback: emit C# against the same host
   interface (architecture is target-swappable).
+
+### Running code: an early command on WASM (decided 2026-11-30)
+
+Niklas wants entities and actions to execute, to run code and see how it
+works: "for execution my idea is to test the wasm stuff"; "no need for
+store, the program will basically be like a command where it can create a
+bunch of entities, do actions on them and then we should be able to see the
+json state"; "sort of like a subset of what a command will do in the
+future".
+
+- The runnable program is the first subset of the `command` kind, not a
+  separate script format: `command name() { let x = Entity.newAction(args),
+  x.action(args), }` with literal arguments. It grows into full commands
+  (parameters, `load`, `requires`, a store, events) later.
+- The compiler emits WasmGC; `entia run <dir> <command>` executes it in
+  Wasmtime and prints the created entities as JSON. No store; ids are
+  counted per run. A refused action aborts the command and nothing is kept
+  (the all-or-nothing rule above).
+- The Lean semantics of Core gets `exec` and is the second implementation
+  (differential test); there is no Rust interpreter. The Rust code generator
+  is tested against it, not proved (Phase F proves the backend).
+- Order (Niklas, 2026-11-30): E4 and E5 first, then running (milestone W1
+  in PLAN.md).
+- WASM spike verdict (2026-11-30, PLAN 1.4, partial): a hand-built WasmGC
+  module (an `Order` struct, a `lifecycle` dimension as a struct hierarchy
+  with one subtype per state, the action `place` as a function returning a
+  new entity or null when not enabled, `ref.test` for `is`) runs
+  unchanged in Wasmtime 51 (GC on via `Config::wasm_gc`) and in Node 22
+  (V8). Measured in Wasmtime: compile 3.3 ms, instantiate 37 µs, first call
+  89 µs for a 551-byte module. A failed cast traps with the function name
+  from the name section in both runtimes. The Wasmtime host can read GC
+  structs and arrays through its API; a JS host sees them as opaque
+  objects, so the module should hand results out as bytes (JSON written by
+  generated code into linear memory). `wasm-encoder` covers the GC
+  instructions. Embedding Wasmtime adds about 24 MB to the binary. Not
+  examined yet: link latency at 5,000 things, a debugger, and whether a
+  WasmGC semantics usable from Lean exists. Spike source: project file
+  `wasm-spike/`.
 
 ## Toolchain
 

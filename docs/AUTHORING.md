@@ -3,7 +3,7 @@ name: entia-authoring
 description: How to write Entia code. Read before writing or changing any .entia file. Covers the entities track (values, entities, state dimensions, actions, invariants).
 ---
 
-# Writing Entia (entities track, v0, through E3)
+# Writing Entia (entities track, v0, through E4)
 
 SPEC.md is the authority; this is the working summary. Each section grows
 with the milestone that implements it.
@@ -127,6 +127,17 @@ action Order.purge() delete when lifecycle is Cancelled
   start in their first state. The model checker starts from the start states
   of all `new` actions (or the first states if there are none).
 - A `delete` action has no body and only an optional `when`.
+- Several actions share changes through a **private action**: a change
+  action with `private` in front (`private action Order.stopFulfillment(note:
+  String) { ... }`, in its own file like any action). Call it from a change
+  action's body with `stopFulfillment(reason),`: arguments are your own
+  parameters, by position. A call is pasted in, not run: the caller and
+  everything it calls are one step, every guard and source state is read
+  before that step, so a dimension may move only once and a field be edited
+  only once across all of it (`E0222`), and no guard may mention a dimension
+  any part moves (`E0207`). Only private actions can be called (`E0229`),
+  calls must not form a cycle (`E0231`), and a private action nobody calls
+  is `W0303`. A move a helper wrote shows `via` in a counterexample.
 - Reading an `E0300`: `path` lists the steps, each an `action` with its
   `moves` (`dimension`, `from`, `to`); the first step is the creating `new`
   action when there is one (its moves have no `from`). `found` is the state
@@ -143,6 +154,7 @@ action Order.purge() delete when lifecycle is Cancelled
 
 Commands, queries, functions, screens, permissions, `requires`/`where` on
 actions, `in`, `rule`, `scope`, `audit`, nested state machines, expressions
-in action bodies. Using them gives `E0900 not-yet-supported` (or a syntax
+in action bodies, `private new` / `private delete` actions, calls in `new`
+actions. Using them gives `E0900 not-yet-supported` (or a syntax
 error). Do not work around it; leave the construct out. Commands will call
 actions; they never set fields.

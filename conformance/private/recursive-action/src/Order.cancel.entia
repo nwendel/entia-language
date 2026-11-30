@@ -1,0 +1,5 @@
+action Order.cancel(reason: String) {
+    lifecycle: Placed -> Cancelled { reason: reason, },
+    ping(),
+    ping(),
+}

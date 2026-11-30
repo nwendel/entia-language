@@ -28,15 +28,16 @@ conformance/<area>/<case-name>/
 ```
 
 - `milestone`: the first milestone whose implementation must pass the case
-  (`E0`, `E1`, `E2`, `E3`, in order). Cases rewritten for a later milestone
+  (`E0`, `E1`, `E2`, `E3`, `E4`, in order). Cases rewritten for a later milestone
   (the E2 transition cases became action cases in E3) carry that milestone.
 - `spec`: the SPEC.md sections the case exercises.
 - `verdict`: `accepted` or `rejected` (SPEC.md §10.1).
 - `diagnostics`: the exact multiset of diagnostics, warnings included.
   `code`, `file` (relative to `src/`, `/`-separated) and `line` are always
   compared. `column` and `path` (the `E0300` counterexample, a list of
-  steps `{ "action", "moves": [ { "dimension", "from", "to" } ] }`, `from`
-  absent for a creating `new` action) are compared when the case gives
+  steps `{ "action", "moves": [ { "dimension", "from", "to", "via" } ] }`,
+  `from` absent for a creating `new` action, `via` absent unless a private
+  action wrote the move) are compared when the case gives
   them.
 
 ## Running

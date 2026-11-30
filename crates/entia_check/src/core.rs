@@ -1,4 +1,4 @@
-//! Entia Core IR v1, entities fragment (SPEC.md §11), and the elaboration of
+//! Entia Core IR v2, entities fragment (SPEC.md §11), and the elaboration of
 //! a checked program into it. Mirrors `proofs/Entia/Core/Syntax.lean`; the
 //! JSON form is what `entia core` prints and what an external model checker
 //! reads (SPEC.md §11.1).
@@ -6,7 +6,7 @@
 use crate::File;
 use entia_diagnostics::Span;
 use entia_syntax::ast::{
-    Action as AstAction, ActionKind, Decl, DeclKind, Expr, Field as AstField, TypeRef,
+    Action as AstAction, ActionKind, Decl, DeclKind, Expr, Field as AstField, Member, TypeRef,
 };
 use serde::Serialize;
 use std::collections::HashMap;
@@ -84,13 +84,17 @@ pub struct Move {
     pub target: usize,
 }
 
-/// A change action (`delete` false) or a delete action (SPEC.md §7.12).
+/// A change action (`delete` false) or a delete action (SPEC.md §7.12), as
+/// written: its own moves and guard, and the private actions it calls
+/// (indices into the entity's `actions`, SPEC.md §7.13).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Action {
     pub name: String,
     pub delete: bool,
+    pub private: bool,
     pub moves: Vec<Move>,
     pub guard: TagExpr,
+    pub calls: Vec<usize>,
 }
 
 impl Action {
@@ -133,6 +137,51 @@ pub struct EntityDecl {
 }
 
 impl EntityDecl {
+    /// The expansion of action `k` (SPEC.md §7.13.3): its own moves, then
+    /// the expansions of its callees in call order; the conjunction of all
+    /// guards. Mirrors `expandCalls` in `proofs/Entia/Core/Private.lean`,
+    /// with the number of actions as the bound on the call depth.
+    fn expand(&self, k: usize, depth: usize) -> Action {
+        let a = &self.actions[k];
+        let mut out = Action {
+            calls: Vec::new(),
+            ..a.clone()
+        };
+        if depth > 0 {
+            for &callee in &a.calls {
+                if callee < self.actions.len() {
+                    let sub = self.expand(callee, depth - 1);
+                    out.moves.extend(sub.moves);
+                    out.guard = TagExpr::And(Box::new(out.guard), Box::new(sub.guard));
+                }
+            }
+        }
+        out
+    }
+
+    /// The steps the model checker sees (SPEC.md §7.13.5): the expansion of
+    /// every public action, each with its index in `actions`.
+    pub fn flattened(&self) -> Vec<(usize, Action)> {
+        (0..self.actions.len())
+            .filter(|&k| !self.actions[k].private)
+            .map(|k| (k, self.expand(k, self.actions.len())))
+            .collect()
+    }
+
+    /// Whether some public action's expansion includes action `k`.
+    pub fn used(&self, k: usize) -> bool {
+        let mut reached = vec![false; self.actions.len()];
+        let mut stack: Vec<usize> = (0..self.actions.len())
+            .filter(|&i| !self.actions[i].private)
+            .collect();
+        while let Some(i) = stack.pop() {
+            if i < reached.len() && !std::mem::replace(&mut reached[i], true) {
+                stack.extend(&self.actions[i].calls);
+            }
+        }
+        reached.get(k).copied().unwrap_or(false)
+    }
+
     /// The initial abstract states (SPEC.md §7.6, §11).
     pub fn initials(&self) -> Vec<Vec<usize>> {
         if self.creates.is_empty() {
@@ -157,6 +206,9 @@ pub struct EntitySource {
     pub states: Vec<Vec<Span>>,
     /// Per action (change and delete), its file and the span of its name.
     pub actions: Vec<(String, Span)>,
+    /// Per action, the moves of its expansion in body order (SPEC.md
+    /// §7.13.3), each with the private actions that brought it in.
+    pub expansions: Vec<Vec<(Move, Vec<String>)>>,
     /// Per invariant, the span of its name.
     pub invariants: Vec<Span>,
 }
@@ -269,6 +321,13 @@ fn entity(
     let mut creates = Vec::new();
     let mut core_actions = Vec::new();
     let mut action_spans = Vec::new();
+    // Calls name change actions by their position in `actions` (Core).
+    let position: HashMap<&str, usize> = actions
+        .iter()
+        .filter(|(_, a)| a.kind != ActionKind::New)
+        .enumerate()
+        .map(|(k, (_, a))| (a.name.text.as_str(), k))
+        .collect();
     for (path, a) in actions {
         let moves = a
             .moves
@@ -303,8 +362,14 @@ fn entity(
                 core_actions.push(Action {
                     name: a.name.text.clone(),
                     delete: a.kind == ActionKind::Delete,
+                    private: a.private.is_some(),
                     moves,
                     guard,
+                    calls: a
+                        .calls
+                        .iter()
+                        .map(|c| position[c.name.text.as_str()])
+                        .collect(),
                 });
                 action_spans.push((path.to_string(), a.name.span));
             }
@@ -318,6 +383,39 @@ fn entity(
             expr: elaborate_expr(&i.expr),
         })
         .collect();
+    // Expansions in body order, for counterexamples (§7.13.5).
+    let written: Vec<&AstAction> = actions
+        .iter()
+        .map(|(_, a)| *a)
+        .filter(|a| a.kind != ActionKind::New)
+        .collect();
+    fn expansion(
+        entity: &str,
+        k: usize,
+        written: &[&AstAction],
+        core: &[Action],
+    ) -> Vec<(Move, Vec<String>)> {
+        let mut out = Vec::new();
+        for member in &written[k].members {
+            match *member {
+                Member::Move(m) => out.push((core[k].moves[m].clone(), Vec::new())),
+                Member::Edit(_) => {}
+                Member::Call(c) => {
+                    let callee = core[k].calls[c];
+                    let name = format!("{entity}.{}", core[callee].name);
+                    for (m, via) in expansion(entity, callee, written, core) {
+                        let mut path = vec![name.clone()];
+                        path.extend(via);
+                        out.push((m, path));
+                    }
+                }
+            }
+        }
+        out
+    }
+    let expansions = (0..written.len())
+        .map(|k| expansion(&name, k, &written, &core_actions))
+        .collect();
     let source = EntitySource {
         file: path.to_string(),
         states: decl
@@ -326,6 +424,7 @@ fn entity(
             .map(|d| d.states.iter().map(|s| s.name.span).collect())
             .collect(),
         actions: action_spans,
+        expansions,
         invariants: decl.invariants.iter().map(|i| i.name.span).collect(),
     };
     let entity = EntityDecl {

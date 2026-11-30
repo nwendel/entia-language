@@ -1,0 +1,30 @@
+{
+  "milestone": "E4",
+  "spec": [
+    "7.13.1",
+    "7.13.2",
+    "9"
+  ],
+  "description": "`private` with `new` or `delete`, and a call in a `new` body, are reserved (E0900). A call of such an action is not reported again.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0900",
+      "file": "Order.create.entia",
+      "line": 3,
+      "column": 5
+    },
+    {
+      "code": "E0900",
+      "file": "Order.purge.entia",
+      "line": 1,
+      "column": 30
+    },
+    {
+      "code": "E0900",
+      "file": "Order.seed.entia",
+      "line": 1,
+      "column": 41
+    }
+  ]
+}

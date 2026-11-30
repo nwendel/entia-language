@@ -1,0 +1,29 @@
+{
+  "milestone": "E4",
+  "spec": [
+    "7.13.3",
+    "7.12.3"
+  ],
+  "description": "A dimension moves once and a field is edited once in the whole expansion: reported at the second one, at the call when a callee brings it in.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0222",
+      "file": "Order.cancel.entia",
+      "line": 4,
+      "column": 5
+    },
+    {
+      "code": "E0222",
+      "file": "Order.hold.entia",
+      "line": 3,
+      "column": 5
+    },
+    {
+      "code": "E0222",
+      "file": "Order.hold.entia",
+      "line": 5,
+      "column": 5
+    }
+  ]
+}

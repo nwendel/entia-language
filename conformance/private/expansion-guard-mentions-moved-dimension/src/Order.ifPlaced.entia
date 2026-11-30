@@ -1,0 +1,3 @@
+private action Order.ifPlaced(text: String) when lifecycle is Placed {
+    note = text,
+}

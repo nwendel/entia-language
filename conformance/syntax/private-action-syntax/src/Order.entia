@@ -1,0 +1,7 @@
+entity Order {
+    private: Bool,
+    lifecycle: state {
+        Open {},
+        Closed {},
+    },
+}

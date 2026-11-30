@@ -78,17 +78,17 @@ forward; the phase list below stays the full map.
       moves, delete actions and several start states. New codes
       E0220–E0227; E0214 retired.
 
-- [ ] E4 Private actions (designed 2026-11-30, SPEC §7.13, implementation
-      waits for Niklas's OK): `private action Entity.name` helpers, calls
-      `name(args)` in change-action bodies, expansion (pasted in, one
-      step), E0228–E0231, W0303, `via` on counterexample moves; Core v2
-      adds `private` and `calls` to actions, and the Lean reference checker
-      runs on the flattened entity. Lean: `fire_perm`, `expand_stable`,
-      `expand_total`, `step_iff` already proved in
-      `proofs/Entia/Proposed/PrivateActions.lean`; on approval the
-      definitions move into Core as trusted definitions. Exit: every case
-      passes on both implementations, no `sorry`, differential test covers
-      calls and expansion conflicts.
+- [x] E4 Private actions (SPEC §7.13): `private action Entity.name`
+      helpers, calls `name(args)` in change-action bodies, expansion (pasted
+      in, one step), E0228–E0231, W0303, `via` on counterexample moves; Core
+      v2 adds `private` and `calls` to actions, and both model checkers run
+      on the flattened entity. Done 2026-11-30: 90 cases (14 at E4) pass on
+      both implementations; `fire_perm`, `expand_stable`, `expand_total`,
+      `step_iff` moved from `Proposed/` into `proofs/Entia/Core/Private.lean`
+      as Core definitions and theorems, no `sorry`; the randomized
+      Rust-vs-Lean differential test covers private actions and acyclic
+      calls. Also fixed: the parser hung on a syntax error after the `(` of
+      a list edit (regression case `syntax/broken-argument-in-parentheses`).
 
 - [ ] E5 Owned lines, action logic and failure (designed 2026-11-30, SPEC
       §7.14–§7.15, implementation waits for Niklas's OK): line types
@@ -103,6 +103,22 @@ forward; the phase list below stays the full map.
       `proofs/Entia/Proposed/OwnedLines.lean`. Exit: every case passes on
       both implementations, no `sorry`, differential test covers owned
       lists, branches and failures.
+
+- [ ] W1 Running code on WASM (decided 2026-11-30, after E5; CONTEXT
+      "Running code"): SPEC sections for the command subset (`command
+      name() { let x = Entity.newAction(args), x.action(args), }`),
+      literals, execution semantics and the JSON output; Core v3 carries
+      data (parameters, field edits, supplied state fields, commands);
+      `entia_codegen` emits WasmGC; `entia build`, `entia run <dir>
+      <command>` (Wasmtime in the CLI, JSON of the created entities, no
+      store), `--trace`, `--unchecked`; Lean `exec` and `entia-ref run` as
+      the second implementation. Theorems: `exec_abstracts` (a successful
+      action is exactly one step of the state graph), `exec_preserves_wf`,
+      `run_safe` (an accepted program never produces an entity that breaks
+      an invariant), `fail_unchanged`. Exit: every run case gives the same
+      JSON from WASM and from Lean, differential test over random commands,
+      no `sorry`, timings recorded. The spike (W0) is done; verdict in
+      CONTEXT.
 
 Composed views (4.4a) can run any time after E3 if Niklas wants them
 early; the editor half waits for the LSP.

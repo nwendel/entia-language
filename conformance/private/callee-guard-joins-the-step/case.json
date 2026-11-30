@@ -1,0 +1,10 @@
+{
+  "milestone": "E4",
+  "spec": [
+    "7.13.3",
+    "7.13.5"
+  ],
+  "description": "The guard of a step is the conjunction of its own `when` and its callees' guards, all read before the step: stop is only enabled while Placed, so Stopped implies Placed holds.",
+  "verdict": "accepted",
+  "diagnostics": []
+}

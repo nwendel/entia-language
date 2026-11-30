@@ -1,0 +1,23 @@
+{
+  "milestone": "E4",
+  "spec": [
+    "7.13.5",
+    "7.9"
+  ],
+  "description": "A private action no public action's expansion includes is W0303; private actions get no W0302, and a helper called only by an unused helper is unused too.",
+  "verdict": "accepted",
+  "diagnostics": [
+    {
+      "code": "W0303",
+      "file": "Order.halt.entia",
+      "line": 1,
+      "column": 22
+    },
+    {
+      "code": "W0303",
+      "file": "Order.stopFulfillment.entia",
+      "line": 1,
+      "column": 22
+    }
+  ]
+}

@@ -63,7 +63,9 @@ partial def tagExpr (j : Json) : Except String TagExpr :=
   (do return .lit (← (← field j "lit").getBool?)) <|>
   throw s!"not a tag expression: {j.compress}"
 
-def entity (j : Json) : Except String EntityDecl := do
+/-- An entity as written (SPEC.md §11): the declaration without its actions,
+and the actions with their calls. -/
+def entity (j : Json) : Except String (EntityDecl × List PAction) := do
   let dims ← (← arr (← field j "dims")).mapM fun d => do
     let states ← (← arr (← field d "states")).mapM fun s => do
       return ({ name := ← str (← field s "name"), fields := ← fields (← field s "fields") } : State)
@@ -78,23 +80,31 @@ def entity (j : Json) : Except String EntityDecl := do
                 target := ← nat (← field m "target") } : Move)
     return ({ name := ← str (← field a "name"),
               delete := ← (← field a "delete").getBool?,
+              priv := ← (← field a "private").getBool?,
               moves,
-              guard := ← tagExpr (← field a "guard") } : Action)
+              guard := ← tagExpr (← field a "guard"),
+              calls := ← (← arr (← field a "calls")).mapM nat } : PAction)
   let invariants ← (← arr (← field j "invariants")).mapM fun i => do
     return ({ name := ← str (← field i "name"), expr := ← tagExpr (← field i "expr") } : Invariant)
-  return { name := ← str (← field j "name"), fields := ← fields (← field j "fields"),
-           dims, creates, actions, invariants }
+  return ({ name := ← str (← field j "name"), fields := ← fields (← field j "fields"),
+            dims, creates, invariants }, actions)
 
-def result (e : EntityDecl) : Json :=
+/-- Checks the flattened entity (`EntityDecl.withPrivate`, §7.13.5) and
+reports actions by their index among the actions as written. -/
+def result (written : EntityDecl × List PAction) : Json :=
+  let e := written.1.withPrivate written.2
+  -- The flattened entity's actions are the public ones, in order.
+  let steps := (written.2.zipIdx.filter fun (a, _) => !a.priv).map (·.2)
+  let index (k : Nat) : Nat := steps.getD k k
   let r := check e
   Json.mkObj [
     ("violations", Json.arr (r.violations.map fun v =>
       Json.mkObj [
         ("invariant", toJson v.index),
         ("start", toJson (e.initials.idxOf v.start)),
-        ("path", toJson (v.path.map fun a => e.actions.idxOf a))]).toArray),
+        ("path", toJson (v.path.map fun a => index (e.actions.idxOf a)))]).toArray),
     ("unreachable", Json.arr (r.unreachable.map fun (i, j) => toJson [i, j]).toArray),
-    ("dead", toJson r.dead)]
+    ("dead", toJson (r.dead.map index))]
 
 end Entia.Ref
 

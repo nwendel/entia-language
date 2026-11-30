@@ -1,0 +1,35 @@
+{
+  "milestone": "E4",
+  "spec": [
+    "7.13.2",
+    "7.12.1"
+  ],
+  "description": "Arguments are the caller's parameters and match the callee's parameters by position: count (E0230 at the call), unknown parameter (E0225), type (E0226).",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0230",
+      "file": "Order.cancel.entia",
+      "line": 3,
+      "column": 5
+    },
+    {
+      "code": "E0225",
+      "file": "Order.halt.entia",
+      "line": 2,
+      "column": 21
+    },
+    {
+      "code": "E0226",
+      "file": "Order.hold.entia",
+      "line": 2,
+      "column": 21
+    },
+    {
+      "code": "E0230",
+      "file": "Order.stall.entia",
+      "line": 2,
+      "column": 5
+    }
+  ]
+}

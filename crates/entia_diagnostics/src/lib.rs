@@ -58,9 +58,14 @@ pub enum Code {
     UnknownParameter,
     TypeMismatch,
     UnknownOperation,
+    UnknownAction,
+    CallsPublicAction,
+    ArgumentCount,
+    RecursiveAction,
     InvariantViolated,
     UnreachableState,
     DeadAction,
+    UnusedPrivateAction,
     NotYetSupported,
 }
 
@@ -109,16 +114,23 @@ impl Code {
             UnknownParameter => ("E0225", "unknown-parameter"),
             TypeMismatch => ("E0226", "type-mismatch"),
             UnknownOperation => ("E0227", "unknown-operation"),
+            UnknownAction => ("E0228", "unknown-action"),
+            CallsPublicAction => ("E0229", "calls-public-action"),
+            ArgumentCount => ("E0230", "argument-count"),
+            RecursiveAction => ("E0231", "recursive-action"),
             InvariantViolated => ("E0300", "invariant-violated"),
             UnreachableState => ("W0301", "unreachable-state"),
             DeadAction => ("W0302", "dead-action"),
+            UnusedPrivateAction => ("W0303", "unused-private-action"),
             NotYetSupported => ("E0900", "not-yet-supported"),
         }
     }
 
     pub fn severity(self) -> Severity {
         match self {
-            Code::UnreachableState | Code::DeadAction => Severity::Warning,
+            Code::UnreachableState | Code::DeadAction | Code::UnusedPrivateAction => {
+                Severity::Warning
+            }
             _ => Severity::Error,
         }
     }
@@ -166,6 +178,11 @@ pub struct MoveStep {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub from: Option<String>,
     pub to: String,
+    /// The private actions that brought the move in, from the public action
+    /// down to the one that wrote it (SPEC.md §7.13.5); absent for a move the
+    /// action wrote itself.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub via: Vec<String>,
 }
 
 /// One step of an `E0300` counterexample: an action and its moves.

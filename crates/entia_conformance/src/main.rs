@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
 const USAGE: &str = "usage: entia-conformance --impl \"<command> [args]\" [--through E<n>] [--verbose] [<cases-dir>]";
-const MILESTONES: [&str; 4] = ["E0", "E1", "E2", "E3"];
+const MILESTONES: [&str; 5] = ["E0", "E1", "E2", "E3", "E4"];
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -48,6 +48,9 @@ struct MoveStep {
     #[serde(default)]
     from: Option<String>,
     to: String,
+    /// The private actions that brought the move in (SPEC.md §7.13.5).
+    #[serde(default)]
+    via: Vec<String>,
 }
 
 struct Options {

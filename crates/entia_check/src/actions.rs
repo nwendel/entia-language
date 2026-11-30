@@ -4,17 +4,17 @@
 use crate::{Checker, File, Resolver, Seen, suggestion};
 use entia_diagnostics::{Code, Diagnostic, Edit, Fix, NewFile};
 use entia_syntax::ast::{
-    Action, ActionKind, Decl, DeclKind, Dimension, Expr, Field, FieldEdit, FieldInit, Name, Param,
-    StateCase, TypeRef,
+    Action, ActionKind, Call, Decl, DeclKind, Dimension, Expr, Field, FieldEdit, FieldInit, Name,
+    Param, StateCase, TypeRef,
 };
 use std::collections::{HashMap, HashSet};
 
 /// The directory part of a `/`-separated path ("" at the top level).
-fn directory(path: &str) -> &str {
+pub(crate) fn directory(path: &str) -> &str {
     path.rsplit_once('/').map_or("", |(dir, _)| dir)
 }
 
-fn in_directory(dir: &str, file: &str) -> String {
+pub(crate) fn in_directory(dir: &str, file: &str) -> String {
     if dir.is_empty() {
         file.to_string()
     } else {
@@ -232,13 +232,35 @@ impl<'a> Checker<'a> {
 
     pub(crate) fn actions(&mut self, files: &[File<'a>]) {
         for file in files {
-            if let Some(action) = &file.syntax.action {
-                self.action(file.path, action);
+            let stem = file.path.strip_suffix(".entia").unwrap_or(file.path);
+            self.stems.insert(stem.to_string());
+            if let Some(action) = &file.syntax.action
+                && crate::file_stem(file.path) == action.dotted_name()
+            {
+                self.siblings.insert(stem.to_string(), action);
             }
         }
+        // Each action on its own (§7.12), then the expansions (§7.13.3).
+        let mut checked = Vec::new();
+        for file in files {
+            if let Some(action) = &file.syntax.action {
+                let before = self.out.len();
+                if self.action(file.path, action) {
+                    checked.push(crate::expansion::Checked {
+                        path: file.path,
+                        action,
+                        sound: self.out.len() == before
+                            && !action.has_broken_members
+                            && !action.moves.iter().any(|m| m.has_broken_supplies),
+                    });
+                }
+            }
+        }
+        self.expansions(&checked);
     }
 
-    fn action(&mut self, path: &str, action: &Action) {
+    /// Returns whether the file checks passed and the body was checked.
+    fn action(&mut self, path: &str, action: &Action) -> bool {
         let dotted = action.dotted_name();
         let stem = crate::file_stem(path);
         if stem != dotted {
@@ -254,7 +276,7 @@ impl<'a> Checker<'a> {
                 .with_expected(format!("{dotted}.entia"))
                 .with_found(format!("{stem}.entia")),
             );
-            return;
+            return false;
         }
         let entity = &action.entity;
         let declared = self
@@ -264,7 +286,7 @@ impl<'a> Checker<'a> {
             .map(|d| (d.path, d.decl));
         let Some((entity_path, decl)) = declared else {
             if self.unknown_ok.contains(&entity.text) {
-                return;
+                return false;
             }
             let entities: Vec<&str> = self
                 .declared
@@ -284,7 +306,7 @@ impl<'a> Checker<'a> {
                     .with_found(entity.text.clone())
                     .with_fix(suggestion(entity, entities)),
             );
-            return;
+            return false;
         };
         if directory(entity_path) != directory(path) {
             let required = in_directory(directory(entity_path), &format!("{dotted}.entia"));
@@ -305,9 +327,10 @@ impl<'a> Checker<'a> {
                     "the entity is declared here",
                 ),
             );
-            return;
+            return false;
         }
         self.action_body(path, action, decl);
+        true
     }
 
     // ---- action bodies (SPEC.md §7.12.1–§7.12.4) ------------------------
@@ -423,6 +446,9 @@ impl<'a> Checker<'a> {
                     }
                     body.edit(self, edit);
                 }
+                for call in &action.calls {
+                    body.call(self, call);
+                }
             }
             ActionKind::New => {
                 let mut set = Seen::new();
@@ -535,6 +561,87 @@ struct Body<'b> {
 }
 
 impl Body<'_> {
+    /// A call `name(arg, ...)` of a private action of the same entity
+    /// (SPEC.md §7.13.2).
+    fn call(&self, checker: &mut Checker<'_>, call: &Call) {
+        let arguments: Vec<Option<TypeRef>> = call
+            .args
+            .iter()
+            .map(|a| self.param(checker, a).cloned())
+            .collect();
+        let entity = self.decl.name.as_ref().map_or("", |n| n.text.as_str());
+        let prefix = in_directory(directory(self.path), &format!("{entity}."));
+        let stem = format!("{prefix}{}", call.name.text);
+        let Some(callee) = checker.siblings.get(&stem).copied() else {
+            if checker.stems.contains(&stem) {
+                // The file is there but its action did not parse (cascade).
+                return;
+            }
+            let private: Vec<&str> = checker
+                .siblings
+                .iter()
+                .filter(|(s, a)| {
+                    a.private.is_some() && s.strip_prefix(&prefix) == Some(a.name.text.as_str())
+                })
+                .map(|(_, a)| a.name.text.as_str())
+                .collect();
+            checker.report(
+                Diagnostic::new(
+                    Code::UnknownAction,
+                    self.path,
+                    call.name.span,
+                    format!("`{entity}` has no private action `{}`", call.name.text),
+                )
+                .with_expected(format!("a private action of `{entity}`"))
+                .with_found(call.name.text.clone())
+                .with_fix(suggestion(&call.name, private)),
+            );
+            return;
+        };
+        if callee.private.is_none() {
+            checker.report(
+                Diagnostic::new(
+                    Code::CallsPublicAction,
+                    self.path,
+                    call.name.span,
+                    format!(
+                        "`{entity}.{}` is a public action; an action can only call private \
+                         actions, because a public action is a step of its own",
+                        call.name.text
+                    ),
+                )
+                .with_expected(format!("a private action of `{entity}`"))
+                .with_found(call.name.text.clone()),
+            );
+            return;
+        }
+        if callee.params.len() != call.args.len() {
+            checker.report(
+                Diagnostic::new(
+                    Code::ArgumentCount,
+                    self.path,
+                    call.span,
+                    format!(
+                        "`{}` takes {} argument(s), but {} are given",
+                        call.name.text,
+                        callee.params.len(),
+                        call.args.len()
+                    ),
+                )
+                .with_expected(callee.params.len().to_string())
+                .with_found(call.args.len().to_string()),
+            );
+            return;
+        }
+        for ((argument, ty), param) in call.args.iter().zip(&arguments).zip(&callee.params) {
+            if let Some(ty) = ty
+                && !same_type(ty, &param.ty)
+            {
+                self.mismatch(checker, argument, format!("`{}`", type_text(&param.ty)), ty);
+            }
+        }
+    }
+
     fn conflict(&self, checker: &mut Checker<'_>, name: &Name, what: &str) {
         checker.report(
             Diagnostic::new(

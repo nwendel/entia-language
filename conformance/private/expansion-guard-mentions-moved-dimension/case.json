@@ -1,0 +1,23 @@
+{
+  "milestone": "E4",
+  "spec": [
+    "7.13.3",
+    "7.12.3"
+  ],
+  "description": "No guard in the expansion mentions a dimension the expansion moves: at the `is` atom in the caller's own `when`, at the call when the guard is the callee's.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0207",
+      "file": "Order.cancel.entia",
+      "line": 4,
+      "column": 5
+    },
+    {
+      "code": "E0207",
+      "file": "Order.hold.entia",
+      "line": 1,
+      "column": 37
+    }
+  ]
+}

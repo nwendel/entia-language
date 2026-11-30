@@ -1,6 +1,7 @@
 //! Differential test of the state model checker (PLAN.md E2, actions since
-//! E3): random Core entities, with multi-dimension moves, delete actions and
-//! several start states, are checked by the Rust checker and, when `ENTIA_REF` names the
+//! E3, private actions and calls since E4): random Core entities, with
+//! multi-dimension moves, delete actions, several start states, private
+//! actions and acyclic calls, are checked by the Rust checker and, when `ENTIA_REF` names the
 //! Lean reference program (`proofs/.lake/build/bin/entia-ref`), by the Lean
 //! checker too; the results must be identical. `scripts/check.sh` sets
 //! `ENTIA_REF`. Without it, only implementation-independent properties of
@@ -72,7 +73,7 @@ impl Rng {
                     .collect(),
             })
             .collect();
-        let actions = (0..self.below(8))
+        let mut actions: Vec<Action> = (0..self.below(8))
             .map(|k| {
                 let guard = if self.below(2) == 0 {
                     TagExpr::Lit(true)
@@ -99,11 +100,34 @@ impl Rng {
                 Action {
                     name: format!("a{k}"),
                     delete,
+                    private: !delete && self.below(3) == 0,
                     moves,
                     guard,
+                    calls: Vec::new(),
                 }
             })
             .collect();
+        // Calls go to private actions later in the list (no cycles) whose
+        // expansion moves other dimensions (E0222 holds for the expansion).
+        let mut moved: Vec<Vec<usize>> = actions
+            .iter()
+            .map(|a| a.moves.iter().map(|m| m.dim).collect())
+            .collect();
+        for k in (0..actions.len()).rev() {
+            if actions[k].delete {
+                continue;
+            }
+            for callee in k + 1..actions.len() {
+                if actions[callee].private
+                    && self.below(3) != 0
+                    && moved[callee].iter().all(|d| !moved[k].contains(d))
+                {
+                    actions[k].calls.push(callee);
+                    let dims = moved[callee].clone();
+                    moved[k].extend(dims);
+                }
+            }
+        }
         let creates = (0..[0, 0, 1, 2, 3][self.below(5)])
             .map(|c| Create {
                 name: format!("new{c}"),
@@ -127,16 +151,33 @@ impl Rng {
     }
 }
 
-/// Fires change action `k` independently of `Action::fire`.
+/// Action `k` and everything it calls, independently of
+/// `EntityDecl::flattened` (SPEC.md §7.13.3).
+fn expansion(e: &EntityDecl, k: usize, out: &mut Vec<usize>) {
+    out.push(k);
+    for &callee in &e.actions[k].calls {
+        expansion(e, callee, out);
+    }
+}
+
+/// Fires public change action `k` independently of `Action::fire`: every
+/// guard and source of the expansion reads the state before the step.
 fn fire(e: &EntityDecl, state: &[usize], k: usize) -> Option<Vec<usize>> {
-    let a = &e.actions[k];
-    let enabled = !a.delete
-        && a.moves.iter().all(|m| m.sources.contains(&state[m.dim]))
-        && a.guard.eval(state);
+    if e.actions[k].delete || e.actions[k].private {
+        return None;
+    }
+    let mut parts = Vec::new();
+    expansion(e, k, &mut parts);
+    let enabled = parts.iter().all(|&p| {
+        let a = &e.actions[p];
+        a.moves.iter().all(|m| m.sources.contains(&state[m.dim])) && a.guard.eval(state)
+    });
     enabled.then(|| {
         let mut next = state.to_vec();
-        for m in &a.moves {
-            next[m.dim] = m.target;
+        for &p in &parts {
+            for m in &e.actions[p].moves {
+                next[m.dim] = m.target;
+            }
         }
         next
     })
@@ -190,6 +231,12 @@ fn check_properties(e: &EntityDecl, r: &EntityResult) {
             assert_eq!(Some(v.path.len()), shortest, "path is shortest: {e:?}");
         }
     }
+    for &k in &r.dead {
+        assert!(
+            !e.actions[k].private,
+            "private actions are never dead: {e:?}"
+        );
+    }
     let mut sorted = reported.clone();
     sorted.sort();
     assert_eq!(reported, sorted, "violations in declaration order");
@@ -207,9 +254,14 @@ fn rust_and_reference_checkers_agree() {
     let violations: usize = rust.iter().map(|r| r.violations.len()).sum();
     let dead: usize = rust.iter().map(|r| r.dead.len()).sum();
     let unreachable: usize = rust.iter().map(|r| r.unreachable.len()).sum();
+    let calls: usize = entities
+        .iter()
+        .flat_map(|e| &e.actions)
+        .map(|a| a.calls.len())
+        .sum();
     assert!(
-        violations > 50 && dead > 50 && unreachable > 50,
-        "{violations} {dead} {unreachable}"
+        violations > 50 && dead > 50 && unreachable > 50 && calls > 100,
+        "{violations} {dead} {unreachable} {calls}"
     );
     let Ok(reference) = std::env::var("ENTIA_REF") else {
         eprintln!("ENTIA_REF not set: skipping the comparison with the Lean reference");

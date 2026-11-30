@@ -1,0 +1,17 @@
+entity Order {
+    note: Option<String>,
+
+    lifecycle: state {
+        Placed {},
+        Cancelled { reason: String, },
+    },
+    fulfillment: state {
+        Picking {},
+        Packed {},
+        Stopped { note: String, },
+    },
+
+    invariant stoppedWhilePlaced {
+        fulfillment is Stopped implies lifecycle is Placed,
+    },
+}

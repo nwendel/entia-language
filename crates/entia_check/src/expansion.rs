@@ -1,0 +1,332 @@
+//! Expansions of change actions (SPEC.md §7.13.3–§7.13.4): the call graph
+//! of an entity's actions must have no cycle (`E0231`), and the rules that
+//! hold for one action hold for an action together with everything it
+//! calls: a dimension moves at most once and a field is edited at most once
+//! (`E0222`), and no guard mentions a dimension the step moves (`E0207`).
+
+use crate::actions::{directory, in_directory};
+use crate::{Checker, strongly_connected};
+use entia_diagnostics::{Code, Diagnostic, Span};
+use entia_syntax::ast::{Action, ActionKind, Member};
+use std::collections::{BTreeMap, HashMap, VecDeque};
+
+/// An action whose file checks passed (SPEC.md §7.12.9).
+pub(crate) struct Checked<'a> {
+    pub path: &'a str,
+    pub action: &'a Action,
+    /// Its header and body were checked without an error.
+    pub sound: bool,
+}
+
+/// What an expansion changes and reads, by name.
+#[derive(Clone, Default)]
+struct Expansion {
+    dimensions: Vec<String>,
+    fields: Vec<String>,
+    /// The dimensions its guards mention.
+    guarded: Vec<String>,
+}
+
+/// Where a change of the expansion was written.
+#[derive(Clone, Copy)]
+enum Origin {
+    Own(Span),
+    /// Brought in by the call with this index.
+    Call(usize),
+}
+
+impl<'a> Checker<'a> {
+    pub(crate) fn expansions(&mut self, checked: &[Checked<'a>]) {
+        // One group per entity: its actions, in action order (§7.12.8).
+        let mut groups: BTreeMap<String, Vec<&Checked<'a>>> = BTreeMap::new();
+        for c in checked {
+            let key = in_directory(directory(c.path), &c.action.entity.text);
+            groups.entry(key).or_default().push(c);
+        }
+        for group in groups.values() {
+            self.expand_group(group);
+        }
+    }
+
+    fn expand_group(&mut self, group: &[&Checked<'a>]) {
+        let index: HashMap<&str, usize> = group
+            .iter()
+            .enumerate()
+            .map(|(i, c)| (c.action.name.text.as_str(), i))
+            .collect();
+        // Per action, per call: the private change action it names.
+        let callees: Vec<Vec<Option<usize>>> = group
+            .iter()
+            .map(|c| {
+                c.action
+                    .calls
+                    .iter()
+                    .map(|call| {
+                        index.get(call.name.text.as_str()).copied().filter(|&j| {
+                            let callee = group[j].action;
+                            callee.private.is_some()
+                                && callee.kind == ActionKind::Change
+                                && callee.params.len() == call.args.len()
+                        })
+                    })
+                    .collect()
+            })
+            .collect();
+        let edges: Vec<Vec<usize>> = callees
+            .iter()
+            .map(|calls| calls.iter().flatten().copied().collect())
+            .collect();
+
+        // §7.13.4: no cycles.
+        let mut on_cycle = vec![false; group.len()];
+        let mut components = strongly_connected(&edges);
+        for component in &mut components {
+            component.sort_unstable();
+        }
+        components.sort();
+        for component in &components {
+            let first = component[0];
+            if component.len() == 1 && !edges[first].contains(&first) {
+                continue;
+            }
+            for &i in component {
+                on_cycle[i] = true;
+            }
+            let cycle = shortest_cycle(first, component, &callees);
+            let names: Vec<String> = cycle
+                .iter()
+                .map(|&(i, _)| format!("`{}`", group[i].action.name.text))
+                .collect();
+            let (_, call) = cycle[0];
+            let mut diagnostic = Diagnostic::new(
+                Code::RecursiveAction,
+                group[first].path,
+                group[first].action.calls[call].span,
+                format!(
+                    "private actions must not call each other in a cycle: {} -> `{}`",
+                    names.join(" -> "),
+                    group[first].action.name.text
+                ),
+            );
+            for &(i, call) in &cycle[1..] {
+                diagnostic = diagnostic.with_related(
+                    group[i].path,
+                    group[i].action.calls[call].span,
+                    "the cycle continues here",
+                );
+            }
+            self.report(diagnostic);
+        }
+
+        // Expansions, callees first. `None`: not expanded, because the
+        // action or something it calls has an error (§7.13.4, §7.13.6).
+        let mut done: Vec<Option<Option<Expansion>>> = vec![None; group.len()];
+        for i in 0..group.len() {
+            self.expand(i, group, &callees, &on_cycle, &mut done);
+        }
+    }
+
+    fn expand(
+        &mut self,
+        i: usize,
+        group: &[&Checked<'a>],
+        callees: &[Vec<Option<usize>>],
+        on_cycle: &[bool],
+        done: &mut Vec<Option<Option<Expansion>>>,
+    ) -> Option<Expansion> {
+        if let Some(known) = &done[i] {
+            return known.clone();
+        }
+        if on_cycle[i] {
+            done[i] = Some(None);
+            return None;
+        }
+        let Checked {
+            path,
+            action,
+            sound,
+        } = *group[i];
+        let mut parts: Vec<Option<Expansion>> = Vec::new();
+        for callee in &callees[i] {
+            parts.push(match callee {
+                Some(j) => self.expand(*j, group, callees, on_cycle, done),
+                None => None,
+            });
+        }
+        if !sound || parts.iter().any(Option::is_none) {
+            done[i] = Some(None);
+            return None;
+        }
+        let parts: Vec<Expansion> = parts.into_iter().flatten().collect();
+        let before = self.out.len();
+
+        // A dimension moves at most once, a field is edited at most once.
+        let mut expansion = Expansion::default();
+        let mut dimensions: HashMap<&str, Origin> = HashMap::new();
+        let mut fields: HashMap<&str, Origin> = HashMap::new();
+        for member in &action.members {
+            let (changes, origin): (Vec<(&str, bool)>, Origin) = match *member {
+                Member::Move(m) => {
+                    let name = &action.moves[m].dimension;
+                    (vec![(name.text.as_str(), true)], Origin::Own(name.span))
+                }
+                Member::Edit(e) => {
+                    let name = action.edits[e].field();
+                    (vec![(name.text.as_str(), false)], Origin::Own(name.span))
+                }
+                Member::Call(c) => (
+                    parts[c]
+                        .dimensions
+                        .iter()
+                        .map(|d| (d.as_str(), true))
+                        .chain(parts[c].fields.iter().map(|f| (f.as_str(), false)))
+                        .collect(),
+                    Origin::Call(c),
+                ),
+            };
+            for (name, is_dimension) in changes {
+                let seen = if is_dimension {
+                    &mut dimensions
+                } else {
+                    &mut fields
+                };
+                let Some(&first) = seen.get(name) else {
+                    seen.insert(name, origin);
+                    if is_dimension {
+                        expansion.dimensions.push(name.to_string());
+                    } else {
+                        expansion.fields.push(name.to_string());
+                    }
+                    continue;
+                };
+                // Two changes the action wrote itself are reported by §7.12.3.
+                if let (Origin::Own(_), Origin::Own(_)) = (first, origin) {
+                    continue;
+                }
+                let what = if is_dimension { "dimension" } else { "field" };
+                let callee = |c: usize| action.calls[c].name.text.as_str();
+                let (at, message) = match origin {
+                    Origin::Own(span) => (
+                        span,
+                        format!(
+                            "{what} `{name}` is changed twice in one step: here and by the call of `{}`",
+                            match first {
+                                Origin::Call(c) => callee(c),
+                                Origin::Own(_) => unreachable!(),
+                            }
+                        ),
+                    ),
+                    Origin::Call(c) => (
+                        action.calls[c].span,
+                        format!(
+                            "{what} `{name}` is changed twice in one step: `{}` changes it too",
+                            callee(c)
+                        ),
+                    ),
+                };
+                let (first_at, first_message) = match first {
+                    Origin::Own(span) => (span, "first changed here".to_string()),
+                    Origin::Call(c) => (
+                        action.calls[c].span,
+                        format!("first changed by this call of `{}`", callee(c)),
+                    ),
+                };
+                self.report(
+                    Diagnostic::new(Code::ConflictingChange, path, at, message)
+                        .with_found(name.to_string())
+                        .with_related(path, first_at, first_message),
+                );
+            }
+        }
+
+        // No guard of the expansion mentions a dimension the expansion moves.
+        // The action's own guard against its own moves is §7.12.3.
+        let own: Vec<&str> = action
+            .moves
+            .iter()
+            .map(|m| m.dimension.text.as_str())
+            .collect();
+        let moved = |name: &str| expansion.dimensions.iter().any(|d| d == name);
+        if let Some(guard) = &action.guard {
+            for (dimension, _) in guard.atoms() {
+                let name = dimension.text.as_str();
+                if !expansion.guarded.iter().any(|g| g == name) {
+                    expansion.guarded.push(name.to_string());
+                }
+                if moved(name) && !own.contains(&name) {
+                    let by = action
+                        .calls
+                        .iter()
+                        .zip(&parts)
+                        .find(|(_, part)| part.dimensions.iter().any(|d| d == name))
+                        .map_or("", |(call, _)| call.name.text.as_str());
+                    self.report(Diagnostic::new(
+                        Code::GuardMentionsOwnDimension,
+                        path,
+                        dimension.span,
+                        format!(
+                            "a guard must not mention `{name}`, which the called `{by}` moves \
+                             in the same step"
+                        ),
+                    ));
+                }
+            }
+        }
+        for (call, part) in action.calls.iter().zip(&parts) {
+            for name in &part.guarded {
+                if !expansion.guarded.contains(name) {
+                    expansion.guarded.push(name.clone());
+                }
+                if moved(name) {
+                    self.report(Diagnostic::new(
+                        Code::GuardMentionsOwnDimension,
+                        path,
+                        call.span,
+                        format!(
+                            "the guard of `{}` mentions `{name}`, which this step moves; \
+                             guards read the state before the step",
+                            call.name.text
+                        ),
+                    ));
+                }
+            }
+        }
+
+        let result = (self.out.len() == before).then_some(expansion);
+        done[i] = Some(result.clone());
+        result
+    }
+}
+
+/// A shortest cycle through `first` inside its component, as (action, call
+/// index) pairs starting with a call of `first`; calls are tried in body
+/// order.
+fn shortest_cycle(
+    first: usize,
+    component: &[usize],
+    callees: &[Vec<Option<usize>>],
+) -> Vec<(usize, usize)> {
+    let mut parent: HashMap<usize, (usize, usize)> = HashMap::new();
+    let mut queue = VecDeque::from([first]);
+    while let Some(i) = queue.pop_front() {
+        for (call, callee) in callees[i].iter().enumerate() {
+            let Some(j) = *callee else { continue };
+            if j == first {
+                let mut cycle = vec![(i, call)];
+                let mut at = i;
+                while at != first {
+                    let step = parent[&at];
+                    cycle.push(step);
+                    at = step.0;
+                }
+                cycle.reverse();
+                return cycle;
+            }
+            if component.contains(&j) && !parent.contains_key(&j) {
+                parent.insert(j, (i, call));
+                queue.push_back(j);
+            }
+        }
+    }
+    unreachable!("a component with a cycle has a cycle through each member")
+}

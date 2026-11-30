@@ -54,6 +54,10 @@ pub enum SyntaxKind {
     Param,
     /// `new` or `delete` after an action's parameters.
     Marker,
+    /// `private` in front of `action` (SPEC.md §7.13).
+    PrivateMarker,
+    /// `name(arg, ...)`: a call of a private action (SPEC.md §7.13.2).
+    Call,
     /// `d: A | B -> C { field: param, }` in a change action.
     Move,
     /// `{ field: param, }` after a move or a start state.
@@ -79,7 +83,7 @@ pub enum SyntaxKind {
     Error,
 }
 
-const ALL: [SyntaxKind; 57] = {
+const ALL: [SyntaxKind; 59] = {
     use SyntaxKind::*;
     [
         Whitespace,
@@ -124,6 +128,8 @@ const ALL: [SyntaxKind; 57] = {
         ParamList,
         Param,
         Marker,
+        PrivateMarker,
+        Call,
         Move,
         Supplies,
         FieldInit,

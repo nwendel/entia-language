@@ -1,0 +1,30 @@
+{
+  "milestone": "E4",
+  "spec": [
+    "3",
+    "7.13",
+    "8"
+  ],
+  "description": "`private` is a marker only in front of `action`: it stays usable as a field and parameter name. Call arguments allow a trailing comma; a broken call is one syntax error.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0100",
+      "file": "Order.reopen.entia",
+      "line": 3,
+      "column": 18
+    },
+    {
+      "code": "E0100",
+      "file": "Order.reopen.entia",
+      "line": 4,
+      "column": 10
+    },
+    {
+      "code": "E0100",
+      "file": "Order.shut.entia",
+      "line": 1,
+      "column": 1
+    }
+  ]
+}

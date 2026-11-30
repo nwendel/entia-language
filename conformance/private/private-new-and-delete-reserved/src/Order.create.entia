@@ -1,0 +1,4 @@
+action Order.create(note: String) new {
+    note: note,
+    stopFulfillment(note),
+}
