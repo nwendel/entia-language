@@ -146,8 +146,8 @@ forward; the phase list below stays the full map.
       no `sorry`, timings recorded. The spike (W0) is done; verdict in
       CONTEXT.
 
-Composed views (4.4a) can run any time after E3 if Niklas wants them
-early; the editor half waits for the LSP.
+Composed views (4.4) are on hold (Niklas, 2026-11-30): designed, not
+scheduled in this track. They stay in Phase 4 with the editor.
 
 After E3, return to Niklas for the next kind (likely commands calling
 actions, with `requires`/`where`).
@@ -260,7 +260,7 @@ is breadth, not risk.
 - [ ] 4.2 VS Code extension + tree-sitter grammar.
 - [ ] 4.3 Cross-wire navigation (screen call <-> server command), rule-aware
       hover (permissions, transitions on aggregates).
-- [ ] 4.4 Composed views (designed 2026-11-29, CONTEXT "Composed views in
+- [ ] 4.4 Composed views (on hold since 2026-11-30; designed 2026-11-29, CONTEXT "Composed views in
       the editor"): one editable document per slice query from a focus
       declaration (command -> its actions and their aggregates; aggregate ->
       its actions; state; counterexample path), saved back as file

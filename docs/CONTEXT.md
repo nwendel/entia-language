@@ -588,7 +588,8 @@ Niklas chose "virtual composed documents" for VS Code: the editor shows one
 editable document stitched from many small files, built around whatever the
 user is focused on, and saving it writes the real files back. Files stay the
 source of truth (path = identity, one declaration per file, git native); a
-view is never stored. Design only; the milestone is 4.4 in PLAN.md.
+view is never stored. Design only; the milestone is 4.4 in PLAN.md, on hold
+since 2026-11-30 (Niklas) until the editor phase.
 
 ### What a view is
 
@@ -1115,8 +1116,9 @@ Invariant syntax: keep `invariant name { ... }` or write it like a member,
 leave as is for now, revisit later). State-space size: the checker explores
 the product of all dimensions explicitly; no limit or budget yet (measure
 against the perf budget when aggregates grow).
-Composed views (2026-11-29): when to build them (after E3 in the CLI, or
-with the LSP in phase 4); the syntax of named saved views.
+Composed views (2026-11-29): on hold (Niklas, 2026-11-30), built with the
+editor in phase 4 (PLAN 4.4), not pulled forward. Still open: the syntax of
+named saved views; whether deletes and renames ask for confirmation.
 Query syntax details (paging, row-scope weaving, map-reduce declarations);
 shape migration syntax; wire evolution/versioning (clients, services, public
 APIs); identity provider plug points (OIDC, Swedish e-id); interop fences (JS
