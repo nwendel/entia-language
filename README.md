@@ -6,7 +6,7 @@ things, with the same language and types on server and client.
 
 *Entia non sunt multiplicanda praeter necessitatem.*
 
-The design principles, in priority order, are in
+The six principles that guide the design, in priority order, are in
 [docs/CONTEXT.md](docs/CONTEXT.md#core-principles).
 
 ## What it is

@@ -16,60 +16,61 @@ diagnostics are the entire quality system.
 
 ## Core principles
 
-Agreed 2026-11-30. The order is deliberate: earlier principles win when two
-pull in different directions.
+Agreed 2026-11-30. These guide the design; they do not describe it. The order
+is deliberate: earlier principles win when two pull in different directions.
 
 **1. Written by AI.**
-AI authors the code. Explicit and verbose is fine, but ambiguity is not.
+The AI is the main author, so design for what AI gets right every time.
 
 **2. Readable by developers.**
-A developer can review and follow code they didn't write, using plain words,
-no shorthand, and composed views. (Developers, not end users.)
+A developer must be able to review and trust code they didn't write.
+(Developers, not end users.)
 
-**3. A fast AI loop.**
-The edit→check cycle is the main performance metric of the language.
+**3. A fast feedback loop.**
+Edit → check → fix must be fast, because that loop is how the code gets
+built.
 
-**4. One way to do things.**
-No macros, no operator overloading, no build-time code, one canonical
-formatter, and no abbreviations in names (word-list checked, small sanctioned
-list: id, url, http).
+**4. Catch mistakes early.**
+Prefer making errors impossible, then proving them absent, then checking at
+runtime. Never rely on review alone.
 
-**5. Check everything at compile time.**
-Make bad states impossible through types first, then prove them with the
-checker, then check them at the declared edge.
+**5. One obvious way.**
+Every concept has one way to write it. Fewer choices mean fewer mistakes and
+easier reading.
 
-**6. Declare facts, write sequences.**
-Rules are declarative, and each imperative piece has exactly one job (update
-functions are the only writers of UI state; commands coordinate; pure
-functions compute). Explicit code over generation; aim for roughly 70%
-declarative and 30% imperative.
+**6. Honest guarantees.**
+The language says exactly what it proves and what it doesn't.
 
-**7. Change only through actions.**
-Aggregates change only through declared actions, including `new` and
-`delete`. Commands coordinate actions and never set fields directly.
+## Design decisions
 
-**8. Actions are atomic.**
-An action makes all its changes or none (it can `fail`), and invariants hold
-after every step.
+What the principles have led to so far. These describe the design and can
+change; the principles above are what a change is judged against.
 
-**9. Commands are all-or-nothing.**
-One transaction, even across groups: a failing action aborts the command and
-nothing is saved. Cross-service work gets sagas later.
-
-**10. Values are immutable.**
-Anything with identity and a lifecycle is an aggregate, or an entity inside
-one.
-
-**11. One thing per file.**
-The path is the identity, for example `sales/Order.confirm.entia`.
-
-**12. A small, proven core.**
-The surface syntax can change. Core IR stays stable and is backed by Lean,
-with a stated trusted base.
-
-**13. Honest guarantees.**
-Rules are proved on an aggregate, checked within a command, and reconciled
-across services, and the language says which is which.
+- **Change only through actions.** Aggregates change only through declared
+  actions, including `new` and `delete`. Commands coordinate actions and
+  never set fields directly.
+- **Actions are atomic.** An action makes all its changes or none (it can
+  `fail`), and invariants hold after every step.
+- **Commands are all-or-nothing.** One transaction, even across groups: a
+  failing action aborts the command and nothing is saved. Cross-service work
+  gets sagas later.
+- **Identity decides the kind.** Values are immutable. Anything with identity
+  and a lifecycle is an aggregate, or an entity inside one.
+- **One thing per file.** The path is the identity, for example
+  `sales/Order.confirm.entia`.
+- **A small, proven core.** The surface syntax can change. Core IR stays
+  stable and is backed by Lean, with a stated trusted base.
+- **Declare facts, write sequences.** Rules are declarative, and each
+  imperative piece has exactly one job (update functions are the only writers
+  of UI state; commands coordinate; pure functions compute). Explicit code
+  over generation; roughly 70% declarative and 30% imperative.
+- **No second way in.** No macros, no operator overloading, no build-time
+  code, one canonical formatter, and no abbreviations in names (word-list
+  checked, small sanctioned list: id, url, http).
+- **Enforcement order.** Unrepresentable by types, then proven over the
+  graph, then checked at the declared edge.
+- **Guarantee levels.** Rules are proved on an aggregate, checked within a
+  command, and reconciled across services.
 
 ## Kinds of things
 
