@@ -1,0 +1,9 @@
+action Order.own(clerk: String, count: Int) fails Late {
+    if lifecycle is Confirmed {
+        fail Late { by: clerk, },
+    } else if fulfillment is Shipped {
+        fail Late { by: count, },
+    } else {
+        fail Late,
+    },
+}

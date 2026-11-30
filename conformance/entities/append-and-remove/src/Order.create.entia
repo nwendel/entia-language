@@ -1,0 +1,4 @@
+action Order.create(lines: List<OrderLine>, parcels: List<Parcel>) new {
+    lines: lines,
+    parcels: parcels,
+}

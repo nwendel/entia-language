@@ -190,9 +190,9 @@ fn check(dir: &Path, model_checker: &ModelChecker) -> Result<Report, String> {
         let results = match model_checker {
             ModelChecker::BuiltIn => elaborated
                 .program
-                .entities
+                .aggregates
                 .iter()
-                .map(entia_check::model::check_entity)
+                .map(entia_check::model::check_aggregate)
                 .collect(),
             ModelChecker::External(command) => external_model_check(command, &elaborated.program)?,
         };
@@ -204,11 +204,11 @@ fn check(dir: &Path, model_checker: &ModelChecker) -> Result<Report, String> {
 }
 
 /// Runs an external model checker: Core IR JSON on stdin, one result per
-/// entity as a JSON array on stdout (SPEC.md §11.1).
+/// aggregate as a JSON array on stdout (SPEC.md §11.1).
 fn external_model_check(
     command: &[String],
     program: &entia_check::core::Program,
-) -> Result<Vec<entia_check::model::EntityResult>, String> {
+) -> Result<Vec<entia_check::model::AggregateResult>, String> {
     use std::io::Write;
     use std::process::{Command, Stdio};
     let mut child = Command::new(&command[0])
@@ -269,9 +269,20 @@ fn print_diagnostic(d: &Diagnostic) {
                         Some(helper) => format!(" (via {helper})"),
                         None => String::new(),
                     };
-                    match &m.from {
-                        Some(from) => format!("{}: {from} -> {}{via}", m.dimension, m.to),
-                        None => format!("{}: {}", m.dimension, m.to),
+                    let text = |part: &Option<String>| part.clone().unwrap_or_default();
+                    let (dimension, to, entities) =
+                        (text(&m.dimension), text(&m.to), text(&m.entities));
+                    match (&m.list, m.edit.as_deref(), &m.from) {
+                        (Some(list), Some("append"), _) => format!("{list}.append: {to}{via}"),
+                        (Some(list), Some(_), from) => {
+                            format!("{list}.remove: {}{via}", text(from))
+                        }
+                        (Some(list), None, Some(from)) => {
+                            format!("{list} ({entities}).{dimension}: {from} -> {to}{via}")
+                        }
+                        (Some(list), None, None) => format!("{list}: {entities}"),
+                        (None, _, Some(from)) => format!("{dimension}: {from} -> {to}{via}"),
+                        (None, _, None) => format!("{dimension}: {to}"),
                     }
                 })
                 .collect();
@@ -279,6 +290,11 @@ fn print_diagnostic(d: &Diagnostic) {
         }
         if let Some(found) = &d.found {
             println!("    reaches {found}");
+        }
+        if d.approximate {
+            println!(
+                "    (approximate: entity counts are capped, so this path may need a history no real list has)"
+            );
         }
     }
 }
@@ -314,7 +330,7 @@ fn offset(text: &str, p: entia_diagnostics::Position) -> usize {
     text.len()
 }
 
-/// Applies the `E0220` fixes (SPEC.md §10.4): edits the entity files, creates
+/// Applies the `E0220` fixes (SPEC.md §10.4): edits the aggregate files, creates
 /// the action files, and formats every file it touched.
 fn run_fix(args: &[String]) -> Result<bool, String> {
     let [dir] = args else {

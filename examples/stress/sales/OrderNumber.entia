@@ -1,5 +1,5 @@
 // GAP G19: "SO-2026-000123". Needs a gap-free per-year sequence from the
-// host (or a counter entity that every placeOrder contends on, G18).
+// host (or a counter aggregate that every placeOrder contends on, G18).
 value OrderNumber {
     year: Int,
     sequence: Int,

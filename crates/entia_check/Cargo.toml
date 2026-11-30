@@ -1,6 +1,6 @@
 [package]
 name = "entia_check"
-description = "Name resolution and type checking for values and entities (SPEC.md §4–§7.3)."
+description = "Name resolution and type checking for values and aggregates (SPEC.md §4–§7.3)."
 version.workspace = true
 edition.workspace = true
 license.workspace = true

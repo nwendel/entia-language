@@ -1,9 +1,17 @@
 {
-  "milestone": "E1",
+  "milestone": "E5",
   "spec": [
-    "7.1"
+    "7.14.1",
+    "7.14.3"
   ],
-  "description": "An entity may have zero state dimensions.",
+  "description": "An entity needs a key but no state dimension; its list is still owned and changed by key, `append`, `remove`.",
   "verdict": "accepted",
-  "diagnostics": []
+  "diagnostics": [
+    {
+      "code": "W0301",
+      "file": "Order.entia",
+      "line": 10,
+      "column": 9
+    }
+  ]
 }

@@ -1,4 +1,0 @@
-entity Customer {
-    name: String,
-    email: String unique,
-}

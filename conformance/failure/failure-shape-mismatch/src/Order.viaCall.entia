@@ -1,0 +1,7 @@
+action Order.viaCall(clerk: String, count: Int) fails Late {
+    if lifecycle is Confirmed {
+        fail Late { by: clerk, },
+    },
+    guard(count),
+    lifecycle: Draft -> Confirmed,
+}

@@ -1,0 +1,4 @@
+action Order.confirm() fails Never {
+    fail Never,
+    lifecycle: Draft -> Confirmed,
+}

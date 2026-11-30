@@ -3,7 +3,7 @@
   "spec": [
     "7.3"
   ],
-  "description": "A move names a dimension of its entity.",
+  "description": "A move names a dimension of its aggregate.",
   "verdict": "rejected",
   "diagnostics": [
     {

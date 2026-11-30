@@ -1,9 +1,0 @@
-{
-  "milestone": "E1",
-  "spec": [
-    "4.2"
-  ],
-  "description": "A value may hold an entity-typed field; it is a reference, not an embedding.",
-  "verdict": "accepted",
-  "diagnostics": []
-}

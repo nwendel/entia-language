@@ -1,0 +1,13 @@
+aggregate Order {
+    lines: List<OrderLine>,
+    main: OrderLine,
+    spare: Option<OrderLine>,
+    nested: List<List<OrderLine>>,
+
+    lifecycle: state {
+        Draft {},
+        Confirmed {
+            picked: List<OrderLine>,
+        },
+    },
+}

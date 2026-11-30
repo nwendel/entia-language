@@ -1,0 +1,3 @@
+action Order.confirm() when any lines.status is Open {
+    lifecycle: Draft -> Confirmed,
+}

@@ -1,0 +1,4 @@
+entity Parcel {
+    parcelId: String key,
+    lines: List<OrderLine>,
+}

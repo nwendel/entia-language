@@ -1,0 +1,9 @@
+{
+  "milestone": "E1",
+  "spec": [
+    "7.1"
+  ],
+  "description": "An aggregate may have zero state dimensions.",
+  "verdict": "accepted",
+  "diagnostics": []
+}

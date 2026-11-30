@@ -1,0 +1,5 @@
+action Order.unknownNames() {
+    for each line in lines where line.phase is Open {
+        line.status: Open -> Lost,
+    },
+}

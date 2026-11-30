@@ -1,0 +1,8 @@
+action Order.same(clerk: String, other: String) fails Late {
+    if lifecycle is Confirmed {
+        fail Late { by: clerk, },
+    } else if fulfillment is Shipped {
+        fail Late { by: other, },
+    },
+    lifecycle: Draft -> Confirmed,
+}

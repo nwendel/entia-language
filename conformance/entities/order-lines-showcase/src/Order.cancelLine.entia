@@ -1,0 +1,3 @@
+action Order.cancelLine(lineId: String) when fulfillment is Pending {
+    lines[lineId].status: Open | Picked -> Cancelled,
+}

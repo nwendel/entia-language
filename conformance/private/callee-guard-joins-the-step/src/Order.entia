@@ -1,4 +1,4 @@
-entity Order {
+aggregate Order {
     note: Option<String>,
 
     lifecycle: state {

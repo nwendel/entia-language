@@ -47,6 +47,8 @@ pub struct Name {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DeclKind {
     Value,
+    Aggregate,
+    /// An owned, keyed part of an aggregate (SPEC.md §7.14.1).
     Entity,
 }
 
@@ -63,6 +65,8 @@ pub struct Field {
     pub ty: TypeRef,
     /// The span of the `unique` keyword, when present.
     pub unique: Option<Span>,
+    /// The span of the `key` marker, when present (SPEC.md §7.14.1).
+    pub key: Option<Span>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -79,9 +83,33 @@ pub struct Dimension {
     pub has_broken_states: bool,
 }
 
+/// `all`, `any` or `no` (SPEC.md §7.14.5).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Quantifier {
+    All,
+    Any,
+    No,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Expr {
-    Is { dimension: Name, states: Vec<Name> },
+    Is {
+        dimension: Name,
+        states: Vec<Name>,
+    },
+    /// `all | any | no list.dimension is States`.
+    Quant {
+        quantifier: Quantifier,
+        list: Name,
+        dimension: Name,
+        states: Vec<Name>,
+    },
+    /// `line.dimension is States`: the loop's line, in `for each`.
+    LineIs {
+        line: Name,
+        dimension: Name,
+        states: Vec<Name>,
+    },
     Literal(bool),
     Not(Box<Expr>),
     And(Box<Expr>, Box<Expr>),
@@ -90,17 +118,30 @@ pub enum Expr {
 }
 
 impl Expr {
-    /// Every `is` atom, in source order.
+    /// Every plain `dimension is States` atom, in source order.
     pub fn atoms(&self) -> Vec<(&Name, &[Name])> {
         let mut out = Vec::new();
         self.collect_atoms(&mut out);
         out
     }
 
+    /// Every atom (`is`, quantifier, loop line, literal), in source order.
+    pub fn leaves(&self) -> Vec<&Expr> {
+        match self {
+            Expr::Not(e) => e.leaves(),
+            Expr::And(a, b) | Expr::Or(a, b) | Expr::Implies(a, b) => {
+                let mut out = a.leaves();
+                out.extend(b.leaves());
+                out
+            }
+            atom => vec![atom],
+        }
+    }
+
     fn collect_atoms<'a>(&'a self, out: &mut Vec<(&'a Name, &'a [Name])>) {
         match self {
             Expr::Is { dimension, states } => out.push((dimension, states)),
-            Expr::Literal(_) => {}
+            Expr::Literal(_) | Expr::Quant { .. } | Expr::LineIs { .. } => {}
             Expr::Not(e) => e.collect_atoms(out),
             Expr::And(a, b) | Expr::Or(a, b) | Expr::Implies(a, b) => {
                 a.collect_atoms(out);
@@ -207,14 +248,77 @@ pub struct Call {
     pub span: Span,
 }
 
-/// A member of a change action's body, as an index into `Action::moves`,
-/// `edits` or `calls`. `Action::members` keeps the body order, which is the
-/// expansion order of SPEC.md §7.13.3.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Member {
-    Move(usize),
-    Edit(usize),
-    Call(usize),
+/// What `lines[key].` or `line.` changes: a move of a line dimension or a
+/// field of the line (SPEC.md §7.14.3).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LineChange {
+    Move(Move),
+    Assign { field: Name, param: Name },
+}
+
+/// `field: value` in a `fail` payload; the value is a parameter, or
+/// `line.field` inside `for each` (SPEC.md §7.15.2).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Payload {
+    pub field: Name,
+    pub value: Name,
+    /// The field after the dot of `line.field`.
+    pub of: Option<Name>,
+}
+
+/// `fail Name { field: value, }`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Fail {
+    pub name: Name,
+    pub payload: Vec<Payload>,
+}
+
+/// `for each line in lines [where c] { ... }` (SPEC.md §7.14.4).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ForEach {
+    pub line: Name,
+    pub list: Name,
+    pub filter: Option<Expr>,
+    pub body: Vec<Stmt>,
+}
+
+/// `if c { ... } else { ... }`; `else if` is an `otherwise` that holds one
+/// `if` (SPEC.md §7.14.6).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct If {
+    pub cond: Expr,
+    pub then: Vec<Stmt>,
+    pub otherwise: Vec<Stmt>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StmtKind {
+    Move(Move),
+    Edit(FieldEdit),
+    Call(Call),
+    /// `lines[key].change`
+    Line {
+        list: Name,
+        key: Name,
+        change: LineChange,
+    },
+    /// `line.change`, the loop's line
+    Each {
+        line: Name,
+        change: LineChange,
+    },
+    ForEach(ForEach),
+    If(If),
+    Fail(Fail),
+}
+
+/// A member of a change action's body (SPEC.md §3 `change_member`). Bodies
+/// keep source order, which is the expansion order of SPEC.md §7.13.3.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Stmt {
+    pub kind: StmtKind,
+    /// From the member's first token to its last.
+    pub span: Span,
 }
 
 /// `d: State { field: param, }` in a `new` action (SPEC.md §7.12.4).
@@ -228,31 +332,83 @@ pub struct StartState {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Action {
-    pub entity: Name,
+    pub aggregate: Name,
     pub name: Name,
-    /// The span of `Entity.name`.
+    /// The span of `Aggregate.name`.
     pub dotted: Span,
     /// The `private` marker of a helper action (SPEC.md §7.13).
     pub private: Option<Span>,
     pub params: Vec<Param>,
     pub kind: ActionKind,
+    /// The position right after the `)` of the parameter list.
+    pub params_end: Position,
+    /// The failures listed after `fails` (SPEC.md §7.15.3).
+    pub fails: Vec<Name>,
     pub guard: Option<Expr>,
-    pub moves: Vec<Move>,
-    pub edits: Vec<FieldEdit>,
-    /// Calls of private actions (change actions only).
-    pub calls: Vec<Call>,
-    /// The moves, edits and calls in body order.
-    pub members: Vec<Member>,
+    /// The body of a change action.
+    pub body: Vec<Stmt>,
     /// Fields set by a `new` action.
     pub inits: Vec<FieldInit>,
     pub starts: Vec<StartState>,
-    /// A body member had a syntax error and was dropped.
+    /// A body member (at any depth) had a syntax error and was dropped.
     pub has_broken_members: bool,
 }
 
 impl Action {
     pub fn dotted_name(&self) -> String {
-        format!("{}.{}", self.entity.text, self.name.text)
+        format!("{}.{}", self.aggregate.text, self.name.text)
+    }
+
+    /// The calls of the body, in body order (calls are top-level members).
+    pub fn calls(&self) -> Vec<&Call> {
+        self.body
+            .iter()
+            .filter_map(|s| match &s.kind {
+                StmtKind::Call(c) => Some(c),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Whether a move anywhere in the body (of the aggregate or of a line) lost
+    /// a supplied field to a syntax error.
+    pub fn has_broken_supplies(&self) -> bool {
+        fn any(body: &[Stmt]) -> bool {
+            body.iter().any(|s| match &s.kind {
+                StmtKind::Move(m)
+                | StmtKind::Line {
+                    change: LineChange::Move(m),
+                    ..
+                }
+                | StmtKind::Each {
+                    change: LineChange::Move(m),
+                    ..
+                } => m.has_broken_supplies,
+                StmtKind::If(i) => any(&i.then) || any(&i.otherwise),
+                StmtKind::ForEach(each) => any(&each.body),
+                _ => false,
+            })
+        }
+        any(&self.body)
+    }
+
+    /// Every move of an aggregate dimension, at any depth, in body order.
+    pub fn moves(&self) -> Vec<&Move> {
+        fn collect<'a>(body: &'a [Stmt], out: &mut Vec<&'a Move>) {
+            for s in body {
+                match &s.kind {
+                    StmtKind::Move(m) => out.push(m),
+                    StmtKind::If(i) => {
+                        collect(&i.then, out);
+                        collect(&i.otherwise, out);
+                    }
+                    _ => {}
+                }
+            }
+        }
+        let mut out = Vec::new();
+        collect(&self.body, &mut out);
+        out
     }
 }
 
@@ -267,12 +423,18 @@ pub struct SourceFile {
 
 pub fn lower(root: &SyntaxNode, text: &str) -> SourceFile {
     let index = LineIndex::new(text);
-    let lower = Lower { index: &index };
+    let lower = Lower {
+        index: &index,
+        broken: std::cell::Cell::new(false),
+    };
     let mut file = SourceFile::default();
     for node in root.children() {
         match node.kind() {
             SyntaxKind::ValueDecl if file.decl.is_none() => {
                 file.decl = Some(lower.decl(&node, DeclKind::Value))
+            }
+            SyntaxKind::AggregateDecl if file.decl.is_none() => {
+                file.decl = Some(lower.decl(&node, DeclKind::Aggregate))
             }
             SyntaxKind::EntityDecl if file.decl.is_none() => {
                 file.decl = Some(lower.decl(&node, DeclKind::Entity))
@@ -298,6 +460,8 @@ fn tokens(node: &SyntaxNode) -> impl Iterator<Item = SyntaxToken> {
 
 struct Lower<'a> {
     index: &'a LineIndex<'a>,
+    /// A body member of the action being lowered was dropped.
+    broken: std::cell::Cell<bool>,
 }
 
 impl Lower<'_> {
@@ -343,7 +507,7 @@ impl Lower<'_> {
         {
             return None;
         }
-        let entity = self.name(node, SyntaxKind::UpperName)?;
+        let aggregate = self.name(node, SyntaxKind::UpperName)?;
         let name = self.name(node, SyntaxKind::LowerName)?;
         let params = node
             .children()
@@ -374,89 +538,39 @@ impl Lower<'_> {
             .children()
             .find(|n| n.kind() == SyntaxKind::PrivateMarker)
             .map(|n| self.index.span(n.text_range()));
+        let params_end = node
+            .children()
+            .find(|n| n.kind() == SyntaxKind::ParamList)
+            .map(|n| self.index.position(n.text_range().end()))?;
+        let fails = node
+            .children()
+            .find(|n| n.kind() == SyntaxKind::FailsClause)
+            .map(|n| self.state_set(&n))
+            .unwrap_or_default();
+        self.broken.set(false);
         let mut action = Action {
             dotted: Span {
-                start: entity.span.start,
+                start: aggregate.span.start,
                 end: name.span.end,
             },
-            entity,
+            aggregate,
             name,
             private,
             params,
             kind,
+            params_end,
+            fails,
             guard,
-            moves: Vec::new(),
-            edits: Vec::new(),
-            calls: Vec::new(),
-            members: Vec::new(),
+            body: Vec::new(),
             inits: Vec::new(),
             starts: Vec::new(),
             has_broken_members: false,
         };
+        if kind == ActionKind::Change {
+            action.body = self.stmts(node);
+        }
         for child in node.children() {
             match child.kind() {
-                SyntaxKind::Move => {
-                    let names: Vec<SyntaxToken> = tokens(&child)
-                        .filter(|t| t.kind() == SyntaxKind::UpperName)
-                        .collect();
-                    let (supplies, broken) = self.supplies(&child);
-                    let before = action.moves.len();
-                    action.moves.extend((|| {
-                        Some(Move {
-                            dimension: self.name(&child, SyntaxKind::LowerName)?,
-                            sources: self.state_set(
-                                &child
-                                    .children()
-                                    .find(|n| n.kind() == SyntaxKind::StateSet)?,
-                            ),
-                            target: self.token_name(names.last()?),
-                            supplies,
-                            has_broken_supplies: broken,
-                        })
-                    })());
-                    if action.moves.len() > before {
-                        action.members.push(Member::Move(before));
-                    }
-                }
-                SyntaxKind::Call if kind == ActionKind::Change => {
-                    let names: Vec<Name> = self.lower_names(&child);
-                    let significant: Vec<SyntaxToken> =
-                        tokens(&child).filter(|t| !t.kind().is_trivia()).collect();
-                    if let (Some((name, args)), Some(first), Some(last)) =
-                        (names.split_first(), significant.first(), significant.last())
-                    {
-                        action.members.push(Member::Call(action.calls.len()));
-                        action.calls.push(Call {
-                            name: name.clone(),
-                            args: args.to_vec(),
-                            span: Span {
-                                start: self.index.span(first.text_range()).start,
-                                end: self.index.span(last.text_range()).end,
-                            },
-                        });
-                    }
-                }
-                SyntaxKind::Assign => {
-                    let names: Vec<Name> = self.lower_names(&child);
-                    if let [field, param] = names.as_slice() {
-                        action.members.push(Member::Edit(action.edits.len()));
-                        action.edits.push(FieldEdit::Assign {
-                            field: field.clone(),
-                            param: param.clone(),
-                        });
-                    }
-                }
-                SyntaxKind::ListEdit => {
-                    let names: Vec<Name> = self.lower_names(&child);
-                    if let [field, operation, param] = names.as_slice() {
-                        action.members.push(Member::Edit(action.edits.len()));
-                        action.edits.push(FieldEdit::List {
-                            field: field.clone(),
-                            operation: operation.clone(),
-                            param: param.clone(),
-                        });
-                    }
-                }
                 SyntaxKind::FieldInit => action.inits.extend(self.field_init(&child)),
                 SyntaxKind::StartState => {
                     let (supplies, broken) = self.supplies(&child);
@@ -469,11 +583,204 @@ impl Lower<'_> {
                         })
                     })());
                 }
-                SyntaxKind::Error => action.has_broken_members = true,
+                SyntaxKind::Error => self.broken.set(true),
                 _ => {}
             }
         }
+        action.has_broken_members = self.broken.get();
         Some(action)
+    }
+
+    /// From the first significant token of a node to its last.
+    fn node_span(&self, node: &SyntaxNode) -> Span {
+        let mut significant = node
+            .descendants_with_tokens()
+            .filter_map(|e| e.into_token())
+            .filter(|t| !t.kind().is_trivia());
+        let first = significant.next();
+        let last = significant.last().or_else(|| first.clone());
+        match (first, last) {
+            (Some(first), Some(last)) => Span {
+                start: self.index.span(first.text_range()).start,
+                end: self.index.span(last.text_range()).end,
+            },
+            _ => self.index.span(node.text_range()),
+        }
+    }
+
+    fn mv(&self, node: &SyntaxNode) -> Option<Move> {
+        let names: Vec<SyntaxToken> = tokens(node)
+            .filter(|t| t.kind() == SyntaxKind::UpperName)
+            .collect();
+        let (supplies, broken) = self.supplies(node);
+        Some(Move {
+            dimension: self.name(node, SyntaxKind::LowerName)?,
+            sources: self.state_set(&node.children().find(|n| n.kind() == SyntaxKind::StateSet)?),
+            target: self.token_name(names.last()?),
+            supplies,
+            has_broken_supplies: broken,
+        })
+    }
+
+    /// The change after `lines[key].` or `line.`.
+    fn line_change(&self, node: &SyntaxNode) -> Option<LineChange> {
+        let child = node
+            .children()
+            .find(|n| matches!(n.kind(), SyntaxKind::Move | SyntaxKind::Assign))?;
+        match child.kind() {
+            SyntaxKind::Move => Some(LineChange::Move(self.mv(&child)?)),
+            _ => match self.lower_names(&child).as_slice() {
+                [field, param] => Some(LineChange::Assign {
+                    field: field.clone(),
+                    param: param.clone(),
+                }),
+                _ => None,
+            },
+        }
+    }
+
+    /// The body members that are children of `node`, in order. A member
+    /// that cannot be lowered marks the action as broken.
+    fn stmts(&self, node: &SyntaxNode) -> Vec<Stmt> {
+        let mut out = Vec::new();
+        for child in node.children() {
+            let kind = match child.kind() {
+                SyntaxKind::Move => self.mv(&child).map(StmtKind::Move),
+                SyntaxKind::Call => {
+                    let names: Vec<Name> = self.lower_names(&child);
+                    names.split_first().map(|(name, args)| {
+                        StmtKind::Call(Call {
+                            name: name.clone(),
+                            args: args.to_vec(),
+                            span: self.node_span_without_comma(&child),
+                        })
+                    })
+                }
+                SyntaxKind::Assign => match self.lower_names(&child).as_slice() {
+                    [field, param] => Some(StmtKind::Edit(FieldEdit::Assign {
+                        field: field.clone(),
+                        param: param.clone(),
+                    })),
+                    _ => None,
+                },
+                SyntaxKind::ListEdit => match self.lower_names(&child).as_slice() {
+                    [field, operation, param] => Some(StmtKind::Edit(FieldEdit::List {
+                        field: field.clone(),
+                        operation: operation.clone(),
+                        param: param.clone(),
+                    })),
+                    _ => None,
+                },
+                SyntaxKind::LineMember => (|| {
+                    let names = self.lower_names(&child);
+                    Some(StmtKind::Line {
+                        list: names.first()?.clone(),
+                        key: names.get(1)?.clone(),
+                        change: self.line_change(&child)?,
+                    })
+                })(),
+                SyntaxKind::EachMember => (|| {
+                    Some(StmtKind::Each {
+                        line: self.name(&child, SyntaxKind::LowerName)?,
+                        change: self.line_change(&child)?,
+                    })
+                })(),
+                SyntaxKind::ForEach => (|| {
+                    // `for each line in lines`: `for` and `each` are names too.
+                    let names = self.lower_names(&child);
+                    let filter = match child.children().find(|n| n.kind() == SyntaxKind::Where) {
+                        Some(w) => Some(self.expr(&w.children().find(|n| n.kind().is_expr())?)?),
+                        None => None,
+                    };
+                    Some(StmtKind::ForEach(ForEach {
+                        line: names.get(2)?.clone(),
+                        list: names.get(3)?.clone(),
+                        filter,
+                        body: self.stmts(&child),
+                    }))
+                })(),
+                SyntaxKind::IfMember => self.if_stmt(&child).map(StmtKind::If),
+                SyntaxKind::Fail => (|| {
+                    let mut payload = Vec::new();
+                    if let Some(supplies) =
+                        child.children().find(|n| n.kind() == SyntaxKind::Supplies)
+                    {
+                        for field in supplies.children() {
+                            match (field.kind(), self.lower_names(&field).as_slice()) {
+                                (SyntaxKind::PayloadField, [name, value]) => {
+                                    payload.push(Payload {
+                                        field: name.clone(),
+                                        value: value.clone(),
+                                        of: None,
+                                    })
+                                }
+                                (SyntaxKind::PayloadField, [name, value, of]) => {
+                                    payload.push(Payload {
+                                        field: name.clone(),
+                                        value: value.clone(),
+                                        of: Some(of.clone()),
+                                    })
+                                }
+                                _ => self.broken.set(true),
+                            }
+                        }
+                    }
+                    Some(StmtKind::Fail(Fail {
+                        name: self.name(&child, SyntaxKind::UpperName)?,
+                        payload,
+                    }))
+                })(),
+                SyntaxKind::Error => {
+                    self.broken.set(true);
+                    continue;
+                }
+                _ => continue,
+            };
+            match kind {
+                Some(kind) => out.push(Stmt {
+                    kind,
+                    span: self.node_span_without_comma(&child),
+                }),
+                None => self.broken.set(true),
+            }
+        }
+        out
+    }
+
+    fn if_stmt(&self, node: &SyntaxNode) -> Option<If> {
+        let cond = node.children().find(|n| n.kind() == SyntaxKind::IfCond)?;
+        let cond = self.expr(&cond.children().find(|n| n.kind().is_expr())?)?;
+        let otherwise = match node.children().find(|n| n.kind() == SyntaxKind::ElseClause) {
+            Some(clause) => self.stmts(&clause),
+            None => Vec::new(),
+        };
+        Some(If {
+            cond,
+            then: self.stmts(node),
+            otherwise,
+        })
+    }
+
+    /// A member's span without its trailing comma.
+    fn node_span_without_comma(&self, node: &SyntaxNode) -> Span {
+        let mut span = self.node_span(node);
+        let last = node
+            .children_with_tokens()
+            .filter_map(|e| e.into_token())
+            .filter(|t| !t.kind().is_trivia())
+            .last();
+        if let Some(comma) = last.filter(|t| t.kind() == SyntaxKind::Comma) {
+            let before = node
+                .descendants_with_tokens()
+                .filter_map(|e| e.into_token())
+                .filter(|t| !t.kind().is_trivia())
+                .take_while(|t| t.text_range() != comma.text_range())
+                .last();
+            if let Some(before) = before {
+                span.end = self.index.span(before.text_range()).end;
+            }
+        }
+        span
     }
 
     fn lower_names(&self, node: &SyntaxNode) -> Vec<Name> {
@@ -514,10 +821,17 @@ impl Lower<'_> {
         let unique = tokens(node)
             .find(|t| t.kind() == SyntaxKind::Keyword && t.text() == "unique")
             .map(|t| self.index.span(t.text_range()));
+        // `key` is a lowerName after the type; the field's name comes first.
+        let key = tokens(node)
+            .filter(|t| t.kind() == SyntaxKind::LowerName)
+            .nth(1)
+            .filter(|t| t.text() == "key")
+            .map(|t| self.index.span(t.text_range()));
         Some(Field {
             name: self.name(node, SyntaxKind::LowerName)?,
             ty: self.type_ref(&node.children().find(|n| n.kind() == SyntaxKind::Type)?)?,
             unique,
+            key,
         })
     }
 
@@ -622,6 +936,29 @@ impl Lower<'_> {
                 states: self
                     .state_set(&node.children().find(|n| n.kind() == SyntaxKind::StateSet)?),
             },
+            SyntaxKind::QuantExpr => {
+                let names = self.lower_names(node);
+                Expr::Quant {
+                    quantifier: match names.first()?.text.as_str() {
+                        "all" => Quantifier::All,
+                        "any" => Quantifier::Any,
+                        _ => Quantifier::No,
+                    },
+                    list: names.get(1)?.clone(),
+                    dimension: names.get(2)?.clone(),
+                    states: self
+                        .state_set(&node.children().find(|n| n.kind() == SyntaxKind::StateSet)?),
+                }
+            }
+            SyntaxKind::LineIsExpr => {
+                let names = self.lower_names(node);
+                Expr::LineIs {
+                    line: names.first()?.clone(),
+                    dimension: names.get(1)?.clone(),
+                    states: self
+                        .state_set(&node.children().find(|n| n.kind() == SyntaxKind::StateSet)?),
+                }
+            }
             SyntaxKind::LiteralExpr => Expr::Literal(tokens(node).any(|t| t.text() == "true")),
             SyntaxKind::ParenExpr => return self.expr(&operands.next()?),
             SyntaxKind::NotExpr => Expr::Not(Box::new(self.expr(&operands.next()?)?)),
@@ -657,12 +994,12 @@ mod tests {
     }
 
     #[test]
-    fn lowers_an_entity() {
+    fn lowers_an_aggregate() {
         let file = lower_text(
-            "entity Order {\n    n: List<Int> unique,\n    s: state { A {}, B { x: Int, }, },\n    transitions { s: A | B -> B when not (t is C) and true, },\n    invariant ij { s is A implies false, },\n}\n",
+            "aggregate Order {\n    n: List<Int> unique,\n    s: state { A {}, B { x: Int, }, },\n    transitions { s: A | B -> B when not (t is C) and true, },\n    invariant ij { s is A implies false, },\n}\n",
         );
         let decl = file.decl.unwrap();
-        assert_eq!(decl.kind, DeclKind::Entity);
+        assert_eq!(decl.kind, DeclKind::Aggregate);
         assert_eq!(decl.name.unwrap().text, "Order");
         assert_eq!(decl.fields[0].ty.args.as_ref().unwrap()[0].name.text, "Int");
         assert!(decl.fields[0].unique.is_some());
@@ -680,7 +1017,7 @@ mod tests {
     #[test]
     fn broken_members_are_dropped_and_recorded() {
         let file =
-            lower_text("entity T {\n    a Int,\n    s: state { A {}, b {}, },\n    c: Int,\n}");
+            lower_text("aggregate T {\n    a Int,\n    s: state { A {}, b {}, },\n    c: Int,\n}");
         let decl = file.decl.unwrap();
         assert!(decl.has_broken_members);
         assert_eq!(decl.fields.len(), 1);
@@ -706,13 +1043,14 @@ mod tests {
         assert_eq!(a.kind, ActionKind::Change);
         assert_eq!(a.params[0].ty.name.text, "User");
         assert!(a.guard.is_some());
-        assert_eq!(a.moves[0].sources.len(), 2);
-        assert_eq!(a.moves[0].target.text, "C");
-        assert_eq!(a.moves[0].supplies[0].param.text, "by");
-        assert_eq!(a.edits.len(), 2);
-        assert!(
-            matches!(&a.edits[1], FieldEdit::List { operation, .. } if operation.text == "append")
-        );
+        assert_eq!(a.moves()[0].sources.len(), 2);
+        assert_eq!(a.moves()[0].target.text, "C");
+        assert_eq!(a.moves()[0].supplies[0].param.text, "by");
+        assert_eq!(a.body.len(), 3);
+        assert!(matches!(
+            &a.body[2].kind,
+            StmtKind::Edit(FieldEdit::List { operation, .. }) if operation.text == "append"
+        ));
         let file = lower_text("action Order.place(c: C) new { c: c, s: A { x: c, }, }");
         let a = file.action.unwrap();
         assert_eq!(a.kind, ActionKind::New);
@@ -723,6 +1061,70 @@ mod tests {
             .unwrap();
         assert_eq!(a.kind, ActionKind::Delete);
         assert!(lower_text("action Order.Purge() delete").action.is_none());
+    }
+
+    #[test]
+    fn lowers_lines_logic_and_failure() {
+        let file = lower_text(
+            "action Order.ship(id: String) fails NotReady | Empty when no lines.status is Open {\n    lines[id].status: Open -> Picked,\n    lines[id].quantity = id,\n    for each line in lines where line.status is Picked {\n        line.status: Picked -> Shipped,\n        if line.status is Open { fail NotReady { lineId: line.lineId, by: id, }, },\n    },\n    if all lines.status is Shipped { s: A -> B, } else if s is C { fail Empty, } else { t: A -> B, },\n}\n",
+        );
+        let a = file.action.unwrap();
+        assert!(!a.has_broken_members);
+        assert_eq!(a.fails.len(), 2);
+        assert!(matches!(
+            a.guard,
+            Some(Expr::Quant {
+                quantifier: Quantifier::No,
+                ..
+            })
+        ));
+        assert_eq!(a.body.len(), 4);
+        assert!(
+            matches!(&a.body[0].kind, StmtKind::Line { key, change: LineChange::Move(_), .. } if key.text == "id")
+        );
+        assert!(matches!(
+            &a.body[1].kind,
+            StmtKind::Line {
+                change: LineChange::Assign { .. },
+                ..
+            }
+        ));
+        let StmtKind::ForEach(each) = &a.body[2].kind else {
+            panic!("for each");
+        };
+        assert_eq!(
+            (each.line.text.as_str(), each.list.text.as_str()),
+            ("line", "lines")
+        );
+        assert!(matches!(each.filter, Some(Expr::LineIs { .. })));
+        assert!(matches!(&each.body[0].kind, StmtKind::Each { .. }));
+        let StmtKind::If(inner) = &each.body[1].kind else {
+            panic!("if in for each");
+        };
+        let StmtKind::Fail(fail) = &inner.then[0].kind else {
+            panic!("fail");
+        };
+        assert_eq!(fail.payload.len(), 2);
+        assert_eq!(fail.payload[0].of.as_ref().unwrap().text, "lineId");
+        assert!(fail.payload[1].of.is_none());
+        let StmtKind::If(top) = &a.body[3].kind else {
+            panic!("if");
+        };
+        assert_eq!(top.then.len(), 1);
+        let StmtKind::If(second) = &top.otherwise[0].kind else {
+            panic!("else if");
+        };
+        assert!(matches!(&second.then[0].kind, StmtKind::Fail(_)));
+        assert!(matches!(&second.otherwise[0].kind, StmtKind::Move(_)));
+        assert_eq!(a.moves().len(), 2);
+        // The span of a member ends before its comma.
+        assert_eq!(a.body[0].span.start.column, 5);
+        assert_eq!(a.body[0].span.end.column, 37);
+
+        let file = lower_text("value Line { id: String key, n: Int, s: state { A {}, }, }");
+        let decl = file.decl.unwrap();
+        assert!(decl.fields[0].key.is_some() && decl.fields[1].key.is_none());
+        assert_eq!(decl.dimensions.len(), 1);
     }
 
     #[test]

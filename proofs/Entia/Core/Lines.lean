@@ -1,0 +1,458 @@
+import Entia.Core.StateGraph
+
+/-!
+# Owned lists, `if`, `for each` and `fail`: lowering (SPEC.md §11.2, Core v3, E5)
+
+An aggregate that owns lists of entities is checked on capped counts
+(SPEC.md §7.14.7): the abstract state gets, per owned list and per tag of
+its entities, one count that is none, one or many. This file lowers such an
+aggregate into an ordinary `AggregateDecl`: every count becomes one more
+dimension with the three states 0 (none), 1 (one), 2 (many), and every
+public action becomes the flat actions it can behave as. The proved checker
+(`check`, Check.lean) then runs on the result unchanged, so `check_sound`,
+`check_complete` and `counterexample_valid` hold for the lowered aggregate.
+
+The Rust checker lowers the same way (`crates/entia_check/src/lower.rs`);
+the order of the produced steps is part of the definition, because results
+name steps by number (SPEC.md §11.1).
+
+TRUSTED DEFINITIONS (Core v3, SPEC.md §11): `LExpr`, `Stmt`, `LAction`,
+`LAggregate`, and the lowering `LAggregate.lower` with everything it uses.
+That the lowered steps are exactly the steps of the counted semantics, and
+that the counted semantics simulates real lists (OwnedLines.lean), is NOT
+yet proved here: see `PLAN.md`, open obligations of E5.
+-/
+
+namespace Entia.Core
+
+/-- Tag expressions as written (SPEC §7.7, §7.14.5): `TagExpr` plus the
+quantifiers over an owned list and, inside `for each`, the loop's entity. -/
+inductive LExpr where
+  | is (dim : Nat) (states : List Nat)
+  | not (e : LExpr)
+  | and (a b : LExpr)
+  | or (a b : LExpr)
+  | lit (b : Bool)
+  /-- `all list.dim is states` -/
+  | all (list dim : Nat) (states : List Nat)
+  /-- `any list.dim is states` -/
+  | any (list dim : Nat) (states : List Nat)
+  /-- `x.dim is states`, `x` the loop's entity -/
+  | line (dim : Nat) (states : List Nat)
+  deriving Repr, DecidableEq, Inhabited
+
+/-- A member of a change action's body (SPEC §11). Inside `forEach`, `move`
+is a move of a dimension of the loop's entity and acts as a filter. -/
+inductive Stmt where
+  | move (m : Move)
+  | call (action : Nat)
+  | line (list dim : Nat) (sources : List Nat) (target : Nat)
+  | touch (list : Nat)
+  | append (list : Nat)
+  | remove (list : Nat)
+  | forEach (list : Nat) (body : List Stmt)
+  | ite (cond : LExpr) (thn els : List Stmt)
+  | fail (name : Name)
+  deriving Repr, Inhabited
+
+/-- An action as written (SPEC §11 `Action`). -/
+structure LAction where
+  name : Name := ""
+  delete : Bool := false
+  priv : Bool := false
+  guard : LExpr := .lit true
+  body : List Stmt := []
+  deriving Repr
+
+/-- An aggregate as written. `lists` holds, per owned list, the number of
+states of each dimension of its entity. -/
+structure LAggregate where
+  name : Name := ""
+  dims : List Dimension
+  lists : List (List Nat) := []
+  creates : List Create := []
+  actions : List LAction := []
+  invariants : List (Name × LExpr) := []
+  deriving Repr
+
+/-! ## Layout: where the counts live -/
+
+/-- The count dimensions of one owned list start at `base`, one per tag. A
+tag numbers the tuple of the entity's states, the first dimension being the
+most significant digit. -/
+structure ListLayout where
+  base : Nat
+  sizes : List Nat
+  deriving Repr
+
+def product (ns : List Nat) : Nat := ns.foldl (· * ·) 1
+
+def ListLayout.tags (l : ListLayout) : Nat := product l.sizes
+
+def ListLayout.weight (l : ListLayout) (dim : Nat) : Nat := product (l.sizes.drop (dim + 1))
+
+/-- The state of dimension `dim` in `tag`. -/
+def ListLayout.digit (l : ListLayout) (tag dim : Nat) : Nat :=
+  match l.sizes[dim]? with
+  | some size => if size > 0 then (tag / l.weight dim) % size else 0
+  | none => 0
+
+/-- `tag` with dimension `dim` set to `state`. -/
+def ListLayout.withDigit (l : ListLayout) (tag dim state : Nat) : Nat :=
+  if dim ≥ l.sizes.length then tag
+  else tag - l.digit tag dim * l.weight dim + state * l.weight dim
+
+def layoutFrom : Nat → List (List Nat) → List ListLayout
+  | _, [] => []
+  | base, sizes :: rest => ⟨base, sizes⟩ :: layoutFrom (base + product sizes) rest
+
+/-- The layouts of an aggregate's owned lists; counts follow the dimensions. -/
+def LAggregate.layout (e : LAggregate) : List ListLayout := layoutFrom e.dims.length e.lists
+
+/-- The number of dimensions of the lowered aggregate. -/
+def LAggregate.total (e : LAggregate) : Nat :=
+  e.dims.length + (e.layout.map (·.tags)).foldl (· + ·) 0
+
+/-- Every list of `n` capped counts, in lexicographic order. -/
+def vectors : Nat → List (List Nat)
+  | 0 => [[]]
+  | n + 1 => [0, 1, 2].flatMap fun x => (vectors n).map (x :: ·)
+
+/-! ## Expressions -/
+
+/-- §7.14.5 on counts: `all` means no entity outside the states, `any` means
+some entity inside them. A loop atom outside `for each` reads as false. -/
+def lowerExpr (lay : List ListLayout) : LExpr → TagExpr
+  | .is d ss => .is d ss
+  | .not e => .not (lowerExpr lay e)
+  | .and a b => .and (lowerExpr lay a) (lowerExpr lay b)
+  | .or a b => .or (lowerExpr lay a) (lowerExpr lay b)
+  | .lit b => .lit b
+  | .all l d ss =>
+    match lay[l]? with
+    | some list =>
+      ((List.range list.tags).filter fun t => !ss.contains (list.digit t d)).foldl
+        (fun acc t => .and acc (.is (list.base + t) [0])) (.lit true)
+    | none => .lit true
+  | .any l d ss =>
+    match lay[l]? with
+    | some list =>
+      ((List.range list.tags).filter fun t => ss.contains (list.digit t d)).foldl
+        (fun acc t => .or acc (.is (list.base + t) [1, 2])) (.lit false)
+    | none => .lit false
+  | .line _ _ => .lit false
+
+/-! ## Branch paths -/
+
+/-- A member of a body after calls are pasted in and branches are chosen. -/
+inductive Leaf where
+  | require (g : TagExpr)
+  | move (m : Move)
+  | line (list dim : Nat) (sources : List Nat) (target : Nat)
+  | touch (list : Nat)
+  | append (list : Nat)
+  | remove (list : Nat)
+  | each (list : Nat) (body : List Stmt)
+  deriving Repr, Inhabited
+
+/-- Every `p ++ q`, `p` varying slowest. -/
+def cross {α : Type} (ps qs : List (List α)) : List (List α) :=
+  ps.flatMap fun p => qs.map fun q => p ++ q
+
+mutual
+/-- The branch paths of one member (§7.14.6): one list of leaves per way
+through its `if`s that does not reach `fail`. A call that is not a top-level
+member is no change (the front end reserves it, `E0900`). -/
+def stmtPaths (lay : List ListLayout) : Stmt → List (List Leaf)
+  | .move m => [[.move m]]
+  | .call _ => [[]]
+  | .line l d ss t => [[.line l d ss t]]
+  | .touch l => [[.touch l]]
+  | .append l => [[.append l]]
+  | .remove l => [[.remove l]]
+  | .forEach l body => [[.each l body]]
+  | .ite c thn els =>
+    (bodyPaths lay thn).map (Leaf.require (lowerExpr lay c) :: ·) ++
+      (bodyPaths lay els).map (Leaf.require (.not (lowerExpr lay c)) :: ·)
+  | .fail _ => []
+
+def bodyPaths (lay : List ListLayout) : List Stmt → List (List Leaf)
+  | [] => [[]]
+  | s :: rest => cross (stmtPaths lay s) (bodyPaths lay rest)
+end
+
+/-- The branch paths of a body with the calls among its top-level members
+pasted in (§7.13.3): a call contributes the callee's guard and the callee's
+paths. `fuel` bounds the call depth; the front end rejects call cycles. -/
+def topPaths (acts : List LAction) (lay : List ListLayout) : Nat → List Stmt → List (List Leaf)
+  | _, [] => [[]]
+  | 0, s :: rest =>
+    match s with
+    | .call _ => topPaths acts lay 0 rest
+    | s => cross (stmtPaths lay s) (topPaths acts lay 0 rest)
+  | fuel + 1, s :: rest =>
+    match s with
+    | .call k =>
+      match acts[k]? with
+      | some callee =>
+        cross ((topPaths acts lay fuel callee.body).map
+            (Leaf.require (lowerExpr lay callee.guard) :: ·))
+          (topPaths acts lay (fuel + 1) rest)
+      | none => topPaths acts lay (fuel + 1) rest
+    | s => cross (stmtPaths lay s) (topPaths acts lay (fuel + 1) rest)
+
+/-! ## Pieces: the flat alternatives of one path -/
+
+/-- One alternative of a leaf, or of a path so far: moves and guards. -/
+structure Piece where
+  moves : List Move := []
+  guards : List TagExpr := []
+  deriving Repr, Inhabited
+
+def Piece.join (a b : Piece) : Piece := ⟨a.moves ++ b.moves, a.guards ++ b.guards⟩
+
+/-- The three ways one entity leaves a count: the only one, one of many
+leaving one, one of many leaving many. -/
+def leave (d : Nat) : List Move := [⟨d, [1], 0⟩, ⟨d, [2], 1⟩, ⟨d, [2], 2⟩]
+
+/-- The two ways one entity joins a count. -/
+def arrive (d : Nat) : List Move := [⟨d, [0], 1⟩, ⟨d, [1, 2], 2⟩]
+
+/-- §7.14.3: the members of one list along a path address one entity. An
+entity of any tag that every move's sources allow moves to the tag with the
+targets set. -/
+def byKey (lay : List ListLayout) (l : Nat) (path : List Leaf) : List Piece :=
+  match lay[l]? with
+  | none => [{}]
+  | some list =>
+    let group : List (Nat × List Nat × Nat) := path.filterMap fun leaf =>
+      match leaf with
+      | .line l' d ss t => if l' = l then some (d, ss, t) else none
+      | _ => none
+    (List.range list.tags).flatMap fun s =>
+      if group.all fun (d, ss, _) => ss.contains (list.digit s d) then
+        let t := group.foldl (fun t (d, _, target) => list.withDigit t d target) s
+        if t = s then [{ guards := [.is (list.base + s) [1, 2]] }]
+        else (leave (list.base + s)).flatMap fun source =>
+          (arrive (list.base + t)).map fun target => { moves := [source, target] }
+      else []
+
+/-- A condition inside `for each`, once per truth value of its
+aggregate-level atoms (the first atom varies slowest, true first): the atoms
+as assumed, and the condition with them replaced by literals. -/
+def condVariants : LExpr → List (List LExpr × LExpr)
+  | .is d ss => [([.is d ss], .lit true), ([.not (.is d ss)], .lit false)]
+  | .all l d ss => [([.all l d ss], .lit true), ([.not (.all l d ss)], .lit false)]
+  | .any l d ss => [([.any l d ss], .lit true), ([.not (.any l d ss)], .lit false)]
+  | .line d ss => [([], .line d ss)]
+  | .lit b => [([], .lit b)]
+  | .not e => (condVariants e).map fun (g, c) => (g, .not c)
+  | .and a b => (condVariants a).flatMap fun (ga, ca) =>
+      (condVariants b).map fun (gb, cb) => (ga ++ gb, .and ca cb)
+  | .or a b => (condVariants a).flatMap fun (ga, ca) =>
+      (condVariants b).map fun (gb, cb) => (ga ++ gb, .or ca cb)
+
+mutual
+def stmtVariants : Stmt → List (List LExpr × Stmt)
+  | .ite c thn els =>
+    (condVariants c).flatMap fun (gc, c') =>
+      (bodyVariants thn).flatMap fun (ga, a) =>
+        (bodyVariants els).map fun (gb, b) => (gc ++ ga ++ gb, .ite c' a b)
+  | s => [([], s)]
+
+/-- The body of a `for each`, once per truth value of the aggregate-level
+atoms of its conditions. -/
+def bodyVariants : List Stmt → List (List LExpr × List Stmt)
+  | [] => [([], [])]
+  | s :: rest =>
+    (stmtVariants s).flatMap fun (h, s') =>
+      (bodyVariants rest).map fun (g, stmts) => (h ++ g, s' :: stmts)
+end
+
+/-- A condition that reads only the loop's entity, on an entity with `tag`. -/
+def evalLine (list : ListLayout) (tag : Nat) : LExpr → Bool
+  | .line d ss => ss.contains (list.digit tag d)
+  | .lit b => b
+  | .not e => !(evalLine list tag e)
+  | .and a b => evalLine list tag a && evalLine list tag b
+  | .or a b => evalLine list tag a || evalLine list tag b
+  | _ => false
+
+mutual
+def runStmt (list : ListLayout) (tag : Nat) : Stmt → Nat → Option Nat
+  | .move m, current =>
+    if m.sources.contains (list.digit tag m.dim) then
+      some (list.withDigit current m.dim m.target)
+    else some current
+  | .ite c thn els, current =>
+    if evalLine list tag c then runBody list tag thn current else runBody list tag els current
+  | .fail _, _ => none
+  | _, current => some current
+
+/-- What a `for each` body does to an entity with `tag`: its new tag, or
+`none` when it reaches `fail`. Moves and conditions read the tag before the
+step (§7.14.4). -/
+def runBody (list : ListLayout) (tag : Nat) : List Stmt → Nat → Option Nat
+  | [], current => some current
+  | s :: rest, current =>
+    match runStmt list tag s current with
+    | some next => runBody list tag rest next
+    | none => none
+end
+
+/-- §7.14.4: per truth value of the aggregate-level atoms, a map of tags;
+per map, one piece for every count of the tags it touches. -/
+def eachPieces (lay : List ListLayout) (l : Nat) (body : List Stmt) : List Piece :=
+  match lay[l]? with
+  | none => [{}]
+  | some list =>
+    (bodyVariants body).flatMap fun (atoms, pure) =>
+      let tags := List.range list.tags
+      let map : Nat → Option Nat := fun t => runBody list t pure t
+      let guards := atoms.map (lowerExpr lay) ++
+        (tags.filter fun t => (map t).isNone).map fun t => TagExpr.is (list.base + t) [0]
+      let moving := tags.filter fun t =>
+        match map t with
+        | some u => u != t
+        | none => false
+      let touched := tags.filter fun t => moving.contains t || moving.any fun u => map u == some t
+      (vectors touched.length).map fun counts =>
+        let count (i : Nat) : Nat := counts.getD i 0
+        { guards,
+          moves := touched.zipIdx.map fun (t, i) =>
+            let stay := if moving.contains t then 0 else count i
+            let arriving := (touched.zipIdx.filter fun (u, _) =>
+              moving.contains u && map u == some t).foldl (fun n (_, j) => n + count j) 0
+            ⟨list.base + t, [count i], min 2 (stay + arriving)⟩ }
+
+/-- The alternatives of one leaf. The members that address one entity by
+key are handled together where the first of them stands (`done`). -/
+def leafPieces (lay : List ListLayout) (path : List Leaf) (done : List Nat) :
+    Leaf → List Piece × List Nat
+  | .require g => ([{ guards := [g] }], done)
+  | .move m => ([{ moves := [m] }], done)
+  | .append l =>
+    match lay[l]? with
+    | some list => ((arrive list.base).map fun m => { moves := [m] }, done)
+    | none => ([{}], done)
+  | .remove l =>
+    match lay[l]? with
+    | some list =>
+      ((List.range list.tags).flatMap fun t =>
+        (leave (list.base + t)).map fun m => { moves := [m] }, done)
+    | none => ([{}], done)
+  | .line l _ _ _ => if done.contains l then ([{}], done) else (byKey lay l path, l :: done)
+  | .touch l => if done.contains l then ([{}], done) else (byKey lay l path, l :: done)
+  | .each l body => (eachPieces lay l body, done)
+
+def piecesFrom (lay : List ListLayout) (path : List Leaf) :
+    List Leaf → List Nat → List Piece → List Piece
+  | [], _, acc => acc
+  | leaf :: rest, done, acc =>
+    let (options, done') := leafPieces lay path done leaf
+    piecesFrom lay path rest done' (acc.flatMap fun a => options.map fun b => a.join b)
+
+/-- The pieces of one branch path: every combination of one alternative per
+leaf, the first leaf varying slowest. -/
+def pieces (lay : List ListLayout) (path : List Leaf) : List Piece :=
+  piecesFrom lay path path [] [{}]
+
+/-! ## The lowered aggregate -/
+
+/-- The flat actions of one action as written, in variant order. A private
+action has none: it is never a step (§7.13.5). -/
+def LAggregate.steps (e : LAggregate) (a : LAction) : List Action :=
+  let lay := e.layout
+  let guard := lowerExpr lay a.guard
+  if a.priv then []
+  else if a.delete then [{ name := a.name, delete := true, guard }]
+  else
+    (topPaths e.actions lay e.actions.length a.body).flatMap fun path =>
+      (pieces lay (Leaf.require guard :: path)).map fun piece =>
+        { name := a.name,
+          moves := piece.moves,
+          guard := piece.guards.foldl (fun acc g => .and acc g) (.lit true) }
+
+/-- Every step with the action it came from and its variant number. -/
+def LAggregate.origins (e : LAggregate) : List (Nat × Nat) :=
+  e.actions.zipIdx.flatMap fun (a, k) => (List.range (e.steps a).length).map fun j => (k, j)
+
+/-- §7.14.7: a `new` action starts every owned list with none, one or many
+entities in the start tag (tag 0); the last list varies fastest. -/
+def LAggregate.starts (e : LAggregate) : List Create :=
+  e.creates.flatMap fun c =>
+    (vectors e.layout.length).map fun counts =>
+      let padded := c.start ++ List.replicate (e.total - c.start.length) 0
+      { name := c.name,
+        start := (e.layout.zip counts).foldl
+          (fun σ (list, count) => if list.tags > 0 then σ.set list.base count else σ) padded }
+
+def countDimension : Dimension := ⟨"", [⟨"none", []⟩, ⟨"one", []⟩, ⟨"many", []⟩]⟩
+
+/-- SPEC §11.2: the ordinary aggregate the model checker runs on. -/
+def LAggregate.lower (e : LAggregate) : AggregateDecl :=
+  { name := e.name,
+    dims := e.dims ++ List.replicate (e.total - e.dims.length) countDimension,
+    creates := e.starts,
+    actions := e.actions.flatMap e.steps,
+    invariants := e.invariants.map fun (name, expr) => ⟨name, lowerExpr e.layout expr⟩ }
+
+/-! ## Well-formedness (open obligation)
+
+What the front end guarantees about an aggregate as written. `lower_wf` says
+that lowering such an aggregate gives a well-formed `AggregateDecl`, which is
+what `check_sound`, `check_complete` and `counterexample_valid` assume. It is
+stated and NOT yet proved (PLAN.md, open obligations of E5). -/
+
+/-- Every index an expression mentions is in range. `line`: the dimension
+sizes of the loop's entity, inside `for each`. -/
+def LExpr.WfIn (e : LAggregate) (line : Option (List Nat)) : LExpr → Prop
+  | .is d ss => ∃ h : d < e.dims.length, ∀ s ∈ ss, s < e.dims[d].states.length
+  | .not a => a.WfIn e line
+  | .and a b => a.WfIn e line ∧ b.WfIn e line
+  | .or a b => a.WfIn e line ∧ b.WfIn e line
+  | .lit _ => True
+  | .all l d ss => ∃ sizes ∈ e.lists[l]?, ∃ n ∈ sizes[d]?, ∀ s ∈ ss, s < n
+  | .any l d ss => ∃ sizes ∈ e.lists[l]?, ∃ n ∈ sizes[d]?, ∀ s ∈ ss, s < n
+  | .line d ss => ∃ sizes ∈ line, ∃ n ∈ sizes[d]?, ∀ s ∈ ss, s < n
+
+mutual
+def Stmt.WfIn (e : LAggregate) (line : Option (List Nat)) : Stmt → Prop
+  | .move m =>
+    match line with
+    | none => m.WfIn e.dims
+    | some sizes => ∃ n ∈ sizes[m.dim]?, m.target < n ∧ ∀ s ∈ m.sources, s < n
+  | .call k => k < e.actions.length
+  | .line l d ss t => ∃ sizes ∈ e.lists[l]?, ∃ n ∈ sizes[d]?, t < n ∧ ∀ s ∈ ss, s < n
+  | .touch l => l < e.lists.length
+  | .append l => l < e.lists.length
+  | .remove l => l < e.lists.length
+  | .forEach l body => ∃ sizes ∈ e.lists[l]?, Stmt.AllWfIn e (some sizes) body
+  | .ite c thn els => c.WfIn e line ∧ Stmt.AllWfIn e line thn ∧ Stmt.AllWfIn e line els
+  | .fail _ => True
+
+def Stmt.AllWfIn (e : LAggregate) (line : Option (List Nat)) : List Stmt → Prop
+  | [] => True
+  | s :: rest => s.WfIn e line ∧ Stmt.AllWfIn e line rest
+end
+
+/-- Well-formed aggregate as written: what the front end guarantees before
+lowering (SPEC §6.1, §7.1, §7.3, §7.12, §7.14). -/
+def LAggregate.Wf (e : LAggregate) : Prop :=
+  (∀ d ∈ e.dims, d.states ≠ []) ∧
+  (∀ sizes ∈ e.lists, ∀ n ∈ sizes, 0 < n) ∧
+  (∀ a ∈ e.actions, a.guard.WfIn e none ∧ Stmt.AllWfIn e none a.body) ∧
+  (∀ c ∈ e.creates, c.start.length = e.dims.length ∧
+    ∀ (i : Nat) (h : i < c.start.length) (h' : i < e.dims.length),
+      c.start[i] < e.dims[i].states.length) ∧
+  (∀ inv ∈ e.invariants, inv.2.WfIn e none) ∧
+  (e.invariants.map (·.1)).Nodup
+
+/-- OPEN OBLIGATION (E5): lowering preserves well-formedness, so the proved
+checker's theorems apply to the lowered aggregate. Tested, not proved: the
+Rust checker indexes the lowered state without bounds failures on every
+random aggregate of the differential test and on the conformance suite. -/
+theorem lower_wf (e : LAggregate) (hw : e.Wf) : e.lower.Wf := by
+  sorry
+
+end Entia.Core

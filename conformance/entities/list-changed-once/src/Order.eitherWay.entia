@@ -1,0 +1,7 @@
+action Order.eitherWay(lineId: String, line: OrderLine) {
+    if lifecycle is Draft {
+        lines.append(line),
+    } else {
+        lines.remove(lineId),
+    },
+}

@@ -48,8 +48,8 @@ pub enum Code {
     ReservedFieldName,
     DuplicateInvariant,
     EmptyDimension,
-    UnknownEntity,
-    ActionNotBesideEntity,
+    UnknownAggregate,
+    ActionNotBesideAggregate,
     TransitionsRemoved,
     DuplicateParameter,
     ConflictingChange,
@@ -62,10 +62,19 @@ pub enum Code {
     CallsPublicAction,
     ArgumentCount,
     RecursiveAction,
+    MisplacedEntity,
+    InvalidKey,
+    SeveralEntitiesAddressed,
+    NotAllowedInForEach,
+    ReservedFailureName,
+    FailureShapeMismatch,
+    UndeclaredFailure,
+    StateInValue,
     InvariantViolated,
     UnreachableState,
     DeadAction,
     UnusedPrivateAction,
+    UnusedFailure,
     NotYetSupported,
 }
 
@@ -104,8 +113,8 @@ impl Code {
             ReservedFieldName => ("E0215", "reserved-field-name"),
             DuplicateInvariant => ("E0216", "duplicate-invariant"),
             EmptyDimension => ("E0217", "empty-dimension"),
-            UnknownEntity => ("E0218", "unknown-entity"),
-            ActionNotBesideEntity => ("E0219", "action-not-beside-entity"),
+            UnknownAggregate => ("E0218", "unknown-aggregate"),
+            ActionNotBesideAggregate => ("E0219", "action-not-beside-aggregate"),
             TransitionsRemoved => ("E0220", "transitions-removed"),
             DuplicateParameter => ("E0221", "duplicate-parameter"),
             ConflictingChange => ("E0222", "conflicting-change"),
@@ -118,19 +127,29 @@ impl Code {
             CallsPublicAction => ("E0229", "calls-public-action"),
             ArgumentCount => ("E0230", "argument-count"),
             RecursiveAction => ("E0231", "recursive-action"),
+            MisplacedEntity => ("E0232", "misplaced-entity"),
+            InvalidKey => ("E0233", "invalid-key"),
+            SeveralEntitiesAddressed => ("E0234", "several-entities-addressed"),
+            NotAllowedInForEach => ("E0235", "not-allowed-in-for-each"),
+            ReservedFailureName => ("E0236", "reserved-failure-name"),
+            FailureShapeMismatch => ("E0237", "failure-shape-mismatch"),
+            UndeclaredFailure => ("E0238", "undeclared-failure"),
+            StateInValue => ("E0239", "state-in-value"),
             InvariantViolated => ("E0300", "invariant-violated"),
             UnreachableState => ("W0301", "unreachable-state"),
             DeadAction => ("W0302", "dead-action"),
             UnusedPrivateAction => ("W0303", "unused-private-action"),
+            UnusedFailure => ("W0304", "unused-failure"),
             NotYetSupported => ("E0900", "not-yet-supported"),
         }
     }
 
     pub fn severity(self) -> Severity {
         match self {
-            Code::UnreachableState | Code::DeadAction | Code::UnusedPrivateAction => {
-                Severity::Warning
-            }
+            Code::UnreachableState
+            | Code::DeadAction
+            | Code::UnusedPrivateAction
+            | Code::UnusedFailure => Severity::Warning,
             _ => Severity::Error,
         }
     }
@@ -170,17 +189,32 @@ impl Fix {
     }
 }
 
-/// One dimension an action moves: `dimension: from -> to`. `from` is absent
-/// for the start states of a creating `new` action (SPEC.md §7.8.1).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+/// One change of a step (SPEC.md §7.8.1, §7.14.7). A move of an aggregate
+/// dimension is `dimension: from -> to`; `from` is absent for the start
+/// states of a creating `new` action. A change of an owned list names the
+/// `list` and how many `lines` it touches: a move of line states
+/// (`dimension`, `from`, `to`), an `edit` (`append` or `remove`), or, in a
+/// creating step, how many lines the list starts with.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize)]
 pub struct MoveStep {
-    pub dimension: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub list: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dimension: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub from: Option<String>,
-    pub to: String,
-    /// The private actions that brought the move in, from the public action
-    /// down to the one that wrote it (SPEC.md §7.13.5); absent for a move the
-    /// action wrote itself.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub to: Option<String>,
+    /// `one` or `each` for a change of lines; `none`, `one` or `many` in a
+    /// creating step.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub entities: Option<String>,
+    /// `append` or `remove`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub edit: Option<String>,
+    /// The private actions that brought the change in, from the public
+    /// action down to the one that wrote it (SPEC.md §7.13.5); absent for a
+    /// change the action wrote itself.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub via: Vec<String>,
 }
@@ -220,6 +254,10 @@ pub struct Diagnostic {
     /// The counterexample of an `E0300`; present (possibly empty) only there.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub path: Option<Vec<PathStep>>,
+    /// Set on an `E0300` whose counterexample goes through owned lists: the
+    /// capped counts may allow a path no real run has (SPEC.md §7.14.7).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub approximate: bool,
 }
 
 impl Diagnostic {
@@ -241,11 +279,17 @@ impl Diagnostic {
             fix: None,
             related: Vec::new(),
             path: None,
+            approximate: false,
         }
     }
 
     pub fn with_path(mut self, path: Vec<PathStep>) -> Self {
         self.path = Some(path);
+        self
+    }
+
+    pub fn approximate(mut self, approximate: bool) -> Self {
+        self.approximate = approximate;
         self
     }
 

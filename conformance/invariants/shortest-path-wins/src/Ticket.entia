@@ -1,4 +1,4 @@
-entity Ticket {
+aggregate Ticket {
     stage: state { New {}, Triaged {}, Planned {}, Started {}, Closed {}, },
 
     invariant neverClosed {

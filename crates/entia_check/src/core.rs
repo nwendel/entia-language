@@ -1,12 +1,14 @@
-//! Entia Core IR v2, entities fragment (SPEC.md §11), and the elaboration of
-//! a checked program into it. Mirrors `proofs/Entia/Core/Syntax.lean`; the
+//! Entia Core IR v3, aggregates fragment (SPEC.md §11), and the elaboration of
+//! a checked program into it. Mirrors `proofs/Entia/Core/Syntax.lean` and
+//! `proofs/Entia/Core/Lines.lean`; the
 //! JSON form is what `entia core` prints and what an external model checker
 //! reads (SPEC.md §11.1).
 
 use crate::File;
 use entia_diagnostics::Span;
 use entia_syntax::ast::{
-    Action as AstAction, ActionKind, Decl, DeclKind, Expr, Field as AstField, Member, TypeRef,
+    Action as AstAction, ActionKind, Decl, DeclKind, Expr, Field as AstField, FieldEdit,
+    LineChange, Quantifier, Stmt as AstStmt, StmtKind, TypeRef,
 };
 use serde::Serialize;
 use std::collections::HashMap;
@@ -24,6 +26,7 @@ pub enum Ty {
     Option(Box<Ty>),
     ValueRef(std::string::String),
     EntityRef(std::string::String),
+    AggregateRef(std::string::String),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -33,10 +36,21 @@ pub struct Field {
     pub ty: Ty,
 }
 
+/// A value.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ValueDecl {
     pub name: String,
     pub fields: Vec<Field>,
+}
+
+/// An entity (SPEC.md §7.14.1): an owned, keyed part of an aggregate with
+/// its own state dimensions. `key` indexes `fields`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct EntityDecl {
+    pub name: String,
+    pub fields: Vec<Field>,
+    pub key: usize,
+    pub dims: Vec<Dimension>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -52,7 +66,10 @@ pub struct Dimension {
     pub states: Vec<State>,
 }
 
-/// Tag expressions over abstract states, with names resolved to indices.
+/// Tag expressions, with names resolved to indices. `All` and `Any` read
+/// the lines of an owned list (list, line dimension, states; SPEC.md
+/// §7.14.5); `Line` reads the loop's line inside a `for each` (line
+/// dimension, states).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum TagExpr {
@@ -61,10 +78,15 @@ pub enum TagExpr {
     And(Box<TagExpr>, Box<TagExpr>),
     Or(Box<TagExpr>, Box<TagExpr>),
     Lit(bool),
+    All(usize, usize, Vec<usize>),
+    Any(usize, usize, Vec<usize>),
+    Line(usize, Vec<usize>),
 }
 
 impl TagExpr {
-    /// SPEC.md §7.7.
+    /// SPEC.md §7.7, on an abstract state of the lowered aggregate. Quantifiers
+    /// and loop-line atoms are gone after lowering (SPEC.md §11.2); here
+    /// they read as false.
     pub fn eval(&self, state: &[usize]) -> bool {
         match self {
             TagExpr::Is(d, states) => states.contains(&state[*d]),
@@ -72,6 +94,7 @@ impl TagExpr {
             TagExpr::And(a, b) => a.eval(state) && b.eval(state),
             TagExpr::Or(a, b) => a.eval(state) || b.eval(state),
             TagExpr::Lit(b) => *b,
+            TagExpr::All(..) | TagExpr::Any(..) | TagExpr::Line(..) => false,
         }
     }
 }
@@ -84,33 +107,48 @@ pub struct Move {
     pub target: usize,
 }
 
+/// A member of a change action's body, in body order (SPEC.md §11).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Stmt {
+    /// A move of an aggregate dimension; inside `ForEach`, of a dimension of
+    /// the loop's line, where it is a filter (SPEC.md §7.14.4).
+    Move(Move),
+    /// A call of a private action, by its index in the aggregate's `actions`.
+    Call(usize),
+    /// `lines[key].dim: sources -> target`: a move of one line.
+    Line {
+        list: usize,
+        dim: usize,
+        sources: Vec<usize>,
+        target: usize,
+    },
+    /// `lines[key].field = param`: the line must exist.
+    Touch(usize),
+    Append(usize),
+    Remove(usize),
+    ForEach {
+        list: usize,
+        body: Vec<Stmt>,
+    },
+    If {
+        cond: TagExpr,
+        then: Vec<Stmt>,
+        #[serde(rename = "else")]
+        otherwise: Vec<Stmt>,
+    },
+    Fail(String),
+}
+
 /// A change action (`delete` false) or a delete action (SPEC.md §7.12), as
-/// written: its own moves and guard, and the private actions it calls
-/// (indices into the entity's `actions`, SPEC.md §7.13).
+/// written: its guard and its body, calls included (SPEC.md §7.13).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Action {
     pub name: String,
     pub delete: bool,
     pub private: bool,
-    pub moves: Vec<Move>,
     pub guard: TagExpr,
-    pub calls: Vec<usize>,
-}
-
-impl Action {
-    /// SPEC.md §7.12.5 (and §7.12.7 for delete actions).
-    pub fn enabled(&self, state: &[usize]) -> bool {
-        self.moves.iter().all(|m| m.sources.contains(&state[m.dim])) && self.guard.eval(state)
-    }
-
-    /// The successor state of a change action.
-    pub fn fire(&self, state: &[usize]) -> Vec<usize> {
-        let mut next = state.to_vec();
-        for m in &self.moves {
-            next[m.dim] = m.target;
-        }
-        next
-    }
+    pub body: Vec<Stmt>,
 }
 
 /// A `new` action: its name and the start state it creates (SPEC.md §7.12.4).
@@ -126,48 +164,27 @@ pub struct Invariant {
     pub expr: TagExpr,
 }
 
+/// An owned list (SPEC.md §7.14.1): the field's name, its entity, and
+/// the entity's dimensions.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct EntityDecl {
+pub struct OwnedList {
+    pub name: String,
+    pub entity: String,
+    pub dims: Vec<Dimension>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct AggregateDecl {
     pub name: String,
     pub fields: Vec<Field>,
     pub dims: Vec<Dimension>,
+    pub lists: Vec<OwnedList>,
     pub creates: Vec<Create>,
     pub actions: Vec<Action>,
     pub invariants: Vec<Invariant>,
 }
 
-impl EntityDecl {
-    /// The expansion of action `k` (SPEC.md §7.13.3): its own moves, then
-    /// the expansions of its callees in call order; the conjunction of all
-    /// guards. Mirrors `expandCalls` in `proofs/Entia/Core/Private.lean`,
-    /// with the number of actions as the bound on the call depth.
-    fn expand(&self, k: usize, depth: usize) -> Action {
-        let a = &self.actions[k];
-        let mut out = Action {
-            calls: Vec::new(),
-            ..a.clone()
-        };
-        if depth > 0 {
-            for &callee in &a.calls {
-                if callee < self.actions.len() {
-                    let sub = self.expand(callee, depth - 1);
-                    out.moves.extend(sub.moves);
-                    out.guard = TagExpr::And(Box::new(out.guard), Box::new(sub.guard));
-                }
-            }
-        }
-        out
-    }
-
-    /// The steps the model checker sees (SPEC.md §7.13.5): the expansion of
-    /// every public action, each with its index in `actions`.
-    pub fn flattened(&self) -> Vec<(usize, Action)> {
-        (0..self.actions.len())
-            .filter(|&k| !self.actions[k].private)
-            .map(|k| (k, self.expand(k, self.actions.len())))
-            .collect()
-    }
-
+impl AggregateDecl {
     /// Whether some public action's expansion includes action `k`.
     pub fn used(&self, k: usize) -> bool {
         let mut reached = vec![false; self.actions.len()];
@@ -176,19 +193,13 @@ impl EntityDecl {
             .collect();
         while let Some(i) = stack.pop() {
             if i < reached.len() && !std::mem::replace(&mut reached[i], true) {
-                stack.extend(&self.actions[i].calls);
+                stack.extend(self.actions[i].body.iter().filter_map(|s| match s {
+                    Stmt::Call(callee) => Some(*callee),
+                    _ => None,
+                }));
             }
         }
         reached.get(k).copied().unwrap_or(false)
-    }
-
-    /// The initial abstract states (SPEC.md §7.6, §11).
-    pub fn initials(&self) -> Vec<Vec<usize>> {
-        if self.creates.is_empty() {
-            vec![vec![0; self.dims.len()]]
-        } else {
-            self.creates.iter().map(|c| c.start.clone()).collect()
-        }
     }
 }
 
@@ -196,37 +207,41 @@ impl EntityDecl {
 pub struct Program {
     pub values: Vec<ValueDecl>,
     pub entities: Vec<EntityDecl>,
+    pub aggregates: Vec<AggregateDecl>,
 }
 
-/// Where the pieces of one Core entity came from, for diagnostics.
+/// Where the pieces of one Core aggregate came from, for diagnostics.
 #[derive(Debug, Clone)]
-pub struct EntitySource {
+pub struct AggregateSource {
     pub file: String,
     /// Per dimension, the span of each state's name.
     pub states: Vec<Vec<Span>>,
+    /// Per owned list: the file of its entity and, per line dimension,
+    /// the span of each state's name.
+    pub line_states: Vec<(String, Vec<Vec<Span>>)>,
     /// Per action (change and delete), its file and the span of its name.
     pub actions: Vec<(String, Span)>,
-    /// Per action, the moves of its expansion in body order (SPEC.md
-    /// §7.13.3), each with the private actions that brought it in.
-    pub expansions: Vec<Vec<(Move, Vec<String>)>>,
     /// Per invariant, the span of its name.
     pub invariants: Vec<Span>,
 }
 
-/// A Core program plus, for each entity, its source locations.
+/// A Core program plus, for each aggregate, its source locations.
 #[derive(Debug, Clone, Default)]
 pub struct Elaborated {
     pub program: Program,
-    pub sources: Vec<EntitySource>,
+    pub sources: Vec<AggregateSource>,
 }
+
+/// A declared value or aggregate, by name.
+type Declared<'a> = HashMap<&'a str, (&'a str, &'a Decl)>;
 
 /// Elaborates a program into Core (SPEC.md §11). Only defined for programs
 /// the front end accepted: it panics on names that do not resolve.
 pub fn elaborate(files: &[File<'_>]) -> Elaborated {
-    let kinds: HashMap<&str, DeclKind> = files
+    let declared: Declared<'_> = files
         .iter()
-        .filter_map(|f| f.syntax.decl.as_ref())
-        .filter_map(|d| d.name.as_ref().map(|n| (n.text.as_str(), d.kind)))
+        .filter_map(|f| Some((f.path, f.syntax.decl.as_ref()?)))
+        .filter_map(|(path, d)| d.name.as_ref().map(|n| (n.text.as_str(), (path, d))))
         .collect();
     let mut out = Elaborated::default();
     for file in files {
@@ -234,18 +249,29 @@ pub fn elaborate(files: &[File<'_>]) -> Elaborated {
             continue;
         };
         let name = decl.name.as_ref().expect("accepted program").text.clone();
-        let fields = fields(&kinds, &decl.fields);
+        let fields = fields(&declared, &decl.fields);
         match decl.kind {
             DeclKind::Value => out.program.values.push(ValueDecl { name, fields }),
-            DeclKind::Entity => {
-                // The entity's actions, in action (file path) order (§7.12.8).
+            DeclKind::Entity => out.program.entities.push(EntityDecl {
+                name,
+                key: decl
+                    .fields
+                    .iter()
+                    .position(|f| f.key.is_some())
+                    .expect("accepted program"),
+                fields,
+                dims: dimensions(&declared, decl),
+            }),
+            DeclKind::Aggregate => {
+                // The aggregate's actions, in action (file path) order (§7.12.8).
                 let actions: Vec<(&str, &AstAction)> = files
                     .iter()
                     .filter_map(|f| Some((f.path, f.syntax.action.as_ref()?)))
-                    .filter(|(_, a)| a.entity.text == name)
+                    .filter(|(_, a)| a.aggregate.text == name)
                     .collect();
-                let (entity, source) = entity(&kinds, file.path, name, fields, decl, &actions);
-                out.program.entities.push(entity);
+                let (aggregate, source) =
+                    aggregate(&declared, file.path, name, fields, decl, &actions);
+                out.program.aggregates.push(aggregate);
                 out.sources.push(source);
             }
         }
@@ -253,18 +279,35 @@ pub fn elaborate(files: &[File<'_>]) -> Elaborated {
     out
 }
 
-fn fields(kinds: &HashMap<&str, DeclKind>, fields: &[AstField]) -> Vec<Field> {
+fn fields(declared: &Declared<'_>, fields: &[AstField]) -> Vec<Field> {
     fields
         .iter()
         .map(|f| Field {
             name: f.name.text.clone(),
-            ty: ty(kinds, &f.ty),
+            ty: ty(declared, &f.ty),
         })
         .collect()
 }
 
-fn ty(kinds: &HashMap<&str, DeclKind>, t: &TypeRef) -> Ty {
-    let arg = || Box::new(ty(kinds, &t.args.as_ref().expect("arity checked")[0]));
+fn dimensions(declared: &Declared<'_>, decl: &Decl) -> Vec<Dimension> {
+    decl.dimensions
+        .iter()
+        .map(|d| Dimension {
+            name: d.name.text.clone(),
+            states: d
+                .states
+                .iter()
+                .map(|s| State {
+                    name: s.name.text.clone(),
+                    fields: fields(declared, &s.fields),
+                })
+                .collect(),
+        })
+        .collect()
+}
+
+fn ty(declared: &Declared<'_>, t: &TypeRef) -> Ty {
+    let arg = || Box::new(ty(declared, &t.args.as_ref().expect("arity checked")[0]));
     match t.name.text.as_str() {
         "Bool" => Ty::Bool,
         "Int" => Ty::Int,
@@ -274,50 +317,218 @@ fn ty(kinds: &HashMap<&str, DeclKind>, t: &TypeRef) -> Ty {
         "Instant" => Ty::Instant,
         "List" => Ty::List(arg()),
         "Option" => Ty::Option(arg()),
-        name => match kinds.get(name) {
+        name => match declared.get(name).map(|(_, d)| d.kind) {
             Some(DeclKind::Value) => Ty::ValueRef(name.to_string()),
             Some(DeclKind::Entity) => Ty::EntityRef(name.to_string()),
+            Some(DeclKind::Aggregate) => Ty::AggregateRef(name.to_string()),
             None => panic!("unresolved type `{name}` in an accepted program"),
         },
     }
 }
 
-fn entity(
-    kinds: &HashMap<&str, DeclKind>,
+/// The entity of an owned list field (`List<L>`, `L` an entity,
+/// SPEC.md §7.14.1), with the file that declares it.
+pub(crate) fn line_type<'a>(
+    field: &AstField,
+    lookup: impl Fn(&str) -> Option<(&'a str, &'a Decl)>,
+) -> Option<(&'a str, &'a Decl)> {
+    let args = field.ty.args.as_ref()?;
+    if field.ty.name.text != "List" || args.len() != 1 || args[0].args.is_some() {
+        return None;
+    }
+    lookup(&args[0].name.text).filter(|(_, d)| d.kind == DeclKind::Entity)
+}
+
+/// Resolves the names of one aggregate to Core indices.
+struct Names<'a> {
+    dims: &'a [Dimension],
+    lists: &'a [OwnedList],
+}
+
+impl Names<'_> {
+    fn dim(&self, name: &str) -> usize {
+        position(self.dims.iter().map(|d| &d.name), name)
+    }
+
+    fn state(dims: &[Dimension], dim: usize, name: &str) -> usize {
+        position(dims[dim].states.iter().map(|s| &s.name), name)
+    }
+
+    fn list(&self, name: &str) -> usize {
+        position(self.lists.iter().map(|l| &l.name), name)
+    }
+
+    fn mv(dims: &[Dimension], m: &entia_syntax::ast::Move) -> Move {
+        let dim = position(dims.iter().map(|d| &d.name), &m.dimension.text);
+        Move {
+            dim,
+            sources: m
+                .sources
+                .iter()
+                .map(|s| Self::state(dims, dim, &s.text))
+                .collect(),
+            target: Self::state(dims, dim, &m.target.text),
+        }
+    }
+
+    /// `implies` becomes `Or (Not a) b`, `no` becomes `Not (Any ..)`
+    /// (SPEC.md §11). `line` is the list a `for each` runs over.
+    fn expr(&self, e: &Expr, line: Option<usize>) -> TagExpr {
+        let go = |e: &Expr| Box::new(self.expr(e, line));
+        let states = |dims: &[Dimension], d: usize, states: &[entia_syntax::ast::Name]| {
+            states
+                .iter()
+                .map(|s| Self::state(dims, d, &s.text))
+                .collect()
+        };
+        match e {
+            Expr::Is {
+                dimension,
+                states: s,
+            } => {
+                let d = self.dim(&dimension.text);
+                TagExpr::Is(d, states(self.dims, d, s))
+            }
+            Expr::Quant {
+                quantifier,
+                list,
+                dimension,
+                states: s,
+            } => {
+                let l = self.list(&list.text);
+                let dims = &self.lists[l].dims;
+                let d = position(dims.iter().map(|d| &d.name), &dimension.text);
+                let s = states(dims, d, s);
+                match quantifier {
+                    Quantifier::All => TagExpr::All(l, d, s),
+                    Quantifier::Any => TagExpr::Any(l, d, s),
+                    Quantifier::No => TagExpr::Not(Box::new(TagExpr::Any(l, d, s))),
+                }
+            }
+            Expr::LineIs {
+                dimension,
+                states: s,
+                ..
+            } => {
+                let dims = &self.lists[line.expect("loop line resolved")].dims;
+                let d = position(dims.iter().map(|d| &d.name), &dimension.text);
+                TagExpr::Line(d, states(dims, d, s))
+            }
+            Expr::Literal(b) => TagExpr::Lit(*b),
+            Expr::Not(a) => TagExpr::Not(go(a)),
+            Expr::And(a, b) => TagExpr::And(go(a), go(b)),
+            Expr::Or(a, b) => TagExpr::Or(go(a), go(b)),
+            Expr::Implies(a, b) => TagExpr::Or(Box::new(TagExpr::Not(go(a))), go(b)),
+        }
+    }
+
+    /// A body in Core. Field edits that do not change tags are left out;
+    /// `line` is the list of the enclosing `for each`.
+    fn body(
+        &self,
+        body: &[AstStmt],
+        line: Option<usize>,
+        calls: &HashMap<&str, usize>,
+    ) -> Vec<Stmt> {
+        let mut out = Vec::new();
+        for stmt in body {
+            match &stmt.kind {
+                StmtKind::Move(m) => out.push(Stmt::Move(Self::mv(self.dims, m))),
+                StmtKind::Edit(FieldEdit::Assign { .. }) => {}
+                StmtKind::Edit(FieldEdit::List {
+                    field, operation, ..
+                }) => {
+                    if let Some(l) = self.lists.iter().position(|l| l.name == field.text) {
+                        out.push(if operation.text == "append" {
+                            Stmt::Append(l)
+                        } else {
+                            Stmt::Remove(l)
+                        });
+                    }
+                }
+                StmtKind::Call(c) => out.push(Stmt::Call(calls[c.name.text.as_str()])),
+                StmtKind::Line { list, change, .. } => {
+                    let l = self.list(&list.text);
+                    out.push(match change {
+                        LineChange::Move(m) => {
+                            let m = Self::mv(&self.lists[l].dims, m);
+                            Stmt::Line {
+                                list: l,
+                                dim: m.dim,
+                                sources: m.sources,
+                                target: m.target,
+                            }
+                        }
+                        LineChange::Assign { .. } => Stmt::Touch(l),
+                    });
+                }
+                StmtKind::Each { change, .. } => {
+                    if let (LineChange::Move(m), Some(l)) = (change, line) {
+                        out.push(Stmt::Move(Self::mv(&self.lists[l].dims, m)));
+                    }
+                }
+                StmtKind::ForEach(each) => {
+                    let l = self.list(&each.list.text);
+                    let inner = self.body(&each.body, Some(l), calls);
+                    // `where c` is short for `if c { ... }` (SPEC.md §7.14.4).
+                    let body = match &each.filter {
+                        Some(c) => vec![Stmt::If {
+                            cond: self.expr(c, Some(l)),
+                            then: inner,
+                            otherwise: Vec::new(),
+                        }],
+                        None => inner,
+                    };
+                    out.push(Stmt::ForEach { list: l, body });
+                }
+                StmtKind::If(i) => out.push(Stmt::If {
+                    cond: self.expr(&i.cond, line),
+                    then: self.body(&i.then, line, calls),
+                    otherwise: self.body(&i.otherwise, line, calls),
+                }),
+                StmtKind::Fail(f) => out.push(Stmt::Fail(f.name.text.clone())),
+            }
+        }
+        out
+    }
+}
+
+fn position<'n>(mut names: impl Iterator<Item = &'n String>, name: &str) -> usize {
+    names
+        .position(|n| n == name)
+        .unwrap_or_else(|| panic!("unresolved name `{name}` in an accepted program"))
+}
+
+fn aggregate(
+    declared: &Declared<'_>,
     path: &str,
     name: String,
     fields: Vec<Field>,
     decl: &Decl,
     actions: &[(&str, &AstAction)],
-) -> (EntityDecl, EntitySource) {
-    let dims: Vec<Dimension> = decl
-        .dimensions
+) -> (AggregateDecl, AggregateSource) {
+    let dims = dimensions(declared, decl);
+    // Owned lists, in field order (SPEC.md §7.14.1).
+    let owned: Vec<(&AstField, &str, &Decl)> = decl
+        .fields
         .iter()
-        .map(|d| Dimension {
-            name: d.name.text.clone(),
-            states: d
-                .states
-                .iter()
-                .map(|s| State {
-                    name: s.name.text.clone(),
-                    fields: self::fields(kinds, &s.fields),
-                })
-                .collect(),
+        .filter_map(|f| {
+            let (file, line) = line_type(f, |n| declared.get(n).copied())?;
+            Some((f, file, line))
         })
         .collect();
-    let dim_index = |name: &str| {
-        dims.iter()
-            .position(|d| d.name == name)
-            .expect("dimension resolved")
+    let lists: Vec<OwnedList> = owned
+        .iter()
+        .map(|(f, _, line)| OwnedList {
+            name: f.name.text.clone(),
+            entity: line.name.as_ref().expect("declared").text.clone(),
+            dims: dimensions(declared, line),
+        })
+        .collect();
+    let names = Names {
+        dims: &dims,
+        lists: &lists,
     };
-    let state_index = |dim: usize, name: &str| {
-        dims[dim]
-            .states
-            .iter()
-            .position(|s| s.name == name)
-            .expect("state resolved")
-    };
-    let elaborate_expr = |e: &Expr| tag_expr(e, &dim_index, &state_index);
     let mut creates = Vec::new();
     let mut core_actions = Vec::new();
     let mut action_spans = Vec::new();
@@ -329,29 +540,16 @@ fn entity(
         .map(|(k, (_, a))| (a.name.text.as_str(), k))
         .collect();
     for (path, a) in actions {
-        let moves = a
-            .moves
-            .iter()
-            .map(|m| {
-                let dim = dim_index(&m.dimension.text);
-                Move {
-                    dim,
-                    sources: m
-                        .sources
-                        .iter()
-                        .map(|s| state_index(dim, &s.text))
-                        .collect(),
-                    target: state_index(dim, &m.target.text),
-                }
-            })
-            .collect();
-        let guard = a.guard.as_ref().map_or(TagExpr::Lit(true), &elaborate_expr);
+        let guard = a
+            .guard
+            .as_ref()
+            .map_or(TagExpr::Lit(true), |g| names.expr(g, None));
         match a.kind {
             ActionKind::New => {
                 let mut start = vec![0; dims.len()];
                 for s in &a.starts {
-                    let d = dim_index(&s.dimension.text);
-                    start[d] = state_index(d, &s.state.text);
+                    let d = names.dim(&s.dimension.text);
+                    start[d] = Names::state(&dims, d, &s.state.text);
                 }
                 creates.push(Create {
                     name: a.name.text.clone(),
@@ -363,13 +561,8 @@ fn entity(
                     name: a.name.text.clone(),
                     delete: a.kind == ActionKind::Delete,
                     private: a.private.is_some(),
-                    moves,
                     guard,
-                    calls: a
-                        .calls
-                        .iter()
-                        .map(|c| position[c.name.text.as_str()])
-                        .collect(),
+                    body: names.body(&a.body, None, &position),
                 });
                 action_spans.push((path.to_string(), a.name.span));
             }
@@ -380,80 +573,33 @@ fn entity(
         .iter()
         .map(|i| Invariant {
             name: i.name.text.clone(),
-            expr: elaborate_expr(&i.expr),
+            expr: names.expr(&i.expr, None),
         })
         .collect();
-    // Expansions in body order, for counterexamples (§7.13.5).
-    let written: Vec<&AstAction> = actions
-        .iter()
-        .map(|(_, a)| *a)
-        .filter(|a| a.kind != ActionKind::New)
-        .collect();
-    fn expansion(
-        entity: &str,
-        k: usize,
-        written: &[&AstAction],
-        core: &[Action],
-    ) -> Vec<(Move, Vec<String>)> {
-        let mut out = Vec::new();
-        for member in &written[k].members {
-            match *member {
-                Member::Move(m) => out.push((core[k].moves[m].clone(), Vec::new())),
-                Member::Edit(_) => {}
-                Member::Call(c) => {
-                    let callee = core[k].calls[c];
-                    let name = format!("{entity}.{}", core[callee].name);
-                    for (m, via) in expansion(entity, callee, written, core) {
-                        let mut path = vec![name.clone()];
-                        path.extend(via);
-                        out.push((m, path));
-                    }
-                }
-            }
-        }
-        out
-    }
-    let expansions = (0..written.len())
-        .map(|k| expansion(&name, k, &written, &core_actions))
-        .collect();
-    let source = EntitySource {
-        file: path.to_string(),
-        states: decl
-            .dimensions
+    let state_spans = |d: &Decl| -> Vec<Vec<Span>> {
+        d.dimensions
             .iter()
             .map(|d| d.states.iter().map(|s| s.name.span).collect())
+            .collect()
+    };
+    let source = AggregateSource {
+        file: path.to_string(),
+        states: state_spans(decl),
+        line_states: owned
+            .iter()
+            .map(|(_, file, line)| (file.to_string(), state_spans(line)))
             .collect(),
         actions: action_spans,
-        expansions,
         invariants: decl.invariants.iter().map(|i| i.name.span).collect(),
     };
-    let entity = EntityDecl {
+    let aggregate = AggregateDecl {
         name,
         fields,
         dims,
+        lists,
         creates,
         actions: core_actions,
         invariants,
     };
-    (entity, source)
-}
-
-/// `implies` becomes `Or (Not a) b` (SPEC.md §11).
-fn tag_expr(
-    e: &Expr,
-    dim_index: &dyn Fn(&str) -> usize,
-    state_index: &dyn Fn(usize, &str) -> usize,
-) -> TagExpr {
-    let go = |e: &Expr| Box::new(tag_expr(e, dim_index, state_index));
-    match e {
-        Expr::Is { dimension, states } => {
-            let d = dim_index(&dimension.text);
-            TagExpr::Is(d, states.iter().map(|s| state_index(d, &s.text)).collect())
-        }
-        Expr::Literal(b) => TagExpr::Lit(*b),
-        Expr::Not(a) => TagExpr::Not(go(a)),
-        Expr::And(a, b) => TagExpr::And(go(a), go(b)),
-        Expr::Or(a, b) => TagExpr::Or(go(a), go(b)),
-        Expr::Implies(a, b) => TagExpr::Or(Box::new(TagExpr::Not(go(a))), go(b)),
-    }
+    (aggregate, source)
 }

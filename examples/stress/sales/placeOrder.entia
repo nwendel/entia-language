@@ -1,4 +1,4 @@
-// The central cross-entity command. One transaction (one Raven session).
+// The central cross-aggregate command. One transaction (one Raven session).
 //
 // GAP G2: "preconditions at the edge, no mid-body rule failure" cannot hold
 // here. Whether line 3 can be reserved is only known after loading its
@@ -9,7 +9,7 @@
 //
 // GAP G5: StockItem belongs to inventory. Calling inventory's actions from a
 // sales command contradicts "only the owning group's commands mutate its
-// entities" (CONTEXT, Groups) but matches "other groups call actions
+// aggregates" (CONTEXT, Groups) but matches "other groups call actions
 // through commands" (CONTEXT, Mutation model). Written here the direct way.
 command placeOrder(order: Order.id) -> Result<Order, PlaceOrderFailure>
     requires Customer with placeOrders
@@ -23,7 +23,7 @@ command placeOrder(order: Order.id) -> Result<Order, PlaceOrderFailure>
         let item = inventory.stockItemBySku(line.sku, defaultWarehouse())?,
         // GAP G12: if two lines have the same SKU, the second call must see
         // the first one's `reserved`. So commands are SEQUENTIAL over
-        // entity state, while action bodies are PASTED IN (read the
+        // aggregate state, while action bodies are PASTED IN (read the
         // pre-state). Two semantics in one language; both are needed.
         item.reserve(line.quantity)?,
     }

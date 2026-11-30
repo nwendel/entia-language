@@ -1,22 +1,41 @@
 //! Differential test of the state model checker (PLAN.md E2, actions since
-//! E3, private actions and calls since E4): random Core entities, with
-//! multi-dimension moves, delete actions, several start states, private
-//! actions and acyclic calls, are checked by the Rust checker and, when `ENTIA_REF` names the
+//! E3, private actions and calls since E4, owned lists, `if`, `for each`
+//! and `fail` since E5): random Core aggregates, with multi-dimension moves,
+//! delete actions, several start states, private actions and acyclic calls,
+//! owned lists changed by key, `append`, `remove` and `for each`, branches
+//! and failures, are checked by the Rust checker and, when `ENTIA_REF` names the
 //! Lean reference program (`proofs/.lake/build/bin/entia-ref`), by the Lean
 //! checker too; the results must be identical. `scripts/check.sh` sets
 //! `ENTIA_REF`. Without it, only implementation-independent properties of
 //! the Rust results are checked.
 
 use entia_check::core::{
-    Action, Create, Dimension, EntityDecl, Invariant, Move, Program, State, TagExpr,
+    Action, AggregateDecl, Create, Dimension, Invariant, Move, OwnedList, Program, State, Stmt,
+    TagExpr,
 };
-use entia_check::model::{EntityResult, check_entity};
-use std::collections::{HashSet, VecDeque};
+use entia_check::lower::lower;
+use entia_check::model::{AggregateResult, check_aggregate};
+use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::io::Write;
 use std::process::{Command, Stdio};
 
 /// xorshift64*: deterministic, dependency-free.
 struct Rng(u64);
+
+/// What a generated body may still change, so that every branch path
+/// changes a dimension and an owned list at most once (SPEC.md §7.12.3).
+#[derive(Clone)]
+struct Free {
+    dims: Vec<usize>,
+    lists: Vec<usize>,
+}
+
+/// The shape of the aggregate being generated.
+struct Shape {
+    sizes: Vec<usize>,
+    /// Per owned list, the sizes of the line dimensions.
+    lists: Vec<Vec<usize>>,
+}
 
 impl Rng {
     fn next(&mut self) -> u64 {
@@ -38,112 +57,283 @@ impl Rng {
         out
     }
 
-    fn expr(&mut self, sizes: &[usize], depth: usize) -> TagExpr {
-        let choice = if depth == 0 { 0 } else { self.below(6) };
+    /// A tag expression; `line`: inside a `for each` over that list, so
+    /// loop-line atoms are allowed.
+    fn expr(&mut self, shape: &Shape, depth: usize, line: Option<usize>) -> TagExpr {
+        let choice = if depth == 0 {
+            self.below(3)
+        } else {
+            self.below(8)
+        };
         match choice {
-            0 | 1 => {
-                let d = self.below(sizes.len());
-                TagExpr::Is(d, self.states(sizes[d]))
+            0 | 3 => {
+                let d = self.below(shape.sizes.len());
+                TagExpr::Is(d, self.states(shape.sizes[d]))
             }
-            2 => TagExpr::Not(Box::new(self.expr(sizes, depth - 1))),
-            3 => TagExpr::And(
-                Box::new(self.expr(sizes, depth - 1)),
-                Box::new(self.expr(sizes, depth - 1)),
+            1 if !shape.lists.is_empty() => {
+                let l = self.below(shape.lists.len());
+                if shape.lists[l].is_empty() {
+                    return TagExpr::Lit(true);
+                }
+                let d = self.below(shape.lists[l].len());
+                let states = self.states(shape.lists[l][d]);
+                if self.below(2) == 0 {
+                    TagExpr::All(l, d, states)
+                } else {
+                    TagExpr::Any(l, d, states)
+                }
+            }
+            2 if line.is_some() => {
+                let l = line.unwrap();
+                if shape.lists[l].is_empty() {
+                    return TagExpr::Lit(false);
+                }
+                let d = self.below(shape.lists[l].len());
+                TagExpr::Line(d, self.states(shape.lists[l][d]))
+            }
+            4 => TagExpr::Not(Box::new(self.expr(shape, depth - 1, line))),
+            5 => TagExpr::And(
+                Box::new(self.expr(shape, depth - 1, line)),
+                Box::new(self.expr(shape, depth - 1, line)),
             ),
-            4 => TagExpr::Or(
-                Box::new(self.expr(sizes, depth - 1)),
-                Box::new(self.expr(sizes, depth - 1)),
+            6 => TagExpr::Or(
+                Box::new(self.expr(shape, depth - 1, line)),
+                Box::new(self.expr(shape, depth - 1, line)),
             ),
             _ => TagExpr::Lit(self.below(4) != 0),
         }
     }
 
-    fn entity(&mut self, n: usize) -> EntityDecl {
+    fn take(&mut self, from: &mut Vec<usize>) -> usize {
+        from.remove(self.below(from.len()))
+    }
+
+    /// The body of a `for each` over list `l`: filter moves of line
+    /// dimensions not yet moved on this path, `if` and `fail`.
+    fn each_body(
+        &mut self,
+        shape: &Shape,
+        l: usize,
+        free: &mut Vec<usize>,
+        depth: usize,
+    ) -> Vec<Stmt> {
+        let mut out = Vec::new();
+        for _ in 0..1 + self.below(2) {
+            match self.below(6) {
+                0 if depth > 0 => {
+                    let mut then = free.clone();
+                    let mut otherwise = free.clone();
+                    out.push(Stmt::If {
+                        cond: self.expr(shape, 1, Some(l)),
+                        then: self.each_body(shape, l, &mut then, depth - 1),
+                        otherwise: if self.below(2) == 0 {
+                            Vec::new()
+                        } else {
+                            self.each_body(shape, l, &mut otherwise, depth - 1)
+                        },
+                    });
+                    free.retain(|d| then.contains(d) && otherwise.contains(d));
+                }
+                1 if depth < 2 => out.push(Stmt::Fail("F".into())),
+                _ if !free.is_empty() => {
+                    let dim = self.take(free);
+                    let size = shape.lists[l][dim];
+                    out.push(Stmt::Move(Move {
+                        dim,
+                        sources: self.states(size),
+                        target: self.below(size),
+                    }));
+                }
+                _ => {}
+            }
+        }
+        out
+    }
+
+    /// The members of a change action's body or of a branch of an `if`.
+    fn body(&mut self, shape: &Shape, free: &mut Free, depth: usize) -> Vec<Stmt> {
+        let mut out = Vec::new();
+        let count = [1, 1, 2, 2, 3, 0][self.below(6)];
+        for _ in 0..count {
+            match self.below(10) {
+                0 | 1 if depth > 0 => {
+                    let mut then = free.clone();
+                    let mut otherwise = free.clone();
+                    out.push(Stmt::If {
+                        cond: self.expr(shape, 2, None),
+                        then: self.body(shape, &mut then, depth - 1),
+                        otherwise: if self.below(2) == 0 {
+                            Vec::new()
+                        } else {
+                            self.body(shape, &mut otherwise, depth - 1)
+                        },
+                    });
+                    free.dims
+                        .retain(|d| then.dims.contains(d) && otherwise.dims.contains(d));
+                    free.lists
+                        .retain(|l| then.lists.contains(l) && otherwise.lists.contains(l));
+                }
+                2 if depth < 2 => out.push(Stmt::Fail("F".into())),
+                3..=5 if !free.lists.is_empty() => {
+                    let l = self.take(&mut free.lists);
+                    let mut dims: Vec<usize> = (0..shape.lists[l].len()).collect();
+                    match self.below(6) {
+                        0 => out.push(Stmt::Append(l)),
+                        1 => out.push(Stmt::Remove(l)),
+                        2 | 3 => out.push(Stmt::ForEach {
+                            list: l,
+                            body: self.each_body(shape, l, &mut dims, 2),
+                        }),
+                        _ => {
+                            // Members that address one line by key.
+                            for _ in 0..1 + self.below(2) {
+                                if self.below(4) == 0 {
+                                    out.push(Stmt::Touch(l));
+                                } else if !dims.is_empty() {
+                                    let dim = self.take(&mut dims);
+                                    let size = shape.lists[l][dim];
+                                    out.push(Stmt::Line {
+                                        list: l,
+                                        dim,
+                                        sources: self.states(size),
+                                        target: self.below(size),
+                                    });
+                                }
+                            }
+                        }
+                    }
+                }
+                _ if !free.dims.is_empty() => {
+                    let dim = self.take(&mut free.dims);
+                    out.push(Stmt::Move(Move {
+                        dim,
+                        sources: self.states(shape.sizes[dim]),
+                        target: self.below(shape.sizes[dim]),
+                    }));
+                }
+                _ => {}
+            }
+        }
+        out
+    }
+
+    fn aggregate(&mut self, n: usize) -> AggregateDecl {
         let sizes: Vec<usize> = (0..1 + self.below(3)).map(|_| 1 + self.below(4)).collect();
-        let dims = sizes
-            .iter()
-            .enumerate()
-            .map(|(i, &s)| Dimension {
-                name: format!("d{i}"),
-                states: (0..s)
-                    .map(|j| State {
-                        name: format!("S{j}"),
-                        fields: vec![],
-                    })
-                    .collect(),
-            })
-            .collect();
+        // At most six line tags in all, so the state space stays small.
+        let lists: Vec<Vec<usize>> = match self.below(8) {
+            0 | 1 => vec![],
+            2 | 3 => vec![vec![1 + self.below(3)]],
+            4 => vec![vec![2, 1 + self.below(3)]],
+            5 => vec![vec![3], vec![1 + self.below(3)]],
+            6 => vec![vec![2, 2], vec![1 + self.below(2)]],
+            _ => vec![vec![]],
+        };
+        let shape = Shape { sizes, lists };
+        let dimensions = |prefix: &str, sizes: &[usize]| -> Vec<Dimension> {
+            sizes
+                .iter()
+                .enumerate()
+                .map(|(i, &s)| Dimension {
+                    name: format!("{prefix}{i}"),
+                    states: (0..s)
+                        .map(|j| State {
+                            name: format!("S{j}"),
+                            fields: vec![],
+                        })
+                        .collect(),
+                })
+                .collect()
+        };
+        let all = Free {
+            dims: (0..shape.sizes.len()).collect(),
+            lists: (0..shape.lists.len()).collect(),
+        };
+        // What every action's own body leaves unchanged.
+        let mut left: Vec<Free> = Vec::new();
         let mut actions: Vec<Action> = (0..self.below(8))
             .map(|k| {
                 let guard = if self.below(2) == 0 {
                     TagExpr::Lit(true)
                 } else {
-                    self.expr(&sizes, 2)
+                    self.expr(&shape, 2, None)
                 };
                 let delete = self.below(6) == 0;
-                // Distinct dimensions, mostly one, sometimes several or none.
-                let count = if delete {
-                    0
+                let mut free = all.clone();
+                let body = if delete {
+                    Vec::new()
                 } else {
-                    [1, 1, 1, 2, 3, 0][self.below(6)].min(sizes.len())
+                    self.body(&shape, &mut free, 2)
                 };
-                let mut dims: Vec<usize> = (0..sizes.len()).collect();
-                let mut moves = Vec::new();
-                for _ in 0..count {
-                    let dim = dims.remove(self.below(dims.len()));
-                    moves.push(Move {
-                        dim,
-                        sources: self.states(sizes[dim]),
-                        target: self.below(sizes[dim]),
-                    });
-                }
+                left.push(free);
                 Action {
                     name: format!("a{k}"),
                     delete,
                     private: !delete && self.below(3) == 0,
-                    moves,
                     guard,
-                    calls: Vec::new(),
+                    body,
                 }
             })
             .collect();
         // Calls go to private actions later in the list (no cycles) whose
-        // expansion moves other dimensions (E0222 holds for the expansion).
-        let mut moved: Vec<Vec<usize>> = actions
-            .iter()
-            .map(|a| a.moves.iter().map(|m| m.dim).collect())
-            .collect();
+        // expansion changes other dimensions and lists (E0222 holds for the
+        // expansion).
         for k in (0..actions.len()).rev() {
             if actions[k].delete {
                 continue;
             }
             for callee in k + 1..actions.len() {
-                if actions[callee].private
-                    && self.below(3) != 0
-                    && moved[callee].iter().all(|d| !moved[k].contains(d))
-                {
-                    actions[k].calls.push(callee);
-                    let dims = moved[callee].clone();
-                    moved[k].extend(dims);
+                let disjoint = all
+                    .dims
+                    .iter()
+                    .all(|d| left[k].dims.contains(d) || left[callee].dims.contains(d))
+                    && all
+                        .lists
+                        .iter()
+                        .all(|l| left[k].lists.contains(l) || left[callee].lists.contains(l));
+                if actions[callee].private && self.below(3) != 0 && disjoint {
+                    let at = self.below(actions[k].body.len() + 1);
+                    actions[k].body.insert(at, Stmt::Call(callee));
+                    let theirs = left[callee].clone();
+                    left[k].dims.retain(|d| theirs.dims.contains(d));
+                    left[k].lists.retain(|l| theirs.lists.contains(l));
                 }
             }
         }
         let creates = (0..[0, 0, 1, 2, 3][self.below(5)])
             .map(|c| Create {
                 name: format!("new{c}"),
-                start: sizes.iter().map(|&s| self.below(s)).collect(),
+                start: shape.sizes.iter().map(|&s| self.below(s)).collect(),
             })
             .collect();
         let invariants = (0..self.below(4))
             .map(|i| Invariant {
                 name: format!("inv{i}"),
-                expr: self.expr(&sizes, 3),
+                // Half of them exclude one corner of the state space, which
+                // takes some steps to reach.
+                expr: if self.below(2) == 0 {
+                    self.expr(&shape, 3, None)
+                } else {
+                    let d = self.below(shape.sizes.len());
+                    let corner = TagExpr::Is(d, vec![shape.sizes[d] - 1]);
+                    let other = self.expr(&shape, 0, None);
+                    TagExpr::Not(Box::new(TagExpr::And(Box::new(corner), Box::new(other))))
+                },
             })
             .collect();
-        EntityDecl {
+        AggregateDecl {
             name: format!("E{n}"),
             fields: vec![],
-            dims,
+            dims: dimensions("d", &shape.sizes),
+            lists: shape
+                .lists
+                .iter()
+                .enumerate()
+                .map(|(l, sizes)| OwnedList {
+                    name: format!("list{l}"),
+                    entity: format!("L{l}"),
+                    dims: dimensions("s", sizes),
+                })
+                .collect(),
             creates,
             actions,
             invariants,
@@ -151,125 +341,492 @@ impl Rng {
     }
 }
 
-/// Action `k` and everything it calls, independently of
-/// `EntityDecl::flattened` (SPEC.md §7.13.3).
-fn expansion(e: &EntityDecl, k: usize, out: &mut Vec<usize>) {
-    out.push(k);
-    for &callee in &e.actions[k].calls {
-        expansion(e, callee, out);
+// ---- an independent reading of SPEC.md §7.14.7 ----------------------------
+//
+// The abstract state is the aggregate's tag followed, per owned list, by one
+// capped count (0 none, 1 one, 2 many) per line tag. This executes an action
+// on it directly, with no lowering into flat steps.
+
+/// Where the counts of each list start, and its line dimension sizes.
+struct Lists {
+    base: Vec<usize>,
+    sizes: Vec<Vec<usize>>,
+}
+
+impl Lists {
+    fn of(e: &AggregateDecl) -> Lists {
+        let mut base = Vec::new();
+        let mut next = e.dims.len();
+        let sizes: Vec<Vec<usize>> = e
+            .lists
+            .iter()
+            .map(|l| l.dims.iter().map(|d| d.states.len()).collect())
+            .collect();
+        for s in &sizes {
+            base.push(next);
+            next += s.iter().product::<usize>();
+        }
+        Lists { base, sizes }
+    }
+
+    fn tags(&self, l: usize) -> usize {
+        self.sizes[l].iter().product()
+    }
+
+    /// The states of a tag, one per line dimension (the first dimension is
+    /// the most significant digit).
+    fn states(&self, l: usize, tag: usize) -> Vec<usize> {
+        let mut out = vec![0; self.sizes[l].len()];
+        let mut rest = tag;
+        for d in (0..out.len()).rev() {
+            out[d] = rest % self.sizes[l][d];
+            rest /= self.sizes[l][d];
+        }
+        out
+    }
+
+    fn tag(&self, l: usize, states: &[usize]) -> usize {
+        states
+            .iter()
+            .zip(&self.sizes[l])
+            .fold(0, |acc, (s, size)| acc * size + s)
     }
 }
 
-/// Fires public change action `k` independently of `Action::fire`: every
-/// guard and source of the expansion reads the state before the step.
-fn fire(e: &EntityDecl, state: &[usize], k: usize) -> Option<Vec<usize>> {
-    if e.actions[k].delete || e.actions[k].private {
+/// `line`: the list and the states of the loop's line.
+fn holds(lists: &Lists, e: &TagExpr, state: &[usize], line: Option<(usize, &[usize])>) -> bool {
+    let present = |l: usize| {
+        (0..lists.tags(l))
+            .filter(|&t| state[lists.base[l] + t] > 0)
+            .map(|t| lists.states(l, t))
+            .collect::<Vec<_>>()
+    };
+    match e {
+        TagExpr::Is(d, states) => states.contains(&state[*d]),
+        TagExpr::Not(a) => !holds(lists, a, state, line),
+        TagExpr::And(a, b) => holds(lists, a, state, line) && holds(lists, b, state, line),
+        TagExpr::Or(a, b) => holds(lists, a, state, line) || holds(lists, b, state, line),
+        TagExpr::Lit(b) => *b,
+        TagExpr::All(l, d, states) => present(*l).iter().all(|t| states.contains(&t[*d])),
+        TagExpr::Any(l, d, states) => present(*l).iter().any(|t| states.contains(&t[*d])),
+        TagExpr::Line(d, states) => line.is_some_and(|(_, t)| states.contains(&t[*d])),
+    }
+}
+
+/// What one run of a body does to an owned list.
+enum ListOp<'a> {
+    /// The moves of the one line addressed by key.
+    ByKey(Vec<(usize, &'a [usize], usize)>),
+    Append,
+    Remove,
+    Each(&'a [Stmt]),
+}
+
+/// The changes of a body in `state`, calls pasted in; `None` when a callee's
+/// guard is false or the run reaches `fail`.
+fn collect<'a>(
+    e: &'a AggregateDecl,
+    lists: &Lists,
+    body: &'a [Stmt],
+    state: &[usize],
+    moves: &mut Vec<&'a Move>,
+    ops: &mut Vec<(usize, ListOp<'a>)>,
+) -> Option<()> {
+    for stmt in body {
+        match stmt {
+            Stmt::Move(m) => moves.push(m),
+            Stmt::Call(k) => {
+                let callee = &e.actions[*k];
+                if !holds(lists, &callee.guard, state, None) {
+                    return None;
+                }
+                collect(e, lists, &callee.body, state, moves, ops)?;
+            }
+            Stmt::Line {
+                list,
+                dim,
+                sources,
+                target,
+            } => match ops.iter_mut().find(|(l, _)| l == list) {
+                Some((_, ListOp::ByKey(line))) => line.push((*dim, sources, *target)),
+                Some(_) => panic!("generated a list changed twice"),
+                None => ops.push((*list, ListOp::ByKey(vec![(*dim, sources, *target)]))),
+            },
+            Stmt::Touch(list) => {
+                if !ops.iter().any(|(l, _)| l == list) {
+                    ops.push((*list, ListOp::ByKey(Vec::new())));
+                }
+            }
+            Stmt::Append(l) => ops.push((*l, ListOp::Append)),
+            Stmt::Remove(l) => ops.push((*l, ListOp::Remove)),
+            Stmt::ForEach { list, body } => ops.push((*list, ListOp::Each(body))),
+            Stmt::If {
+                cond,
+                then,
+                otherwise,
+            } => {
+                let branch = if holds(lists, cond, state, None) {
+                    then
+                } else {
+                    otherwise
+                };
+                collect(e, lists, branch, state, moves, ops)?;
+            }
+            Stmt::Fail(_) => return None,
+        }
+    }
+    Some(())
+}
+
+/// One line through a `for each` body: its new states, or `None` on `fail`.
+fn map_line(
+    lists: &Lists,
+    l: usize,
+    body: &[Stmt],
+    state: &[usize],
+    before: &[usize],
+    after: &mut Vec<usize>,
+) -> Option<()> {
+    for stmt in body {
+        match stmt {
+            Stmt::Move(m) => {
+                if m.sources.contains(&before[m.dim]) {
+                    after[m.dim] = m.target;
+                }
+            }
+            Stmt::If {
+                cond,
+                then,
+                otherwise,
+            } => {
+                let branch = if holds(lists, cond, state, Some((l, before))) {
+                    then
+                } else {
+                    otherwise
+                };
+                map_line(lists, l, branch, state, before, after)?;
+            }
+            Stmt::Fail(_) => return None,
+            other => panic!("generated {other:?} inside for each"),
+        }
+    }
+    Some(())
+}
+
+fn less(count: usize) -> Vec<usize> {
+    match count {
+        1 => vec![0],
+        // From many, one or many are left.
+        _ => vec![1, 2],
+    }
+}
+
+/// Every state public action `k` can lead to from `state` (a delete action
+/// leads nowhere); `None` when it is not enabled there.
+fn successors(
+    e: &AggregateDecl,
+    lists: &Lists,
+    state: &[usize],
+    k: usize,
+) -> Option<Vec<Vec<usize>>> {
+    let action = &e.actions[k];
+    if action.private || !holds(lists, &action.guard, state, None) {
         return None;
     }
-    let mut parts = Vec::new();
-    expansion(e, k, &mut parts);
-    let enabled = parts.iter().all(|&p| {
-        let a = &e.actions[p];
-        a.moves.iter().all(|m| m.sources.contains(&state[m.dim])) && a.guard.eval(state)
-    });
-    enabled.then(|| {
-        let mut next = state.to_vec();
-        for &p in &parts {
-            for m in &e.actions[p].moves {
-                next[m.dim] = m.target;
+    if action.delete {
+        return Some(Vec::new());
+    }
+    let (mut moves, mut ops) = (Vec::new(), Vec::new());
+    collect(e, lists, &action.body, state, &mut moves, &mut ops)?;
+    let mut next = state.to_vec();
+    for m in moves {
+        if !m.sources.contains(&state[m.dim]) {
+            return None;
+        }
+        next[m.dim] = m.target;
+    }
+    let mut out = vec![next];
+    for (l, op) in ops {
+        let base = lists.base[l];
+        let count = |t: usize| state[base + t];
+        // The ways this list can end up: its new counts.
+        let mut ways: Vec<Vec<usize>> = Vec::new();
+        let counts: Vec<usize> = (0..lists.tags(l)).map(count).collect();
+        match op {
+            ListOp::Append => {
+                let mut c = counts.clone();
+                c[0] = (c[0] + 1).min(2);
+                ways.push(c);
+            }
+            ListOp::Remove => {
+                for t in (0..lists.tags(l)).filter(|&t| count(t) > 0) {
+                    for left in less(count(t)) {
+                        let mut c = counts.clone();
+                        c[t] = left;
+                        ways.push(c);
+                    }
+                }
+            }
+            ListOp::ByKey(line) => {
+                for s in (0..lists.tags(l)).filter(|&t| count(t) > 0) {
+                    let before = lists.states(l, s);
+                    if !line
+                        .iter()
+                        .all(|(d, sources, _)| sources.contains(&before[*d]))
+                    {
+                        continue;
+                    }
+                    let mut after = before.clone();
+                    for (d, _, target) in &line {
+                        after[*d] = *target;
+                    }
+                    let t = lists.tag(l, &after);
+                    if t == s {
+                        ways.push(counts.clone());
+                        continue;
+                    }
+                    for left in less(count(s)) {
+                        let mut c = counts.clone();
+                        c[s] = left;
+                        c[t] = (c[t] + 1).min(2);
+                        ways.push(c);
+                    }
+                }
+            }
+            ListOp::Each(body) => {
+                let mut c = vec![0; counts.len()];
+                for s in (0..lists.tags(l)).filter(|&t| count(t) > 0) {
+                    let before = lists.states(l, s);
+                    let mut after = before.clone();
+                    map_line(lists, l, body, state, &before, &mut after)?;
+                    let t = lists.tag(l, &after);
+                    c[t] = (c[t] + count(s)).min(2);
+                }
+                ways.push(c);
             }
         }
-        next
-    })
-}
-
-fn initials(e: &EntityDecl) -> Vec<Vec<usize>> {
-    if e.creates.is_empty() {
-        vec![vec![0; e.dims.len()]]
-    } else {
-        e.creates.iter().map(|c| c.start.clone()).collect()
+        out = out
+            .iter()
+            .flat_map(|next| {
+                ways.iter().map(move |c| {
+                    let mut next = next.clone();
+                    next[base..base + c.len()].copy_from_slice(c);
+                    next
+                })
+            })
+            .collect();
     }
+    Some(out)
 }
 
-/// Shortest distance from any initial state to a state violating `inv`,
-/// by plain BFS (no paths, no ordering), or None.
-fn shortest_violation(e: &EntityDecl, inv: &TagExpr) -> Option<usize> {
-    let mut seen = HashSet::new();
+fn initials(e: &AggregateDecl, lists: &Lists) -> Vec<Vec<usize>> {
+    let total = lists
+        .base
+        .last()
+        .map_or(e.dims.len(), |b| b + lists.tags(lists.base.len() - 1));
+    if e.creates.is_empty() {
+        return vec![vec![0; total]];
+    }
+    let mut out = Vec::new();
+    for c in &e.creates {
+        // Every list starts with none, one or many lines in the start tag.
+        let mut starts = vec![{
+            let mut s = c.start.clone();
+            s.resize(total, 0);
+            s
+        }];
+        for &base in &lists.base {
+            starts = starts
+                .iter()
+                .flat_map(|s| {
+                    (0..3).map(move |count| {
+                        let mut s = s.clone();
+                        s[base] = count;
+                        s
+                    })
+                })
+                .collect();
+        }
+        out.extend(starts);
+    }
+    out
+}
+
+/// Every reachable state with its distance from the initial states, and the
+/// actions that are enabled somewhere, by plain BFS.
+fn explore(e: &AggregateDecl, lists: &Lists) -> (HashMap<Vec<usize>, usize>, BTreeSet<usize>) {
+    let mut seen = HashMap::new();
+    let mut live = BTreeSet::new();
     let mut queue = VecDeque::new();
-    for start in initials(e) {
-        if seen.insert(start.clone()) {
+    for start in initials(e, lists) {
+        if !seen.contains_key(&start) {
+            seen.insert(start.clone(), 0);
             queue.push_back((start, 0));
         }
     }
     while let Some((state, distance)) = queue.pop_front() {
-        if !inv.eval(&state) {
-            return Some(distance);
-        }
         for k in 0..e.actions.len() {
-            if let Some(next) = fire(e, &state, k)
-                && seen.insert(next.clone())
-            {
-                queue.push_back((next, distance + 1));
+            let Some(all) = successors(e, lists, &state, k) else {
+                continue;
+            };
+            if e.actions[k].delete || !all.is_empty() {
+                live.insert(k);
+            }
+            for next in all {
+                if !seen.contains_key(&next) {
+                    seen.insert(next.clone(), distance + 1);
+                    queue.push_back((next, distance + 1));
+                }
             }
         }
     }
-    None
+    (seen, live)
 }
 
 /// Implementation-independent properties of one result.
-fn check_properties(e: &EntityDecl, r: &EntityResult) {
+fn check_properties(e: &AggregateDecl, r: &AggregateResult) {
+    let lists = Lists::of(e);
+    let (reachable, live) = explore(e, &lists);
+    let lowered = lower(e);
     let reported: Vec<usize> = r.violations.iter().map(|v| v.invariant).collect();
     for (i, inv) in e.invariants.iter().enumerate() {
-        let shortest = shortest_violation(e, &inv.expr);
+        let shortest = reachable
+            .iter()
+            .filter(|(s, _)| !holds(&lists, &inv.expr, s, None))
+            .map(|(_, d)| *d)
+            .min();
         assert_eq!(reported.contains(&i), shortest.is_some(), "{e:?}");
         if let Some(v) = r.violations.iter().find(|v| v.invariant == i) {
-            let mut state = initials(e)[v.start].clone();
-            for &k in &v.path {
-                state = fire(e, &state, k).expect("path takes enabled change actions");
+            // The path replays: every step is one the action can take.
+            let mut state = initials(e, &lists)[v.start].clone();
+            for &(k, variant) in &v.path {
+                let step = lowered
+                    .steps
+                    .iter()
+                    .find(|s| s.origin == k && s.variant == variant)
+                    .expect("path names a step");
+                assert!(step.enabled(&state), "path takes enabled steps: {e:?}");
+                let next = step.fire(&state);
+                let allowed = successors(e, &lists, &state, k).expect("action is enabled");
+                assert!(
+                    allowed.contains(&next),
+                    "step is one the action takes: {e:?}"
+                );
+                state = next;
             }
-            assert!(!inv.expr.eval(&state), "path ends in a violation: {e:?}");
+            assert!(
+                !holds(&lists, &inv.expr, &state, None),
+                "path ends in a violation: {e:?}"
+            );
             assert_eq!(Some(v.path.len()), shortest, "path is shortest: {e:?}");
         }
     }
-    for &k in &r.dead {
-        assert!(
-            !e.actions[k].private,
-            "private actions are never dead: {e:?}"
-        );
+    let dead: Vec<usize> = (0..e.actions.len())
+        .filter(|k| !e.actions[*k].private && !live.contains(k))
+        .collect();
+    assert_eq!(r.dead, dead, "dead actions: {e:?}");
+    let mut unreachable = Vec::new();
+    for (d, dim) in e.dims.iter().enumerate() {
+        for s in 0..dim.states.len() {
+            if !reachable.keys().any(|state| state[d] == s) {
+                unreachable.push((d, s));
+            }
+        }
     }
+    assert_eq!(r.unreachable, unreachable, "unreachable states: {e:?}");
+    let mut unreachable_entities = Vec::new();
+    for l in 0..e.lists.len() {
+        for (d, &size) in lists.sizes[l].iter().enumerate() {
+            for s in 0..size {
+                let reached = reachable.keys().any(|state| {
+                    (0..lists.tags(l))
+                        .any(|t| state[lists.base[l] + t] > 0 && lists.states(l, t)[d] == s)
+                });
+                if !reached {
+                    unreachable_entities.push((l, d, s));
+                }
+            }
+        }
+    }
+    assert_eq!(
+        r.unreachable_entities, unreachable_entities,
+        "unreachable line states: {e:?}"
+    );
     let mut sorted = reported.clone();
     sorted.sort();
     assert_eq!(reported, sorted, "violations in declaration order");
 }
 
+/// How often `f` holds for a statement of a body, at any depth.
+fn count(body: &[Stmt], f: &dyn Fn(&Stmt) -> bool) -> usize {
+    body.iter()
+        .map(|s| {
+            usize::from(f(s))
+                + match s {
+                    Stmt::If {
+                        then, otherwise, ..
+                    } => count(then, f) + count(otherwise, f),
+                    Stmt::ForEach { body, .. } => count(body, f),
+                    _ => 0,
+                }
+        })
+        .sum()
+}
+
 #[test]
 fn rust_and_reference_checkers_agree() {
     let mut rng = Rng(0x00C0_FFEE_1234_5678);
-    let entities: Vec<EntityDecl> = (0..400).map(|n| rng.entity(n)).collect();
-    let rust: Vec<EntityResult> = entities.iter().map(check_entity).collect();
-    for (e, r) in entities.iter().zip(&rust) {
+    let aggregates: Vec<AggregateDecl> = (0..1500).map(|n| rng.aggregate(n)).collect();
+    let rust: Vec<AggregateResult> = aggregates.iter().map(check_aggregate).collect();
+    for (e, r) in aggregates.iter().zip(&rust) {
         check_properties(e, r);
     }
     // Guard against a vacuous generator.
     let violations: usize = rust.iter().map(|r| r.violations.len()).sum();
     let dead: usize = rust.iter().map(|r| r.dead.len()).sum();
     let unreachable: usize = rust.iter().map(|r| r.unreachable.len()).sum();
-    let calls: usize = entities
+    let unreachable_entities: usize = rust.iter().map(|r| r.unreachable_entities.len()).sum();
+    let long: usize = rust
         .iter()
-        .flat_map(|e| &e.actions)
-        .map(|a| a.calls.len())
-        .sum();
-    assert!(
-        violations > 50 && dead > 50 && unreachable > 50 && calls > 100,
-        "{violations} {dead} {unreachable} {calls}"
-    );
+        .flat_map(|r| &r.violations)
+        .filter(|v| !v.path.is_empty())
+        .count();
+    let longer: usize = rust
+        .iter()
+        .flat_map(|r| &r.violations)
+        .filter(|v| v.path.len() > 1)
+        .count();
+    assert!(longer > 3, "{longer}");
+    let all = |f: &dyn Fn(&Stmt) -> bool| -> usize {
+        aggregates
+            .iter()
+            .flat_map(|e| &e.actions)
+            .map(|a| count(&a.body, f))
+            .sum()
+    };
+    let seen = [
+        violations,
+        dead,
+        unreachable,
+        unreachable_entities,
+        long,
+        all(&|s| matches!(s, Stmt::Call(_))),
+        all(&|s| matches!(s, Stmt::Line { .. })),
+        all(&|s| matches!(s, Stmt::Append(_))),
+        all(&|s| matches!(s, Stmt::Remove(_))),
+        all(&|s| matches!(s, Stmt::ForEach { .. })),
+        all(&|s| matches!(s, Stmt::If { .. })),
+        all(&|s| matches!(s, Stmt::Fail(_))),
+    ];
+    assert!(seen.iter().all(|&n| n > 50), "{seen:?}");
     let Ok(reference) = std::env::var("ENTIA_REF") else {
         eprintln!("ENTIA_REF not set: skipping the comparison with the Lean reference");
         return;
     };
     let program = Program {
         values: vec![],
-        entities: entities.clone(),
+        entities: vec![],
+        aggregates: aggregates.clone(),
     };
     let mut child = Command::new(&reference)
         .stdin(Stdio::piped())
@@ -284,9 +841,9 @@ fn rust_and_reference_checkers_agree() {
         .unwrap();
     let output = child.wait_with_output().unwrap();
     assert!(output.status.success(), "reference checker failed");
-    let lean: Vec<EntityResult> = serde_json::from_slice(&output.stdout).unwrap();
+    let lean: Vec<AggregateResult> = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(lean.len(), rust.len());
-    for ((e, r), l) in entities.iter().zip(&rust).zip(&lean) {
+    for ((e, r), l) in aggregates.iter().zip(&rust).zip(&lean) {
         assert_eq!(r, l, "checkers disagree on {e:?}");
     }
 }

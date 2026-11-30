@@ -17,7 +17,7 @@ diagnostics are the entire quality system.
 Core principles:
 - Facts are declared; sequences are imperative; every imperative island has
   exactly one job (update functions are the only writers of UI state; commands
-  the only writers of entities; pure functions compute).
+  the only writers of aggregates; pure functions compute).
 - One way to do things: no macros, no operator overloading, no user build-time
   code, canonical formatter, no abbreviations in names (word-list checked, small
   sanctioned list: id, url, http).
@@ -35,11 +35,11 @@ Every declaration is one of a fixed set, each with compiler-enforced rules:
 | Kind | Rules |
 | --- | --- |
 | value | Immutable, structural equality (Money, DateRange). Embedded in documents. |
-| entity | Identity, mutable, tracked, persistable; equality by id; referenced (never embedded) |
+| aggregate | Identity, mutable, tracked, persistable; equality by id; referenced (never embedded) |
 | function | Pure, no effects, usable in shared code |
-| query | Reads entities/external systems, changes nothing |
-| action | The only way an entity is created, changed or deleted: a named, declared action (`action Order.confirm(...)`, `action Order.place(...) new`, `action Order.purge() delete`), one per file, in the entity's owning group; edits fields and/or moves state tags |
-| command | Coordinates writes: loads entities, calls declared actions on one or many; never sets fields directly; one transaction; permissions/validation/audit apply here |
+| query | Reads aggregates/external systems, changes nothing |
+| action | The only way an aggregate is created, changed or deleted: a named, declared action (`action Order.confirm(...)`, `action Order.place(...) new`, `action Order.purge() delete`), one per file, in the aggregate's owning group; edits fields and/or moves state tags |
+| command | Coordinates writes: loads aggregates, calls declared actions on one or many; never sets fields directly; one transaction; permissions/validation/audit apply here |
 | job | Command triggered by schedule, event, or instance-scheduled action |
 | event | Immutable record of something that happened |
 | screen / component | Client UI (Elm-style) |
@@ -56,14 +56,14 @@ shared/server/client placement.
   folder. Git/GitHub native — no custom VCS (Unison's codebase store is the
   cautionary tale).
 - Groups are coarse business areas (~5–20 per app; ~20 at Blåappen scale), for
-  enforcement: entity ownership (only the owning group declares the
-  actions of its entities; commands of any group that `may use` it call
+  enforcement: aggregate ownership (only the owning group declares the
+  actions of its aggregates; commands of any group that `may use` it call
   them, see "Commands coordinate across groups") and declared acyclic
   dependencies (`may use`). Reads mostly free
   (whether an owning group can hide fields is an open question).
   Organization/browsing is NOT groups' job.
 - Browsing is always dynamic: the language server computes views (by group,
-  entity, relationship, task); named saved views shareable and double as AI
+  aggregate, relationship, task); named saved views shareable and double as AI
   context. CI bot summarizes structural changes in PRs (new dependencies,
   loosened permissions). In the editor, views are writable composed
   documents (see "Composed views in the editor").
@@ -83,16 +83,16 @@ shared/server/client placement.
 - Everything the LSP knows must be reconstructable from the files alone
   (mandatory signatures, explicit effects) — no with-LSP/without-LSP split.
 
-## Entities and state
+## Aggregates and state
 
 - State machines built in, statechart-style. Each state carries its own fields;
   reading state data requires matching the state; transitions are typed
   constructors (moving to Approved demands the approval facts). Shared facts
   live in value bundles that carry forward automatically when names/types line
   up (e.g. `submission: Submission`).
-- Multiple independent state dimensions per entity (e.g. lifecycle + payment +
+- Multiple independent state dimensions per aggregate (e.g. lifecycle + payment +
   fulfillment). Dependent sub-machines nest as fields inside the states where
-  they exist (depth 2 max; deeper suggests a separate entity). Transitions
+  they exist (depth 2 max; deeper suggests a separate aggregate). Transitions
   leaving a sub-machine's scope must guard, carry, or explicitly close it.
 - Combination invariants over state tags are proof obligations: the compiler
   model-checks reachability over the transition graph and refuses to compile a
@@ -102,14 +102,14 @@ shared/server/client placement.
   surfaced to the client as derived can-checks (disabled buttons with reasons).
 - Attachments are first-class: binary blobs saved atomically with the document,
   typed streaming endpoints (HTTP range), `drops <attachment>` on transitions.
-- Entity-to-entity fields are references by construction (no `ref` keyword —
+- Aggregate-to-aggregate fields are references by construction (no `ref` keyword —
   the kind system decides embedded vs referenced). Loading ("include") is
   expressed in queries/commands, not declarations.
 
 Example:
 
 ```
-entity Order {
+aggregate Order {
   in commerce,
   number: String unique,
   customer: Customer,
@@ -141,18 +141,18 @@ entity Order {
 
 ## Mutation model (decided 2026-11-29)
 
-Niklas: "I like that we have clear definitions for how an entity can be
+Niklas: "I like that we have clear definitions for how an aggregate can be
 mutated"; "all mutations go through this, no setting of single properties
-from commands"; mutations live outside the entity "based on my idea that
+from commands"; mutations live outside the aggregate "based on my idea that
 only what matters gets opened".
 
-- One concept, the **action**: a named, declared way an entity can be
+- One concept, the **action**: a named, declared way an aggregate can be
   created, changed or deleted, written with the single keyword `action`
   (decided 2026-11-29, replacing separate `change` / `create` / `delete`
-  keywords). A plain action changes an existing entity: it may edit fields
+  keywords). A plain action changes an existing aggregate: it may edit fields
   (assign, list append/remove, set an Option), move one or more state tags,
   or both. A transition is no longer a separate declaration; it is the
-  tag-moving part of an action. The entity's `transitions` block is
+  tag-moving part of an action. The aggregate's `transitions` block is
   replaced by actions (SPEC §7.12, implemented in E3).
 - Creation is an action marked `new`, deletion an action marked `delete`;
   the marker sits after the parameter list. Niklas chose one keyword with
@@ -161,22 +161,22 @@ only what matters gets opened".
 - Every mutation goes through a declared action. Commands never set a field
   directly and there are no generated setters; even a plain edit is a
   (small) declared action.
-- Actions are top-level declarations, one per file, tied to the entity by
-  name, and must live in the entity's owning group (the ownership rule:
+- Actions are top-level declarations, one per file, tied to the aggregate by
+  name, and must live in the aggregate's owning group (the ownership rule:
   other groups call actions through commands but cannot declare new ones).
-  The entity file says what the entity is (data, states, invariants); the
+  The aggregate file says what the aggregate is (data, states, invariants); the
   action files say how it can be created, changed and deleted. Reading or
   fixing one action opens two small files, not every action;
   counterexamples name the action files on their path.
-- Action file layout (decided 2026-11-29): no per-entity folders. An action
-  file is named with the entity as a dotted prefix and sits next to the
-  entity file: `sales/Order.entia`, `sales/Order.place.entia`,
+- Action file layout (decided 2026-11-29): no per-aggregate folders. An action
+  file is named with the aggregate as a dotted prefix and sits next to the
+  aggregate file: `sales/Order.entia`, `sales/Order.place.entia`,
   `sales/Order.confirm.entia`, `sales/Order.purge.entia`. The path mirrors
-  the declaration `Order.confirm`, and an entity's actions sort next to it
+  the declaration `Order.confirm`, and an aggregate's actions sort next to it
   in any file listing. The compiler checks that the file name equals the
-  declared `Entity.name` (`E0213`), that the entity exists (`E0218`) and
+  declared `Aggregate.name` (`E0213`), that the aggregate exists (`E0218`) and
   that its file is in the same directory (`E0219`), which also enforces the
-  owning-group rule (SPEC §7.12.7). Rejected: a folder per entity
+  owning-group rule (SPEC §7.12.7). Rejected: a folder per aggregate
   (`sales/Order/Order.entia` plus `sales/Order/confirm.entia`), because it
   repeats the name; Niklas chose the dotted prefix.
 - Sketch from the design discussion (the implemented E3 syntax and rules
@@ -184,7 +184,7 @@ only what matters gets opened".
 
 ```
 // sales/Order.entia
-entity Order {
+aggregate Order {
     lines: List<OrderLine>,
     lifecycle: state { Draft {}, Placed { placement: Placement, }, Confirmed { placement: Placement, confirmedBy: User, }, Cancelled {}, },
     invariant ...,
@@ -224,19 +224,19 @@ command confirmOrder(id: Order.id) requires confirmOrders {
   rerun the model check.
 - Creation: a `new` action sets every top-level field and chooses the start
   state of each dimension (default: the first listed); it has no `when`.
-  Commands never build entities ad hoc; they call a `new` action. The model
+  Commands never build aggregates ad hoc; they call a `new` action. The model
   checker's initial states are the start states of all `new` actions, which
-  settles "creating an entity in a later state".
+  settles "creating an aggregate in a later state".
 - Deletion (decided 2026-11-29, was open): a `delete` action, optionally
   guarded by `when`, with no body. In the checker it is a step to "gone", so
   it cannot break a tag invariant, but it gets dead-action warnings like
-  any other action. What happens to references to a deleted entity is
+  any other action. What happens to references to a deleted aggregate is
   decided with references.
 - `where` (data preconditions) sit on actions, over-approximated in the
-  model checker, and give the client per-entity can-checks. Data rules are
-  checked after each action / at command commit; rules spanning entities
+  model checker, and give the client per-aggregate can-checks. Data rules are
+  checked after each action / at command commit; rules spanning aggregates
   are command-level data rules.
-- Commands may touch many entities in one transaction; they coordinate,
+- Commands may touch many aggregates in one transaction; they coordinate,
   check permissions, and emit events.
 
 ### Commands coordinate across groups (decided 2026-11-30)
@@ -247,18 +247,18 @@ support microservice style things too, where they are in different
 places ... maybe the microservice things is not a single command but
 something else, with some kind of saga support".
 
-- A command is an atomic workflow: it loads entities from any group its
+- A command is an atomic workflow: it loads aggregates from any group its
   group `may use`, calls their public actions in order, and commits all of
   it or nothing (one transaction). A failing action call aborts the whole
   command. (Stress test G5; the all-or-nothing wording also answers G2,
   whose Lean statement in PLAN 2.7 still needs rewriting.)
-- Ownership means: only the owning group declares an entity's actions.
+- Ownership means: only the owning group declares an aggregate's actions.
   Who may call them is governed by `may use`, which stays acyclic.
 - Consequence: every group a command touches is in the same deployable and
   database. The compiler can later name the commands that pin groups
   together.
 - Events stay for slow work, external services and other deployables, not
-  for one group changing another's entities.
+  for one group changing another's aggregates.
 - Later, separate from commands: work across deployables (microservices)
   as its own construct with saga support (steps with compensations)
   built into the language (Niklas, 2026-11-30), not a single command.
@@ -271,7 +271,7 @@ something else, with some kind of saga support".
 - Rejected alternatives: commands editing fields directly (no clear
   definition of mutations); a separate pure `operation` kind beside
   transitions (two concepts for one thing); a `changes { }` block inside the
-  entity (every task opens the whole entity); mutations declared from any
+  aggregate (every task opens the whole aggregate); mutations declared from any
   group (other groups could add mutation paths); separate `change`,
   `create` and `delete` keywords (superseded the same day by one `action`
   keyword with `new` / `delete` markers).
@@ -293,7 +293,7 @@ alternatives".
   commands, and invariants (later also data rules) are checked only between
   public actions.
 - A call is a body member `name(arg, ...)`: positional arguments, each one
-  of the caller's parameters, to a private action of the same entity.
+  of the caller's parameters, to a private action of the same aggregate.
   Calling a public action is an error (steps do not nest).
 - **Pasted in, not run in sequence** (the point that avoids confusion): a
   public action's step is its expansion, its own moves and edits plus those
@@ -314,29 +314,40 @@ alternatives".
 - Spec: SPEC §7.13. Lean: `proofs/Entia/Core/Private.lean`
   (`fire_perm`, `expand_stable`, `expand_total`, `step_iff`, all proved,
   no `sorry`). Implemented in E4 (2026-11-30): Core v2 carries `private`
-  and `calls`; both model checkers run on the flattened entity.
+  and `calls`; both model checkers run on the flattened aggregate.
 - Decided while implementing: a cycle is reported once per group of
   mutually recursive actions, at the first action's call on a shortest
   cycle; a conflict brought in by a call is reported at the call, with the
   first change in `related`.
 
-### Owned lines, action logic and failure (decided 2026-11-30, implementation pending)
+### Entities, action logic and failure (decided 2026-11-30, implemented in E5)
 
 Niklas (2026-11-30): "lets i have states in lines also and i need an action
 to do logic on them"; "we probably need more logic support here with if and
 loops etc."; actions should be able to fail on their logic. He picked option
-B (owned lines with bounded logic) over lines as separate entities (A) and
+B (owned parts with bounded logic) over lines as separate aggregates (A) and
 general `if`/`for`/`while` (C, rejected: unbounded loops break the model
 checker's finiteness and the Lean guarantee that a step ends).
 
-- A `value` with state dimensions is a **line type**; it lives only as the
-  element type of an entity's `List` field (an **owned list**, embedded in
-  the entity's document). Exactly one field is marked `key`.
-- Actions change one line by key (`lines[lineId].status: Open -> Picked`),
-  or every line with `for each line in lines { line.status: Picked ->
-  Shipped, }`, where a move inside `for each` filters (lines in other states
-  are left alone). `append` starts a line in its first states; `remove`
-  takes a key.
+**Naming (Niklas, 2026-11-30).** The first design made a line a `value`
+with state dimensions. Niklas asked whether state on order lines clashes
+with values being immutable, and chose the DDD split instead: the old
+`entity` kind became `aggregate` (the unit that is loaded, saved and
+checked, with its own file, actions and invariants), and a keyed part with
+states became `entity` (`entity OrderLine { lineId: String key, status:
+state { ... } }`), living only inside its aggregate. `value` stays fully
+immutable, with no states and no key. Everything in this document written
+before that day said "entity" for what is now "aggregate"; the text,
+including quotes, was renamed mechanically.
+
+- An `entity` lives only as the element type of an aggregate's `List` field
+  (an **owned list**, embedded in the aggregate's document). Exactly one
+  field is marked `key`.
+- Actions change one entity by key (`lines[lineId].status: Open ->
+  Picked`), or every entity with `for each line in lines { line.status:
+  Picked -> Shipped, }`, where a move inside `for each` filters (entities in
+  other states are left alone). `append` starts an entity in its first
+  states; `remove` takes a key.
 - `if` / `else` on tags (with quantifiers) in action bodies and in
   `for each`; conditions read the state before the step and pick which
   changes happen. Data conditions wait for expressions.
@@ -349,11 +360,47 @@ checker's finiteness and the Lean guarantee that a step ends).
   `fails A | B` (Niklas picked the header list over inferring it from the
   body). A failed action is not a step for the checker. `when` stays the
   precondition clients can show before trying.
-- Checker: per owned list a capped count (0, 1, 2+) per line tag. Sound
-  (proved in Lean: `proofs/Entia/Proposed/OwnedLines.lean`), but
-  counterexamples over lines may be spurious (`"approximate": true`).
-- Spec: SPEC §7.14 (lines, logic) and §7.15 (failure). New codes E0232 to
-  E0239 (E0236 unused), W0304. Milestone E5, not started.
+- Checker: per owned list a capped count (0, 1, 2+) per entity tag. Sound
+  per operation (proved in Lean: `proofs/Entia/Core/OwnedLines.lean`), but
+  counterexamples over entities may be spurious (`"approximate": true`).
+- Spec: SPEC §7.14 (entities, logic) and §7.15 (failure). Codes E0232 to
+  E0239, W0304.
+
+Decided while implementing E5 (Claude's choices, 2026-11-30; change them
+if they turn out wrong):
+
+- **Lowering instead of a new checker.** The counts become ordinary
+  dimensions (one per entity tag, states none/one/many) and every action
+  becomes the flat actions it can behave as (SPEC §11.2), in Rust and in
+  Lean alike. The proved BFS checker runs unchanged and results name steps
+  as (action, variant). Cost: a `for each` needs one flat action per
+  combination of counts of the tags it touches, so an aggregate's owned
+  lists are limited to 8 entity tags together (`E0900`). Lifting the limit
+  needs a different encoding (per-dimension counts lose the link between an
+  entity's dimensions; a checker with functional steps needs new proofs).
+- **Core v3** carries an action's body as a tree of statements (moves,
+  calls, by-key moves, `append`, `remove`, `for each`, `if`, `fail`)
+  instead of v2's `moves` and `calls`, so both implementations expand calls
+  and branches in the same order.
+- `if`, `for`, `fail`, `else` are not keywords: they are recognised at the
+  start of a body member, so no existing name breaks.
+- A `new` action starts every owned list with none, one or many entities in
+  the start tag (it sets the list from a parameter; the entities in the
+  parameter are taken to be new). W1 has to make that true at run time or
+  the checker has to learn the tags of passed-in entities.
+- Along a call, a list changed by the caller and by the callee is `E0222`
+  even when both address it by key: keys are compared by parameter name,
+  and that does not cross a call.
+- A private action lists its own failures; the caller lists them again
+  (`E0238` at the call otherwise).
+- `E0239 state-in-value` is new with the rename: a state dimension in a
+  `value` points to `entity`.
+- Reserved for later (`E0900`): invariants inside an entity, calls inside
+  `if`, conditions on data, `fail` in `new`, assigning an entity's key or a
+  whole owned list in a change action.
+- Not proved yet: that the lowering is well-formed and matches the counted
+  semantics for whole actions (PLAN E5, open obligations). It is tested
+  against an independent executor and Rust against Lean.
 
 ## Permissions and identity
 
@@ -363,11 +410,11 @@ checker's finiteness and the Lean guarantee that a step ends).
 - Compiler knows the catalog: dead-permission warnings, "what does X unlock"
   queries, auto-derived client enable/hide from the same declarations.
 - Scoped permissions: parameterized grants (`approveInvoice(limit: Money)`)
-  and row-scope rules on entities, enforced in every query automatically.
+  and row-scope rules on aggregates, enforced in every query automatically.
 - Queries carry the same three layers as commands: call permission, row scope,
   field visibility (`visibleWith seeMargins`).
-- Read audit is opt-in per query/entity (`audit reads`, retention declared);
-  write audit per-entity default. Audit is never code — the runtime writes
+- Read audit is opt-in per query/aggregate (`audit reads`, retention declared);
+  write audit per-aggregate default. Audit is never code — the runtime writes
   records from declarations (legally mandated in healthcare; Blåappen's
   BusinessLogEntry validates).
 - `context user` is a language-defined ambient binding whose shape the app
@@ -376,8 +423,8 @@ checker's finiteness and the Lean guarantee that a step ends).
   compile until every scope decides what it may see. Commands declare caller
   kind (`requires Professional with assessReferral`) and narrow `user` in the
   body. Jobs declare authority explicitly: `runs as system` / `runs as
-  scheduledBy`. The context is claims, not a loaded entity; a declared populate
-  function is where context and User entity meet. Pure functions cannot see
+  scheduledBy`. The context is claims, not a loaded aggregate; a declared populate
+  function is where context and User aggregate meet. Pure functions cannot see
   `user`.
 
 ## Client model
@@ -401,13 +448,13 @@ checker's finiteness and the Lean guarantee that a step ends).
 - Standard component library (tables, forms, dialogs, navigation) with
   accessibility and keyboard handling done; theming via design tokens. Typed
   routes. JS-interop hatch behind a typed interface.
-- Automatic query cache invalidation: compiler knows which entities every
+- Automatic query cache invalidation: compiler knows which aggregates every
   command writes and every query reads → precise refetch, no annotations
   (improves on Wasp's mechanism).
 
 ## Persistence (RavenDB only)
 
-- Entity = document root; values and owned lists embed; entity references are
+- Aggregate = document root; values and owned lists embed; aggregate references are
   ids by construction. Command = Raven session = one atomic SaveChanges; change
   tracking is the mutation semantics; optimistic concurrency via change vectors
   → typed conflict errors.
@@ -441,7 +488,7 @@ checker's finiteness and the Lean guarantee that a step ends).
   collections effectively private.
 - Dev loop reload tiers decided by interface hashes: body edit → incremental
   relink (target tens of ms); additive shape change → hot with defaults;
-  breaking entity change → reseed dev database from declarative seeds (dev data
+  breaking aggregate change → reseed dev database from declarative seeds (dev data
   disposable by design). Client state survives relink via message replay.
 - Risk to spike in phase 1: WasmGC + component-model maturity in server
   runtimes, incremental-link latency. Fallback: emit C# against the same host
@@ -449,19 +496,19 @@ checker's finiteness and the Lean guarantee that a step ends).
 
 ### Running code: an early command on WASM (decided 2026-11-30)
 
-Niklas wants entities and actions to execute, to run code and see how it
+Niklas wants aggregates and actions to execute, to run code and see how it
 works: "for execution my idea is to test the wasm stuff"; "no need for
 store, the program will basically be like a command where it can create a
-bunch of entities, do actions on them and then we should be able to see the
+bunch of aggregates, do actions on them and then we should be able to see the
 json state"; "sort of like a subset of what a command will do in the
 future".
 
 - The runnable program is the first subset of the `command` kind, not a
-  separate script format: `command name() { let x = Entity.newAction(args),
+  separate script format: `command name() { let x = Aggregate.newAction(args),
   x.action(args), }` with literal arguments. It grows into full commands
   (parameters, `load`, `requires`, a store, events) later.
 - The compiler emits WasmGC; `entia run <dir> <command>` executes it in
-  Wasmtime and prints the created entities as JSON. No store; ids are
+  Wasmtime and prints the created aggregates as JSON. No store; ids are
   counted per run. A refused action aborts the command and nothing is kept
   (the all-or-nothing rule above).
 - The Lean semantics of Core gets `exec` and is the second implementation
@@ -472,7 +519,7 @@ future".
 - WASM spike verdict (2026-11-30, PLAN 1.4, partial): a hand-built WasmGC
   module (an `Order` struct, a `lifecycle` dimension as a struct hierarchy
   with one subtype per state, the action `place` as a function returning a
-  new entity or null when not enabled, `ref.test` for `is`) runs
+  new aggregate or null when not enabled, `ref.test` for `is`) runs
   unchanged in Wasmtime 51 (GC on via `Config::wasm_gc`) and in Node 22
   (V8). Measured in Wasmtime: compile 3.3 ms, instantiate 37 µs, first call
   89 µs for a 551-byte module. A failed cast traps with the function name
@@ -521,13 +568,13 @@ view is never stored. Design only; the milestone is 4.4 in PLAN.md.
 - A view is a **slice query from a focus declaration**: start at one
   declaration, follow chosen edges of the program graph, collect the
   declarations reached, and show each one's file as a section. It is not an
-  entity-centric template. Niklas, 2026-11-29: a command that touches
-  several entities through several actions should be "one" file in the
+  aggregate-centric template. Niklas, 2026-11-29: a command that touches
+  several aggregates through several actions should be "one" file in the
   editor.
 - Edges the language server already knows or will know: `calls` (command
-  -> action, command -> query/function), `acts-on` (action -> its entity),
-  `actions-of` (entity -> its `action Entity.*`), `uses-type` (-> value or
-  entity), `requires` (-> permission), `on-path` (invariant -> actions on its
+  -> action, command -> query/function), `acts-on` (action -> its aggregate),
+  `actions-of` (aggregate -> its `action Aggregate.*`), `uses-type` (-> value or
+  aggregate), `requires` (-> permission), `on-path` (invariant -> actions on its
   counterexample), `enabled-in` / `enters` (state -> actions whose `when`
   admits it / that move into it, both from the model checker's reachable
   states).
@@ -536,12 +583,12 @@ view is never stored. Design only; the milestone is 4.4 in PLAN.md.
 
 | Focus | Default slice (sections, in order) |
 | --- | --- |
-| command | the command; then per entity it touches, in order of first call: the entity, then the actions the command calls on it, in call order; then permissions it requires |
-| action | the entity, then the action |
-| entity | the entity, then its `new` actions, plain actions, `delete` actions (alphabetical inside each) |
-| state (`Order@lifecycle.Placed`) | the entity, then actions that enter the state, then actions enabled in it |
-| invariant counterexample (`Order!noShippingCancelled`) | the entity, then the actions on the shortest counterexample path, in step order |
-| value | the value, then the entities and values that use it, depth 1 |
+| command | the command; then per aggregate it touches, in order of first call: the aggregate, then the actions the command calls on it, in call order; then permissions it requires |
+| action | the aggregate, then the action |
+| aggregate | the aggregate, then its `new` actions, plain actions, `delete` actions (alphabetical inside each) |
+| state (`Order@lifecycle.Placed`) | the aggregate, then actions that enter the state, then actions enabled in it |
+| invariant counterexample (`Order!noShippingCancelled`) | the aggregate, then the actions on the shortest counterexample path, in step order |
+| value | the value, then the aggregates and values that use it, depth 1 |
 
 - Later: query/screen slices (screen -> commands it calls, cross-wire),
   "callers of" slices, and named saved views stored in the repo (CONTEXT
@@ -550,7 +597,7 @@ view is never stored. Design only; the milestone is 4.4 in PLAN.md.
 - Each file appears at most once per view. When an action is reached twice
   (a command calling `Order.confirm` twice, a counterexample path repeating a
   step) its section appears once and its separator lists every occurrence.
-- Sections are always whole files. Entity files pulled in as context (in a
+- Sections are always whole files. Aggregate files pulled in as context (in a
   command or counterexample view) open folded; the focus is unfolded.
 - The composed text is the same artifact for humans and the AI: the language
   server's view query returns it, and `entia view <declaration> [--kind ...]`
@@ -567,8 +614,8 @@ command confirmOrder(id: Order.id) requires confirmOrders {
     ...
 }
 
-//@ sales/Order.entia  entity, context
-entity Order {
+//@ sales/Order.entia  aggregate, context
+aggregate Order {
     ...
 }
 
@@ -613,7 +660,7 @@ them, renamed ones move them.
   - **Create**: a declaration with no separator of its own (typed into the
     view below another section's declaration, or after a new `//@` line the
     user typed). Its path comes from the naming convention: an action goes
-    beside its entity (`Order.ship` -> `sales/Order.ship.entia`), any other
+    beside its aggregate (`Order.ship` -> `sales/Order.ship.entia`), any other
     declaration goes into the directory of the section it was typed in. A
     `//@ path` the user typed must equal the conventional path (else the
     existing `E0213`-style mismatch is reported on the separator).
@@ -622,7 +669,7 @@ them, renamed ones move them.
   - **Rename**: an origin section whose declaration now has a different
     name; the file moves to the new conventional path (`Order.confirm` ->
     `Order.approve` moves `sales/Order.confirm.entia` to
-    `sales/Order.approve.entia`). Renaming an entity and its actions with
+    `sales/Order.approve.entia`). Renaming an aggregate and its actions with
     find-and-replace across the view moves all their files in one save.
     References outside the view are not updated by a save; the LSP rename
     (4.1) does that and is the tool for cross-program renames.
@@ -670,7 +717,7 @@ them, renamed ones move them.
   fresh composition against the buffer; Overwrite writes the buffer's
   version of the conflicting sections and still leaves disk-only changes in
   other sections alone.
-- Two open views sharing a file (an entity view and a command view both
+- Two open views sharing a file (an aggregate view and a command view both
   holding `Order.confirm`): each is a separate document with its own base;
   saving one is an external change for the other, handled as above. While
   both are dirty on the same section, the language server uses the most
@@ -796,9 +843,9 @@ of the trusted definitions a human must review, and the trusted runtime base.
   1.0/2.0; Wasm 3.0 is authored in SpecTec) — phase 1 spike decides; else we
   write it as reviewed trusted spec.
 
-## Entities-first track (decided 2026-11-29)
+## Aggregates-first track (decided 2026-11-29)
 
-- First build milestone is check-only entities: values, entities, state
+- First build milestone is check-only aggregates: values, aggregates, state
   dimensions with state-carried fields, transitions with `when` guards over
   other dimensions, invariants model-checked with counterexamples. No
   execution, persistence, commands or UI yet. Milestones E0 (groundwork), E1
@@ -806,7 +853,7 @@ of the trusted definitions a human must review, and the trusted runtime base.
 - Decisions made in SPEC.md v0 while doing this:
   - File extension `.entia`; CLI `entia check <dir> [--format json]`.
   - The first listed state of a dimension is its initial state. Settled
-    2026-11-29: entities start where their `new` action puts them (see
+    2026-11-29: aggregates start where their `new` action puts them (see
     "Mutation model").
   - No hyphenated names (decided 2026-11-29, replacing kebab-case from E0):
     invariants, and later permissions and other rule-like names, are
@@ -814,10 +861,10 @@ of the trusted definitions a human must review, and the trusted runtime base.
     Reason: a `-` inside names made spacing significant (`a-b` vs `a - b`),
     which is exactly the kind of rule an AI author trips over. Underscores
     stay banned, so camelCase is the only way to join words.
-  - Values may hold entity-typed fields (as references). A value may contain
-    itself only through `List`, `Option`, or an entity reference.
-  - `unique` only on top-level entity fields of type String, Int, Date.
-  - Every entity has an implicit `id`; declaring `id` is an error.
+  - Values may hold aggregate-typed fields (as references). A value may contain
+    itself only through `List`, `Option`, or an aggregate reference.
+  - `unique` only on top-level aggregate fields of type String, Int, Date.
+  - Every aggregate has an implicit `id`; declaring `id` is an error.
   - Transitions: `dim: A | B -> C when <tag expression>`; guards may not
     mention their own dimension. Tag expressions have `not and or implies`.
   - Counterexamples are deterministic: breadth-first search, transitions
@@ -843,14 +890,14 @@ of the trusted definitions a human must review, and the trusted runtime base.
     E0208 is reported once per value cycle, at its first file in path order.
   - Formatter layout: declarations, dimensions, `transitions` and invariants
     are multi-line with one member per line; fields, states, transitions and
-    tag expressions are one-line (`Placed { placement: Placement, }`). Entity
+    tag expressions are one-line (`Placed { placement: Placement, }`). Aggregate
     members are grouped fields / dimensions / transitions / invariants with
     a blank line between groups. Comments travel with the member that follows
     them; comments inside one-line constructs move to the line before.
   - E0999 (the E0 placeholder) is retired and never reused.
 - Dimension syntax (decided 2026-11-29, Niklas): a state dimension is
   written like a field, `lifecycle: state { Draft {}, Placed {}, }`, not
-  `state lifecycle { ... }`. Reason: a dimension is a property of the entity
+  `state lifecycle { ... }`. Reason: a dimension is a property of the aggregate
   whose value is one of its states, it shares the field namespace (E0204),
   and it leaves room for named, reusable state machines later
   (`lifecycle: OrderLifecycle`). Transitions keep `lifecycle: A -> B`; the
@@ -870,7 +917,7 @@ of the trusted definitions a human must review, and the trusted runtime base.
     conformance suite as a second implementation: `proofs/Main.lean` builds
     `entia-ref`, and `scripts/check.sh` runs every case on both.
   - A randomized differential test (`crates/entia_check/tests/differential.rs`,
-    400 random entities) compares Rust and Lean results exactly, and checks
+    400 random aggregates) compares Rust and Lean results exactly, and checks
     path validity and minimal length against an independent BFS.
   - The Lean checker is level-by-level BFS (`levels`/`expand`/`addNew`),
     chosen because it makes the proofs short; discovery order equals the
@@ -910,7 +957,7 @@ of the trusted definitions a human must review, and the trusted runtime base.
   - Action order is file path order (so, by name). The checker starts BFS
     from the start states of the `new` actions in that order, deduplicated,
     and tries change actions in that order. A counterexample step is
-    `{ action, moves }`; when the entity has `new` actions the first step is
+    `{ action, moves }`; when the aggregate has `new` actions the first step is
     the creating one, whose moves have no `from`.
   - Core v1: `Action` (name, delete flag, moves, guard) and `Create` (name,
     start state) replace `Transition`; field edits, supplies and parameters
@@ -922,7 +969,7 @@ of the trusted definitions a human must review, and the trusted runtime base.
     target fields that do not carry. It refuses to overwrite a file. The
     conformance cases were migrated by hand to verb names instead.
   - Lean: BFS entries carry their start state; `Step` fires a change action
-    (`EntityDecl.changes` filters out deletes); `Reachable.init` starts from
+    (`AggregateDecl.changes` filters out deletes); `Reachable.init` starts from
     any initial state; `check_complete`, `counterexample_valid` (now: from
     an initial state, shortest over all initial states) and `check_sound`
     are re-proved with no `sorry`.
@@ -936,7 +983,7 @@ of the trusted definitions a human must review, and the trusted runtime base.
 
 **Traxible** (user's Gravitrax catalog app: C#/.NET 10, FastEndpoints, RavenDB,
 Foldkit Elm-style TS client): concepts map 1:1. Features folders = 6 groups
-with the predicted dependency DAG; behavior-first entities with status guards =
+with the predicted dependency DAG; behavior-first aggregates with status guards =
 state dimensions (TrackVideo is the showcase: status-dependent fields, hand
 EnsureStatus guards); endpoints = commands (hand-written 409 precondition
 checks become generated); permission classes with `IPermission<Administrator>`
@@ -962,7 +1009,7 @@ scheduling, versioned user-facing definitions, per-customer modules.
 
 - **Wasp** (nearest relative; retreated from its DSL to a TS SDK 2026-05 —
   post-mortem: tooling debt was the "final nail"; value was concepts, not
-  syntax). Steal: concept inventory (auth, entities, queries/actions, jobs,
+  syntax). Steal: concept inventory (auth, aggregates, queries/actions, jobs,
   crons, email), cache invalidation, auth-with-escape-hatches, one-command
   deploy.
 - Typed full-stack academic languages: Ur/Web, Links, Opa, Eliom — proved
@@ -1021,7 +1068,7 @@ budgets are CI invariants; production backend never in the AI loop.
 Stress test (2026-11-30): `examples/stress/` writes a full order flow in the
 syntax Entia should have; `examples/stress/GAPS.md` lists 22 gaps. Decisions
 it asks for before commands are specified: consistency tiers for
-cross-entity rules (G1); data rules checked locally per action in linear
+cross-aggregate rules (G1); data rules checked locally per action in linear
 arithmetic (G3). G5 (ownership) and the all-or-nothing part of G2 are
 decided in "Commands coordinate across groups".
 
@@ -1031,7 +1078,7 @@ other groups cannot read them? Not decided, not in SPEC. If adopted, note
 that `private` already marks private actions (helpers that are not steps),
 so a different word or a clear shared meaning is needed.
 
-Reusable entity parts (proposed 2026-11-29, not confirmed): a standalone
+Reusable aggregate parts (proposed 2026-11-29, not confirmed): a standalone
 `machine` used as a dimension type, invariants proved once, users may only
 add `when` guards to its actions (restriction preserves invariants); a
 `part` bundling fields, rules, machines and its own actions, pulled in with
@@ -1040,7 +1087,7 @@ Invariant syntax: keep `invariant name { ... }` or write it like a member,
 `name: invariant { ... }`, to match the dimension syntax (Niklas, 2026-11-29:
 leave as is for now, revisit later). State-space size: the checker explores
 the product of all dimensions explicitly; no limit or budget yet (measure
-against the perf budget when entities grow).
+against the perf budget when aggregates grow).
 Composed views (2026-11-29): when to build them (after E3 in the CLI, or
 with the LSP in phase 4); the syntax of named saved views.
 Query syntax details (paging, row-scope weaving, map-reduce declarations);

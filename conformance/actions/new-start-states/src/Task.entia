@@ -1,4 +1,4 @@
-entity Task {
+aggregate Task {
     lifecycle: state { Draft {}, Open {}, Done {}, },
 
     invariant neverDone {

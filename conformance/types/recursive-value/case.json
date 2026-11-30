@@ -3,7 +3,7 @@
   "spec": [
     "5.3"
   ],
-  "description": "A value cycle without List, Option, or an entity reference has infinite size.",
+  "description": "A value cycle without List, Option, or an aggregate reference has infinite size.",
   "verdict": "rejected",
   "diagnostics": [
     {

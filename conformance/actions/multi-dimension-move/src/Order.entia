@@ -1,4 +1,4 @@
-entity Order {
+aggregate Order {
     lifecycle: state { Open {}, Cancelled {}, },
     fulfillment: state { NotShipped {}, Shipped {}, },
 

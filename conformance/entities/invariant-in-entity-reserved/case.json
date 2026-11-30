@@ -1,0 +1,17 @@
+{
+  "milestone": "E5",
+  "spec": [
+    "7.14.1",
+    "9"
+  ],
+  "description": "An invariant inside an entity is reserved (E0900); invariants over entities are written in the aggregate with quantifiers.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0900",
+      "file": "OrderLine.entia",
+      "line": 9,
+      "column": 5
+    }
+  ]
+}

@@ -1,0 +1,34 @@
+{
+  "milestone": "E5",
+  "spec": [
+    "7.15.3"
+  ],
+  "description": "A `fail` whose name is not listed is E0238 at the `fail`, or at the call that brings it in, with a fix that adds it; a listed failure nothing raises is W0304.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0238",
+      "file": "Order.own.entia",
+      "line": 3,
+      "column": 14
+    },
+    {
+      "code": "E0238",
+      "file": "Order.second.entia",
+      "line": 5,
+      "column": 14
+    },
+    {
+      "code": "W0304",
+      "file": "Order.unused.entia",
+      "line": 1,
+      "column": 29
+    },
+    {
+      "code": "E0238",
+      "file": "Order.viaCall.entia",
+      "line": 2,
+      "column": 5
+    }
+  ]
+}

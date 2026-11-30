@@ -1,3 +1,3 @@
-entity Task {
+aggregate Task {
     state lifecycle { Open {}, Done {}, },
 }

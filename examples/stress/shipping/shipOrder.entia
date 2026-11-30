@@ -3,7 +3,7 @@
 // GAP G5: with strict group ownership this command may only touch
 // Shipment. Marking the order lines Shipped (sales) and taking the goods
 // out of stock (inventory) happen in handlers of ShipmentDispatched, in
-// later transactions. In between, three entities disagree, and a handler
+// later transactions. In between, three aggregates disagree, and a handler
 // failure (e.g. Order.shipLines finds a line Cancelled because the
 // customer cancelled concurrently) has no way to undo the dispatch: it
 // needs a compensating flow that nothing forces anyone to write.

@@ -1,0 +1,14 @@
+{
+  "milestone": "E5",
+  "spec": [
+    "7.14",
+    "7.14.1",
+    "7.14.3",
+    "7.14.4",
+    "7.14.5",
+    "7.14.7"
+  ],
+  "description": "The SPEC example: an aggregate owns a list of entities with states; actions change one entity by key and every entity with `for each`; the invariant holds because `ship` requires no open line.",
+  "verdict": "accepted",
+  "diagnostics": []
+}

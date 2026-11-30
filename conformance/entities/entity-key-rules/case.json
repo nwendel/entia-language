@@ -1,0 +1,46 @@
+{
+  "milestone": "E5",
+  "spec": [
+    "7.14.1"
+  ],
+  "description": "An entity has exactly one `key` field of type String, Int or Date: missing key (at the name), second key, key of another type, and `key` in an aggregate, a value or a state are E0233.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0233",
+      "file": "BadKey.entia",
+      "line": 2,
+      "column": 18
+    },
+    {
+      "code": "E0233",
+      "file": "InState.entia",
+      "line": 6,
+      "column": 26
+    },
+    {
+      "code": "E0233",
+      "file": "Money.entia",
+      "line": 2,
+      "column": 17
+    },
+    {
+      "code": "E0233",
+      "file": "NoKey.entia",
+      "line": 1,
+      "column": 8
+    },
+    {
+      "code": "E0233",
+      "file": "Order.entia",
+      "line": 2,
+      "column": 20
+    },
+    {
+      "code": "E0233",
+      "file": "TwoKeys.entia",
+      "line": 3,
+      "column": 16
+    }
+  ]
+}

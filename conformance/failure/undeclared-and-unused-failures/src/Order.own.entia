@@ -1,0 +1,6 @@
+action Order.own() {
+    if lifecycle is Confirmed {
+        fail AlreadyConfirmed,
+    },
+    lifecycle: Draft -> Confirmed,
+}

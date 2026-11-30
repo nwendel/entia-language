@@ -1,4 +1,4 @@
-entity Payment {
+aggregate Payment {
     order: Order,
     amount: Money,
     method: PaymentMethod,

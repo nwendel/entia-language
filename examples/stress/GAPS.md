@@ -8,26 +8,26 @@ this folder; see [README.md](README.md) for the syntax it assumes.
 
 ## Verdict
 
-Nothing built in E0–E3 has to be thrown away. Entities, state dimensions
+Nothing built in E0–E3 has to be thrown away. Aggregates, state dimensions
 with carried data, actions as the only mutation path, `new` start states,
 private actions and the tag model checker all carried the example without
 strain, and they are the parts of the example that read best.
 
 What the example shows is that **the simplification is not in what was
 built but in what the guarantees were promised to cover.** The tag model
-checker proves facts about one entity's state tags. In a realistic order
+checker proves facts about one aggregate's state tags. In a realistic order
 flow most of the rules people care about are about **numbers** (stock
 reserved never exceeds stock on hand, refunds never exceed the capture) or
-span **several entities** (the stock counter equals the reservations on
+span **several aggregates** (the stock counter equals the reservations on
 order lines; the order's payment state matches the Payment). Neither kind
 is reachable by the current proof story, and two decided principles do
 not survive contact with them:
 
 1. "Preconditions at the edge, no mid-body business-rule failure"
    (CONTEXT core principles, PLAN 2.4 and 2.7) cannot hold for a command
-   that touches several entities (G2, G12).
+   that touches several aggregates (G2, G12).
 2. CONTEXT says both "only the owning group's commands mutate its
-   entities" and "other groups call actions through commands". The order
+   aggregates" and "other groups call actions through commands". The order
    flow needs one of these to be chosen, and the stricter one turns the
    core flow into eventually consistent event chains (G5).
 
@@ -50,13 +50,13 @@ tags.
 
 | Id | Gap | Severity | Threatens |
 | --- | --- | --- | --- |
-| G1 | Cross-entity consistency is outside every proof | Critical | "everything checkable is checked", Lean story |
-| G2 | "No mid-body rule failure" does not hold for multi-entity commands | Critical | core principle, PLAN 2.4/2.7 |
+| G1 | Cross-aggregate consistency is outside every proof | Critical | "everything checkable is checked", Lean story |
+| G2 | "No mid-body rule failure" does not hold for multi-aggregate commands | Critical | core principle, PLAN 2.4/2.7 |
 | G3 | Data rules (numbers) cannot be checked by the tag checker | Critical | "proven over the graph", checker finiteness if done naively |
 | G4 | Summary dimensions and data-decided targets give spurious counterexamples | High | usefulness of the model checker |
 | G5 | Group ownership rule is contradictory in CONTEXT; strict reading forces events for the core flow | Critical | ownership, atomicity |
 | G6 | Expressions in action bodies | High | Core v1, Lean semantics size |
-| G7 | References to an owned line from another entity | Medium | SPEC 7.14.1 |
+| G7 | References to an owned line from another aggregate | Medium | SPEC 7.14.1 |
 | G8 | No union / enum kind | High | — |
 | G9 | Money and decimal arithmetic without operator overloading | Medium | "no operator overloading" |
 | G10 | Time, durations, deadlines, instance-scheduled jobs | Medium | — |
@@ -67,7 +67,7 @@ tags.
 | G15 | Derived fields | Medium | — |
 | G16 | Queries and aggregates | Medium | known open |
 | G17 | Deletion, references, anonymization | Medium | known open |
-| G18 | Concurrency on hot entities | Medium | — |
+| G18 | Concurrency on hot aggregates | Medium | — |
 | G19 | Generated sequence numbers | Low | — |
 | G20 | Literals in `new` and edits | Low | — |
 | G21 | State-space size with several dimensions and item counts | Medium | checker budget |
@@ -77,14 +77,14 @@ tags.
 
 ## Critical
 
-### G1. Cross-entity consistency is outside every proof
+### G1. Cross-aggregate consistency is outside every proof
 
 **Where:** `inventory/StockItem.entia` (comment), `inventory/reservationDrift.entia`,
 `sales/Order.entia` (`payment` dimension), `shipping/Shipment.entia`,
 `sales/onPaymentEvent.entia`.
 
 **What the domain needs.** The rules that matter most in this domain are
-relations between entities:
+relations between aggregates:
 
 - `StockItem.reserved` equals the sum of `quantity` over every order line
   with that SKU in state `Reserved`.
@@ -93,9 +93,9 @@ relations between entities:
   that shipment.
 - An order is `Delivered` only when all its shipments are.
 
-**Why the design can't.** The model checker is per entity, over that
-entity's tags (SPEC §7.4–§7.8). Actions are single-entity and atomic.
-Commands coordinate several entities, but nothing states, let alone
+**Why the design can't.** The model checker is per aggregate, over that
+aggregate's tags (SPEC §7.4–§7.8). Actions are single-aggregate and atomic.
+Commands coordinate several aggregates, but nothing states, let alone
 proves, a relation between them. Every relation above is maintained by
 hand-written command or handler code, and a forgotten call (see the
 `Declined` branch of `sales/onPaymentEvent.entia`, which expires the order
@@ -103,18 +103,18 @@ but never releases the stock) compiles cleanly.
 
 **Conflict with decided design.** CONTEXT: "Everything checkable is checked
 at compile time. Enforcement hierarchy: unrepresentable by types > proven
-over the graph > checked at the declared edge." For cross-entity rules
+over the graph > checked at the declared edge." For cross-aggregate rules
 none of the three applies today. This is not a bug in E0–E3, but the
 promise reads larger than what the design can deliver, and the order flow
-is mostly cross-entity.
+is mostly cross-aggregate.
 
 **Direction.** Make the guarantee tiers explicit in CONTEXT and in the
 authoring doc, so authors (and AI agents) know which kind of rule they are
 writing:
 
-1. **Entity invariants and rules** (one entity): proved (tags) or
+1. **Aggregate invariants and rules** (one aggregate): proved (tags) or
    discharged locally per action (data, G3). Strongest.
-2. **Command rules** (several entities in one transaction, same group):
+2. **Command rules** (several aggregates in one transaction, same group):
    a declared `ensures` on the command, checked at commit at runtime, with
    a typed failure that aborts the transaction. Later, perhaps, proved per
    command by the same local obligations as G3, since a command is a
@@ -125,12 +125,12 @@ writing:
 
 Separately, reduce the need: prefer **one owner per fact**. The `payment`
 mirror dimension on `Order` exists only because the Order cannot see the
-Payment's state in its guards. If guards could read a referenced entity's
+Payment's state in its guards. If guards could read a referenced aggregate's
 tags *in the command* (not in the action), the mirror would disappear.
 Stated design pressure worth recording: put facts that must agree in the
-same entity, accept bigger entities, and let G21 decide where that stops.
+same aggregate, accept bigger aggregates, and let G21 decide where that stops.
 
-### G2. "No mid-body business-rule failure" does not hold for multi-entity commands
+### G2. "No mid-body business-rule failure" does not hold for multi-aggregate commands
 
 **Where:** `sales/placeOrder.entia`, `sales/cancelOrder.entia`.
 
@@ -140,11 +140,11 @@ loaded, and (when two lines share a SKU) only after lines 1 and 2 have
 been reserved. A failure on line 3 must undo lines 1 and 2.
 
 **Why the design can't.** The principle wants every precondition checked
-before the first write. With several entities, preconditions depend on
+before the first write. With several aggregates, preconditions depend on
 loaded data and on earlier writes in the same command (G12). Evaluating
 all of them "at the edge" either needs the command to precompute the
 effect of its own writes (it is then a second interpreter of the body) or
-is unsound when one entity is touched twice.
+is unsound when one aggregate is touched twice.
 
 **Conflict with decided design.** CONTEXT core principles ("Nothing below
 [the edge] (no mid-body business-rule failures)"), PLAN 2.4 and the Lean
@@ -182,13 +182,13 @@ mid-body failure that G2 is about, and in the worst way: as an assertion
 the author did not plan for.
 
 **Direction (recommended).** Check data rules **locally, per action, not by
-exploration**: for every action and every rule of its entity, prove
+exploration**: for every action and every rule of its aggregate, prove
 `rule(pre) and path(pre) implies rule(post)` for every branch path of the
 action that does not reach `fail` (SPEC 7.14.6 variants), where `post` is
 that path's edits applied to `pre`. This is a Hoare-style obligation per
 action. It needs no state graph, so finiteness is untouched, and it is
 decidable when rules, guards and edits stay in **linear integer and
-decimal arithmetic** over the entity's own fields (Presburger arithmetic
+decimal arithmetic** over the aggregate's own fields (Presburger arithmetic
 and linear real arithmetic are decidable). `StockItem.reserve` is exactly
 `reserved <= onHand and q <= onHand - reserved implies reserved + q <= onHand`.
 
@@ -222,9 +222,9 @@ reuses Core expressions (G6).
 `StockItem` (inventory) together. Shipping changes `Shipment` (shipping),
 `Order` lines (sales) and `StockItem` (inventory).
 
-**Why the design can't (decide which).** CONTEXT, "Groups": "entity
-ownership (only the owning group's commands mutate its entities)".
-CONTEXT, "Mutation model": actions "must live in the entity's owning
+**Why the design can't (decide which).** CONTEXT, "Groups": "aggregate
+ownership (only the owning group's commands mutate its aggregates)".
+CONTEXT, "Mutation model": actions "must live in the aggregate's owning
 group (the ownership rule: other groups call actions through commands but
 cannot declare new ones)". These disagree.
 
@@ -234,10 +234,10 @@ cannot declare new ones)". These disagree.
   Each handler failure needs a compensating flow (the customer cancelled
   while the parcel was being packed), and nothing forces anyone to write
   it. Atomicity is lost exactly where the business most wants it.
-- **Loose** (any group's command may call public actions of entities
+- **Loose** (any group's command may call public actions of aggregates
   in groups it `may use`): `placeOrder` is one transaction. Ownership
-  still means "only the owner declares how its entities change", which is
-  the part that gives "clear definitions for how an entity can be
+  still means "only the owner declares how its aggregates change", which is
+  the part that gives "clear definitions for how an aggregate can be
   mutated".
 
 **Direction.** Recommend the loose reading, stated once in CONTEXT:
@@ -263,10 +263,10 @@ Shipped). When an action ships some lines, whether the order becomes
 The checker has to assume both branches, so the invariant
 `shippedMeansNoOpenLines` gets a **spurious counterexample** (Shipped with
 a Reserved line left). The same happens with partial and full refunds,
-decided by comparing amounts on another entity.
+decided by comparing amounts on another aggregate.
 
 The risk is behavioural: authors silence spurious counterexamples by
-adding states and guards that encode data, the entity grows dimensions
+adding states and guards that encode data, the aggregate grows dimensions
 that mean "a number crossed a threshold", and the model gets worse.
 
 **Direction.**
@@ -339,7 +339,7 @@ a success. Today:
   redelivered webhooks fail forever unless every handler re-checks state
   by hand;
 - the window between "PSP authorized" and "we recorded it" is a state the
-  entity does not name, and invariants like `cancelledHoldsNoMoney` force
+  aggregate does not name, and invariants like `cancelledHoldsNoMoney` force
   extra states such as `CancelRequested`.
 
 **Direction.** (a) An `endpoint` kind (or `command ... called by system
@@ -370,18 +370,18 @@ see an earlier effect is a command. A diagnostic for a private action that
 reads a field another callee of the same expansion edits (it reads the
 old value, which is almost always a bug) would catch the common mistake.
 Each action call in a command is one model-checker step, so commands that
-call two actions on one entity are checked as two steps, which is
-consistent with the per-entity proofs.
+call two actions on one aggregate are checked as two steps, which is
+consistent with the per-aggregate proofs.
 
 ---
 
 ## Medium
 
-### G7. References to an owned item from another entity
+### G7. References to an owned item from another aggregate
 
 `Shipment.lines` must point at one line of one order (`sales/LineRef.entia`).
-SPEC 7.14.1 says lines that need a lifecycle across entities should be
-entities. Making `OrderLine` an entity would lose the capped counts and
+SPEC 7.14.1 says lines that need a lifecycle across aggregates should be
+aggregates. Making `OrderLine` an aggregate would lose the capped counts and
 the one-step-per-order actions, and bring back G1 for every line, so the
 reference is a plain `(Order, lineId: String)` pair the checker knows
 nothing about. It inherits G17 (the line is removed) and G1 (nothing ties
@@ -423,7 +423,7 @@ order flow still hits four things:
   can see before trying; "out of stock" is known only by trying
   (`StockItem.reserve`). Either accept that and say so in CONTEXT, or keep
   a `where` clause for data preconditions that are pure functions of the
-  entity and the parameters, evaluated client-side.
+  aggregate and the parameters, evaluated client-side.
 - **`fail` in `new` is reserved** (7.15.2), but validating input on
   creation is the common case (`Shipment.prepare`).
 - **Shapes are consistent per action only** (E0237). `InvalidQuantity`
@@ -439,7 +439,7 @@ order flow still hits four things:
 
 `Payment.refundsWithinCapture` sums over refunds in some states.
 That is outside linear arithmetic over fields (G3 fragment) unless sums
-are kept as counter fields. And a `for each` may not edit the entity
+are kept as counter fields. And a `for each` may not edit the aggregate
 (E0235), so a running total cannot be updated per line inside the loop;
 `Order.total` and `Payment.refunded` must be derived or edited outside
 it. Direction: allow
@@ -452,7 +452,7 @@ an item, so G3 obligations stay linear.
 
 `StockItem.available`, `Order.total`. Without them every caller recomputes,
 and rules restate the formula. Direction: `name: Type = expr`, pure,
-over the entity's own fields and items, never stored, usable in `where`,
+over the aggregate's own fields and items, never stored, usable in `where`,
 `rule` and queries. Not stored means queries over them need indexes (G16).
 
 ### G16. Queries and aggregates
@@ -467,13 +467,13 @@ must narrow (the `where order.lifecycle is Confirmed` before
 ### G17. Deletion, references, anonymization
 
 `Order.purge` would leave `Shipment.order` and `Payment.order` dangling,
-and law keeps orders for years. `Customer.anonymize` must keep the entity
+and law keeps orders for years. `Customer.anonymize` must keep the aggregate
 (orders reference it) and erase personal data. Direction: deletion of a
-referenced entity is refused unless the reference type says otherwise
-(`Option<Order>` cleared, or the referencing entity deleted too);
+referenced aggregate is refused unless the reference type says otherwise
+(`Option<Order>` cleared, or the referencing aggregate deleted too);
 anonymization is a normal action once G6 and G20 exist.
 
-### G18. Concurrency on hot entities
+### G18. Concurrency on hot aggregates
 
 Two customers reserving the last unit both load the same `StockItem`;
 optimistic concurrency makes one fail with a conflict. That is correct,
@@ -490,7 +490,7 @@ the capped counts of SPEC 7.14.7 (none, one, many per line tag), 4 line states
 give 3^4 = 81, so 12,150 abstract states. A realistic order with returns
 and invoicing dimensions and 6 line states reaches about 10^6. BFS over
 that is fine as a batch check but is close to the 200 ms edit-loop budget.
-Direction: measure now with the stress entity (it is the first realistic
+Direction: measure now with the stress aggregate (it is the first realistic
 one); the model check only reruns when guards, moves or invariants
 change (CONTEXT), and derived dimensions (G4) remove a dimension from the
 product. Partial-order or symmetry reduction only if measurements demand.
@@ -502,7 +502,7 @@ product. Partial-order or symmetry reduction only if measurements demand.
 ### G19. Generated sequence numbers
 
 `OrderNumber` "SO-2026-000123" needs a gap-free per-year sequence. A counter
-entity is a hot row (G18). Direction: a host-provided sequence effect, or
+aggregate is a hot row (G18). Direction: a host-provided sequence effect, or
 accept gaps (RavenDB HiLo identities).
 
 ### G20. Literals in `new` and edits
@@ -526,7 +526,7 @@ exist if valid), and `unique` on single-field values.
   order change". No pressure to bring back setters.
 - **State-carried fields.** `Placed { placedAt }`, `Captured { capturedAt }`,
   `Cancelled { reason }`: nothing nullable anywhere in the example.
-- **Owned lines (SPEC 7.14).** Order lines and refunds fit as line types;
+- **Owned entities (SPEC 7.14).** Order lines and refunds fit as entities;
   `for each` with filtering moves, `if` on tags and the quantifiers wrote
   `place`, `releaseLines` and three line invariants with no workaround.
   The limits found are all about data and about references from outside

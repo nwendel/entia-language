@@ -1,0 +1,34 @@
+{
+  "milestone": "E5",
+  "spec": [
+    "7.14.3"
+  ],
+  "description": "`append` takes a parameter of the entity type and `remove` on an owned list a parameter of the key type (E0226); an entity whose first state carries fields cannot be appended yet (E0223); replacing an owned list in a change action is reserved (E0900).",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0223",
+      "file": "Order.addParcel.entia",
+      "line": 2,
+      "column": 13
+    },
+    {
+      "code": "E0226",
+      "file": "Order.appendKey.entia",
+      "line": 2,
+      "column": 18
+    },
+    {
+      "code": "E0226",
+      "file": "Order.removeWhole.entia",
+      "line": 2,
+      "column": 18
+    },
+    {
+      "code": "E0900",
+      "file": "Order.replace.entia",
+      "line": 2,
+      "column": 5
+    }
+  ]
+}

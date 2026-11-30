@@ -1,0 +1,5 @@
+action Order.callInside() {
+    if lifecycle is Draft {
+        helper(),
+    },
+}

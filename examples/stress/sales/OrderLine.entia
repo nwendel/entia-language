@@ -1,5 +1,5 @@
-// A line type (SPEC 7.14.1): a value with a state dimension, owned by Order.
-value OrderLine {
+// An entity (SPEC 7.14.1): a keyed part of Order with its own states.
+entity OrderLine {
     lineId: String key,
     sku: Sku,
     quantity: Int,

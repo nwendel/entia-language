@@ -1,4 +1,4 @@
-entity Task {
+aggregate Task {
     priority: Int,
     lifecycle: state { Open {}, Done {}, },
     lifecycle: state { Active {}, },

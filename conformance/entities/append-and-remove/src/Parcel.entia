@@ -1,0 +1,10 @@
+entity Parcel {
+    parcelId: Int key,
+
+    status: state {
+        Packed {
+            weight: Int,
+        },
+        Sent {},
+    },
+}

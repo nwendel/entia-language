@@ -1,4 +1,4 @@
-entity Ticket {
+aggregate Ticket {
     lifecycle: state {
         Open { id: Int, },
     },

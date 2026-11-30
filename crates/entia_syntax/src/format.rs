@@ -125,8 +125,8 @@ fn significant(element: &SyntaxElement) -> Vec<SyntaxToken> {
 /// Joins tokens on one line with the spacing rules of SPEC.md §8.2.
 fn join(tokens: &[SyntaxToken]) -> String {
     use SyntaxKind::{
-        Colon, Comma, Dot, LeftAngle, LeftBrace, LeftParen, LowerName, RightAngle, RightBrace,
-        RightParen, UpperName,
+        Colon, Comma, Dot, LeftAngle, LeftBrace, LeftBracket, LeftParen, LowerName, RightAngle,
+        RightBrace, RightBracket, RightParen, UpperName,
     };
     let mut out = String::new();
     let mut previous: Option<SyntaxKind> = None;
@@ -138,12 +138,19 @@ fn join(tokens: &[SyntaxToken]) -> String {
         }
         let space = match previous {
             None => false,
-            Some(LeftParen | LeftAngle | Dot) => false,
+            Some(LeftParen | LeftAngle | LeftBracket | Dot) => false,
             Some(LeftBrace) if kind == RightBrace => false,
             Some(LowerName | UpperName) if kind == LeftParen => false,
             Some(_) => !matches!(
                 kind,
-                Comma | Colon | RightParen | LeftAngle | RightAngle | Dot
+                Comma
+                    | Colon
+                    | RightParen
+                    | LeftAngle
+                    | RightAngle
+                    | LeftBracket
+                    | RightBracket
+                    | Dot
             ),
         };
         if space {
@@ -175,55 +182,34 @@ fn is_multi_line(kind: SyntaxKind) -> bool {
     matches!(
         kind,
         SyntaxKind::ValueDecl
+            | SyntaxKind::AggregateDecl
             | SyntaxKind::EntityDecl
             | SyntaxKind::ActionDecl
             | SyntaxKind::StateDim
             | SyntaxKind::Transitions
             | SyntaxKind::Invariant
+            | SyntaxKind::ForEach
+            | SyntaxKind::IfMember
     )
 }
 
-/// Writes a multi-line construct: header, `{`, members, `}` + `suffix`.
-/// `trailing` is the comment after the construct's `,` in its parent.
-fn block(
-    out: &mut Writer,
-    node: &SyntaxNode,
-    indent: usize,
-    suffix: &str,
-    trailing: Option<String>,
-) {
-    let children: Vec<SyntaxElement> = node.children_with_tokens().collect();
-    let open = children
-        .iter()
-        .position(|e| e.kind() == SyntaxKind::LeftBrace)
-        .expect("a block has `{`");
-    let close = children
-        .iter()
-        .rposition(|e| e.kind() == SyntaxKind::RightBrace)
-        .expect("a block has `}`");
+/// The members between a `{` and its `}`, with the comments that travel
+/// with them (SPEC.md §8.3).
+struct Body {
+    items: Vec<Item>,
+    /// Comments after the last member.
+    pending: Vec<String>,
+    /// The comment right after `{` on the same line.
+    open_comment: Option<String>,
+}
 
-    // Comments in the header or after `}` move before the construct (§8.3).
-    let mut hoisted = Vec::new();
-    let mut header = Vec::new();
-    for element in children[..open].iter() {
-        hoisted.extend(element_comments(element));
-        header.extend(significant(element));
-    }
-    for element in children[close + 1..].iter() {
-        hoisted.extend(element_comments(element));
-    }
-    for comment in hoisted {
-        out.line(indent, comment);
-    }
-    let header = join(&header);
-
-    // Body: members with their leading and trailing comments.
+fn body(elements: &[SyntaxElement]) -> Body {
     let mut items: Vec<Item> = Vec::new();
     let mut pending = Vec::new();
     let mut open_comment: Option<String> = None;
     let mut newline_seen = false;
     let mut after_open = true;
-    for element in &children[open + 1..close] {
+    for element in elements {
         match element {
             SyntaxElement::Node(node) => {
                 items.push(Item {
@@ -251,30 +237,195 @@ fn block(
             }
         }
     }
+    Body {
+        items,
+        pending,
+        open_comment,
+    }
+}
 
+/// Writes the members of a body, one per line; aggregates and values put
+/// fields before state dimensions (SPEC.md §8.2).
+fn members(
+    out: &mut Writer,
+    mut items: Vec<Item>,
+    pending: Vec<String>,
+    indent: usize,
+    reorder: bool,
+) {
+    if reorder {
+        items.sort_by_key(|item| group(item.node.kind()));
+    }
+    let mut previous_group = None;
+    for item in items {
+        let g = group(item.node.kind());
+        if reorder && previous_group.is_some_and(|p| p != g) {
+            out.blank();
+        }
+        previous_group = Some(g);
+        member(out, item, indent);
+    }
+    for comment in pending {
+        out.line(indent, comment);
+    }
+}
+
+/// The positions of a node's own `{` and `}` among its children.
+fn braces(children: &[SyntaxElement]) -> (usize, usize) {
+    let open = children
+        .iter()
+        .position(|e| e.kind() == SyntaxKind::LeftBrace)
+        .expect("a block has `{`");
+    let close = children
+        .iter()
+        .rposition(|e| e.kind() == SyntaxKind::RightBrace)
+        .expect("a block has `}`");
+    (open, close)
+}
+
+/// Writes a multi-line construct: header, `{`, members, `}` + `suffix`.
+/// `trailing` is the comment after the construct's `,` in its parent.
+fn block(
+    out: &mut Writer,
+    node: &SyntaxNode,
+    indent: usize,
+    suffix: &str,
+    trailing: Option<String>,
+) {
+    if node.kind() == SyntaxKind::IfMember {
+        return if_chain(out, node, indent, suffix, trailing);
+    }
+    let children: Vec<SyntaxElement> = node.children_with_tokens().collect();
+    let (open, close) = braces(&children);
+
+    // Comments in the header or after `}` move before the construct (§8.3).
+    let mut hoisted = Vec::new();
+    let mut header = Vec::new();
+    for element in children[..open].iter() {
+        hoisted.extend(element_comments(element));
+        header.extend(significant(element));
+    }
+    for element in children[close + 1..].iter() {
+        hoisted.extend(element_comments(element));
+    }
+    for comment in hoisted {
+        out.line(indent, comment);
+    }
+    let header = join(&header);
+
+    let Body {
+        items,
+        pending,
+        open_comment,
+    } = body(&children[open + 1..close]);
     let open_suffix = open_comment.map(|c| format!(" {c}")).unwrap_or_default();
     if items.is_empty() && pending.is_empty() && open_suffix.is_empty() {
         out.line(indent, format!("{header} {{}}{suffix}"));
     } else {
         out.line(indent, format!("{header} {{{open_suffix}"));
-        let reorder = node.kind() == SyntaxKind::EntityDecl;
-        if reorder {
-            items.sort_by_key(|item| group(item.node.kind()));
-        }
-        let mut previous_group = None;
-        for item in items {
-            let g = group(item.node.kind());
-            if reorder && previous_group.is_some_and(|p| p != g) {
-                out.blank();
-            }
-            previous_group = Some(g);
-            member(out, item, indent + 1);
-        }
-        for comment in pending {
-            out.line(indent + 1, comment);
-        }
+        let reorder = matches!(
+            node.kind(),
+            SyntaxKind::AggregateDecl | SyntaxKind::EntityDecl | SyntaxKind::ValueDecl
+        );
+        members(out, items, pending, indent + 1, reorder);
         out.line(indent, format!("}}{suffix}"));
     }
+    if let Some(comment) = trailing {
+        out.append_to_last(&comment);
+    }
+}
+
+/// Writes `if c { ... } else if d { ... } else { ... }`: every `{` ends a
+/// line, every `}` starts one, and `else` stays on the line of the `}` it
+/// follows (SPEC.md §8.2).
+fn if_chain(
+    out: &mut Writer,
+    node: &SyntaxNode,
+    indent: usize,
+    suffix: &str,
+    trailing: Option<String>,
+) {
+    let mut node = node.clone();
+    let mut prefix = "";
+    loop {
+        let children: Vec<SyntaxElement> = node.children_with_tokens().collect();
+        let (open, close) = braces(&children);
+        let mut header = Vec::new();
+        for element in children[..open].iter() {
+            // Comments in a header move to the line before it (§8.3).
+            for comment in element_comments(element) {
+                out.line(indent + usize::from(!prefix.is_empty()), comment);
+            }
+            header.extend(significant(element));
+        }
+        let Body {
+            items,
+            mut pending,
+            open_comment,
+        } = body(&children[open + 1..close]);
+        let clause = children[close + 1..].iter().find_map(|e| match e {
+            SyntaxElement::Node(n) if n.kind() == SyntaxKind::ElseClause => Some(n.clone()),
+            _ => None,
+        });
+        // Comments between `}` and what follows stay at the end of the body.
+        for element in children[close + 1..].iter() {
+            if element.kind() != SyntaxKind::ElseClause {
+                pending.extend(element_comments(element));
+            }
+        }
+        let open_suffix = open_comment.map(|c| format!(" {c}")).unwrap_or_default();
+        let header = join(&header);
+        if prefix.is_empty()
+            && clause.is_none()
+            && items.is_empty()
+            && pending.is_empty()
+            && open_suffix.is_empty()
+        {
+            out.line(indent, format!("{header} {{}}{suffix}"));
+            if let Some(comment) = trailing {
+                out.append_to_last(&comment);
+            }
+            return;
+        }
+        out.line(indent, format!("{prefix}{header} {{{open_suffix}"));
+        members(out, items, pending, indent + 1, false);
+        let Some(clause) = clause else {
+            break;
+        };
+        let parts: Vec<SyntaxElement> = clause.children_with_tokens().collect();
+        let nested = parts.iter().find_map(|e| match e {
+            SyntaxElement::Node(n) if n.kind() == SyntaxKind::IfMember => Some(n.clone()),
+            _ => None,
+        });
+        if let Some(nested) = nested {
+            for element in &parts {
+                if element.kind() != SyntaxKind::IfMember {
+                    for comment in element_comments(element) {
+                        out.line(indent + 1, comment);
+                    }
+                }
+            }
+            node = nested;
+            prefix = "} else ";
+            continue;
+        }
+        let (open, close) = braces(&parts);
+        for element in parts[..open].iter().chain(&parts[close + 1..]) {
+            for comment in element_comments(element) {
+                out.line(indent + 1, comment);
+            }
+        }
+        let Body {
+            items,
+            pending,
+            open_comment,
+        } = body(&parts[open + 1..close]);
+        let open_suffix = open_comment.map(|c| format!(" {c}")).unwrap_or_default();
+        out.line(indent, format!("}} else {{{open_suffix}"));
+        members(out, items, pending, indent + 1, false);
+        break;
+    }
+    out.line(indent, format!("}}{suffix}"));
     if let Some(comment) = trailing {
         out.append_to_last(&comment);
     }
@@ -312,9 +463,9 @@ mod tests {
 
     #[test]
     fn canonical_layout() {
-        let input = "entity  Order{invariant ab{not(s is A|B),},transitions{s:A->B when t is C,},\ns :state{A{},B{x:List< Int >,y:Int,},},n:String unique,\nt: state {C{},},}";
+        let input = "aggregate  Order{invariant ab{not(s is A|B),},transitions{s:A->B when t is C,},\ns :state{A{},B{x:List< Int >,y:Int,},},n:String unique,\nt: state {C{},},}";
         let expected = "\
-entity Order {
+aggregate Order {
     n: String unique,
 
     s: state {
@@ -342,8 +493,8 @@ entity Order {
     fn empty_bodies() {
         assert_eq!(fmt("value A{}"), "value A {}\n");
         assert_eq!(
-            fmt("entity A{transitions{},}"),
-            "entity A {\n    transitions {},\n}\n"
+            fmt("aggregate A{transitions{},}"),
+            "aggregate A {\n    transitions {},\n}\n"
         );
     }
 
@@ -379,17 +530,16 @@ value Tag { // open
 
     #[test]
     fn comments_move_with_reordered_members() {
-        let input =
-            "entity T {\n    // about s\n    s: state { A {}, },\n    // about n\n    n: Int,\n}\n";
-        let expected = "entity T {\n    // about n\n    n: Int,\n\n    // about s\n    s: state {\n        A {},\n    },\n}\n";
+        let input = "aggregate T {\n    // about s\n    s: state { A {}, },\n    // about n\n    n: Int,\n}\n";
+        let expected = "aggregate T {\n    // about n\n    n: Int,\n\n    // about s\n    s: state {\n        A {},\n    },\n}\n";
         assert_eq!(fmt(input), expected);
     }
 
     #[test]
     fn header_comments_are_hoisted() {
-        let input = "entity T {\n    s: // why\n    state { A {}, }, // after s\n}\n";
+        let input = "aggregate T {\n    s: // why\n    state { A {}, }, // after s\n}\n";
         let expected =
-            "entity T {\n    // why\n    s: state {\n        A {},\n    }, // after s\n}\n";
+            "aggregate T {\n    // why\n    s: state {\n        A {},\n    }, // after s\n}\n";
         assert_eq!(fmt(input), expected);
         assert_eq!(fmt(expected), expected);
     }
@@ -419,6 +569,57 @@ action Order.confirm(by: User, n: List<Int>) when s is A | B {
             fmt("// c\naction O.d() delete // after\n"),
             "// c\naction O.d() delete // after\n"
         );
+    }
+
+    #[test]
+    fn lines_logic_and_failure() {
+        let input = "action  Order.ship( id:String )fails A|B when no lines . status is Open{lines [ id ] . status:Open->Picked{by:id,},lines[id].n=id,for each line in lines where line.status is Picked{line.status:Picked->Shipped,if line.status is Open{fail A{lineId:line . lineId,by:id,},},},if all lines.status is Shipped{s:A->B,}else if s is C{fail B,}else{},if s is A{},lines.remove(id),}";
+        let expected = "\
+action Order.ship(id: String) fails A | B when no lines.status is Open {
+    lines[id].status: Open -> Picked { by: id, },
+    lines[id].n = id,
+    for each line in lines where line.status is Picked {
+        line.status: Picked -> Shipped,
+        if line.status is Open {
+            fail A { lineId: line.lineId, by: id, },
+        },
+    },
+    if all lines.status is Shipped {
+        s: A -> B,
+    } else if s is C {
+        fail B,
+    } else {
+    },
+    if s is A {},
+    lines.remove(id),
+}
+";
+        assert_eq!(fmt(input), expected);
+        assert_eq!(fmt(expected), expected);
+        assert_eq!(
+            fmt("value L{s:state{A{},},id:String key,}"),
+            "value L {\n    id: String key,\n\n    s: state {\n        A {},\n    },\n}\n"
+        );
+    }
+
+    #[test]
+    fn comments_in_if_chains_are_kept() {
+        let input = "action O.a() {\n    // before\n    if s is A { // open\n        // inner\n        fail X, // why\n    } // after then\n    else // dangling\n    if s is B {\n    } else { // last\n        t: A -> B,\n        // end\n    }, // done\n}\n";
+        let once = fmt(input);
+        assert_eq!(fmt(&once), once);
+        for comment in [
+            "// before",
+            "// open",
+            "// inner",
+            "// why",
+            "// after then",
+            "// dangling",
+            "// last",
+            "// end",
+            "// done",
+        ] {
+            assert!(once.contains(comment), "{comment} lost in:\n{once}");
+        }
     }
 
     #[test]

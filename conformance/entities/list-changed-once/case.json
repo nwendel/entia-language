@@ -1,0 +1,47 @@
+{
+  "milestone": "E5",
+  "spec": [
+    "7.14.3",
+    "7.12.3"
+  ],
+  "description": "In one action an owned list gets at most one of: members by key, one `append`, one `remove`, one `for each` (E0222 at the second), also across the branches of one path and through a call.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0222",
+      "file": "Order.afterIf.entia",
+      "line": 9,
+      "column": 5
+    },
+    {
+      "code": "E0222",
+      "file": "Order.afterIfRemove.entia",
+      "line": 7,
+      "column": 5
+    },
+    {
+      "code": "E0222",
+      "file": "Order.keyAndAppend.entia",
+      "line": 3,
+      "column": 5
+    },
+    {
+      "code": "E0222",
+      "file": "Order.removeThenKey.entia",
+      "line": 4,
+      "column": 9
+    },
+    {
+      "code": "E0222",
+      "file": "Order.twoLoops.entia",
+      "line": 5,
+      "column": 23
+    },
+    {
+      "code": "E0222",
+      "file": "Order.viaCall.entia",
+      "line": 3,
+      "column": 5
+    }
+  ]
+}

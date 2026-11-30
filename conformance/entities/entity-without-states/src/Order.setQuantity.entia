@@ -1,0 +1,3 @@
+action Order.setQuantity(lineId: String, quantity: Int) {
+    lines[lineId].quantity = quantity,
+}

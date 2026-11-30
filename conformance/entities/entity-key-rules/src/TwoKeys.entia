@@ -1,0 +1,4 @@
+entity TwoKeys {
+    lineId: String key,
+    other: Int key,
+}

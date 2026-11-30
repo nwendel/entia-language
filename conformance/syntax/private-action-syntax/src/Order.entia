@@ -1,4 +1,4 @@
-entity Order {
+aggregate Order {
     private: Bool,
     lifecycle: state {
         Open {},

@@ -1,6 +1,6 @@
 /// Stock of one SKU in one warehouse. Reservations are counted here; which
 /// order holds which reservation lives on the order lines (another group).
-entity StockItem {
+aggregate StockItem {
     sku: Sku unique, // GAP G22: E0211 today, unique on a value type
     warehouse: Warehouse,
     onHand: Int,
@@ -18,8 +18,8 @@ entity StockItem {
     rule nonNegative { onHand >= 0 and reserved >= 0, },
     rule reservedWithinStock { reserved <= onHand, },
 
-    // GAP G1: the rule that actually matters is cross-entity and cannot be
-    // stated on this entity at all:
+    // GAP G1: the rule that actually matters is cross-aggregate and cannot be
+    // stated on this aggregate at all:
     //   reserved == sum of quantity over every order line with this sku
     //               whose status is Reserved
     // See inventory/reservationDrift.entia for what replaces it.

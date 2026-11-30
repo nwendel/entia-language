@@ -7,8 +7,9 @@ use entia_diagnostics::{Code, Diagnostic, Position, Span};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Keyword {
-    // Entities track (SPEC.md §2.4).
+    // Aggregates track (SPEC.md §2.4).
     Value,
+    Aggregate,
     Entity,
     Action,
     State,
@@ -51,6 +52,7 @@ impl Keyword {
         use Keyword::*;
         Some(match word {
             "value" => Value,
+            "aggregate" => Aggregate,
             "entity" => Entity,
             "action" => Action,
             "state" => State,
@@ -105,6 +107,8 @@ pub enum TokenKind {
     RightBrace,
     LeftParen,
     RightParen,
+    LeftBracket,
+    RightBracket,
     LeftAngle,
     RightAngle,
     Comma,
@@ -266,6 +270,8 @@ impl Lexer<'_> {
                     '}' => TokenKind::RightBrace,
                     '(' => TokenKind::LeftParen,
                     ')' => TokenKind::RightParen,
+                    '[' => TokenKind::LeftBracket,
+                    ']' => TokenKind::RightBracket,
                     '<' => TokenKind::LeftAngle,
                     '>' => TokenKind::RightAngle,
                     ',' => TokenKind::Comma,
@@ -463,7 +469,7 @@ mod tests {
 
     #[test]
     fn lossless() {
-        let text = "entity Order {\n  // c\n  number: String unique,\n}\n";
+        let text = "aggregate Order {\n  // c\n  number: String unique,\n}\n";
         let (tokens, _) = lex("t.entia", text);
         let joined: String = tokens.iter().map(|t| t.text.as_str()).collect();
         assert_eq!(joined, text);
@@ -473,9 +479,9 @@ mod tests {
     fn names_and_keywords() {
         use TokenKind::*;
         assert_eq!(
-            kinds("entity Order noShippingCancelled placedAt is"),
+            kinds("aggregate Order noShippingCancelled placedAt is"),
             [
-                Keyword(self::Keyword::Entity),
+                Keyword(self::Keyword::Aggregate),
                 UpperName,
                 LowerName,
                 LowerName,

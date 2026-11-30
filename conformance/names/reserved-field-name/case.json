@@ -3,7 +3,7 @@
   "spec": [
     "4.3"
   ],
-  "description": "Every entity has an implicit id; declaring one is an error.",
+  "description": "Every aggregate has an implicit id; declaring one is an error.",
   "verdict": "rejected",
   "diagnostics": [
     {

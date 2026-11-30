@@ -141,6 +141,7 @@ fn is_declaration_keyword(kind: TokenKind) -> bool {
         kind,
         TokenKind::Keyword(
             Value
+                | Aggregate
                 | Entity
                 | Action
                 | Function
@@ -354,10 +355,24 @@ impl Parser<'_> {
             Code::NotYetSupported,
             self.file,
             span,
-            format!("{what} `{name}` is not supported yet in the entities track"),
+            format!("{what} `{name}` is not supported yet in the aggregates track"),
         )
         .with_found(name);
         self.push(diagnostic);
+    }
+
+    /// Reports `E0900` for a reserved construct at `span` (SPEC.md §9).
+    fn reserved(&mut self, span: Span, construct: &str, message: &str) {
+        let diagnostic =
+            Diagnostic::new(Code::NotYetSupported, self.file, span, message).with_found(construct);
+        self.push(diagnostic);
+    }
+
+    fn at_marker(&self, text: &str) -> bool {
+        !self.failed()
+            && self
+                .peek()
+                .is_some_and(|t| t.kind == TokenKind::LowerName && t.text == text)
     }
 
     fn begin(&mut self) {
@@ -547,6 +562,9 @@ impl Parser<'_> {
             Some(TokenKind::Keyword(Keyword::Value)) => {
                 self.decl(SyntaxKind::ValueDecl, value_member)
             }
+            Some(TokenKind::Keyword(Keyword::Aggregate)) => {
+                self.decl(SyntaxKind::AggregateDecl, aggregate_member)
+            }
             Some(TokenKind::Keyword(Keyword::Entity)) => {
                 self.decl(SyntaxKind::EntityDecl, entity_member)
             }
@@ -560,9 +578,11 @@ impl Parser<'_> {
                         Code::UnexpectedToken,
                         self.file,
                         self.current_span(),
-                        format!("expected `value`, `entity`, or `action`, found {found}"),
+                        format!(
+                            "expected `value`, `entity`, `aggregate`, or `action`, found {found}"
+                        ),
                     )
-                    .with_expected("`value`, `entity`, or `action`")
+                    .with_expected("`value`, `entity`, `aggregate`, or `action`")
                     .with_found(found),
                 );
                 self.start_node(SyntaxKind::Error);
@@ -620,7 +640,7 @@ impl Parser<'_> {
         self.finish_node();
     }
 
-    /// `action Entity.name(params) ...` (SPEC.md §3, §7.12). The header (up
+    /// `action Aggregate.name(params) ...` (SPEC.md §3, §7.12). The header (up
     /// to the body's `{`, or all of a `delete` action) is one error unit: a
     /// syntax error in it wraps it in an `Error` node, which drops the action.
     /// `private` right in front of `action` (SPEC.md §7.13): a marker, not
@@ -648,6 +668,7 @@ impl Parser<'_> {
         self.params();
         let mut marker: Option<String> = None;
         let mut guard = false;
+        let mut fails = false;
         loop {
             if self.failed() {
                 break;
@@ -662,6 +683,20 @@ impl Parser<'_> {
                     self.bump();
                     self.skip_clause();
                     self.finish_node();
+                }
+                // `fails A | B` (SPEC.md §7.15.3): a marker, not a keyword.
+                TokenKind::LowerName
+                    if marker.is_none() && !guard && !fails && token.text == "fails" =>
+                {
+                    self.start_node(SyntaxKind::FailsClause);
+                    self.bump();
+                    self.expect_name(NameClass::Upper);
+                    while self.at(TokenKind::Pipe) {
+                        self.bump();
+                        self.expect_name(NameClass::Upper);
+                    }
+                    self.finish_node();
+                    fails = true;
                 }
                 TokenKind::LowerName
                     if marker.is_none()
@@ -698,6 +733,7 @@ impl Parser<'_> {
         let delete = marker.as_deref() == Some("delete");
         if !delete && !self.at(TokenKind::LeftBrace) {
             let expected = match (&marker, guard) {
+                (None, false) if !fails => "`{`, `fails`, `when`, `new`, or `delete`",
                 (None, false) => "`{`, `when`, `new`, or `delete`",
                 _ => "`{`",
             };
@@ -814,12 +850,40 @@ fn at_field(p: &Parser<'_>) -> bool {
     p.peek_kind().is_some_and(is_name) && p.nth_kind(1) == Some(TokenKind::Colon)
 }
 
+/// A value's members. A state dimension parses, so that the checker can
+/// point to `entity` (`E0239`, SPEC.md §7.14.1).
 fn value_member(p: &mut Parser<'_>) -> SyntaxKind {
     match p.peek_kind() {
+        _ if at_state_dim(p) => state_dim(p),
         Some(k) if is_name(k) => field(p),
         Some(k) if is_unsupported_member(k) => unsupported_member(p),
         _ => {
             p.error_unexpected("a field `name: Type`");
+            SyntaxKind::Error
+        }
+    }
+}
+
+/// An entity's members: fields (one marked `key`) and state dimensions
+/// (SPEC.md §7.14.1).
+fn entity_member(p: &mut Parser<'_>) -> SyntaxKind {
+    match p.peek_kind() {
+        _ if at_state_dim(p) => state_dim(p),
+        Some(TokenKind::Keyword(Keyword::Invariant)) => {
+            let span = p.current_span();
+            p.reserved(
+                span,
+                "invariant in entity",
+                "an invariant inside an entity is not supported yet; write it in the \
+                 aggregate with `all` / `any` / `no`",
+            );
+            p.skip_until(&[TokenKind::Comma]);
+            SyntaxKind::UnsupportedClause
+        }
+        Some(k) if is_name(k) => field(p),
+        Some(k) if is_unsupported_member(k) => unsupported_member(p),
+        _ => {
+            p.error_unexpected("a field `name: Type` or a state dimension");
             SyntaxKind::Error
         }
     }
@@ -830,7 +894,7 @@ fn at_state_dim(p: &Parser<'_>) -> bool {
     at_field(p) && p.nth_kind(2) == Some(TokenKind::Keyword(Keyword::State))
 }
 
-fn entity_member(p: &mut Parser<'_>) -> SyntaxKind {
+fn aggregate_member(p: &mut Parser<'_>) -> SyntaxKind {
     match p.peek_kind() {
         _ if at_state_dim(p) => state_dim(p),
         Some(TokenKind::LowerName) => field(p),
@@ -864,7 +928,8 @@ fn field(p: &mut Parser<'_>) -> SyntaxKind {
     p.expect_name(NameClass::Lower);
     p.expect(TokenKind::Colon, "`:`");
     type_ref(p);
-    if p.at_keyword(Keyword::Unique) {
+    // `key` is a marker, not a keyword (SPEC.md §7.14.1).
+    if p.at_keyword(Keyword::Unique) || p.at_marker("key") {
         p.bump();
     }
     SyntaxKind::Field
@@ -969,15 +1034,56 @@ fn state_set(p: &mut Parser<'_>) {
 // ---- action bodies (SPEC.md §3, §7.12) -------------------------------------
 
 fn change_member(p: &mut Parser<'_>) -> SyntaxKind {
+    let text = p.peek().map(|t| t.text.clone()).unwrap_or_default();
+    let lower = p.peek_kind() == Some(TokenKind::LowerName);
+    let second = p.nth_kind(1);
+    // `if`, `for` and `fail` are keywords only at the start of a body member
+    // (SPEC.md §3), and only when the member cannot be a change of a field
+    // or dimension with that name.
+    let plain = matches!(
+        second,
+        Some(
+            TokenKind::Colon
+                | TokenKind::Equals
+                | TokenKind::Dot
+                | TokenKind::LeftParen
+                | TokenKind::LeftBracket
+        )
+    );
     match p.peek_kind() {
+        _ if lower && text == "if" && !plain => if_member(p),
+        _ if lower && text == "for" && p.nth_token(1).is_some_and(|t| t.text == "each") => {
+            for_each(p)
+        }
+        _ if lower && text == "fail" && second.is_some_and(is_name) => fail_member(p),
         _ if at_field(p) => move_member(p),
-        Some(TokenKind::LowerName) if p.nth_kind(1) == Some(TokenKind::Equals) => {
+        Some(TokenKind::LowerName) if second == Some(TokenKind::Equals) => {
             p.bump();
             p.bump();
             p.expect_name(NameClass::Lower);
             SyntaxKind::Assign
         }
-        Some(TokenKind::LowerName) if p.nth_kind(1) == Some(TokenKind::Dot) => {
+        // `lines[key].` + a change of that line (SPEC.md §7.14.3).
+        Some(TokenKind::LowerName) if second == Some(TokenKind::LeftBracket) => {
+            p.bump();
+            p.bump();
+            p.expect_name(NameClass::Lower);
+            p.expect(TokenKind::RightBracket, "`]`");
+            p.expect(TokenKind::Dot, "`.`");
+            line_change(p);
+            SyntaxKind::LineMember
+        }
+        // `line.` + a change of the loop's line (SPEC.md §7.14.4).
+        Some(TokenKind::LowerName)
+            if second == Some(TokenKind::Dot)
+                && matches!(p.nth_kind(3), Some(TokenKind::Colon | TokenKind::Equals)) =>
+        {
+            p.bump();
+            p.bump();
+            line_change(p);
+            SyntaxKind::EachMember
+        }
+        Some(TokenKind::LowerName) if second == Some(TokenKind::Dot) => {
             p.bump();
             p.bump();
             p.expect_name(NameClass::Lower);
@@ -986,15 +1092,164 @@ fn change_member(p: &mut Parser<'_>) -> SyntaxKind {
             p.expect(TokenKind::RightParen, "`)`");
             SyntaxKind::ListEdit
         }
-        Some(TokenKind::LowerName) if p.nth_kind(1) == Some(TokenKind::LeftParen) => call(p),
+        Some(TokenKind::LowerName) if second == Some(TokenKind::LeftParen) => call(p),
         _ => {
             p.error_unexpected(
                 "a move `dimension: From -> To`, `field = param`, `field.append(param)`, \
-                 or a call `name(param)`",
+                 a call `name(param)`, `if`, `for each`, or `fail`",
             );
             SyntaxKind::Error
         }
     }
+}
+
+/// The change after `lines[key].` or `line.`: a move or `field = param`.
+fn line_change(p: &mut Parser<'_>) {
+    if p.failed() {
+        return;
+    }
+    if at_field(p) {
+        p.start_node(SyntaxKind::Move);
+        move_member(p);
+        p.finish_node();
+    } else if p.peek_kind() == Some(TokenKind::LowerName)
+        && p.nth_kind(1) == Some(TokenKind::Equals)
+    {
+        p.start_node(SyntaxKind::Assign);
+        p.bump();
+        p.bump();
+        p.expect_name(NameClass::Lower);
+        p.finish_node();
+    } else {
+        p.error_unexpected("a move `dimension: From -> To` or `field = param`");
+    }
+}
+
+/// `if c { ... } [else if c { ... }] [else { ... }]` (SPEC.md §7.14.6).
+fn if_member(p: &mut Parser<'_>) -> SyntaxKind {
+    p.bump(); // if
+    if_cond(p);
+    if p.expect(TokenKind::LeftBrace, "`{`") {
+        p.list(change_member);
+        p.close_brace();
+    }
+    if p.at_marker("else") {
+        p.start_node(SyntaxKind::ElseClause);
+        p.bump();
+        if p.at_marker("if") {
+            p.start_node(SyntaxKind::IfMember);
+            if_member(p);
+            p.finish_node();
+        } else if p.expect(TokenKind::LeftBrace, "`{` or `if`") {
+            p.list(change_member);
+            p.close_brace();
+        }
+        p.finish_node();
+    }
+    SyntaxKind::IfMember
+}
+
+/// The condition of an `if`: a tag expression. Anything else is a
+/// condition on data, which waits for expressions (`E0900`, SPEC.md
+/// §7.14.6); it is skipped up to the `{`.
+fn if_cond(p: &mut Parser<'_>) {
+    block_condition(p, SyntaxKind::IfCond);
+}
+
+/// A condition before a `{`, in a node of the given kind. One that is not
+/// a tag expression is reserved (`E0900`, construct `expression`).
+fn block_condition(p: &mut Parser<'_>, node: SyntaxKind) {
+    if p.failed() {
+        return;
+    }
+    p.start_node(node);
+    if node == SyntaxKind::Where {
+        p.bump(); // where
+    }
+    let start = p.current_span();
+    let empty = p.peek_kind() == Some(TokenKind::LeftBrace);
+    p.begin();
+    expr(p);
+    if !p.failed() && p.peek_kind() != Some(TokenKind::LeftBrace) {
+        p.error_unexpected("`{`");
+    }
+    let scope = p.scopes.pop().expect("balanced scopes");
+    if scope.failed && !empty {
+        if !scope.lexical {
+            p.reserved(
+                start,
+                "expression",
+                "a condition on data is not supported yet; conditions read state tags \
+                 (`dimension is State`, `all` / `any` / `no`)",
+            );
+        }
+        let mut depth = 0usize;
+        while let Some(kind) = p.nth_kind(0) {
+            match kind {
+                TokenKind::LeftBrace | TokenKind::RightBrace if depth == 0 => break,
+                TokenKind::LeftParen | TokenKind::LeftBracket => depth += 1,
+                TokenKind::RightParen | TokenKind::RightBracket => depth = depth.saturating_sub(1),
+                _ => {}
+            }
+            p.bump();
+        }
+    } else {
+        match p.scopes.last_mut() {
+            Some(outer) => {
+                outer.errors.extend(scope.errors);
+                outer.failed |= scope.failed;
+                outer.lexical |= scope.lexical;
+            }
+            None => p.out.extend(scope.errors),
+        }
+    }
+    p.finish_node();
+}
+
+/// `for each line in lines [where c] { ... }` (SPEC.md §7.14.4).
+fn for_each(p: &mut Parser<'_>) -> SyntaxKind {
+    p.bump(); // for
+    p.bump(); // each
+    p.expect_name(NameClass::Lower);
+    p.expect(TokenKind::Keyword(Keyword::In), "`in`");
+    p.expect_name(NameClass::Lower);
+    if p.at_keyword(Keyword::Where) {
+        block_condition(p, SyntaxKind::Where);
+    }
+    if p.expect(TokenKind::LeftBrace, "`{`") {
+        p.list(change_member);
+        p.close_brace();
+    }
+    SyntaxKind::ForEach
+}
+
+/// `fail Name [{ field: value, }]` (SPEC.md §7.15.2).
+fn fail_member(p: &mut Parser<'_>) -> SyntaxKind {
+    p.bump(); // fail
+    p.expect_name(NameClass::Upper);
+    if p.at(TokenKind::LeftBrace) {
+        p.start_node(SyntaxKind::Supplies);
+        p.bump();
+        p.list(payload_field);
+        p.close_brace();
+        p.finish_node();
+    }
+    SyntaxKind::Fail
+}
+
+fn payload_field(p: &mut Parser<'_>) -> SyntaxKind {
+    if !at_field(p) {
+        p.error_unexpected("a field `name: param` or `name: line.field`");
+        return SyntaxKind::Error;
+    }
+    p.expect_name(NameClass::Lower);
+    p.expect(TokenKind::Colon, "`:`");
+    p.expect_name(NameClass::Lower);
+    if p.at(TokenKind::Dot) {
+        p.bump();
+        p.expect_name(NameClass::Lower);
+    }
+    SyntaxKind::PayloadField
 }
 
 /// `name(arg, ...)`: a call of a private action (SPEC.md §7.13.2). A
@@ -1057,6 +1312,16 @@ fn new_member(p: &mut Parser<'_>) -> SyntaxKind {
         .with_found("call in new action");
         p.push(diagnostic);
         return call(p);
+    }
+    if p.at_marker("fail") && p.nth_kind(1).is_some_and(is_name) {
+        // Reserved (SPEC.md §7.15.2).
+        let span = p.current_span();
+        p.reserved(
+            span,
+            "fail in new",
+            "`fail` in a `new` action is not supported yet",
+        );
+        return fail_member(p);
     }
     if !at_field(p) {
         p.error_unexpected("a field `name: param` or a start state `dimension: State`");
@@ -1158,7 +1423,36 @@ fn atom(p: &mut Parser<'_>) {
     if p.failed() {
         return;
     }
+    let quantifier = p.peek().is_some_and(|t| {
+        t.kind == TokenKind::LowerName && matches!(t.text.as_str(), "all" | "any" | "no")
+    }) && p.nth_kind(1).is_some_and(is_name)
+        && p.nth_kind(2) == Some(TokenKind::Dot);
     match p.peek_kind() {
+        // `all | any | no list.dimension is States` (SPEC.md §7.14.5).
+        _ if quantifier => {
+            p.start_node(SyntaxKind::QuantExpr);
+            p.bump();
+            p.expect_name(NameClass::Lower);
+            p.expect(TokenKind::Dot, "`.`");
+            p.expect_name(NameClass::Lower);
+            p.expect(TokenKind::Keyword(Keyword::Is), "`is`");
+            state_set(p);
+            p.finish_node();
+        }
+        // `line.dimension is States`, in `for each` (SPEC.md §7.14.4).
+        Some(k)
+            if is_name(k)
+                && p.nth_kind(1) == Some(TokenKind::Dot)
+                && p.nth_kind(3) == Some(TokenKind::Keyword(Keyword::Is)) =>
+        {
+            p.start_node(SyntaxKind::LineIsExpr);
+            p.expect_name(NameClass::Lower);
+            p.expect(TokenKind::Dot, "`.`");
+            p.expect_name(NameClass::Lower);
+            p.expect(TokenKind::Keyword(Keyword::Is), "`is`");
+            state_set(p);
+            p.finish_node();
+        }
         Some(k) if is_name(k) && p.nth_kind(1) == Some(TokenKind::Keyword(Keyword::Is)) => {
             p.start_node(SyntaxKind::IsExpr);
             p.expect_name(NameClass::Lower);
@@ -1204,7 +1498,7 @@ mod tests {
 
     #[test]
     fn lossless() {
-        let text = "/// doc\nentity T { // c\n  a: List<Int> unique,\n  s: state { A {}, B { x: Int, }, },\n  transitions { s: A | B -> B when not (s is A), },\n  invariant ij { true implies false or true, },\n}\n";
+        let text = "/// doc\naggregate T { // c\n  a: List<Int> unique,\n  s: state { A {}, B { x: Int, }, },\n  transitions { s: A | B -> B when not (s is A), },\n  invariant ij { true implies false or true, },\n}\n";
         let (root, diagnostics) = parse_text(text);
         assert!(diagnostics.is_empty(), "{diagnostics:?}");
         assert_eq!(root.text().to_string(), text);
@@ -1213,7 +1507,7 @@ mod tests {
     #[test]
     fn expression_shapes() {
         let (root, _) = parse_text(
-            "entity T { invariant ij { a is A and b is B or not c is C implies true implies false, }, }",
+            "aggregate T { invariant ij { a is A and b is B or not c is C implies true implies false, }, }",
         );
         let kinds: Vec<SyntaxKind> = root
             .descendants()
@@ -1257,7 +1551,7 @@ mod tests {
 
     #[test]
     fn wrong_name_class_has_fix() {
-        let (_, diagnostics) = parse_text("entity T { invariant AlwaysHolds { true, }, }");
+        let (_, diagnostics) = parse_text("aggregate T { invariant AlwaysHolds { true, }, }");
         let fix = diagnostics[0].fix.as_ref().expect("fix");
         assert_eq!(fix.edits[0].text, "alwaysHolds");
         let (_, diagnostics) = parse_text("value T { Amount: Int, }");
@@ -1286,7 +1580,7 @@ mod tests {
     fn declarations_per_file() {
         assert_eq!(codes(""), [("E0212", 1, 1)]);
         assert_eq!(codes("// only a comment\n"), [("E0212", 1, 1)]);
-        assert_eq!(codes("value A {}\nentity B {}"), [("E0212", 2, 1)]);
+        assert_eq!(codes("value A {}\naggregate B {}"), [("E0212", 2, 1)]);
         assert_eq!(codes("value A {} x"), [("E0100", 1, 12)]);
         assert_eq!(codes("x"), [("E0100", 1, 1)]);
     }
@@ -1296,9 +1590,9 @@ mod tests {
         assert_eq!(codes("query listOrders { a b { c } }"), [("E0900", 1, 1)]);
         assert_eq!(
             codes(
-                "entity T { scope s { x == y, }, transitions { s: A -> B where x requires y when s is A, }, }"
+                "aggregate T { scope s { x == y, }, transitions { s: A -> B where x requires y when s is A, }, }"
             ),
-            [("E0900", 1, 12)]
+            [("E0900", 1, 15)]
         );
         assert_eq!(
             codes("action T.a() where x and y requires z when s is A { }"),
@@ -1308,10 +1602,13 @@ mod tests {
 
     #[test]
     fn invariant_holds_one_expression() {
-        assert_eq!(codes("entity T { invariant ab {}, }"), [("E0100", 1, 26)]);
         assert_eq!(
-            codes("entity T { invariant ab { true, false, }, }"),
-            [("E0100", 1, 33)]
+            codes("aggregate T { invariant ab {}, }"),
+            [("E0100", 1, 29)]
+        );
+        assert_eq!(
+            codes("aggregate T { invariant ab { true, false, }, }"),
+            [("E0100", 1, 36)]
         );
     }
 

@@ -1,0 +1,3 @@
+action Order.failsNoName() fails {
+    lifecycle: Draft -> Confirmed,
+}

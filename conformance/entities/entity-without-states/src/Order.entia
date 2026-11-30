@@ -1,0 +1,16 @@
+aggregate Order {
+    lines: List<OrderLine>,
+
+    lifecycle: state {
+        Draft {},
+        Confirmed {},
+    },
+    fulfillment: state {
+        Pending {},
+        Shipped {},
+    },
+
+    invariant confirmedHasLines {
+        lifecycle is Confirmed implies true,
+    },
+}

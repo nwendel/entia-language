@@ -1,4 +1,4 @@
-// GAP G1: the honest replacement for a cross-entity invariant. A scheduled
+// GAP G1: the honest replacement for a cross-aggregate invariant. A scheduled
 // reconciliation that reads across groups and reports drift between the
 // counter on StockItem and the reservations recorded on order lines.
 // Nothing proves the drift is zero; this only finds it after the fact.

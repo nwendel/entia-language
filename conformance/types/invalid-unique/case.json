@@ -3,7 +3,7 @@
   "spec": [
     "5.4"
   ],
-  "description": "unique only on top-level entity fields of type String, Int, or Date.",
+  "description": "unique only on top-level aggregate fields of type String, Int, or Date.",
   "verdict": "rejected",
   "diagnostics": [
     {

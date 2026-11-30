@@ -1,4 +1,4 @@
-entity Person {
+aggregate Person {
     name: String,
     name: String,
     membership: state {

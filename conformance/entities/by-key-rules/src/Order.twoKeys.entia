@@ -1,0 +1,4 @@
+action Order.twoKeys(first: String, second: String) {
+    lines[first].status: Open -> Picked,
+    lines[second].status: Open -> Cancelled,
+}

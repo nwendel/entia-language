@@ -1,4 +1,4 @@
-entity Warehouse {
+aggregate Warehouse {
     code: String unique,
     address: Address,
 }

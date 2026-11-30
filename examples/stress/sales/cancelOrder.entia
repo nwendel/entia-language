@@ -2,7 +2,7 @@
 // Http call cannot sit inside the Db transaction (it cannot be rolled back),
 // so this command can only cancel unpaid or already voided orders. The
 // "void, then cancel" flow is two commands linked by an event, and the
-// order spends time in a state the entity does not name (G4).
+// order spends time in a state the aggregate does not name (G4).
 command cancelOrder(order: Order.id, note: String) -> Result<Order, CancelFailure>
     requires Customer with placeOrders or Staff with cancelOrders
     uses Db, Time

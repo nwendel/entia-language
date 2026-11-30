@@ -1,5 +1,5 @@
 /-!
-# Entia Core IR v1 — syntax (entities fragment)
+# Entia Core IR v1 — syntax (aggregates fragment)
 
 Mirrors SPEC.md §11 exactly. TRUSTED DEFINITION: changes here need
 fresh-eyes review (PLAN.md working rule 7).
@@ -14,7 +14,7 @@ inductive Ty where
   | list (elem : Ty)
   | option (elem : Ty)
   | valueRef (name : Name)
-  | entityRef (name : Name)
+  | aggregateRef (name : Name)
   deriving Repr, DecidableEq
 
 structure Field where
@@ -33,7 +33,7 @@ structure State where
   deriving Repr
 
 /-- A state dimension. Its head state is the default start state (SPEC §7.1).
-Nonemptiness is required by `EntityDecl.Wf`, which every theorem assumes. -/
+Nonemptiness is required by `AggregateDecl.Wf`, which every theorem assumes. -/
 structure Dimension where
   name : Name
   states : List State
@@ -76,7 +76,7 @@ structure Invariant where
   expr : TagExpr
   deriving Repr
 
-structure EntityDecl where
+structure AggregateDecl where
   name : Name
   fields : List Field := []
   dims : List Dimension
@@ -87,7 +87,7 @@ structure EntityDecl where
 
 structure Program where
   values : List ValueDecl
-  entities : List EntityDecl
+  aggregates : List AggregateDecl
   deriving Repr
 
 end Entia.Core

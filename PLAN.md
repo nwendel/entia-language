@@ -23,22 +23,22 @@ so the spec, the conformance suite, and the diagnostics ARE the quality system.
    semantics, host axioms) get fresh-eyes review; proofs themselves need no
    human reading.
 
-## Current track: entities first (decided 2026-11-29)
+## Current track: aggregates first (decided 2026-11-29)
 
-Niklas chose to build the `entity` kind first, check-only: values and
-entities with fields, multiple state dimensions with state-carried fields,
+Niklas chose to build the `aggregate` kind first, check-only: values and
+aggregates with fields, multiple state dimensions with state-carried fields,
 transitions with cross-dimension guards, and invariants proved over the
 transition graph with counterexample paths. Nothing executes yet. Every
 other kind and clause is rejected with `E0900 not-yet-supported` until its
-milestone. The track pulls the parts of phases 0, 1 and 2 that entities need
+milestone. The track pulls the parts of phases 0, 1 and 2 that aggregates need
 forward; the phase list below stays the full map.
 
 - [x] E0 Groundwork: Rust workspace and CI (0.1, crates created when first
-      needed), SPEC.md v0 for values and entities (0.2), conformance format
+      needed), SPEC.md v0 for values and aggregates (0.2), conformance format
       and runner with cases for E0–E2 (0.3), authoring doc (0.4), Core IR v0
-      entities fragment in SPEC.md §11 and Lean (0.5, 0.6), lexer.
+      aggregates fragment in SPEC.md §11 and Lean (0.5, 0.6), lexer.
       Exit: `scripts/check.sh` green; E1/E2 cases pending.
-- [x] E1 Parse, format, and type-check values and entities (1.1, 1.2 for
+- [x] E1 Parse, format, and type-check values and aggregates (1.1, 1.2 for
       this subset): rowan parser with recovery, canonical formatter
       (`entia format`), name resolution, all E1 diagnostics. Exit: every E1
       case passes. Done 2026-11-29: 37 E1 cases pass; formatter idempotence
@@ -55,14 +55,14 @@ forward; the phase list below stays the full map.
       syntax changed to `name: state { ... }`.
 
 - [x] E3 Actions replace transitions (proposed 2026-11-29, SPEC §7.12):
-      top-level `action` declarations, one per file, named with the entity
-      as a dotted prefix next to the entity file (`sales/Order.confirm.entia`
-      beside `sales/Order.entia`, no per-entity folders; file-name check
-      `E0213`, `E0218 unknown-entity`, `E0219 action-not-beside-entity`,
-      SPEC §7.12.7): plain `action Entity.name(params) when ... { moves, edits }`,
-      `action Entity.name(params) new { fields, start states }` (gives the
-      model checker its initial states) and `action Entity.name(params)
-      delete when ...`; multi-file entity resolution; model-checker step =
+      top-level `action` declarations, one per file, named with the aggregate
+      as a dotted prefix next to the aggregate file (`sales/Order.confirm.entia`
+      beside `sales/Order.entia`, no per-aggregate folders; file-name check
+      `E0213`, `E0218 unknown-aggregate`, `E0219 action-not-beside-aggregate`,
+      SPEC §7.12.7): plain `action Aggregate.name(params) when ... { moves, edits }`,
+      `action Aggregate.name(params) new { fields, start states }` (gives the
+      model checker its initial states) and `action Aggregate.name(params)
+      delete when ...`; multi-file aggregate resolution; model-checker step =
       action (several dimensions may move at once; delete has no
       successor); target-state fields supplied or carried; field edits
       limited to params (`f = p`, `list.append(p)`) until expressions
@@ -78,11 +78,11 @@ forward; the phase list below stays the full map.
       moves, delete actions and several start states. New codes
       E0220–E0227; E0214 retired.
 
-- [x] E4 Private actions (SPEC §7.13): `private action Entity.name`
+- [x] E4 Private actions (SPEC §7.13): `private action Aggregate.name`
       helpers, calls `name(args)` in change-action bodies, expansion (pasted
       in, one step), E0228–E0231, W0303, `via` on counterexample moves; Core
       v2 adds `private` and `calls` to actions, and both model checkers run
-      on the flattened entity. Done 2026-11-30: 90 cases (14 at E4) pass on
+      on the flattened aggregate. Done 2026-11-30: 90 cases (14 at E4) pass on
       both implementations; `fire_perm`, `expand_stable`, `expand_total`,
       `step_iff` moved from `Proposed/` into `proofs/Entia/Core/Private.lean`
       as Core definitions and theorems, no `sorry`; the randomized
@@ -90,31 +90,57 @@ forward; the phase list below stays the full map.
       calls. Also fixed: the parser hung on a syntax error after the `(` of
       a list edit (regression case `syntax/broken-argument-in-parentheses`).
 
-- [ ] E5 Owned lines, action logic and failure (designed 2026-11-30, SPEC
-      §7.14–§7.15, implementation waits for Niklas's OK): line types
-      (values with dimensions and a `key` field) in owned lists; line
-      members by key, `append`/`remove` on owned lists, `for each`, tag
-      `if`/`else`, quantifiers `all`/`any`/`no`; `fail` and declared
-      `fails` lists with built-in `NotEnabled`/`NotFound`/`DuplicateKey`;
-      E0232–E0238, W0304. Checker: capped counts per line tag (0, 1, 2+),
-      exact for `for each` and quantifiers, `"approximate"` counterexamples.
-      Lean: `alpha_map`, `LineOp.sim`, `all_iff`, `any_iff`, `reach_sim`,
-      `safe_transfer` already proved in
-      `proofs/Entia/Proposed/OwnedLines.lean`. Exit: every case passes on
-      both implementations, no `sorry`, differential test covers owned
-      lists, branches and failures.
+- [x] E5 Entities, action logic and failure (SPEC §7.14–§7.15): `entity`
+      declarations (keyed, with state dimensions) in owned lists; members
+      by key, `append`/`remove`, `for each`, tag `if`/`else`, quantifiers
+      `all`/`any`/`no`; `fail` and declared `fails` lists with built-in
+      `NotEnabled`/`NotFound`/`DuplicateKey`; E0232–E0239, W0304. Renamed
+      on Niklas's decision (2026-11-30): the old `entity` kind is now
+      `aggregate`, and what the design called a line type is `entity`.
+      Checker: capped counts per entity tag (0, 1, 2+), lowered into
+      ordinary dimensions and flat actions (SPEC §11.2) so the proved
+      checker runs unchanged; exact for `for each` and quantifiers;
+      `"approximate"` counterexamples; at most 8 entity tags per aggregate.
+      Core v3. Done 2026-11-30: 120 cases (30 at E5) pass on both
+      implementations; the differential test checks the Rust lowering
+      against an independent executor of §7.14.7 and against the Lean
+      lowering on 1,500 random aggregates with owned lists, branches,
+      `for each` and failures. Lean: `OwnedLines.lean` moved into Core
+      (`alpha_map`, `LineOp.sim`, `all_iff`, `any_iff`, `reach_sim`,
+      `safe_transfer`, proved); the lowering is `Core/Lines.lean`.
+      **Open obligations (tracked like failing tests):**
+      1. `lower_wf` (`Lines.lean`, stated with `sorry`): lowering a
+         well-formed aggregate gives a well-formed `AggregateDecl`, the
+         assumption of `check_sound`.
+      2. `lower_steps` (not yet stated): the steps of the lowered aggregate
+         are exactly the steps of the counted semantics for whole actions
+         (calls, branches, `fail`, by-key groups, `for each`). It needs
+         that semantics in Lean; `OwnedLines.lean` has it per operation.
+         W1's `exec_abstracts` should be stated against it.
+      3. The per-aggregate limit of 8 entity tags is a performance limit of
+         the count abstraction (3^tags states, 3^tags steps per `for each`),
+         not a language rule; lift it with a smarter encoding.
+      4. `entia fix` applies only `E0220` fixes; the `E0238` fix is in the
+         JSON but not applied by the command.
+      Fresh-eyes review (rule 4) run on the staged change by an agent that
+      did not write it; its findings are fixed and are cases now (a list
+      changed by key after an `if` whose other branch used the whole list
+      passed `E0222`; `where` on data was `E0100`; `E0218` called an entity
+      a value). It measured the 8-tag worst case at 10 s (Rust, debug) and
+      68 s (Lean reference): obligation 3 above. The E4 change was never
+      reviewed separately; this review read the E4 code as part of E5.
 
 - [ ] W1 Running code on WASM (decided 2026-11-30, after E5; CONTEXT
       "Running code"): SPEC sections for the command subset (`command
-      name() { let x = Entity.newAction(args), x.action(args), }`),
-      literals, execution semantics and the JSON output; Core v3 carries
+      name() { let x = Aggregate.newAction(args), x.action(args), }`),
+      literals, execution semantics and the JSON output; Core v4 carries
       data (parameters, field edits, supplied state fields, commands);
       `entia_codegen` emits WasmGC; `entia build`, `entia run <dir>
-      <command>` (Wasmtime in the CLI, JSON of the created entities, no
+      <command>` (Wasmtime in the CLI, JSON of the created aggregates, no
       store), `--trace`, `--unchecked`; Lean `exec` and `entia-ref run` as
       the second implementation. Theorems: `exec_abstracts` (a successful
       action is exactly one step of the state graph), `exec_preserves_wf`,
-      `run_safe` (an accepted program never produces an entity that breaks
+      `run_safe` (an accepted program never produces an aggregate that breaks
       an invariant), `fail_unchanged`. Exit: every run case gives the same
       JSON from WASM and from Lean, differential test over random commands,
       no `sorry`, timings recorded. The spike (W0) is done; verdict in
@@ -143,7 +169,7 @@ Goal: the three artifacts that let an unreviewed author be trusted.
 - [ ] 0.4 AI authoring doc (SKILL.md style): how to write Entia, fed to agents.
       Grows with every phase.
 - [ ] 0.5 Entia Core IR: a small, deliberately stable core calculus (values,
-      entities with state-tagged data, Result/Option, exhaustive match,
+      aggregates with state-tagged data, Result/Option, exhaustive match,
       effects) that the surface language elaborates into. Surface syntax may
       churn; Core changes rarely, so proofs survive language evolution.
 - [ ] 0.6 Lean 4 project (`proofs/`): Core syntax, typing and executable
@@ -158,7 +184,7 @@ example parses on paper; Core IR v0 defined in SPEC.md and in Lean.
 Goal: one mini-app, end to end, proving every risky joint.
 
 - [ ] 1.1 Lexer + rowan-based error-tolerant parser + canonical formatter.
-- [ ] 1.2 Name resolution + type checker for the subset: value, entity with
+- [ ] 1.2 Name resolution + type checker for the subset: value, aggregate with
       one state dimension, command, query, screen, effects, groups (parse
       only).
 - [ ] 1.3 Host interface v0 (WIT-ish): Db (RavenDB), Time, Log. Thin host
@@ -171,7 +197,7 @@ Goal: one mini-app, end to end, proving every risky joint.
       (note: the C# path cannot be formally verified; see Phase F).
 - [ ] 1.5 Client spike: one screen (model/message/update) compiled to WASM in
       the browser, thin JS patch applier, one wire call to the server query.
-- [ ] 1.6 Example app "mini-invoices": 1 entity (state dimension with carried
+- [ ] 1.6 Example app "mini-invoices": 1 aggregate (state dimension with carried
       data), 1 command with precondition, 1 query, 1 screen. Runs.
 - [ ] 1.7 Proofs for the slice subset: progress + preservation, effect
       soundness (pure functions perform no effects; effects within declared
@@ -200,7 +226,7 @@ is breadth, not risk.
       declared transitions; data guards over-approximated) and model-checker
       correctness (accept => no reachable invariant violation; counterexamples
       are real paths in the abstraction).
-- [ ] 2.7 Proof: preconditions at the edge (every entity write happens after
+- [ ] 2.7 Proof: preconditions at the edge (every aggregate write happens after
       its permission and precondition checks passed; no mid-body rule
       failure).
 - [ ] 2.8 Verified checkers in Lean: Core type checker and invariant checker,
@@ -227,10 +253,10 @@ is breadth, not risk.
       actions from suggested fixes.
 - [ ] 4.2 VS Code extension + tree-sitter grammar.
 - [ ] 4.3 Cross-wire navigation (screen call <-> server command), rule-aware
-      hover (permissions, transitions on entities).
+      hover (permissions, transitions on aggregates).
 - [ ] 4.4 Composed views (designed 2026-11-29, CONTEXT "Composed views in
       the editor"): one editable document per slice query from a focus
-      declaration (command -> its actions and their entities; entity ->
+      declaration (command -> its actions and their aggregates; aggregate ->
       its actions; state; counterexample path), saved back as file
       creates, deletes, renames and modifies.
       - 4.4a Core, no editor: SPEC section (view format, `//@` reserved,
@@ -263,7 +289,7 @@ is breadth, not risk.
       persisted in the command transaction (outbox); cross-group handlers.
 - [ ] 5.7 Typed queries: paging/sorting, row-scope weaving, map-reduce index
       declarations; automatic client cache invalidation from command
-      entity-write sets.
+      aggregate-write sets.
 - [ ] 5.8 Declared migrations (rename/backfill, lazy apply) exercised in dev.
 - [ ] 5.9 Deployment declarations -> component composition; per-customer
       sandboxed modules.

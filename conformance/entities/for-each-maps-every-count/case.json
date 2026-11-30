@@ -1,0 +1,10 @@
+{
+  "milestone": "E5",
+  "spec": [
+    "7.14.4",
+    "7.14.7"
+  ],
+  "description": "A `for each` maps every entity exactly, filter moves leave other entities alone, and a condition on the loop entity selects: after `closeOut` no line is Open or Picked, and Cancelled lines are never shipped.",
+  "verdict": "accepted",
+  "diagnostics": []
+}

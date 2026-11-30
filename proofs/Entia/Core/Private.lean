@@ -14,21 +14,21 @@ the three facts §7.13 relies on:
    step (§7.13.3).
 2. `expand_stable`: on a call graph without cycles (E0231), expansion is
    finite: more fuel than the number of actions changes nothing (§7.13.4).
-3. `step_iff`: in the flattened entity every step is the expansion of a
+3. `step_iff`: in the flattened aggregate every step is the expansion of a
    public action; no private action is a step (§7.13.5). Because the
-   flattened entity is an ordinary `EntityDecl`, `check_sound`,
+   flattened aggregate is an ordinary `AggregateDecl`, `check_sound`,
    `check_complete` and `counterexample_valid` apply to it unchanged.
 
 TRUSTED DEFINITIONS (Core v2, SPEC.md §11): `PAction` (an action as
-written), `expandCalls`, `Acyclic`, `flatten`, `EntityDecl.withPrivate`.
-`Action` (Syntax.lean) stays the step the model checker fires; an entity
-with private actions means its flattened entity.
+written), `expandCalls`, `Acyclic`, `flatten`, `AggregateDecl.withPrivate`.
+`Action` (Syntax.lean) stays the step the model checker fires; an aggregate
+with private actions means its flattened aggregate.
 -/
 
 namespace Entia.Core
 
 /-- An action as written, before expansion (SPEC §11 `Action`): its own
-moves and guard, plus the actions it calls (indices into the entity's action
+moves and guard, plus the actions it calls (indices into the aggregate's action
 list). A delete action has no moves and no calls. -/
 structure PAction where
   name : Name := ""
@@ -132,7 +132,7 @@ theorem expand_stable (acts : List PAction) :
       exact ih _ hd n (by omega)
     simp only [expandCalls, hsubs]
 
-/-- With fuel = the number of actions, every action of an acyclic entity is
+/-- With fuel = the number of actions, every action of an acyclic aggregate is
 fully expanded: more fuel gives the same action. -/
 theorem expand_total (acts : List PAction) (hac : Acyclic acts) (i : Nat)
     (h : i < acts.length) (n : Nat) (hn : acts.length ≤ n) :
@@ -147,22 +147,22 @@ theorem expand_total (acts : List PAction) (hac : Acyclic acts) (i : Nat)
 def flatten (acts : List PAction) : List Action :=
   (acts.filter (fun a => !a.priv)).map (expandCalls acts acts.length)
 
-/-- The flattened entity: what the model checker of §7.6–§7.9 runs on. -/
-def EntityDecl.withPrivate (e : EntityDecl) (acts : List PAction) : EntityDecl :=
+/-- The flattened aggregate: what the model checker of §7.6–§7.9 runs on. -/
+def AggregateDecl.withPrivate (e : AggregateDecl) (acts : List PAction) : AggregateDecl :=
   { e with actions := flatten acts }
 
 theorem expandCalls_delete (acts : List PAction) (n : Nat) (a : PAction) :
     (expandCalls acts n a).delete = a.delete := by
   cases n <;> rfl
 
-theorem step_iff (e : EntityDecl) (acts : List PAction) (σ σ' : AbsState) :
+theorem step_iff (e : AggregateDecl) (acts : List PAction) (σ σ' : AbsState) :
     Step (e.withPrivate acts) σ σ' ↔
       ∃ a ∈ acts, a.priv = false ∧ a.delete = false ∧
         (expandCalls acts acts.length a).enabled σ = true ∧
         σ' = (expandCalls acts acts.length a).fire σ := by
   constructor
   · rintro ⟨b, _, hb, hen⟩
-    simp only [EntityDecl.changes, EntityDecl.withPrivate, flatten, List.mem_filter,
+    simp only [AggregateDecl.changes, AggregateDecl.withPrivate, flatten, List.mem_filter,
       List.mem_map] at hb
     obtain ⟨⟨a, ha, rfl⟩, hdel⟩ := hb
     simp only [Bool.not_eq_eq_eq_not, Bool.not_true] at ha
@@ -170,7 +170,7 @@ theorem step_iff (e : EntityDecl) (acts : List PAction) (σ σ' : AbsState) :
     exact ⟨a, ha.1, ha.2, by simpa using hdel, hen, rfl⟩
   · rintro ⟨a, ha, hpriv, hdel, hen, rfl⟩
     refine .fire _ σ ?_ hen
-    simp only [EntityDecl.changes, EntityDecl.withPrivate, flatten, List.mem_filter,
+    simp only [AggregateDecl.changes, AggregateDecl.withPrivate, flatten, List.mem_filter,
       List.mem_map]
     refine ⟨⟨a, ?_, rfl⟩, ?_⟩
     · simp [ha, hpriv]

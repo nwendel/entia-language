@@ -1,0 +1,71 @@
+{
+  "milestone": "E5",
+  "spec": [
+    "7.14.7",
+    "7.8.1"
+  ],
+  "description": "Without the `no lines.status is Open` guard an open line survives `ship`. The counterexample shows the list in the creating step and in `found`, a `for each` as `entities: each`, and is marked approximate.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0300",
+      "file": "Order.entia",
+      "line": 13,
+      "column": 15,
+      "path": [
+        {
+          "action": "Order.create",
+          "moves": [
+            {
+              "dimension": "lifecycle",
+              "to": "Draft"
+            },
+            {
+              "dimension": "fulfillment",
+              "to": "Pending"
+            },
+            {
+              "list": "lines",
+              "entities": "one"
+            }
+          ]
+        },
+        {
+          "action": "Order.confirm",
+          "moves": [
+            {
+              "dimension": "lifecycle",
+              "from": "Draft",
+              "to": "Confirmed"
+            }
+          ]
+        },
+        {
+          "action": "Order.ship",
+          "moves": [
+            {
+              "list": "lines",
+              "dimension": "status",
+              "from": "Picked",
+              "to": "Shipped",
+              "entities": "each"
+            },
+            {
+              "dimension": "fulfillment",
+              "from": "Pending",
+              "to": "Shipped"
+            }
+          ]
+        }
+      ],
+      "found": "lifecycle is Confirmed, fulfillment is Shipped, lines: status is Open ×1",
+      "approximate": true
+    },
+    {
+      "code": "W0301",
+      "file": "OrderLine.entia",
+      "line": 9,
+      "column": 9
+    }
+  ]
+}

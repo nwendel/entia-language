@@ -1,0 +1,34 @@
+{
+  "milestone": "E3",
+  "spec": [
+    "9"
+  ],
+  "description": "in, rule, scope, audit, requires, where are E0900; the rest of the aggregate and the action are still checked.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0900",
+      "file": "Order.entia",
+      "line": 2,
+      "column": 5
+    },
+    {
+      "code": "E0900",
+      "file": "Order.place.entia",
+      "line": 1,
+      "column": 22
+    },
+    {
+      "code": "E0900",
+      "file": "Order.entia",
+      "line": 4,
+      "column": 5
+    },
+    {
+      "code": "E0201",
+      "file": "Order.entia",
+      "line": 5,
+      "column": 12
+    }
+  ]
+}

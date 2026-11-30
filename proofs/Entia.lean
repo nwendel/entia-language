@@ -3,4 +3,5 @@ import Entia.Core.StateGraph
 import Entia.Core.Check
 import Entia.Core.Private
 import Entia.Examples
-import Entia.Proposed.OwnedLines
+import Entia.Core.OwnedLines
+import Entia.Core.Lines

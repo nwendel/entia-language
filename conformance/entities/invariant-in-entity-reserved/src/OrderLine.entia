@@ -1,0 +1,12 @@
+entity OrderLine {
+    lineId: String key,
+
+    status: state {
+        Open {},
+        Picked {},
+    },
+
+    invariant fine {
+        status is Open | Picked,
+    },
+}

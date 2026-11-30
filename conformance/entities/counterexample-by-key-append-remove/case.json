@@ -1,0 +1,104 @@
+{
+  "milestone": "E5",
+  "spec": [
+    "7.14.7",
+    "7.14.3"
+  ],
+  "description": "Counterexample steps name a move of one entity (`entities: one`), an `append` and a `remove`; an aggregate without `new` actions starts with empty lists.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "W0301",
+      "file": "Order.entia",
+      "line": 10,
+      "column": 9
+    },
+    {
+      "code": "E0300",
+      "file": "Order.entia",
+      "line": 13,
+      "column": 15,
+      "path": [
+        {
+          "action": "Order.addLine",
+          "moves": [
+            {
+              "list": "lines",
+              "to": "status is Open",
+              "entities": "one",
+              "edit": "append"
+            }
+          ]
+        },
+        {
+          "action": "Order.pickLine",
+          "moves": [
+            {
+              "list": "lines",
+              "dimension": "status",
+              "from": "Open",
+              "to": "Picked",
+              "entities": "one"
+            }
+          ]
+        }
+      ],
+      "found": "lifecycle is Draft, fulfillment is Pending, lines: status is Picked ×1",
+      "approximate": true
+    },
+    {
+      "code": "E0300",
+      "file": "Order.entia",
+      "line": 16,
+      "column": 15,
+      "path": [
+        {
+          "action": "Order.addLine",
+          "moves": [
+            {
+              "list": "lines",
+              "to": "status is Open",
+              "entities": "one",
+              "edit": "append"
+            }
+          ]
+        },
+        {
+          "action": "Order.confirm",
+          "moves": [
+            {
+              "dimension": "lifecycle",
+              "from": "Draft",
+              "to": "Confirmed"
+            }
+          ]
+        },
+        {
+          "action": "Order.removeLine",
+          "moves": [
+            {
+              "list": "lines",
+              "from": "status is Open",
+              "entities": "one",
+              "edit": "remove"
+            }
+          ]
+        }
+      ],
+      "found": "lifecycle is Confirmed, fulfillment is Pending, lines: none",
+      "approximate": true
+    },
+    {
+      "code": "W0301",
+      "file": "OrderLine.entia",
+      "line": 8,
+      "column": 9
+    },
+    {
+      "code": "W0301",
+      "file": "OrderLine.entia",
+      "line": 9,
+      "column": 9
+    }
+  ]
+}

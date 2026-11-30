@@ -1,0 +1,10 @@
+{
+  "milestone": "E5",
+  "spec": [
+    "7.14.6",
+    "7.14.7"
+  ],
+  "description": "An action with `if` is a set of variants with the guard `when` and the path conditions: `settle` ships only when every line is done, so the invariant holds; the `else` variant leaves `fulfillment` alone.",
+  "verdict": "accepted",
+  "diagnostics": []
+}

@@ -3,7 +3,7 @@
   "spec": [
     "7.13.2"
   ],
-  "description": "A call names a private action of the same entity; a close name gets a fix.",
+  "description": "A call names a private action of the same aggregate; a close name gets a fix.",
   "verdict": "rejected",
   "diagnostics": [
     {

@@ -1,0 +1,9 @@
+entity InState {
+    lineId: Date key,
+
+    status: state {
+        Open {
+            note: String key,
+        },
+    },
+}

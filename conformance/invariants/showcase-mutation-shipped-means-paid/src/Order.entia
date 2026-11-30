@@ -1,4 +1,4 @@
-entity Order {
+aggregate Order {
     lifecycle: state { Draft {}, Confirmed {}, },
     payment: state { Unpaid {}, Captured {}, },
     fulfillment: state { NotShipped {}, Shipped {}, },

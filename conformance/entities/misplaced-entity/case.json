@@ -1,0 +1,52 @@
+{
+  "milestone": "E5",
+  "spec": [
+    "7.14.1"
+  ],
+  "description": "An entity lives only inside its aggregate: as the element of a `List` field declared directly in an aggregate, or as an action parameter. A field of a value, `Option`, a nested list, a plain field, a state field and a field of another entity are E0232.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0232",
+      "file": "Basket.entia",
+      "line": 2,
+      "column": 12
+    },
+    {
+      "code": "E0232",
+      "file": "Basket.entia",
+      "line": 3,
+      "column": 15
+    },
+    {
+      "code": "E0232",
+      "file": "Order.entia",
+      "line": 3,
+      "column": 11
+    },
+    {
+      "code": "E0232",
+      "file": "Order.entia",
+      "line": 4,
+      "column": 19
+    },
+    {
+      "code": "E0232",
+      "file": "Order.entia",
+      "line": 5,
+      "column": 23
+    },
+    {
+      "code": "E0232",
+      "file": "Order.entia",
+      "line": 10,
+      "column": 26
+    },
+    {
+      "code": "E0232",
+      "file": "Parcel.entia",
+      "line": 3,
+      "column": 17
+    }
+  ]
+}

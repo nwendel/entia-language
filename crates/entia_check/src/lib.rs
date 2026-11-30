@@ -1,4 +1,4 @@
-//! Name resolution and type checking for values and entities (SPEC.md §1.3,
+//! Name resolution and type checking for values and aggregates (SPEC.md §1.3,
 //! §4–§7.3). Runs on the lowered AST of every file; syntax-broken pieces were
 //! already dropped there, and the checker skips diagnostics that would only
 //! repeat an earlier error (cascade collapsing, SPEC.md §10.1).
@@ -6,6 +6,7 @@
 mod actions;
 pub mod core;
 mod expansion;
+pub mod lower;
 pub mod model;
 
 use entia_diagnostics::{Code, Diagnostic, Fix, Span};
@@ -117,6 +118,10 @@ fn closest<'c>(name: &str, candidates: impl IntoIterator<Item = &'c str>) -> Opt
 fn suggestion<'c>(name: &Name, candidates: impl IntoIterator<Item = &'c str>) -> Option<Fix> {
     closest(&name.text, candidates).map(|c| Fix::replace(name.span, c))
 }
+
+/// The most entity tags the owned lists of one aggregate may have together
+/// (SPEC.md §7.14.7).
+const MAX_ENTITY_TAGS: usize = 8;
 
 /// Reports a name that repeats an earlier one in the same scope.
 struct Seen<'n> {
@@ -236,8 +241,137 @@ impl<'a> Checker<'a> {
         }
     }
 
+    /// The declaration of an entity
+    /// (SPEC.md §7.14.1).
+    pub(crate) fn line_decl(&self, name: &str) -> Option<&'a Decl> {
+        self.declared
+            .get(name)
+            .filter(|d| d.kind == DeclKind::Entity)
+            .map(|d| d.decl)
+    }
+
+    /// The owned lists of an aggregate: its top-level `List<L>` fields with a
+    /// entity `L`, in field order.
+    pub(crate) fn owned_lists(&self, decl: &Decl) -> Vec<(String, &'a Decl)> {
+        if decl.kind != DeclKind::Aggregate {
+            return Vec::new();
+        }
+        decl.fields
+            .iter()
+            .filter_map(|f| {
+                let lookup = |n: &str| self.declared.get(n).map(|d| (d.path, d.decl));
+                let (_, line) = core::line_type(f, lookup)?;
+                Some((f.name.text.clone(), line))
+            })
+            .collect()
+    }
+
+    /// An entity may be named only as the element of an owned list or in
+    /// an action parameter (SPEC.md §7.14.1). `direct`: it may be named
+    /// here; `in_list`: a `List` of it may be.
+    pub(crate) fn line_type_use(&mut self, path: &str, ty: &TypeRef, direct: bool, in_list: bool) {
+        if !direct && ty.args.is_none() && self.line_decl(&ty.name.text).is_some() {
+            self.report(
+                Diagnostic::new(
+                    Code::MisplacedEntity,
+                    path,
+                    ty.name.span,
+                    format!(
+                        "`{}` is an entity; it lives only inside its aggregate: as the element \
+                         type of a `List` field declared directly in an aggregate, or as the \
+                         type of an action parameter",
+                        ty.name.text
+                    ),
+                )
+                .with_found(ty.name.text.clone()),
+            );
+        }
+        for arg in ty.args.iter().flatten() {
+            self.line_type_use(path, arg, in_list && ty.name.text == "List", false);
+        }
+    }
+
+    /// `key` marks the one key field of an entity (SPEC.md §7.14.1).
+    fn keys(&mut self, path: &str, decl: &Decl) {
+        let line = decl.kind == DeclKind::Entity;
+        let state_fields = decl
+            .dimensions
+            .iter()
+            .flat_map(|d| &d.states)
+            .flat_map(|s| &s.fields);
+        let mut misplaced: Vec<Span> = state_fields.filter_map(|f| f.key).collect();
+        let keys: Vec<&Field> = decl.fields.iter().filter(|f| f.key.is_some()).collect();
+        if !line {
+            misplaced.extend(keys.iter().filter_map(|f| f.key));
+        }
+        for at in misplaced {
+            self.report(Diagnostic::new(
+                Code::InvalidKey,
+                path,
+                at,
+                "`key` marks the key of an entity: a field declared directly in an `entity`",
+            ));
+        }
+        if !line {
+            return;
+        }
+        let Some(first) = keys.first() else {
+            if let (Some(name), false) = (&decl.name, decl.has_broken_members) {
+                self.report(Diagnostic::new(
+                    Code::InvalidKey,
+                    path,
+                    name.span,
+                    format!(
+                        "entity `{}` needs exactly one field marked `key` \
+                         (`lineId: String key`)",
+                        name.text
+                    ),
+                ));
+            }
+            return;
+        };
+        for field in &keys {
+            let at = field.key.expect("filtered");
+            if !std::ptr::eq(*field, *first) {
+                self.report(
+                    Diagnostic::new(Code::InvalidKey, path, at, "an entity has exactly one key")
+                        .with_related(path, first.name.span, "the key is declared here"),
+                );
+            } else if field.ty.args.is_some()
+                || !matches!(field.ty.name.text.as_str(), "String" | "Int" | "Date")
+            {
+                self.report(
+                    Diagnostic::new(
+                        Code::InvalidKey,
+                        path,
+                        at,
+                        "a key is of type `String`, `Int`, or `Date`",
+                    )
+                    .with_expected("`String`, `Int`, or `Date`")
+                    .with_found(actions::type_text(&field.ty)),
+                );
+            }
+        }
+    }
+
     fn decl(&mut self, path: &str, decl: &Decl) {
-        let entity = decl.kind == DeclKind::Entity;
+        let aggregate = decl.kind == DeclKind::Aggregate;
+        self.keys(path, decl);
+        if decl.kind == DeclKind::Value {
+            for dimension in &decl.dimensions {
+                self.report(Diagnostic::new(
+                    Code::StateInValue,
+                    path,
+                    dimension.name.span,
+                    format!(
+                        "a value is immutable and has no states; declare `{}` as an `entity` \
+                         (a keyed part of an aggregate) to give it state dimension `{}`",
+                        decl.name.as_ref().map_or("it", |n| n.text.as_str()),
+                        dimension.name.text
+                    ),
+                ));
+            }
+        }
 
         // Fields and dimensions share one namespace (§6.1); in source order.
         let mut members: Vec<(&Name, bool)> = decl
@@ -268,10 +402,10 @@ impl<'a> Checker<'a> {
         }
 
         for field in &decl.fields {
-            self.field(path, field, entity, true);
+            self.field(path, field, aggregate, true);
         }
         for dimension in &decl.dimensions {
-            self.dimension(path, dimension);
+            self.dimension(path, dimension, aggregate);
         }
 
         let dimensions: HashMap<&str, &Dimension> = decl
@@ -280,6 +414,39 @@ impl<'a> Checker<'a> {
             .rev() // the first of duplicate dimensions wins
             .map(|d| (d.name.text.as_str(), d))
             .collect();
+        let lists = self.owned_lists(decl);
+        // The checker counts entities per tag (SPEC.md §7.14.7); the counts
+        // of one aggregate are capped so that checking stays fast.
+        let mut tags = 0usize;
+        for field in &decl.fields {
+            let Some((_, entity)) = lists.iter().find(|(name, _)| *name == field.name.text) else {
+                continue;
+            };
+            let own: usize = entity
+                .dimensions
+                .iter()
+                .map(|d| d.states.len().max(1))
+                .product();
+            let before = tags;
+            tags = tags.saturating_add(own);
+            if before <= MAX_ENTITY_TAGS && tags > MAX_ENTITY_TAGS {
+                self.report(
+                    Diagnostic::new(
+                        Code::NotYetSupported,
+                        path,
+                        field.name.span,
+                        format!(
+                            "the owned lists of `{}` have {tags} entity tags (combinations of \
+                             entity states) up to `{}`; more than {MAX_ENTITY_TAGS} is not \
+                             supported yet. Use fewer states or dimensions in the entity",
+                            decl.name.as_ref().map_or("", |n| n.text.as_str()),
+                            field.name.text
+                        ),
+                    )
+                    .with_found("more than 8 entity tags"),
+                );
+            }
+        }
         let resolver = Resolver {
             path,
             dimensions: &dimensions,
@@ -290,6 +457,7 @@ impl<'a> Checker<'a> {
                 .collect(),
             // A dimension may have been dropped for a syntax error (§3.3).
             dimensions_complete: !decl.has_broken_members,
+            lists: &lists,
         };
 
         self.transitions_removed(path, decl);
@@ -305,11 +473,11 @@ impl<'a> Checker<'a> {
                     "invariant",
                 );
             }
-            resolver.expr(self, &invariant.expr, &[]);
+            resolver.expr(self, &invariant.expr, &[], None);
         }
     }
 
-    fn dimension(&mut self, path: &str, dimension: &Dimension) {
+    fn dimension(&mut self, path: &str, dimension: &Dimension, aggregate: bool) {
         if dimension.states.is_empty() && !dimension.has_broken_states {
             self.report(Diagnostic::new(
                 Code::EmptyDimension,
@@ -331,28 +499,29 @@ impl<'a> Checker<'a> {
                 if let Some(first) = fields.add(&field.name) {
                     self.duplicate(Code::DuplicateField, path, &field.name, first, "field");
                 }
-                self.field(path, field, true, false);
+                self.field(path, field, aggregate, false);
             }
         }
     }
 
-    /// Checks one field. `entity`: the field belongs to an entity (directly or
+    /// Checks one field. `aggregate`: the field belongs to an aggregate (directly or
     /// in a state); `top_level`: declared directly in the declaration.
-    fn field(&mut self, path: &str, field: &Field, entity: bool, top_level: bool) {
-        if entity && field.name.text == "id" {
+    fn field(&mut self, path: &str, field: &Field, aggregate: bool, top_level: bool) {
+        if aggregate && field.name.text == "id" {
             self.report(Diagnostic::new(
                 Code::ReservedFieldName,
                 path,
                 field.name.span,
-                "every entity has an implicit `id`; do not declare one",
+                "every aggregate has an implicit `id`; do not declare one",
             ));
         }
         self.type_ref(path, &field.ty);
+        self.line_type_use(path, &field.ty, false, aggregate && top_level);
         if let Some(unique) = field.unique {
             let allowed_type = field.ty.args.is_none()
                 && matches!(field.ty.name.text.as_str(), "String" | "Int" | "Date");
-            let reason = if !(entity && top_level) {
-                Some("`unique` is allowed only on fields declared directly in an entity")
+            let reason = if !(aggregate && top_level) {
+                Some("`unique` is allowed only on fields declared directly in an aggregate")
             } else if !allowed_type {
                 Some("`unique` is allowed only on fields of type `String`, `Int`, or `Date`")
             } else {
@@ -387,7 +556,7 @@ impl<'a> Checker<'a> {
                         name.span,
                         format!("unknown type `{}`", name.text),
                     )
-                    .with_expected("a built-in type, value, or entity")
+                    .with_expected("a built-in type, value, entity, or aggregate")
                     .with_found(name.text.clone())
                     .with_fix(fix),
                 );
@@ -465,7 +634,7 @@ impl<'a> Checker<'a> {
                 name.span,
                 format!(
                     "values {} contain each other by embedding and would have infinite size; \
-                     wrap one field in `Option` or `List`, or make one of them an entity",
+                     wrap one field in `Option` or `List`, or make one of them an aggregate",
                     cycle
                         .iter()
                         .map(|n| format!("`{n}`"))
@@ -534,12 +703,14 @@ fn strongly_connected(edges: &[Vec<usize>]) -> Vec<Vec<usize>> {
     s.out
 }
 
-/// Resolves dimension and state names inside one entity (SPEC.md §7.3).
+/// Resolves dimension and state names inside one aggregate (SPEC.md §7.3).
 struct Resolver<'r> {
     path: &'r str,
     dimensions: &'r HashMap<&'r str, &'r Dimension>,
     names: Vec<&'r str>,
     dimensions_complete: bool,
+    /// The aggregate's owned lists with their entities (SPEC.md §7.14.1).
+    lists: &'r [(String, &'r Decl)],
 }
 
 impl Resolver<'_> {
@@ -555,7 +726,7 @@ impl Resolver<'_> {
                     name.span,
                     format!("unknown state dimension `{}`", name.text),
                 )
-                .with_expected("a state dimension of this entity")
+                .with_expected("a state dimension of this aggregate")
                 .with_found(name.text.clone())
                 .with_fix(suggestion(name, self.names.iter().copied())),
             );
@@ -587,29 +758,147 @@ impl Resolver<'_> {
         );
     }
 
-    /// Checks the atoms of a tag expression. `moved` are the dimensions the
-    /// action moves, which its guard must not mention (E0207).
-    fn expr(&self, checker: &mut Checker<'_>, expr: &Expr, moved: &[&str]) {
-        for (dimension, states) in expr.atoms() {
-            if moved.contains(&dimension.text.as_str()) {
-                checker.report(Diagnostic::new(
-                    Code::GuardMentionsOwnDimension,
+    /// An owned list of the aggregate, or `E0224`.
+    fn list<'d>(&'d self, checker: &mut Checker<'_>, name: &Name) -> Option<&'d Decl> {
+        if let Some((_, line)) = self.lists.iter().find(|(l, _)| *l == name.text) {
+            return Some(line);
+        }
+        if self.dimensions_complete {
+            checker.report(
+                Diagnostic::new(
+                    Code::UnknownField,
                     self.path,
-                    dimension.span,
+                    name.span,
                     format!(
-                        "a guard must not mention `{}`, which the action moves; \
-                         list the allowed states before `->` instead",
-                        dimension.text
+                        "`{}` is not an owned list of the aggregate (a `List` field whose \
+                         element is an entity)",
+                        name.text
                     ),
-                ));
-                continue;
-            }
-            if let Some(d) = self.dimension(checker, dimension) {
-                for state in states {
-                    self.state(checker, d, state);
+                )
+                .with_expected("an owned list of the aggregate")
+                .with_found(name.text.clone())
+                .with_fix(suggestion(name, self.lists.iter().map(|(l, _)| l.as_str()))),
+            );
+        }
+        None
+    }
+
+    /// A state dimension of an entity, or `E0205`.
+    fn line_dimension<'d>(
+        &self,
+        checker: &mut Checker<'_>,
+        line: &'d Decl,
+        name: &Name,
+    ) -> Option<&'d Dimension> {
+        if let Some(d) = line.dimensions.iter().find(|d| d.name.text == name.text) {
+            return Some(d);
+        }
+        if !line.has_broken_members {
+            let of = line.name.as_ref().map_or("", |n| n.text.as_str());
+            checker.report(
+                Diagnostic::new(
+                    Code::UnknownDimension,
+                    self.path,
+                    name.span,
+                    format!("unknown state dimension `{}` of entity `{of}`", name.text),
+                )
+                .with_expected(format!("a state dimension of `{of}`"))
+                .with_found(name.text.clone())
+                .with_fix(suggestion(
+                    name,
+                    line.dimensions.iter().map(|d| d.name.text.as_str()),
+                )),
+            );
+        }
+        None
+    }
+
+    /// Checks the atoms of a tag expression. `moved` are the dimensions the
+    /// action moves, which its guard must not mention (E0207). `line` is
+    /// the loop line of the enclosing `for each` and its entity.
+    fn expr(
+        &self,
+        checker: &mut Checker<'_>,
+        expr: &Expr,
+        moved: &[&str],
+        line: Option<(&str, &Decl)>,
+    ) {
+        for leaf in expr.leaves() {
+            match leaf {
+                Expr::Is { dimension, states } => {
+                    if moved.contains(&dimension.text.as_str()) {
+                        checker.report(Diagnostic::new(
+                            Code::GuardMentionsOwnDimension,
+                            self.path,
+                            dimension.span,
+                            format!(
+                                "a guard must not mention `{}`, which the action moves; \
+                                 list the allowed states before `->` instead",
+                                dimension.text
+                            ),
+                        ));
+                        continue;
+                    }
+                    if let Some(d) = self.dimension(checker, dimension) {
+                        for state in states {
+                            self.state(checker, d, state);
+                        }
+                    }
                 }
+                Expr::Quant {
+                    list,
+                    dimension,
+                    states,
+                    ..
+                } => {
+                    let Some(decl) = self.list(checker, list) else {
+                        continue;
+                    };
+                    if let Some(d) = self.line_dimension(checker, decl, dimension) {
+                        for state in states {
+                            self.state(checker, d, state);
+                        }
+                    }
+                }
+                Expr::LineIs {
+                    line: name,
+                    dimension,
+                    states,
+                } => match line {
+                    Some((current, decl)) if current == name.text => {
+                        if let Some(d) = self.line_dimension(checker, decl, dimension) {
+                            for state in states {
+                                self.state(checker, d, state);
+                            }
+                        }
+                    }
+                    _ => checker.report(not_a_loop_line(self.path, name, line.map(|l| l.0))),
+                },
+                _ => {}
             }
         }
+    }
+}
+
+/// `E0225` for `name.something` where `name` is not the loop's line.
+fn not_a_loop_line(path: &str, name: &Name, current: Option<&str>) -> Diagnostic {
+    let message = match current {
+        Some(line) => format!(
+            "`{}` is not the entity of this `for each`; that is `{line}`",
+            name.text
+        ),
+        None => format!(
+            "`{}` is not the entity of a `for each`; outside a loop, read entities with \
+             `all` / `any` / `no list.dimension is State` and change one with `list[key]`",
+            name.text
+        ),
+    };
+    let diagnostic = Diagnostic::new(Code::UnknownParameter, path, name.span, message)
+        .with_expected("the entity of an enclosing `for each`")
+        .with_found(name.text.clone());
+    match current {
+        Some(line) => diagnostic.with_fix(suggestion(name, [line])),
+        None => diagnostic,
     }
 }
 
@@ -662,19 +951,19 @@ mod tests {
     #[test]
     fn field_dimension_clash_in_either_order() {
         assert_eq!(
-            codes(&[("T.entia", "entity T { p: state { A {}, }, p: Int, }")]),
+            codes(&[("T.entia", "aggregate T { p: state { A {}, }, p: Int, }")]),
             ["E0204"]
         );
     }
 
     #[test]
-    fn values_may_have_id_but_entity_states_may_not() {
+    fn values_may_have_id_but_aggregate_states_may_not() {
         assert_eq!(
             codes(&[("V.entia", "value V { id: Int, }")]),
             Vec::<&str>::new()
         );
         assert_eq!(
-            codes(&[("T.entia", "entity T { s: state { A { id: Int, }, }, }")]),
+            codes(&[("T.entia", "aggregate T { s: state { A { id: Int, }, }, }")]),
             ["E0215"]
         );
     }
@@ -684,21 +973,21 @@ mod tests {
         assert_eq!(
             codes(&[(
                 "T.entia",
-                "entity T { a: Int unique, b: Date unique, c: Option<String> unique, s: state { A { d: String unique, }, }, }"
+                "aggregate T { a: Int unique, b: Date unique, c: Option<String> unique, s: state { A { d: String unique, }, }, }"
             )]),
             ["E0211", "E0211"]
         );
     }
 
     #[test]
-    fn self_recursive_value_and_entity_cycles() {
+    fn self_recursive_value_and_aggregate_cycles() {
         assert_eq!(codes(&[("V.entia", "value V { v: V, }")]), ["E0208"]);
-        // Entity references break cycles; entities may reference themselves.
+        // Aggregate references break cycles; aggregates may reference themselves.
         assert_eq!(
             codes(&[
-                ("A.entia", "entity A { b: B, }"),
+                ("A.entia", "aggregate A { b: B, }"),
                 ("B.entia", "value B { a: A, }"),
-                ("N.entia", "entity N { parent: Option<N>, next: N, }"),
+                ("N.entia", "aggregate N { parent: Option<N>, next: N, }"),
             ]),
             Vec::<&str>::new()
         );
@@ -721,7 +1010,7 @@ mod tests {
         assert_eq!(
             codes(&[(
                 "T.entia",
-                "entity T { s: state { A {}, }, invariant i { s is A or t is A or s is B, }, }"
+                "aggregate T { s: state { A {}, }, invariant i { s is A or t is A or s is B, }, }"
             )]),
             ["E0205", "E0206"]
         );
@@ -731,7 +1020,7 @@ mod tests {
     fn unknown_dimension_skips_its_states() {
         assert_eq!(
             codes(&[
-                ("T.entia", "entity T { s: state { A {}, }, }"),
+                ("T.entia", "aggregate T { s: state { A {}, }, }"),
                 ("T.go.entia", "action T.go() { x: Q -> R, }"),
             ]),
             ["E0205"]
@@ -743,7 +1032,7 @@ mod tests {
         // The broken state `b {}` might have been the missing one.
         assert_eq!(
             codes(&[
-                ("T.entia", "entity T { s: state { b {}, }, }"),
+                ("T.entia", "aggregate T { s: state { b {}, }, }"),
                 ("T.go.entia", "action T.go() { s: A -> B, }"),
             ]),
             Vec::<&str>::new()
@@ -766,7 +1055,7 @@ mod tests {
         );
     }
 
-    const ORDER: &str = "entity Order {
+    const ORDER: &str = "aggregate Order {
         number: String,
         note: Option<String>,
         lines: List<Int>,
@@ -788,7 +1077,7 @@ mod tests {
     fn transitions_block_is_removed_with_a_fix() {
         let parsed = parse_source(
             "sales/Order.entia",
-            b"entity Order {\n    lifecycle: state { Draft {}, Placed { at: Date, }, Gone {}, },\n    transitions {\n        lifecycle: Draft -> Placed,\n        lifecycle: Draft -> Gone,\n        lifecycle: Placed -> Gone when not (lifecycle is Draft or true),\n    },\n}\n",
+            b"aggregate Order {\n    lifecycle: state { Draft {}, Placed { at: Date, }, Gone {}, },\n    transitions {\n        lifecycle: Draft -> Placed,\n        lifecycle: Draft -> Gone,\n        lifecycle: Placed -> Gone when not (lifecycle is Draft or true),\n    },\n}\n",
         )
         .lower();
         let diagnostics = check(&[File {
@@ -825,7 +1114,7 @@ mod tests {
     }
 
     #[test]
-    fn action_files_sit_beside_their_entity() {
+    fn action_files_sit_beside_their_aggregate() {
         assert_eq!(
             order_codes("sales/Order.go.entia", "action Order.go() {}"),
             Vec::<&str>::new()
@@ -855,7 +1144,7 @@ mod tests {
             order_codes("sales/Order.go.entia", "value Go { a: Int, }"),
             ["E0213"]
         );
-        // A value is not an entity.
+        // A value is not an aggregate.
         assert_eq!(
             codes(&[
                 ("V.entia", "value V { a: Int, }"),
@@ -863,10 +1152,10 @@ mod tests {
             ]),
             ["E0218"]
         );
-        // An entity whose name is broken is not unknown.
+        // An aggregate whose name is broken is not unknown.
         assert_eq!(
             codes(&[
-                ("t.entia", "entity t { }"),
+                ("t.entia", "aggregate t { }"),
                 ("t.go.entia", "action t.go() {}")
             ]),
             ["E0100"; 0]
@@ -991,7 +1280,10 @@ mod tests {
         // A first state with fields must be chosen explicitly.
         assert_eq!(
             codes(&[
-                ("T.entia", "entity T { s: state { A { x: Int, }, B {}, }, }"),
+                (
+                    "T.entia",
+                    "aggregate T { s: state { A { x: Int, }, B {}, }, }"
+                ),
                 ("T.make.entia", "action T.make() new {}"),
             ]),
             ["E0223"]
@@ -1019,7 +1311,7 @@ mod tests {
     #[test]
     fn unknown_type_suggests_closest() {
         let lowered = parse_source("T.entia", b"value T { c: Custmer, }").lower();
-        let customer = parse_source("Customer.entia", b"entity Customer { }").lower();
+        let customer = parse_source("Customer.entia", b"aggregate Customer { }").lower();
         let files = [
             File {
                 path: "Customer.entia",

@@ -1,0 +1,5 @@
+action Order.loopName(line: String) {
+    for each line in lines {
+        line.status: Open -> Picked,
+    },
+}

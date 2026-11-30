@@ -3,7 +3,7 @@
   "spec": [
     "7.3"
   ],
-  "description": "Invariant atoms name dimensions and states of the entity; the states of an unknown dimension are not checked.",
+  "description": "Invariant atoms name dimensions and states of the aggregate; the states of an unknown dimension are not checked.",
   "verdict": "rejected",
   "diagnostics": [
     {

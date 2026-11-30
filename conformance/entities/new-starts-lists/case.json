@@ -1,0 +1,62 @@
+{
+  "milestone": "E5",
+  "spec": [
+    "7.14.7",
+    "7.12.4"
+  ],
+  "description": "A `new` action starts an owned list with none, one or many entities, all in the start tag: `any lines.status is Open` can be false (an empty list) and the counterexample is the creating step alone.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "W0301",
+      "file": "Order.entia",
+      "line": 10,
+      "column": 9
+    },
+    {
+      "code": "E0300",
+      "file": "Order.entia",
+      "line": 16,
+      "column": 15,
+      "path": [
+        {
+          "action": "Order.create",
+          "moves": [
+            {
+              "dimension": "lifecycle",
+              "to": "Draft"
+            },
+            {
+              "dimension": "fulfillment",
+              "to": "Pending"
+            },
+            {
+              "list": "lines",
+              "entities": "none"
+            }
+          ]
+        }
+      ],
+      "found": "lifecycle is Draft, fulfillment is Pending, lines: none",
+      "approximate": false
+    },
+    {
+      "code": "W0301",
+      "file": "OrderLine.entia",
+      "line": 7,
+      "column": 9
+    },
+    {
+      "code": "W0301",
+      "file": "OrderLine.entia",
+      "line": 8,
+      "column": 9
+    },
+    {
+      "code": "W0301",
+      "file": "OrderLine.entia",
+      "line": 9,
+      "column": 9
+    }
+  ]
+}

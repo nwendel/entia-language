@@ -18,7 +18,7 @@ actions that reached it: `(state, start, path)`. -/
 abbrev Entry := AbsState × AbsState × List Action
 
 /-- Enabled change actions from `σ`, in action order, with their results. -/
-def successors (e : EntityDecl) (σ : AbsState) : List (Action × AbsState) :=
+def successors (e : AggregateDecl) (σ : AbsState) : List (Action × AbsState) :=
   e.changes.filterMap fun a => if a.enabled σ then some (a, a.fire σ) else none
 
 /-- Every abstract state over dimensions of the given sizes. -/
@@ -27,11 +27,11 @@ def allStates : List Nat → List AbsState
   | n :: ns => (List.range n).flatMap fun j => (allStates ns).map (j :: ·)
 
 /-- Upper bound on the number of abstract states: the product of dimension sizes. -/
-def EntityDecl.stateSpaceSize (e : EntityDecl) : Nat :=
+def AggregateDecl.stateSpaceSize (e : AggregateDecl) : Nat :=
   (e.dims.map (·.states.length)).foldr (· * ·) 1
 
 /-- The successor entries of a BFS level, in order (states may repeat). -/
-def candidates (e : EntityDecl) (frontier : List Entry) : List Entry :=
+def candidates (e : AggregateDecl) (frontier : List Entry) : List Entry :=
   frontier.flatMap fun x => (successors e x.1).map fun (a, σ') => (σ', x.2.1, x.2.2 ++ [a])
 
 /-- Keeps the candidates whose state is not yet seen, first occurrence first. -/
@@ -40,12 +40,12 @@ def addNew : List AbsState → List Entry → List Entry
   | seen, x :: xs => if x.1 ∈ seen then addNew seen xs else x :: addNew (x.1 :: seen) xs
 
 /-- The next BFS level: successors of the frontier not visited before. -/
-def expand (e : EntityDecl) (visited frontier : List Entry) : List Entry :=
+def expand (e : AggregateDecl) (visited frontier : List Entry) : List Entry :=
   addNew (visited.map Prod.fst) (candidates e frontier)
 
 /-- Explores level by level. `fuel` bounds the number of levels; the proofs
 show it never runs out (each level adds a new state). -/
-def levels (e : EntityDecl) : Nat → List Entry → List Entry → List Entry
+def levels (e : AggregateDecl) : Nat → List Entry → List Entry → List Entry
   | 0, visited, _ => visited
   | _ + 1, visited, [] => visited
   | fuel + 1, visited, x :: xs =>
@@ -53,15 +53,15 @@ def levels (e : EntityDecl) : Nat → List Entry → List Entry → List Entry
     levels e fuel (visited ++ next) next
 
 /-- Level 0: the initial states in order, each first occurrence once. -/
-def startLevel (e : EntityDecl) : List Entry :=
+def startLevel (e : AggregateDecl) : List Entry :=
   addNew [] (e.initials.map fun σ => (σ, σ, []))
 
 /-- Every reachable state with a shortest path to it, in BFS discovery order. -/
-def explore (e : EntityDecl) : List Entry :=
+def explore (e : AggregateDecl) : List Entry :=
   levels e (e.stateSpaceSize + 1) (startLevel e) (startLevel e)
 
 structure Violation where
-  /-- Index into `EntityDecl.invariants`. -/
+  /-- Index into `AggregateDecl.invariants`. -/
   index : Nat
   invariant : Name
   /-- The initial state the counterexample starts in. -/
@@ -81,7 +81,7 @@ structure CheckResult where
 /-- `violations` is covered by `check_complete` and `counterexample_valid`.
 The `unreachable` and `dead` lists (W0301, W0302) are warnings and are NOT
 covered by any theorem: they are tested, not verified. -/
-def check (e : EntityDecl) : CheckResult :=
+def check (e : AggregateDecl) : CheckResult :=
   let reach := explore e
   let violations := (List.range e.invariants.length).filterMap fun i =>
     match e.invariants[i]? with
@@ -99,14 +99,14 @@ def check (e : EntityDecl) : CheckResult :=
 
 /-! ## Rendering, for comparison with conformance expectations -/
 
-def EntityDecl.dimName (e : EntityDecl) (i : Nat) : Name :=
+def AggregateDecl.dimName (e : AggregateDecl) (i : Nat) : Name :=
   (e.dims.getD i ⟨"?", []⟩).name
 
-def EntityDecl.stateName (e : EntityDecl) (i j : Nat) : Name :=
+def AggregateDecl.stateName (e : AggregateDecl) (i j : Nat) : Name :=
   ((e.dims.getD i ⟨"?", []⟩).states.getD j ⟨"?", []⟩).name
 
 /-- Renders a path as `action { dimension: From -> To, ... }` steps (SPEC §7.8.1). -/
-def EntityDecl.renderPath (e : EntityDecl) (start : AbsState) (path : List Action) :
+def AggregateDecl.renderPath (e : AggregateDecl) (start : AbsState) (path : List Action) :
     List String :=
   (path.foldl (fun (σ, out) a =>
       (a.fire σ, out ++ [s!"{a.name} " ++ toString (a.moves.map fun m =>
@@ -115,7 +115,7 @@ def EntityDecl.renderPath (e : EntityDecl) (start : AbsState) (path : List Actio
     (start, [])).2
 
 /-- Compact summary: violated invariants with paths, unreachable states, dead actions. -/
-def EntityDecl.summary (e : EntityDecl) : List String :=
+def AggregateDecl.summary (e : AggregateDecl) : List String :=
   let r := check e
   r.violations.map (fun v => s!"E0300 {v.invariant}: {e.renderPath v.start v.path}") ++
   r.unreachable.map (fun (i, j) => s!"W0301 {e.dimName i}.{e.stateName i j}") ++
@@ -124,10 +124,10 @@ def EntityDecl.summary (e : EntityDecl) : List String :=
 /-! ## Lemmas -/
 
 section Lemmas
-variable {e : EntityDecl}
+variable {e : AggregateDecl}
 
 /-- Paths made of declared change actions. -/
-def Declared (e : EntityDecl) (p : List Action) : Prop := ∀ a ∈ p, a ∈ e.changes
+def Declared (e : AggregateDecl) (p : List Action) : Prop := ∀ a ∈ p, a ∈ e.changes
 
 theorem runPath_append_single (σ : AbsState) (p : List Action) (t : Action) :
     runPath σ (p ++ [t]) =
@@ -270,7 +270,7 @@ end Lemmas
 /-! ## The BFS invariant -/
 
 /-- What holds after `k` levels: `v` is everything visited, `f` the last level. -/
-structure LevelInv (e : EntityDecl) (k : Nat) (v f : List Entry) : Prop where
+structure LevelInv (e : AggregateDecl) (k : Nat) (v f : List Entry) : Prop where
   valid : ∀ x ∈ v, Declared e x.2.2 ∧ x.2.1 ∈ e.initials ∧ runPath x.2.1 x.2.2 = some x.1
   nodup : (v.map Prod.fst).Nodup
   len_le : ∀ x ∈ v, x.2.2.length ≤ k
@@ -284,13 +284,13 @@ structure LevelInv (e : EntityDecl) (k : Nat) (v f : List Entry) : Prop where
   sorted : v.Pairwise fun a b => a.2.2.length ≤ b.2.2.length
   size : f ≠ [] → k + 1 ≤ v.length
 
-theorem mem_startLevel {e : EntityDecl} {x : Entry} (hx : x ∈ startLevel e) :
+theorem mem_startLevel {e : AggregateDecl} {x : Entry} (hx : x ∈ startLevel e) :
     x.1 ∈ e.initials ∧ x.2.1 = x.1 ∧ x.2.2 = [] := by
   have := addNew_sub [] _ x hx
   obtain ⟨σ, hσ, rfl⟩ := List.mem_map.1 this
   exact ⟨hσ, rfl, rfl⟩
 
-theorem levelInv_init (e : EntityDecl) :
+theorem levelInv_init (e : AggregateDecl) :
     LevelInv e 0 (startLevel e) (startLevel e) where
   valid := by
     intro x hx
@@ -330,7 +330,7 @@ theorem levelInv_init (e : EntityDecl) :
     have := List.length_pos_iff.2 hne
     omega
 
-theorem levelInv_step {e : EntityDecl} {k : Nat} {v f : List Entry}
+theorem levelInv_step {e : AggregateDecl} {k : Nat} {v f : List Entry}
     (I : LevelInv e k v f) (hf : f ≠ []) :
     LevelInv e (k + 1) (v ++ expand e v f) (expand e v f) := by
   -- Facts about the new level.
@@ -435,7 +435,7 @@ theorem levelInv_step {e : EntityDecl} {k : Nat} {v f : List Entry}
     omega
 
 /-- Visited states are well-formed, so there are at most `stateSpaceSize`. -/
-theorem visited_le {e : EntityDecl} (hw : e.Wf) {k : Nat} {v f : List Entry}
+theorem visited_le {e : AggregateDecl} (hw : e.Wf) {k : Nat} {v f : List Entry}
     (I : LevelInv e k v f) : v.length ≤ e.stateSpaceSize := by
   have h := nodup_length_le (v.map Prod.fst) (allStates (e.dims.map (·.states.length)))
     I.nodup fun σ hσ => by
@@ -447,7 +447,7 @@ theorem visited_le {e : EntityDecl} (hw : e.Wf) {k : Nat} {v f : List Entry}
   exact h
 
 /-- The result of `levels` satisfies the invariant with an empty last level. -/
-theorem levels_inv {e : EntityDecl} (hw : e.Wf) :
+theorem levels_inv {e : AggregateDecl} (hw : e.Wf) :
     ∀ (n k : Nat) (v f : List Entry), LevelInv e k v f → n + k = e.stateSpaceSize + 1 →
       ∃ k', LevelInv e k' (levels e n v f) []
   | 0, k, v, f, I, hn => by
@@ -465,11 +465,11 @@ theorem levels_inv {e : EntityDecl} (hw : e.Wf) :
     simp only [levels]
     exact levels_inv hw n (k + 1) _ _ (levelInv_step I (by simp)) (by omega)
 
-theorem explore_inv (e : EntityDecl) (hw : e.Wf) : ∃ k, LevelInv e k (explore e) [] :=
+theorem explore_inv (e : AggregateDecl) (hw : e.Wf) : ∃ k, LevelInv e k (explore e) [] :=
   levels_inv hw _ 0 _ _ (levelInv_init e) (by omega)
 
 /-- Every reachable state is explored. -/
-theorem explore_complete (e : EntityDecl) (hw : e.Wf) {σ : AbsState} (hr : Reachable e σ) :
+theorem explore_complete (e : AggregateDecl) (hw : e.Wf) {σ : AbsState} (hr : Reachable e σ) :
     σ ∈ (explore e).map Prod.fst := by
   obtain ⟨k, I⟩ := explore_inv e hw
   induction hr with
@@ -486,7 +486,7 @@ theorem explore_complete (e : EntityDecl) (hw : e.Wf) {σ : AbsState} (hr : Reac
       exact I.cover _ hyi (y.2.2 ++ [t]) _ (declared_append.2 ⟨hyd, by simp [Declared, ht]⟩)
         (by simp [runPath_append_single, hyr, hen]) (by simp; omega)
 
-theorem mem_violations {e : EntityDecl} {v : Violation} :
+theorem mem_violations {e : AggregateDecl} {v : Violation} :
     v ∈ (check e).violations ↔ ∃ inv, e.invariants[v.index]? = some inv ∧
       inv.name = v.invariant ∧
       (explore e).find? (fun x => !inv.expr.eval x.1) = some (v.state, v.start, v.path) := by
@@ -511,8 +511,8 @@ theorem mem_violations {e : EntityDecl} {v : Violation} :
 
 /-- Completeness per invariant (SPEC §7.8 "each violated invariant is
 reported"): an invariant with no reported violation holds in every reachable
-state. Implies `EntityDecl.Safe` when nothing is reported. -/
-theorem check_complete (e : EntityDecl) (hw : e.Wf) (i : Nat) (inv : Invariant)
+state. Implies `AggregateDecl.Safe` when nothing is reported. -/
+theorem check_complete (e : AggregateDecl) (hw : e.Wf) (i : Nat) (inv : Invariant)
     (hi : e.invariants[i]? = some inv)
     (h : ∀ v ∈ (check e).violations, v.index ≠ i) :
     ∀ σ, Reachable e σ → inv.expr.eval σ = true := by
@@ -530,7 +530,7 @@ theorem check_complete (e : EntityDecl) (hw : e.Wf) (i : Nat) (inv : Invariant)
 path of enabled declared change actions, ending in a state that violates the
 invariant at `v.index`, and no path from any initial state reaches a
 violating state in fewer steps (SPEC §7.8 "shortest"). -/
-theorem counterexample_valid (e : EntityDecl) (hw : e.Wf) (v : Violation)
+theorem counterexample_valid (e : AggregateDecl) (hw : e.Wf) (v : Violation)
     (h : v ∈ (check e).violations) :
     ∃ inv, e.invariants[v.index]? = some inv ∧ inv.name = v.invariant ∧
       v.start ∈ e.initials ∧
@@ -554,8 +554,8 @@ theorem counterexample_valid (e : EntityDecl) (hw : e.Wf) (v : Violation)
   · rw [← heq] at hys; exact hys
   · exact Nat.le_trans hle hys
 
-/-- Corollary of `check_complete`: nothing reported means the entity is safe. -/
-theorem check_sound (e : EntityDecl) (hw : e.Wf) (h : (check e).violations = []) :
+/-- Corollary of `check_complete`: nothing reported means the aggregate is safe. -/
+theorem check_sound (e : AggregateDecl) (hw : e.Wf) (h : (check e).violations = []) :
     e.Safe := by
   intro σ hr inv hinv
   obtain ⟨i, hi⟩ := List.getElem?_of_mem hinv

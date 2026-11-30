@@ -8,10 +8,10 @@ things, with the same language and types on server and client.
 
 ## What it is
 
-- Fixed kinds of things: `value`, `entity`, `function`, `query`, `command`,
+- Fixed kinds of things: `value`, `aggregate`, `function`, `query`, `command`,
   `job`, `event`, `screen`, `component`, `permission`. Each kind carries
   compiler-enforced rules.
-- Declarative facts (entities, state machines, permissions, validation,
+- Declarative facts (aggregates, state machines, permissions, validation,
   scopes, audit), imperative islands (command bodies, update functions) with
   exactly one job each.
 - State dimensions with state-carried data; combination invariants are proved
@@ -28,12 +28,13 @@ things, with the same language and types on server and client.
 
 ## Status
 
-Entities track, milestones E0 (groundwork), E1 (parse, format, type-check
-values and entities), E2 (state model checker, with a proved Lean
-reference checker), E3 (actions, one per file beside the entity, as the
-only way to create, change and delete an entity) and E4 (private actions:
-helpers pasted into the actions that call them) done. Next: E5 (owned
-lines, action logic, failure), then running code on WASM (W1). See [PLAN.md](PLAN.md),
+Aggregates track, milestones E0 (groundwork), E1 (parse, format, type-check
+values and aggregates), E2 (state model checker, with a proved Lean
+reference checker), E3 (actions, one per file beside the aggregate, as the
+only way to create, change and delete an aggregate), E4 (private actions:
+helpers pasted into the actions that call them) and E5 (entities owned by an
+aggregate, `if` / `for each` in actions, failure) done. Next: running code
+on WASM (W1). See [PLAN.md](PLAN.md),
 [SPEC.md](SPEC.md), and [docs/AUTHORING.md](docs/AUTHORING.md).
 
 Run everything with `scripts/check.sh` (needs Rust; Lean via elan for the

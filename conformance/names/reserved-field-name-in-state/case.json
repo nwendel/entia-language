@@ -3,7 +3,7 @@
   "spec": [
     "4.3"
   ],
-  "description": "An entity's state fields cannot be named id either; values may have an id field.",
+  "description": "An aggregate's state fields cannot be named id either; values may have an id field.",
   "verdict": "rejected",
   "diagnostics": [
     {

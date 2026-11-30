@@ -1,0 +1,48 @@
+{
+  "milestone": "E5",
+  "spec": [
+    "7.14.6",
+    "7.12.3",
+    "9"
+  ],
+  "description": "`if` chooses changes: its conditions may read dimensions the action moves (no E0207), each branch path changes a dimension once (E0222 when a branch and the outside both move it, not when two branches do), calls inside `if` and conditions on data are reserved (E0900).",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0900",
+      "file": "Order.callInside.entia",
+      "line": 3,
+      "column": 9
+    },
+    {
+      "code": "E0222",
+      "file": "Order.nested.entia",
+      "line": 5,
+      "column": 13
+    },
+    {
+      "code": "E0900",
+      "file": "Order.onData.entia",
+      "line": 2,
+      "column": 8
+    },
+    {
+      "code": "E0222",
+      "file": "Order.twice.entia",
+      "line": 4,
+      "column": 9
+    },
+    {
+      "code": "E0205",
+      "file": "Order.unknown.entia",
+      "line": 2,
+      "column": 8
+    },
+    {
+      "code": "E0206",
+      "file": "Order.unknown.entia",
+      "line": 3,
+      "column": 29
+    }
+  ]
+}

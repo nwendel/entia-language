@@ -1,9 +1,9 @@
 ---
 name: entia-authoring
-description: How to write Entia code. Read before writing or changing any .entia file. Covers the entities track (values, entities, state dimensions, actions, invariants).
+description: How to write Entia code. Read before writing or changing any .entia file. Covers the aggregates track (values, entities, aggregates, state dimensions, actions with if / for each / fail, invariants).
 ---
 
-# Writing Entia (entities track, v0, through E4)
+# Writing Entia (aggregates track, v0, through E5)
 
 SPEC.md is the authority; this is the working summary. Each section grows
 with the milestone that implements it.
@@ -11,7 +11,7 @@ with the milestone that implements it.
 ## Files
 
 - One declaration per file. The file is named after it: `Order.entia` holds
-  `entity Order`. Folders are free for now (groups arrive later).
+  `aggregate Order`. Folders are free for now (groups arrive later).
 - Run `entia check <dir> --format json` after every edit. Fix the first
   error first; later ones are often caused by it. Many diagnostics carry a
   `fix` with exact replacement edits (misspelled type, wrong name casing,
@@ -20,7 +20,7 @@ with the milestone that implements it.
   files that have syntax errors, so check first. `entia format --check <dir>`
   lists files that are not in the canonical layout.
 
-## Values and entities
+## Values, aggregates and entities
 
 ```
 value Money {
@@ -28,18 +28,24 @@ value Money {
     currency: String,
 }
 
-entity Customer {
+aggregate Customer {
     name: String,
     email: String unique,
 }
 ```
 
-- `value`: immutable, compared by content, embedded where it is used.
-- `entity`: has identity (an implicit `id`; never declare one), stored on
-  its own. A field whose type is an entity is always a reference.
+- `value`: immutable, compared by content, embedded where it is used. No
+  states, no key (`E0239`, `E0233`).
+- `aggregate`: the unit that is loaded, saved and checked as a whole. Has
+  identity (an implicit `id`; never declare one), its own actions and
+  invariants. A field whose type is an aggregate is always a reference.
+  (Until E5 this kind was written `entity`.)
+- `entity`: a keyed part of an aggregate with its own states, such as an
+  order line. It lives only inside its aggregate; see "Entities" below.
 - Types: `Bool Int Decimal String Date Instant List<T> Option<T>`, plus your
-  values and entities. There is no null: use `Option<T>`.
-- `unique` only on top-level entity fields of type `String`, `Int`, `Date`.
+  values, entities (only where they are allowed) and aggregates. There is
+  no null: use `Option<T>`.
+- `unique` only on top-level aggregate fields of type `String`, `Int`, `Date`.
 - Every member ends with a comma, the last one too.
 - Names: types and states `UpperCamel`, fields and dimensions `lowerCamel`,
   invariants `lowerCamel` too
@@ -52,7 +58,7 @@ only exists in some states inside those states.
 
 ```
 // sales/Order.entia
-entity Order {
+aggregate Order {
     number: String unique,
 
     lifecycle: state {
@@ -81,8 +87,8 @@ entity Order {
 
 ## Actions: the only way to create, change and delete
 
-Every mutation is an `action`, one per file, named `Entity.name` and stored
-next to the entity's file (no per-entity folder):
+Every mutation is an `action`, one per file, named `Aggregate.name` and stored
+next to the aggregate's file (no per-aggregate folder):
 
 ```
 // sales/Order.open.entia
@@ -110,7 +116,7 @@ action Order.purge() delete when lifecycle is Cancelled
 ```
 
 - The file name is the dotted name: `Order.cancel.entia` holds
-  `action Order.cancel` (`E0213` otherwise), the entity must exist (`E0218`)
+  `action Order.cancel` (`E0213` otherwise), the aggregate must exist (`E0218`)
   and its file must be in the same folder (`E0219`).
 - A change action holds moves (`dimension: From | Other -> To`) and field
   edits (`field = param`, `list.append(param)`, `list.remove(param)`). It may
@@ -150,11 +156,88 @@ action Order.purge() delete when lifecycle is Cancelled
   transition into its own action file (named `toTarget`, with parameters for
   the target fields that do not carry), then rename the actions to verbs.
 
+## Entities: the parts of an aggregate that have states
+
+```
+// sales/OrderLine.entia
+entity OrderLine {
+    lineId: String key,
+    quantity: Int,
+
+    status: state {
+        Open {},
+        Picked {},
+        Shipped {},
+    },
+}
+
+// sales/Order.entia
+aggregate Order {
+    lines: List<OrderLine>,
+    ...
+    invariant shippedMeansLinesDone {
+        fulfillment is Shipped implies all lines.status is Shipped,
+    },
+}
+
+// sales/Order.pickLine.entia
+action Order.pickLine(lineId: String) when lifecycle is Confirmed {
+    lines[lineId].status: Open -> Picked,
+}
+
+// sales/Order.ship.entia
+action Order.ship(clerk: String) fails LineNotReady when lifecycle is Confirmed {
+    for each line in lines {
+        if line.status is Open {
+            fail LineNotReady { lineId: line.lineId, by: clerk, },
+        },
+        line.status: Picked -> Shipped,
+    },
+    fulfillment: Pending -> Shipped,
+}
+```
+
+- An entity has exactly one `key` field (`String`, `Int` or `Date`) and any
+  number of state dimensions (`E0233`). Use it only as `List<Entity>` in a
+  field declared directly in an aggregate (an owned list) or as an action
+  parameter (`E0232` anywhere else). Keep entities small: an aggregate's
+  owned lists may have at most 8 entity tags together (the product of the
+  state counts of the entity's dimensions; `E0900` beyond that).
+- One entity by key: `lines[key].dimension: From -> To` and
+  `lines[key].field = param`. One key per list per action (`E0234`).
+  `lines.append(entity)` adds one in its first states, `lines.remove(key)`
+  removes one. An owned list gets one kind of change per action (`E0222`).
+- Every entity: `for each x in lines [where condition] { ... }`. Inside,
+  only `x` changes (`E0235`): `x.dimension: From -> To` is a filter (other
+  entities are left alone), several moves of one dimension need disjoint
+  sources, plus `x.field = param`, `if` and `fail`.
+- Read entity states with `all lines.d is S`, `any lines.d is S`,
+  `no lines.d is S`, in `when`, `if` and invariants. Inside `for each`,
+  `x.d is S` reads the current entity. A plain `status is Open` at the
+  aggregate level is `E0205`.
+- `if condition { ... } else if ... { ... } else { ... }` picks which changes
+  happen. Conditions read state tags and quantifiers, as they were before
+  the step, and may mention dimensions the action moves. A dimension changes
+  once along each branch (`E0222`). No calls inside `if`, no conditions on
+  data yet (`E0900`).
+- Failure: `fail Name { field: param, }` makes the whole action do nothing
+  and return that failure. List every failure in the header: `fails A | B`
+  before `when` (`E0238` with a fix when one is missing, `W0304` for one
+  nothing raises). The same name always has the same payload (`E0237`).
+  `NotEnabled`, `NotFound` and `DuplicateKey` are built in: never declare or
+  raise them (`E0236`). Use `when` for what a client can know before
+  trying, `fail` for what only trying shows.
+- An `E0300` through owned lists says `"approximate": true`: the checker
+  counts entities per state combination as none, one or many, so the path
+  may not be replayable with real entities. Treat it as real unless you can
+  say why not; then tighten a guard or add a `fail` so the checker sees it.
+
 ## Not yet available
 
 Commands, queries, functions, screens, permissions, `requires`/`where` on
 actions, `in`, `rule`, `scope`, `audit`, nested state machines, expressions
 in action bodies, `private new` / `private delete` actions, calls in `new`
-actions. Using them gives `E0900 not-yet-supported` (or a syntax
+actions, invariants inside an entity, calls inside `if`, `fail` in a `new`
+action, replacing an owned list or an entity's key in a change action. Using them gives `E0900 not-yet-supported` (or a syntax
 error). Do not work around it; leave the construct out. Commands will call
 actions; they never set fields.

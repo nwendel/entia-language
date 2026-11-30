@@ -1,0 +1,17 @@
+{
+  "milestone": "E5",
+  "spec": [
+    "7.12.9",
+    "7.14.1"
+  ],
+  "description": "Only aggregates have actions: an action named after an entity is E0218 and says so.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0218",
+      "file": "OrderLine.pick.entia",
+      "line": 1,
+      "column": 8
+    }
+  ]
+}

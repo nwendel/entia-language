@@ -1,0 +1,82 @@
+{
+  "milestone": "E5",
+  "spec": [
+    "7.14.4"
+  ],
+  "description": "Inside `for each` only the loop entity changes, with `if` and `fail` (E0235 for anything else); the loop name is new (E0221) and the only entity named (E0225); moves of one dimension need disjoint sources (E0222); the list is owned (E0224).",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0221",
+      "file": "Order.loopName.entia",
+      "line": 2,
+      "column": 14
+    },
+    {
+      "code": "E0225",
+      "file": "Order.noLoop.entia",
+      "line": 2,
+      "column": 5
+    },
+    {
+      "code": "E0224",
+      "file": "Order.notOwned.entia",
+      "line": 2,
+      "column": 21
+    },
+    {
+      "code": "E0225",
+      "file": "Order.otherName.entia",
+      "line": 3,
+      "column": 9
+    },
+    {
+      "code": "E0235",
+      "file": "Order.outside.entia",
+      "line": 3,
+      "column": 9
+    },
+    {
+      "code": "E0235",
+      "file": "Order.outside.entia",
+      "line": 4,
+      "column": 9
+    },
+    {
+      "code": "E0235",
+      "file": "Order.outside.entia",
+      "line": 5,
+      "column": 9
+    },
+    {
+      "code": "E0235",
+      "file": "Order.outside.entia",
+      "line": 6,
+      "column": 9
+    },
+    {
+      "code": "E0235",
+      "file": "Order.outside.entia",
+      "line": 9,
+      "column": 9
+    },
+    {
+      "code": "E0222",
+      "file": "Order.overlap.entia",
+      "line": 4,
+      "column": 14
+    },
+    {
+      "code": "E0205",
+      "file": "Order.unknownNames.entia",
+      "line": 2,
+      "column": 39
+    },
+    {
+      "code": "E0206",
+      "file": "Order.unknownNames.entia",
+      "line": 3,
+      "column": 30
+    }
+  ]
+}

@@ -1,0 +1,76 @@
+{
+  "milestone": "E5",
+  "spec": [
+    "7.14.3"
+  ],
+  "description": "Members that address one entity by key: the key is a parameter of the key type (E0225, E0226), the list is owned (E0224), dimension and states exist (E0205, E0206), a dimension or field changes once (E0222), all members of one list use the same key (E0234), and the key itself cannot be assigned yet (E0900).",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0224",
+      "file": "Order.notOwned.entia",
+      "line": 2,
+      "column": 5
+    },
+    {
+      "code": "E0900",
+      "file": "Order.rekey.entia",
+      "line": 2,
+      "column": 19
+    },
+    {
+      "code": "E0222",
+      "file": "Order.twice.entia",
+      "line": 3,
+      "column": 19
+    },
+    {
+      "code": "E0222",
+      "file": "Order.twice.entia",
+      "line": 5,
+      "column": 19
+    },
+    {
+      "code": "E0234",
+      "file": "Order.twoKeys.entia",
+      "line": 3,
+      "column": 11
+    },
+    {
+      "code": "E0225",
+      "file": "Order.unknownKey.entia",
+      "line": 2,
+      "column": 11
+    },
+    {
+      "code": "E0205",
+      "file": "Order.unknownNames.entia",
+      "line": 2,
+      "column": 19
+    },
+    {
+      "code": "E0206",
+      "file": "Order.unknownNames.entia",
+      "line": 3,
+      "column": 35
+    },
+    {
+      "code": "E0224",
+      "file": "Order.unknownNames.entia",
+      "line": 4,
+      "column": 19
+    },
+    {
+      "code": "E0226",
+      "file": "Order.wrongFieldType.entia",
+      "line": 2,
+      "column": 30
+    },
+    {
+      "code": "E0226",
+      "file": "Order.wrongKeyType.entia",
+      "line": 2,
+      "column": 11
+    }
+  ]
+}

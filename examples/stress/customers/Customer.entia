@@ -1,4 +1,4 @@
-entity Customer {
+aggregate Customer {
     email: String unique,
     name: String,
     addresses: List<Address>,

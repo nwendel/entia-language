@@ -1,13 +1,98 @@
 //! Actions (SPEC.md §7.12): the file checks of §7.12.9, the body checks of
 //! §7.12.1–§7.12.4, and the `transitions` block migration of §7.12.6.
 
-use crate::{Checker, File, Resolver, Seen, suggestion};
-use entia_diagnostics::{Code, Diagnostic, Edit, Fix, NewFile};
+use crate::{Checker, File, Resolver, Seen, not_a_loop_line, suggestion};
+use entia_diagnostics::{Code, Diagnostic, Edit, Fix, NewFile, Position};
 use entia_syntax::ast::{
-    Action, ActionKind, Call, Decl, DeclKind, Dimension, Expr, Field, FieldEdit, FieldInit, Name,
-    Param, StateCase, TypeRef,
+    Action, ActionKind, Call, Decl, DeclKind, Dimension, Expr, Fail, Field, FieldEdit, FieldInit,
+    LineChange, Move, Name, Param, StateCase, Stmt, StmtKind, TypeRef,
 };
-use std::collections::{HashMap, HashSet};
+use std::cell::RefCell;
+use std::collections::{BTreeMap, HashMap, HashSet};
+
+/// The failures every action has without declaring them (SPEC.md §7.15.1).
+pub(crate) const BUILT_IN_FAILURES: [&str; 3] = ["NotEnabled", "NotFound", "DuplicateKey"];
+
+/// The payload of a `fail`: its fields with their types, sorted by name;
+/// `None` when a value did not resolve.
+pub(crate) type Shape = Option<Vec<(String, String)>>;
+
+/// The shape of every `fail` of an action, by the position of its name.
+pub(crate) type Raised = BTreeMap<Position, Shape>;
+
+/// What a branch path has changed so far (SPEC.md §7.12.3, §7.14.6).
+#[derive(Clone, Default)]
+struct Changed<'s> {
+    dimensions: HashSet<&'s str>,
+    fields: HashSet<&'s str>,
+    lists: HashMap<&'s str, ListUse<'s>>,
+}
+
+/// How a path uses an owned list (SPEC.md §7.14.3): line members that
+/// address one line by a key, or one `append`, `remove` or `for each`.
+#[derive(Clone)]
+enum ListUse<'s> {
+    ByKey {
+        key: &'s Name,
+        dimensions: HashSet<&'s str>,
+        fields: HashSet<&'s str>,
+    },
+    Whole,
+}
+
+impl<'s> Changed<'s> {
+    /// After an `if`: what either branch changed is changed for what follows.
+    fn merge(&mut self, branch: Changed<'s>) {
+        self.dimensions.extend(branch.dimensions);
+        self.fields.extend(branch.fields);
+        for (list, used) in branch.lists {
+            match (self.lists.get_mut(list), used) {
+                (
+                    Some(ListUse::ByKey {
+                        dimensions, fields, ..
+                    }),
+                    ListUse::ByKey {
+                        dimensions: more_dimensions,
+                        fields: more_fields,
+                        ..
+                    },
+                ) => {
+                    dimensions.extend(more_dimensions);
+                    fields.extend(more_fields);
+                }
+                // One branch changes the whole list: so does the `if`.
+                (Some(slot), ListUse::Whole) => *slot = ListUse::Whole,
+                (Some(_), _) => {}
+                (None, used) => {
+                    self.lists.insert(list, used);
+                }
+            }
+        }
+    }
+}
+
+/// What a branch path of a `for each` body has changed on the line: per
+/// dimension the source states already moved, and the fields set
+/// (SPEC.md §7.14.4).
+#[derive(Clone, Default)]
+struct LineChanged<'s> {
+    sources: HashMap<&'s str, Vec<&'s str>>,
+    fields: HashSet<&'s str>,
+}
+
+impl<'s> LineChanged<'s> {
+    fn merge(&mut self, branch: LineChanged<'s>) {
+        for (dimension, sources) in branch.sources {
+            let all = self.sources.entry(dimension).or_default();
+            for source in sources {
+                if !all.contains(&source) {
+                    all.push(source);
+                }
+            }
+        }
+        self.fields.extend(branch.fields);
+    }
+}
 
 /// The directory part of a `/`-separated path ("" at the top level).
 pub(crate) fn directory(path: &str) -> &str {
@@ -61,7 +146,7 @@ pub(crate) fn expr_text(e: &Expr) -> String {
             Expr::Or(..) => 2,
             Expr::And(..) => 3,
             Expr::Not(_) => 4,
-            Expr::Is { .. } | Expr::Literal(_) => 5,
+            Expr::Is { .. } | Expr::Quant { .. } | Expr::LineIs { .. } | Expr::Literal(_) => 5,
         }
     }
     fn wrap(e: &Expr, min: u8) -> String {
@@ -81,9 +166,45 @@ pub(crate) fn expr_text(e: &Expr) -> String {
                 .collect::<Vec<_>>()
                 .join(" | ")
         ),
+        Expr::Quant {
+            quantifier,
+            list,
+            dimension,
+            states,
+        } => format!(
+            "{} {}.{} is {}",
+            match quantifier {
+                entia_syntax::ast::Quantifier::All => "all",
+                entia_syntax::ast::Quantifier::Any => "any",
+                entia_syntax::ast::Quantifier::No => "no",
+            },
+            list.text,
+            dimension.text,
+            states
+                .iter()
+                .map(|s| s.text.as_str())
+                .collect::<Vec<_>>()
+                .join(" | ")
+        ),
+        Expr::LineIs {
+            line,
+            dimension,
+            states,
+        } => format!(
+            "{}.{} is {}",
+            line.text,
+            dimension.text,
+            states
+                .iter()
+                .map(|s| s.text.as_str())
+                .collect::<Vec<_>>()
+                .join(" | ")
+        ),
         Expr::Literal(b) => b.to_string(),
         Expr::Not(a) => match **a {
-            Expr::Is { .. } | Expr::Literal(_) => format!("not {}", expr_text(a)),
+            Expr::Is { .. } | Expr::Quant { .. } | Expr::LineIs { .. } | Expr::Literal(_) => {
+                format!("not {}", expr_text(a))
+            }
             _ => format!("not ({})", expr_text(a)),
         },
         Expr::And(a, b) => format!("{} and {}", wrap(a, 3), wrap(b, 4)),
@@ -128,10 +249,10 @@ impl<'a> Checker<'a> {
         if decl.transitions.is_empty() {
             return;
         }
-        let Some(entity) = decl.name.as_ref().map(|n| n.text.clone()) else {
+        let Some(aggregate) = decl.name.as_ref().map(|n| n.text.clone()) else {
             return;
         };
-        // Action names, entity-wide: `to` + target, then `From` + sources,
+        // Action names, aggregate-wide: `to` + target, then `From` + sources,
         // then the dimension in front, then a number.
         let all: Vec<_> = decl
             .transitions
@@ -196,9 +317,9 @@ impl<'a> Checker<'a> {
                 };
                 let sources: Vec<&str> = t.sources.iter().map(|s| s.text.as_str()).collect();
                 files.push(NewFile {
-                    file: in_directory(dir, &format!("{entity}.{name}.entia")),
+                    file: in_directory(dir, &format!("{aggregate}.{name}.entia")),
                     text: format!(
-                        "action {entity}.{name}({}){guard} {{\n    {}: {} -> {}{supplies},\n}}\n",
+                        "action {aggregate}.{name}({}){guard} {{\n    {}: {} -> {}{supplies},\n}}\n",
                         param_list.join(", "),
                         t.dimension.text,
                         sources.join(" | "),
@@ -213,7 +334,7 @@ impl<'a> Checker<'a> {
                     path,
                     block.keyword,
                     "the `transitions` block is gone: each transition is now an action \
-                     in its own file next to the entity (`entia fix` migrates it)",
+                     in its own file next to the aggregate (`entia fix` migrates it)",
                 )
                 .with_expected("one `action` file per transition")
                 .with_fix(Some(Fix {
@@ -245,13 +366,14 @@ impl<'a> Checker<'a> {
         for file in files {
             if let Some(action) = &file.syntax.action {
                 let before = self.out.len();
-                if self.action(file.path, action) {
+                if let Some(raised) = self.action(file.path, action) {
                     checked.push(crate::expansion::Checked {
                         path: file.path,
                         action,
                         sound: self.out.len() == before
                             && !action.has_broken_members
-                            && !action.moves.iter().any(|m| m.has_broken_supplies),
+                            && !action.has_broken_supplies(),
+                        raised,
                     });
                 }
             }
@@ -259,8 +381,9 @@ impl<'a> Checker<'a> {
         self.expansions(&checked);
     }
 
-    /// Returns whether the file checks passed and the body was checked.
-    fn action(&mut self, path: &str, action: &Action) -> bool {
+    /// Checks an action. Returns `None` when a file check failed (the body
+    /// is then not checked), otherwise the shapes of the body's `fail`s.
+    fn action(&mut self, path: &str, action: &Action) -> Option<Raised> {
         let dotted = action.dotted_name();
         let stem = crate::file_stem(path);
         if stem != dotted {
@@ -276,66 +399,73 @@ impl<'a> Checker<'a> {
                 .with_expected(format!("{dotted}.entia"))
                 .with_found(format!("{stem}.entia")),
             );
-            return false;
+            return None;
         }
-        let entity = &action.entity;
+        let aggregate = &action.aggregate;
         let declared = self
             .declared
-            .get(entity.text.as_str())
-            .filter(|d| d.kind == DeclKind::Entity)
+            .get(aggregate.text.as_str())
+            .filter(|d| d.kind == DeclKind::Aggregate)
             .map(|d| (d.path, d.decl));
-        let Some((entity_path, decl)) = declared else {
-            if self.unknown_ok.contains(&entity.text) {
-                return false;
+        let Some((aggregate_path, decl)) = declared else {
+            if self.unknown_ok.contains(&aggregate.text) {
+                return None;
             }
-            let entities: Vec<&str> = self
+            let aggregates: Vec<&str> = self
                 .declared
                 .iter()
-                .filter(|(_, d)| d.kind == DeclKind::Entity)
+                .filter(|(_, d)| d.kind == DeclKind::Aggregate)
                 .map(|(n, _)| *n)
                 .collect();
-            let is_value = self.declared.contains_key(entity.text.as_str());
-            let message = if is_value {
-                format!("`{}` is a value; only entities have actions", entity.text)
+            let other = self.declared.get(aggregate.text.as_str()).map(|d| d.kind);
+            let message = if let Some(kind) = other {
+                format!(
+                    "`{}` is {}; only aggregates have actions",
+                    aggregate.text,
+                    if kind == DeclKind::Entity {
+                        "an entity (write the action on its aggregate)"
+                    } else {
+                        "a value"
+                    }
+                )
             } else {
-                format!("unknown entity `{}`", entity.text)
+                format!("unknown aggregate `{}`", aggregate.text)
             };
             self.report(
-                Diagnostic::new(Code::UnknownEntity, path, entity.span, message)
-                    .with_expected("an entity of the program")
-                    .with_found(entity.text.clone())
-                    .with_fix(suggestion(entity, entities)),
+                Diagnostic::new(Code::UnknownAggregate, path, aggregate.span, message)
+                    .with_expected("an aggregate of the program")
+                    .with_found(aggregate.text.clone())
+                    .with_fix(suggestion(aggregate, aggregates)),
             );
-            return false;
+            return None;
         };
-        if directory(entity_path) != directory(path) {
-            let required = in_directory(directory(entity_path), &format!("{dotted}.entia"));
+        if directory(aggregate_path) != directory(path) {
+            let required = in_directory(directory(aggregate_path), &format!("{dotted}.entia"));
             self.report(
                 Diagnostic::new(
-                    Code::ActionNotBesideEntity,
+                    Code::ActionNotBesideAggregate,
                     path,
-                    entity.span,
+                    aggregate.span,
                     format!(
-                        "an action's file sits next to its entity's file; move this one to `{required}`"
+                        "an action's file sits next to its aggregate's file; move this one to `{required}`"
                     ),
                 )
                 .with_expected(required)
                 .with_found(path.to_string())
                 .with_related(
-                    entity_path,
-                    decl.name.as_ref().map(|n| n.span).unwrap_or(entity.span),
-                    "the entity is declared here",
+                    aggregate_path,
+                    decl.name.as_ref().map(|n| n.span).unwrap_or(aggregate.span),
+                    "the aggregate is declared here",
                 ),
             );
-            return false;
+            return None;
         }
-        self.action_body(path, action, decl);
-        true
+        Some(self.action_body(path, action, decl))
     }
 
     // ---- action bodies (SPEC.md §7.12.1–§7.12.4) ------------------------
 
-    fn action_body(&mut self, path: &str, action: &Action, decl: &Decl) {
+    fn action_body(&mut self, path: &str, action: &Action, decl: &Decl) -> Raised {
         // Parameters (§7.12.1).
         let mut seen = Seen::new();
         for param in &action.params {
@@ -352,6 +482,13 @@ impl<'a> Checker<'a> {
                 );
             }
             self.type_ref(path, &param.ty);
+            self.line_type_use(path, &param.ty, true, true);
+        }
+        // Built-in failures are never declared (SPEC.md §7.15.1).
+        for name in &action.fails {
+            if BUILT_IN_FAILURES.contains(&name.text.as_str()) {
+                self.report(reserved_failure(path, name));
+            }
         }
         let mut params: HashMap<&str, &Param> = HashMap::new();
         for param in action.params.iter().rev() {
@@ -365,6 +502,7 @@ impl<'a> Checker<'a> {
             .map(|d| (d.name.text.as_str(), d))
             .collect();
         let complete = !decl.has_broken_members;
+        let lists = self.owned_lists(decl);
         let resolver = Resolver {
             path,
             dimensions: &dimensions,
@@ -374,81 +512,33 @@ impl<'a> Checker<'a> {
                 .map(|d| d.name.text.as_str())
                 .collect(),
             dimensions_complete: complete,
+            lists: &lists,
         };
         let body = Body {
             path,
             decl,
             params: &params,
             complete,
+            lists: &lists,
+            raised: RefCell::new(Raised::new()),
         };
 
-        let moved: Vec<&str> = action
-            .moves
-            .iter()
-            .map(|m| m.dimension.text.as_str())
-            .collect();
+        // Every dimension some branch path moves (SPEC.md §7.12.3).
+        let moves = action.moves();
+        let moved: Vec<&str> = moves.iter().map(|m| m.dimension.text.as_str()).collect();
         if let Some(guard) = &action.guard {
-            resolver.expr(self, guard, &moved);
+            resolver.expr(self, guard, &moved, None);
         }
 
         match action.kind {
             ActionKind::Change => {
-                let mut moves = Seen::new();
-                for m in &action.moves {
-                    if moves.add(&m.dimension).is_some() {
-                        body.conflict(self, &m.dimension, "dimension");
-                        continue;
-                    }
-                    let Some(dimension) = resolver.dimension(self, &m.dimension) else {
-                        continue;
-                    };
-                    for state in m.sources.iter().chain([&m.target]) {
-                        resolver.state(self, dimension, state);
-                    }
-                    let known = |n: &Name| dimension.states.iter().any(|s| s.name.text == n.text);
-                    let Some(target) = dimension
-                        .states
-                        .iter()
-                        .find(|s| s.name.text == m.target.text)
-                    else {
-                        continue;
-                    };
-                    let complete_states =
-                        m.sources.iter().all(known) && !dimension.has_broken_states;
-                    let carried: HashSet<&str> = if complete_states {
-                        let uncarried: Vec<&str> = uncarried(dimension, &m.sources, &m.target)
-                            .iter()
-                            .map(|f| f.name.text.as_str())
-                            .collect();
-                        target
-                            .fields
-                            .iter()
-                            .map(|f| f.name.text.as_str())
-                            .filter(|f| !uncarried.contains(f))
-                            .collect()
-                    } else {
-                        target.fields.iter().map(|f| f.name.text.as_str()).collect()
-                    };
-                    body.supplies(
-                        self,
-                        target,
-                        &m.target,
-                        &m.supplies,
-                        &carried,
-                        m.has_broken_supplies,
-                    );
-                }
-                let mut edited = Seen::new();
-                for edit in &action.edits {
-                    if edited.add(edit.field()).is_some() {
-                        body.conflict(self, edit.field(), "field");
-                        continue;
-                    }
-                    body.edit(self, edit);
-                }
-                for call in &action.calls {
-                    body.call(self, call);
-                }
+                body.block(
+                    self,
+                    &resolver,
+                    &action.body,
+                    &mut Changed::default(),
+                    false,
+                );
             }
             ActionKind::New => {
                 let mut set = Seen::new();
@@ -548,7 +638,25 @@ impl<'a> Checker<'a> {
             }
             ActionKind::Delete => {}
         }
+        body.raised.into_inner()
     }
+}
+
+fn reserved_failure(path: &str, name: &Name) -> Diagnostic {
+    Diagnostic::new(
+        Code::ReservedFailureName,
+        path,
+        name.span,
+        format!(
+            "`{}` is a built-in failure; it is never declared or raised by hand",
+            name.text
+        ),
+    )
+    .with_found(name.text.clone())
+}
+
+fn reserved(path: &str, at: &Name, construct: &str, message: &str) -> Diagnostic {
+    Diagnostic::new(Code::NotYetSupported, path, at.span, message).with_found(construct)
 }
 
 /// What an action body is checked against.
@@ -556,12 +664,446 @@ struct Body<'b> {
     path: &'b str,
     decl: &'b Decl,
     params: &'b HashMap<&'b str, &'b Param>,
-    /// The entity lost no member to a syntax error.
+    /// The aggregate lost no member to a syntax error.
     complete: bool,
+    /// The aggregate's owned lists with their entities.
+    lists: &'b [(String, &'b Decl)],
+    /// The shape of every `fail` checked so far.
+    raised: RefCell<Raised>,
 }
 
-impl Body<'_> {
-    /// A call `name(arg, ...)` of a private action of the same entity
+impl<'b> Body<'b> {
+    fn list(&self, name: &str) -> Option<&'b Decl> {
+        self.lists
+            .iter()
+            .find(|(l, _)| l == name)
+            .map(|(_, line)| *line)
+    }
+
+    /// The members of a change action's body or of a branch of an `if`
+    /// (SPEC.md §7.12.2–§7.12.3, §7.13.2, §7.14.3–§7.14.6, §7.15.2).
+    /// `changed` is what the path changed before this block; `nested`: the
+    /// block is a branch of an `if`.
+    fn block<'s>(
+        &self,
+        checker: &mut Checker<'_>,
+        resolver: &Resolver<'_>,
+        body: &'s [Stmt],
+        changed: &mut Changed<'s>,
+        nested: bool,
+    ) {
+        for stmt in body {
+            match &stmt.kind {
+                StmtKind::Move(m) => {
+                    if !changed.dimensions.insert(&m.dimension.text) {
+                        self.conflict(checker, &m.dimension, "dimension");
+                        continue;
+                    }
+                    if let Some(dimension) = resolver.dimension(checker, &m.dimension) {
+                        self.move_states(checker, resolver, dimension, m);
+                    }
+                }
+                StmtKind::Edit(edit) => {
+                    let name = edit.field();
+                    let owned = self.list(&name.text).is_some();
+                    if changed.fields.contains(name.text.as_str())
+                        || changed.lists.contains_key(name.text.as_str())
+                    {
+                        self.conflict(checker, name, if owned { "owned list" } else { "field" });
+                        continue;
+                    }
+                    if owned {
+                        changed.lists.insert(&name.text, ListUse::Whole);
+                    } else {
+                        changed.fields.insert(&name.text);
+                    }
+                    self.edit(checker, edit);
+                }
+                StmtKind::Call(call) if nested => checker.report(reserved(
+                    self.path,
+                    &call.name,
+                    "call in if",
+                    "a call inside `if` is not supported yet; call the private action \
+                     outside the `if`",
+                )),
+                StmtKind::Call(call) => self.call(checker, call),
+                StmtKind::Line { list, key, change } => {
+                    let Some(line) = resolver.list(checker, list) else {
+                        continue;
+                    };
+                    // The key is a parameter of the key's type.
+                    let key_field = line.fields.iter().find(|f| f.key.is_some());
+                    if let (Some(ty), Some(field)) = (self.param(checker, key), key_field)
+                        && !same_type(ty, &field.ty)
+                    {
+                        self.mismatch(
+                            checker,
+                            key,
+                            format!("`{}` (the key of the entity)", type_text(&field.ty)),
+                            ty,
+                        );
+                    }
+                    match changed.lists.get(list.text.as_str()) {
+                        None => {
+                            changed.lists.insert(
+                                &list.text,
+                                ListUse::ByKey {
+                                    key,
+                                    dimensions: HashSet::new(),
+                                    fields: HashSet::new(),
+                                },
+                            );
+                        }
+                        Some(ListUse::ByKey { key: first, .. }) if first.text != key.text => {
+                            checker.report(
+                                Diagnostic::new(
+                                    Code::SeveralEntitiesAddressed,
+                                    self.path,
+                                    key.span,
+                                    format!(
+                                        "an action changes one entity of `{}` by key; this names \
+                                         `{}` but `{}` is already used. Use `for each` to \
+                                         change several entities",
+                                        list.text, key.text, first.text
+                                    ),
+                                )
+                                .with_expected(first.text.clone())
+                                .with_found(key.text.clone())
+                                .with_related(
+                                    self.path,
+                                    first.span,
+                                    "the first key",
+                                ),
+                            );
+                            continue;
+                        }
+                        Some(ListUse::ByKey { .. }) => {}
+                        Some(ListUse::Whole) => {
+                            self.conflict(checker, list, "owned list");
+                            continue;
+                        }
+                    }
+                    let Some(ListUse::ByKey {
+                        dimensions, fields, ..
+                    }) = changed.lists.get_mut(list.text.as_str())
+                    else {
+                        continue;
+                    };
+                    match change {
+                        LineChange::Move(m) => {
+                            if !dimensions.insert(&m.dimension.text) {
+                                self.conflict(checker, &m.dimension, "entity dimension");
+                            } else if let Some(dimension) =
+                                resolver.line_dimension(checker, line, &m.dimension)
+                            {
+                                self.move_states(checker, resolver, dimension, m);
+                            }
+                        }
+                        LineChange::Assign { field, param } => {
+                            if !fields.insert(&field.text) {
+                                self.conflict(checker, field, "field");
+                            } else {
+                                self.line_assign(checker, line, field, param);
+                            }
+                        }
+                    }
+                }
+                StmtKind::Each { line, .. } => {
+                    checker.report(not_a_loop_line(self.path, line, None));
+                }
+                StmtKind::ForEach(each) => {
+                    let line = resolver.list(checker, &each.list);
+                    if line.is_some() {
+                        if changed.lists.contains_key(each.list.text.as_str()) {
+                            self.conflict(checker, &each.list, "owned list");
+                        } else {
+                            changed.lists.insert(&each.list.text, ListUse::Whole);
+                        }
+                    }
+                    if let Some(param) = self.params.get(each.line.text.as_str()) {
+                        checker.report(
+                            Diagnostic::new(
+                                Code::DuplicateParameter,
+                                self.path,
+                                each.line.span,
+                                format!(
+                                    "the entity of a `for each` needs a new name; `{}` is a \
+                                     parameter",
+                                    each.line.text
+                                ),
+                            )
+                            .with_found(each.line.text.clone())
+                            .with_related(
+                                self.path,
+                                param.name.span,
+                                "the parameter",
+                            ),
+                        );
+                    }
+                    let Some(line) = line else {
+                        continue;
+                    };
+                    if let Some(filter) = &each.filter {
+                        resolver.expr(checker, filter, &[], Some((&each.line.text, line)));
+                    }
+                    self.each_block(
+                        checker,
+                        resolver,
+                        &each.body,
+                        (&each.line, line),
+                        &mut LineChanged::default(),
+                    );
+                }
+                StmtKind::If(branch) => {
+                    // Conditions read the state before the step, so they may
+                    // mention dimensions the action moves (SPEC.md §7.14.6).
+                    resolver.expr(checker, &branch.cond, &[], None);
+                    let mut then = changed.clone();
+                    self.block(checker, resolver, &branch.then, &mut then, true);
+                    let mut otherwise = changed.clone();
+                    self.block(checker, resolver, &branch.otherwise, &mut otherwise, true);
+                    changed.merge(then);
+                    changed.merge(otherwise);
+                }
+                StmtKind::Fail(fail) => self.fail(checker, fail, None),
+            }
+        }
+    }
+
+    /// The members of a `for each` body (SPEC.md §7.14.4): changes of the
+    /// loop's line, `if` and `fail`.
+    fn each_block<'s>(
+        &self,
+        checker: &mut Checker<'_>,
+        resolver: &Resolver<'_>,
+        body: &'s [Stmt],
+        line: (&Name, &Decl),
+        changed: &mut LineChanged<'s>,
+    ) {
+        let (name, decl) = line;
+        for stmt in body {
+            match &stmt.kind {
+                StmtKind::Each { line: used, .. } if used.text != name.text => {
+                    checker.report(not_a_loop_line(self.path, used, Some(&name.text)));
+                }
+                StmtKind::Each {
+                    change: LineChange::Move(m),
+                    ..
+                } => {
+                    // A move is a filter; a dimension may have several
+                    // moves when their source sets are disjoint.
+                    let sources = changed.sources.entry(&m.dimension.text).or_default();
+                    let overlap = m
+                        .sources
+                        .iter()
+                        .find(|s| sources.contains(&s.text.as_str()));
+                    if let Some(state) = overlap {
+                        checker.report(
+                            Diagnostic::new(
+                                Code::ConflictingChange,
+                                self.path,
+                                m.dimension.span,
+                                format!(
+                                    "an entity in `{}` is moved twice in one step; the moves of \
+                                     one dimension inside `for each` need disjoint source states",
+                                    state.text
+                                ),
+                            )
+                            .with_found(m.dimension.text.clone()),
+                        );
+                        continue;
+                    }
+                    sources.extend(m.sources.iter().map(|s| s.text.as_str()));
+                    if let Some(dimension) = resolver.line_dimension(checker, decl, &m.dimension) {
+                        self.move_states(checker, resolver, dimension, m);
+                    }
+                }
+                StmtKind::Each {
+                    change: LineChange::Assign { field, param },
+                    ..
+                } => {
+                    if !changed.fields.insert(&field.text) {
+                        self.conflict(checker, field, "field");
+                    } else {
+                        self.line_assign(checker, decl, field, param);
+                    }
+                }
+                StmtKind::If(branch) => {
+                    resolver.expr(checker, &branch.cond, &[], Some((&name.text, decl)));
+                    let mut then = changed.clone();
+                    self.each_block(checker, resolver, &branch.then, line, &mut then);
+                    let mut otherwise = changed.clone();
+                    self.each_block(checker, resolver, &branch.otherwise, line, &mut otherwise);
+                    changed.merge(then);
+                    changed.merge(otherwise);
+                }
+                StmtKind::Fail(fail) => self.fail(checker, fail, Some(line)),
+                _ => checker.report(Diagnostic::new(
+                    Code::NotAllowedInForEach,
+                    self.path,
+                    stmt.span,
+                    format!(
+                        "inside `for each` only the loop's entity changes (`{}.dimension: From \
+                         -> To`, `{}.field = param`), with `if` and `fail`; move this out \
+                         of the loop",
+                        name.text, name.text
+                    ),
+                )),
+            }
+        }
+    }
+
+    /// The states of a move and the fields of its target (SPEC.md §7.12.3),
+    /// for a dimension of the aggregate or of a line.
+    fn move_states(
+        &self,
+        checker: &mut Checker<'_>,
+        resolver: &Resolver<'_>,
+        dimension: &Dimension,
+        m: &Move,
+    ) {
+        for state in m.sources.iter().chain([&m.target]) {
+            resolver.state(checker, dimension, state);
+        }
+        let known = |n: &Name| dimension.states.iter().any(|s| s.name.text == n.text);
+        let Some(target) = dimension
+            .states
+            .iter()
+            .find(|s| s.name.text == m.target.text)
+        else {
+            return;
+        };
+        let complete_states = m.sources.iter().all(known) && !dimension.has_broken_states;
+        let carried: HashSet<&str> = if complete_states {
+            let uncarried: Vec<&str> = uncarried(dimension, &m.sources, &m.target)
+                .iter()
+                .map(|f| f.name.text.as_str())
+                .collect();
+            target
+                .fields
+                .iter()
+                .map(|f| f.name.text.as_str())
+                .filter(|f| !uncarried.contains(f))
+                .collect()
+        } else {
+            target.fields.iter().map(|f| f.name.text.as_str()).collect()
+        };
+        self.supplies(
+            checker,
+            target,
+            &m.target,
+            &m.supplies,
+            &carried,
+            m.has_broken_supplies,
+        );
+    }
+
+    /// `lines[key].field = param` or `line.field = param`: a top-level
+    /// field of the entity (SPEC.md §7.14.3).
+    fn line_assign(&self, checker: &mut Checker<'_>, line: &Decl, field: &Name, param: &Name) {
+        let Some(declared) = line.fields.iter().find(|f| f.name.text == field.text) else {
+            if !line.has_broken_members {
+                let of = line.name.as_ref().map_or("", |n| n.text.as_str());
+                checker.report(
+                    Diagnostic::new(
+                        Code::UnknownField,
+                        self.path,
+                        field.span,
+                        format!("`{}` is not a field of entity `{of}`", field.text),
+                    )
+                    .with_expected(format!("a field of `{of}`"))
+                    .with_found(field.text.clone())
+                    .with_fix(suggestion(
+                        field,
+                        line.fields.iter().map(|f| f.name.text.as_str()),
+                    )),
+                );
+            }
+            return;
+        };
+        if declared.key.is_some() {
+            checker.report(reserved(
+                self.path,
+                field,
+                "assign key",
+                "changing the key of an entity is not supported yet; remove it and \
+                 append a new one",
+            ));
+            return;
+        }
+        self.assign(checker, declared, param);
+    }
+
+    /// `fail Name { field: value, }` (SPEC.md §7.15.2). `line` is the loop
+    /// line of the enclosing `for each` and its entity.
+    fn fail(&self, checker: &mut Checker<'_>, fail: &Fail, line: Option<(&Name, &Decl)>) {
+        if BUILT_IN_FAILURES.contains(&fail.name.text.as_str()) {
+            checker.report(reserved_failure(self.path, &fail.name));
+        }
+        let mut shape: Shape = Some(Vec::new());
+        let mut seen = Seen::new();
+        for payload in &fail.payload {
+            if let Some(first) = seen.add(&payload.field) {
+                checker.report(
+                    Diagnostic::new(
+                        Code::ConflictingChange,
+                        self.path,
+                        payload.field.span,
+                        format!(
+                            "payload field `{}` is given twice; give it once",
+                            payload.field.text
+                        ),
+                    )
+                    .with_found(payload.field.text.clone())
+                    .with_related(self.path, first, "first given here"),
+                );
+                shape = None;
+                continue;
+            }
+            let ty: Option<String> = match (&payload.of, line) {
+                (None, _) => self.param(checker, &payload.value).map(type_text),
+                (Some(field), Some((name, decl))) if name.text == payload.value.text => {
+                    let declared = decl.fields.iter().find(|f| f.name.text == field.text);
+                    if declared.is_none() && !decl.has_broken_members {
+                        let of = decl.name.as_ref().map_or("", |n| n.text.as_str());
+                        checker.report(
+                            Diagnostic::new(
+                                Code::UnknownField,
+                                self.path,
+                                field.span,
+                                format!("`{}` is not a field of entity `{of}`", field.text),
+                            )
+                            .with_expected(format!("a field of `{of}`"))
+                            .with_found(field.text.clone())
+                            .with_fix(suggestion(
+                                field,
+                                decl.fields.iter().map(|f| f.name.text.as_str()),
+                            )),
+                        );
+                    }
+                    declared.map(|f| type_text(&f.ty))
+                }
+                (Some(_), _) => {
+                    checker.report(not_a_loop_line(
+                        self.path,
+                        &payload.value,
+                        line.map(|(name, _)| name.text.as_str()),
+                    ));
+                    None
+                }
+            };
+            match (ty, &mut shape) {
+                (Some(ty), Some(fields)) => fields.push((payload.field.text.clone(), ty)),
+                _ => shape = None,
+            }
+        }
+        if let Some(fields) = &mut shape {
+            fields.sort();
+        }
+        self.raised.borrow_mut().insert(fail.name.span.start, shape);
+    }
+
+    /// A call `name(arg, ...)` of a private action of the same aggregate
     /// (SPEC.md §7.13.2).
     fn call(&self, checker: &mut Checker<'_>, call: &Call) {
         let arguments: Vec<Option<TypeRef>> = call
@@ -569,8 +1111,8 @@ impl Body<'_> {
             .iter()
             .map(|a| self.param(checker, a).cloned())
             .collect();
-        let entity = self.decl.name.as_ref().map_or("", |n| n.text.as_str());
-        let prefix = in_directory(directory(self.path), &format!("{entity}."));
+        let aggregate = self.decl.name.as_ref().map_or("", |n| n.text.as_str());
+        let prefix = in_directory(directory(self.path), &format!("{aggregate}."));
         let stem = format!("{prefix}{}", call.name.text);
         let Some(callee) = checker.siblings.get(&stem).copied() else {
             if checker.stems.contains(&stem) {
@@ -590,9 +1132,9 @@ impl Body<'_> {
                     Code::UnknownAction,
                     self.path,
                     call.name.span,
-                    format!("`{entity}` has no private action `{}`", call.name.text),
+                    format!("`{aggregate}` has no private action `{}`", call.name.text),
                 )
-                .with_expected(format!("a private action of `{entity}`"))
+                .with_expected(format!("a private action of `{aggregate}`"))
                 .with_found(call.name.text.clone())
                 .with_fix(suggestion(&call.name, private)),
             );
@@ -605,12 +1147,12 @@ impl Body<'_> {
                     self.path,
                     call.name.span,
                     format!(
-                        "`{entity}.{}` is a public action; an action can only call private \
+                        "`{aggregate}.{}` is a public action; an action can only call private \
                          actions, because a public action is a step of its own",
                         call.name.text
                     ),
                 )
-                .with_expected(format!("a private action of `{entity}`"))
+                .with_expected(format!("a private action of `{aggregate}`"))
                 .with_found(call.name.text.clone()),
             );
             return;
@@ -692,7 +1234,7 @@ impl Body<'_> {
         );
     }
 
-    /// A top-level field of the entity, or `E0224`.
+    /// A top-level field of the aggregate, or `E0224`.
     fn top_field(&self, checker: &mut Checker<'_>, name: &Name) -> Option<&Field> {
         if let Some(f) = self.decl.fields.iter().find(|f| f.name.text == name.text) {
             return Some(f);
@@ -711,11 +1253,11 @@ impl Body<'_> {
                 name.text, name.text
             )
         } else {
-            format!("`{}` is not a field of the entity", name.text)
+            format!("`{}` is not a field of the aggregate", name.text)
         };
         checker.report(
             Diagnostic::new(Code::UnknownField, self.path, name.span, message)
-                .with_expected("a field of the entity")
+                .with_expected("a field of the aggregate")
                 .with_found(name.text.clone())
                 .with_fix(suggestion(
                     name,
@@ -742,7 +1284,15 @@ impl Body<'_> {
         let Some(field) = self.top_field(checker, edit.field()) else {
             return;
         };
+        let owned = self.list(&field.name.text);
         match edit {
+            FieldEdit::Assign { field: name, .. } if owned.is_some() => checker.report(reserved(
+                self.path,
+                name,
+                "assign owned list",
+                "replacing an owned list in a change action is not supported yet; use \
+                 `append`, `remove`, `list[key]` or `for each`",
+            )),
             FieldEdit::Assign { param, .. } => self.assign(checker, field, param),
             FieldEdit::List {
                 field: name,
@@ -783,10 +1333,53 @@ impl Body<'_> {
                     );
                     return;
                 };
+                // An owned list removes by key (SPEC.md §7.14.3).
+                let key = owned
+                    .filter(|_| operation.text == "remove")
+                    .and_then(|line| line.fields.iter().find(|f| f.key.is_some()));
+                let (required, what) = match key {
+                    Some(key) => (&key.ty, " (the key of the entity)"),
+                    None => (element, ""),
+                };
+                // An entity without a key is reported where it is declared.
+                let keyless = owned.is_some() && operation.text == "remove" && key.is_none();
                 if let Some(ty) = self.param(checker, param)
-                    && !same_type(ty, element)
+                    && !keyless
+                    && !same_type(ty, required)
                 {
-                    self.mismatch(checker, param, format!("`{}`", type_text(element)), ty);
+                    self.mismatch(
+                        checker,
+                        param,
+                        format!("`{}`{what}", type_text(required)),
+                        ty,
+                    );
+                }
+                // A new line starts in the first state of every line
+                // dimension; nothing can supply fields there yet.
+                if let (Some(line), "append") = (owned, operation.text.as_str()) {
+                    let with_fields: Vec<String> = line
+                        .dimensions
+                        .iter()
+                        .filter_map(|d| Some((d, d.states.first()?)))
+                        .filter(|(_, first)| !first.fields.is_empty())
+                        .map(|(d, first)| format!("`{}` of `{}`", first.name.text, d.name.text))
+                        .collect();
+                    if !with_fields.is_empty() {
+                        checker.report(
+                            Diagnostic::new(
+                                Code::MissingField,
+                                self.path,
+                                operation.span,
+                                format!(
+                                    "an appended entity starts in the first state of every \
+                                     dimension, but {} has fields; put a state without fields \
+                                     first",
+                                    with_fields.join(", ")
+                                ),
+                            )
+                            .with_expected(with_fields.join(", ")),
+                        );
+                    }
                 }
             }
         }

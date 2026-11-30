@@ -3,7 +3,7 @@ import Entia.Core.Check
 /-!
 # Hand-elaborated conformance cases
 
-Core IR for some conformance cases and the showcase entity, checked with the
+Core IR for some conformance cases and the showcase aggregate, checked with the
 reference checker at build time (`#guard`). The conformance suite runs the
 reference checker on Rust-exported Core IR for every case (see `Main.lean`);
 these remain as fast build-time smoke tests.
@@ -20,8 +20,8 @@ def act (name : Name) (d : Nat) (sources : List Nat) (target : Nat)
     (guard : TagExpr := .lit true) : Action :=
   { name, moves := [⟨d, sources, target⟩], guard }
 
-/-- conformance/entities/order-showcase (actions in file name order) -/
-def orderShowcase : EntityDecl where
+/-- conformance/aggregates/order-showcase (actions in file name order) -/
+def orderShowcase : AggregateDecl where
   name := "Order"
   dims := [
     dim "lifecycle" ["Draft", "Placed", "Confirmed", "Cancelled"],
@@ -43,7 +43,7 @@ def orderShowcase : EntityDecl where
 #guard orderShowcase.summary == []
 
 /-- conformance/invariants/violated-with-counterexample -/
-def unguardedShipping : EntityDecl where
+def unguardedShipping : AggregateDecl where
   name := "Order"
   dims := [dim "lifecycle" ["Draft", "Confirmed", "Cancelled"],
            dim "fulfillment" ["NotShipped", "Shipped"]]
@@ -58,7 +58,7 @@ def unguardedShipping : EntityDecl where
     ship [fulfillment: NotShipped -> Shipped]]"]
 
 /-- conformance/invariants/guard-proves-invariant -/
-def guardedShipping : EntityDecl :=
+def guardedShipping : AggregateDecl :=
   { unguardedShipping with
     actions := [
       act "cancel" 0 [0, 1] 2 (.is 1 [0]),
@@ -68,7 +68,7 @@ def guardedShipping : EntityDecl :=
 #guard guardedShipping.summary == []
 
 /-- conformance/invariants/violated-in-initial-state -/
-def startsDone : EntityDecl where
+def startsDone : AggregateDecl where
   name := "Task"
   dims := [dim "lifecycle" ["Open", "Done"]]
   invariants := [⟨"startsDone", .is 0 [1]⟩]
@@ -77,7 +77,7 @@ def startsDone : EntityDecl where
 
 /-- One action moving two dimensions at once breaks a rule that single
 moves keep (conformance/actions/multi-dimension-move). -/
-def cancelAndShip : EntityDecl where
+def cancelAndShip : AggregateDecl where
   name := "Order"
   dims := [dim "lifecycle" ["Open", "Cancelled"], dim "fulfillment" ["NotShipped", "Shipped"]]
   actions := [
@@ -90,7 +90,7 @@ def cancelAndShip : EntityDecl where
 
 /-- `new` actions choose the start states; a delete action has no successor
 (conformance/actions/new-start-states, delete-action). -/
-def importedOrder : EntityDecl where
+def importedOrder : AggregateDecl where
   name := "Order"
   dims := [dim "lifecycle" ["Draft", "Placed", "Archived"]]
   creates := [{ name := "draft", start := [0] }, { name := "import", start := [1] }]
@@ -103,7 +103,7 @@ def importedOrder : EntityDecl where
 #guard importedOrder.initials == [[0], [1]]
 
 /-- conformance/invariants/dead-transition-warning -/
-def deadReview : EntityDecl where
+def deadReview : AggregateDecl where
   name := "Task"
   dims := [dim "lifecycle" ["Open", "Done"], dim "review" ["Pending", "Approved"]]
   actions := [

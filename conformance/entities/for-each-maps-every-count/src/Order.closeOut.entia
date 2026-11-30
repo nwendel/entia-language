@@ -1,0 +1,10 @@
+action Order.closeOut() when lifecycle is Confirmed {
+    for each line in lines {
+        if line.status is Picked {
+            line.status: Picked -> Shipped,
+        } else {
+            line.status: Open -> Cancelled,
+        },
+    },
+    fulfillment: Pending -> Shipped,
+}

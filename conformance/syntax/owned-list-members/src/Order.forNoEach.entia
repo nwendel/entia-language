@@ -1,0 +1,5 @@
+action Order.forNoEach() {
+    for line in lines {
+        line.status: Open -> Picked,
+    },
+}

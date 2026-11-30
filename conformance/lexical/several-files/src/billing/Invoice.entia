@@ -1,3 +1,3 @@
-entity Invoice {
+aggregate Invoice {
     number: String$,
 }

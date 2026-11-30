@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
 const USAGE: &str = "usage: entia-conformance --impl \"<command> [args]\" [--through E<n>] [--verbose] [<cases-dir>]";
-const MILESTONES: [&str; 5] = ["E0", "E1", "E2", "E3", "E4"];
+const MILESTONES: [&str; 6] = ["E0", "E1", "E2", "E3", "E4", "E5"];
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -31,6 +31,12 @@ struct Expected {
     column: Option<u64>,
     #[serde(default)]
     path: Option<Vec<Step>>,
+    /// The state an `E0300` reaches (SPEC.md §7.8.1, §7.14.7).
+    #[serde(default)]
+    found: Option<String>,
+    /// Whether an `E0300` goes through owned lists (SPEC.md §7.14.7).
+    #[serde(default)]
+    approximate: Option<bool>,
 }
 
 /// One counterexample step: an action and its moves (SPEC.md §7.8.1).
@@ -44,10 +50,19 @@ struct Step {
 #[derive(Deserialize, Clone, PartialEq, Eq, PartialOrd, Ord, Debug)]
 #[serde(deny_unknown_fields)]
 struct MoveStep {
-    dimension: String,
+    /// The owned list, for a change of its entities (SPEC.md §7.14.7).
+    #[serde(default)]
+    list: Option<String>,
+    #[serde(default)]
+    dimension: Option<String>,
     #[serde(default)]
     from: Option<String>,
-    to: String,
+    #[serde(default)]
+    to: Option<String>,
+    #[serde(default)]
+    entities: Option<String>,
+    #[serde(default)]
+    edit: Option<String>,
     /// The private actions that brought the move in (SPEC.md §7.13.5).
     #[serde(default)]
     via: Vec<String>,
@@ -274,6 +289,12 @@ fn actual_diagnostics(report: &Value, expected: &[Expected]) -> Vec<Expected> {
             .any(|e| e.code == code && e.column.is_some())
     };
     let pins_path = |code: &str| expected.iter().any(|e| e.code == code && e.path.is_some());
+    let pins_found = |code: &str| expected.iter().any(|e| e.code == code && e.found.is_some());
+    let pins_approximate = |code: &str| {
+        expected
+            .iter()
+            .any(|e| e.code == code && e.approximate.is_some())
+    };
     let mut out: Vec<Expected> = report["diagnostics"]
         .as_array()
         .map(Vec::as_slice)
@@ -288,9 +309,12 @@ fn actual_diagnostics(report: &Value, expected: &[Expected]) -> Vec<Expected> {
             Expected {
                 file: d["file"].as_str().unwrap_or("?").to_string(),
                 line: d["span"]["start"]["line"].as_u64().unwrap_or(0),
-                code,
                 column,
                 path,
+                found: pins_found(&code).then(|| d["found"].as_str().unwrap_or("").to_string()),
+                approximate: pins_approximate(&code)
+                    .then(|| d["approximate"].as_bool().unwrap_or(false)),
+                code,
             }
         })
         .collect();

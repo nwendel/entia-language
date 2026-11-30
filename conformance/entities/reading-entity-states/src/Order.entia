@@ -1,0 +1,28 @@
+aggregate Order {
+    lines: List<OrderLine>,
+    tags: List<String>,
+
+    lifecycle: state {
+        Draft {},
+        Confirmed {},
+    },
+
+    invariant plain {
+        status is Open,
+    },
+    invariant notOwned {
+        all tags.status is Open,
+    },
+    invariant unknownList {
+        any rows.status is Open,
+    },
+    invariant unknownDimension {
+        no lines.phase is Open,
+    },
+    invariant unknownState {
+        all lines.status is Open | Lost,
+    },
+    invariant fine {
+        no lines.status is Open or any lines.status is Open,
+    },
+}

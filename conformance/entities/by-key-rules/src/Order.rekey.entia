@@ -1,0 +1,3 @@
+action Order.rekey(lineId: String, other: String) {
+    lines[lineId].lineId = other,
+}

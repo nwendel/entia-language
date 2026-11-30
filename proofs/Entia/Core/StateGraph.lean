@@ -3,9 +3,9 @@ import Entia.Core.Syntax
 /-!
 # State-graph semantics (SPEC.md §7.4–§7.8, §7.12.5)
 
-TRUSTED DEFINITIONS: `AbsState`, `EntityDecl.initial`, `EntityDecl.initials`,
-`TagExpr.eval`, `Action.enabled`, `Action.fire`, `EntityDecl.changes`, `Step`,
-`Reachable`, `EntityDecl.Safe`. These are the semantics every checker is
+TRUSTED DEFINITIONS: `AbsState`, `AggregateDecl.initial`, `AggregateDecl.initials`,
+`TagExpr.eval`, `Action.enabled`, `Action.fire`, `AggregateDecl.changes`, `Step`,
+`Reachable`, `AggregateDecl.Safe`. These are the semantics every checker is
 measured against; review them like spec text.
 -/
 
@@ -15,18 +15,18 @@ namespace Entia.Core
 abbrev AbsState := List Nat
 
 /-- The default start state: every dimension in its first listed state (§7.6). -/
-def EntityDecl.initial (e : EntityDecl) : AbsState :=
+def AggregateDecl.initial (e : AggregateDecl) : AbsState :=
   e.dims.map fun _ => 0
 
 /-- §7.6: the start states of the `new` actions, or the default start state
-when the entity declares none. -/
-def EntityDecl.initials (e : EntityDecl) : List AbsState :=
+when the aggregate declares none. -/
+def AggregateDecl.initials (e : AggregateDecl) : List AbsState :=
   match e.creates with
   | [] => [e.initial]
   | cs => cs.map (·.start)
 
 /-- Well-formed abstract state: one in-range tag per dimension. -/
-def EntityDecl.WfState (e : EntityDecl) (σ : AbsState) : Prop :=
+def AggregateDecl.WfState (e : AggregateDecl) (σ : AbsState) : Prop :=
   σ.length = e.dims.length ∧
     ∀ (i : Nat) (h : i < σ.length) (h' : i < e.dims.length),
       σ[i] < e.dims[i].states.length
@@ -51,21 +51,21 @@ def Action.fire (a : Action) (σ : AbsState) : AbsState :=
   a.moves.foldl (fun σ m => σ.set m.dim m.target) σ
 
 /-- The change actions: the actions that are steps (delete actions are not, §7.12.7). -/
-def EntityDecl.changes (e : EntityDecl) : List Action :=
+def AggregateDecl.changes (e : AggregateDecl) : List Action :=
   e.actions.filter fun a => !a.delete
 
 /-- One step: exactly one enabled change action fires (§7.5, §7.12.5). -/
-inductive Step (e : EntityDecl) : AbsState → AbsState → Prop where
+inductive Step (e : AggregateDecl) : AbsState → AbsState → Prop where
   | fire (a : Action) (σ : AbsState) :
       a ∈ e.changes → a.enabled σ = true → Step e σ (a.fire σ)
 
 /-- §7.6: closure of the initial states under `Step`. -/
-inductive Reachable (e : EntityDecl) : AbsState → Prop where
+inductive Reachable (e : AggregateDecl) : AbsState → Prop where
   | init {σ} : σ ∈ e.initials → Reachable e σ
   | step {σ σ'} : Reachable e σ → Step e σ σ' → Reachable e σ'
 
 /-- §7.8: every invariant holds in every reachable state. -/
-def EntityDecl.Safe (e : EntityDecl) : Prop :=
+def AggregateDecl.Safe (e : AggregateDecl) : Prop :=
   ∀ σ, Reachable e σ → ∀ inv ∈ e.invariants, inv.expr.eval σ = true
 
 /-- Every dimension and state index an expression mentions is in range. -/
@@ -81,10 +81,10 @@ def Move.WfIn (dims : List Dimension) (m : Move) : Prop :=
   ∃ h : m.dim < dims.length,
     m.target < dims[m.dim].states.length ∧ ∀ s ∈ m.sources, s < dims[m.dim].states.length
 
-/-- Well-formed entity: what the front end guarantees before the model
+/-- Well-formed aggregate: what the front end guarantees before the model
 checker runs (SPEC §6.1, §7.1, §7.3, §7.12). Inputs that are not `Wf` are
 out of scope for the theorems and for differential testing. -/
-def EntityDecl.Wf (e : EntityDecl) : Prop :=
+def AggregateDecl.Wf (e : AggregateDecl) : Prop :=
   (∀ d ∈ e.dims, d.states ≠ []) ∧
   (∀ a ∈ e.actions, (∀ m ∈ a.moves, m.WfIn e.dims) ∧ a.guard.WfIn e.dims) ∧
   (∀ c ∈ e.creates, e.WfState c.start) ∧
@@ -96,23 +96,23 @@ def runPath : AbsState → List Action → Option AbsState
   | σ, [] => some σ
   | σ, a :: as => if a.enabled σ then runPath (a.fire σ) as else none
 
-theorem initial_wf (e : EntityDecl) (hw : e.Wf) {σ : AbsState} (h : σ ∈ e.initials) :
+theorem initial_wf (e : AggregateDecl) (hw : e.Wf) {σ : AbsState} (h : σ ∈ e.initials) :
     e.WfState σ := by
   cases hc : e.creates with
   | nil =>
-    simp only [EntityDecl.initials, hc, List.mem_singleton] at h
+    simp only [AggregateDecl.initials, hc, List.mem_singleton] at h
     subst h
-    refine ⟨by simp [EntityDecl.initial], ?_⟩
+    refine ⟨by simp [AggregateDecl.initial], ?_⟩
     intro i h h'
-    simp only [EntityDecl.initial, List.getElem_map]
+    simp only [AggregateDecl.initial, List.getElem_map]
     have hne := hw.1 _ (List.getElem_mem h')
     exact List.length_pos_iff.mpr hne
   | cons c cs =>
-    simp only [EntityDecl.initials, hc] at h
+    simp only [AggregateDecl.initials, hc] at h
     obtain ⟨c', hc', rfl⟩ := List.mem_map.1 h
     exact hw.2.2.1 c' (by rw [hc]; exact hc')
 
-theorem fire_wf (e : EntityDecl) :
+theorem fire_wf (e : AggregateDecl) :
     ∀ (ms : List Move) (σ : AbsState), (∀ m ∈ ms, m.WfIn e.dims) → e.WfState σ →
       e.WfState (ms.foldl (fun σ m => σ.set m.dim m.target) σ)
   | [], σ, _, h => h
@@ -128,20 +128,20 @@ theorem fire_wf (e : EntityDecl) :
     · subst_vars; exact htgt
     · exact hin i (by simpa using h) h'
 
-theorem step_preserves_wf (e : EntityDecl) (hw : e.Wf) {σ σ' : AbsState}
+theorem step_preserves_wf (e : AggregateDecl) (hw : e.Wf) {σ σ' : AbsState}
     (hσ : e.WfState σ) (hs : Step e σ σ') : e.WfState σ' := by
   cases hs with
   | fire a _ ha _ =>
     have ha' : a ∈ e.actions := (List.mem_filter.1 ha).1
     exact fire_wf e a.moves σ (hw.2.1 a ha').1 hσ
 
-theorem reachable_wf (e : EntityDecl) (hw : e.Wf) {σ : AbsState}
+theorem reachable_wf (e : AggregateDecl) (hw : e.Wf) {σ : AbsState}
     (hr : Reachable e σ) : e.WfState σ := by
   induction hr with
   | init h => exact initial_wf e hw h
   | step _ hs ih => exact step_preserves_wf e hw ih hs
 
-theorem runPath_reachable (e : EntityDecl) :
+theorem runPath_reachable (e : AggregateDecl) :
     ∀ (path : List Action) (σ σ' : AbsState),
       Reachable e σ → (∀ a ∈ path, a ∈ e.changes) →
       runPath σ path = some σ' → Reachable e σ'

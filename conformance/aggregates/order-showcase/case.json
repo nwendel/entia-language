@@ -1,0 +1,13 @@
+{
+  "milestone": "E3",
+  "spec": [
+    "3",
+    "4",
+    "5",
+    "7",
+    "7.12"
+  ],
+  "description": "The CONTEXT.md showcase, trimmed to the aggregates track: values, references, three dimensions, invariants that hold, and every mutation as an action beside the aggregate (new, change with moves and field edits, delete).",
+  "verdict": "accepted",
+  "diagnostics": []
+}

@@ -1,0 +1,17 @@
+{
+  "milestone": "E5",
+  "spec": [
+    "7.14.1",
+    "5"
+  ],
+  "description": "Values are immutable: a state dimension in a value is E0239 and points to `entity`.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0239",
+      "file": "Money.entia",
+      "line": 4,
+      "column": 5
+    }
+  ]
+}

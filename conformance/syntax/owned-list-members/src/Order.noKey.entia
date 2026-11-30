@@ -1,0 +1,3 @@
+action Order.noKey() {
+    lines[].status: Open -> Picked,
+}

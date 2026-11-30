@@ -6,7 +6,7 @@ job onPaymentEvent on payments.PaymentChanged runs as system uses Db, Time {
     match event.change {
         Authorized => {
             order.recordAuthorization(event.payment)?,
-            order.confirm(now())?, // GAP G12: second action on the same entity in one command
+            order.confirm(now())?, // GAP G12: second action on the same aggregate in one command
         },
         Captured => order.recordCapture()?,
         Voided => order.recordVoid()?,

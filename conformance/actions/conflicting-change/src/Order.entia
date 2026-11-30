@@ -1,4 +1,4 @@
-entity Order {
+aggregate Order {
     number: String,
     note: Option<String>,
     lines: List<Int>,

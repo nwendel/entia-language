@@ -1,0 +1,3 @@
+action OrderLine.pick() {
+    status: Open -> Picked,
+}

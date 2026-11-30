@@ -1,0 +1,4 @@
+value Basket {
+    first: OrderLine,
+    all: List<OrderLine>,
+}

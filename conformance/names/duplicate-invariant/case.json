@@ -3,7 +3,7 @@
   "spec": [
     "6.1"
   ],
-  "description": "Invariant names are unique within an entity.",
+  "description": "Invariant names are unique within an aggregate.",
   "verdict": "rejected",
   "diagnostics": [
     {

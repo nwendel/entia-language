@@ -1,0 +1,42 @@
+{
+  "milestone": "E5",
+  "spec": [
+    "7.14.2",
+    "7.14.5",
+    "7.3"
+  ],
+  "description": "An entity dimension is read only through `all` / `any` / `no` (a plain `is` is E0205); the list must be an owned list (E0224), the dimension and states must exist (E0205, E0206).",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0205",
+      "file": "Order.entia",
+      "line": 11,
+      "column": 9
+    },
+    {
+      "code": "E0224",
+      "file": "Order.entia",
+      "line": 14,
+      "column": 13
+    },
+    {
+      "code": "E0224",
+      "file": "Order.entia",
+      "line": 17,
+      "column": 13
+    },
+    {
+      "code": "E0205",
+      "file": "Order.entia",
+      "line": 20,
+      "column": 18
+    },
+    {
+      "code": "E0206",
+      "file": "Order.entia",
+      "line": 23,
+      "column": 36
+    }
+  ]
+}

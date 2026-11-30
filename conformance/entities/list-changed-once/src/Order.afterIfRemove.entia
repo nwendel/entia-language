@@ -1,0 +1,8 @@
+action Order.afterIfRemove(lineId: String) {
+    if lifecycle is Draft {
+        lines[lineId].status: Open -> Picked,
+    } else {
+        lines.remove(lineId),
+    },
+    lines[lineId].status: Picked -> Shipped,
+}
