@@ -13,7 +13,7 @@ Sections marked **[Lean]** have a theorem statement in `proofs/`.
 Milestones referenced below: **E0** groundwork (this spec, lexer, harness,
 Lean Core v0), **E1** parse + format + type-check values and entities, **E2**
 state model checker with counterexample paths, **E3** actions replace
-transitions.
+transitions, **E4** private actions (proposed, §7.13).
 
 ---
 
@@ -101,14 +101,16 @@ state_set     = UpperName { "|" UpperName } ;
 
 invariant     = "invariant" lowerName "{" tag_expr "," "}" ;
 
-action_decl   = "action" UpperName "." lowerName params action_body ;
+action_decl   = [ "private" ] "action" UpperName "." lowerName params action_body ;
+                (* `private`: E4, §7.13 *)
 params        = "(" [ param { "," param } [ "," ] ] ")" ;
 param         = lowerName ":" type ;
 action_body   = [ "when" tag_expr ] "{" { change_member "," } "}"   (* change *)
               | "new" "{" { new_member "," } "}"                  (* creation *)
               | "delete" [ "when" tag_expr ] ;                    (* deletion *)
                 (* `requires` / `where` after the parameters parse as E0900, §9 *)
-change_member = move | assign | list_edit ;
+change_member = move | assign | list_edit | call ;
+call          = lowerName "(" [ lowerName { "," lowerName } [ "," ] ] ")" ; (* E4, §7.13.2 *)
 move          = lowerName ":" state_set "->" UpperName [ supplies ] ;
 assign        = lowerName "=" lowerName ;                  (* field = param *)
 list_edit     = lowerName "." lowerName "(" lowerName ")" ; (* field.append(param) *)
@@ -447,6 +449,89 @@ construction; the language server lists an entity's actions as the files
 entity had a member dropped for a syntax error, unknown-dimension and
 unknown-field reports in its actions are skipped (cascade, §3.4).
 
+7.13 **Private actions (decided 2026-11-30, E4; not implemented).** A
+**private action** is a helper: a change action that only other actions can
+call, that is never a step of its own, and after which nothing is checked.
+It uses the action syntax with the marker `private` in front:
+
+```
+// sales/Order.stopFulfillment.entia
+private action Order.stopFulfillment(note: String) {
+    fulfillment: Picking | Packed -> Stopped { note: note, },
+}
+
+// sales/Order.cancel.entia
+action Order.cancel(reason: String) when lifecycle is Placed {
+    lifecycle: Placed -> Cancelled { reason: reason, },
+    stopFulfillment(reason),
+}
+```
+
+An action without `private` is **public**. Only public actions are steps
+(§7.5), only public actions can be called by commands (a later milestone),
+and invariants (§7.8) and, later, data rules are checked only in the states
+between public actions. The marker `private` is not a keyword: it is a
+lowerName that acts as a marker only in front of `action` at the start of a
+file, as `new` and `delete` do after a parameter list.
+
+7.13.1 **Forms.** A private action is a change action (§7.12.2–§7.12.3):
+it has an optional `when`, moves and field edits. `private` together with
+`new` or `delete` is reserved (`E0900 not-yet-supported`, construct
+`private new` / `private delete`, at the marker). Private actions follow
+every rule of §7.12 for their own body, file name and place (§7.12.9).
+
+7.13.2 **Calls.** A change action's body (public or private) may contain
+**calls** `name(arg, ...)`, one body member each. A call names a private
+action of the same entity, without the entity prefix (`E0228
+unknown-action`, at the name, with a `fix` to the closest private action
+name as in §5.2). Naming a public action is `E0229 calls-public-action`, at
+the name: a public action is a step, and steps do not nest. Arguments are
+the caller's parameters (§7.12.1, `E0225`) and match the callee's
+parameters by position: the count must be equal (`E0230
+argument-count`, at the call, with the callee's count in `expected`), and
+each argument's type must be the parameter's type (`E0226`). A `new` body
+cannot contain calls yet (`E0900`, construct `call in new action`).
+
+7.13.3 **Expansion: a call is pasted in, not run in sequence.** The
+**expansion** of a change action is its own moves and field edits plus the
+expansions of the actions it calls, with each callee's parameters replaced
+by the call's arguments, written in body order with each call replaced by
+its callee's expansion. Its guard is the conjunction of its own `when` and
+the guards of the expansions it calls. A public action's step (§7.12.5) is
+its expansion: every guard and every move source reads the state **before**
+the public action, and all moves of the expansion fire at once. There is no
+state "after" a private action.
+
+The rules that §7.12.3 states for one action apply to the whole expansion:
+a dimension moves at most once and a field is edited at most once (`E0222`,
+at the second one in expansion order; when it lies inside a callee, at the
+call that brings it in, with the first one in `related`), and no `when` in
+the expansion mentions a dimension that the expansion moves (`E0207`, at the
+`is` atom when it is in the caller's own `when`, otherwise at the call that
+brings it in). Because of these rules the order of moves and calls in a body
+does not change the step. **[Lean]**
+
+7.13.4 **No recursion.** The calls of an entity's actions must not form a
+cycle (`E0231 recursive-action`, at the call that closes the cycle, in the
+file of the first action of the cycle in action order, with the other calls
+of the cycle in `related`). Each cycle is reported once. Without cycles the
+expansion is finite. **[Lean]** An action on a cycle, and every action that
+calls one, is not expanded and not checked further.
+
+7.13.5 **Checking.** The model checker (§7.6–§7.9) sees only the public
+change actions, each as its expansion, tried in action order (§7.12.8;
+private actions are skipped). Private actions get no `W0302`. A private
+action that no public action's expansion includes is `W0303
+unused-private-action`, at the action's name after the dot. In an `E0300`
+counterexample, a move that a callee wrote carries `"via"`: the dotted names
+of the private actions from the public action down to the one that wrote the
+move (`["Order.stopFulfillment"]`). Moves are listed in expansion order. A path
+never contains a private action as a step.
+
+7.13.6 **Errors in callees.** A call to a private action whose header or
+body has an error is not checked for `E0222` or `E0207`, and the caller is
+not model-checked; the root error is reported in the callee's file.
+
 ## 8. Formatting
 
 8.1 `entia format <path>...` rewrites each `.entia` file (directories are
@@ -598,9 +683,14 @@ report new diagnostics (for example `E0300` with a different path, §7.12.6).
 | E0225 | unknown-parameter | 7.12.1 | E3 |
 | E0226 | type-mismatch | 7.12.2–7.12.4 | E3 |
 | E0227 | unknown-operation | 7.12.2 | E3 |
+| E0228 | unknown-action | 7.13.2 | E4 (proposed) |
+| E0229 | calls-public-action | 7.13.2 | E4 (proposed) |
+| E0230 | argument-count | 7.13.2 | E4 (proposed) |
+| E0231 | recursive-action | 7.13.4 | E4 (proposed) |
 | E0300 | invariant-violated | 7.8 | E2 |
 | W0301 | unreachable-state | 7.9 | E2 |
 | W0302 | dead-action | 7.9 | E2 (transitions until E3) |
+| W0303 | unused-private-action | 7.13.5 | E4 (proposed) |
 | E0900 | not-yet-supported | 9 | E1 |
 | E0999 | not-yet-implemented | — | retired in E1 |
 
@@ -665,6 +755,17 @@ path a run of enabled change actions from the named initial state ending in
 a violating state) and renders the diagnostics of §7.8–§7.9 from it, so both
 implementations produce identical reports. `proofs/Main.lean` (`entia-ref`)
 is the Lean reference implementation of this interface.
+
+Proposed for E4 (§7.13): Core v2 gives each change action `private : Bool`
+and `calls : [ActionIndex]`; the model checker runs on the flattened entity
+whose actions are the expansions of the public change actions. Theorems,
+proved in `proofs/Entia/Proposed/PrivateActions.lean`:
+- `fire_perm`, `moves_all_perm`: without a dimension moved twice, the order
+  of moves (and so of calls) does not change the step.
+- `expand_stable`, `expand_total`: without call cycles, expansion is finite.
+- `step_iff`: every step of the flattened entity is the expansion of a
+  public action, so `check_sound`, `check_complete` and
+  `counterexample_valid` apply to entities with private actions unchanged.
 
 Theorem statements (all proved; see `proofs/Entia/Core/StateGraph.lean` and
 `proofs/Entia/Core/Check.lean`):

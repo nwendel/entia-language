@@ -78,6 +78,18 @@ forward; the phase list below stays the full map.
       moves, delete actions and several start states. New codes
       E0220–E0227; E0214 retired.
 
+- [ ] E4 Private actions (designed 2026-11-30, SPEC §7.13, implementation
+      waits for Niklas's OK): `private action Entity.name` helpers, calls
+      `name(args)` in change-action bodies, expansion (pasted in, one
+      step), E0228–E0231, W0303, `via` on counterexample moves; Core v2
+      adds `private` and `calls` to actions, and the Lean reference checker
+      runs on the flattened entity. Lean: `fire_perm`, `expand_stable`,
+      `expand_total`, `step_iff` already proved in
+      `proofs/Entia/Proposed/PrivateActions.lean`; on approval the
+      definitions move into Core as trusted definitions. Exit: every case
+      passes on both implementations, no `sorry`, differential test covers
+      calls and expansion conflicts.
+
 Composed views (4.4a) can run any time after E3 if Niklas wants them
 early; the editor half waits for the LSP.
 

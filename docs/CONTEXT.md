@@ -57,9 +57,9 @@ shared/server/client placement.
   cautionary tale).
 - Groups are coarse business areas (~5–20 per app; ~20 at Blåappen scale), for
   enforcement: entity ownership (only the owning group's commands mutate its
-  entities) and declared acyclic dependencies (`may use`). Reads mostly free;
-  owning group can mark fields private. Organization/browsing is NOT groups'
-  job.
+  entities) and declared acyclic dependencies (`may use`). Reads mostly free
+  (whether an owning group can hide fields is an open question).
+  Organization/browsing is NOT groups' job.
 - Browsing is always dynamic: the language server computes views (by group,
   entity, relationship, task); named saved views shareable and double as AI
   context. CI bot summarizes structural changes in PRs (new dependencies,
@@ -248,6 +248,45 @@ command confirmOrder(id: Order.id) requires confirmOrders {
   group (other groups could add mutation paths); separate `change`,
   `create` and `delete` keywords (superseded the same day by one `action`
   keyword with `new` / `delete` markers).
+
+### Private actions (decided 2026-11-30, implementation pending)
+
+Niklas: private actions "were basically helpers without introducing a new
+concept since they have basically the same syntax, and an invariant isn't
+checked after a private action"; "if that can cause confusion then suggest
+alternatives".
+
+- A **private action** is a helper: a change action marked `private` in
+  front of `action`. Same file layout and rules as any action. Actions
+  without the marker are **public**. Keyword: Niklas first picked `helper`,
+  then settled on `private` "for now" (2026-11-30) once it was clear that
+  private fields are not a decided feature (see Open questions); `helper`
+  and an underscore name (`Order._x`) were the alternatives.
+- Only public actions are steps, only public actions are callable from
+  commands, and invariants (later also data rules) are checked only between
+  public actions.
+- A call is a body member `name(arg, ...)`: positional arguments, each one
+  of the caller's parameters, to a private action of the same entity.
+  Calling a public action is an error (steps do not nest).
+- **Pasted in, not run in sequence** (the point that avoids confusion): a
+  public action's step is its expansion, its own moves and edits plus those
+  of everything it calls, all reading the state before the step and firing
+  at once. There is no state "after a private action", so "invariants are
+  not checked after it" needs no special rule. The one-move-per-dimension
+  and one-edit-per-field rule (E0222) and E0207 apply to the whole
+  expansion, so the order of moves and calls never matters (proved in
+  Lean). Rejected: sequential calls, where helpers would see each other's
+  moves; that creates hidden in-between states, chains moves (A to B to C),
+  and gains nothing a declarative body can use.
+- Call cycles are an error (E0231), so expansion is finite (proved).
+- Private `new` and `delete` actions, and calls from `new` actions, are
+  reserved for later.
+- Checker: steps are the expansions of public actions; counterexample paths
+  list only public actions, with `via` on moves a helper wrote; an unused
+  private action is W0303. New codes E0228 to E0231.
+- Spec: SPEC §7.13. Lean: `proofs/Entia/Proposed/PrivateActions.lean`
+  (`fire_perm`, `expand_stable`, `expand_total`, `step_iff`, all proved,
+  no `sorry`). Implementation is milestone E4, not started.
 
 ## Permissions and identity
 
@@ -873,6 +912,12 @@ every soundness-relevant spec section gets a Lean theorem statement;
 budgets are CI invariants; production backend never in the AI loop.
 
 ## Open questions
+
+Field visibility across groups (moved here 2026-11-30, was a line in
+"Groups, files, browsing"): may an owning group mark fields private so
+other groups cannot read them? Not decided, not in SPEC. If adopted, note
+that `private` already marks private actions (helpers that are not steps),
+so a different word or a clear shared meaning is needed.
 
 Reusable entity parts (proposed 2026-11-29, not confirmed): a standalone
 `machine` used as a dimension type, invariants proved once, users may only
