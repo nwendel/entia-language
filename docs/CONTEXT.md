@@ -23,7 +23,9 @@ Core principles:
   sanctioned list: id, url, http).
 - Everything checkable is checked at compile time. Enforcement hierarchy:
   unrepresentable by types > proven over the graph > checked at the declared
-  edge. Nothing below (no mid-body business-rule failures).
+  edge. Commands are all-or-nothing: a failing action aborts the command
+  and nothing is saved (2026-11-30; replaces "no mid-body business-rule
+  failures", which cannot hold across several aggregates).
 - Explicit code over generation; declarative rules fence the explicit code
   (~70% declarative / 30% imperative).
 - The AI edit→check loop is the primary performance metric of the language.
@@ -263,6 +265,31 @@ something else, with some kind of saga support".
   as its own construct with saga support (steps with compensations)
   built into the language (Niklas, 2026-11-30), not a single command.
   Not designed.
+
+### Guarantee levels and data rules (decided 2026-11-30)
+
+From the stress test (`examples/stress/GAPS.md`, G1 and G3). Niklas: level
+split "sounds good"; data rules "go with that you think, but this might
+have to change in the future". Directions only; no SPEC section yet.
+
+- **Three guarantee levels**, stated openly so nobody expects more than
+  the language delivers:
+  1. Rules inside one aggregate: proved at compile time (tag invariants
+     by the model checker; data rules as below).
+  2. Rules across aggregates touched by one command: declared on the
+     command, checked when it commits; a broken rule is a typed failure
+     and nothing is saved.
+  3. Rules across deployables (the later saga work): a declared
+     reconciliation check that runs afterwards and alerts on drift
+     (example: `examples/stress/inventory/reservationDrift.entia`).
+- **Data rules** (`reserved <= onHand`): checked locally per action, not
+  by state exploration. For each action and each rule of its aggregate
+  the compiler proves "rule before, and the action did not fail, implies
+  rule after". Decidable for linear integer and decimal arithmetic over
+  the aggregate's own fields, so the checker stays finite. Rules outside
+  that fragment are checked at runtime after the action (typed failure),
+  and the compiler reports which rules fell back. Provisional: Niklas
+  expects this may change. Needs expressions in Core first (G6).
 - Loading from the database bypasses actions: hydration writes the stored
   properties directly. That is runtime machinery, not user code, and not
   expressible in Entia. Consequence: stored data is trusted to have been
@@ -1067,10 +1094,10 @@ budgets are CI invariants; production backend never in the AI loop.
 
 Stress test (2026-11-30): `examples/stress/` writes a full order flow in the
 syntax Entia should have; `examples/stress/GAPS.md` lists 22 gaps. Decisions
-it asks for before commands are specified: consistency tiers for
-cross-aggregate rules (G1); data rules checked locally per action in linear
-arithmetic (G3). G5 (ownership) and the all-or-nothing part of G2 are
-decided in "Commands coordinate across groups".
+it asked for are now recorded: G5 (ownership) and the all-or-nothing part
+of G2 in "Commands coordinate across groups", G1 and G3 in "Guarantee
+levels and data rules". The other gaps (G4, G6 to G22) are open design
+work.
 
 Field visibility across groups (moved here 2026-11-30, was a line in
 "Groups, files, browsing"): may an owning group mark fields private so

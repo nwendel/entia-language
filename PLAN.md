@@ -218,17 +218,23 @@ is breadth, not risk.
       warnings, "what does X unlock" query.
 - [ ] 2.3 State reachability model checker: combination invariants proved over
       the transition graph; counterexample paths in diagnostics.
-- [ ] 2.4 Preconditions evaluated at the command edge; typed rejections; no
-      mid-body rule failure.
+- [ ] 2.4 Commands are all-or-nothing (decided 2026-11-30, CONTEXT "Commands
+      coordinate across groups"): every action call returns a typed result,
+      a failure aborts the command and nothing is saved. Tag guards (`when`)
+      stay visible to clients as can-checks.
 - [ ] 2.5 Diagnostics v1: structured JSON, root-cause-first, cascades
       collapsed, one-click fixes; token-lean output mode.
 - [ ] 2.6 Proof: state abstraction soundness (commands change state only via
       declared transitions; data guards over-approximated) and model-checker
       correctness (accept => no reachable invariant violation; counterexamples
       are real paths in the abstraction).
-- [ ] 2.7 Proof: preconditions at the edge (every aggregate write happens after
-      its permission and precondition checks passed; no mid-body rule
-      failure).
+- [ ] 2.7 Proof: no partial write (a command commits all its action effects
+      or none; every aggregate write happens after its permission check).
+      Replaces "no mid-body rule failure" (2026-11-30).
+- [ ] 2.9 Data rules checked locally per action (decided 2026-11-30, CONTEXT
+      "Guarantee levels and data rules"; provisional): SPEC section, linear
+      arithmetic fragment, runtime fallback with a report, Lean statement
+      `action_preserves_rules`. Needs expressions in Core.
 - [ ] 2.8 Verified checkers in Lean: Core type checker and invariant checker,
       run by `entia build` on the exported Core IR. A bug in the Rust checker
       can then never reach a production build.
