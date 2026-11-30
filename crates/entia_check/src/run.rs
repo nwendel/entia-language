@@ -1,0 +1,624 @@
+//! The run form of a checked program (SPEC.md §11.3): Core with the data
+//! that execution needs. Every public action is given as its expansion
+//! (SPEC.md §7.13.3) with parameters, field edits, supplied and carried
+//! state fields and failure payloads; commands are given with their
+//! literals typed. The code generator (`entia_codegen`) compiles this form.
+
+use crate::File;
+use crate::core::{self, Declared, Dimension, EntityDecl, Field, Names, TagExpr, Ty, ValueDecl};
+use entia_syntax::ast::{
+    Action as AstAction, ActionKind, Command, FieldEdit, FieldInit, LineChange, Literal,
+    LiteralKind, Move as AstMove, Stmt as AstStmt, StmtKind,
+};
+use serde::Serialize;
+use std::collections::HashMap;
+
+/// A value an action writes: a parameter, or a parameter wrapped into an
+/// `Option` field (SPEC.md §7.12.2).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Val {
+    Param(usize),
+    Some(usize),
+}
+
+/// How a field of a target state is filled (SPEC.md §7.12.3).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Fill {
+    Param(usize),
+    /// The field of the same name in the state the dimension is in.
+    Carry,
+}
+
+/// A failure payload value (SPEC.md §7.15.2).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Payload {
+    Param(usize),
+    /// A field of the loop's entity, by index.
+    Entity(usize),
+}
+
+/// A member of an expanded body. Inside `ForEach`, `Move` and `Set` change
+/// the loop's entity and a `Move` is a filter (SPEC.md §7.14.4). `list`
+/// indexes the aggregate's owned lists; `field` its fields (in `At` and
+/// `ForEach`, the entity's fields).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Stmt {
+    Move {
+        dim: usize,
+        sources: Vec<usize>,
+        target: usize,
+        fill: Vec<Fill>,
+    },
+    Set {
+        field: usize,
+        value: Val,
+    },
+    /// `field.append(param)` on a list that is not owned.
+    Append {
+        field: usize,
+        param: usize,
+    },
+    /// `field.remove(param)` on a list that is not owned.
+    Remove {
+        field: usize,
+        param: usize,
+    },
+    /// `lines.append(param)` on an owned list.
+    Add {
+        list: usize,
+        param: usize,
+    },
+    /// `lines.remove(key)` on an owned list.
+    Drop {
+        list: usize,
+        key: usize,
+    },
+    /// `lines[key].change`: `change` is a `Move` or a `Set` on the entity.
+    At {
+        list: usize,
+        key: usize,
+        change: Box<Stmt>,
+    },
+    ForEach {
+        list: usize,
+        body: Vec<Stmt>,
+    },
+    If {
+        cond: TagExpr,
+        then: Vec<Stmt>,
+        #[serde(rename = "else")]
+        otherwise: Vec<Stmt>,
+    },
+    Fail {
+        name: String,
+        payload: Vec<(String, Payload)>,
+    },
+}
+
+/// A public change or delete action as its expansion.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Action {
+    pub name: String,
+    pub params: Vec<Field>,
+    pub delete: bool,
+    /// The guards of the expansion, in expansion order; all must hold.
+    pub guards: Vec<TagExpr>,
+    pub body: Vec<Stmt>,
+}
+
+/// The start state of one dimension and the parameter of each of its fields.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Start {
+    pub state: usize,
+    pub fields: Vec<usize>,
+}
+
+/// A `new` action: the value of every field and the start of every
+/// dimension (SPEC.md §7.12.4).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Create {
+    pub name: String,
+    pub params: Vec<Field>,
+    pub fields: Vec<Val>,
+    pub start: Vec<Start>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Aggregate {
+    pub name: String,
+    pub fields: Vec<Field>,
+    pub dims: Vec<Dimension>,
+    /// The owned lists, as indices into `fields`.
+    pub lists: Vec<usize>,
+    pub creates: Vec<Create>,
+    /// The public change and delete actions, in action order.
+    pub actions: Vec<Action>,
+}
+
+/// A literal, typed by the parameter it is given for (SPEC.md §7.16.3).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Lit {
+    Bool(bool),
+    Int(i64),
+    /// A `String`, `Decimal`, `Date` or `Instant`, as its text.
+    Text(String),
+    None,
+    Some(Box<Lit>),
+    List(Vec<Lit>),
+    /// A value or an entity: its fields in declaration order.
+    Record(Vec<Lit>),
+    /// A reference to the aggregate of a let, by the let's index.
+    Ref(usize),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Step {
+    /// `let x = Aggregate.create(args)`: `bind` is the let's index.
+    Create {
+        bind: usize,
+        aggregate: usize,
+        create: usize,
+        args: Vec<Lit>,
+    },
+    /// `x.action(args)`.
+    Call {
+        target: usize,
+        aggregate: usize,
+        action: usize,
+        args: Vec<Lit>,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct RunCommand {
+    pub name: String,
+    /// Per let, the index of its aggregate.
+    pub lets: Vec<usize>,
+    pub steps: Vec<Step>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize)]
+pub struct Program {
+    pub values: Vec<ValueDecl>,
+    pub entities: Vec<EntityDecl>,
+    pub aggregates: Vec<Aggregate>,
+    pub commands: Vec<RunCommand>,
+}
+
+/// Elaborates an accepted program into its run form. Panics on a program
+/// the checker rejected.
+pub fn elaborate(files: &[File<'_>]) -> Program {
+    let declared: Declared<'_> = files
+        .iter()
+        .filter_map(|f| Some((f.path, f.syntax.decl.as_ref()?)))
+        .filter_map(|(path, d)| d.name.as_ref().map(|n| (n.text.as_str(), (path, d))))
+        .collect();
+    let core = core::elaborate(files).program;
+    let mut program = Program {
+        values: core.values,
+        entities: core.entities,
+        aggregates: Vec::new(),
+        commands: Vec::new(),
+    };
+    for aggregate in &core.aggregates {
+        let actions: Vec<&AstAction> = files
+            .iter()
+            .filter_map(|f| f.syntax.action.as_ref())
+            .filter(|a| a.aggregate.text == aggregate.name)
+            .collect();
+        let by_name: HashMap<&str, &AstAction> =
+            actions.iter().map(|a| (a.name.text.as_str(), *a)).collect();
+        let lists: Vec<usize> = aggregate
+            .lists
+            .iter()
+            .map(|l| core::position(aggregate.fields.iter().map(|f| &f.name), &l.name))
+            .collect();
+        let cx = Cx {
+            declared: &declared,
+            names: Names {
+                dims: &aggregate.dims,
+                lists: &aggregate.lists,
+            },
+            fields: &aggregate.fields,
+            entities: &program.entities,
+            by_name: &by_name,
+        };
+        let mut creates = Vec::new();
+        let mut run_actions = Vec::new();
+        for action in &actions {
+            let params = cx.params(action);
+            let env: Env<'_> = action
+                .params
+                .iter()
+                .enumerate()
+                .map(|(i, p)| (p.name.text.as_str(), i))
+                .collect();
+            match action.kind {
+                ActionKind::New => creates.push(cx.create(action, params, &env)),
+                _ if action.private.is_some() => {}
+                kind => {
+                    let mut guards = Vec::new();
+                    let body = cx.expand(action, &env, &params, &mut guards);
+                    run_actions.push(Action {
+                        name: action.name.text.clone(),
+                        params,
+                        delete: kind == ActionKind::Delete,
+                        guards,
+                        body,
+                    });
+                }
+            }
+        }
+        program.aggregates.push(Aggregate {
+            name: aggregate.name.clone(),
+            fields: aggregate.fields.clone(),
+            dims: aggregate.dims.clone(),
+            lists,
+            creates,
+            actions: run_actions,
+        });
+    }
+    for file in files {
+        if let Some(command) = &file.syntax.command {
+            let run = command_steps(&program, command);
+            program.commands.push(run);
+        }
+    }
+    program
+}
+
+/// Parameter names to the public action's parameter indices.
+type Env<'e> = HashMap<&'e str, usize>;
+
+struct Cx<'c> {
+    declared: &'c Declared<'c>,
+    names: Names<'c>,
+    fields: &'c [Field],
+    entities: &'c [EntityDecl],
+    by_name: &'c HashMap<&'c str, &'c AstAction>,
+}
+
+impl Cx<'_> {
+    fn params(&self, action: &AstAction) -> Vec<Field> {
+        action
+            .params
+            .iter()
+            .map(|p| Field {
+                name: p.name.text.clone(),
+                ty: core::ty(self.declared, &p.ty),
+            })
+            .collect()
+    }
+
+    fn field(&self, name: &str) -> usize {
+        core::position(self.fields.iter().map(|f| &f.name), name)
+    }
+
+    fn entity(&self, list: usize) -> &EntityDecl {
+        let name = &self.names.lists[list].entity;
+        self.entities
+            .iter()
+            .find(|e| &e.name == name)
+            .expect("entity of an owned list")
+    }
+
+    /// `field = param`: wrapped when the field is an `Option` of the
+    /// parameter's type.
+    fn val(field: &Ty, param: usize, params: &[Field]) -> Val {
+        if *field == params[param].ty {
+            Val::Param(param)
+        } else {
+            Val::Some(param)
+        }
+    }
+
+    fn create(&self, action: &AstAction, params: Vec<Field>, env: &Env<'_>) -> Create {
+        let fields = self
+            .fields
+            .iter()
+            .map(|f| {
+                let init: &FieldInit = action
+                    .inits
+                    .iter()
+                    .find(|i| i.field.text == f.name)
+                    .expect("a `new` action sets every field");
+                Self::val(&f.ty, env[init.param.text.as_str()], &params)
+            })
+            .collect();
+        let start = self
+            .names
+            .dims
+            .iter()
+            .map(
+                |d| match action.starts.iter().find(|s| s.dimension.text == d.name) {
+                    Some(s) => {
+                        let state = core::position(d.states.iter().map(|s| &s.name), &s.state.text);
+                        Start {
+                            state,
+                            fields: d.states[state]
+                                .fields
+                                .iter()
+                                .map(|f| {
+                                    let supply = s
+                                        .supplies
+                                        .iter()
+                                        .find(|i| i.field.text == f.name)
+                                        .expect("a start state's fields are supplied");
+                                    env[supply.param.text.as_str()]
+                                })
+                                .collect(),
+                        }
+                    }
+                    None => Start {
+                        state: 0,
+                        fields: Vec::new(),
+                    },
+                },
+            )
+            .collect();
+        Create {
+            name: action.name.text.clone(),
+            params,
+            fields,
+            start,
+        }
+    }
+
+    /// The expansion of an action (SPEC.md §7.13.3): its guard joins
+    /// `guards`, its body is returned with calls replaced by their callees.
+    fn expand(
+        &self,
+        action: &AstAction,
+        env: &Env<'_>,
+        params: &[Field],
+        guards: &mut Vec<TagExpr>,
+    ) -> Vec<Stmt> {
+        if let Some(guard) = &action.guard {
+            guards.push(self.names.expr(guard, None));
+        }
+        self.body(&action.body, env, params, guards, None)
+    }
+
+    fn mv(dims: &[Dimension], m: &AstMove, env: &Env<'_>) -> Stmt {
+        let core = Names::mv(dims, m);
+        let fill = dims[core.dim].states[core.target]
+            .fields
+            .iter()
+            .map(
+                |f| match m.supplies.iter().find(|s| s.field.text == f.name) {
+                    Some(supply) => Fill::Param(env[supply.param.text.as_str()]),
+                    None => Fill::Carry,
+                },
+            )
+            .collect();
+        Stmt::Move {
+            dim: core.dim,
+            sources: core.sources,
+            target: core.target,
+            fill,
+        }
+    }
+
+    fn line_change(
+        &self,
+        list: usize,
+        change: &LineChange,
+        env: &Env<'_>,
+        params: &[Field],
+    ) -> Stmt {
+        let entity = self.entity(list);
+        match change {
+            LineChange::Move(m) => Self::mv(&entity.dims, m, env),
+            LineChange::Assign { field, param } => {
+                let index = core::position(entity.fields.iter().map(|f| &f.name), &field.text);
+                Stmt::Set {
+                    field: index,
+                    value: Self::val(&entity.fields[index].ty, env[param.text.as_str()], params),
+                }
+            }
+        }
+    }
+
+    fn body(
+        &self,
+        body: &[AstStmt],
+        env: &Env<'_>,
+        params: &[Field],
+        guards: &mut Vec<TagExpr>,
+        line: Option<usize>,
+    ) -> Vec<Stmt> {
+        let mut out = Vec::new();
+        for stmt in body {
+            match &stmt.kind {
+                StmtKind::Move(m) => out.push(Self::mv(self.names.dims, m, env)),
+                StmtKind::Edit(FieldEdit::Assign { field, param }) => {
+                    let index = self.field(&field.text);
+                    out.push(Stmt::Set {
+                        field: index,
+                        value: Self::val(&self.fields[index].ty, env[param.text.as_str()], params),
+                    });
+                }
+                StmtKind::Edit(FieldEdit::List {
+                    field,
+                    operation,
+                    param,
+                }) => {
+                    let param = env[param.text.as_str()];
+                    let append = operation.text == "append";
+                    let owned = self.names.lists.iter().position(|l| l.name == field.text);
+                    out.push(match (owned, append) {
+                        (Some(list), true) => Stmt::Add { list, param },
+                        (Some(list), false) => Stmt::Drop { list, key: param },
+                        (None, true) => Stmt::Append {
+                            field: self.field(&field.text),
+                            param,
+                        },
+                        (None, false) => Stmt::Remove {
+                            field: self.field(&field.text),
+                            param,
+                        },
+                    });
+                }
+                StmtKind::Call(call) => {
+                    let callee = self.by_name[call.name.text.as_str()];
+                    let inner: Env<'_> = callee
+                        .params
+                        .iter()
+                        .zip(&call.args)
+                        .map(|(p, a)| (p.name.text.as_str(), env[a.text.as_str()]))
+                        .collect();
+                    out.extend(self.expand(callee, &inner, params, guards));
+                }
+                StmtKind::Line { list, key, change } => {
+                    let list = self.names.list(&list.text);
+                    out.push(Stmt::At {
+                        list,
+                        key: env[key.text.as_str()],
+                        change: Box::new(self.line_change(list, change, env, params)),
+                    });
+                }
+                StmtKind::Each { change, .. } => {
+                    let list = line.expect("inside a `for each`");
+                    out.push(self.line_change(list, change, env, params));
+                }
+                StmtKind::ForEach(each) => {
+                    let list = self.names.list(&each.list.text);
+                    let inner = self.body(&each.body, env, params, guards, Some(list));
+                    let body = match &each.filter {
+                        Some(c) => vec![Stmt::If {
+                            cond: self.names.expr(c, Some(list)),
+                            then: inner,
+                            otherwise: Vec::new(),
+                        }],
+                        None => inner,
+                    };
+                    out.push(Stmt::ForEach { list, body });
+                }
+                StmtKind::If(i) => out.push(Stmt::If {
+                    cond: self.names.expr(&i.cond, line),
+                    then: self.body(&i.then, env, params, guards, line),
+                    otherwise: self.body(&i.otherwise, env, params, guards, line),
+                }),
+                StmtKind::Fail(f) => out.push(Stmt::Fail {
+                    name: f.name.text.clone(),
+                    payload: f
+                        .payload
+                        .iter()
+                        .map(|p| {
+                            let value = match (&p.of, line) {
+                                (Some(field), Some(list)) => Payload::Entity(core::position(
+                                    self.entity(list).fields.iter().map(|f| &f.name),
+                                    &field.text,
+                                )),
+                                _ => Payload::Param(env[p.value.text.as_str()]),
+                            };
+                            (p.field.text.clone(), value)
+                        })
+                        .collect(),
+                }),
+            }
+        }
+        out
+    }
+}
+
+fn command_steps(program: &Program, command: &Command) -> RunCommand {
+    let mut names: HashMap<&str, usize> = HashMap::new();
+    let mut lets = Vec::new();
+    let mut steps = Vec::new();
+    for member in &command.members {
+        let lit = |args: &[Literal], params: &[Field], names: &HashMap<&str, usize>| -> Vec<Lit> {
+            args.iter()
+                .zip(params)
+                .map(|(a, p)| literal(program, a, &p.ty, names))
+                .collect()
+        };
+        match &member.binding {
+            Some(binding) => {
+                let aggregate = program
+                    .aggregates
+                    .iter()
+                    .position(|a| a.name == member.target.text)
+                    .expect("accepted program");
+                let creates = &program.aggregates[aggregate].creates;
+                let create = core::position(creates.iter().map(|c| &c.name), &member.action.text);
+                let args = lit(&member.args, &creates[create].params, &names);
+                let bind = lets.len();
+                lets.push(aggregate);
+                names.insert(&binding.text, bind);
+                steps.push(Step::Create {
+                    bind,
+                    aggregate,
+                    create,
+                    args,
+                });
+            }
+            None => {
+                let target = names[member.target.text.as_str()];
+                let aggregate = lets[target];
+                let actions = &program.aggregates[aggregate].actions;
+                let action = core::position(actions.iter().map(|a| &a.name), &member.action.text);
+                steps.push(Step::Call {
+                    target,
+                    aggregate,
+                    action,
+                    args: lit(&member.args, &actions[action].params, &names),
+                });
+            }
+        }
+    }
+    RunCommand {
+        name: command.name.text.clone(),
+        lets,
+        steps,
+    }
+}
+
+fn literal(program: &Program, literal_: &Literal, ty: &Ty, names: &HashMap<&str, usize>) -> Lit {
+    let fields = |declared: &[Field], given: &[(entia_syntax::ast::Name, Literal)]| {
+        Lit::Record(
+            declared
+                .iter()
+                .map(|f| {
+                    let (_, value) = given
+                        .iter()
+                        .find(|(n, _)| n.text == f.name)
+                        .expect("a literal gives every field");
+                    literal(program, value, &f.ty, names)
+                })
+                .collect(),
+        )
+    };
+    match (ty, &literal_.kind) {
+        (Ty::Option(_), LiteralKind::None) => Lit::None,
+        (Ty::Option(inner), _) => Lit::Some(Box::new(literal(program, literal_, inner, names))),
+        (Ty::Bool, LiteralKind::Bool(b)) => Lit::Bool(*b),
+        (Ty::Int, LiteralKind::Integer(digits)) => Lit::Int(digits.parse().expect("checked")),
+        (
+            _,
+            LiteralKind::Integer(text) | LiteralKind::Decimal(text) | LiteralKind::String(text),
+        ) => Lit::Text(text.clone()),
+        (Ty::List(inner), LiteralKind::List(items)) => Lit::List(
+            items
+                .iter()
+                .map(|i| literal(program, i, inner, names))
+                .collect(),
+        ),
+        (Ty::ValueRef(name), LiteralKind::Record { fields: given, .. }) => {
+            let value = program.values.iter().find(|v| &v.name == name);
+            fields(&value.expect("accepted program").fields, given)
+        }
+        (Ty::EntityRef(name), LiteralKind::Record { fields: given, .. }) => {
+            let entity = program.entities.iter().find(|e| &e.name == name);
+            fields(&entity.expect("accepted program").fields, given)
+        }
+        (Ty::AggregateRef(_), LiteralKind::Name(name)) => Lit::Ref(names[name.as_str()]),
+        _ => panic!("a literal of the wrong type in an accepted program"),
+    }
+}

@@ -1,0 +1,118 @@
+{
+  "milestone": "W1",
+  "spec": [
+    "7.16.3"
+  ],
+  "description": "Each literal fits its parameter's type.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0226",
+      "file": "sales/demo.entia",
+      "line": 2,
+      "column": 33
+    },
+    {
+      "code": "E0226",
+      "file": "sales/demo.entia",
+      "line": 3,
+      "column": 30
+    },
+    {
+      "code": "E0226",
+      "file": "sales/demo.entia",
+      "line": 3,
+      "column": 36
+    },
+    {
+      "code": "E0226",
+      "file": "sales/demo.entia",
+      "line": 3,
+      "column": 44
+    },
+    {
+      "code": "E0226",
+      "file": "sales/demo.entia",
+      "line": 3,
+      "column": 67
+    },
+    {
+      "code": "E0226",
+      "file": "sales/demo.entia",
+      "line": 3,
+      "column": 80
+    },
+    {
+      "code": "E0226",
+      "file": "sales/demo.entia",
+      "line": 4,
+      "column": 17
+    },
+    {
+      "code": "E0226",
+      "file": "sales/demo.entia",
+      "line": 4,
+      "column": 22
+    },
+    {
+      "code": "E0226",
+      "file": "sales/demo.entia",
+      "line": 4,
+      "column": 25
+    },
+    {
+      "code": "E0226",
+      "file": "sales/demo.entia",
+      "line": 4,
+      "column": 32
+    },
+    {
+      "code": "E0226",
+      "file": "sales/demo.entia",
+      "line": 4,
+      "column": 37
+    },
+    {
+      "code": "E0226",
+      "file": "sales/demo.entia",
+      "line": 5,
+      "column": 17
+    },
+    {
+      "code": "E0226",
+      "file": "sales/demo.entia",
+      "line": 5,
+      "column": 22
+    },
+    {
+      "code": "E0226",
+      "file": "sales/demo.entia",
+      "line": 5,
+      "column": 28
+    },
+    {
+      "code": "E0226",
+      "file": "sales/demo.entia",
+      "line": 5,
+      "column": 34
+    },
+    {
+      "code": "E0226",
+      "file": "sales/demo.entia",
+      "line": 5,
+      "column": 40
+    },
+    {
+      "code": "E0226",
+      "file": "sales/demo.entia",
+      "line": 6,
+      "column": 18
+    },
+    {
+      "code": "E0226",
+      "file": "sales/demo.entia",
+      "line": 7,
+      "column": 35
+    }
+  ]
+}

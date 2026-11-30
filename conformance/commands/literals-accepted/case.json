@@ -1,0 +1,10 @@
+{
+  "milestone": "W1",
+  "spec": [
+    "7.16.3",
+    "2.5"
+  ],
+  "description": "Integers fit Decimal, a literal fits an Option of its type, `none` an Option; trailing commas in argument and list literals are allowed.",
+  "verdict": "accepted",
+  "diagnostics": []
+}

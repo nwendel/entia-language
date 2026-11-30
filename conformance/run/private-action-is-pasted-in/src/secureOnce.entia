@@ -1,0 +1,4 @@
+command secureOnce() {
+    let door = Door.build("front"),
+    door.secure("1234"),
+}

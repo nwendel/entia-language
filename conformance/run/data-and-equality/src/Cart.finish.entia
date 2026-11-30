@@ -1,0 +1,3 @@
+action Cart.finish(sku: Int) {
+    items[sku].status: Held -> Done,
+}

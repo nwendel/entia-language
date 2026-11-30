@@ -15,6 +15,7 @@ rowan = "0.16.1"
 entia_diagnostics = { path = "crates/entia_diagnostics" }
 entia_syntax = { path = "crates/entia_syntax" }
 entia_check = { path = "crates/entia_check" }
+entia_codegen = { path = "crates/entia_codegen" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

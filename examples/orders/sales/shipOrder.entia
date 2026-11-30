@@ -1,0 +1,10 @@
+command shipOrder() {
+    let order = Order.create("A-1001", [OrderLine { lineId: "L1", quantity: 3, }, OrderLine { lineId: "L2", quantity: 1, }], ["web"], none),
+    order.addLine(OrderLine { lineId: "L3", quantity: 2, }),
+    order.confirm("2026-11-30T10:00:00Z"),
+    order.pickLine("L1"),
+    order.pickLine("L2"),
+    order.pickLine("L3"),
+    order.tag("priority", "call before delivery"),
+    order.ship(),
+}

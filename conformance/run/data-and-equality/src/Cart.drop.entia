@@ -1,0 +1,3 @@
+action Cart.drop(sku: Int) {
+    items.remove(sku),
+}

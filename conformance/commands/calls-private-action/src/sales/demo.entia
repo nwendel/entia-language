@@ -1,0 +1,4 @@
+command demo() {
+    let order = Order.create("A", none, []),
+    order.pickAll(),
+}

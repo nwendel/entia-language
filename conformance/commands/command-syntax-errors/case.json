@@ -1,0 +1,42 @@
+{
+  "milestone": "W1",
+  "spec": [
+    "3.3",
+    "3.4",
+    "7.16.2"
+  ],
+  "description": "One syntax error per member; a broken member is dropped and its let is not reported as unknown later; a missing trailing comma in a `Name { }` literal is E0101.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0100",
+      "file": "sales/demo.entia",
+      "line": 2,
+      "column": 68
+    },
+    {
+      "code": "E0100",
+      "file": "sales/demo.entia",
+      "line": 4,
+      "column": 17
+    },
+    {
+      "code": "E0100",
+      "file": "sales/demo.entia",
+      "line": 5,
+      "column": 11
+    },
+    {
+      "code": "E0101",
+      "file": "sales/demo.entia",
+      "line": 6,
+      "column": 79
+    },
+    {
+      "code": "E0101",
+      "file": "sales/demo.entia",
+      "line": 7,
+      "column": 30
+    }
+  ]
+}

@@ -1,0 +1,107 @@
+{
+  "milestone": "W1",
+  "spec": [
+    "12.3",
+    "7.13.3",
+    "11.3"
+  ],
+  "description": "A call runs as part of the caller's step: the callee's changes are made with the caller's, and its guard can refuse the whole action.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "secureOnce",
+      "output": {
+        "command": "secureOnce",
+        "result": "ok",
+        "aggregates": [
+          {
+            "aggregate": "Door",
+            "id": "Door/1",
+            "name": "front",
+            "lock": {
+              "state": "Locked"
+            },
+            "alarm": {
+              "state": "On",
+              "code": "1234"
+            },
+            "power": {
+              "state": "Mains"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "command": "secureOnBattery",
+      "output": {
+        "command": "secureOnBattery",
+        "result": "failed",
+        "failure": {
+          "step": 4,
+          "action": "Door.secure",
+          "name": "NotEnabled"
+        },
+        "trace": [
+          {
+            "step": 1,
+            "action": "Door.build",
+            "aggregate": {
+              "aggregate": "Door",
+              "id": "Door/1",
+              "name": "front",
+              "lock": {
+                "state": "Open"
+              },
+              "alarm": {
+                "state": "Off"
+              },
+              "power": {
+                "state": "Mains"
+              }
+            }
+          },
+          {
+            "step": 2,
+            "action": "Door.rename",
+            "aggregate": {
+              "aggregate": "Door",
+              "id": "Door/1",
+              "name": "back",
+              "lock": {
+                "state": "Open"
+              },
+              "alarm": {
+                "state": "Off"
+              },
+              "power": {
+                "state": "Mains"
+              }
+            }
+          },
+          {
+            "step": 3,
+            "action": "Door.cut",
+            "aggregate": {
+              "aggregate": "Door",
+              "id": "Door/1",
+              "name": "back",
+              "lock": {
+                "state": "Open"
+              },
+              "alarm": {
+                "state": "Off"
+              },
+              "power": {
+                "state": "Battery"
+              }
+            }
+          }
+        ],
+        "aggregates": []
+      },
+      "trace": true
+    }
+  ]
+}

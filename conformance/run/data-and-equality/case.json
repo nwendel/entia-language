@@ -1,0 +1,141 @@
+{
+  "milestone": "W1",
+  "spec": [
+    "12.3",
+    "12.3.1",
+    "12.4",
+    "7.16.3"
+  ],
+  "description": "Every type of data goes in as a literal and comes out as JSON; `remove` takes the first equal element (Decimal by value, values by their fields); an Option field takes a plain value.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "full",
+      "output": {
+        "command": "full",
+        "result": "ok",
+        "aggregates": [
+          {
+            "aggregate": "Customer",
+            "id": "Customer/1",
+            "name": "Ann \"A\" \\ O'Neil\n\ttab é",
+            "vip": true
+          },
+          {
+            "aggregate": "Customer",
+            "id": "Customer/2",
+            "name": "Bob",
+            "vip": false
+          },
+          {
+            "aggregate": "Cart",
+            "id": "Cart/1",
+            "customer": "Customer/1",
+            "due": "2027-01-01",
+            "limit": 9,
+            "nested": 7,
+            "scores": [
+              1,
+              3
+            ],
+            "prices": [
+              {
+                "amount": "3",
+                "currency": "SEK"
+              }
+            ],
+            "flags": [
+              true,
+              false,
+              true
+            ],
+            "amounts": [
+              "1.50",
+              "2.0"
+            ],
+            "items": [
+              {
+                "sku": 1,
+                "price": {
+                  "amount": "9.99",
+                  "currency": "EUR"
+                },
+                "note": "check stock",
+                "status": {
+                  "state": "Done",
+                  "reason": "check stock"
+                }
+              },
+              {
+                "sku": 3,
+                "price": {
+                  "amount": "0.5",
+                  "currency": "EUR"
+                },
+                "note": "late",
+                "status": {
+                  "state": "Held",
+                  "reason": "late"
+                }
+              }
+            ],
+            "phase": {
+              "state": "Review",
+              "reviewer": "Eve",
+              "at": "2026-11-30T12:00:00.5Z"
+            },
+            "billing": {
+              "state": "Billed",
+              "total": {
+                "amount": "10.49",
+                "currency": "EUR"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "command": "removeAbsent",
+      "output": {
+        "command": "removeAbsent",
+        "result": "ok",
+        "aggregates": [
+          {
+            "aggregate": "Customer",
+            "id": "Customer/1",
+            "name": "Ann",
+            "vip": true
+          },
+          {
+            "aggregate": "Cart",
+            "id": "Cart/1",
+            "customer": "Customer/1",
+            "due": "2026-01-01",
+            "limit": 0,
+            "nested": null,
+            "scores": [
+              1,
+              2
+            ],
+            "prices": [],
+            "flags": [
+              false
+            ],
+            "amounts": [
+              "0.10"
+            ],
+            "items": [],
+            "phase": {
+              "state": "Open"
+            },
+            "billing": {
+              "state": "Unbilled"
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

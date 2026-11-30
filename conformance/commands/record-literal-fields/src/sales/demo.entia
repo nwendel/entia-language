@@ -1,0 +1,3 @@
+command demo() {
+    let order = Order.create("A", none, [OrderLine { lineId: "L1", quantty: 3, }, OrderLine { lineId: "L2", lineId: "L3", quantity: 1, }, OrderLine {}]),
+}

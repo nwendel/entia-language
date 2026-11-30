@@ -17,7 +17,7 @@ use entia_syntax::{ParsedFile, parse_source};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-const USAGE: &str = "usage: entia [--model-checker \"<command>\"] check <dir> [--format json|text]\n       entia format [--check] <path>...\n       entia fix <dir>\n       entia core <dir>";
+const USAGE: &str = "usage: entia [--model-checker \"<command>\"] check <dir> [--format json|text]\n       entia format [--check] <path>...\n       entia fix <dir>\n       entia core <dir> [--run]\n       entia build <dir> [-o <file.wasm>]\n       entia run <dir> <command> [--trace] [--compact]";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Format {
@@ -52,6 +52,8 @@ fn main() -> ExitCode {
         Some((command, rest)) if command == "format" => run_format(rest),
         Some((command, rest)) if command == "core" => run_core(rest),
         Some((command, rest)) if command == "fix" => run_fix(rest),
+        Some((command, rest)) if command == "build" => run_build(rest, &model_checker),
+        Some((command, rest)) if command == "run" => run_run(rest, &model_checker),
         Some((command, _)) => Err(format!("unknown command `{command}`\n{USAGE}")),
         None => Err(USAGE.to_string()),
     };
@@ -116,13 +118,24 @@ fn source_files(dir: &Path) -> Result<Vec<(String, PathBuf)>, String> {
 }
 
 fn run_core(args: &[String]) -> Result<bool, String> {
-    let [dir] = args else {
-        return Err(USAGE.to_string());
+    let (dir, run) = match args {
+        [dir] => (dir, false),
+        [dir, flag] if flag == "--run" => (dir, true),
+        _ => return Err(USAGE.to_string()),
     };
     let front = front_end(Path::new(dir))?;
     if front.has_errors() {
         print_text(&Report::new(front.diagnostics));
         return Ok(false);
+    }
+    if run {
+        // The run form (SPEC.md §11.3).
+        let program = front.with_files(entia_check::run::elaborate);
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&program).expect("the run form serializes")
+        );
+        return Ok(true);
     }
     let program = front.with_files(|files| entia_check::core::elaborate(files).program);
     println!(
@@ -130,6 +143,153 @@ fn run_core(args: &[String]) -> Result<bool, String> {
         serde_json::to_string_pretty(&program).expect("Core IR serializes")
     );
     Ok(true)
+}
+
+// ---- build and run (SPEC.md §12) -----------------------------------------
+
+/// Checks the program like `entia check` and compiles it. `Ok(None)` when
+/// it is rejected (the diagnostics are printed).
+fn compile(
+    dir: &Path,
+    model_checker: &ModelChecker,
+) -> Result<Option<(entia_check::run::Program, Vec<u8>)>, String> {
+    let report = check(dir, model_checker)?;
+    if report.verdict != Verdict::Accepted {
+        print_text(&report);
+        return Ok(None);
+    }
+    let front = front_end(dir)?;
+    let program = front.with_files(entia_check::run::elaborate);
+    let module = entia_codegen::compile(&program);
+    Ok(Some((program, module)))
+}
+
+fn run_build(args: &[String], model_checker: &ModelChecker) -> Result<bool, String> {
+    let (dir, out) = match args {
+        [dir] => (dir, "entia.wasm"),
+        [dir, flag, out] if flag == "-o" => (dir, out.as_str()),
+        _ => return Err(USAGE.to_string()),
+    };
+    let Some((program, module)) = compile(Path::new(dir), model_checker)? else {
+        return Ok(false);
+    };
+    std::fs::write(out, &module).map_err(|e| format!("cannot write {out}: {e}"))?;
+    let commands: Vec<&str> = program.commands.iter().map(|c| c.name.as_str()).collect();
+    println!(
+        "wrote {out}: {} bytes, {} command(s){}{}",
+        module.len(),
+        commands.len(),
+        if commands.is_empty() { "" } else { ": " },
+        commands.join(", ")
+    );
+    Ok(true)
+}
+
+fn run_run(args: &[String], model_checker: &ModelChecker) -> Result<bool, String> {
+    let mut positional = Vec::new();
+    let mut trace = false;
+    let mut compact = false;
+    for arg in args {
+        match arg.as_str() {
+            "--trace" => trace = true,
+            "--compact" => compact = true,
+            _ => positional.push(arg),
+        }
+    }
+    let [dir, command] = positional.as_slice() else {
+        return Err(USAGE.to_string());
+    };
+    let Some((program, module)) = compile(Path::new(dir), model_checker)? else {
+        return Ok(false);
+    };
+    if !program.commands.iter().any(|c| &c.name == *command) {
+        let known: Vec<&str> = program.commands.iter().map(|c| c.name.as_str()).collect();
+        return Err(if known.is_empty() {
+            format!("no command `{command}`: the program has no commands")
+        } else {
+            format!(
+                "no command `{command}`; the program has: {}",
+                known.join(", ")
+            )
+        });
+    }
+    let output = execute(&module, command, trace).map_err(|e| format!("cannot run: {e:?}"))?;
+    let failed = output.contains("\"result\":\"failed\"");
+    println!("{}", if compact { output } else { pretty(&output) });
+    Ok(!failed)
+}
+
+/// Runs an exported command of a module in Wasmtime and returns the JSON
+/// it leaves in memory (SPEC.md §12.5).
+fn execute(module: &[u8], command: &str, trace: bool) -> wasmtime::Result<String> {
+    use wasmtime::{Config, Engine, Instance, Module, Store};
+    let mut config = Config::new();
+    config.wasm_gc(true).wasm_function_references(true);
+    let engine = Engine::new(&config)?;
+    let module = Module::new(&engine, module)?;
+    let mut store = Store::new(&engine, ());
+    let instance = Instance::new(&mut store, &module, &[])?;
+    let run = instance.get_typed_func::<i32, i32>(&mut store, command)?;
+    let length = run.call(&mut store, i32::from(trace))? as usize;
+    let memory = instance
+        .get_memory(&mut store, "memory")
+        .expect("the module exports its memory");
+    Ok(String::from_utf8_lossy(&memory.data(&store)[..length]).into_owned())
+}
+
+/// Indents compact JSON, keeping the order of its members.
+fn pretty(json: &str) -> String {
+    let mut out = String::new();
+    let mut depth = 0usize;
+    let mut in_string = false;
+    let mut escaped = false;
+    let mut chars = json.chars().peekable();
+    let newline = |out: &mut String, depth: usize| {
+        out.push('\n');
+        out.push_str(&"  ".repeat(depth));
+    };
+    while let Some(c) = chars.next() {
+        if in_string {
+            out.push(c);
+            if escaped {
+                escaped = false;
+            } else if c == '\\' {
+                escaped = true;
+            } else if c == '"' {
+                in_string = false;
+            }
+            continue;
+        }
+        match c {
+            '"' => {
+                in_string = true;
+                out.push(c);
+            }
+            '{' | '[' => {
+                out.push(c);
+                let close = if c == '{' { '}' } else { ']' };
+                if chars.peek() == Some(&close) {
+                    out.push(close);
+                    chars.next();
+                } else {
+                    depth += 1;
+                    newline(&mut out, depth);
+                }
+            }
+            '}' | ']' => {
+                depth = depth.saturating_sub(1);
+                newline(&mut out, depth);
+                out.push(c);
+            }
+            ',' => {
+                out.push(c);
+                newline(&mut out, depth);
+            }
+            ':' => out.push_str(": "),
+            _ => out.push(c),
+        }
+    }
+    out
 }
 
 /// Parsed and front-end-checked files (SPEC.md §1–§7.3).

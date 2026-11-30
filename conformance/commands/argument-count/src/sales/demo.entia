@@ -1,0 +1,5 @@
+command demo() {
+    let order = Order.create("A", none),
+    order.place(),
+    order.cancel(1, 2),
+}

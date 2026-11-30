@@ -1,0 +1,4 @@
+entity Note {
+    number: Int key,
+    text: String,
+}

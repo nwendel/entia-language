@@ -142,3 +142,64 @@ fn fix_migrates_transitions_into_action_files() {
             .contains("transitions")
     );
 }
+
+fn example(name: &str) -> String {
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples");
+    dir.join(name).to_str().unwrap().to_string()
+}
+
+#[test]
+fn run_prints_the_result_in_member_order() {
+    let orders = example("orders");
+    let (code, out) = entia(&["run", &orders, "shipOrder", "--compact"]);
+    assert_eq!(code, 0, "{out}");
+    // SPEC.md §12.4: the order of the members is fixed.
+    assert!(
+        out.starts_with(
+            "{\"command\":\"shipOrder\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\
+             \"id\":\"Order/1\",\"number\":\"A-1001\",\"note\":\"call before delivery\",\"tags\":[\"web\",\"priority\"],\
+             \"lines\":[{\"lineId\":\"L1\",\"quantity\":3,\"status\":{\"state\":\"Shipped\"}},"
+        ),
+        "{out}"
+    );
+    let (code, out) = entia(&["run", &orders, "shipTooEarly"]);
+    assert_eq!(code, 1, "{out}");
+    assert!(
+        out.starts_with("{\n  \"command\": \"shipTooEarly\",\n  \"result\": \"failed\",\n  \"failure\": {\n    \"step\": 5,"),
+        "{out}"
+    );
+    assert!(out.contains("\"aggregates\": []"), "{out}");
+    assert_eq!(entia(&["run", &orders, "noSuchCommand"]).0, 2);
+    assert_eq!(entia(&["run", &orders]).0, 2);
+}
+
+#[test]
+fn run_refuses_a_rejected_program() {
+    let dir = scratch("run-rejected");
+    std::fs::write(dir.join("demo.entia"), "command demo() {\n    x.go(),\n}\n").unwrap();
+    let (code, out) = entia(&["run", dir.to_str().unwrap(), "demo"]);
+    assert_eq!(code, 1);
+    assert!(out.contains("E0240"), "{out}");
+}
+
+#[test]
+fn build_writes_a_module() {
+    let dir = scratch("build");
+    let out = dir.join("orders.wasm");
+    let (code, text) = entia(&["build", &example("orders"), "-o", out.to_str().unwrap()]);
+    assert_eq!(code, 0, "{text}");
+    assert!(
+        text.contains("2 command(s): shipOrder, shipTooEarly"),
+        "{text}"
+    );
+    let module = std::fs::read(&out).unwrap();
+    assert_eq!(&module[..4], b"\0asm");
+}
+
+#[test]
+fn core_run_prints_the_run_form() {
+    let (code, out) = entia(&["core", &example("orders"), "--run"]);
+    assert_eq!(code, 0);
+    assert!(out.contains("\"commands\""), "{out}");
+    assert!(out.contains("\"guards\""), "{out}");
+}

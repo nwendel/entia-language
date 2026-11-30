@@ -1,0 +1,3 @@
+action Order.addLine(line: OrderLine) when lifecycle is Draft {
+    lines.append(line),
+}

@@ -130,21 +130,36 @@ forward; the phase list below stays the full map.
       68 s (Lean reference): obligation 3 above. The E4 change was never
       reviewed separately; this review read the E4 code as part of E5.
 
-- [ ] W1 Running code on WASM (decided 2026-11-30, after E5; CONTEXT
-      "Running code"): SPEC sections for the command subset (`command
-      name() { let x = Aggregate.newAction(args), x.action(args), }`),
-      literals, execution semantics and the JSON output; Core v4 carries
-      data (parameters, field edits, supplied state fields, commands);
-      `entia_codegen` emits WasmGC; `entia build`, `entia run <dir>
-      <command>` (Wasmtime in the CLI, JSON of the created aggregates, no
-      store), `--trace`, `--unchecked`; Lean `exec` and `entia-ref run` as
-      the second implementation. Theorems: `exec_abstracts` (a successful
-      action is exactly one step of the state graph), `exec_preserves_wf`,
-      `run_safe` (an accepted program never produces an aggregate that breaks
-      an invariant), `fail_unchanged`. Exit: every run case gives the same
-      JSON from WASM and from Lean, differential test over random commands,
-      no `sorry`, timings recorded. The spike (W0) is done; verdict in
-      CONTEXT.
+- [x] W1 Running code on WASM (decided 2026-11-30, after E5; CONTEXT
+      "Running code"; SPEC §7.16, §11.3, §12). Done 2026-11-30: the first
+      subset of `command` (`command name() { let x = Aggregate.newAction(args),
+      x.action(args), }` with literal arguments; codes `E0240`–`E0246`);
+      the run form of a program (`entia core <dir> --run`: public actions as
+      their expansions with parameters, field edits, supplied and carried
+      state fields and failure payloads; commands with typed literals);
+      `entia_codegen` compiles it to one WasmGC module without imports;
+      `entia build <dir> [-o file]` and `entia run <dir> <command> [--trace]`
+      (Wasmtime inside the CLI) print the JSON result. 151 cases pass (31 at
+      W1, 11 of them run cases with the expected JSON) on both conformance
+      runs; the modules give byte-identical results in Wasmtime 51 and Node
+      22 on the programs tried by hand. Measured (debug build, examples/orders,
+      8.7 KB module): check + compile + run of one command 0.8 s wall, almost
+      all of it starting the debug binary with Wasmtime; no budget set yet.
+      `--unchecked` was dropped: nothing needs it.
+      **Open obligations (tracked like failing tests):**
+      1. W1b: the Lean executor (`exec` on the run form, `entia-ref run`) as
+         the second implementation, with every run case compared and a
+         differential test over random commands. Until it exists the code
+         generator is tested only against expected results written by hand.
+      2. Theorems, not yet stated because they need `exec`:
+         `exec_abstracts` (a successful action is exactly one step of the
+         lowered state graph, SPEC §12.3), `exec_preserves_wf`, `run_safe`
+         (an accepted program never produces an aggregate that breaks an
+         invariant), `fail_unchanged`.
+      3. A `new` action trusts its arguments: distinct keys in an owned list
+         are checked on the literals (`E0246`), not by the generated code.
+         It must become a runtime check when arguments stop being literals.
+      4. Fresh-eyes review (rule 4) of the code generator and of SPEC §12.
 
 Composed views (4.4) are on hold (Niklas, 2026-11-30): designed, not
 scheduled in this track. They stay in Phase 4 with the editor.

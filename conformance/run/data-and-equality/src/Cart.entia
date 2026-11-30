@@ -1,0 +1,23 @@
+aggregate Cart {
+    customer: Customer,
+    due: Option<Date>,
+    limit: Option<Int>,
+    nested: Option<Option<Int>>,
+    scores: List<Int>,
+    prices: List<Money>,
+    flags: List<Bool>,
+    amounts: List<Decimal>,
+    items: List<Item>,
+
+    phase: state {
+        Open {},
+        Review { reviewer: String, at: Instant, },
+        Approved { reviewer: String, at: Instant, note: String, },
+        Rejected { reviewer: String, at: Instant, },
+        Closed {},
+    },
+    billing: state {
+        Unbilled {},
+        Billed { total: Money, },
+    },
+}

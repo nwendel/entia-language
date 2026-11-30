@@ -1,6 +1,7 @@
 //! Conformance runner. Implementation-agnostic: it runs any command that
 //! implements `check <dir> --format json` (SPEC.md §10) and compares the
-//! report with each case's `case.json`. Format: conformance/README.md.
+//! report with each case's `case.json`; for a case with `run`, also
+//! `run <dir> <command> --compact [--trace]` (SPEC.md §12.1). Format: conformance/README.md.
 
 use serde::Deserialize;
 use serde_json::Value;
@@ -8,8 +9,8 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
-const USAGE: &str = "usage: entia-conformance --impl \"<command> [args]\" [--through E<n>] [--verbose] [<cases-dir>]";
-const MILESTONES: [&str; 6] = ["E0", "E1", "E2", "E3", "E4", "E5"];
+const USAGE: &str = "usage: entia-conformance --impl \"<command> [args]\" [--through <milestone>] [--verbose] [<cases-dir>]";
+const MILESTONES: [&str; 7] = ["E0", "E1", "E2", "E3", "E4", "E5", "W1"];
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -19,6 +20,18 @@ struct Case {
     description: String,
     verdict: String,
     diagnostics: Vec<Expected>,
+    /// Commands to run and the result each must print (SPEC.md §12.4).
+    #[serde(default)]
+    run: Vec<Run>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Run {
+    command: String,
+    #[serde(default)]
+    trace: bool,
+    output: Value,
 }
 
 #[derive(Deserialize, Clone, PartialEq, Eq, PartialOrd, Ord, Debug)]
@@ -272,6 +285,42 @@ fn run_case(options: &Options, dir: &Path, case: &Case) -> Result<Result<(), Str
             "  exit code: expected {expected_exit}, found {:?}",
             output.status.code()
         ));
+    }
+    for run in &case.run {
+        let mut command = Command::new(&options.implementation[0]);
+        command
+            .args(&options.implementation[1..])
+            .arg("run")
+            .arg(dir.join("src"))
+            .arg(&run.command)
+            .arg("--compact");
+        if run.trace {
+            command.arg("--trace");
+        }
+        let output = command
+            .output()
+            .map_err(|e| format!("cannot run implementation: {e}"))?;
+        match serde_json::from_slice::<Value>(&output.stdout) {
+            Ok(actual) if actual == run.output => {
+                let expected_exit = if run.output["result"] == "ok" { 0 } else { 1 };
+                if output.status.code() != Some(expected_exit) {
+                    problems.push(format!(
+                        "  run {}: exit code: expected {expected_exit}, found {:?}",
+                        run.command,
+                        output.status.code()
+                    ));
+                }
+            }
+            Ok(actual) => problems.push(format!(
+                "  run {}:\n    expected {}\n    found    {actual}",
+                run.command, run.output
+            )),
+            Err(e) => problems.push(format!(
+                "  run {}: no JSON result ({e}); stderr: {}",
+                run.command,
+                String::from_utf8_lossy(&output.stderr)
+            )),
+        }
     }
     Ok(if problems.is_empty() {
         Ok(())

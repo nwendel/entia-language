@@ -1,0 +1,29 @@
+{
+  "milestone": "W1",
+  "spec": [
+    "12.3",
+    "7.15.2",
+    "12.4"
+  ],
+  "description": "`fail` inside `for each` ends the action at the first entity that reaches it, with that entity's field in the payload.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "shipTooEarly",
+      "output": {
+        "command": "shipTooEarly",
+        "result": "failed",
+        "failure": {
+          "step": 5,
+          "action": "Order.ship",
+          "name": "LineNotPicked",
+          "fields": {
+            "lineId": "L2"
+          }
+        },
+        "aggregates": []
+      }
+    }
+  ]
+}

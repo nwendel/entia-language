@@ -1,0 +1,5 @@
+action Door.buildArmed(name: String, code: String) new {
+    name: name,
+    lock: Locked,
+    alarm: On { code: code, },
+}

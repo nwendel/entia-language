@@ -539,11 +539,44 @@ future".
   Wasmtime and prints the created aggregates as JSON. No store; ids are
   counted per run. A refused action aborts the command and nothing is kept
   (the all-or-nothing rule above).
-- The Lean semantics of Core gets `exec` and is the second implementation
+- The Lean semantics gets `exec` and is the second implementation
   (differential test); there is no Rust interpreter. The Rust code generator
-  is tested against it, not proved (Phase F proves the backend).
+  is tested against it, not proved (Phase F proves the backend). (Open
+  after W1, see below.)
 - Order (Niklas, 2026-11-30): E4 and E5 first, then running (milestone W1
   in PLAN.md).
+- Implemented 2026-11-30 as milestone W1 (SPEC §7.16, §11.3, §12). What
+  Niklas decided is above; the rest are Claude's choices made while
+  building it, to change freely:
+  - Arguments are positional literals; `none`, `[a, b]`, `Name { f: v, }`
+    and a let name as a reference; `Date` and `Instant` are written as
+    strings and validated; no negative numbers (no `-` token yet).
+  - A failing action ends the command and the result has no aggregates;
+    `--trace` shows the state after each member, also for a failed run.
+  - Result JSON: aggregates in let order, each with `aggregate`, `id`,
+    fields, then dimensions as `{ "state": Name, ...fields }`; ids are
+    `Aggregate/1`, counted per aggregate and run (shaped like RavenDB ids);
+    a reference is the id string; a `Decimal` is a JSON string so no host
+    rounds it; `none` is `null`.
+  - Order of failures: guards first, then the body in expansion order,
+    first failure wins (SPEC §12.3). `f.remove(p)` on a plain list removes
+    the first equal element and does nothing when there is none.
+  - `Decimal` equality is by numeric value; the digits are kept as written.
+  - Core was not changed: the data that execution needs is a second
+    elaboration, the **run form** (`entia core --run`), in which every
+    public action is already its expansion. The checker keeps reading Core
+    v3, so its proofs are untouched.
+  - The module has no imports and exports one function per command, which
+    writes the JSON into linear memory; the host only reads bytes. All
+    data is immutable GC structs and arrays; an action returns a new
+    aggregate or null. One recursion group holds every type, so recursive
+    values (`Tree { children: List<Tree> }`) need nothing special.
+  - Wasmtime is linked into `entia` (only the Cranelift, runtime and GC
+    features). The debug binary grew to 224 MB.
+  - Not done: the Lean executor as second implementation and its theorems
+    (PLAN W1, open obligations). Until then the generator is tested against
+    expected results written by hand and by running the same module in two
+    engines.
 - WASM spike verdict (2026-11-30, PLAN 1.4, partial): a hand-built WasmGC
   module (an `Order` struct, a `lifecycle` dimension as a struct hierarchy
   with one subtype per state, the action `place` as a function returning a

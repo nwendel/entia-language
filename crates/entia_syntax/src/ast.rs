@@ -412,11 +412,59 @@ impl Action {
     }
 }
 
+/// A literal argument of a command member (SPEC.md §7.16.3).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LiteralKind {
+    /// The digits, without `_` separators.
+    Integer(String),
+    /// As written, without `_` separators.
+    Decimal(String),
+    /// The text between the quotes, escapes resolved.
+    String(String),
+    Bool(bool),
+    None,
+    /// A let name: a reference to the aggregate it names.
+    Name(String),
+    List(Vec<Literal>),
+    Record {
+        name: Name,
+        fields: Vec<(Name, Literal)>,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Literal {
+    pub kind: LiteralKind,
+    pub span: Span,
+}
+
+/// `let x = Aggregate.name(args)` or `x.name(args)` (SPEC.md §7.16.2).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CommandMember {
+    /// The let name of a creating member.
+    pub binding: Option<Name>,
+    /// The aggregate of a creating member, or the receiver of a call.
+    pub target: Name,
+    pub action: Name,
+    pub args: Vec<Literal>,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Command {
+    pub name: Name,
+    pub members: Vec<CommandMember>,
+    /// A member had a syntax error and was dropped.
+    pub has_broken_members: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct SourceFile {
     pub decl: Option<Decl>,
     /// An action whose header parsed (SPEC.md §3.3).
     pub action: Option<Action>,
+    /// A command (SPEC.md §7.16).
+    pub command: Option<Command>,
     /// The name of a reserved-kind declaration (SPEC.md §9), if any.
     pub unsupported_name: Option<String>,
 }
@@ -442,6 +490,11 @@ pub fn lower(root: &SyntaxNode, text: &str) -> SourceFile {
             SyntaxKind::ActionDecl if file.decl.is_none() && file.action.is_none() => {
                 file.action = lower.action(&node)
             }
+            SyntaxKind::CommandDecl
+                if file.decl.is_none() && file.action.is_none() && file.command.is_none() =>
+            {
+                file.command = lower.command(&node)
+            }
             SyntaxKind::UnsupportedDecl => {
                 file.unsupported_name = tokens(&node)
                     .find(|t| matches!(t.kind(), SyntaxKind::UpperName | SyntaxKind::LowerName))
@@ -451,6 +504,30 @@ pub fn lower(root: &SyntaxNode, text: &str) -> SourceFile {
         }
     }
     file
+}
+
+/// The text of a string literal token (SPEC.md §2.5), escapes resolved.
+fn unescape(token: &str) -> String {
+    let inner = &token[1..token.len().saturating_sub(1).max(1)];
+    let mut out = String::new();
+    let mut chars = inner.chars();
+    while let Some(c) = chars.next() {
+        if c != '\\' {
+            out.push(c);
+            continue;
+        }
+        match chars.next() {
+            Some('n') => out.push('\n'),
+            Some('t') => out.push('\t'),
+            Some('u') => {
+                let hex: String = chars.by_ref().skip(1).take_while(|c| *c != '}').collect();
+                out.extend(u32::from_str_radix(&hex, 16).ok().and_then(char::from_u32));
+            }
+            Some(other) => out.push(other),
+            None => {}
+        }
+    }
+    out
 }
 
 fn tokens(node: &SyntaxNode) -> impl Iterator<Item = SyntaxToken> {
@@ -499,6 +576,96 @@ impl Lower<'_> {
             }
         }
         decl
+    }
+
+    fn command(&self, node: &SyntaxNode) -> Option<Command> {
+        let name = self.name(node, SyntaxKind::LowerName)?;
+        let mut command = Command {
+            name,
+            members: Vec::new(),
+            has_broken_members: false,
+        };
+        for child in node.children() {
+            match child.kind() {
+                SyntaxKind::LetMember | SyntaxKind::CallMember => {
+                    match self.command_member(&child) {
+                        Some(member) => command.members.push(member),
+                        None => command.has_broken_members = true,
+                    }
+                }
+                SyntaxKind::Error => command.has_broken_members = true,
+                _ => {}
+            }
+        }
+        Some(command)
+    }
+
+    fn command_member(&self, node: &SyntaxNode) -> Option<CommandMember> {
+        if node.descendants().any(|n| n.kind() == SyntaxKind::Error) {
+            return None;
+        }
+        let lower = self.lower_names(node);
+        let args = node
+            .children()
+            .find(|n| n.kind() == SyntaxKind::ArgList)?
+            .children()
+            .map(|n| self.literal(&n))
+            .collect::<Option<Vec<_>>>()?;
+        let span = self.node_span(node);
+        match (node.kind(), lower.as_slice()) {
+            (SyntaxKind::LetMember, [binding, action]) => Some(CommandMember {
+                binding: Some(binding.clone()),
+                target: self.name(node, SyntaxKind::UpperName)?,
+                action: action.clone(),
+                args,
+                span,
+            }),
+            (SyntaxKind::CallMember, [target, action]) => Some(CommandMember {
+                binding: None,
+                target: target.clone(),
+                action: action.clone(),
+                args,
+                span,
+            }),
+            _ => None,
+        }
+    }
+
+    fn literal(&self, node: &SyntaxNode) -> Option<Literal> {
+        let span = self.node_span(node);
+        let kind = match node.kind() {
+            SyntaxKind::Literal => {
+                let token = tokens(node).find(|t| !t.kind().is_trivia())?;
+                match token.kind() {
+                    SyntaxKind::Integer => LiteralKind::Integer(token.text().replace('_', "")),
+                    SyntaxKind::Decimal => LiteralKind::Decimal(token.text().replace('_', "")),
+                    SyntaxKind::String => LiteralKind::String(unescape(token.text())),
+                    SyntaxKind::Keyword => LiteralKind::Bool(token.text() == "true"),
+                    _ if token.text() == "none" => LiteralKind::None,
+                    _ => LiteralKind::Name(token.text().to_string()),
+                }
+            }
+            SyntaxKind::ListLiteral => LiteralKind::List(
+                node.children()
+                    .map(|n| self.literal(&n))
+                    .collect::<Option<Vec<_>>>()?,
+            ),
+            SyntaxKind::RecordLiteral => LiteralKind::Record {
+                name: self.name(node, SyntaxKind::UpperName)?,
+                fields: node
+                    .children()
+                    .filter(|n| n.kind() == SyntaxKind::RecordField)
+                    .map(|n| {
+                        Some((
+                            self.name(&n, SyntaxKind::LowerName)?,
+                            self.literal(&n.children().next()?)?,
+                        ))
+                    })
+                    .collect::<Option<Vec<_>>>()?,
+            },
+            _ => return None,
+        };
+        Some(Literal { kind, span })
     }
 
     fn action(&self, node: &SyntaxNode) -> Option<Action> {

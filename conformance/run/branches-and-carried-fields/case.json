@@ -1,0 +1,84 @@
+{
+  "milestone": "W1",
+  "spec": [
+    "12.3",
+    "7.14.6",
+    "7.12.3",
+    "7.15.2"
+  ],
+  "description": "`if` / `else if` / `else` choose by the state before; a target state's fields are carried from whichever source the dimension is in; a `fail` gives its payload.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "decide",
+      "output": {
+        "command": "decide",
+        "result": "ok",
+        "aggregates": [
+          {
+            "aggregate": "Customer",
+            "id": "Customer/1",
+            "name": "Ann",
+            "vip": true
+          },
+          {
+            "aggregate": "Cart",
+            "id": "Cart/2",
+            "customer": "Customer/1",
+            "due": null,
+            "limit": null,
+            "nested": null,
+            "scores": [],
+            "prices": [],
+            "flags": [],
+            "amounts": [],
+            "items": [],
+            "phase": {
+              "state": "Open"
+            },
+            "billing": {
+              "state": "Unbilled"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "command": "held",
+      "output": {
+        "command": "held",
+        "result": "failed",
+        "failure": {
+          "step": 5,
+          "action": "Cart.decide",
+          "name": "TooManyHeld",
+          "fields": {
+            "note": "no"
+          }
+        },
+        "aggregates": []
+      }
+    },
+    {
+      "command": "itemHeld",
+      "output": {
+        "command": "itemHeld",
+        "result": "failed",
+        "failure": {
+          "step": 4,
+          "action": "Cart.checkAll",
+          "name": "ItemHeld",
+          "fields": {
+            "sku": 2,
+            "price": {
+              "amount": "2.5",
+              "currency": "EUR"
+            }
+          }
+        },
+        "aggregates": []
+      }
+    }
+  ]
+}

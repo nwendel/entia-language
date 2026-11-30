@@ -1,0 +1,10 @@
+{
+  "milestone": "W1",
+  "spec": [
+    "8.2",
+    "7.16.3"
+  ],
+  "description": "A command member is one line; trailing commas of argument lists and `[ ]` lists are dropped (formatted source).",
+  "verdict": "accepted",
+  "diagnostics": []
+}

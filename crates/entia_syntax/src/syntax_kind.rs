@@ -106,11 +106,27 @@ pub enum SyntaxKind {
     IsExpr,
     LiteralExpr,
     ParenExpr,
+    /// `command name() { ... }` (SPEC.md §7.16).
+    CommandDecl,
+    /// `let x = Aggregate.name(args)` in a command.
+    LetMember,
+    /// `x.name(args)` in a command.
+    CallMember,
+    /// `(literal, ...)` in a command member.
+    ArgList,
+    /// A number, string, `true`, `false`, `none` or a let name as an argument.
+    Literal,
+    /// `[literal, ...]`.
+    ListLiteral,
+    /// `Name { field: literal, }`.
+    RecordLiteral,
+    /// `field: literal` in a record literal.
+    RecordField,
     /// A member or construct that holds a syntax error; dropped from checks.
     Error,
 }
 
-const ALL: [SyntaxKind; 74] = {
+const ALL: [SyntaxKind; 82] = {
     use SyntaxKind::*;
     [
         Whitespace,
@@ -186,6 +202,14 @@ const ALL: [SyntaxKind; 74] = {
         IsExpr,
         LiteralExpr,
         ParenExpr,
+        CommandDecl,
+        LetMember,
+        CallMember,
+        ArgList,
+        Literal,
+        ListLiteral,
+        RecordLiteral,
+        RecordField,
         Error,
     ]
 };

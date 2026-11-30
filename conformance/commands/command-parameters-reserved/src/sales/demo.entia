@@ -1,0 +1,3 @@
+command demo(number: String) {
+    let order = Nothing.create(number),
+}

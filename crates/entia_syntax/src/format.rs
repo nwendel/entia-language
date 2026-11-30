@@ -133,7 +133,12 @@ fn join(tokens: &[SyntaxToken]) -> String {
     for (i, token) in tokens.iter().enumerate() {
         let kind = token.kind();
         // The trailing comma of a parameter list is dropped (§3.2.1).
-        if kind == Comma && tokens.get(i + 1).is_some_and(|t| t.kind() == RightParen) {
+        // So is the one of a `[ ]` list literal (§7.16.3).
+        if kind == Comma
+            && tokens
+                .get(i + 1)
+                .is_some_and(|t| matches!(t.kind(), RightParen | RightBracket))
+        {
             continue;
         }
         let space = match previous {
@@ -141,6 +146,7 @@ fn join(tokens: &[SyntaxToken]) -> String {
             Some(LeftParen | LeftAngle | LeftBracket | Dot) => false,
             Some(LeftBrace) if kind == RightBrace => false,
             Some(LowerName | UpperName) if kind == LeftParen => false,
+            Some(Comma) if kind == LeftBracket => true,
             Some(_) => !matches!(
                 kind,
                 Comma

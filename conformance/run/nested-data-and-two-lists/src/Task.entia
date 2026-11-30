@@ -1,0 +1,15 @@
+entity Task {
+    due: Date key,
+    owner: Option<String>,
+    done: Option<Bool>,
+
+    progress: state {
+        Todo {},
+        Doing { since: Date, },
+        Done { since: Date, },
+    },
+    review: state {
+        Unseen {},
+        Seen {},
+    },
+}

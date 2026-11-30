@@ -13,7 +13,7 @@ use entia_syntax::ast::{
 use serde::Serialize;
 use std::collections::HashMap;
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Ty {
     Bool,
@@ -233,7 +233,7 @@ pub struct Elaborated {
 }
 
 /// A declared value or aggregate, by name.
-type Declared<'a> = HashMap<&'a str, (&'a str, &'a Decl)>;
+pub(crate) type Declared<'a> = HashMap<&'a str, (&'a str, &'a Decl)>;
 
 /// Elaborates a program into Core (SPEC.md §11). Only defined for programs
 /// the front end accepted: it panics on names that do not resolve.
@@ -306,7 +306,7 @@ fn dimensions(declared: &Declared<'_>, decl: &Decl) -> Vec<Dimension> {
         .collect()
 }
 
-fn ty(declared: &Declared<'_>, t: &TypeRef) -> Ty {
+pub(crate) fn ty(declared: &Declared<'_>, t: &TypeRef) -> Ty {
     let arg = || Box::new(ty(declared, &t.args.as_ref().expect("arity checked")[0]));
     match t.name.text.as_str() {
         "Bool" => Ty::Bool,
@@ -340,25 +340,25 @@ pub(crate) fn line_type<'a>(
 }
 
 /// Resolves the names of one aggregate to Core indices.
-struct Names<'a> {
-    dims: &'a [Dimension],
-    lists: &'a [OwnedList],
+pub(crate) struct Names<'a> {
+    pub(crate) dims: &'a [Dimension],
+    pub(crate) lists: &'a [OwnedList],
 }
 
 impl Names<'_> {
-    fn dim(&self, name: &str) -> usize {
+    pub(crate) fn dim(&self, name: &str) -> usize {
         position(self.dims.iter().map(|d| &d.name), name)
     }
 
-    fn state(dims: &[Dimension], dim: usize, name: &str) -> usize {
+    pub(crate) fn state(dims: &[Dimension], dim: usize, name: &str) -> usize {
         position(dims[dim].states.iter().map(|s| &s.name), name)
     }
 
-    fn list(&self, name: &str) -> usize {
+    pub(crate) fn list(&self, name: &str) -> usize {
         position(self.lists.iter().map(|l| &l.name), name)
     }
 
-    fn mv(dims: &[Dimension], m: &entia_syntax::ast::Move) -> Move {
+    pub(crate) fn mv(dims: &[Dimension], m: &entia_syntax::ast::Move) -> Move {
         let dim = position(dims.iter().map(|d| &d.name), &m.dimension.text);
         Move {
             dim,
@@ -373,7 +373,7 @@ impl Names<'_> {
 
     /// `implies` becomes `Or (Not a) b`, `no` becomes `Not (Any ..)`
     /// (SPEC.md §11). `line` is the list a `for each` runs over.
-    fn expr(&self, e: &Expr, line: Option<usize>) -> TagExpr {
+    pub(crate) fn expr(&self, e: &Expr, line: Option<usize>) -> TagExpr {
         let go = |e: &Expr| Box::new(self.expr(e, line));
         let states = |dims: &[Dimension], d: usize, states: &[entia_syntax::ast::Name]| {
             states
@@ -493,7 +493,7 @@ impl Names<'_> {
     }
 }
 
-fn position<'n>(mut names: impl Iterator<Item = &'n String>, name: &str) -> usize {
+pub(crate) fn position<'n>(mut names: impl Iterator<Item = &'n String>, name: &str) -> usize {
     names
         .position(|n| n == name)
         .unwrap_or_else(|| panic!("unresolved name `{name}` in an accepted program"))

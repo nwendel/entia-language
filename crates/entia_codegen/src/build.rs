@@ -1,0 +1,1955 @@
+//! Types, actions, commands and JSON output as WasmGC code.
+
+use crate::runtime::{self as rt, count_loop};
+use entia_check::core::{Dimension, Field, TagExpr, Ty};
+use entia_check::run::{Action, Aggregate, Create, Fill, Lit, Payload, Program, Step, Stmt, Val};
+use std::collections::HashMap;
+use wasm_encoder::{
+    BlockType, CodeSection, CompositeInnerType, CompositeType, ConstExpr, DataCountSection,
+    DataSection, ExportKind, ExportSection, FieldType, Function, FunctionSection, GlobalSection,
+    GlobalType, HeapType, Instruction as I, MemorySection, MemoryType, Module, NameMap,
+    NameSection, RefType, StorageType, StructType, SubType, TypeSection, ValType,
+};
+
+/// `array (mut i8)`: text.
+pub const BYTES: u32 = 0;
+/// `struct (mut (ref $bytes)) (mut i32)`: a growable buffer.
+pub const BUF: u32 = 1;
+const BOX_I32: u32 = 2;
+const BOX_I64: u32 = 3;
+const FIXED_TYPES: u32 = 4;
+
+/// The global that holds the failure of the action that just failed.
+const FAIL: u32 = 0;
+
+pub fn heap(index: u32) -> HeapType {
+    HeapType::Concrete(index)
+}
+
+/// A non-null reference to a type.
+pub fn rf(index: u32) -> ValType {
+    ValType::Ref(RefType {
+        nullable: false,
+        heap_type: heap(index),
+    })
+}
+
+fn nullable(ty: ValType) -> ValType {
+    match ty {
+        ValType::Ref(r) => ValType::Ref(RefType {
+            nullable: true,
+            heap_type: r.heap_type,
+        }),
+        other => other,
+    }
+}
+
+fn is_nullable(ty: ValType) -> bool {
+    matches!(ty, ValType::Ref(r) if r.nullable)
+}
+
+fn heap_of(ty: ValType) -> HeapType {
+    match ty {
+        ValType::Ref(r) => r.heap_type,
+        _ => unreachable!("a reference type"),
+    }
+}
+
+fn struct_type(fields: Vec<(ValType, bool)>, supertype: Option<u32>, is_final: bool) -> SubType {
+    SubType {
+        is_final,
+        supertype_idxs: supertype.into_iter().collect(),
+        composite_type: CompositeType {
+            inner: CompositeInnerType::Struct(StructType {
+                fields: fields
+                    .into_iter()
+                    .map(|(ty, mutable)| FieldType {
+                        element_type: StorageType::Val(ty),
+                        mutable,
+                    })
+                    .collect(),
+            }),
+            shared: false,
+            descriptor: None,
+            describes: None,
+        },
+    }
+}
+
+fn array_type(element_type: StorageType) -> SubType {
+    SubType {
+        is_final: true,
+        supertype_idxs: Vec::new(),
+        composite_type: CompositeType {
+            inner: CompositeInnerType::Array(wasm_encoder::ArrayType(FieldType {
+                element_type,
+                mutable: true,
+            })),
+            shared: false,
+            descriptor: None,
+            describes: None,
+        },
+    }
+}
+
+fn get(struct_type_index: u32, field_index: u32) -> I<'static> {
+    I::StructGet {
+        struct_type_index,
+        field_index,
+    }
+}
+
+/// A function body under construction. A local of a non-null reference
+/// type is declared nullable and read through `get`, which asserts it.
+pub struct Fb {
+    params: u32,
+    locals: Vec<ValType>,
+    asserted: Vec<bool>,
+    code: Vec<I<'static>>,
+}
+
+impl Fb {
+    pub fn new(params: u32) -> Self {
+        Fb {
+            params,
+            locals: Vec::new(),
+            asserted: Vec::new(),
+            code: Vec::new(),
+        }
+    }
+
+    pub fn local(&mut self, ty: ValType) -> u32 {
+        self.asserted
+            .push(!is_nullable(ty) && matches!(ty, ValType::Ref(_)));
+        self.locals.push(nullable(ty));
+        self.params + self.locals.len() as u32 - 1
+    }
+
+    pub fn op(&mut self, instruction: I<'static>) {
+        self.code.push(instruction);
+    }
+
+    pub fn ops(&mut self, instructions: impl IntoIterator<Item = I<'static>>) {
+        self.code.extend(instructions);
+    }
+
+    pub fn get(&mut self, local: u32) {
+        self.op(I::LocalGet(local));
+        if local >= self.params && self.asserted[(local - self.params) as usize] {
+            self.op(I::RefAsNonNull);
+        }
+    }
+
+    fn set(&mut self, local: u32) {
+        self.op(I::LocalSet(local));
+    }
+}
+
+struct Func {
+    name: String,
+    params: Vec<ValType>,
+    results: Vec<ValType>,
+    body: Option<Fb>,
+}
+
+/// The layout of an aggregate or an entity as a struct: `off` leading
+/// slots (the id of an aggregate), then the fields, then one reference per
+/// dimension. `dim_base[d]` is the type of dimension `d`; its state `s` is
+/// the subtype `dim_base[d] + 1 + s`.
+#[derive(Clone)]
+struct Shape {
+    ty: u32,
+    off: u32,
+    fields: Vec<Field>,
+    dims: Vec<Dimension>,
+    dim_base: Vec<u32>,
+}
+
+impl Shape {
+    fn field_slot(&self, field: usize) -> u32 {
+        self.off + field as u32
+    }
+
+    fn dim_slot(&self, dim: usize) -> u32 {
+        self.off + (self.fields.len() + dim) as u32
+    }
+
+    fn slots(&self) -> u32 {
+        self.off + (self.fields.len() + self.dims.len()) as u32
+    }
+}
+
+/// What a generated helper is for; the key of the lazily made functions.
+#[derive(Clone, PartialEq, Eq, Hash)]
+enum Helper {
+    Json(Ty),
+    Eq(Ty),
+    JsonAggregate(usize),
+    /// The dimension `d` of an aggregate (`true`) or an entity, by index.
+    JsonDim(bool, usize, usize),
+}
+
+/// How an action function reports failure to its caller.
+#[derive(Clone, Copy)]
+enum Returns {
+    /// A change action: the new aggregate, or null.
+    Aggregate(u32),
+    /// A delete action: 1, or 0.
+    Flag,
+}
+
+/// The struct an action body changes: `old` is read, `cur` is rebuilt.
+#[derive(Clone)]
+struct Target {
+    shape: Shape,
+    old: u32,
+    cur: u32,
+}
+
+/// A move: its dimension, source states, target state and how the
+/// target's fields are filled.
+#[derive(Clone, Copy)]
+struct MoveOf<'m> {
+    dim: usize,
+    sources: &'m [usize],
+    to: usize,
+    fill: &'m [Fill],
+}
+
+impl<'m> MoveOf<'m> {
+    fn new(dim: usize, sources: &'m [usize], to: usize, fill: &'m [Fill]) -> Self {
+        MoveOf {
+            dim,
+            sources,
+            to,
+            fill,
+        }
+    }
+}
+
+struct ActionCx<'a> {
+    aggregate: &'a Aggregate,
+    params: &'a [Field],
+    /// The local of parameter 0.
+    param_base: u32,
+    returns: Returns,
+    target: Target,
+}
+
+struct Gen<'p> {
+    program: &'p Program,
+    types: Vec<Option<SubType>>,
+    arrays: HashMap<ValType, u32>,
+    boxes: HashMap<ValType, u32>,
+    values: Vec<u32>,
+    entities: Vec<Shape>,
+    aggregates: Vec<Shape>,
+    funcs: Vec<Func>,
+    helpers: HashMap<Helper, u32>,
+    pending: Vec<(Helper, u32)>,
+    data: Vec<u8>,
+    texts: HashMap<Vec<u8>, u32>,
+    /// Per aggregate: its `new` actions, then its change and delete actions.
+    creates: Vec<Vec<u32>>,
+    actions: Vec<Vec<u32>>,
+}
+
+pub fn compile(program: &Program) -> Vec<u8> {
+    let mut g = Gen {
+        program,
+        types: Vec::new(),
+        arrays: HashMap::new(),
+        boxes: HashMap::new(),
+        values: Vec::new(),
+        entities: Vec::new(),
+        aggregates: Vec::new(),
+        funcs: Vec::new(),
+        helpers: HashMap::new(),
+        pending: Vec::new(),
+        data: Vec::new(),
+        texts: HashMap::new(),
+        creates: Vec::new(),
+        actions: Vec::new(),
+    };
+    g.declare_types();
+    for (name, params, results, body) in rt::functions() {
+        g.funcs.push(Func {
+            name: name.to_string(),
+            params,
+            results,
+            body: Some(body),
+        });
+    }
+    g.declare_actions();
+    g.define_actions();
+    let mut exports = Vec::new();
+    for command in &program.commands {
+        let index = g.command(command);
+        exports.push((command.name.clone(), index));
+    }
+    while let Some((helper, index)) = g.pending.pop() {
+        let body = g.helper(&helper);
+        g.funcs[index as usize].body = Some(body);
+    }
+    g.finish(&exports)
+}
+
+impl Gen<'_> {
+    // ---- types ------------------------------------------------------------
+
+    fn reserve(&mut self) -> u32 {
+        self.types.push(None);
+        self.types.len() as u32 - 1
+    }
+
+    fn declare_types(&mut self) {
+        let program = self.program;
+        self.types = vec![
+            Some(array_type(StorageType::I8)),
+            Some(struct_type(
+                vec![(rf(BYTES), true), (ValType::I32, true)],
+                None,
+                true,
+            )),
+            Some(struct_type(vec![(ValType::I32, false)], None, true)),
+            Some(struct_type(vec![(ValType::I64, false)], None, true)),
+        ];
+        debug_assert_eq!(self.types.len() as u32, FIXED_TYPES);
+        // Indices first: types refer to each other in any order.
+        self.values = program.values.iter().map(|_| self.reserve()).collect();
+        let dims = |g: &mut Self, dims: &[Dimension]| -> Vec<u32> {
+            dims.iter()
+                .map(|d| {
+                    let base = g.reserve();
+                    for _ in &d.states {
+                        g.reserve();
+                    }
+                    base
+                })
+                .collect()
+        };
+        for entity in &program.entities {
+            let ty = self.reserve();
+            let dim_base = dims(self, &entity.dims);
+            self.entities.push(Shape {
+                ty,
+                off: 0,
+                fields: entity.fields.clone(),
+                dims: entity.dims.clone(),
+                dim_base,
+            });
+        }
+        for aggregate in &program.aggregates {
+            let ty = self.reserve();
+            let dim_base = dims(self, &aggregate.dims);
+            self.aggregates.push(Shape {
+                ty,
+                off: 1,
+                fields: aggregate.fields.clone(),
+                dims: aggregate.dims.clone(),
+                dim_base,
+            });
+        }
+        // Then the definitions.
+        for (value, index) in program.values.iter().zip(self.values.clone()) {
+            let fields = value.fields.iter().map(|f| (self.rep(&f.ty), false));
+            let fields = fields.collect();
+            self.types[index as usize] = Some(struct_type(fields, None, true));
+        }
+        for shape in self
+            .entities
+            .clone()
+            .into_iter()
+            .chain(self.aggregates.clone())
+        {
+            let mut slots = Vec::new();
+            if shape.off == 1 {
+                slots.push((ValType::I64, false));
+            }
+            for field in &shape.fields {
+                slots.push((self.rep(&field.ty), false));
+            }
+            for (d, dim) in shape.dims.iter().enumerate() {
+                let base = shape.dim_base[d];
+                slots.push((rf(base), false));
+                self.types[base as usize] = Some(struct_type(Vec::new(), None, false));
+                for (s, state) in dim.states.iter().enumerate() {
+                    let fields = state.fields.iter().map(|f| (self.rep(&f.ty), false));
+                    let fields = fields.collect();
+                    self.types[base as usize + 1 + s] = Some(struct_type(fields, Some(base), true));
+                }
+            }
+            self.types[shape.ty as usize] = Some(struct_type(slots, None, true));
+        }
+    }
+
+    /// The array type whose elements are stored as `element` (references
+    /// are stored nullable, so that an array can be made before it is filled).
+    fn array_of(&mut self, element: ValType) -> u32 {
+        let stored = nullable(element);
+        if let Some(index) = self.arrays.get(&stored) {
+            return *index;
+        }
+        let index = self.reserve();
+        self.types[index as usize] = Some(array_type(StorageType::Val(stored)));
+        self.arrays.insert(stored, index);
+        index
+    }
+
+    /// The box that makes `inner` optional when it has no null of its own.
+    fn box_of(&mut self, inner: ValType) -> u32 {
+        match inner {
+            ValType::I32 => BOX_I32,
+            ValType::I64 => BOX_I64,
+            _ => {
+                if let Some(index) = self.boxes.get(&inner) {
+                    return *index;
+                }
+                let index = self.reserve();
+                self.types[index as usize] = Some(struct_type(vec![(inner, false)], None, true));
+                self.boxes.insert(inner, index);
+                index
+            }
+        }
+    }
+
+    /// Whether `Option<T>` is `T`'s reference made nullable (otherwise a box).
+    fn option_is_null(inner: ValType) -> bool {
+        matches!(inner, ValType::Ref(r) if !r.nullable)
+    }
+
+    /// The WebAssembly type that holds a value of an Entia type.
+    fn rep(&mut self, ty: &Ty) -> ValType {
+        match ty {
+            Ty::Bool => ValType::I32,
+            Ty::Int | Ty::AggregateRef(_) => ValType::I64,
+            Ty::Decimal | Ty::String | Ty::Date | Ty::Instant => rf(BYTES),
+            Ty::List(element) => {
+                let element = self.rep(element);
+                rf(self.array_of(element))
+            }
+            Ty::Option(inner) => {
+                let inner = self.rep(inner);
+                if Self::option_is_null(inner) {
+                    nullable(inner)
+                } else {
+                    nullable(rf(self.box_of(inner)))
+                }
+            }
+            Ty::ValueRef(name) => rf(self.values[self.value_index(name)]),
+            Ty::EntityRef(name) => rf(self.entities[self.entity_index(name)].ty),
+        }
+    }
+
+    fn value_index(&self, name: &str) -> usize {
+        let found = self.program.values.iter().position(|v| v.name == name);
+        found.expect("a declared value")
+    }
+
+    fn entity_index(&self, name: &str) -> usize {
+        let found = self.program.entities.iter().position(|e| e.name == name);
+        found.expect("a declared entity")
+    }
+
+    /// The entity shape of an owned list of an aggregate.
+    fn entity_of(&self, aggregate: &Aggregate, list: usize) -> (usize, Shape) {
+        match &aggregate.fields[aggregate.lists[list]].ty {
+            Ty::List(element) => match element.as_ref() {
+                Ty::EntityRef(name) => {
+                    let index = self.entity_index(name);
+                    (index, self.entities[index].clone())
+                }
+                _ => unreachable!("an owned list holds entities"),
+            },
+            _ => unreachable!("an owned list is a list"),
+        }
+    }
+
+    // ---- small pieces of code ---------------------------------------------
+
+    /// A constant text as a new `$bytes`.
+    fn text(&mut self, f: &mut Fb, text: &[u8]) {
+        let offset = match self.texts.get(text) {
+            Some(offset) => *offset,
+            None => {
+                let offset = self.data.len() as u32;
+                self.data.extend_from_slice(text);
+                self.texts.insert(text.to_vec(), offset);
+                offset
+            }
+        };
+        f.ops([
+            I::I32Const(offset as i32),
+            I::I32Const(text.len() as i32),
+            I::ArrayNewData {
+                array_type_index: BYTES,
+                array_data_index: 0,
+            },
+        ]);
+    }
+
+    /// Appends a constant text to the buffer in local `buf`.
+    fn put(&mut self, f: &mut Fb, buf: u32, text: &str) {
+        f.get(buf);
+        if text.len() == 1 {
+            f.ops([
+                I::I32Const(i32::from(text.as_bytes()[0])),
+                I::Call(rt::PUT_BYTE),
+            ]);
+        } else {
+            self.text(f, text.as_bytes());
+            f.op(I::Call(rt::PUT_BYTES));
+        }
+    }
+
+    /// `"name":` with a leading comma unless it is the first of its object.
+    fn key(&mut self, f: &mut Fb, buf: u32, name: &str, first: bool) {
+        let comma = if first { "" } else { "," };
+        self.put(f, buf, &format!("{comma}\"{name}\":"));
+    }
+
+    /// Wraps the value on the stack into an `Option` of its type.
+    fn wrap(&mut self, f: &mut Fb, inner: &Ty) {
+        let inner = self.rep(inner);
+        if !Self::option_is_null(inner) {
+            f.op(I::StructNew(self.box_of(inner)));
+        }
+    }
+
+    /// Unwraps the non-empty `Option` on the stack.
+    fn unwrap(&mut self, f: &mut Fb, inner: &Ty) {
+        let inner = self.rep(inner);
+        f.op(I::RefAsNonNull);
+        if !Self::option_is_null(inner) {
+            f.op(get(self.box_of(inner), 0));
+        }
+    }
+
+    /// Reads element `[array, index]` (on the stack) of a list of `element`.
+    fn element(&mut self, f: &mut Fb, element: &Ty) {
+        let rep = self.rep(element);
+        f.op(I::ArrayGet(self.array_of(rep)));
+        if matches!(rep, ValType::Ref(r) if !r.nullable) {
+            f.op(I::RefAsNonNull);
+        }
+    }
+
+    /// Whether the dimension reference in local `at` is in one of `states`.
+    fn in_states(f: &mut Fb, base: u32, at: u32, states: &[usize]) {
+        if states.is_empty() {
+            f.op(I::I32Const(0));
+        }
+        for (k, state) in states.iter().enumerate() {
+            f.get(at);
+            f.op(I::RefTestNonNull(heap(base + 1 + *state as u32)));
+            if k > 0 {
+                f.op(I::I32Or);
+            }
+        }
+    }
+
+    /// Replaces slot `slot` of the target's struct by the value in local
+    /// `value`: a new struct with every other slot copied.
+    fn rebuild(f: &mut Fb, target: &Target, slot: u32, value: u32) {
+        for k in 0..target.shape.slots() {
+            if k == slot {
+                f.get(value);
+            } else {
+                f.get(target.cur);
+                f.op(get(target.shape.ty, k));
+            }
+        }
+        f.op(I::StructNew(target.shape.ty));
+        f.set(target.cur);
+    }
+
+    fn helper_fn(&mut self, helper: Helper) -> u32 {
+        if let Some(index) = self.helpers.get(&helper) {
+            return *index;
+        }
+        let buf = rf(BUF);
+        let (name, params, results) = match &helper {
+            Helper::Json(ty) => (format!("json {ty:?}"), vec![buf, self.rep(ty)], vec![]),
+            Helper::Eq(ty) => {
+                let rep = self.rep(ty);
+                (format!("eq {ty:?}"), vec![rep, rep], vec![ValType::I32])
+            }
+            Helper::JsonAggregate(a) => (
+                format!("json {}", self.program.aggregates[*a].name),
+                vec![buf, rf(self.aggregates[*a].ty)],
+                vec![],
+            ),
+            Helper::JsonDim(aggregate, owner, d) => {
+                let shape = self.shape(*aggregate, *owner);
+                (
+                    format!("json {}", shape.dims[*d].name),
+                    vec![buf, rf(shape.dim_base[*d])],
+                    vec![],
+                )
+            }
+        };
+        let index = self.funcs.len() as u32;
+        self.funcs.push(Func {
+            name,
+            params,
+            results,
+            body: None,
+        });
+        self.helpers.insert(helper.clone(), index);
+        self.pending.push((helper, index));
+        index
+    }
+
+    fn shape(&self, aggregate: bool, owner: usize) -> Shape {
+        if aggregate {
+            self.aggregates[owner].clone()
+        } else {
+            self.entities[owner].clone()
+        }
+    }
+
+    /// The function `(buf, value)` that writes a value as JSON.
+    fn json_fn(&mut self, ty: &Ty) -> u32 {
+        match ty {
+            Ty::Int => rt::PUT_I64,
+            Ty::Decimal | Ty::String | Ty::Date | Ty::Instant => rt::PUT_STR,
+            _ => self.helper_fn(Helper::Json(ty.clone())),
+        }
+    }
+
+    /// The function `(a, b) -> i32` that compares two values (SPEC.md §12.3).
+    fn eq_fn(&mut self, ty: &Ty) -> u32 {
+        match ty {
+            Ty::String | Ty::Date | Ty::Instant => rt::BYTES_EQ,
+            Ty::Decimal => rt::DEC_EQ,
+            _ => self.helper_fn(Helper::Eq(ty.clone())),
+        }
+    }
+
+    // ---- generated helpers ------------------------------------------------
+
+    fn helper(&mut self, helper: &Helper) -> Fb {
+        match helper {
+            Helper::Json(ty) => self.json(ty),
+            Helper::Eq(ty) => self.eq(ty),
+            Helper::JsonAggregate(a) => {
+                let mut f = Fb::new(2);
+                let name = self.program.aggregates[*a].name.clone();
+                self.put(
+                    &mut f,
+                    0,
+                    &format!("{{\"aggregate\":\"{name}\",\"id\":\"{name}/"),
+                );
+                f.ops([
+                    I::LocalGet(0),
+                    I::LocalGet(1),
+                    get(self.aggregates[*a].ty, 0),
+                    I::Call(rt::PUT_I64),
+                ]);
+                self.put(&mut f, 0, "\"");
+                self.members(&mut f, true, *a, false);
+                self.put(&mut f, 0, "}");
+                f
+            }
+            Helper::JsonDim(aggregate, owner, d) => {
+                let shape = self.shape(*aggregate, *owner);
+                let base = shape.dim_base[*d];
+                let mut f = Fb::new(2);
+                for (s, state) in shape.dims[*d].states.iter().enumerate() {
+                    let ty = base + 1 + s as u32;
+                    f.ops([
+                        I::LocalGet(1),
+                        I::RefTestNonNull(heap(ty)),
+                        I::If(BlockType::Empty),
+                    ]);
+                    self.put(&mut f, 0, &format!("{{\"state\":\"{}\"", state.name));
+                    for (k, field) in state.fields.iter().enumerate() {
+                        self.key(&mut f, 0, &field.name, false);
+                        f.ops([
+                            I::LocalGet(0),
+                            I::LocalGet(1),
+                            I::RefCastNonNull(heap(ty)),
+                            get(ty, k as u32),
+                        ]);
+                        f.op(I::Call(self.json_fn(&field.ty)));
+                    }
+                    self.put(&mut f, 0, "}");
+                    f.ops([I::Return, I::End]);
+                }
+                f
+            }
+        }
+    }
+
+    /// The fields and dimensions of the struct in local 1 as JSON members.
+    fn members(&mut self, f: &mut Fb, aggregate: bool, owner: usize, mut first: bool) {
+        let shape = self.shape(aggregate, owner);
+        for (k, field) in shape.fields.iter().enumerate() {
+            self.key(f, 0, &field.name, first);
+            first = false;
+            f.ops([
+                I::LocalGet(0),
+                I::LocalGet(1),
+                get(shape.ty, shape.field_slot(k)),
+            ]);
+            f.op(I::Call(self.json_fn(&field.ty)));
+        }
+        for (d, dim) in shape.dims.iter().enumerate() {
+            self.key(f, 0, &dim.name, first);
+            first = false;
+            f.ops([
+                I::LocalGet(0),
+                I::LocalGet(1),
+                get(shape.ty, shape.dim_slot(d)),
+            ]);
+            f.op(I::Call(
+                self.helper_fn(Helper::JsonDim(aggregate, owner, d)),
+            ));
+        }
+    }
+
+    fn json(&mut self, ty: &Ty) -> Fb {
+        let mut f = Fb::new(2);
+        match ty {
+            Ty::Bool => {
+                f.ops([I::LocalGet(1), I::If(BlockType::Empty)]);
+                self.put(&mut f, 0, "true");
+                f.op(I::Else);
+                self.put(&mut f, 0, "false");
+                f.op(I::End);
+            }
+            Ty::AggregateRef(name) => {
+                self.put(&mut f, 0, &format!("\"{name}/"));
+                f.ops([I::LocalGet(0), I::LocalGet(1), I::Call(rt::PUT_I64)]);
+                self.put(&mut f, 0, "\"");
+            }
+            Ty::List(element) => {
+                let i = f.local(ValType::I32);
+                let n = f.local(ValType::I32);
+                self.put(&mut f, 0, "[");
+                f.ops([I::LocalGet(1), I::ArrayLen, I::LocalSet(n)]);
+                let call = self.json_fn(element);
+                let mut inner = Fb::new(0);
+                self.element(&mut inner, element);
+                count_loop(&mut f, i, n, |f| {
+                    f.ops([
+                        I::LocalGet(i),
+                        I::If(BlockType::Empty),
+                        I::LocalGet(0),
+                        I::I32Const(44),
+                        I::Call(rt::PUT_BYTE),
+                        I::End,
+                        I::LocalGet(0),
+                        I::LocalGet(1),
+                        I::LocalGet(i),
+                    ]);
+                    f.ops(inner.code);
+                    f.op(I::Call(call));
+                });
+                self.put(&mut f, 0, "]");
+            }
+            Ty::Option(inner) => {
+                f.ops([I::LocalGet(1), I::RefIsNull, I::If(BlockType::Empty)]);
+                self.put(&mut f, 0, "null");
+                f.ops([I::Else, I::LocalGet(0), I::LocalGet(1)]);
+                self.unwrap(&mut f, inner);
+                f.op(I::Call(self.json_fn(inner)));
+                f.op(I::End);
+            }
+            Ty::ValueRef(name) => {
+                let index = self.value_index(name);
+                let ty = self.values[index];
+                self.put(&mut f, 0, "{");
+                let fields = self.program.values[index].fields.clone();
+                for (k, field) in fields.iter().enumerate() {
+                    self.key(&mut f, 0, &field.name, k == 0);
+                    f.ops([I::LocalGet(0), I::LocalGet(1), get(ty, k as u32)]);
+                    f.op(I::Call(self.json_fn(&field.ty)));
+                }
+                self.put(&mut f, 0, "}");
+            }
+            Ty::EntityRef(name) => {
+                let index = self.entity_index(name);
+                self.put(&mut f, 0, "{");
+                self.members(&mut f, false, index, true);
+                self.put(&mut f, 0, "}");
+            }
+            Ty::Int | Ty::Decimal | Ty::String | Ty::Date | Ty::Instant => {
+                unreachable!("written by a runtime function")
+            }
+        }
+        f
+    }
+
+    fn eq(&mut self, ty: &Ty) -> Fb {
+        let mut f = Fb::new(2);
+        match ty {
+            Ty::Bool => f.ops([I::LocalGet(0), I::LocalGet(1), I::I32Eq]),
+            Ty::Int | Ty::AggregateRef(_) => f.ops([I::LocalGet(0), I::LocalGet(1), I::I64Eq]),
+            Ty::List(element) => {
+                let i = f.local(ValType::I32);
+                let n = f.local(ValType::I32);
+                f.ops([
+                    I::LocalGet(0),
+                    I::ArrayLen,
+                    I::LocalTee(n),
+                    I::LocalGet(1),
+                    I::ArrayLen,
+                    I::I32Ne,
+                    I::If(BlockType::Empty),
+                    I::I32Const(0),
+                    I::Return,
+                    I::End,
+                ]);
+                let call = self.eq_fn(element);
+                let mut read = Fb::new(0);
+                self.element(&mut read, element);
+                count_loop(&mut f, i, n, |f| {
+                    for side in 0..2 {
+                        f.ops([I::LocalGet(side), I::LocalGet(i)]);
+                        f.ops(read.code.iter().cloned());
+                    }
+                    f.ops([
+                        I::Call(call),
+                        I::I32Eqz,
+                        I::If(BlockType::Empty),
+                        I::I32Const(0),
+                        I::Return,
+                        I::End,
+                    ]);
+                });
+                f.op(I::I32Const(1));
+            }
+            Ty::Option(inner) => {
+                f.ops([
+                    I::LocalGet(0),
+                    I::RefIsNull,
+                    I::LocalGet(1),
+                    I::RefIsNull,
+                    I::I32Or,
+                    I::If(BlockType::Empty),
+                    I::LocalGet(0),
+                    I::RefIsNull,
+                    I::LocalGet(1),
+                    I::RefIsNull,
+                    I::I32And,
+                    I::Return,
+                    I::End,
+                ]);
+                for side in 0..2 {
+                    f.op(I::LocalGet(side));
+                    self.unwrap(&mut f, inner);
+                }
+                f.op(I::Call(self.eq_fn(inner)));
+            }
+            Ty::ValueRef(name) => {
+                let index = self.value_index(name);
+                let ty = self.values[index];
+                let fields = self.program.values[index].fields.clone();
+                for (k, field) in fields.iter().enumerate() {
+                    for side in 0..2 {
+                        f.ops([I::LocalGet(side), get(ty, k as u32)]);
+                    }
+                    f.ops([
+                        I::Call(self.eq_fn(&field.ty)),
+                        I::I32Eqz,
+                        I::If(BlockType::Empty),
+                        I::I32Const(0),
+                        I::Return,
+                        I::End,
+                    ]);
+                }
+                f.op(I::I32Const(1));
+            }
+            // Entities are compared by key where they are looked up.
+            Ty::EntityRef(_) => f.op(I::I32Const(0)),
+            Ty::Decimal | Ty::String | Ty::Date | Ty::Instant => {
+                unreachable!("compared by a runtime function")
+            }
+        }
+        f
+    }
+
+    // ---- actions ----------------------------------------------------------
+
+    fn declare_actions(&mut self) {
+        let program = self.program;
+        for (a, aggregate) in program.aggregates.iter().enumerate() {
+            let ty = self.aggregates[a].ty;
+            let params = |g: &mut Self, fields: &[Field], this: bool| -> Vec<ValType> {
+                let mut out = if this { vec![rf(ty)] } else { Vec::new() };
+                out.extend(fields.iter().map(|f| g.rep(&f.ty)));
+                out
+            };
+            let mut creates = Vec::new();
+            for create in &aggregate.creates {
+                creates.push(self.funcs.len() as u32);
+                let params = params(self, &create.params, false);
+                self.funcs.push(Func {
+                    name: format!("{}.{}", aggregate.name, create.name),
+                    params,
+                    results: vec![rf(ty)],
+                    body: None,
+                });
+            }
+            let mut actions = Vec::new();
+            for action in &aggregate.actions {
+                actions.push(self.funcs.len() as u32);
+                let params = params(self, &action.params, true);
+                let result = if action.delete {
+                    ValType::I32
+                } else {
+                    nullable(rf(ty))
+                };
+                self.funcs.push(Func {
+                    name: format!("{}.{}", aggregate.name, action.name),
+                    params,
+                    results: vec![result],
+                    body: None,
+                });
+            }
+            self.creates.push(creates);
+            self.actions.push(actions);
+        }
+    }
+
+    fn define_actions(&mut self) {
+        let program = self.program;
+        for (a, aggregate) in program.aggregates.iter().enumerate() {
+            for (k, create) in aggregate.creates.iter().enumerate() {
+                let body = self.create(a, create);
+                let index = self.creates[a][k];
+                self.funcs[index as usize].body = Some(body);
+            }
+            for (k, action) in aggregate.actions.iter().enumerate() {
+                let body = self.action(a, aggregate, action);
+                let index = self.actions[a][k];
+                self.funcs[index as usize].body = Some(body);
+            }
+        }
+    }
+
+    /// A `new` action: the next id, every field, every start state.
+    fn create(&mut self, a: usize, create: &Create) -> Fb {
+        let shape = self.aggregates[a].clone();
+        let mut f = Fb::new(create.params.len() as u32);
+        let counter = 1 + a as u32;
+        f.ops([
+            I::GlobalGet(counter),
+            I::I64Const(1),
+            I::I64Add,
+            I::GlobalSet(counter),
+            I::GlobalGet(counter),
+        ]);
+        for (field, value) in shape.fields.iter().zip(&create.fields) {
+            match value {
+                Val::Param(p) => f.op(I::LocalGet(*p as u32)),
+                Val::Some(p) => {
+                    f.op(I::LocalGet(*p as u32));
+                    let Ty::Option(inner) = &field.ty else {
+                        unreachable!("only an `Option` field wraps");
+                    };
+                    self.wrap(&mut f, inner);
+                }
+            }
+        }
+        for (d, start) in create.start.iter().enumerate() {
+            for p in &start.fields {
+                f.op(I::LocalGet(*p as u32));
+            }
+            f.op(I::StructNew(shape.dim_base[d] + 1 + start.state as u32));
+        }
+        f.op(I::StructNew(shape.ty));
+        f
+    }
+
+    fn action(&mut self, a: usize, aggregate: &Aggregate, action: &Action) -> Fb {
+        let shape = self.aggregates[a].clone();
+        let mut f = Fb::new(1 + action.params.len() as u32);
+        let cur = f.local(rf(shape.ty));
+        f.ops([I::LocalGet(0), I::LocalSet(cur)]);
+        let cx = ActionCx {
+            aggregate,
+            params: &action.params,
+            param_base: 1,
+            returns: if action.delete {
+                Returns::Flag
+            } else {
+                Returns::Aggregate(shape.ty)
+            },
+            target: Target { shape, old: 0, cur },
+        };
+        for guard in &action.guards {
+            self.cond(&mut f, &cx, guard, None);
+            f.ops([I::I32Eqz, I::If(BlockType::Empty)]);
+            self.fail(&mut f, &cx, "NotEnabled", None);
+            f.op(I::End);
+        }
+        self.stmts(&mut f, &cx, &action.body, None);
+        if action.delete {
+            f.op(I::I32Const(1));
+        } else {
+            f.get(cur);
+        }
+        f
+    }
+
+    /// Sets the failure and returns from the action. `key` is the local
+    /// and type of the key of `NotFound` / `DuplicateKey`.
+    fn fail(&mut self, f: &mut Fb, cx: &ActionCx<'_>, name: &str, key: Option<(u32, &Ty)>) {
+        let buf = f.local(rf(BUF));
+        f.ops([I::Call(rt::BUF_NEW), I::LocalSet(buf)]);
+        match key {
+            None => self.put(f, buf, &format!("\"name\":\"{name}\"")),
+            Some((local, ty)) => {
+                self.put(
+                    f,
+                    buf,
+                    &format!("\"name\":\"{name}\",\"fields\":{{\"key\":"),
+                );
+                f.get(buf);
+                f.get(local);
+                f.op(I::Call(self.json_fn(ty)));
+                self.put(f, buf, "}");
+            }
+        }
+        f.get(buf);
+        f.op(I::GlobalSet(FAIL));
+        Self::fail_return(f, cx);
+    }
+
+    fn fail_return(f: &mut Fb, cx: &ActionCx<'_>) {
+        match cx.returns {
+            Returns::Aggregate(ty) => f.op(I::RefNull(heap(ty))),
+            Returns::Flag => f.op(I::I32Const(0)),
+        }
+        f.op(I::Return);
+    }
+
+    /// A tag expression on the state before the step; leaves an i32.
+    fn cond(&mut self, f: &mut Fb, cx: &ActionCx<'_>, expr: &TagExpr, entity: Option<&Target>) {
+        match expr {
+            TagExpr::Lit(b) => f.op(I::I32Const(i32::from(*b))),
+            TagExpr::Not(e) => {
+                self.cond(f, cx, e, entity);
+                f.op(I::I32Eqz);
+            }
+            TagExpr::And(a, b) | TagExpr::Or(a, b) => {
+                self.cond(f, cx, a, entity);
+                self.cond(f, cx, b, entity);
+                f.op(if matches!(expr, TagExpr::And(..)) {
+                    I::I32And
+                } else {
+                    I::I32Or
+                });
+            }
+            TagExpr::Is(d, states) => self.tag_is(f, &cx.target, *d, states),
+            TagExpr::Line(d, states) => {
+                let entity = entity.expect("a loop entity");
+                self.tag_is(f, entity, *d, states);
+            }
+            TagExpr::All(l, d, states) | TagExpr::Any(l, d, states) => {
+                let all = matches!(expr, TagExpr::All(..));
+                let (_, shape) = self.entity_of(cx.aggregate, *l);
+                let list_ty = cx.aggregate.fields[cx.aggregate.lists[*l]].ty.clone();
+                let Ty::List(element) = &list_ty else {
+                    unreachable!()
+                };
+                let array = self.rep(&list_ty);
+                let list = f.local(array);
+                let i = f.local(ValType::I32);
+                let n = f.local(ValType::I32);
+                let result = f.local(ValType::I32);
+                let state = f.local(rf(shape.dim_base[*d]));
+                f.get(cx.target.old);
+                f.op(get(
+                    cx.target.shape.ty,
+                    cx.target.shape.field_slot(cx.aggregate.lists[*l]),
+                ));
+                f.set(list);
+                f.get(list);
+                f.ops([
+                    I::ArrayLen,
+                    I::LocalSet(n),
+                    I::I32Const(i32::from(all)),
+                    I::LocalSet(result),
+                ]);
+                let mut read = Fb::new(0);
+                self.element(&mut read, element);
+                let (ty, slot, base) = (shape.ty, shape.dim_slot(*d), shape.dim_base[*d]);
+                count_loop(f, i, n, |f| {
+                    f.get(list);
+                    f.op(I::LocalGet(i));
+                    f.ops(read.code);
+                    f.op(get(ty, slot));
+                    f.set(state);
+                    Self::in_states(f, base, state, states);
+                    if all {
+                        f.op(I::I32Eqz);
+                    }
+                    // The first entity that decides it ends the loop.
+                    f.ops([
+                        I::If(BlockType::Empty),
+                        I::I32Const(i32::from(!all)),
+                        I::LocalSet(result),
+                        I::Br(2),
+                        I::End,
+                    ]);
+                });
+                f.op(I::LocalGet(result));
+            }
+        }
+    }
+
+    fn tag_is(&mut self, f: &mut Fb, target: &Target, d: usize, states: &[usize]) {
+        let base = target.shape.dim_base[d];
+        let state = f.local(rf(base));
+        f.get(target.old);
+        f.op(get(target.shape.ty, target.shape.dim_slot(d)));
+        f.set(state);
+        Self::in_states(f, base, state, states);
+    }
+
+    fn param(cx: &ActionCx<'_>, p: usize) -> u32 {
+        cx.param_base + p as u32
+    }
+
+    /// Leaves the value an action writes into a field of type `field`.
+    fn val(&mut self, f: &mut Fb, cx: &ActionCx<'_>, value: &Val, field: &Ty) {
+        match value {
+            Val::Param(p) => f.op(I::LocalGet(Self::param(cx, *p))),
+            Val::Some(p) => {
+                f.op(I::LocalGet(Self::param(cx, *p)));
+                let Ty::Option(inner) = field else {
+                    unreachable!("only an `Option` field wraps");
+                };
+                self.wrap(f, inner);
+            }
+        }
+    }
+
+    /// A move on `target`: the test of its sources is left to the caller;
+    /// this builds the target state from parameters and carried fields and
+    /// puts it in the dimension's slot.
+    fn fire(&mut self, f: &mut Fb, cx: &ActionCx<'_>, target: &Target, mv: &MoveOf<'_>) {
+        let MoveOf {
+            dim,
+            sources,
+            to,
+            fill,
+        } = *mv;
+        let shape = &target.shape;
+        let base = shape.dim_base[dim];
+        let states = &shape.dims[dim].states;
+        let from = f.local(rf(base));
+        f.get(target.old);
+        f.op(get(shape.ty, shape.dim_slot(dim)));
+        f.set(from);
+        for (field, how) in states[to].fields.iter().zip(fill) {
+            match how {
+                Fill::Param(p) => f.op(I::LocalGet(Self::param(cx, *p))),
+                Fill::Carry => {
+                    let rep = self.rep(&field.ty);
+                    // The field of the same name in whichever source it is in.
+                    for (k, source) in sources.iter().enumerate() {
+                        let ty = base + 1 + *source as u32;
+                        let slot = states[*source]
+                            .fields
+                            .iter()
+                            .position(|g| g.name == field.name);
+                        let slot = slot.expect("a carried field is in every source") as u32;
+                        let last = k + 1 == sources.len();
+                        if !last {
+                            f.get(from);
+                            f.ops([I::RefTestNonNull(heap(ty)), I::If(BlockType::Result(rep))]);
+                        }
+                        f.get(from);
+                        f.ops([I::RefCastNonNull(heap(ty)), get(ty, slot)]);
+                        if !last {
+                            f.op(I::Else);
+                        }
+                    }
+                    for _ in 1..sources.len() {
+                        f.op(I::End);
+                    }
+                }
+            }
+        }
+        f.op(I::StructNew(base + 1 + to as u32));
+        let state = f.local(rf(base));
+        f.set(state);
+        Self::rebuild(f, target, shape.dim_slot(dim), state);
+    }
+
+    /// Whether `target`'s dimension is in one of the sources (before the step).
+    fn sources_hold(&mut self, f: &mut Fb, target: &Target, dim: usize, sources: &[usize]) {
+        self.tag_is(f, target, dim, sources);
+    }
+
+    /// Finds the entity with the key in local `key`: leaves its index in
+    /// the returned local, or -1.
+    fn find(
+        &mut self,
+        f: &mut Fb,
+        list: u32,
+        element: &Ty,
+        shape: &Shape,
+        key_field: usize,
+        key: u32,
+    ) -> u32 {
+        let index = f.local(ValType::I32);
+        let i = f.local(ValType::I32);
+        let n = f.local(ValType::I32);
+        f.ops([I::I32Const(-1), I::LocalSet(index)]);
+        f.get(list);
+        f.ops([I::ArrayLen, I::LocalSet(n)]);
+        let key_ty = shape.fields[key_field].ty.clone();
+        let equal = match key_ty {
+            Ty::Int => I::I64Eq,
+            _ => I::Call(rt::BYTES_EQ),
+        };
+        let mut read = Fb::new(0);
+        self.element(&mut read, element);
+        let (ty, slot) = (shape.ty, shape.field_slot(key_field));
+        count_loop(f, i, n, |f| {
+            f.get(list);
+            f.op(I::LocalGet(i));
+            f.ops(read.code);
+            f.op(get(ty, slot));
+            f.get(key);
+            f.ops([
+                equal,
+                I::If(BlockType::Empty),
+                I::LocalGet(i),
+                I::LocalSet(index),
+                I::Br(2),
+                I::End,
+            ]);
+        });
+        index
+    }
+
+    /// A new array: `list` without the element at `index`, in a local.
+    fn without(f: &mut Fb, array: u32, list: u32, index: u32) -> u32 {
+        let new = f.local(rf(array));
+        let copy = I::ArrayCopy {
+            array_type_index_dst: array,
+            array_type_index_src: array,
+        };
+        f.get(list);
+        f.ops([
+            I::ArrayLen,
+            I::I32Const(1),
+            I::I32Sub,
+            I::ArrayNewDefault(array),
+        ]);
+        f.set(new);
+        // [0, index)
+        f.get(new);
+        f.op(I::I32Const(0));
+        f.get(list);
+        f.ops([I::I32Const(0), I::LocalGet(index), copy.clone()]);
+        // (index, len)
+        f.get(new);
+        f.op(I::LocalGet(index));
+        f.get(list);
+        f.ops([I::LocalGet(index), I::I32Const(1), I::I32Add]);
+        f.get(list);
+        f.ops([
+            I::ArrayLen,
+            I::LocalGet(index),
+            I::I32Sub,
+            I::I32Const(1),
+            I::I32Sub,
+            copy,
+        ]);
+        new
+    }
+
+    /// A new array: `list` with the value of local `value` at the end.
+    fn with(f: &mut Fb, array: u32, list: u32, value: u32) -> u32 {
+        let new = f.local(rf(array));
+        f.get(list);
+        f.ops([
+            I::ArrayLen,
+            I::I32Const(1),
+            I::I32Add,
+            I::ArrayNewDefault(array),
+        ]);
+        f.set(new);
+        f.get(new);
+        f.op(I::I32Const(0));
+        f.get(list);
+        f.op(I::I32Const(0));
+        f.get(list);
+        f.ops([
+            I::ArrayLen,
+            I::ArrayCopy {
+                array_type_index_dst: array,
+                array_type_index_src: array,
+            },
+        ]);
+        f.get(new);
+        f.get(list);
+        f.op(I::ArrayLen);
+        f.op(I::LocalGet(value));
+        f.op(I::ArraySet(array));
+        new
+    }
+
+    /// The members of a body, in order (SPEC.md §12.3). `entity` is the
+    /// loop's entity inside `for each`.
+    fn stmts(&mut self, f: &mut Fb, cx: &ActionCx<'_>, body: &[Stmt], entity: Option<&Target>) {
+        for stmt in body {
+            self.stmt(f, cx, stmt, entity);
+        }
+    }
+
+    /// The list field of an owned list: its type, its array type, its slot.
+    fn owned(&mut self, cx: &ActionCx<'_>, list: usize) -> (Ty, u32, u32) {
+        let field = cx.aggregate.lists[list];
+        let ty = cx.aggregate.fields[field].ty.clone();
+        let array = match self.rep(&ty) {
+            ValType::Ref(r) => match r.heap_type {
+                HeapType::Concrete(index) => index,
+                _ => unreachable!(),
+            },
+            _ => unreachable!(),
+        };
+        (ty, array, cx.target.shape.field_slot(field))
+    }
+
+    /// Reads a list field of the aggregate before the step into a local.
+    fn old_list(f: &mut Fb, cx: &ActionCx<'_>, array: u32, slot: u32) -> u32 {
+        let list = f.local(rf(array));
+        f.get(cx.target.old);
+        f.op(get(cx.target.shape.ty, slot));
+        f.set(list);
+        list
+    }
+
+    fn stmt(&mut self, f: &mut Fb, cx: &ActionCx<'_>, stmt: &Stmt, entity: Option<&Target>) {
+        match stmt {
+            Stmt::Move {
+                dim,
+                sources,
+                target: to,
+                fill,
+            } => match entity {
+                // In `for each` a move is a filter.
+                Some(entity) => {
+                    self.sources_hold(f, entity, *dim, sources);
+                    f.op(I::If(BlockType::Empty));
+                    self.fire(f, cx, entity, &MoveOf::new(*dim, sources, *to, fill));
+                    f.op(I::End);
+                }
+                None => {
+                    self.sources_hold(f, &cx.target, *dim, sources);
+                    f.ops([I::I32Eqz, I::If(BlockType::Empty)]);
+                    self.fail(f, cx, "NotEnabled", None);
+                    f.op(I::End);
+                    self.fire(f, cx, &cx.target, &MoveOf::new(*dim, sources, *to, fill));
+                }
+            },
+            Stmt::Set { field, value } => {
+                let target = entity.unwrap_or(&cx.target);
+                let ty = target.shape.fields[*field].ty.clone();
+                let local = f.local(self.rep(&ty));
+                self.val(f, cx, value, &ty);
+                f.set(local);
+                Self::rebuild(f, target, target.shape.field_slot(*field), local);
+            }
+            Stmt::Append { field, param } | Stmt::Remove { field, param } => {
+                let ty = cx.target.shape.fields[*field].ty.clone();
+                let Ty::List(element) = &ty else {
+                    unreachable!("a list edit on a list")
+                };
+                let ValType::Ref(RefType {
+                    heap_type: HeapType::Concrete(array),
+                    ..
+                }) = self.rep(&ty)
+                else {
+                    unreachable!()
+                };
+                let slot = cx.target.shape.field_slot(*field);
+                let list = Self::old_list(f, cx, array, slot);
+                let value = Self::param(cx, *param);
+                if matches!(stmt, Stmt::Append { .. }) {
+                    let new = Self::with(f, array, list, value);
+                    Self::rebuild(f, &cx.target, slot, new);
+                } else {
+                    // The first element equal to the parameter, if any.
+                    let index = f.local(ValType::I32);
+                    let i = f.local(ValType::I32);
+                    let n = f.local(ValType::I32);
+                    f.ops([I::I32Const(-1), I::LocalSet(index)]);
+                    f.get(list);
+                    f.ops([I::ArrayLen, I::LocalSet(n)]);
+                    let equal = self.eq_fn(element);
+                    let mut read = Fb::new(0);
+                    self.element(&mut read, element);
+                    count_loop(f, i, n, |f| {
+                        f.get(list);
+                        f.op(I::LocalGet(i));
+                        f.ops(read.code);
+                        f.ops([
+                            I::LocalGet(value),
+                            I::Call(equal),
+                            I::If(BlockType::Empty),
+                            I::LocalGet(i),
+                            I::LocalSet(index),
+                            I::Br(2),
+                            I::End,
+                        ]);
+                    });
+                    f.ops([
+                        I::LocalGet(index),
+                        I::I32Const(0),
+                        I::I32GeS,
+                        I::If(BlockType::Empty),
+                    ]);
+                    let new = Self::without(f, array, list, index);
+                    Self::rebuild(f, &cx.target, slot, new);
+                    f.op(I::End);
+                }
+            }
+            Stmt::Add { list, param } => {
+                let (ty, array, slot) = self.owned(cx, *list);
+                let Ty::List(element) = &ty else {
+                    unreachable!()
+                };
+                let (index, shape) = self.entity_of(cx.aggregate, *list);
+                let key_field = self.program.entities[index].key;
+                let old = Self::old_list(f, cx, array, slot);
+                let value = Self::param(cx, *param);
+                let key_ty = shape.fields[key_field].ty.clone();
+                let key = f.local(self.rep(&key_ty));
+                f.ops([
+                    I::LocalGet(value),
+                    get(shape.ty, shape.field_slot(key_field)),
+                ]);
+                f.set(key);
+                let found = self.find(f, old, element, &shape, key_field, key);
+                f.ops([
+                    I::LocalGet(found),
+                    I::I32Const(0),
+                    I::I32GeS,
+                    I::If(BlockType::Empty),
+                ]);
+                self.fail(f, cx, "DuplicateKey", Some((key, &key_ty)));
+                f.op(I::End);
+                let new = Self::with(f, array, old, value);
+                Self::rebuild(f, &cx.target, slot, new);
+            }
+            Stmt::Drop { list, key } => {
+                let (ty, array, slot) = self.owned(cx, *list);
+                let Ty::List(element) = &ty else {
+                    unreachable!()
+                };
+                let (index, shape) = self.entity_of(cx.aggregate, *list);
+                let key_field = self.program.entities[index].key;
+                let old = Self::old_list(f, cx, array, slot);
+                let key = Self::param(cx, *key);
+                let found = self.find(f, old, element, &shape, key_field, key);
+                self.not_found(f, cx, found, key, &shape.fields[key_field].ty);
+                let new = Self::without(f, array, old, found);
+                Self::rebuild(f, &cx.target, slot, new);
+            }
+            Stmt::At { list, key, change } => {
+                let (ty, array, slot) = self.owned(cx, *list);
+                let Ty::List(element) = &ty else {
+                    unreachable!()
+                };
+                let (index, shape) = self.entity_of(cx.aggregate, *list);
+                let key_field = self.program.entities[index].key;
+                let old = Self::old_list(f, cx, array, slot);
+                let key = Self::param(cx, *key);
+                let found = self.find(f, old, element, &shape, key_field, key);
+                self.not_found(f, cx, found, key, &shape.fields[key_field].ty);
+                // The list being built: a copy on the first change by key.
+                let new = f.local(rf(array));
+                f.get(cx.target.cur);
+                f.op(get(cx.target.shape.ty, slot));
+                f.set(new);
+                f.get(new);
+                f.get(old);
+                f.ops([I::RefEq, I::If(BlockType::Empty)]);
+                f.get(old);
+                f.ops([I::ArrayLen, I::ArrayNewDefault(array)]);
+                f.set(new);
+                f.get(new);
+                f.op(I::I32Const(0));
+                f.get(old);
+                f.op(I::I32Const(0));
+                f.get(old);
+                f.ops([
+                    I::ArrayLen,
+                    I::ArrayCopy {
+                        array_type_index_dst: array,
+                        array_type_index_src: array,
+                    },
+                ]);
+                Self::rebuild(f, &cx.target, slot, new);
+                f.op(I::End);
+                let before = f.local(rf(shape.ty));
+                let cur = f.local(rf(shape.ty));
+                let mut read = Fb::new(0);
+                self.element(&mut read, element);
+                for (from, to) in [(old, before), (new, cur)] {
+                    f.get(from);
+                    f.op(I::LocalGet(found));
+                    f.ops(read.code.iter().cloned());
+                    f.set(to);
+                }
+                let one = Target {
+                    shape,
+                    old: before,
+                    cur,
+                };
+                match change.as_ref() {
+                    Stmt::Move {
+                        dim,
+                        sources,
+                        target: to,
+                        fill,
+                    } => {
+                        self.sources_hold(f, &one, *dim, sources);
+                        f.ops([I::I32Eqz, I::If(BlockType::Empty)]);
+                        self.fail(f, cx, "NotEnabled", None);
+                        f.op(I::End);
+                        self.fire(f, cx, &one, &MoveOf::new(*dim, sources, *to, fill));
+                    }
+                    other => self.stmt(f, cx, other, Some(&one)),
+                }
+                f.get(new);
+                f.op(I::LocalGet(found));
+                f.get(cur);
+                f.op(I::ArraySet(array));
+            }
+            Stmt::ForEach { list, body } => {
+                let (ty, array, slot) = self.owned(cx, *list);
+                let Ty::List(element) = &ty else {
+                    unreachable!()
+                };
+                let (_, shape) = self.entity_of(cx.aggregate, *list);
+                let old = Self::old_list(f, cx, array, slot);
+                let new = f.local(rf(array));
+                let i = f.local(ValType::I32);
+                let n = f.local(ValType::I32);
+                let before = f.local(rf(shape.ty));
+                let cur = f.local(rf(shape.ty));
+                f.get(old);
+                f.ops([I::ArrayLen, I::LocalTee(n), I::ArrayNewDefault(array)]);
+                f.set(new);
+                let mut read = Fb::new(0);
+                self.element(&mut read, element);
+                let one = Target {
+                    shape,
+                    old: before,
+                    cur,
+                };
+                // The loop is written out here: its body needs `self`.
+                f.ops([
+                    I::I32Const(0),
+                    I::LocalSet(i),
+                    I::Block(BlockType::Empty),
+                    I::Loop(BlockType::Empty),
+                    I::LocalGet(i),
+                    I::LocalGet(n),
+                    I::I32GeU,
+                    I::BrIf(1),
+                ]);
+                f.get(old);
+                f.op(I::LocalGet(i));
+                f.ops(read.code);
+                f.ops([I::LocalTee(before), I::LocalSet(cur)]);
+                self.stmts(f, cx, body, Some(&one));
+                f.get(new);
+                f.op(I::LocalGet(i));
+                f.get(cur);
+                f.ops([
+                    I::ArraySet(array),
+                    I::LocalGet(i),
+                    I::I32Const(1),
+                    I::I32Add,
+                    I::LocalSet(i),
+                    I::Br(0),
+                    I::End,
+                    I::End,
+                ]);
+                Self::rebuild(f, &cx.target, slot, new);
+            }
+            Stmt::If {
+                cond,
+                then,
+                otherwise,
+            } => {
+                self.cond(f, cx, cond, entity);
+                f.op(I::If(BlockType::Empty));
+                self.stmts(f, cx, then, entity);
+                if !otherwise.is_empty() {
+                    f.op(I::Else);
+                    self.stmts(f, cx, otherwise, entity);
+                }
+                f.op(I::End);
+            }
+            Stmt::Fail { name, payload } => {
+                let buf = f.local(rf(BUF));
+                f.ops([I::Call(rt::BUF_NEW), I::LocalSet(buf)]);
+                self.put(f, buf, &format!("\"name\":\"{name}\""));
+                for (k, (field, value)) in payload.iter().enumerate() {
+                    let open = if k == 0 { ",\"fields\":{" } else { "," };
+                    self.put(f, buf, &format!("{open}\"{field}\":"));
+                    f.get(buf);
+                    let ty = match value {
+                        Payload::Param(p) => {
+                            f.op(I::LocalGet(Self::param(cx, *p)));
+                            cx.params[*p].ty.clone()
+                        }
+                        Payload::Entity(field) => {
+                            let entity = entity.expect("a loop entity");
+                            f.get(entity.old);
+                            f.op(get(entity.shape.ty, entity.shape.field_slot(*field)));
+                            entity.shape.fields[*field].ty.clone()
+                        }
+                    };
+                    f.op(I::Call(self.json_fn(&ty)));
+                }
+                if !payload.is_empty() {
+                    self.put(f, buf, "}");
+                }
+                f.get(buf);
+                f.op(I::GlobalSet(FAIL));
+                Self::fail_return(f, cx);
+            }
+        }
+    }
+
+    /// Fails with `NotFound` when the index in `found` is -1.
+    fn not_found(&mut self, f: &mut Fb, cx: &ActionCx<'_>, found: u32, key: u32, key_ty: &Ty) {
+        f.ops([
+            I::LocalGet(found),
+            I::I32Const(0),
+            I::I32LtS,
+            I::If(BlockType::Empty),
+        ]);
+        self.fail(f, cx, "NotFound", Some((key, key_ty)));
+        f.op(I::End);
+    }
+
+    // ---- commands ---------------------------------------------------------
+
+    /// Leaves the value of a literal of type `ty`. `lets` are the locals
+    /// of the command's lets.
+    fn literal(&mut self, f: &mut Fb, literal: &Lit, ty: &Ty, lets: &[(u32, usize)]) {
+        match (literal, ty) {
+            (Lit::Bool(b), _) => f.op(I::I32Const(i32::from(*b))),
+            (Lit::Int(n), _) => f.op(I::I64Const(*n)),
+            (Lit::Text(text), _) => self.text(f, text.as_bytes()),
+            (Lit::None, _) => {
+                let rep = self.rep(ty);
+                f.op(I::RefNull(heap_of(rep)));
+            }
+            (Lit::Some(inner), Ty::Option(of)) => {
+                self.literal(f, inner, of, lets);
+                self.wrap(f, of);
+            }
+            (Lit::List(items), Ty::List(element)) => {
+                for item in items {
+                    self.literal(f, item, element, lets);
+                }
+                let rep = self.rep(element);
+                f.op(I::ArrayNewFixed {
+                    array_type_index: self.array_of(rep),
+                    array_size: items.len() as u32,
+                });
+            }
+            (Lit::Record(fields), Ty::ValueRef(name)) => {
+                let index = self.value_index(name);
+                let declared = self.program.values[index].fields.clone();
+                for (field, value) in declared.iter().zip(fields) {
+                    self.literal(f, value, &field.ty, lets);
+                }
+                f.op(I::StructNew(self.values[index]));
+            }
+            (Lit::Record(fields), Ty::EntityRef(name)) => {
+                let shape = self.entities[self.entity_index(name)].clone();
+                for (field, value) in shape.fields.iter().zip(fields) {
+                    self.literal(f, value, &field.ty, lets);
+                }
+                // A new entity is in the first state of every dimension.
+                for base in &shape.dim_base {
+                    f.op(I::StructNew(base + 1));
+                }
+                f.op(I::StructNew(shape.ty));
+            }
+            (Lit::Ref(target), _) => {
+                let (local, aggregate) = lets[*target];
+                f.op(I::LocalGet(local));
+                f.ops([I::RefAsNonNull, get(self.aggregates[aggregate].ty, 0)]);
+            }
+            _ => unreachable!("a literal typed by the checker"),
+        }
+    }
+
+    /// One exported function per command: `(trace: i32) -> length`.
+    fn command(&mut self, command: &entia_check::run::RunCommand) -> u32 {
+        let program = self.program;
+        let mut f = Fb::new(1);
+        let lets: Vec<(u32, usize)> = command
+            .lets
+            .iter()
+            .map(|a| (f.local(nullable(rf(self.aggregates[*a].ty))), *a))
+            .collect();
+        let trace = f.local(rf(BUF));
+        let out = f.local(rf(BUF));
+        let some = f.local(ValType::I32);
+        f.ops([I::RefNull(heap(BUF)), I::GlobalSet(FAIL)]);
+        for a in 0..program.aggregates.len() {
+            f.ops([I::I64Const(0), I::GlobalSet(1 + a as u32)]);
+        }
+        f.ops([I::Call(rt::BUF_NEW), I::LocalSet(trace)]);
+        for (k, step) in command.steps.iter().enumerate() {
+            let number = k + 1;
+            let (aggregate, args, target) = match step {
+                Step::Create {
+                    aggregate,
+                    args,
+                    bind,
+                    ..
+                } => (*aggregate, args, *bind),
+                Step::Call {
+                    aggregate,
+                    args,
+                    target,
+                    ..
+                } => (*aggregate, args, *target),
+            };
+            let name = &program.aggregates[aggregate].name;
+            let local = lets[target].0;
+            let (dotted, deletes) = match step {
+                Step::Create { create, .. } => {
+                    let create_ = &program.aggregates[aggregate].creates[*create];
+                    for (arg, param) in args.iter().zip(&create_.params) {
+                        self.literal(&mut f, arg, &param.ty, &lets);
+                    }
+                    f.ops([
+                        I::Call(self.creates[aggregate][*create]),
+                        I::LocalSet(local),
+                    ]);
+                    (format!("{name}.{}", create_.name), false)
+                }
+                Step::Call { action, .. } => {
+                    let action_ = &program.aggregates[aggregate].actions[*action];
+                    let dotted = format!("{name}.{}", action_.name);
+                    f.ops([I::LocalGet(local), I::RefAsNonNull]);
+                    for (arg, param) in args.iter().zip(&action_.params) {
+                        self.literal(&mut f, arg, &param.ty, &lets);
+                    }
+                    f.op(I::Call(self.actions[aggregate][*action]));
+                    // A failed action ends the command: nothing is kept.
+                    let failed = format!(
+                        "{{\"command\":\"{}\",\"result\":\"failed\",\"failure\":{{\"step\":{number},\"action\":\"{dotted}\",",
+                        command.name
+                    );
+                    if action_.delete {
+                        f.op(I::I32Eqz);
+                    } else {
+                        let result = f.local(nullable(rf(self.aggregates[aggregate].ty)));
+                        f.ops([I::LocalTee(result), I::RefIsNull]);
+                        f.op(I::If(BlockType::Empty));
+                        self.failed(&mut f, &failed, out, trace);
+                        f.ops([I::End, I::LocalGet(result), I::LocalSet(local)]);
+                    }
+                    if action_.delete {
+                        f.op(I::If(BlockType::Empty));
+                        self.failed(&mut f, &failed, out, trace);
+                        f.op(I::End);
+                    }
+                    (dotted, action_.delete)
+                }
+            };
+            // The trace entry of the step.
+            f.ops([I::LocalGet(0), I::If(BlockType::Empty)]);
+            let comma = if k == 0 { "" } else { "," };
+            let what = if deletes { "deleted" } else { "aggregate" };
+            self.put(
+                &mut f,
+                trace,
+                &format!("{comma}{{\"step\":{number},\"action\":\"{dotted}\",\"{what}\":"),
+            );
+            f.get(trace);
+            if deletes {
+                f.ops([
+                    I::LocalGet(local),
+                    I::RefAsNonNull,
+                    get(self.aggregates[aggregate].ty, 0),
+                ]);
+                f.op(I::Call(self.json_fn(&Ty::AggregateRef(name.clone()))));
+            } else {
+                f.ops([I::LocalGet(local), I::RefAsNonNull]);
+                f.op(I::Call(self.helper_fn(Helper::JsonAggregate(aggregate))));
+            }
+            self.put(&mut f, trace, "}");
+            f.op(I::End);
+            if deletes {
+                f.ops([
+                    I::RefNull(heap(self.aggregates[aggregate].ty)),
+                    I::LocalSet(local),
+                ]);
+            }
+        }
+        f.ops([I::Call(rt::BUF_NEW), I::LocalSet(out)]);
+        self.put(
+            &mut f,
+            out,
+            &format!("{{\"command\":\"{}\",\"result\":\"ok\"", command.name),
+        );
+        self.trace(&mut f, out, trace);
+        self.put(&mut f, out, ",\"aggregates\":[");
+        for (local, aggregate) in &lets {
+            f.ops([
+                I::LocalGet(*local),
+                I::RefIsNull,
+                I::I32Eqz,
+                I::If(BlockType::Empty),
+            ]);
+            f.ops([I::LocalGet(some), I::If(BlockType::Empty)]);
+            self.put(&mut f, out, ",");
+            f.ops([I::End, I::I32Const(1), I::LocalSet(some)]);
+            f.get(out);
+            f.ops([I::LocalGet(*local), I::RefAsNonNull]);
+            f.op(I::Call(self.helper_fn(Helper::JsonAggregate(*aggregate))));
+            f.op(I::End);
+        }
+        self.put(&mut f, out, "]}");
+        f.get(out);
+        f.op(I::Call(rt::OUT));
+        let index = self.funcs.len() as u32;
+        self.funcs.push(Func {
+            name: command.name.clone(),
+            params: vec![ValType::I32],
+            results: vec![ValType::I32],
+            body: Some(f),
+        });
+        index
+    }
+
+    /// `,"trace":[...]` when the command runs with a trace.
+    fn trace(&mut self, f: &mut Fb, out: u32, trace: u32) {
+        f.ops([I::LocalGet(0), I::If(BlockType::Empty)]);
+        self.put(f, out, ",\"trace\":[");
+        f.get(out);
+        f.get(trace);
+        f.op(I::Call(rt::PUT_BUF));
+        self.put(f, out, "]");
+        f.op(I::End);
+    }
+
+    /// Writes the result of a failed command and returns from it.
+    fn failed(&mut self, f: &mut Fb, head: &str, out: u32, trace: u32) {
+        f.ops([I::Call(rt::BUF_NEW), I::LocalSet(out)]);
+        self.put(f, out, head);
+        f.get(out);
+        f.ops([I::GlobalGet(FAIL), I::RefAsNonNull, I::Call(rt::PUT_BUF)]);
+        self.put(f, out, "}");
+        self.trace(f, out, trace);
+        self.put(f, out, ",\"aggregates\":[]}");
+        f.get(out);
+        f.ops([I::Call(rt::OUT), I::Return]);
+    }
+
+    // ---- the module -------------------------------------------------------
+
+    fn finish(self, exports: &[(String, u32)]) -> Vec<u8> {
+        let mut module = Module::new();
+        let mut types = TypeSection::new();
+        let recursive: Vec<SubType> = self
+            .types
+            .into_iter()
+            .map(|t| t.expect("every reserved type is defined"))
+            .collect();
+        let first_signature = recursive.len() as u32;
+        types.ty().rec(recursive);
+        let mut signatures: Vec<(Vec<ValType>, Vec<ValType>)> = Vec::new();
+        let mut functions = FunctionSection::new();
+        for func in &self.funcs {
+            let signature = (func.params.clone(), func.results.clone());
+            let index = match signatures.iter().position(|s| *s == signature) {
+                Some(index) => index,
+                None => {
+                    types
+                        .ty()
+                        .function(signature.0.iter().copied(), signature.1.iter().copied());
+                    signatures.push(signature);
+                    signatures.len() - 1
+                }
+            };
+            functions.function(first_signature + index as u32);
+        }
+        module.section(&types);
+        module.section(&functions);
+
+        let mut memory = MemorySection::new();
+        memory.memory(MemoryType {
+            minimum: 1,
+            maximum: None,
+            memory64: false,
+            shared: false,
+            page_size_log2: None,
+        });
+        module.section(&memory);
+
+        let mut globals = GlobalSection::new();
+        globals.global(
+            GlobalType {
+                val_type: nullable(rf(BUF)),
+                mutable: true,
+                shared: false,
+            },
+            &ConstExpr::ref_null(heap(BUF)),
+        );
+        for _ in &self.program.aggregates {
+            globals.global(
+                GlobalType {
+                    val_type: ValType::I64,
+                    mutable: true,
+                    shared: false,
+                },
+                &ConstExpr::i64_const(0),
+            );
+        }
+        module.section(&globals);
+
+        let mut export = ExportSection::new();
+        export.export("memory", ExportKind::Memory, 0);
+        for (name, index) in exports {
+            export.export(name, ExportKind::Func, *index);
+        }
+        module.section(&export);
+        module.section(&DataCountSection { count: 1 });
+
+        let mut code = CodeSection::new();
+        let mut names = NameMap::new();
+        for (index, func) in self.funcs.into_iter().enumerate() {
+            names.append(index as u32, &func.name);
+            let body = func.body.expect("every declared function is defined");
+            let mut function = Function::new_with_locals_types(body.locals);
+            for instruction in &body.code {
+                function.instruction(instruction);
+            }
+            function.instruction(&I::End);
+            code.function(&function);
+        }
+        module.section(&code);
+
+        let mut data = DataSection::new();
+        data.passive(self.data);
+        module.section(&data);
+
+        let mut name_section = NameSection::new();
+        name_section.functions(&names);
+        module.section(&name_section);
+        module.finish()
+    }
+}

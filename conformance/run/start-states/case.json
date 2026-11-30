@@ -1,0 +1,58 @@
+{
+  "milestone": "W1",
+  "spec": [
+    "12.2",
+    "7.12.4"
+  ],
+  "description": "A `new` action puts every dimension in its start state, with the supplied fields; ids count per aggregate.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "twoDoors",
+      "output": {
+        "command": "twoDoors",
+        "result": "ok",
+        "aggregates": [
+          {
+            "aggregate": "Door",
+            "id": "Door/1",
+            "name": "a",
+            "lock": {
+              "state": "Open"
+            },
+            "alarm": {
+              "state": "Off"
+            },
+            "power": {
+              "state": "Mains"
+            }
+          },
+          {
+            "aggregate": "Door",
+            "id": "Door/2",
+            "name": "b",
+            "lock": {
+              "state": "Locked"
+            },
+            "alarm": {
+              "state": "On",
+              "code": "77"
+            },
+            "power": {
+              "state": "Mains"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "command": "nothing",
+      "output": {
+        "command": "nothing",
+        "result": "ok",
+        "aggregates": []
+      }
+    }
+  ]
+}

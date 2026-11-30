@@ -1,6 +1,6 @@
 [package]
 name = "entia_cli"
-description = "The `entia` command: check and format (build later)."
+description = "The `entia` command: check, format, build and run."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -14,6 +14,8 @@ path = "src/main.rs"
 entia_diagnostics.workspace = true
 entia_syntax.workspace = true
 entia_check.workspace = true
+entia_codegen.workspace = true
+wasmtime = { version = "51.0.0", default-features = false, features = ["cranelift", "runtime", "gc", "gc-drc", "std"] }
 serde_json.workspace = true
 
 [lints]

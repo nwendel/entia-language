@@ -1,0 +1,4 @@
+action Customer.register(name: String, vip: Bool) new {
+    name: name,
+    vip: vip,
+}

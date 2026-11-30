@@ -1,10 +1,12 @@
 # Entia Language Specification — v0 (aggregates track)
 
-Status: v0, milestone E5. Covers the **aggregates track** only: `value`,
+Status: v0, milestone W1. Covers the **aggregates track** only: `value`,
 `entity` and `aggregate` declarations, fields and types, state dimensions with
 state-carried fields, actions (the only way to create, change and delete an
 aggregate, with tag moves guarded by other dimensions, `if`, `for each` and
-failure), and invariants over state tags. Every other kind is reserved and rejected with `E0900` (see §9).
+failure), invariants over state tags, and the first subset of `command`,
+which can be compiled to WebAssembly and run (§7.16, §12). Every other kind
+is reserved and rejected with `E0900` (see §9).
 
 This document is normative. Words "must", "must not", "may" are used in their
 RFC 2119 sense. Each rule that a checker enforces names the diagnostic code it
@@ -15,7 +17,8 @@ Milestones referenced below: **E0** groundwork (this spec, lexer, harness,
 Lean Core v0), **E1** parse + format + type-check values and aggregates, **E2**
 state model checker with counterexample paths, **E3** actions replace
 transitions, **E4** private actions (§7.13), **E5** entities owned by an
-aggregate, action logic and failure (§7.14–§7.15).
+aggregate, action logic and failure (§7.14–§7.15), **W1** running code: the
+first subset of commands, compiled to WebAssembly (§7.16, §12).
 
 Naming (Niklas, 2026-11-30): an **aggregate** is the unit that is loaded,
 saved and checked as a whole; it has its own file, its actions and its
@@ -93,7 +96,8 @@ formatter decides layout.
 
 ```ebnf
 file          = declaration ;
-declaration   = value_decl | entity_decl | aggregate_decl | action_decl ;
+declaration   = value_decl | entity_decl | aggregate_decl | action_decl
+              | command_decl ;                                  (* W1, §7.16 *)
 
 value_decl    = "value" UpperName "{" { field "," } "}" ;
 entity_decl   = "entity" UpperName "{" { entity_member "," } "}" ;   (* E5, §7.14.1 *)
@@ -143,6 +147,15 @@ new_member    = lowerName ":" lowerName                    (* field: param *)
               | lowerName ":" UpperName [ supplies ] ;     (* dimension: State *)
 supplies      = "{" { lowerName ":" lowerName "," } "}" ;  (* stateField: param *)
 
+command_decl  = "command" lowerName "(" ")" "{" { command_member "," } "}" ;
+command_member = "let" lowerName "=" UpperName "." lowerName args   (* create *)
+              | lowerName "." lowerName args ;                      (* call *)
+args          = "(" [ literal { "," literal } [ "," ] ] ")" ;
+literal       = Integer | Decimal | String | "true" | "false"
+              | lowerName                         (* a let name, or `none` *)
+              | "[" [ literal { "," literal } [ "," ] ] "]"
+              | UpperName "{" { lowerName ":" literal "," } "}" ;
+
 transitions   = "transitions" "{" { transition "," } "}" ;
 transition    = lowerName ":" state_set "->" UpperName [ "when" tag_expr ] ;
 
@@ -190,9 +203,11 @@ reported at the unexpected token (or at the end of the file). The parser is
 error-tolerant: it recovers at the next `,` or `}` at the same nesting depth
 and continues. One syntax error is reported per member; a member (field,
 state dimension, state, transition, invariant, move, field edit, field or
-start state of a `new` action, supplied field) that contains a syntax error
-is dropped from all later checks; a `)` that belongs to the broken member
-is skipped with it. An action header (everything before the
+start state of a `new` action, supplied field, command member, field of a
+`Name { }` literal) that contains a syntax error
+is dropped from all later checks; a `)` or `]` that belongs to the broken member
+is skipped with it. A command member with a broken literal field is dropped
+as a whole. An action header (everything before the
 body's `{`, or the whole of a `delete` action) is one unit: a syntax error in
 it drops the action from all later checks. Tokens that the lexer already reported (§2.7)
 are skipped by the parser without further diagnostics (cascade collapsing,
@@ -824,6 +839,95 @@ entity makes the action fail exactly when `any` entity satisfies `c`, so
 the step requires `no` entity to satisfy it, which the counts read exactly
 (§7.14.5). Counterexample paths contain only successful steps.
 
+7.16 **Commands, first subset (decided 2026-11-30, W1).** A **command** is
+a program that creates aggregates and calls their public actions. This
+milestone has the first subset of the kind: a command without parameters
+whose arguments are literals, so that actions can be run and their results
+seen (§12). Loading, parameters, `requires`, results and events come later.
+
+```
+// sales/demoOrder.entia
+command demoOrder() {
+    let order = Order.create("A-1001", [OrderLine { lineId: "L1", quantity: 3, },]),
+    order.confirm(),
+    order.pickLine("L1"),
+    order.ship(),
+}
+```
+
+7.16.1 **Declaration.** `command name() { members }` is a top-level
+declaration, one per file (§1.3); `name` is a lowerName and must equal the
+file name without `.entia` (`E0213`). Command names are unique in the
+program (`E0200`). A command may sit in any directory. A parameter list
+that is not empty is reserved (`E0900`, construct `command parameters`, at
+the first parameter; the command is then skipped like a reserved kind), and
+so is `command` without `()` (§9). A command whose member was dropped for a
+syntax error reports no `E0240` (cascade, §3.4).
+
+7.16.2 **Members** run in the order written (§12.2). There are two forms:
+
+- `let x = Aggregate.name(args)` creates an aggregate with a `new` action
+  and names it `x`. `Aggregate` must be an aggregate of the program
+  (`E0218`) and `name` one of its `new` actions (`E0228`, at the name, with
+  a `fix` to the closest `new` action). Let names are unique within the
+  command (`E0241 duplicate-let`, at the second, with the first in
+  `related`).
+- `x.name(args)` calls a public change or delete action of the aggregate
+  that `x` names (`E0228`, with a `fix` to the closest public change or
+  delete action). `x` must be a let of an earlier member (`E0240
+  unknown-name`, at the name, with a `fix` to the closest earlier let).
+
+Naming an action of the wrong form (a change or delete action after `let x
+=`, a `new` action after `x.`) is `E0243 action-form-mismatch`, at the
+name; calling a private action is `E0242 calls-private-action`, at the
+name: only public actions are steps (§7.13). After a member that calls a
+delete action on `x`, the aggregate is gone: any later use of `x`, as a
+receiver or as an argument, is `E0244 used-after-delete`, at the name, with
+the deleting call in `related`. The action is looked up beside its
+aggregate (§7.12.9); an action whose file exists but has a syntax error in
+its header reports nothing here (§3.4). A let whose aggregate is unknown
+(`E0218`) still counts as declared.
+
+7.16.3 **Arguments** are literals and match the action's parameters by
+position: the count must be equal (`E0230`, at the action name, with the
+action's count in `expected`; the arguments are then not checked), and each
+literal must fit its parameter's type (`E0226`, at the literal, with the
+type in `expected`):
+
+| Literal | Fits |
+|---|---|
+| Integer (`3`, `1_000`) | `Int`; also `Decimal` |
+| Decimal (`12.50`) | `Decimal` |
+| String (`"A-1001"`) | `String`; `Date` when it is a calendar date `YYYY-MM-DD`; `Instant` when it is `YYYY-MM-DDThh:mm:ss` with an optional fraction and a final `Z` |
+| `true`, `false` | `Bool` |
+| `none` | `Option<T>` |
+| a literal that fits `T` | `Option<T>` (the option then holds it) |
+| `[a, b]` | `List<T>` when every element fits `T` |
+| `Name { field: literal, }` | the value or entity `Name` |
+| a let name `x` | the aggregate that `x` names: a reference to it (§4.2) |
+
+A let name is looked up whatever the parameter's type (`E0240`, `E0244`).
+An Integer above 9223372036854775807, and a String given for a `Date` or
+`Instant` that is not one, are `E0245 invalid-literal`, at the literal.
+Negative numbers have no literal yet. In argument position the lowerName
+`none` is always the literal, never a let. The trailing comma of an
+argument list or of a `[ ]` list is optional and the formatter drops it; a
+`Name { }` literal follows the trailing-comma rule (§3).
+
+A `Name { }` literal gives every field of the value or entity exactly once
+(`E0224` for an unknown field, at its name; `E0222` for a repeated one;
+`E0223` for missing ones, at `Name`, listing them in `expected`). An entity
+literal gives the entity's fields; the entity starts in the first state of
+each of its dimensions, as at `append` (§7.14.3), and those states must
+carry no fields (`E0223`, at `Name`). In a list of entity literals the keys
+must be distinct (`E0246 duplicate-key`, at the second key's literal, with
+the first in `related`), since a `new` action takes its owned lists from
+such a list (§7.12.4) and keys are unique within a list.
+
+7.16.4 **What a command means** is §12.2: its members run in order, and a
+failing action ends it with nothing kept (CONTEXT "Commands coordinate
+across groups").
+
 ## 8. Formatting
 
 8.1 `entia format <path>...` rewrites each `.entia` file (directories are
@@ -847,12 +951,14 @@ has errors, 2 on usage or I/O errors.
   (`Placed { placement: Placement, }`, or `Draft {}` without fields), a
   transition (its `when` guard included), a move or start state with its
   supplied fields (`lifecycle: Placed -> Confirmed { confirmedBy: by, }`), a
-  field edit, and a tag expression are written on one line.
+  field edit, a tag expression, and a command member with its arguments
+  (`[ ]` lists and `Name { }` literals included) are written on one line.
 - Spacing inside a line: one space between tokens, except none before `,`
   `:` `)` `<` `>` `.`, none after `(` `<` `.`, none before a `(` that follows
   a name (`Order.confirm(by: User)`, `lines.append(line)`; `not (a is B)`
-  keeps its space), and none inside `{}` or `()`. The trailing comma of a
-  parameter list is dropped (§3.2.1).
+  keeps its space), and none inside `{}` or `()`; a `[` has no space before
+  it except after a `,`. The trailing comma of a parameter list, of an
+  argument list and of a `[ ]` list is dropped (§3.2.1, §7.16.3).
 - Aggregate members are ordered fields, state dimensions, `transitions`,
   invariants (§3.1), keeping source order within each group, with one blank
   line between non-empty groups. There are no other blank lines.
@@ -870,8 +976,9 @@ tested properties (PLAN.md: parser and formatter are tested, not proved).
 
 ## 9. Not yet supported
 
-Any declaration of a reserved kind (`function`, `query`, `command`, `job`,
-`event`, `screen`, `component`, `permission`), and any aggregate clause `in`,
+Any declaration of a reserved kind (`function`, `query`, `job`,
+`event`, `screen`, `component`, `permission`; `command` unless it has the
+form `command name()` of §7.16.1), and any aggregate clause `in`,
 `rule`, `scope`, `audit`, or action clause `requires` / `where` (written
 after the parameter list), is reported as `E0900 not-yet-supported` with the
 construct's name, at its keyword. The parser skips the construct and
@@ -884,7 +991,8 @@ name) are `E0900` as well (§7.13.1, §7.13.2); such a call is not checked.
 E5 reserves, with these construct names: `invariant in entity` (§7.14.1),
 `assign key` and `assign owned list` (§7.14.3), `more than 8 entity tags`
 (§7.14.7), `call in if` and `expression` (a condition on data, §7.14.6),
-and `fail in new` (§7.15.2). Inside a
+and `fail in new` (§7.15.2). W1 reserves `command parameters` (§7.16.1).
+Inside a
 `transitions` block (E0220) the same clauses are skipped silently. Names
 declared by reserved kinds are not reported as unknown when used.
 
@@ -996,6 +1104,13 @@ report new diagnostics (for example `E0300` with a different path, §7.12.6).
 | E0237 | failure-shape-mismatch | 7.15.2 | E5 |
 | E0238 | undeclared-failure | 7.15.3 | E5 |
 | E0239 | state-in-value | 7.14.1 | E5 |
+| E0240 | unknown-name | 7.16.2 | W1 |
+| E0241 | duplicate-let | 7.16.2 | W1 |
+| E0242 | calls-private-action | 7.16.2 | W1 |
+| E0243 | action-form-mismatch | 7.16.2 | W1 |
+| E0244 | used-after-delete | 7.16.2 | W1 |
+| E0245 | invalid-literal | 7.16.3 | W1 |
+| E0246 | duplicate-key | 7.16.3 | W1 |
 | E0300 | invariant-violated | 7.8 | E2 |
 | W0301 | unreachable-state | 7.9 | E2 |
 | W0302 | dead-action | 7.9 | E2 (transitions until E3) |
@@ -1194,3 +1309,196 @@ Theorem statements (all proved; see `proofs/Entia/Core/StateGraph.lean` and
   an initial state and is a path of enabled change actions ending in a state
   that violates the named invariant, and no path of declared change actions
   from any initial state reaches a violating state in fewer steps.
+
+11.3 **Run form (W1).** Core v3 leaves out the data that only execution
+needs. The **run form** adds it: `entia core <dir> --run` prints, for an
+accepted program, `{ "values", "entities", "aggregates", "commands" }` with
+`values` and `entities` as in Core. It is what the code generator compiles
+(§12.5) and what a second executor reads. Until a second implementation
+reads it, the Rust definitions in `crates/entia_check/src/run.rs` are its
+definition; in short:
+
+```
+Val      ::= Param ParamIndex | Some ParamIndex         -- Some: wrapped into an Option field
+Fill     ::= Param ParamIndex | Carry                   -- per field of a move's target state
+Payload  ::= Param ParamIndex | Entity FieldIndex       -- a field of the loop's entity
+RStmt    ::= Move (dim, sources, target, fill : [Fill]) -- inside ForEach: of the loop's entity, a filter
+           | Set (field, value : Val)                   -- inside ForEach / At: a field of the entity
+           | Append (field, param) | Remove (field, param)      -- a list that is not owned
+           | Add (list, param) | Drop (list, key : ParamIndex)  -- an owned list
+           | At (list, key : ParamIndex, change : RStmt)        -- change is a Move or a Set
+           | ForEach (list, body : [RStmt])
+           | If (cond : TagExpr, then : [RStmt], else : [RStmt])
+           | Fail (name, payload : [(Name, Payload)])
+RAction  ::= (name, params : [Field], delete : Bool, guards : [TagExpr], body : [RStmt])
+RCreate  ::= (name, params : [Field], fields : [Val], start : [(state, fields : [ParamIndex])])
+RAggregate ::= (name, fields, dims, lists : [FieldIndex], creates : [RCreate], actions : [RAction])
+Lit      ::= Bool b | Int n | Text s | None | Some Lit | List [Lit] | Record [Lit] | Ref LetIndex
+Step     ::= Create (bind : LetIndex, aggregate, create, args : [Lit])
+           | Call (target : LetIndex, aggregate, action, args : [Lit])
+Command  ::= (name, lets : [AggregateIndex], steps : [Step])
+```
+
+`actions` holds only the public change and delete actions, each as its
+**expansion** (§7.13.3): calls are replaced by their callees' bodies with
+the callee's parameters replaced by the caller's, and `guards` lists the
+`when` of the action and of every callee, in expansion order. A `Lit` is
+typed by the parameter it is given for: `Text` is a `String`, `Decimal`,
+`Date` or `Instant`; `Record` gives the fields of a value or entity in
+declaration order; a literal for an `Option<T>` parameter is `None` or
+`Some`.
+
+## 12. Running a command (W1)
+
+12.1 **Commands of the tool.** `entia run <dir> <command> [--trace]
+[--compact]` checks the program as `entia check` does; when it is rejected
+it prints the diagnostics and exits with 1. Otherwise it compiles the
+program (§12.5), runs the named command and prints its **result** (§12.4)
+as JSON, indented unless `--compact`. Exit code 0 when the command's result
+is `ok`, 1 when it is `failed`, 2 on usage errors, I/O errors and a command
+name the program does not have. `entia build <dir> [-o <file>]` writes the
+compiled module (default `entia.wasm`) for an accepted program; any host
+with WebAssembly GC can run it (§12.5).
+
+12.2 **A command run.** A run starts with no aggregates. The members of
+the command run in order (§7.16.2):
+
+- `let x = Aggregate.name(args)` runs the `new` action: the new aggregate
+  gets the next id of its aggregate, `Aggregate/1`, `Aggregate/2`, ...,
+  counted per aggregate and per run; every field is set from the
+  arguments, and every dimension is in the action's start state
+  (§7.12.4). A `new` action cannot fail.
+- `x.name(args)` runs the action on the aggregate `x` names (§12.3). When
+  it succeeds, its result replaces the aggregate, or, for a delete action,
+  the aggregate is gone. When it fails, the command ends at once, its
+  result is `failed`, and **nothing is kept**: a command is all or
+  nothing.
+
+There is no store: the result shows what a store would have been given.
+Ids are never reused within a run.
+
+12.3 **Running an action** (refines §7.12.5, §7.14, §7.15). An action runs
+on an aggregate `a`, the state before the step, with its arguments. Every
+condition, every source of a move and every carried field is read from
+`a`; the changes build the result. The action's expansion (§7.13.3) is
+followed in order, and the first thing that fails decides the failure:
+
+1. Each guard of the expansion, in order: when one is false, `NotEnabled`.
+2. Each member of the expanded body, in order:
+   - `d: S -> T { ... }`: when `a`'s state of `d` is not in `S`,
+     `NotEnabled`. Otherwise `d` becomes `T`, its fields taken from the
+     arguments, or carried from `a`'s state of `d` (§7.12.3).
+   - `f = p` sets the field; when `f` is an `Option<T>` and `p` a `T`, the
+     option holds `p`. `f.append(p)` adds `p` at the end of the list.
+     `f.remove(p)` removes the first element equal to `p` (§12.3.1); when
+     no element is equal, the list stays as it is.
+   - `list[k]...`: when `a`'s list has no entity with key `k`, `NotFound {
+     key }`. A move of that entity fails with `NotEnabled` like a move of
+     the aggregate; a field of it is set like a field of the aggregate.
+   - `list.append(e)`: when `a`'s list has an entity with `e`'s key,
+     `DuplicateKey { key }`; otherwise `e` is added at the end.
+     `list.remove(k)`: `NotFound { key }`, or the entity is removed; the
+     others keep their order.
+   - `for each x in list`: the entities of `a`'s list in list order, each
+     with the loop's members in order. A move is a filter (§7.14.4): an
+     entity whose state is not in the sources is left alone. A `fail` ends
+     the action at the first entity that reaches it.
+   - `if`: the branch of the first condition that holds on `a` (and on the
+     loop's entity), or the `else`.
+   - `fail Name { ... }`: the failure `Name` with its payload values.
+3. When nothing failed, the result replaces `a`. A delete action has only
+   step 1.
+
+A failed action changes nothing (§7.15). Which failure is reported when
+several would apply follows from the order above. That a successful run of
+an action is exactly one step of the checked state graph (§7.5, §7.14.7),
+so that a program the checker accepts never produces an aggregate that
+breaks an invariant, is the obligation `exec_abstracts` (PLAN W1);
+it is stated for the Lean executor when that exists and is tested until
+then.
+
+12.3.1 **Equality.** `Bool` and `Int` are equal by value; `String`, `Date`
+and `Instant` by their text; `Decimal` by numeric value (`12.50` equals
+`12.5`); a value when all its fields are equal; lists element by element;
+options when both are `none` or both hold equal values; references when
+they name the same aggregate. Keys are compared the same way.
+
+12.4 **The result** is one JSON object. Members appear in the order given
+here.
+
+```json
+{
+  "command": "demoOrder",
+  "result": "ok",
+  "aggregates": [
+    {
+      "aggregate": "Order",
+      "id": "Order/1",
+      "number": "A-1001",
+      "lines": [
+        { "lineId": "L1", "quantity": 3, "status": { "state": "Picked" } }
+      ],
+      "lifecycle": { "state": "Confirmed", "confirmedAt": "2026-11-30T10:00:00Z" }
+    }
+  ]
+}
+```
+
+- `result` is `"ok"` or `"failed"`.
+- `failure`, only when failed: `{ "step", "action", "name", "fields" }`:
+  the 1-based number of the member that failed, the dotted name of its
+  action, the failure's name, and its payload (`fields` is absent when the
+  failure has none; `NotFound` and `DuplicateKey` have `key`).
+- `trace`, only with `--trace`: one object per member that ran, `{ "step",
+  "action", "aggregate" }` with the aggregate as it is after the member,
+  or `{ "step", "action", "deleted": id }` for a delete action. A failed
+  command keeps the trace up to the failing member.
+- `aggregates`: the aggregates that exist at the end, in the order their
+  lets were written; empty when the command failed.
+
+An aggregate is an object with `aggregate` (its type's name), `id`, then
+its fields in declaration order, then its dimensions in declaration order.
+An entity and a value are objects with their fields in order, an entity
+then its dimensions. A dimension is `{ "state": Name, ...the state's
+fields }`. `Int` is a JSON number, `Bool` a JSON boolean, `String`, `Date`
+and `Instant` JSON strings; a `Decimal` is a JSON string with the digits as
+written (`"12.50"`), so that no host rounds it; `none` is `null` and an
+option that holds a value is that value; a list is an array; a reference is
+the id of its aggregate as a string (`"Customer/1"`).
+
+12.5 **The compiled module.** One WebAssembly module per program, using
+the garbage collection proposal (struct and array types) and nothing from
+a host: it has no imports. It exports `memory` and, per command, a function
+with the command's name of type `(trace: i32) -> i32`. Calling it runs the
+command and returns the length in bytes of the UTF-8 JSON result, which
+then lies in `memory` from address 0. Each call is a fresh run.
+
+How Entia data is represented (not normative for hosts, which see only
+the JSON):
+
+| Entia | WebAssembly |
+|---|---|
+| `Bool` | `i32` |
+| `Int`, a reference to an aggregate | `i64` (the reference is the id's number) |
+| `String`, `Decimal`, `Date`, `Instant` | `(ref $bytes)`, an `array (mut i8)` of UTF-8 text |
+| a value | a struct with one immutable field per field |
+| an aggregate | a struct: the id, the fields, one reference per dimension |
+| an entity | a struct: the fields, one reference per dimension |
+| a dimension | an empty struct type with one final subtype per state, which holds that state's fields; `is` is `ref.test` |
+| `List<T>` | an array of `T` (never changed after it is built) |
+| `Option<T>` | a nullable reference to `T`; for `Bool`, `Int` and a nested option, a nullable reference to a box |
+
+A change or delete action is a function from the aggregate and the
+arguments to the new aggregate or null (a delete action: to 1 or 0); a
+`new` action a function from the arguments to the aggregate. Nothing is
+changed in place: an action builds new structs and arrays, so a failed
+action leaves no trace. The failure is left in a global. The JSON text is
+written by generated code. `entia run` executes the module in Wasmtime
+inside the `entia` binary; the same module runs in other engines with
+WebAssembly GC (tested with Node 22).
+
+12.6 **Limits of this milestone.** Arguments are literals; a command has
+no parameters, no result of its own, no `load`, and there is no store.
+Negative numbers, arithmetic and conditions on data are not in the language
+yet (§7.10, §7.14.6), so `Int` overflow cannot happen. A reference to an
+aggregate that a later member deletes stays as it is (§7.12.7).

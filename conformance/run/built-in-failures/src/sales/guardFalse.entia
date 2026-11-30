@@ -1,0 +1,4 @@
+command guardFalse() {
+    let order = Order.create("A", [], [], none),
+    order.confirm("2026-11-30T10:00:00Z"),
+}

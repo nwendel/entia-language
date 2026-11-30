@@ -1,0 +1,1 @@
+action Order.label(count: Int, flag: Bool, amount: Decimal, text: String, lines: List<OrderLine>) {}

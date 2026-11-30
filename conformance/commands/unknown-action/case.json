@@ -1,0 +1,22 @@
+{
+  "milestone": "W1",
+  "spec": [
+    "7.16.2"
+  ],
+  "description": "`let` names a `new` action and a call names a public change or delete action of the let's aggregate.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0228",
+      "file": "sales/demo.entia",
+      "line": 2,
+      "column": 23
+    },
+    {
+      "code": "E0228",
+      "file": "sales/demo.entia",
+      "line": 3,
+      "column": 11
+    }
+  ]
+}

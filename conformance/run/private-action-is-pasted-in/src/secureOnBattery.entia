@@ -1,0 +1,6 @@
+command secureOnBattery() {
+    let door = Door.build("front"),
+    door.rename("back"),
+    door.cut(),
+    door.secure("9999"),
+}

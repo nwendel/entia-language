@@ -1,0 +1,17 @@
+{
+  "milestone": "W1",
+  "spec": [
+    "6.1",
+    "7.16.1"
+  ],
+  "description": "Command names are unique in the program, whatever the directory.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0200",
+      "file": "sales/demo.entia",
+      "line": 1,
+      "column": 9
+    }
+  ]
+}

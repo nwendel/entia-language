@@ -1,0 +1,131 @@
+{
+  "milestone": "W1",
+  "spec": [
+    "12.2",
+    "12.4",
+    "7.12.7"
+  ],
+  "description": "A deleted aggregate is left out of the result; the trace shows every member, a delete with the id.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "purgeOne",
+      "output": {
+        "command": "purgeOne",
+        "result": "ok",
+        "trace": [
+          {
+            "step": 1,
+            "action": "Order.create",
+            "aggregate": {
+              "aggregate": "Order",
+              "id": "Order/1",
+              "number": "A",
+              "note": null,
+              "tags": [],
+              "lines": [],
+              "lifecycle": {
+                "state": "Draft"
+              },
+              "fulfillment": {
+                "state": "Pending"
+              }
+            }
+          },
+          {
+            "step": 2,
+            "action": "Order.create",
+            "aggregate": {
+              "aggregate": "Order",
+              "id": "Order/2",
+              "number": "B",
+              "note": "keep",
+              "tags": [],
+              "lines": [],
+              "lifecycle": {
+                "state": "Draft"
+              },
+              "fulfillment": {
+                "state": "Pending"
+              }
+            }
+          },
+          {
+            "step": 3,
+            "action": "Order.cancel",
+            "aggregate": {
+              "aggregate": "Order",
+              "id": "Order/1",
+              "number": "A",
+              "note": null,
+              "tags": [],
+              "lines": [],
+              "lifecycle": {
+                "state": "Cancelled",
+                "reason": "test"
+              },
+              "fulfillment": {
+                "state": "Pending"
+              }
+            }
+          },
+          {
+            "step": 4,
+            "action": "Order.purge",
+            "deleted": "Order/1"
+          },
+          {
+            "step": 5,
+            "action": "Order.create",
+            "aggregate": {
+              "aggregate": "Order",
+              "id": "Order/3",
+              "number": "C",
+              "note": null,
+              "tags": [],
+              "lines": [],
+              "lifecycle": {
+                "state": "Draft"
+              },
+              "fulfillment": {
+                "state": "Pending"
+              }
+            }
+          }
+        ],
+        "aggregates": [
+          {
+            "aggregate": "Order",
+            "id": "Order/2",
+            "number": "B",
+            "note": "keep",
+            "tags": [],
+            "lines": [],
+            "lifecycle": {
+              "state": "Draft"
+            },
+            "fulfillment": {
+              "state": "Pending"
+            }
+          },
+          {
+            "aggregate": "Order",
+            "id": "Order/3",
+            "number": "C",
+            "note": null,
+            "tags": [],
+            "lines": [],
+            "lifecycle": {
+              "state": "Draft"
+            },
+            "fulfillment": {
+              "state": "Pending"
+            }
+          }
+        ]
+      },
+      "trace": true
+    }
+  ]
+}

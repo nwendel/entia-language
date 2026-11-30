@@ -1,0 +1,17 @@
+{
+  "milestone": "W1",
+  "spec": [
+    "7.16.2",
+    "7.13"
+  ],
+  "description": "A command calls only public actions.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0242",
+      "file": "sales/demo.entia",
+      "line": 3,
+      "column": 11
+    }
+  ]
+}

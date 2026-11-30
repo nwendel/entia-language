@@ -1,0 +1,3 @@
+action Door.unlock() {
+    lock: Locked -> Open,
+}

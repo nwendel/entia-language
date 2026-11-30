@@ -1,0 +1,8 @@
+command demo() {
+    let ann = Customer.register(1),
+    let order = Order.create(true, "Ann", [1, OrderLine { lineId: 7, quantity: "3", }]),
+    order.label("1", 1, "1.5", 1.5, OrderLine { lineId: "L1", quantity: 1, }),
+    order.label(1.5, none, true, ann, [ann]),
+    order.assign(order),
+    order.label(1, true, 1, "x", [Order {}]),
+}

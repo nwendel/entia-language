@@ -1,0 +1,22 @@
+{
+  "milestone": "W1",
+  "spec": [
+    "7.16.2"
+  ],
+  "description": "`let` names an aggregate of the program; the let still counts as declared.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0218",
+      "file": "sales/demo.entia",
+      "line": 2,
+      "column": 17
+    },
+    {
+      "code": "E0218",
+      "file": "sales/demo.entia",
+      "line": 4,
+      "column": 16
+    }
+  ]
+}

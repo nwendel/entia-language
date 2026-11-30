@@ -1,0 +1,5 @@
+action Order.shipPicked() when lifecycle is Confirmed {
+    for each line in lines {
+        line.status: Picked -> Shipped,
+    },
+}

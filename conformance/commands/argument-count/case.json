@@ -1,0 +1,28 @@
+{
+  "milestone": "W1",
+  "spec": [
+    "7.16.3"
+  ],
+  "description": "Arguments match the parameters by position; a wrong count is reported once and the arguments are not checked.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0230",
+      "file": "sales/demo.entia",
+      "line": 2,
+      "column": 23
+    },
+    {
+      "code": "E0230",
+      "file": "sales/demo.entia",
+      "line": 3,
+      "column": 11
+    },
+    {
+      "code": "E0230",
+      "file": "sales/demo.entia",
+      "line": 4,
+      "column": 11
+    }
+  ]
+}

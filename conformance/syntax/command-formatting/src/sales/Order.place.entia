@@ -1,0 +1,3 @@
+action Order.place(on: Date) {
+    lifecycle: Draft -> Placed { placedOn: on, },
+}

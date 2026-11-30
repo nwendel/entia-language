@@ -1,0 +1,4 @@
+command twoDoors() {
+    let a = Door.build("a"),
+    let b = Door.buildArmed("b", "77"),
+}

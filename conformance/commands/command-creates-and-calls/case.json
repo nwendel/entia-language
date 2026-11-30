@@ -1,0 +1,55 @@
+{
+  "milestone": "W1",
+  "spec": [
+    "7.16.1",
+    "7.16.2",
+    "7.16.3",
+    "12.2",
+    "12.4"
+  ],
+  "description": "A command creates aggregates with `new` actions and calls public actions with literal arguments; a let is a reference where an aggregate is expected.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "demoOrder",
+      "output": {
+        "command": "demoOrder",
+        "result": "ok",
+        "aggregates": [
+          {
+            "aggregate": "Customer",
+            "id": "Customer/1",
+            "name": "Ann"
+          },
+          {
+            "aggregate": "Order",
+            "id": "Order/1",
+            "number": "A-1001",
+            "customer": "Customer/1",
+            "lines": [
+              {
+                "lineId": "L1",
+                "quantity": 3,
+                "status": {
+                  "state": "Picked"
+                }
+              },
+              {
+                "lineId": "L2",
+                "quantity": 1,
+                "status": {
+                  "state": "Open"
+                }
+              }
+            ],
+            "lifecycle": {
+              "state": "Placed",
+              "placedOn": "2026-11-30"
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

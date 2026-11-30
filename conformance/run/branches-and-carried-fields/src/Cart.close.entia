@@ -1,0 +1,4 @@
+action Cart.close() when billing is Unbilled {
+    phase: Approved | Rejected -> Closed,
+    finishItems(),
+}

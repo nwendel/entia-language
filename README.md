@@ -32,9 +32,11 @@ Aggregates track, milestones E0 (groundwork), E1 (parse, format, type-check
 values and aggregates), E2 (state model checker, with a proved Lean
 reference checker), E3 (actions, one per file beside the aggregate, as the
 only way to create, change and delete an aggregate), E4 (private actions:
-helpers pasted into the actions that call them) and E5 (entities owned by an
-aggregate, `if` / `for each` in actions, failure) done. Next: running code
-on WASM (W1). See [PLAN.md](PLAN.md),
+helpers pasted into the actions that call them), E5 (entities owned by an
+aggregate, `if` / `for each` in actions, failure) and W1 (running code: a
+first subset of `command`, compiled to WebAssembly GC, `entia run` prints
+the resulting aggregates as JSON; try [examples/orders](examples/orders))
+done. Next: the Lean executor as second implementation (W1b). See [PLAN.md](PLAN.md),
 [SPEC.md](SPEC.md), and [docs/AUTHORING.md](docs/AUTHORING.md).
 
 Run everything with `scripts/check.sh` (needs Rust; Lean via elan for the

@@ -1,0 +1,64 @@
+{
+  "milestone": "W1",
+  "spec": [
+    "7.16.3"
+  ],
+  "description": "An Integer above the largest Int, and a String that is not a Date or Instant where one is expected.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0245",
+      "file": "sales/demo.entia",
+      "line": 3,
+      "column": 17
+    },
+    {
+      "code": "E0245",
+      "file": "sales/demo.entia",
+      "line": 3,
+      "column": 38
+    },
+    {
+      "code": "E0245",
+      "file": "sales/demo.entia",
+      "line": 3,
+      "column": 61
+    },
+    {
+      "code": "E0245",
+      "file": "sales/demo.entia",
+      "line": 4,
+      "column": 38
+    },
+    {
+      "code": "E0245",
+      "file": "sales/demo.entia",
+      "line": 4,
+      "column": 62
+    },
+    {
+      "code": "E0245",
+      "file": "sales/demo.entia",
+      "line": 5,
+      "column": 20
+    },
+    {
+      "code": "E0245",
+      "file": "sales/demo.entia",
+      "line": 5,
+      "column": 43
+    },
+    {
+      "code": "E0245",
+      "file": "sales/demo.entia",
+      "line": 6,
+      "column": 20
+    },
+    {
+      "code": "E0245",
+      "file": "sales/demo.entia",
+      "line": 6,
+      "column": 45
+    }
+  ]
+}

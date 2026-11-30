@@ -1,0 +1,6 @@
+action Door.lock(code: String) {
+    lock: Open -> Locked,
+    if lock is Open and alarm is Off {
+        alarm: Off -> On { code: code, },
+    },
+}

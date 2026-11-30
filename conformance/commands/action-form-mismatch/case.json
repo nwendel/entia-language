@@ -1,0 +1,22 @@
+{
+  "milestone": "W1",
+  "spec": [
+    "7.16.2"
+  ],
+  "description": "`let` takes a `new` action; a call takes a change or delete action.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0243",
+      "file": "sales/demo.entia",
+      "line": 2,
+      "column": 23
+    },
+    {
+      "code": "E0243",
+      "file": "sales/demo.entia",
+      "line": 4,
+      "column": 11
+    }
+  ]
+}

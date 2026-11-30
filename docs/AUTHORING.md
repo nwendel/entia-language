@@ -1,9 +1,9 @@
 ---
 name: entia-authoring
-description: How to write Entia code. Read before writing or changing any .entia file. Covers the aggregates track (values, entities, aggregates, state dimensions, actions with if / for each / fail, invariants).
+description: How to write Entia code. Read before writing or changing any .entia file. Covers the aggregates track (values, entities, aggregates, state dimensions, actions with if / for each / fail, invariants) and commands that run them.
 ---
 
-# Writing Entia (aggregates track, v0, through E5)
+# Writing Entia (aggregates track, v0, through W1)
 
 SPEC.md is the authority; this is the working summary. Each section grows
 with the milestone that implements it.
@@ -232,12 +232,51 @@ action Order.ship(clerk: String) fails LineNotReady when lifecycle is Confirmed 
   may not be replayable with real entities. Treat it as real unless you can
   say why not; then tighten a guard or add a `fail` so the checker sees it.
 
+## Commands: running the actions
+
+A command creates aggregates and calls their public actions. For now it has
+no parameters and its arguments are literals, so it is a way to run actions
+and look at the result (SPEC.md §7.16, §12).
+
+```
+// sales/shipOrder.entia
+command shipOrder() {
+    let order = Order.create("A-1001", [OrderLine { lineId: "L1", quantity: 3, }], ["web"], none),
+    order.confirm("2026-11-30T10:00:00Z"),
+    order.pickLine("L1"),
+    order.ship(),
+}
+```
+
+- One command per file, named after it (`shipOrder.entia`), in any folder.
+- `let x = Aggregate.newAction(args)` creates; `x.action(args)` calls a
+  public change or delete action. Nothing else is allowed in the body.
+  After a delete action, `x` cannot be used again.
+- Arguments match the action's parameters by position. Literals: `3`,
+  `12.50`, `"text"`, `true`, `false`, `none` (an empty `Option`), `[a, b]`
+  (a `List`), `Name { field: literal, }` (a value or an entity, every field
+  given), and a let name where the parameter is an aggregate (a reference).
+  A `Date` is written `"2026-11-30"`, an `Instant` `"2026-11-30T10:00:00Z"`.
+  A plain literal is fine for an `Option` parameter. There are no negative
+  numbers yet.
+- `entia run <dir> <command>` checks the program, runs the command and
+  prints the result as JSON: `"result": "ok"` and the aggregates that exist
+  at the end, or `"result": "failed"` with the `failure` (which member, which
+  action, the failure's name and fields) and no aggregates, because a
+  command is all or nothing. `--trace` adds the aggregate after every
+  member; use it to see where a run went wrong. Exit code 0 for `ok`, 1 for
+  `failed` or a rejected program.
+- An action fails with `NotEnabled` (guard false, or a move whose source
+  state does not hold), `NotFound` / `DuplicateKey` (entities by key), or a
+  failure the action raises with `fail`.
+- `entia build <dir> -o file.wasm` writes the WebAssembly module itself.
+
 ## Not yet available
 
-Commands, queries, functions, screens, permissions, `requires`/`where` on
+Command parameters, `load`, `requires` and results of commands, queries, functions, screens, permissions, `requires`/`where` on
 actions, `in`, `rule`, `scope`, `audit`, nested state machines, expressions
 in action bodies, `private new` / `private delete` actions, calls in `new`
 actions, invariants inside an entity, calls inside `if`, `fail` in a `new`
 action, replacing an owned list or an entity's key in a change action. Using them gives `E0900 not-yet-supported` (or a syntax
-error). Do not work around it; leave the construct out. Commands will call
+error). Do not work around it; leave the construct out. Commands call
 actions; they never set fields.

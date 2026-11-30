@@ -1,0 +1,17 @@
+{
+  "milestone": "W1",
+  "spec": [
+    "1.3",
+    "7.16.1"
+  ],
+  "description": "A command's name equals its file name.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0213",
+      "file": "sales/demo.entia",
+      "line": 1,
+      "column": 9
+    }
+  ]
+}

@@ -1,0 +1,147 @@
+{
+  "milestone": "W1",
+  "spec": [
+    "12.3",
+    "12.3.1",
+    "12.4",
+    "12.5",
+    "7.14.3",
+    "7.14.4"
+  ],
+  "description": "Recursive values, lists of options and of lists, references, an aggregate without members, two owned lists changed by key in one action, and `if` / `else if` / `else` with moves, sets and `fail` inside `for each`.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "torture",
+      "output": {
+        "command": "torture",
+        "result": "ok",
+        "aggregates": [
+          {
+            "aggregate": "Empty",
+            "id": "Empty/1"
+          },
+          {
+            "aggregate": "Empty",
+            "id": "Empty/2"
+          },
+          {
+            "aggregate": "Board",
+            "id": "Board/1",
+            "tree": {
+              "label": "root",
+              "children": [
+                {
+                  "label": "a",
+                  "children": [],
+                  "weight": "1.0"
+                },
+                {
+                  "label": "b",
+                  "children": [
+                    {
+                      "label": "c",
+                      "children": [],
+                      "weight": null
+                    }
+                  ],
+                  "weight": null
+                }
+              ],
+              "weight": "2"
+            },
+            "maybe": [
+              1,
+              2,
+              null
+            ],
+            "words": [
+              "x",
+              null
+            ],
+            "trees": [
+              {
+                "label": "a",
+                "children": [],
+                "weight": "1"
+              }
+            ],
+            "matrix": [
+              [],
+              [
+                1,
+                2
+              ],
+              [
+                3
+              ]
+            ],
+            "switch": false,
+            "owner": "Empty/1",
+            "friends": [
+              "Empty/2",
+              "Empty/1"
+            ],
+            "tasks": [
+              {
+                "due": "2026-01-01",
+                "owner": "carl",
+                "done": null,
+                "progress": {
+                  "state": "Todo"
+                },
+                "review": {
+                  "state": "Seen"
+                }
+              },
+              {
+                "due": "2026-01-02",
+                "owner": "bob",
+                "done": true,
+                "progress": {
+                  "state": "Done",
+                  "since": "2026-02-02"
+                },
+                "review": {
+                  "state": "Seen"
+                }
+              }
+            ],
+            "notes": [
+              {
+                "number": 9223372036854775807,
+                "text": "max"
+              },
+              {
+                "number": 0,
+                "text": "changed"
+              }
+            ],
+            "mode": {
+              "state": "Busy"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "command": "stuck",
+      "output": {
+        "command": "stuck",
+        "result": "failed",
+        "failure": {
+          "step": 9,
+          "action": "Board.sweep",
+          "name": "Stuck",
+          "fields": {
+            "due": "2026-01-01",
+            "limit": 4,
+            "who": "carl"
+          }
+        },
+        "aggregates": []
+      }
+    }
+  ]
+}

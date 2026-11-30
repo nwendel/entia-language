@@ -1,0 +1,5 @@
+private action Cart.finishItems() {
+    for each item in items where item.status is Open | Held {
+        item.status: Held -> Done,
+    },
+}

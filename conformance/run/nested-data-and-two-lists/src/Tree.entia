@@ -1,0 +1,5 @@
+value Tree {
+    label: String,
+    children: List<Tree>,
+    weight: Option<Decimal>,
+}

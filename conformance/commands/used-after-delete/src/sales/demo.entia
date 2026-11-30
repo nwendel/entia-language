@@ -1,0 +1,8 @@
+command demo() {
+    let ann = Customer.register("Ann"),
+    let order = Order.create("A", none, []),
+    ann.forget(),
+    order.assign(ann),
+    ann.forget(),
+    let other = Order.create("B", ann, []),
+}

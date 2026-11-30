@@ -1,0 +1,16 @@
+{
+  "milestone": "W1",
+  "spec": [
+    "7.16.2"
+  ],
+  "description": "Let names are unique within a command.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0241",
+      "file": "sales/demo.entia",
+      "line": 3,
+      "column": 9
+    }
+  ]
+}

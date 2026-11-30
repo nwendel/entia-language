@@ -1,0 +1,60 @@
+{
+  "milestone": "W1",
+  "spec": [
+    "12.3",
+    "7.14.6"
+  ],
+  "description": "An `if` reads the state before the step, also for a dimension the action moves.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "lockOnce",
+      "output": {
+        "command": "lockOnce",
+        "result": "ok",
+        "aggregates": [
+          {
+            "aggregate": "Door",
+            "id": "Door/1",
+            "name": "front",
+            "lock": {
+              "state": "Locked"
+            },
+            "alarm": {
+              "state": "On",
+              "code": "1234"
+            },
+            "power": {
+              "state": "Mains"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "command": "lockAgain",
+      "output": {
+        "command": "lockAgain",
+        "result": "ok",
+        "aggregates": [
+          {
+            "aggregate": "Door",
+            "id": "Door/1",
+            "name": "front",
+            "lock": {
+              "state": "Locked"
+            },
+            "alarm": {
+              "state": "On",
+              "code": "1234"
+            },
+            "power": {
+              "state": "Mains"
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

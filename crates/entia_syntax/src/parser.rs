@@ -48,6 +48,7 @@ pub fn parse(file: &str, tokens: &[Token], truncated: bool) -> Parse {
         out: Vec::new(),
         last_end: Position { line: 1, column: 1 },
         eof,
+        nesting: 0,
     };
     p.source_file();
     let mut diagnostics = p.out;
@@ -177,6 +178,9 @@ struct Parser<'a> {
     out: Vec<Diagnostic>,
     last_end: Position,
     eof: Position,
+    /// Open `(` and `[` of the argument being parsed (SPEC.md §7.16.3), so
+    /// that recovery skips the whole broken member.
+    nesting: usize,
 }
 
 type Item = fn(&mut Parser<'_>) -> SyntaxKind;
@@ -429,8 +433,8 @@ impl Parser<'_> {
     }
 
     /// Skips to the next `,` (consumed) or `}` (not consumed) at depth 0.
-    fn recover(&mut self) {
-        let mut depth = 0usize;
+    fn recover(&mut self, open: usize) {
+        let mut depth = open;
         while let Some(kind) = self.nth_kind(0) {
             match kind {
                 TokenKind::Comma if depth == 0 => {
@@ -438,10 +442,12 @@ impl Parser<'_> {
                     return;
                 }
                 TokenKind::RightBrace if depth == 0 => return,
-                TokenKind::LeftBrace | TokenKind::LeftParen => depth += 1,
+                TokenKind::LeftBrace | TokenKind::LeftParen | TokenKind::LeftBracket => depth += 1,
                 // A `)` whose `(` was consumed before the error (a broken
                 // call or list edit) belongs to the broken member.
-                TokenKind::RightBrace | TokenKind::RightParen => depth = depth.saturating_sub(1),
+                TokenKind::RightBrace | TokenKind::RightParen | TokenKind::RightBracket => {
+                    depth = depth.saturating_sub(1)
+                }
                 _ => {}
             }
             self.bump();
@@ -485,6 +491,7 @@ impl Parser<'_> {
     fn member(&mut self, item: Item) {
         let checkpoint = self.checkpoint();
         self.begin();
+        let base = self.nesting;
         let kind = item(self);
         if !self.failed() {
             match self.peek() {
@@ -496,8 +503,9 @@ impl Parser<'_> {
             }
         }
         if self.failed() {
-            self.recover();
+            self.recover(self.nesting - base);
         }
+        self.nesting = base;
         let failed = self.end();
         self.wrap(checkpoint, if failed { SyntaxKind::Error } else { kind });
     }
@@ -570,6 +578,12 @@ impl Parser<'_> {
             }
             Some(TokenKind::Keyword(Keyword::Action)) => self.action_decl(),
             Some(_) if self.at_private_action() => self.action_decl(),
+            Some(TokenKind::Keyword(Keyword::Command))
+                if self.nth_kind(1) == Some(TokenKind::LowerName)
+                    && self.nth_kind(2) == Some(TokenKind::LeftParen) =>
+            {
+                self.command_decl()
+            }
             Some(kind) if is_declaration_keyword(kind) => self.unsupported_decl(),
             _ => {
                 let found = self.found();
@@ -817,8 +831,60 @@ impl Parser<'_> {
         }
     }
 
+    /// `command name() { members }` (SPEC.md §7.16). Parameters are
+    /// reserved: the command is then skipped like a reserved kind.
+    fn command_decl(&mut self) {
+        if self.nth_kind(3) != Some(TokenKind::RightParen) {
+            let span = self.nth_token(3).map(|t| t.span);
+            let span = span.unwrap_or_else(|| self.current_span());
+            self.reserved(
+                span,
+                "command parameters",
+                "parameters of a command are not supported yet",
+            );
+            self.skip_decl();
+            return;
+        }
+        self.start_node(SyntaxKind::CommandDecl);
+        self.begin();
+        self.bump(); // command
+        self.bump(); // name
+        self.bump(); // (
+        self.bump(); // )
+        let has_body = self.at(TokenKind::LeftBrace);
+        if has_body {
+            self.bump();
+        } else {
+            self.error_unexpected("`{`");
+            while self.peek_kind().is_some_and(|k| k != TokenKind::LeftBrace) {
+                self.bump();
+            }
+            if self.peek_kind() == Some(TokenKind::LeftBrace) {
+                self.bump();
+            }
+        }
+        let failed = self.end();
+        if failed {
+            // A broken header drops the command (SPEC.md §3.3).
+            self.start_node(SyntaxKind::Error);
+            self.finish_node();
+        }
+        self.list(command_member);
+        if self.peek_kind() == Some(TokenKind::RightBrace) {
+            self.bump();
+        } else {
+            self.error_unexpected("`}`");
+        }
+        self.finish_node();
+    }
+
     fn unsupported_decl(&mut self) {
         self.not_supported("declaration kind");
+        self.skip_decl();
+    }
+
+    /// Skips a reserved declaration up to its closing `}` (SPEC.md §9).
+    fn skip_decl(&mut self) {
         self.start_node(SyntaxKind::UnsupportedDecl);
         self.bump();
         while self.peek_kind().is_some_and(|k| k != TokenKind::LeftBrace) {
@@ -1338,6 +1404,113 @@ fn new_member(p: &mut Parser<'_>) -> SyntaxKind {
     } else {
         field_init(p)
     }
+}
+
+/// A member of a command: `let x = Aggregate.name(args)` or
+/// `x.name(args)` (SPEC.md §7.16.2).
+fn command_member(p: &mut Parser<'_>) -> SyntaxKind {
+    if p.at_keyword(Keyword::Let) {
+        p.bump();
+        p.expect_name(NameClass::Lower);
+        p.expect(TokenKind::Equals, "`=`");
+        p.expect_name(NameClass::Upper);
+        p.expect(TokenKind::Dot, "`.`");
+        p.expect_name(NameClass::Lower);
+        arguments(p);
+        return SyntaxKind::LetMember;
+    }
+    if p.peek_kind() != Some(TokenKind::LowerName) {
+        p.error_unexpected("`let x = Aggregate.action(...)` or a call `x.action(...)`");
+        return SyntaxKind::Error;
+    }
+    p.bump();
+    p.expect(TokenKind::Dot, "`.`");
+    p.expect_name(NameClass::Lower);
+    arguments(p);
+    SyntaxKind::CallMember
+}
+
+/// `(literal, ...)`; a trailing comma is allowed (SPEC.md §7.16.3).
+fn arguments(p: &mut Parser<'_>) {
+    if p.failed() {
+        return;
+    }
+    if !p.at(TokenKind::LeftParen) {
+        p.error_unexpected("`(`");
+        return;
+    }
+    p.start_node(SyntaxKind::ArgList);
+    p.bump();
+    p.nesting += 1;
+    while !p.failed() && !p.at(TokenKind::RightParen) {
+        literal(p);
+        if p.at(TokenKind::Comma) {
+            p.bump();
+        } else {
+            break;
+        }
+    }
+    if p.expect(TokenKind::RightParen, "`,` or `)`") {
+        p.nesting -= 1;
+    }
+    p.finish_node();
+}
+
+fn literal(p: &mut Parser<'_>) {
+    if p.failed() {
+        return;
+    }
+    match p.peek_kind() {
+        Some(
+            TokenKind::Integer
+            | TokenKind::Decimal
+            | TokenKind::String
+            | TokenKind::LowerName
+            | TokenKind::Keyword(Keyword::True | Keyword::False),
+        ) => {
+            p.start_node(SyntaxKind::Literal);
+            p.bump();
+            p.finish_node();
+        }
+        Some(TokenKind::LeftBracket) => {
+            p.start_node(SyntaxKind::ListLiteral);
+            p.bump();
+            p.nesting += 1;
+            while !p.failed() && !p.at(TokenKind::RightBracket) {
+                literal(p);
+                if p.at(TokenKind::Comma) {
+                    p.bump();
+                } else {
+                    break;
+                }
+            }
+            if p.expect(TokenKind::RightBracket, "`,` or `]`") {
+                p.nesting -= 1;
+            }
+            p.finish_node();
+        }
+        Some(TokenKind::UpperName) => {
+            p.start_node(SyntaxKind::RecordLiteral);
+            p.bump();
+            if p.expect(TokenKind::LeftBrace, "`{`") {
+                p.list(record_field);
+                p.close_brace();
+            }
+            p.finish_node();
+        }
+        _ => p.error_unexpected("a literal"),
+    }
+}
+
+fn record_field(p: &mut Parser<'_>) -> SyntaxKind {
+    if !at_field(p) {
+        p.error_unexpected("a field `name: literal`");
+        return SyntaxKind::Error;
+    }
+    p.expect_name(NameClass::Lower);
+    p.expect(TokenKind::Colon, "`:`");
+    literal(p);
+    SyntaxKind::RecordField
 }
 
 fn invariant(p: &mut Parser<'_>) -> SyntaxKind {

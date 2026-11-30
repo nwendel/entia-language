@@ -1,0 +1,9 @@
+action Cart.decide(note: String) fails TooManyHeld {
+    if any items.status is Held {
+        fail TooManyHeld { note: note, },
+    } else if all items.status is Done {
+        phase: Review -> Approved { note: note, },
+    } else {
+        phase: Review -> Rejected,
+    },
+}

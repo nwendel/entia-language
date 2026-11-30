@@ -4,10 +4,12 @@
 //! repeat an earlier error (cascade collapsing, SPEC.md §10.1).
 
 mod actions;
+mod commands;
 pub mod core;
 mod expansion;
 pub mod lower;
 pub mod model;
+pub mod run;
 
 use entia_diagnostics::{Code, Diagnostic, Fix, Span};
 use entia_syntax::ast::{Decl, DeclKind, Dimension, Expr, Field, Name, SourceFile, TypeRef};
@@ -54,6 +56,7 @@ pub fn check(files: &[File<'_>]) -> Vec<Diagnostic> {
     }
     checker.recursive_values(files);
     checker.actions(files);
+    checker.commands(files);
     checker.out
 }
 
@@ -173,7 +176,7 @@ impl<'a> Checker<'a> {
                 self.unknown_ok.insert(name.clone());
             }
             let Some(decl) = &file.syntax.decl else {
-                if file.syntax.action.is_none() {
+                if file.syntax.action.is_none() && file.syntax.command.is_none() {
                     self.unknown_ok.insert(file_stem(file.path).to_string());
                 }
                 continue;

@@ -28,7 +28,7 @@ conformance/<area>/<case-name>/
 ```
 
 - `milestone`: the first milestone whose implementation must pass the case
-  (`E0`, `E1`, `E2`, `E3`, `E4`, `E5`, in order). Cases rewritten for a later milestone
+  (`E0`, `E1`, `E2`, `E3`, `E4`, `E5`, `W1`, in order). Cases rewritten for a later milestone
   (the E2 transition cases became action cases in E3) carry that milestone.
 - `spec`: the SPEC.md sections the case exercises.
 - `verdict`: `accepted` or `rejected` (SPEC.md §10.1).
@@ -41,6 +41,13 @@ conformance/<area>/<case-name>/
   `entities` and for `append` / `remove` an `edit`, SPEC.md §7.14.7) are
   compared when the case gives them, and so are `found` (the state an
   `E0300` reaches) and `approximate`.
+
+A case may also run commands (SPEC.md §12): `"run": [ { "command":
+"shipOrder", "trace": false, "output": { ... } } ]`. For each entry the
+runner calls `<impl> run <case>/src <command> --compact` (with `--trace`
+when `trace` is true) and compares the printed JSON with `output` as JSON
+values, and the exit code with the result (0 for `ok`, 1 for `failed`).
+The order of the members of the result is pinned by a test of the CLI.
 
 ## Running
 
@@ -62,7 +69,7 @@ target/debug/entia-conformance --impl "target/debug/entia --model-checker proofs
 
 `IMPLEMENTED` names the milestone the implementation has reached. Cases up to
 it must pass; later cases run as **pending**. They are reported, not failed,
-and track the remaining work like unproved theorems do. `--through E<n>`
+and track the remaining work like unproved theorems do. `--through <milestone>`
 overrides the file; `--verbose` shows why each pending case does not pass yet.
 
 ## Adding a case

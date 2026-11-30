@@ -1,0 +1,84 @@
+{
+  "milestone": "W1",
+  "spec": [
+    "12.3",
+    "7.15.1",
+    "12.4"
+  ],
+  "description": "NotEnabled from a false guard and from a move whose source does not hold, NotFound and DuplicateKey with the key; a failed command keeps nothing.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "guardFalse",
+      "output": {
+        "command": "guardFalse",
+        "result": "failed",
+        "failure": {
+          "step": 2,
+          "action": "Order.confirm",
+          "name": "NotEnabled"
+        },
+        "aggregates": []
+      }
+    },
+    {
+      "command": "sourceFalse",
+      "output": {
+        "command": "sourceFalse",
+        "result": "failed",
+        "failure": {
+          "step": 3,
+          "action": "Order.confirm",
+          "name": "NotEnabled"
+        },
+        "aggregates": []
+      }
+    },
+    {
+      "command": "notFound",
+      "output": {
+        "command": "notFound",
+        "result": "failed",
+        "failure": {
+          "step": 3,
+          "action": "Order.pickLine",
+          "name": "NotFound",
+          "fields": {
+            "key": "L9"
+          }
+        },
+        "aggregates": []
+      }
+    },
+    {
+      "command": "duplicateKey",
+      "output": {
+        "command": "duplicateKey",
+        "result": "failed",
+        "failure": {
+          "step": 2,
+          "action": "Order.addLine",
+          "name": "DuplicateKey",
+          "fields": {
+            "key": "L2"
+          }
+        },
+        "aggregates": []
+      }
+    },
+    {
+      "command": "pickedTwice",
+      "output": {
+        "command": "pickedTwice",
+        "result": "failed",
+        "failure": {
+          "step": 4,
+          "action": "Order.pickLine",
+          "name": "NotEnabled"
+        },
+        "aggregates": []
+      }
+    }
+  ]
+}

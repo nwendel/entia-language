@@ -1,0 +1,5 @@
+command removeAbsent() {
+    let ann = Customer.register("Ann", true),
+    let cart = Cart.open(ann, none, none, none, [1, 2], [], [], [0.10], []),
+    cart.edit(3, Money { amount: 1, currency: "EUR", }, false, 0.01, 0, "2026-01-01"),
+}

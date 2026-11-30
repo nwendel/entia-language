@@ -1,0 +1,8 @@
+entity Part {
+    partId: Int key,
+
+    status: state {
+        Checked { by: String, },
+        Used {},
+    },
+}

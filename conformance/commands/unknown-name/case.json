@@ -1,0 +1,29 @@
+{
+  "milestone": "W1",
+  "spec": [
+    "7.16.2",
+    "7.16.3"
+  ],
+  "description": "A receiver or a reference is a let of an earlier member.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0240",
+      "file": "sales/demo.entia",
+      "line": 2,
+      "column": 5
+    },
+    {
+      "code": "E0240",
+      "file": "sales/demo.entia",
+      "line": 4,
+      "column": 5
+    },
+    {
+      "code": "E0240",
+      "file": "sales/demo.entia",
+      "line": 5,
+      "column": 18
+    }
+  ]
+}
