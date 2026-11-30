@@ -90,6 +90,20 @@ forward; the phase list below stays the full map.
       passes on both implementations, no `sorry`, differential test covers
       calls and expansion conflicts.
 
+- [ ] E5 Owned lines, action logic and failure (designed 2026-11-30, SPEC
+      §7.14–§7.15, implementation waits for Niklas's OK): line types
+      (values with dimensions and a `key` field) in owned lists; line
+      members by key, `append`/`remove` on owned lists, `for each`, tag
+      `if`/`else`, quantifiers `all`/`any`/`no`; `fail` and declared
+      `fails` lists with built-in `NotEnabled`/`NotFound`/`DuplicateKey`;
+      E0232–E0238, W0304. Checker: capped counts per line tag (0, 1, 2+),
+      exact for `for each` and quantifiers, `"approximate"` counterexamples.
+      Lean: `alpha_map`, `LineOp.sim`, `all_iff`, `any_iff`, `reach_sim`,
+      `safe_transfer` already proved in
+      `proofs/Entia/Proposed/OwnedLines.lean`. Exit: every case passes on
+      both implementations, no `sorry`, differential test covers owned
+      lists, branches and failures.
+
 Composed views (4.4a) can run any time after E3 if Niklas wants them
 early; the editor half waits for the LSP.
 

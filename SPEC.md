@@ -13,7 +13,8 @@ Sections marked **[Lean]** have a theorem statement in `proofs/`.
 Milestones referenced below: **E0** groundwork (this spec, lexer, harness,
 Lean Core v0), **E1** parse + format + type-check values and entities, **E2**
 state model checker with counterexample paths, **E3** actions replace
-transitions, **E4** private actions (proposed, §7.13).
+transitions, **E4** private actions (proposed, §7.13), **E5** owned lines,
+action logic and failure (proposed, §7.14–§7.15).
 
 ---
 
@@ -87,12 +88,13 @@ formatter decides layout.
 file          = declaration ;
 declaration   = value_decl | entity_decl | action_decl ;
 
-value_decl    = "value" UpperName "{" { field "," } "}" ;
+value_decl    = "value" UpperName "{" { value_member "," } "}" ;
+value_member  = field | state_dim ;    (* state_dim in a value: line type, E5, §7.14.1 *)
 entity_decl   = "entity" UpperName "{" { entity_member "," } "}" ;
 entity_member = field | state_dim | invariant
               | transitions ;           (* removed in E3: always E0220, §7.12.6 *)
 
-field         = lowerName ":" type [ "unique" ] ;
+field         = lowerName ":" type [ "unique" | "key" ] ;   (* `key`: E5, §7.14.1 *)
 type          = UpperName [ "<" type { "," type } ">" ] ;
 
 state_dim     = lowerName ":" "state" "{" { state_case "," } "}" ;
@@ -101,7 +103,9 @@ state_set     = UpperName { "|" UpperName } ;
 
 invariant     = "invariant" lowerName "{" tag_expr "," "}" ;
 
-action_decl   = [ "private" ] "action" UpperName "." lowerName params action_body ;
+action_decl   = [ "private" ] "action" UpperName "." lowerName params
+                [ "fails" UpperName { "|" UpperName } ] action_body ;
+                (* `fails`: E5, §7.15.3 *)
                 (* `private`: E4, §7.13 *)
 params        = "(" [ param { "," param } [ "," ] ] ")" ;
 param         = lowerName ":" type ;
@@ -109,7 +113,20 @@ action_body   = [ "when" tag_expr ] "{" { change_member "," } "}"   (* change *)
               | "new" "{" { new_member "," } "}"                  (* creation *)
               | "delete" [ "when" tag_expr ] ;                    (* deletion *)
                 (* `requires` / `where` after the parameters parse as E0900, §9 *)
-change_member = move | assign | list_edit | call ;
+change_member = move | assign | list_edit | call
+              | line_member | for_each | if_member | fail ;   (* E5, §7.14–§7.15 *)
+line_member   = lowerName "[" lowerName "]" "." line_change ;  (* lines[key]... *)
+line_change   = lowerName ":" state_set "->" UpperName [ supplies ]
+              | lowerName "=" lowerName ;
+for_each      = "for" "each" lowerName "in" lowerName [ "where" tag_expr ]
+                "{" { each_member "," } "}" ;
+each_member   = lowerName "." line_change | each_if | fail ;
+each_if       = "if" tag_expr "{" { each_member "," } "}"
+                [ "else" ( each_if | "{" { each_member "," } "}" ) ] ;
+if_member     = "if" tag_expr "{" { change_member "," } "}"
+                [ "else" ( if_member | "{" { change_member "," } "}" ) ] ;
+fail          = "fail" UpperName [ "{" { lowerName ":" value_ref "," } "}" ] ;
+value_ref     = lowerName [ "." lowerName ] ;          (* param, or line.field *)
 call          = lowerName "(" [ lowerName { "," lowerName } [ "," ] ] ")" ; (* E4, §7.13.2 *)
 move          = lowerName ":" state_set "->" UpperName [ supplies ] ;
 assign        = lowerName "=" lowerName ;                  (* field = param *)
@@ -127,11 +144,16 @@ or_expr       = and_expr { "or" and_expr } ;
 and_expr      = unary { "and" unary } ;
 unary         = "not" unary | atom ;
 atom          = lowerName "is" state_set | "true" | "false"
+              | ( "all" | "any" | "no" ) lowerName "." lowerName "is" state_set
+              | lowerName "." lowerName "is" state_set  (* loop line, in for_each *)
               | "(" tag_expr ")" ;
 ```
 
 `new` and `delete` are not keywords: they are lowerNames that act as markers
-only in the position right after an action's parameter list. A `new_member`
+only in the position right after an action's parameter list. From E5,
+`if`, `else`, `for` and `fail` are keywords at the start of a body member;
+`each`, `in`, `where`, `key`, `fails`, `all`, `any` and `no` are markers
+only in the positions the grammar gives them. A `new_member`
 whose value is a lowerName sets a field; one whose value is an UpperName
 chooses a dimension's start state.
 
@@ -313,7 +335,8 @@ abstraction, which keeps §7.8 sound (a counterexample may then be spurious,
 never a missed violation).
 
 7.11 Nested sub-machines (dimensions inside states) are reserved
-(`E0900`).
+(`E0900`). Lines with their own dimensions inside an owned list are
+specified in §7.14 (E5).
 
 7.12 **Actions (decided 2026-11-29, E3).** Every mutation of an entity, its
 construction and its deletion included, is an **action**: a top-level
@@ -532,6 +555,201 @@ never contains a private action as a step.
 body has an error is not checked for `E0222` or `E0207`, and the caller is
 not model-checked; the root error is reported in the callee's file.
 
+7.14 **Owned lines and action logic (decided 2026-11-30, E5; not
+implemented).** An entity can own a list of **lines** that have their own
+state dimensions, and an action can change them: one line by its key, or
+every line with `for each`. Bodies get `if` on state tags, and guards,
+`if` conditions and invariants get the quantifiers `all`, `any` and `no`.
+Every action is still one atomic step (§7.5) that always ends: there is no
+`while`, no recursion (§7.13.4), and `for each` runs only over an owned
+list.
+
+```
+// sales/OrderLine.entia
+value OrderLine {
+    lineId: String key,
+    quantity: Int,
+    status: state { Open {}, Picked {}, Shipped {}, Cancelled {}, },
+}
+
+// sales/Order.entia
+entity Order {
+    lines: List<OrderLine>,
+    lifecycle: state { Draft {}, Confirmed {}, Closed {}, },
+    fulfillment: state { Pending {}, Shipped {}, },
+    invariant shippedMeansLinesDone {
+        fulfillment is Shipped implies all lines.status is Shipped | Cancelled,
+    },
+}
+
+// sales/Order.pickLine.entia
+action Order.pickLine(lineId: String) when lifecycle is Confirmed {
+    lines[lineId].status: Open -> Picked,
+}
+
+// sales/Order.ship.entia
+action Order.ship() when lifecycle is Confirmed and no lines.status is Open {
+    for each line in lines {
+        line.status: Picked -> Shipped,
+    },
+    fulfillment: Pending -> Shipped,
+}
+```
+
+7.14.1 **Line types.** A `value` that declares one or more state dimensions
+is a **line type**. Its dimensions follow §6.1 and §7.1–§7.2 (`E0203`,
+`E0204`, `E0217`); invariants inside a value are reserved (`E0900`,
+construct `invariant in value`). A line type has exactly one field marked
+`key`, of type `String`, `Int` or `Date`; keys are unique within one list
+(§7.15.1). A missing key (at the value's name), a second key (at the second
+`key`), a key of another type, or `key` on a field of an entity or of a
+value without dimensions is `E0233 invalid-key`, at `key` unless stated.
+A line type may only be the element type of a `List` field declared
+directly in an entity, called an **owned list**, or the type of an action
+parameter (§7.14.3). Any other use (a field of a value, `Option<T>`, a
+`List` inside a value or a line, a state-carried field) is `E0232
+misplaced-line-type`, at the type name. Lines embed in the entity's
+document (CONTEXT "Persistence"): an owned list is part of its entity, not a
+set of references. A line's **tag** is the tuple of its dimensions' states,
+in dimension order. Lines that need their own lifecycle across entities are
+entities, and nested sub-machines stay reserved (§7.11).
+
+7.14.2 **Reading line tags.** A line's dimension is never read with a plain
+`is` atom at the entity level (`E0205`). Lines are read through the
+quantifiers of §7.14.5, and inside a `for each` through the loop name
+(§7.14.4).
+
+7.14.3 **One line, by key.** A change action's body may contain
+**line members** that address one line of an owned list by a parameter of
+the key's type (`E0226` otherwise):
+
+- `lines[p].d: S -> T [supplies]` moves dimension `d` of that line, like a
+  move (§7.12.3) on the line's dimensions and state fields (`E0205`,
+  `E0206`, `E0222`, `E0223`, `E0224`).
+- `lines[p].f = q` sets the line's top-level field `f` (§7.12.2 rules).
+
+The list must be an owned list of the entity (`E0224`). All line members of
+one list in one action use the same key parameter (`E0234
+several-lines-addressed`, at the second key, with the first in `related`);
+to change several lines, use `for each`. The action succeeds only if a line
+with that key exists (otherwise it fails with `NotFound`, §7.15.1) and every
+moved dimension of that line is in one of its move's sources (otherwise
+`NotEnabled`).
+
+`lines.append(p)` takes a parameter of the line type; the new line starts
+in the first listed state of every line dimension, and if one of those
+states carries fields, the append is `E0223` (supplying them at an append
+is reserved, `E0900`, construct `append with states`). An existing key
+makes the action fail with `DuplicateKey`. On an owned list,
+`lines.remove(p)` takes a parameter of the key's type and removes the line
+with that key in whatever state it is (`NotFound` when there is none).
+
+In one action, an owned list gets at most one of: line members, one
+`append`, one `remove`, one `for each` (`E0222`, at the second).
+
+7.14.4 **`for each`.** The member `for each line in lines [where c] {
+members }` changes every line of an owned list. `line` is a new lowerName
+for the current line (`E0221` when it equals a parameter). Its members are:
+
+- `line.d: S -> T [supplies]`: a move of the line's dimension. Inside
+  `for each` a move is a filter, not a requirement: a line whose tag for
+  `d` is not in `S` is left as it is. A dimension may have several moves
+  when their source sets are disjoint (`E0222` when they overlap), so
+  `line.status: Picked -> Shipped, line.status: Open -> Cancelled,` is one
+  mapping.
+- `line.f = p`: sets a field of the line.
+- `if` (§7.14.6) and `fail` (§7.15.2).
+
+Anything else inside `for each` (entity moves and edits, line members by
+key, list edits, calls, a nested `for each`) is `E0235
+not-allowed-in-for-each`, at the member. `where c` is short for wrapping
+the members in `if c { ... }`. Conditions may read `line.d is S` and the
+entity's tags. Every line is changed independently, from the state before
+the step; an empty list changes nothing. **[Lean]**
+
+7.14.5 **Quantifiers.** `all lines.d is S`, `any lines.d is S` and
+`no lines.d is S` are atoms (§7.7) usable in `when`, `if` conditions and
+invariants. `all` holds on an empty list, `any` does not, `no` is `not any`.
+`lines` must be an owned list (`E0224`), `d` and `S` follow §7.3. `E0207`
+does not apply to quantifiers: `when no lines.status is Open` together with
+a `for each` that moves line statuses is the intended use.
+
+7.14.6 **`if`.** The body member `if c { members } [else if c2 { ... }]
+[else { members }]` is allowed in change actions (public and private) and
+inside `for each`. Its conditions are tag expressions with quantifiers and
+read the state before the step, so unlike `when` they may mention
+dimensions the action moves (`E0207` does not apply): `if` chooses which
+changes happen. The rules of §7.12.3 apply along each branch path: a
+dimension moved in a branch and outside it, or in two nested branches, is
+`E0222`. Calls inside `if` are reserved (`E0900`, construct `call in if`).
+Conditions on data (`quantity > 0`) wait for expressions (`E0900`, construct
+`expression`); the checker will then treat both branches as possible
+(§7.10). An action with `if` behaves as a set of **variants**, one per
+branch path, each with the guard `when ∧ path conditions`; exactly one
+variant applies in any state. **[Lean]**
+
+7.14.7 **Checking.** The abstract state (§7.4) gets, per owned list, a
+**capped count** per line tag: none, one, or many (two or more). New
+entities start with every owned list empty, except that a `new` action that
+sets an owned list from a parameter starts it with its lines in the start
+tag in any of the three counts. A line member by key moves one line of any
+tag that its move sources allow (so many can become one or stay many);
+`append` adds one line in the start tag; `remove` takes away one line of
+any tag; a `for each` maps every count exactly. The quantifiers read the
+counts exactly. This is a simulation of the real lists, so the checker stays
+sound: it never accepts a program that a real run can violate. **[Lean]**
+The counts make the abstract state finite (per list, 3 to the power of the
+number of line tags), but a counterexample can be spurious: it may need a
+history that no real run with that many lines has. An `E0300` whose path
+touches an owned list carries `"approximate": true`; replaying it with real
+lines is a later step. In `found`, each owned list shows its nonzero counts
+(`lines: status is Picked ×1, status is Shipped ×2+`). In `path`, a move of
+lines is `{ "list", "dimension", "from", "to", "lines": "one" | "each" }`.
+`W0301` also reports line states that no reachable count reaches.
+
+7.15 **Failure (decided 2026-11-30, E5; not implemented).** An action
+either **succeeds**, making all its changes as one step, or **fails**,
+making no change at all and returning one failure to its caller (a command,
+a later milestone, gets it as a typed result). A failed action is not a
+step.
+
+7.15.1 **Built-in failures.** Every change and delete action can fail with
+`NotEnabled` (its `when` is false, or a moved dimension is in none of its
+move's sources), and an action with line members, `append` or `remove`
+with `NotFound { key }` or `DuplicateKey { key }` (§7.14.3). Built-in
+failures are never declared or raised by hand; declaring one is `E0239
+reserved-failure-name`. A `when` guard is what a client can show before
+trying (a disabled button with its reason); explicit failures are known
+only by trying.
+
+7.15.2 **`fail`.** The body member `fail Name [{ field: value, }]` makes the
+action fail with the failure `Name` (an UpperName). It is meant inside `if`
+and `for each`; a `fail` that every run of the action reaches makes the
+action dead (`W0302`). Inside `for each`, the action fails if any line
+reaches a `fail` (with the first such line in list order). A payload
+value is a parameter, or inside `for each` a field of the line
+(`line.lineId`). Every `fail` of the same name in one action, its callees
+included, has the same payload field names and types (`E0237
+failure-shape-mismatch`, at the second, with the first in `related`). A
+`fail` in a private action makes the public action that calls it fail.
+`fail` in a `new` action is reserved (`E0900`, construct `fail in new`).
+
+7.15.3 **Declared failures.** An action lists the failures it can raise
+after its parameters: `action Order.ship() fails LineNotReady | NoLines
+when ... { ... }`. A `fail` whose name is not listed, its callees'
+failures included, is `E0238 undeclared-failure` (at the `fail`, or at the
+call that brings it in, with a `fix` that adds the name); a listed failure
+that nothing raises is `W0304 unused-failure`. `fails` is a marker, not a
+keyword, like `new` (§3). (Niklas, 2026-11-30: failures are listed in the
+header rather than inferred from the body, so a new failure is a visible
+change to the action's contract.)
+
+7.15.4 **Checking.** A variant (§7.14.6) whose branch path reaches `fail`
+is not a step. A `fail` inside `for each` under a condition `c` on the line
+makes the action fail exactly when `any` line satisfies `c`, so the step
+requires `no` line to satisfy it, which the counts read exactly (§7.14.5).
+Counterexample paths contain only successful steps.
+
 ## 8. Formatting
 
 8.1 `entia format <path>...` rewrites each `.entia` file (directories are
@@ -687,10 +905,18 @@ report new diagnostics (for example `E0300` with a different path, §7.12.6).
 | E0229 | calls-public-action | 7.13.2 | E4 (proposed) |
 | E0230 | argument-count | 7.13.2 | E4 (proposed) |
 | E0231 | recursive-action | 7.13.4 | E4 (proposed) |
+| E0232 | misplaced-line-type | 7.14.1 | E5 (proposed) |
+| E0233 | invalid-key | 7.14.1 | E5 (proposed) |
+| E0234 | several-lines-addressed | 7.14.3 | E5 (proposed) |
+| E0235 | not-allowed-in-for-each | 7.14.4 | E5 (proposed) |
+| E0236 | reserved-failure-name | 7.15.1 | E5 (proposed) |
+| E0237 | failure-shape-mismatch | 7.15.2 | E5 (proposed) |
+| E0238 | undeclared-failure | 7.15.3 | E5 (proposed) |
 | E0300 | invariant-violated | 7.8 | E2 |
 | W0301 | unreachable-state | 7.9 | E2 |
 | W0302 | dead-action | 7.9 | E2 (transitions until E3) |
 | W0303 | unused-private-action | 7.13.5 | E4 (proposed) |
+| W0304 | unused-failure | 7.15.3 | E5 (proposed) |
 | E0900 | not-yet-supported | 9 | E1 |
 | E0999 | not-yet-implemented | — | retired in E1 |
 

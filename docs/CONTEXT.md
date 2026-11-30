@@ -288,6 +288,41 @@ alternatives".
   (`fire_perm`, `expand_stable`, `expand_total`, `step_iff`, all proved,
   no `sorry`). Implementation is milestone E4, not started.
 
+### Owned lines, action logic and failure (decided 2026-11-30, implementation pending)
+
+Niklas (2026-11-30): "lets i have states in lines also and i need an action
+to do logic on them"; "we probably need more logic support here with if and
+loops etc."; actions should be able to fail on their logic. He picked option
+B (owned lines with bounded logic) over lines as separate entities (A) and
+general `if`/`for`/`while` (C, rejected: unbounded loops break the model
+checker's finiteness and the Lean guarantee that a step ends).
+
+- A `value` with state dimensions is a **line type**; it lives only as the
+  element type of an entity's `List` field (an **owned list**, embedded in
+  the entity's document). Exactly one field is marked `key`.
+- Actions change one line by key (`lines[lineId].status: Open -> Picked`),
+  or every line with `for each line in lines { line.status: Picked ->
+  Shipped, }`, where a move inside `for each` filters (lines in other states
+  are left alone). `append` starts a line in its first states; `remove`
+  takes a key.
+- `if` / `else` on tags (with quantifiers) in action bodies and in
+  `for each`; conditions read the state before the step and pick which
+  changes happen. Data conditions wait for expressions.
+- Quantifiers `all` / `any` / `no lines.status is S` in `when`, `if` and
+  invariants.
+- Still one atomic step per action; no `while`, no recursion.
+- **Failure:** an action succeeds (all changes) or fails (no change, typed
+  failure to the caller). Built-in `NotEnabled`, `NotFound`, `DuplicateKey`;
+  explicit `fail Name { field: value }`. Failures are listed in the header,
+  `fails A | B` (Niklas picked the header list over inferring it from the
+  body). A failed action is not a step for the checker. `when` stays the
+  precondition clients can show before trying.
+- Checker: per owned list a capped count (0, 1, 2+) per line tag. Sound
+  (proved in Lean: `proofs/Entia/Proposed/OwnedLines.lean`), but
+  counterexamples over lines may be spurious (`"approximate": true`).
+- Spec: SPEC §7.14 (lines, logic) and §7.15 (failure). New codes E0232 to
+  E0239 (E0236 unused), W0304. Milestone E5, not started.
+
 ## Permissions and identity
 
 - Permission-based, never role-based in code. Permissions are declared things
