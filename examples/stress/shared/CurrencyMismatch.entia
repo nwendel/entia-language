@@ -1,0 +1,6 @@
+// GAP G13: failure records. Option B proposes `fail Name { .. }`; where the
+// failure's shape is declared is assumed here to be a `failure` kind.
+failure CurrencyMismatch {
+    left: Currency,
+    right: Currency,
+}

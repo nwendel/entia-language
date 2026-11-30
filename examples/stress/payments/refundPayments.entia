@@ -1,0 +1,2 @@
+// Scoped permission: staff may refund up to a limit (CONTEXT, Permissions).
+permission refundPayments(limit: Money)

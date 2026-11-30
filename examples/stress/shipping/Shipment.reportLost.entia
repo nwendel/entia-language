@@ -1,0 +1,6 @@
+// GAP G1: a lost parcel means: reship (new Shipment, stock again) or refund
+// (payments). Three groups react; the order's line is already Shipped and
+// has no state for "shipped but lost" (Order.lines status would need it).
+action Shipment.reportLost(at: Instant) {
+    status: Dispatched -> Lost { reportedAt: at, },
+}

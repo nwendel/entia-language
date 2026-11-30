@@ -1,0 +1,6 @@
+action StockItem.receive(quantity: Int)
+    where quantity > 0 else fail InvalidQuantity { quantity: quantity, }
+{
+    // GAP G6: expressions in action bodies (today only `field = param`).
+    onHand = onHand + quantity,
+}

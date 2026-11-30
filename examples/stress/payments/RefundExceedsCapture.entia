@@ -1,0 +1,4 @@
+failure RefundExceedsCapture {
+    requested: Money,
+    refundable: Money,
+}

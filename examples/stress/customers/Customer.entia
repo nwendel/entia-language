@@ -1,0 +1,14 @@
+entity Customer {
+    email: String unique,
+    name: String,
+    addresses: List<Address>,
+    marketingConsent: Bool,
+
+    status: state {
+        Active {},
+        Suspended { reason: String, since: Instant, },
+        // GDPR erasure: the customer row stays (orders reference it), the
+        // personal data goes. GAP G17: see Customer.anonymize.
+        Anonymized { at: Instant, },
+    },
+}

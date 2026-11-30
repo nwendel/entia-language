@@ -948,6 +948,15 @@ budgets are CI invariants; production backend never in the AI loop.
 
 ## Open questions
 
+Stress test (2026-11-30): `examples/stress/` writes a full order flow in the
+syntax Entia should have; `examples/stress/GAPS.md` lists 22 gaps. Decisions
+it asks for before commands are specified: consistency tiers for
+cross-entity rules (G1); a command's guarantee, all-or-nothing instead of
+"no mid-body rule failure" (G2); data rules checked locally per action in
+linear arithmetic (G3); and which ownership rule holds, since "Groups"
+says only the owning group's commands mutate its entities while
+"Mutation model" says other groups call actions through commands (G5).
+
 Field visibility across groups (moved here 2026-11-30, was a line in
 "Groups, files, browsing"): may an owning group mark fields private so
 other groups cannot read them? Not decided, not in SPEC. If adopted, note

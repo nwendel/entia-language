@@ -1,0 +1,20 @@
+// GAP G11: an INBOUND endpoint called by the PSP, authenticated by a
+// signature header, not by a user. There is no kind for this (command +
+// `requires` assumes a user context). It must be idempotent: the PSP
+// redelivers until it gets a 2xx.
+endpoint pspWebhook POST "/webhooks/psp"
+    authenticated by pspSignature
+    uses Db, Time
+{
+    let notice = decode<PspNotice>(request.body)?,
+    let payment = payments.paymentByKey(notice.idempotencyKey)?,
+    match notice.kind {
+        Captured => if payment.status is Authorized { payment.capture(now())? },
+        RefundSucceeded { refund, reference } =>
+            if payment.refunds[refund].status is Requested { payment.refundSucceeded(refund, reference, now())? },
+        _ => {},
+    }
+    // GAP G11: the `if ... is ...` re-checks above are hand-written
+    // idempotency. Calling capture twice would otherwise fail with
+    // "action not enabled" and the PSP would retry forever.
+}

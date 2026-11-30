@@ -1,0 +1,8 @@
+action Order.addLine(sku: Sku, quantity: Int, unitPrice: Money)
+    when lifecycle is Draft
+    where quantity > 0 else fail InvalidQuantity { quantity: quantity, }
+    where unitPrice.currency == currency else fail CurrencyMismatch { left: currency, right: unitPrice.currency, }
+{
+    // Option B: creating an owned item; its key is assigned by the runtime.
+    lines.add { sku: sku, quantity: quantity, unitPrice: unitPrice, status: Open, },
+}

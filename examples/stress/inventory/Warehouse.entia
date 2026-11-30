@@ -1,0 +1,4 @@
+entity Warehouse {
+    code: String unique,
+    address: Address,
+}

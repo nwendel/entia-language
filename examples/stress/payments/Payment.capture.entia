@@ -1,0 +1,6 @@
+// GAP G3: partial capture (ship half the order, capture half the money) is
+// normal in e-commerce; here capture is all at once for brevity.
+action Payment.capture(at: Instant) {
+    status: Authorized -> Captured { capturedAt: at, }, // pspReference carries
+    captured = amount,
+}

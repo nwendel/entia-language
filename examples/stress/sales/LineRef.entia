@@ -1,0 +1,9 @@
+// GAP G7: another entity (Shipment) needs to point at ONE line of an order.
+// Option B gives lines keys inside their order; a typed reference to an
+// owned item from outside is a new kind of reference.
+value LineRef {
+    order: Order,
+    line: LineKey, // LineKey: the key type of Order.lines (Option B)
+    sku: Sku,
+    quantity: Int,
+}

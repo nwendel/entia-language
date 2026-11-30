@@ -1,0 +1,3 @@
+action Order.complete(at: Instant) when fulfillment is Delivered {
+    lifecycle: Confirmed -> Completed { completedAt: at, },
+}

@@ -1,0 +1,7 @@
+// GAP G8: there is no union/enum kind. A closed set of plain cases is needed
+// here, for payment methods, for cancel reasons and for failure sets.
+union Currency {
+    SEK,
+    EUR,
+    USD,
+}

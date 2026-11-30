@@ -1,0 +1,22 @@
+// GAP G4 + G14: the target of `fulfillment` depends on whether the lines in
+// `keys` are the LAST reserved lines. With pasted-in semantics every guard
+// reads the pre-state, so the action has to decide from `keys` (data). The
+// checker over-approximates both branches and then reports a spurious
+// counterexample for `shippedMeansNoOpenLines` (Shipped with a line still
+// Reserved). Two actions (shipSome / shipRest) only move the problem into a
+// `where` the checker cannot read. The clean fix is to DERIVE `fulfillment`
+// from the line states instead of storing it.
+action Order.shipLines(shipment: Shipment, keys: List<LineKey>)
+    when payment is Captured | PartiallyRefunded
+    where all key in keys: lines.has(key) and lines[key].status is Reserved
+        else fail LinesNotShippable { keys: keys, }
+{
+    for each line in lines where keys.contains(line.key) {
+        lines[line.key].status: Reserved -> Shipped { shipment: shipment, },
+    },
+    if all line in lines: line.status is Shipped | Cancelled or keys.contains(line.key) {
+        fulfillment: Reserved | PartiallyShipped -> Shipped,
+    } else {
+        fulfillment: Reserved | PartiallyShipped -> PartiallyShipped,
+    },
+}

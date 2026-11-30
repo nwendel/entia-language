@@ -1,0 +1,5 @@
+action Payment.refundFailed(refund: RefundKey, error: String, at: Instant)
+    where refunds.has(refund) else fail UnknownRefund { refund: refund, }
+{
+    refunds[refund].status: Requested -> Failed { error: error, at: at, },
+}

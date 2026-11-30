@@ -1,0 +1,83 @@
+entity Order {
+    number: OrderNumber unique, // GAP G19: generated sequence; G22: unique on a value
+    customer: Customer,
+    currency: Currency,
+    shippingAddress: Address,
+    vatRate: Decimal,
+
+    // Option B (proposed in another thread): owned line items with their own
+    // state dimension, addressed as lines[key]. Syntax guessed here.
+    lines: items {
+        sku: Sku,
+        quantity: Int,
+        unitPrice: Money,
+        status: state {
+            Open {},
+            Reserved {},
+            Shipped { shipment: Shipment, },
+            Cancelled {},
+        },
+    },
+    // GAP G15: derived, recomputed on read.
+    total: Money = sumMoney(lines.map(line -> lineTotal(line.quantity, line.unitPrice, vatRate)), currency),
+
+    lifecycle: state {
+        Draft {},
+        Placed { placedAt: Instant, },
+        Confirmed { placedAt: Instant, confirmedAt: Instant, },
+        Completed { placedAt: Instant, completedAt: Instant, },
+        Cancelled { reason: CancelReason, cancelledAt: Instant, },
+    },
+    // GAP G1: this dimension MIRRORS payments.Payment.status. The two are
+    // kept in step by events (G5); nothing relates them in a proof.
+    payment: state {
+        Unpaid {},
+        Authorized { payment: Payment, },
+        Captured { payment: Payment, },
+        PartiallyRefunded { payment: Payment, },
+        Refunded { payment: Payment, },
+        Voided { payment: Payment, },
+    },
+    // GAP G4: this dimension is a SUMMARY of the line states. Keeping it as
+    // an independent dimension invites drift and spurious counterexamples;
+    // see Order.shipLines.
+    fulfillment: state {
+        NotStarted {},
+        Reserved {},
+        PartiallyShipped {},
+        Shipped {},
+        Delivered { deliveredAt: Instant, },
+    },
+
+    // Tag invariants: what E2/E3 prove today.
+    invariant draftIsUntouched {
+        lifecycle is Draft implies payment is Unpaid and fulfillment is NotStarted,
+    },
+    invariant noShippingUnpaid {
+        fulfillment is PartiallyShipped | Shipped | Delivered implies payment is Captured | PartiallyRefunded | Refunded,
+    },
+    invariant cancelledShipsNothing {
+        lifecycle is Cancelled implies fulfillment is NotStarted,
+    },
+    invariant cancelledHoldsNoMoney {
+        lifecycle is Cancelled implies payment is Unpaid | Voided | Refunded,
+    },
+    invariant completedIsDelivered {
+        lifecycle is Completed implies fulfillment is Delivered,
+    },
+
+    // Option B quantifiers over line states (count abstraction).
+    invariant shippedMeansNoOpenLines {
+        fulfillment is Shipped | Delivered implies no line in lines: line.status is Open | Reserved,
+    },
+    invariant cancelledReleasesLines {
+        lifecycle is Cancelled implies no line in lines: line.status is Reserved,
+    },
+
+    // GAP G3: data rules. Not provable by the tag checker.
+    rule positiveQuantities { all line in lines: line.quantity > 0, },
+    rule oneCurrency { all line in lines: line.unitPrice.currency == currency, },
+    rule placedHasLines {
+        lifecycle is not Draft implies any line in lines: line.status is not Cancelled,
+    },
+}

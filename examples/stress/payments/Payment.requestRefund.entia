@@ -1,0 +1,14 @@
+// GAP G3: the `where` is exactly what makes `refundsWithinCapture` hold
+// after the step. A local check (where + edit implies rule) proves it; the
+// tag checker does not. GAP G14: `pendingAndRefunded` is a sum over owned
+// items, so the obligation is not plain linear arithmetic over fields.
+action Payment.requestRefund(amount: Money, reason: String, by: User)
+    when status is Captured
+    where amount.currency == captured.currency else fail CurrencyMismatch { left: captured.currency, right: amount.currency, }
+    where amount.amount > 0 else fail InvalidAmount { amount: amount, }
+    where sum(refund in refunds where refund.status is Requested | Succeeded: refund.amount.amount) + amount.amount
+          <= captured.amount
+        else fail RefundExceedsCapture { requested: amount, refundable: refundable(this), }
+{
+    refunds.add { amount: amount, reason: reason, requestedBy: by, status: Requested, },
+}

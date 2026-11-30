@@ -1,0 +1,6 @@
+// GAP G22: same as CountryCode. Also, `unique` is only allowed on String,
+// Int and Date fields (SPEC 5.4), so `sku: Sku unique` on StockItem is E0211.
+value Sku {
+    code: String,
+    rule format { matches(code, "[A-Z0-9]{3,12}"), },
+}

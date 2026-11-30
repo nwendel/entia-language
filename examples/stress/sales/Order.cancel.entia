@@ -1,0 +1,11 @@
+// GAP G11: an Authorized payment has to be voided at the PSP before the
+// order may be Cancelled (invariant cancelledHoldsNoMoney). That is an
+// external call, so it cannot happen inside this step. The command voids
+// first, in an earlier transaction; a real model needs a CancelRequested
+// state for the window in between.
+action Order.cancel(reason: CancelReason, at: Instant)
+    when payment is Unpaid | Voided
+{
+    lifecycle: Draft | Placed | Confirmed -> Cancelled { reason: reason, cancelledAt: at, },
+    releaseLines(),
+}

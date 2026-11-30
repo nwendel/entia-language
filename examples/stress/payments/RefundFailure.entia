@@ -1,0 +1,7 @@
+union RefundFailure {
+    NotFound {},
+    CurrencyMismatch { left: Currency, right: Currency, },
+    InvalidAmount { amount: Money, },
+    RefundExceedsCapture { requested: Money, refundable: Money, },
+    NotEnabled { action: String, },
+}

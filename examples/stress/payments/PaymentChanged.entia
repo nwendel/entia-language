@@ -1,0 +1,5 @@
+event PaymentChanged {
+    payment: Payment,
+    order: Order,
+    change: PaymentChange,
+}

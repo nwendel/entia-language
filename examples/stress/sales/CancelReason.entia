@@ -1,0 +1,9 @@
+// GAP G8: a union with data on some cases. It looks exactly like a state
+// dimension's cases; a state dimension is a union that only actions move.
+union CancelReason {
+    CustomerRequest { note: String, },
+    PaymentDeclined {},
+    PaymentExpired {},
+    OutOfStock { sku: Sku, },
+    Fraud { flaggedBy: User, },
+}

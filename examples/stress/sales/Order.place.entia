@@ -1,0 +1,11 @@
+// Placing reserves every line. The reservation counters live on StockItem
+// (another entity, another group); the command does that part (G1, G2).
+action Order.place(at: Instant)
+    where any line in lines: line.status is Open else fail EmptyOrder {}
+{
+    lifecycle: Draft -> Placed { placedAt: at, },
+    fulfillment: NotStarted -> Reserved,
+    for each line in lines where line.status is Open {
+        lines[line.key].status: Open -> Reserved,
+    },
+}

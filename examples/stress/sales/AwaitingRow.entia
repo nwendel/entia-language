@@ -1,0 +1,5 @@
+value AwaitingRow {
+    order: Order,
+    number: OrderNumber,
+    openLines: Int,
+}

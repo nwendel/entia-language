@@ -1,0 +1,18 @@
+// GAP G1: the honest replacement for a cross-entity invariant. A scheduled
+// reconciliation that reads across groups and reports drift between the
+// counter on StockItem and the reservations recorded on order lines.
+// Nothing proves the drift is zero; this only finds it after the fact.
+query reservationDrift() -> List<DriftRow>
+    requires viewInventory
+    uses Db
+{
+    from StockItem as item
+    let held = sum(
+        from sales.Order as order,
+             line in order.lines
+        where line.sku == item.sku and line.status is Reserved
+        select line.quantity
+    )
+    where held != item.reserved
+    select DriftRow { sku: item.sku, counter: item.reserved, held: held, }
+}

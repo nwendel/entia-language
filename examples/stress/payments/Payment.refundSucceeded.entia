@@ -1,0 +1,7 @@
+action Payment.refundSucceeded(refund: RefundKey, pspReference: String, at: Instant)
+    where refunds.has(refund) else fail UnknownRefund { refund: refund, }
+{
+    refunds[refund].status: Requested -> Succeeded { pspReference: pspReference, at: at, },
+    // GAP G6: reading an owned item's field in an expression.
+    refunded = Money { amount: refunded.amount + refunds[refund].amount.amount, currency: refunded.currency, },
+}

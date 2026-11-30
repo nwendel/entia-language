@@ -1,0 +1,4 @@
+action Order.expire(at: Instant) when payment is Unpaid {
+    lifecycle: Placed -> Cancelled { reason: PaymentExpired {}, cancelledAt: at, }, // GAP G20: union literal
+    releaseLines(),
+}

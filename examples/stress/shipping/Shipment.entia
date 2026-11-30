@@ -1,0 +1,18 @@
+entity Shipment {
+    order: Order,
+    warehouse: Warehouse,
+    lines: List<LineRef>, // GAP G7: references to owned items of another entity
+    carrier: Carrier,
+
+    status: state {
+        Preparing {},
+        Dispatched { trackingNumber: String, at: Instant, },
+        Delivered { trackingNumber: String, at: Instant, },
+        Lost { trackingNumber: String, reportedAt: Instant, },
+        Returned { trackingNumber: String, at: Instant, },
+    },
+
+    // GAP G1: "every line of this shipment is Shipped on its order, pointing
+    // back at this shipment" is the invariant that ties the two together.
+    // It spans entities AND groups. Not expressible.
+}

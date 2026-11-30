@@ -1,0 +1,33 @@
+// The central cross-entity command. One transaction (one Raven session).
+//
+// GAP G2: "preconditions at the edge, no mid-body rule failure" cannot hold
+// here. Whether line 3 can be reserved is only known after loading its
+// StockItem, and after lines 1-2 were reserved (two lines can share a SKU,
+// G12). A failure on line 3 must abort the whole transaction, so the
+// guarantee we can actually give is "all or nothing", not "no failure
+// after the first write".
+//
+// GAP G5: StockItem belongs to inventory. Calling inventory's actions from a
+// sales command contradicts "only the owning group's commands mutate its
+// entities" (CONTEXT, Groups) but matches "other groups call actions
+// through commands" (CONTEXT, Mutation model). Written here the direct way.
+command placeOrder(order: Order.id) -> Result<Order, PlaceOrderFailure>
+    requires Customer with placeOrders
+    uses Db, Time
+{
+    let order = load(order)?,
+    if order.customer != user.customer {
+        fail NotYourOrder {}
+    }
+    for each line in order.lines where line.status is Open {
+        let item = inventory.stockItemBySku(line.sku, defaultWarehouse())?,
+        // GAP G12: if two lines have the same SKU, the second call must see
+        // the first one's `reserved`. So commands are SEQUENTIAL over
+        // entity state, while action bodies are PASTED IN (read the
+        // pre-state). Two semantics in one language; both are needed.
+        item.reserve(line.quantity)?,
+    }
+    order.place(now())?,
+    emit OrderPlaced { order: order, total: order.total, },
+    order
+}

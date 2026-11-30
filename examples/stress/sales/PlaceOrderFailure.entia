@@ -1,0 +1,11 @@
+// GAP G13: the command's failure set is the union of everything its calls can
+// fail with. Declaring it by hand is busywork that drifts; inferring it
+// makes the wire contract implicit.
+union PlaceOrderFailure {
+    NotFound {},
+    NotYourOrder {},
+    EmptyOrder {},
+    OutOfStock { sku: Sku, requested: Int, available: Int, },
+    InvalidQuantity { quantity: Int, },
+    ConcurrencyConflict {}, // GAP G18: two customers took the last unit
+}

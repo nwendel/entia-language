@@ -1,0 +1,6 @@
+// GAP G4: whether a refund is partial or full is a comparison of amounts on
+// the Payment entity. The Order cannot see them (G1), so the caller picks
+// the action, and the checker must assume either can fire after any refund.
+action Order.recordPartialRefund() {
+    payment: Captured | PartiallyRefunded -> PartiallyRefunded,
+}

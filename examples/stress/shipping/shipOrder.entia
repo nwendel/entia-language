@@ -1,0 +1,26 @@
+// Warehouse staff pack the reserved lines that are on the shelf.
+//
+// GAP G5: with strict group ownership this command may only touch
+// Shipment. Marking the order lines Shipped (sales) and taking the goods
+// out of stock (inventory) happen in handlers of ShipmentDispatched, in
+// later transactions. In between, three entities disagree, and a handler
+// failure (e.g. Order.shipLines finds a line Cancelled because the
+// customer cancelled concurrently) has no way to undo the dispatch: it
+// needs a compensating flow that nothing forces anyone to write.
+command shipOrder(order: Order.id, lines: List<LineKey>, carrier: Carrier, trackingNumber: String)
+    -> Result<Shipment, ShipFailure>
+    requires Staff with shipOrders
+    uses Db, Time
+{
+    let order = load(order)?, // a cross-group READ: allowed
+    let refs = lines.map(key -> LineRef {
+        order: order,
+        line: key,
+        sku: order.lines[key].sku,
+        quantity: order.lines[key].quantity,
+    }),
+    let shipment = Shipment.prepare(order, user.warehouse, refs, carrier)?,
+    shipment.dispatch(trackingNumber, now())?,
+    emit ShipmentDispatched { shipment: shipment, order: order, warehouse: user.warehouse, lines: refs, },
+    shipment
+}

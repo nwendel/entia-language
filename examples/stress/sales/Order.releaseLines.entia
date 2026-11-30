@@ -1,0 +1,7 @@
+// E4 private action, with an Option B loop in it.
+private action Order.releaseLines() {
+    fulfillment: NotStarted | Reserved -> NotStarted,
+    for each line in lines where line.status is Open | Reserved {
+        lines[line.key].status: Open | Reserved -> Cancelled,
+    },
+}

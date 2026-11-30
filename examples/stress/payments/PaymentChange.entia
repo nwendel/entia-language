@@ -1,0 +1,7 @@
+union PaymentChange {
+    Authorized {},
+    Declined {},
+    Captured {},
+    Voided {},
+    Refunded { full: Bool, },
+}

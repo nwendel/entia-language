@@ -1,0 +1,3 @@
+action Order.recordVoid() when fulfillment is NotStarted | Reserved {
+    payment: Authorized -> Voided,
+}

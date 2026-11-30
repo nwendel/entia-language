@@ -1,0 +1,9 @@
+// GAP G7: the parameter is the key of an owned item. Every action that takes
+// a key also needs "the key exists" as a precondition.
+action Order.changeQuantity(line: LineKey, quantity: Int)
+    when lifecycle is Draft
+    where lines.has(line) else fail UnknownLine { line: line, }
+    where quantity > 0 else fail InvalidQuantity { quantity: quantity, }
+{
+    lines[line].quantity = quantity,
+}

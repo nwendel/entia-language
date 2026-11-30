@@ -1,0 +1,9 @@
+command refundOrder(payment: Payment.id, amount: Money, reason: String) -> Result<Payment, RefundFailure>
+    requires Staff with refundPayments(limit) where amount.amount <= limit.amount // GAP G9: Money comparison
+    uses Db
+{
+    let payment = load(payment)?,
+    payment.requestRefund(amount, reason, user.staff)?,
+    emit RefundRequested { payment: payment, refund: payment.refunds.last().key, },
+    payment
+}

@@ -1,0 +1,23 @@
+// GAP G11: talking to the payment service provider. The Http call is an
+// effect that cannot be rolled back, so it sits between two transactions:
+//   tx 1: Payment.start (Pending), committed
+//   call: PSP authorize, with the idempotency key (the PSP dedupes retries)
+//   tx 2: Payment.authorize / Payment.decline, emit PaymentChanged
+// If the process dies between the call and tx 2, the payment stays Pending
+// while the PSP holds an authorization. Recovery is a sweep job plus the
+// webhook. None of this is visible to the model checker.
+job onOrderPlaced on sales.OrderPlaced runs as system uses Db, Http, Time {
+    let key = concat("order-", toString(event.order.id)),
+    let payment = transaction {
+        Payment.start(event.order, event.total, cardOnFile(event.order.customer)?, key)?
+    },
+    let result = psp.authorize(key, event.total)?, // Http
+    transaction {
+        let payment = load(payment.id)?,
+        match result {
+            Approved { reference, expiresAt } => payment.authorize(reference, expiresAt)?,
+            Rejected { code } => payment.decline(code)?,
+        }
+        emit PaymentChanged { payment: payment, order: event.order, change: toChange(result), },
+    }
+}

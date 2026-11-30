@@ -1,0 +1,9 @@
+action Shipment.prepare(order: Order, warehouse: Warehouse, lines: List<LineRef>, carrier: Carrier)
+    where lines.size() > 0 else fail EmptyShipment {}
+    where all line in lines: line.order == order else fail LineFromOtherOrder {}
+new {
+    order: order,
+    warehouse: warehouse,
+    lines: lines,
+    carrier: carrier,
+}

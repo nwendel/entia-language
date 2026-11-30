@@ -1,0 +1,11 @@
+// The action that the whole order flow leans on.
+// GAP G3: proving `reservedWithinStock` after this action needs the `where`
+// clause plus linear arithmetic: reserved + q <= onHand  <=  q <= onHand - reserved.
+// That is a local proof obligation, not something the state-graph BFS sees.
+action StockItem.reserve(quantity: Int)
+    when status is Active
+    where quantity > 0 else fail InvalidQuantity { quantity: quantity, }
+    where available >= quantity else fail OutOfStock { sku: sku, requested: quantity, available: available, }
+{
+    reserved = reserved + quantity,
+}

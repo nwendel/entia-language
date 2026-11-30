@@ -1,0 +1,6 @@
+event ShipmentDispatched {
+    shipment: Shipment,
+    order: Order,
+    warehouse: Warehouse,
+    lines: List<LineRef>,
+}

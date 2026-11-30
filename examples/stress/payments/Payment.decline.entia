@@ -1,0 +1,3 @@
+action Payment.decline(code: String) {
+    status: Pending -> Declined { code: code, },
+}

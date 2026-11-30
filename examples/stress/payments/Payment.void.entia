@@ -1,0 +1,3 @@
+action Payment.void(at: Instant) {
+    status: Authorized -> Voided { at: at, },
+}

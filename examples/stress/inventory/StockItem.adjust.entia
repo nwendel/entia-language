@@ -1,0 +1,11 @@
+// Stocktake: someone counted the shelf. GAP G3: this records a FACT. If the
+// count is below `reserved`, refusing the action does not make the goods
+// reappear; the real system must accept it and the rule `reservedWithinStock`
+// is then false. Rules over physical reality need an "oversold" state, not
+// a rejection. Written here the naive way, which is wrong:
+action StockItem.adjust(counted: Int, reason: String)
+    where counted >= 0 else fail InvalidQuantity { quantity: counted, }
+    where counted >= reserved else fail StockBelowReserved { counted: counted, reserved: reserved, }
+{
+    onHand = counted,
+}

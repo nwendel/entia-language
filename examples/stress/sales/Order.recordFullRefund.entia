@@ -1,0 +1,3 @@
+action Order.recordFullRefund() {
+    payment: Captured | PartiallyRefunded -> Refunded,
+}

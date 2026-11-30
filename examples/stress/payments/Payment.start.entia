@@ -1,0 +1,9 @@
+action Payment.start(order: Order, amount: Money, method: PaymentMethod, key: String) new {
+    order: order,
+    amount: amount,
+    method: method,
+    idempotencyKey: key,
+    captured: Money { amount: 0, currency: amount.currency, }, // GAP G20
+    refunded: Money { amount: 0, currency: amount.currency, },
+    refunds: [],
+}
