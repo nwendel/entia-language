@@ -11,13 +11,12 @@ keys. `TStmt` and `TBody` give the meaning of a body as written (Core v3
 
 * running code refines it: `exec_tags` in `RunProofs.lean` (proved);
 * the model checker's lowered aggregate simulates it on capped counts:
-  `lower_init`, `lower_expr` and `lower_steps` below. These three are the
-  E5 obligation "the lowering is the counted semantics for whole actions"
-  (PLAN.md), now stated. They are OPEN (`sorry`) and are tested instead:
-  `entia-ref --audit run` checks them on every aggregate a run produces.
+  `lower_init`, `lower_expr` and `lower_steps` in `Lowering.lean` (proved).
+  These three are the E5 obligation "the lowering is the counted semantics
+  for whole actions" (PLAN.md).
 
-TRUSTED DEFINITIONS (until the three obligations are proved, after which
-this layer cancels out): `TState`, `LExpr.evalT`, `eachBody`, `TStmt`,
+DEFINITIONS (this layer cancels out between `exec_tags` and `lower_steps`;
+it is trusted only as far as one reads those two statements on their own): `TState`, `LExpr.evalT`, `eachBody`, `TStmt`,
 `TBody`, `TStep`, `TState.alpha`, `LAction.Linear`.
 -/
 
@@ -173,21 +172,6 @@ def pathLinear (path : List Leaf) : Prop :=
   (path.filterMap fun leaf => match leaf with | .line l d _ _ => some (l, d) | _ => none).Nodup
 
 mutual
-/-- Inside `for each`: the moves of one dimension along one branch path have
-disjoint sources (§7.14.4), so at most one of them changes an entity. This
-is stated on the body as a whole: all moves of a dimension, whichever
-branch they are in (stronger than the front end's rule, and enough). -/
-def eachMoves : Stmt → List Move
-  | .move m => [m]
-  | .ite _ thn els => eachMovesAll thn ++ eachMovesAll els
-  | _ => []
-
-def eachMovesAll : List Stmt → List Move
-  | [] => []
-  | s :: rest => eachMoves s ++ eachMovesAll rest
-end
-
-mutual
 def Stmt.noCalls : Stmt → Bool
   | .call _ => false
   | .forEach _ body => Stmt.noCallsAll body
@@ -204,39 +188,10 @@ that obeys `E0222` on every branch path. -/
 def LAction.Linear (e : LAggregate) (a : LAction) : Prop :=
   Stmt.noCallsAll a.body = true ∧ ∀ path ∈ bodyPaths e.layout a.body, pathLinear path
 
-/-! ## The lowering simulates whole actions (OPEN OBLIGATIONS, E5/W1b)
+/-! ## The lowering simulates whole actions
 
-`OwnedLines.lean` proves the simulation per operation (`LineOp.sim`,
-`alpha_map`, `all_iff`, `any_iff`). What is missing is the composition for
-whole actions through the encoding of `Lines.lean` (tags as mixed-radix
-numbers, counts as dimensions, one flat action per piece). Stated here;
-tested by `entia-ref --audit run` on every conformance run case and on the
-random commands of `crates/entia_cli/tests/run_differential.rs`. -/
-
-/-- OPEN: a `new` action with any number of entities, all in the start tag,
-is one of the lowered initial states (§7.14.7). -/
-theorem lower_init (e : LAggregate) (_hw : e.Wf) (c : Create) (_hc : c ∈ e.creates)
-    (t : TState) (_htags : t.tags = c.start)
-    (_hstart : ∀ (l : Nat) (sizes : List Nat), e.lists[l]? = some sizes →
-      ∀ x ∈ t.lists l, x = List.replicate sizes.length 0) :
-    t.alpha e ∈ e.lower.initials := by
-  sorry
-
-/-- OPEN: the lowered expression reads the capped counts exactly as the
-expression reads the real lists (§7.14.5). -/
-theorem lower_expr (e : LAggregate) (_hw : e.Wf) (x : LExpr) (_hx : x.WfIn e none)
-    (t : TState) (_ht : t.Wf e) :
-    (lowerExpr e.layout x).eval (t.alpha e) = x.evalT t none := by
-  sorry
-
-/-- OPEN (`lower_steps`, PLAN.md E5): a successful run of a public change
-action on real lists is one step of the lowered aggregate on capped counts
-(§11.2). -/
-theorem lower_steps (e : LAggregate) (_hw : e.Wf) (a : LAction) (_ha : a ∈ e.actions)
-    (_hpub : a.priv = false) (_hchange : a.delete = false) (_hlin : a.Linear e)
-    (t t' : TState) (_ht : t.Wf e)
-    (_hstep : TStep (fun l => (e.lists.getD l []).length) a t t') :
-    Step e.lower (t.alpha e) (t'.alpha e) := by
-  sorry
+`lower_init`, `lower_expr` and `lower_steps` (the lowered aggregate has an
+initial state for every `new`, reads conditions exactly, and has a step for
+every successful run of a whole action) are proved in `Lowering.lean`. -/
 
 end Entia.Core

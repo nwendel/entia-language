@@ -109,14 +109,16 @@ forward; the phase list below stays the full map.
       (`alpha_map`, `LineOp.sim`, `all_iff`, `any_iff`, `reach_sim`,
       `safe_transfer`, proved); the lowering is `Core/Lines.lean`.
       **Open obligations (tracked like failing tests):**
-      1. `lower_wf` (`Lines.lean`, stated with `sorry`): lowering a
+      1. (Proved in W1b, `Lowering.lean`.) `lower_wf`: lowering a
          well-formed aggregate gives a well-formed `AggregateDecl`, the
          assumption of `check_sound`.
-      2. `lower_steps`: a successful run of a whole action (calls,
-         branches, `fail`, by-key groups, `for each`) on real lists is a
-         step of the lowered aggregate. Stated in W1b against the
-         semantics `TStep` of `Tags.lean`, with `lower_init` and
-         `lower_expr`; not proved (see W1b).
+      2. (Proved in W1b, `Lowering.lean`.) `lower_steps`, with
+         `lower_init` and `lower_expr`: a successful run of a whole action
+         (branches, `fail`, by-key groups, `for each`) on real lists is a
+         step of the lowered aggregate. Proved for bodies with their calls
+         already pasted in, which is the form the run form has; that
+         `topPaths` pastes calls as the run form does is part of W1b's
+         obligation 2.
       3. The per-aggregate limit of 8 entity tags is a performance limit of
          the count abstraction (3^tags states, 3^tags steps per `for each`),
          not a language rule; lift it with a smarter encoding.
@@ -148,13 +150,13 @@ forward; the phase list below stays the full map.
       `--unchecked` was dropped: nothing needs it.
       **Open obligations (tracked like failing tests):**
       1. (Done in W1b.) The Lean executor as the second implementation.
-      2. (Stated in W1b; see there for what is proved.) The theorems.
+      2. (Proved in W1b.) The theorems.
       3. A `new` action trusts its arguments: distinct keys in an owned list
          are checked on the literals (`E0246`), not by the generated code.
          It must become a runtime check when arguments stop being literals.
          (`Produced.create` in `RunProofs.lean` assumes exactly this.)
-      4. Fresh-eyes review (rule 4) of the code generator and of SPEC §12:
-         NOT DONE (see W1b, obligation 5).
+      4. (Done in W1b, see there.) Fresh-eyes review of the code generator
+         and of SPEC §12.
 
 - [x] W1b The Lean executor and what is proved about running code (SPEC
       §12.3, §12.7). Done 2026-11-30:
@@ -169,18 +171,31 @@ forward; the phase list below stays the full map.
       `exec_preserves_wf`, and `exec_tags` (running code does to tags and
       owned lists what the body as written says, `Tags.lean`).
       `exec_abstracts` and `run_safe` are proved from `exec_tags`,
-      `check_sound` and the open obligations below.
+      `check_sound` and `Lowering.lean`: `lower_wf`, `lower_init`,
+      `lower_expr`, `lower_steps` (the lowered aggregate simulates whole
+      actions on real lists of entity tags; E5's obligations 1 and 2).
+      `proofs/Entia` has no `sorry`; `#print axioms run_safe` shows only
+      Lean's standard axioms.
+      Fresh-eyes review (rules 4 and 7) done by a separate agent: no wrong
+      behaviour in the code generator and no counterexample to a theorem
+      statement; nested options, boxes, recursive values, an 816 KB result
+      and `carryOption` agree between WebAssembly and Lean. Fixed from it:
+      a carriage return printed as `\u000d` by WebAssembly and `\r` by
+      Lean (SPEC §12.4 now says how strings are escaped; regression test
+      in `crates/entia_cli/tests/cli.rs`); SPEC §12.3 said "exactly one
+      step" where the theorem says "a step"; the payload of a `fail` in
+      `for each` and an option holding `none` are now specified. Its two
+      statement gaps are obligations 1 and 2 below.
       The dependencies of the workspace are now built optimized in the dev
       profile (Wasmtime compiled a module in 0.6–2 s unoptimized; now 0.07 s
       for `entia run examples/orders shipOrder`).
       **Open obligations (tracked like failing tests):**
-      1. `lower_init`, `lower_expr`, `lower_steps` (`Tags.lean`, stated with
-         `sorry`) and `lower_wf` (`Lines.lean`, from E5): the lowered
-         aggregate simulates whole actions on real lists of entity tags.
-         This is E5's obligation 2, now stated. `run_safe` and
-         `exec_abstracts` rest on them. Tested until proved: `entia --audit
-         --executor` checks all of them on every aggregate a run produces
-         (conformance run cases and the random commands).
+      1. `run_safe` is about `Produced` (an aggregate made by a `new`
+         action and changed by successful actions). Not stated: every
+         aggregate in the result of `run` is `Produced` (the premises
+         `RunOk`, `FieldsIn`, `KeysOk` hold along a run of a checked
+         program). Until then "no command produces an aggregate that
+         breaks an invariant" holds for `run` only through the audit.
       2. The theorems assume what the front end guarantees (`RStmt.Ok`,
          `RunOk`, `RAggregate.Checked`: `E0222`, `E0234`, keys and owned
          lists never assigned, appended entities new). That the Rust front
@@ -192,14 +207,6 @@ forward; the phase list below stays the full map.
       4. Found while testing, not fixed: a body member that starts with
          `if (` parses as a call to an action named `if` (SPEC §3), so a
          condition after `if` cannot start with a parenthesis.
-      5. Fresh-eyes review NOT DONE (started, stopped to save credits,
-         2026-11-30): rule 4 for `crates/entia_codegen` and SPEC §12, and
-         rule 7 for the new trusted definitions and theorem statements
-         (`Run.lean`, `Tags.lean`, the end of `RunProofs.lean`, and
-         whether `lower_init` / `lower_expr` / `lower_steps` are true as
-         stated). Corners the random test does not generate: nested
-         options and boxes, recursive values, results over 64 KiB,
-         `carryOption`.
 
 Composed views (4.4) are on hold (Niklas, 2026-11-30): designed, not
 scheduled in this track. They stay in Phase 4 with the editor.

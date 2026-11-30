@@ -1293,18 +1293,18 @@ the operation on capped counts; `for each` exactly), `all_iff` and `any_iff`
 (a simulation carries safety from the counts to the real lists). Because
 the lowered aggregate is an ordinary `AggregateDecl`, `check_sound`,
 `check_complete` and `counterexample_valid` apply to it once it is
-well-formed. **Open obligations** (PLAN.md E5, W1b): that the lowered
-aggregate is well-formed (`lower_wf` in `Lines.lean`), and that it
-simulates whole actions on real lists of entity tags, the semantics
-`TStep` of `proofs/Entia/Core/Tags.lean`: every `new` action gives a
-lowered initial state (`lower_init`), a lowered expression reads the counts
-as the expression reads the lists (`lower_expr`), and a successful action
-is a lowered step (`lower_steps`). All four are stated, not proved. Until
-they are proved, the lowering is tested: against an independent executor of
-§7.14.7 on 1,500 random aggregates
-(`crates/entia_check/tests/differential.rs`), Rust against Lean on the same
-aggregates and on every conformance case, and by the audit of §12.7 on
-every aggregate that a conformance run case or a random command produces.
+well-formed. Proved for whole actions in
+`proofs/Entia/Core/Lowering.lean` (W1b): the lowered aggregate is
+well-formed (`lower_wf`), and it simulates whole actions on real lists of
+entity tags, the semantics `TStep` of `proofs/Entia/Core/Tags.lean`: every
+`new` action gives a lowered initial state (`lower_init`), a lowered
+expression reads the counts as the expression reads the lists
+(`lower_expr`), and a successful action is a lowered step (`lower_steps`).
+The lowering is also tested: against an independent executor of §7.14.7 on
+1,500 random aggregates (`crates/entia_check/tests/differential.rs`), Rust
+against Lean on the same aggregates and on every conformance case, and by
+the audit of §12.7 on every aggregate that a conformance run case or a
+random command produces.
 
 Private actions (§7.13), proved in `proofs/Entia/Core/Private.lean` for
 bodies of moves and calls (Core v2's `PAction`):
@@ -1421,7 +1421,9 @@ followed in order, and the first thing that fails decides the failure:
    - `for each x in list`: the entities of `a`'s list in list order, each
      with the loop's members in order. A move is a filter (§7.14.4): an
      entity whose state is not in the sources is left alone. A `fail` ends
-     the action at the first entity that reaches it.
+     the action at the first entity that reaches it; its payload, like
+     every expression of the action, reads the entity as it was before the
+     action.
    - `if`: the branch of the first condition that holds on `a` (and on the
      loop's entity), or the `else`.
    - `fail Name { ... }`: the failure `Name` with its payload values.
@@ -1444,13 +1446,16 @@ executor (§12.7). What is stated about it, in
   entities of the owned lists exactly what its body as written says
   (`proofs/Entia/Core/Tags.lean`: the action on real lists of entity tags,
   without data); data decides only which entity a key names.
-- `exec_abstracts`: a successful action is exactly one step of the checked
-  state graph (§7.5, §11.2). `run_safe`: when the checker accepts an
-  aggregate, no command produces one that breaks an invariant. Both are
-  proved from `exec_tags` and the open obligations of §11.2 (that the
-  lowered aggregate simulates whole actions on real lists), so they are as
-  strong as those; until they are proved, the audit of §12.7 tests them on
-  every run of the conformance suite and of the differential test.
+- `exec_abstracts` (proved): a successful action is a step of the checked
+  state graph (§7.5, §11.2). `run_safe` (proved): when the checker accepts
+  an aggregate, no aggregate made by a `new` action and changed by
+  successful actions breaks an invariant. Both follow from `exec_tags` and
+  the theorems of §11.2 (`Lowering.lean`); the audit of §12.7 tests them
+  again on every run of the conformance suite and of the differential
+  test. Not yet stated (PLAN.md W1b): that every aggregate in the result of
+  `run` is such an aggregate, and that the run form with its data erased
+  is the Core aggregate the checker was given; the audit checks the second
+  on every run.
 
 The theorems assume what the front end guarantees (`RStmt.Ok`, `RunOk`,
 `RAggregate.Checked`): `E0222` and `E0234` along the branch path taken,
@@ -1504,7 +1509,11 @@ fields }`. `Int` is a JSON number, `Bool` a JSON boolean, `String`, `Date`
 and `Instant` JSON strings; a `Decimal` is a JSON string with the digits as
 written (`"12.50"`), so that no host rounds it; `none` is `null` and an
 option that holds a value is that value; a list is an array; a reference is
-the id of its aggregate as a string (`"Customer/1"`).
+the id of its aggregate as a string (`"Customer/1"`). So an option that
+holds `none` (in an `Option<Option<T>>`) prints as `null` too. In a string,
+`"` and `\` are written `\"` and `\\`, newline, tab and carriage return
+`\n`, `\t` and `\r`, any other character below U+0020 `\u00XX` with
+lowercase hex digits, and every other character as itself.
 
 12.5 **The compiled module.** One WebAssembly module per program, using
 the garbage collection proposal (struct and array types) and nothing from

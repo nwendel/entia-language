@@ -26,8 +26,8 @@ removes edges from both systems alike, and "some line would fail" is an
 `any` test (`any_iff`).
 
 These are the counted semantics per operation. The model checker runs on
-the lowering of `Lines.lean`; that the lowering's steps are exactly these
-operations, for whole actions, is an open obligation (PLAN.md E5).
+the lowering of `Lines.lean`; that the lowering has a step for every run of
+a whole action is proved in `Lowering.lean` (`lower_steps`).
 -/
 
 namespace Entia.Owned

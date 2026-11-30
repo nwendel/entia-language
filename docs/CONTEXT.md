@@ -468,9 +468,10 @@ if they turn out wrong):
 - Reserved for later (`E0900`): invariants inside an entity, calls inside
   `if`, conditions on data, `fail` in `new`, assigning an entity's key or a
   whole owned list in a change action.
-- Not proved yet: that the lowering is well-formed and matches the counted
-  semantics for whole actions (PLAN E5, open obligations). It is tested
-  against an independent executor and Rust against Lean.
+- Proved in W1b (`proofs/Entia/Core/Lowering.lean`): the lowering is
+  well-formed and has a step for every run of a whole action on real
+  lists. It is also tested against an independent executor and Rust
+  against Lean.
 
 ## Permissions and identity
 
@@ -630,11 +631,15 @@ future".
     checker never saw.
   - `run_safe`: if the checker accepted the program, no command can produce
     an aggregate that breaks an invariant.
-  The first two are proved outright. The last two are proved up to one
-  link that is still open: that the checker's count abstraction (none /
-  one / many) covers whole actions (PLAN W1b, open obligations). That link
-  is tested on every run by `--audit`. The WebAssembly generator itself is
-  not proved; it is compared with the Lean executor.
+  All four are proved, with no open obligation between the Lean executor
+  and the model checker (`Lowering.lean` closes the link that the count
+  abstraction none / one / many covers whole actions). What is still
+  outside the proofs (PLAN W1b): `run_safe` speaks about aggregates made
+  by `new` and changed by successful actions, and the lemma that every
+  aggregate a command returns is one of those is not stated; that the Rust
+  front end hands the checker and the executor the same program is checked
+  by `--audit` on every run, not proved; the WebAssembly generator is
+  compared with the Lean executor, not proved.
   Claude's choice, to change freely: the reference executor is asked for
   with a separate flag (`--executor`), not folded into `--model-checker`.
 - WASM spike verdict (2026-11-30, PLAN 1.4, partial): a hand-built WasmGC

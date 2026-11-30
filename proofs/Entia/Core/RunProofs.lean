@@ -1,5 +1,5 @@
 import Entia.Core.Run
-import Entia.Core.Tags
+import Entia.Core.Lowering
 import Entia.Core.Check
 
 /-!
@@ -14,21 +14,21 @@ layers:
    what the body as written says, and nothing that depends on the data
    except which entity a key names.
 2. The lowered aggregate that the checker explores simulates tag states
-   (`lower_init`, `lower_expr`, `lower_steps` in `Tags.lean`, and
-   `lower_wf` in `Lines.lean`): OPEN, tested by `entia-ref --audit run`.
+   (`lower_init`, `lower_expr`, `lower_steps` and `lower_wf`, PROVED in
+   `Lowering.lean`).
 
 On top of these:
 
-* `exec_abstracts`: a successful action is one step of the checked graph.
-* `run_safe`: every aggregate a run produces satisfies every invariant of
-  an accepted program.
+* `exec_abstracts` (PROVED): a successful action is one step of the checked
+  graph.
+* `run_safe` (PROVED): every aggregate a run produces satisfies every
+  invariant of an accepted program.
 * `exec_preserves_wf` (PROVED): running keeps an aggregate well-formed:
   every state in range and the keys of every owned list distinct.
 * `fail_unchanged` (PROVED): a failed member ends the run with nothing kept.
 
-`exec_abstracts` and `run_safe` are proved from layer 2: they have no
-`sorry` of their own, and `#print axioms` shows exactly the open
-obligations they rest on.
+Every theorem here is proved outright: `#print axioms` shows only the
+standard axioms of Lean.
 -/
 
 namespace Entia.Run
@@ -1094,9 +1094,8 @@ theorem exec_preserves_wf (r : RAggregate) (invs : List (Name × LExpr)) (hc : r
   · exact (execSs_keys r hc.lists a ha.keys args act.body a a' hok.body ha.fields ha.keys
       (exec_body r act a a' args h)).2
 
-/-- `exec_abstracts`: a successful action on real data is exactly one step
-of the state graph the model checker explores (SPEC.md §12.3, §11.2).
-Rests on the open obligation `lower_steps`. -/
+/-- `exec_abstracts`: a successful action on real data is a step of the
+state graph the model checker explores (SPEC.md §12.3, §11.2). -/
 theorem exec_abstracts (r : RAggregate) (invs : List (Name × LExpr)) (hc : r.Checked invs)
     (act : RAction) (hact : act ∈ r.actions) (a a' : AggVal) (args : List Value)
     (hok : RunOk r act a args) (ha : a.Wf r) (h : exec r act a args = .ok (some a')) :
@@ -1161,10 +1160,8 @@ theorem produced_reach (r : RAggregate) (invs : List (Name × LExpr)) (hc : r.Ch
       .step ih.2 (exec_abstracts r invs hc act hact a a' args hok ih.1 h)⟩
 
 /-- `run_safe`: when the model checker accepts an aggregate, no command can
-produce one that breaks an invariant. Rests on the open obligations
-`lower_init`, `lower_expr`, `lower_steps` (Tags.lean) and `lower_wf`
-(Lines.lean); everything else, from the code that runs to the checker
-(`check_sound`), is proved. -/
+produce one that breaks an invariant. Proved all the way from the executor
+to the checker (`check_sound`), through `Lowering.lean`. -/
 theorem run_safe (r : RAggregate) (invs : List (Name × LExpr)) (hc : r.Checked invs)
     (haccepted : (check (r.erase invs).lower).violations = [])
     (a : AggVal) (hp : Produced r a) :

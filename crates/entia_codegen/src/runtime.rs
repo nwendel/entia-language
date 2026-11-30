@@ -341,13 +341,22 @@ pub fn functions() -> Vec<(&'static str, Vec<ValType>, Vec<ValType>, Fb)> {
         ]);
         byte(f, &[I::I32Const(92)]);
         byte(f, &[I::I32Const(116)]);
+        f.ops([
+            I::Else,
+            I::LocalGet(c),
+            I::I32Const(13),
+            I::I32Eq,
+            I::If(BlockType::Empty),
+        ]);
+        byte(f, &[I::I32Const(92)]);
+        byte(f, &[I::I32Const(114)]);
         f.op(I::Else);
         for ch in *b"\\u00" {
             byte(f, &[I::I32Const(i32::from(ch))]);
         }
         hex(f, &[I::LocalGet(c), I::I32Const(4), I::I32ShrU]);
         hex(f, &[I::LocalGet(c), I::I32Const(15), I::I32And]);
-        f.ops([I::End, I::End, I::Else]);
+        f.ops([I::End, I::End, I::End, I::Else]);
         byte(f, &[I::LocalGet(c)]);
         f.ops([I::End, I::End]);
     });

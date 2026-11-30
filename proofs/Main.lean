@@ -447,7 +447,7 @@ def result (inp : Input) (c : Run.Command) (trace : Bool) : String :=
     [("aggregates", array ((c.lets.zip out.aggregates).filterMap fun (a, v) =>
       v.map (aggregateJson inp a)))])
 
-/-! ### `--audit`: the open obligations of `Tags.lean`, checked on this run -/
+/-! ### `--audit`: what `RunProofs.lean` proves, checked again on this run -/
 
 /-- Every way in which the run contradicts what `RunProofs.lean` states:
 the Lean checker accepts each aggregate (as the run form has it, with the

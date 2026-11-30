@@ -18,9 +18,8 @@ name steps by number (SPEC.md §11.1).
 
 TRUSTED DEFINITIONS (Core v3, SPEC.md §11): `LExpr`, `Stmt`, `LAction`,
 `LAggregate`, and the lowering `LAggregate.lower` with everything it uses.
-That the lowered steps are exactly the steps of the counted semantics, and
-that the counted semantics simulates real lists (OwnedLines.lean), is NOT
-yet proved here: see `PLAN.md`, open obligations of E5.
+That the lowered aggregate has a step for every run of a whole action on
+real lists is proved in `Lowering.lean` (`lower_steps`).
 -/
 
 namespace Entia.Core
@@ -397,12 +396,12 @@ def LAggregate.lower (e : LAggregate) : AggregateDecl :=
     actions := e.actions.flatMap e.steps,
     invariants := e.invariants.map fun (name, expr) => ⟨name, lowerExpr e.layout expr⟩ }
 
-/-! ## Well-formedness (open obligation)
+/-! ## Well-formedness
 
-What the front end guarantees about an aggregate as written. `lower_wf` says
-that lowering such an aggregate gives a well-formed `AggregateDecl`, which is
-what `check_sound`, `check_complete` and `counterexample_valid` assume. It is
-stated and NOT yet proved (PLAN.md, open obligations of E5). -/
+What the front end guarantees about an aggregate as written. `lower_wf`
+(proved in `Lowering.lean`) says that lowering such an aggregate gives a
+well-formed `AggregateDecl`, which is what `check_sound`, `check_complete`
+and `counterexample_valid` assume. -/
 
 /-- Every index an expression mentions is in range. `line`: the dimension
 sizes of the loop's entity, inside `for each`. -/
@@ -447,12 +446,5 @@ def LAggregate.Wf (e : LAggregate) : Prop :=
       c.start[i] < e.dims[i].states.length) ∧
   (∀ inv ∈ e.invariants, inv.2.WfIn e none) ∧
   (e.invariants.map (·.1)).Nodup
-
-/-- OPEN OBLIGATION (E5): lowering preserves well-formedness, so the proved
-checker's theorems apply to the lowered aggregate. Tested, not proved: the
-Rust checker indexes the lowered state without bounds failures on every
-random aggregate of the differential test and on the conformance suite. -/
-theorem lower_wf (e : LAggregate) (hw : e.Wf) : e.lower.Wf := by
-  sorry
 
 end Entia.Core

@@ -205,3 +205,24 @@ fn core_run_prints_the_run_form() {
     assert!(out.contains("\"commands\""), "{out}");
     assert!(out.contains("\"guards\""), "{out}");
 }
+
+/// Regression (W1b review): a carriage return was printed as `\u000d`,
+/// the reference executor prints `\r` (SPEC §12.4).
+#[test]
+fn run_escapes_strings_as_the_spec_says() {
+    let dir = scratch("run-escapes");
+    std::fs::write(dir.join("B.entia"), "aggregate B {\n    t: String,\n}\n").unwrap();
+    std::fs::write(
+        dir.join("B.open.entia"),
+        "action B.open(t: String) new {\n    t: t,\n}\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("c.entia"),
+        "command c() {\n    let b = B.open(\"a\\u{d}b\\tc\\nd\\u{1f}e\\\"f\\\\g\"),\n}\n",
+    )
+    .unwrap();
+    let (code, out) = entia(&["run", dir.to_str().unwrap(), "c", "--compact"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains(r#""t":"a\rb\tc\nd\u001fe\"f\\g""#), "{out}");
+}
