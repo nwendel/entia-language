@@ -129,6 +129,9 @@ shared/server/client placement.
 - Grouping related fields is done with a `value` (`shipping: ShippingInfo,`),
   not with a layout or `group` construct; the formatter keeps its fixed
   order (fields, states, invariants). Decided by Niklas 2026-12-03.
+  Open: values are immutable and cannot hold states, so grouping fields
+  together with their states needs something else (candidate: a single
+  owned `entity` field, no key, with its own states, like E5 owned lists).
 - Mandatory trailing commas; diff-stable constructs; prefix multi-line strings
   (Zig-style); parentheses for calls; pipeline `|>`; keywords over symbols.
 - No null, no exceptions: Result/Option, exhaustive match, `?` propagation,
