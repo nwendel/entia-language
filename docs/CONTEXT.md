@@ -126,6 +126,9 @@ shared/server/client placement.
   (`E0101`, the only syntax error it repairs; SPEC §8.1), decided
   2026-12-03. Niklas plans to tune the layout later for readable GitHub
   diffs (all code is AI-written, so diffs are what people read).
+- Grouping related fields is done with a `value` (`shipping: ShippingInfo,`),
+  not with a layout or `group` construct; the formatter keeps its fixed
+  order (fields, states, invariants). Decided by Niklas 2026-12-03.
 - Mandatory trailing commas; diff-stable constructs; prefix multi-line strings
   (Zig-style); parentheses for calls; pipeline `|>`; keywords over symbols.
 - No null, no exceptions: Result/Option, exhaustive match, `?` propagation,
