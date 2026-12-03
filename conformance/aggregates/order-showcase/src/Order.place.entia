@@ -1,3 +1,5 @@
 action Order.place(placement: Placement) {
-    lifecycle: Draft -> Placed { placement: placement, },
+    lifecycle: Draft -> Placed {
+        placement: placement,
+    },
 }

@@ -3,9 +3,13 @@ entity OrderLine {
     quantity: Int,
 
     status: state {
-        Open {},
-        Picked {},
-        Shipped {},
-        Cancelled {},
+        Open {
+        },
+        Picked {
+        },
+        Shipped {
+        },
+        Cancelled {
+        },
     },
 }

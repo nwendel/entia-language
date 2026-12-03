@@ -1,7 +1,9 @@
 action Order.ship() fails LineNotPicked when lifecycle is Confirmed {
     for each line in lines {
         if line.status is Open {
-            fail LineNotPicked { lineId: line.lineId, },
+            fail LineNotPicked {
+                lineId: line.lineId,
+            },
         },
         line.status: Picked -> Shipped,
     },

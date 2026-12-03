@@ -6,20 +6,39 @@ aggregate Order {
     note: Option<String>,
 
     lifecycle: state {
-        Draft {},
-        Placed { placement: Placement, },
-        Confirmed { placement: Placement, confirmedAt: Instant, },
-        Cancelled { placement: Placement, reason: String, },
+        Draft {
+        },
+        Placed {
+            placement: Placement,
+        },
+        Confirmed {
+            placement: Placement,
+            confirmedAt: Instant,
+        },
+        Cancelled {
+            placement: Placement,
+            reason: String,
+        },
     },
     payment: state {
-        Unpaid {},
-        Captured { capturedAt: Instant, },
-        Refunded { refundedAt: Instant, },
+        Unpaid {
+        },
+        Captured {
+            capturedAt: Instant,
+        },
+        Refunded {
+            refundedAt: Instant,
+        },
     },
     fulfillment: state {
-        NotShipped {},
-        Shipped { shippedAt: Date, },
-        Delivered { deliveredAt: Date, },
+        NotShipped {
+        },
+        Shipped {
+            shippedAt: Date,
+        },
+        Delivered {
+            deliveredAt: Date,
+        },
     },
 
     invariant noShippingCancelled {

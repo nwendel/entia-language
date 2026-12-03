@@ -1,3 +1,5 @@
 action Order.deliver(on: Date) {
-    fulfillment: Shipped -> Delivered { deliveredAt: on, },
+    fulfillment: Shipped -> Delivered {
+        deliveredAt: on,
+    },
 }

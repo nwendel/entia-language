@@ -5,13 +5,21 @@ aggregate Order {
     lines: List<OrderLine>,
 
     lifecycle: state {
-        Draft {},
-        Confirmed { confirmedAt: Instant, },
-        Cancelled { reason: String, confirmedAt: Option<Instant>, },
+        Draft {
+        },
+        Confirmed {
+            confirmedAt: Instant,
+        },
+        Cancelled {
+            reason: String,
+            confirmedAt: Option<Instant>,
+        },
     },
     fulfillment: state {
-        Pending {},
-        Shipped {},
+        Pending {
+        },
+        Shipped {
+        },
     },
 
     invariant shippedMeansLinesDone {

@@ -1,3 +1,5 @@
 action Order.confirm(at: Instant) when any lines.status is Open {
-    lifecycle: Draft -> Confirmed { confirmedAt: at, },
+    lifecycle: Draft -> Confirmed {
+        confirmedAt: at,
+    },
 }

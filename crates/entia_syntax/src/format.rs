@@ -241,6 +241,7 @@ fn is_multi_line(kind: SyntaxKind) -> bool {
             | SyntaxKind::EntityDecl
             | SyntaxKind::ActionDecl
             | SyntaxKind::StateDim
+            | SyntaxKind::StateCase
             | SyntaxKind::Transitions
             | SyntaxKind::Invariant
             | SyntaxKind::ForEach
@@ -375,7 +376,9 @@ fn block(
     } = body(&children[open + 1..close]);
     let open_suffix = open_comment.map(|c| format!(" {c}")).unwrap_or_default();
     if items.is_empty() && pending.is_empty() && open_suffix.is_empty() {
-        out.line(indent, format!("{header} {{}}{suffix}"));
+        // An empty body is open, ready to be filled in (SPEC.md §8.2).
+        out.line(indent, format!("{header} {{"));
+        out.line(indent, format!("}}{suffix}"));
     } else {
         out.line(indent, format!("{header} {{{open_suffix}"));
         let reorder = matches!(
@@ -436,7 +439,9 @@ fn if_chain(
             && pending.is_empty()
             && open_suffix.is_empty()
         {
-            out.line(indent, format!("{header} {{}}{suffix}"));
+            // An empty body is open, ready to be filled in (SPEC.md §8.2).
+            out.line(indent, format!("{header} {{"));
+            out.line(indent, format!("}}{suffix}"));
             if let Some(comment) = trailing {
                 out.append_to_last(&comment);
             }
@@ -486,12 +491,72 @@ fn if_chain(
     }
 }
 
+/// Writes a member that supplies fields (a move, a start state, a `fail`):
+/// the part before the `{` is the header line, and each supplied field is on
+/// its own line (SPEC.md §8.2).
+fn supplies_block(
+    out: &mut Writer,
+    node: &SyntaxNode,
+    supplies: &SyntaxNode,
+    indent: usize,
+    trailing: Option<String>,
+) {
+    // The supplied fields are the last braces of the member: every token
+    // before them is the header, and comments outside them move before it.
+    let range = supplies.text_range();
+    let mut hoisted = Vec::new();
+    let mut header = Vec::new();
+    for token in node
+        .descendants_with_tokens()
+        .filter_map(|e| e.into_token())
+    {
+        let at = token.text_range();
+        if range.contains_range(at) {
+            continue;
+        }
+        if token.kind().is_comment() {
+            hoisted.push(comment_text(&token));
+        } else if !token.kind().is_trivia() && at.end() <= range.start() {
+            header.push(Tok {
+                kind: token.kind(),
+                text: token.text().to_string(),
+            });
+        }
+    }
+    let children: Vec<SyntaxElement> = supplies.children_with_tokens().collect();
+    let (open, close) = braces(&children);
+    for element in children[..open].iter().chain(&children[close + 1..]) {
+        hoisted.extend(element_comments(element));
+    }
+    for comment in hoisted {
+        out.line(indent, comment);
+    }
+    let Body {
+        items,
+        pending,
+        open_comment,
+    } = body(&children[open + 1..close]);
+    let open_suffix = open_comment.map(|c| format!(" {c}")).unwrap_or_default();
+    out.line(indent, format!("{} {{{open_suffix}", join(&header)));
+    members(out, items, pending, indent + 1, false);
+    out.line(indent, "},");
+    if let Some(comment) = trailing {
+        out.append_to_last(&comment);
+    }
+}
+
 fn member(out: &mut Writer, item: Item, indent: usize) {
     for comment in &item.leading {
         out.line(indent, comment);
     }
     if is_multi_line(item.node.kind()) {
         block(out, &item.node, indent, ",", item.trailing);
+    } else if let Some(supplies) = item
+        .node
+        .descendants()
+        .find(|n| n.kind() == SyntaxKind::Supplies)
+    {
+        supplies_block(out, &item.node, &supplies, indent, item.trailing);
     } else {
         for comment in comments_in(&item.node) {
             out.line(indent, comment);
@@ -528,11 +593,16 @@ aggregate Order {
     n: String unique,
 
     s: state {
-        A {},
-        B { x: List<Int>, y: Int, },
+        A {
+        },
+        B {
+            x: List<Int>,
+            y: Int,
+        },
     },
     t: state {
-        C {},
+        C {
+        },
     },
 
     transitions {
@@ -550,10 +620,10 @@ aggregate Order {
 
     #[test]
     fn empty_bodies() {
-        assert_eq!(fmt("value A{}"), "value A {}\n");
+        assert_eq!(fmt("value A{}"), "value A {\n}\n");
         assert_eq!(
             fmt("aggregate A{transitions{},}"),
-            "aggregate A {\n    transitions {},\n}\n"
+            "aggregate A {\n    transitions {\n    },\n}\n"
         );
     }
 
@@ -590,15 +660,14 @@ value Tag { // open
     #[test]
     fn comments_move_with_reordered_members() {
         let input = "aggregate T {\n    // about s\n    s: state { A {}, },\n    // about n\n    n: Int,\n}\n";
-        let expected = "aggregate T {\n    // about n\n    n: Int,\n\n    // about s\n    s: state {\n        A {},\n    },\n}\n";
+        let expected = "aggregate T {\n    // about n\n    n: Int,\n\n    // about s\n    s: state {\n        A {\n        },\n    },\n}\n";
         assert_eq!(fmt(input), expected);
     }
 
     #[test]
     fn header_comments_are_hoisted() {
         let input = "aggregate T {\n    s: // why\n    state { A {}, }, // after s\n}\n";
-        let expected =
-            "aggregate T {\n    // why\n    s: state {\n        A {},\n    }, // after s\n}\n";
+        let expected = "aggregate T {\n    // why\n    s: state {\n        A {\n        },\n    }, // after s\n}\n";
         assert_eq!(fmt(input), expected);
         assert_eq!(fmt(expected), expected);
     }
@@ -608,7 +677,9 @@ value Tag { // open
         let input = "action  Order.confirm ( by :User , n:List< Int >, ) when s is A|B{s:A->C{f:by,},n=m,lines . append ( line ),}";
         let expected = "\
 action Order.confirm(by: User, n: List<Int>) when s is A | B {
-    s: A -> C { f: by, },
+    s: A -> C {
+        f: by,
+    },
     n = m,
     lines.append(line),
 }
@@ -621,9 +692,9 @@ action Order.confirm(by: User, n: List<Int>) when s is A | B {
         );
         assert_eq!(
             fmt("action O.place(c:C)new{c:c,s:A{x:c,},t:B,}"),
-            "action O.place(c: C) new {\n    c: c,\n    s: A { x: c, },\n    t: B,\n}\n"
+            "action O.place(c: C) new {\n    c: c,\n    s: A {\n        x: c,\n    },\n    t: B,\n}\n"
         );
-        assert_eq!(fmt("action O.touch() {}"), "action O.touch() {}\n");
+        assert_eq!(fmt("action O.touch() {}"), "action O.touch() {\n}\n");
         assert_eq!(
             fmt("// c\naction O.d() delete // after\n"),
             "// c\naction O.d() delete // after\n"
@@ -635,12 +706,17 @@ action Order.confirm(by: User, n: List<Int>) when s is A | B {
         let input = "action  Order.ship( id:String )fails A|B when no lines . status is Open{lines [ id ] . status:Open->Picked{by:id,},lines[id].n=id,for each line in lines where line.status is Picked{line.status:Picked->Shipped,if line.status is Open{fail A{lineId:line . lineId,by:id,},},},if all lines.status is Shipped{s:A->B,}else if s is C{fail B,}else{},if s is A{},lines.remove(id),}";
         let expected = "\
 action Order.ship(id: String) fails A | B when no lines.status is Open {
-    lines[id].status: Open -> Picked { by: id, },
+    lines[id].status: Open -> Picked {
+        by: id,
+    },
     lines[id].n = id,
     for each line in lines where line.status is Picked {
         line.status: Picked -> Shipped,
         if line.status is Open {
-            fail A { lineId: line.lineId, by: id, },
+            fail A {
+                lineId: line.lineId,
+                by: id,
+            },
         },
     },
     if all lines.status is Shipped {
@@ -649,7 +725,8 @@ action Order.ship(id: String) fails A | B when no lines.status is Open {
         fail B,
     } else {
     },
-    if s is A {},
+    if s is A {
+    },
     lines.remove(id),
 }
 ";
@@ -657,7 +734,7 @@ action Order.ship(id: String) fails A | B when no lines.status is Open {
         assert_eq!(fmt(expected), expected);
         assert_eq!(
             fmt("value L{s:state{A{},},id:String key,}"),
-            "value L {\n    id: String key,\n\n    s: state {\n        A {},\n    },\n}\n"
+            "value L {\n    id: String key,\n\n    s: state {\n        A {\n        },\n    },\n}\n"
         );
     }
 
@@ -705,19 +782,19 @@ action Order.ship(id: String) fails A | B when no lines.status is Open {
             fmt_missing_commas(
                 "entity Parcel {\n    parcelId: Int key\n    status: state {\n        Packed {\n            weight: Int\n            size: Int\n        }\n        Sent {}\n    }\n}\n"
             ),
-            "entity Parcel {\n    parcelId: Int key,\n\n    status: state {\n        Packed { weight: Int, size: Int, },\n        Sent {},\n    },\n}\n"
+            "entity Parcel {\n    parcelId: Int key,\n\n    status: state {\n        Packed {\n            weight: Int,\n            size: Int,\n        },\n        Sent {\n        },\n    },\n}\n"
         );
         assert_eq!(
             fmt_missing_commas(
                 "aggregate Order {\n    s: state { A {}, B { x: Int } },\n    invariant i { s is A }\n}\n"
             ),
-            "aggregate Order {\n    s: state {\n        A {},\n        B { x: Int, },\n    },\n\n    invariant i {\n        s is A,\n    },\n}\n"
+            "aggregate Order {\n    s: state {\n        A {\n        },\n        B {\n            x: Int,\n        },\n    },\n\n    invariant i {\n        s is A,\n    },\n}\n"
         );
         assert_eq!(
             fmt_missing_commas(
                 "action Order.ship(at: String) {\n    if all lines.status is Picked { s: A -> B { at: at } }\n    for each l in lines { l.status: Picked -> Shipped }\n}\n"
             ),
-            "action Order.ship(at: String) {\n    if all lines.status is Picked {\n        s: A -> B { at: at, },\n    },\n    for each l in lines {\n        l.status: Picked -> Shipped,\n    },\n}\n"
+            "action Order.ship(at: String) {\n    if all lines.status is Picked {\n        s: A -> B {\n            at: at,\n        },\n    },\n    for each l in lines {\n        l.status: Picked -> Shipped,\n    },\n}\n"
         );
     }
 

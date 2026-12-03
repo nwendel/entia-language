@@ -961,21 +961,25 @@ errors.
   whitespace; the file ends with exactly one newline.
 - Multi-line constructs: a declaration with a body (an action's header
   includes its parameters, marker and `when` guard), a state dimension, a
-  `transitions` block, and an invariant open `{` at the end of their header
-  line, put each member on its own line ending with `,`, and close with `}`
-  on its own line (followed by `,` when the construct is itself a member).
-  An empty body is written `{}`. A `delete` action has no body and is one
-  line.
-- One-line constructs: a field, a type, a parameter list, a state
-  (`Placed { placement: Placement, }`, or `Draft {}` without fields), a
-  transition (its `when` guard included), a move or start state with its
-  supplied fields (`lifecycle: Placed -> Confirmed { confirmedBy: by, }`), a
+  state (`Placed {`, its fields, `},`), a `transitions` block, an invariant,
+  an `if` or `for each` block, and a move, start state or `fail` that
+  supplies fields (`lifecycle: Placed -> Confirmed {`, `confirmedBy: by,`,
+  `},`) open `{` at the end of their header line, put each member on its own
+  line ending with `,`, and close with `}` on its own line (followed by `,`
+  when the construct is itself a member). An empty body is written open, the
+  same way with no members (`Draft {` then `},`), so that adding the first
+  member only inserts lines. A `delete` action has no body and is one line.
+  (Every member on its own line, and every `{ }` open, keep diffs to the
+  lines that changed: all code is AI-written, and diffs are what people
+  read.)
+- One-line constructs: a field, a type, a parameter list, a transition (its
+  `when` guard included), a move or start state without supplied fields, a
   field edit, a tag expression, and a command member with its arguments
   (`[ ]` lists and `Name { }` literals included) are written on one line.
 - Spacing inside a line: one space between tokens, except none before `,`
   `:` `)` `<` `>` `.`, none after `(` `<` `.`, none before a `(` that follows
   a name (`Order.confirm(by: User)`, `lines.append(line)`; `not (a is B)`
-  keeps its space), and none inside `{}` or `()`; a `[` has no space before
+  keeps its space), and none inside `()`; a `[` has no space before
   it except after a `,`. The trailing comma of a parameter list, of an
   argument list and of a `[ ]` list is dropped (§3.2.1, §7.16.3).
 - Aggregate members are ordered fields, state dimensions, `transitions`,

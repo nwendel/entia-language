@@ -197,11 +197,11 @@ fn fix_migrates_transitions_into_action_files() {
     assert!(out.contains("migrated: work/Task.toDone.entia"), "{out}");
     assert_eq!(
         std::fs::read_to_string(dir.join("work/Task.entia")).unwrap(),
-        "aggregate Task {\n    lifecycle: state {\n        Open {},\n        Done { note: String, },\n    },\n\n    invariant open {\n        lifecycle is Open | Done,\n    },\n}\n"
+        "aggregate Task {\n    lifecycle: state {\n        Open {\n        },\n        Done {\n            note: String,\n        },\n    },\n\n    invariant open {\n        lifecycle is Open | Done,\n    },\n}\n"
     );
     assert_eq!(
         std::fs::read_to_string(dir.join("work/Task.toDone.entia")).unwrap(),
-        "action Task.toDone(note: String) {\n    lifecycle: Open -> Done { note: note, },\n}\n"
+        "action Task.toDone(note: String) {\n    lifecycle: Open -> Done {\n        note: note,\n    },\n}\n"
     );
     assert_eq!(entia(&["check", path]).0, 0);
     // An existing file stops the migration before anything is written.

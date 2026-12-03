@@ -1049,9 +1049,12 @@ of the trusted definitions a human must review, and the trusted runtime base.
     comma) and `related` (first occurrence of duplicates).
   - Built-in type names are predeclared (declaring `String` is E0200);
     E0208 is reported once per value cycle, at its first file in path order.
-  - Formatter layout: declarations, dimensions, `transitions` and invariants
-    are multi-line with one member per line; fields, states, transitions and
-    tag expressions are one-line (`Placed { placement: Placement, }`). Aggregate
+  - Formatter layout: declarations, dimensions, states, `transitions`,
+    invariants, `if`/`for each` blocks and moves/start states/`fail` with
+    supplied fields are multi-line with one member per line; an empty body
+    is written open (`Draft {` newline `},`) so filling it in only adds
+    lines (Niklas, 2026-12-03, for readable diffs). Fields, transitions,
+    tag expressions and command members are one-line. Aggregate
     members are grouped fields / dimensions / transitions / invariants with
     a blank line between groups. Comments travel with the member that follows
     them; comments inside one-line constructs move to the line before.

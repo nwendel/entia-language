@@ -1,3 +1,6 @@
 action Order.cancel(placement: Placement, reason: String) {
-    lifecycle: Draft | Placed -> Cancelled { placement: placement, reason: reason, },
+    lifecycle: Draft | Placed -> Cancelled {
+        placement: placement,
+        reason: reason,
+    },
 }
