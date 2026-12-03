@@ -259,7 +259,8 @@ command shipOrder() {
   A `Date` is written `"2026-11-30"`, an `Instant` `"2026-11-30T10:00:00Z"`.
   A plain literal is fine for an `Option` parameter. There are no negative
   numbers yet.
-- `entia run <dir> <command>` checks the program, runs the command and
+- `entia run <command>` (in the program's folder, or `entia run <dir>
+  <command>`) checks the program, runs the command and
   prints the result as JSON: `"result": "ok"` and the aggregates that exist
   at the end, or `"result": "failed"` with the `failure` (which member, which
   action, the failure's name and fields) and no aggregates, because a
@@ -269,7 +270,8 @@ command shipOrder() {
 - An action fails with `NotEnabled` (guard false, or a move whose source
   state does not hold), `NotFound` / `DuplicateKey` (entities by key), or a
   failure the action raises with `fail`.
-- `entia build <dir> -o file.wasm` writes the WebAssembly module itself.
+- `entia run` without a command lists the commands; `entia build` writes
+  the WebAssembly module itself, `<folder>.wasm` (or `-o file.wasm`).
 
 ## Not yet available
 

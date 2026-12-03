@@ -34,7 +34,8 @@ neither states nor a key. Before E5 the aggregate was called `entity`.
 sequence that is not valid UTF-8 is `E0004 invalid-encoding`.
 
 1.2 A program is a directory tree of source files. `entia check <dir>` checks
-every `.entia` file under `<dir>`.
+every `.entia` file under `<dir>`. In every command of the tool, `<dir>` may
+be left out and is then the current folder.
 
 1.3 One thing per file: a file must contain exactly one top-level declaration
 (`E0212 one-declaration-per-file`). The declared name must equal the file name
@@ -943,8 +944,8 @@ across groups").
 
 ## 8. Formatting
 
-8.1 `entia format <path>...` rewrites each `.entia` file (directories are
-walked) into the single canonical layout; `--check` changes nothing and lists
+8.1 `entia format [<path>...]` rewrites each `.entia` file (directories are
+walked; no path is the current folder) into the single canonical layout; `--check` changes nothing and lists
 the files that are not canonical. A file with lexical or syntax diagnostics
 is not formatted: its diagnostics are printed instead. Exit code 0 when every
 file is (now) canonical, 1 when `--check` found a file to change or a file
@@ -1368,15 +1369,20 @@ declaration order; a literal for an `Option<T>` parameter is `None` or
 
 ## 12. Running a command (W1)
 
-12.1 **Commands of the tool.** `entia run <dir> <command> [--trace]
+12.1 **Commands of the tool.** `entia run [<dir>] [<command>] [--trace]
 [--compact]` checks the program as `entia check` does; when it is rejected
 it prints the diagnostics and exits with 1. Otherwise it compiles the
 program (§12.5), runs the named command and prints its **result** (§12.4)
 as JSON, indented unless `--compact`. Exit code 0 when the command's result
 is `ok`, 1 when it is `failed`, 2 on usage errors, I/O errors and a command
-name the program does not have. `entia build <dir> [-o <file>]` writes the
-compiled module (default `entia.wasm`) for an accepted program; any host
-with WebAssembly GC can run it (§12.5).
+name the program does not have. With one argument, it is the folder when it
+names a folder, otherwise a command of the program in the current folder.
+Without a command, an accepted program's commands are listed and the exit
+code is 2. `entia build [<dir>] [-o <file>]` writes the compiled module
+(default `<name>.wasm` in the current folder, `<name>` being the program's
+folder name) for an accepted program; any host with WebAssembly GC can run
+it (§12.5). `entia build` and `entia run` on a folder with no `.entia`
+files exit with 2.
 
 12.2 **A command run.** A run starts with no aggregates. The members of
 the command run in order (§7.16.2):

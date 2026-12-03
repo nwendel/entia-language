@@ -1,6 +1,7 @@
-//! The `entia` command.
+//! The `entia` command. Every `<dir>` is optional and defaults to the
+//! current folder (SPEC.md §1.2).
 //!
-//! - `entia check <dir> [--format json|text]` (SPEC.md §1.2, §10): lexes,
+//! - `entia check [<dir>] [--format json|text]` (SPEC.md §1.2, §10): lexes,
 //!   parses and checks every `.entia` file under `<dir>`.
 //! - `entia format [--check] <path>...` (SPEC.md §8.1): rewrites files into
 //!   the canonical layout, or lists the files that are not canonical.
@@ -11,8 +12,9 @@
 //! - `entia --model-checker "<command>" check ...` (SPEC.md §11.1): runs the
 //!   state checks of §7.8–§7.9 with an external model checker instead of the
 //!   built-in one (the conformance suite uses this to run the Lean reference).
-//! - `entia build <dir>` and `entia run <dir> <command>` (SPEC.md §12.1):
-//!   compile an accepted program to WebAssembly and run a command.
+//! - `entia build [<dir>]` and `entia run [<dir>] [<command>]` (SPEC.md
+//!   §12.1): compile an accepted program to WebAssembly and run a command;
+//!   `entia run` without a command lists the program's commands.
 //! - `entia --executor "<command>" run ...` (SPEC.md §12.7): runs the command
 //!   with an external executor of the run form instead of the compiled
 //!   module (the conformance suite uses this to run the Lean reference).
@@ -22,7 +24,9 @@ use entia_syntax::{ParsedFile, parse_source};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-const USAGE: &str = "usage: entia [--audit] [--model-checker \"<command>\"] [--executor \"<command>\"] check <dir> [--format json|text]\n       entia format [--check] <path>...\n       entia fix <dir>\n       entia core <dir> [--run]\n       entia build <dir> [-o <file.wasm>]\n       entia run <dir> <command> [--trace] [--compact]";
+const USAGE: &str = "usage: entia check [<dir>] [--format json|text]\n       entia run [<dir>] [<command>] [--trace] [--compact]\n       entia build [<dir>] [-o <file.wasm>]\n       entia format [--check] [<path>...]\n       entia fix [<dir>]\n       entia core [<dir>] [--run]\n       entia help | --version\n<dir> defaults to the current folder. Before the command: [--audit] [--model-checker \"<cmd>\"] [--executor \"<cmd>\"]";
+
+const HELP: &str = "entia: the Entia developer tool\n\n  entia check            check the program in the current folder\n  entia run              list the commands you can run\n  entia run <command>    run a command and print the result as JSON\n  entia build            write <folder>.wasm, the WebAssembly module\n  entia format           put every .entia file in the canonical layout\n\nEvery command also takes a folder: `entia run examples/orders shipOrder`.\n";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Format {
@@ -70,6 +74,14 @@ fn main() -> ExitCode {
         args.drain(..2);
     }
     let result = match args.split_first() {
+        Some((command, _)) if matches!(command.as_str(), "help" | "--help" | "-h") => {
+            println!("{HELP}\n{USAGE}");
+            return ExitCode::from(0);
+        }
+        Some((command, _)) if matches!(command.as_str(), "--version" | "-V" | "version") => {
+            println!("entia {}", env!("CARGO_PKG_VERSION"));
+            return ExitCode::from(0);
+        }
         Some((command, rest)) if command == "check" => run_check(rest, &model_checker),
         Some((command, rest)) if command == "format" => run_format(rest),
         Some((command, rest)) if command == "core" => run_core(rest),
@@ -79,7 +91,7 @@ fn main() -> ExitCode {
             run_run(rest, &model_checker, executor.as_deref())
         }
         Some((command, _)) => Err(format!("unknown command `{command}`\n{USAGE}")),
-        None => Err(USAGE.to_string()),
+        None => Err(format!("{HELP}\n{USAGE}")),
     };
     match result {
         Ok(true) => ExitCode::from(0),
@@ -110,7 +122,7 @@ fn run_check(args: &[String], model_checker: &ModelChecker) -> Result<bool, Stri
             _ => return Err(USAGE.to_string()),
         }
     }
-    let dir = dir.ok_or(USAGE)?;
+    let dir = dir.unwrap_or_else(|| PathBuf::from("."));
     let report = check(&dir, model_checker)?;
     match format {
         Format::Json => println!("{}", report.to_json()),
@@ -143,8 +155,10 @@ fn source_files(dir: &Path) -> Result<Vec<(String, PathBuf)>, String> {
 
 fn run_core(args: &[String]) -> Result<bool, String> {
     let (dir, run) = match args {
-        [dir] => (dir, false),
-        [dir, flag] if flag == "--run" => (dir, true),
+        [] => (".", false),
+        [flag] if flag == "--run" => (".", true),
+        [dir] => (dir.as_str(), false),
+        [dir, flag] if flag == "--run" => (dir.as_str(), true),
         _ => return Err(USAGE.to_string()),
     };
     let front = front_end(Path::new(dir))?;
@@ -177,6 +191,16 @@ fn compile(
     dir: &Path,
     model_checker: &ModelChecker,
 ) -> Result<Option<(entia_check::run::Program, Vec<u8>)>, String> {
+    if source_files(dir)?.is_empty() {
+        let shown = if dir == Path::new(".") {
+            "the current folder".to_string()
+        } else {
+            dir.display().to_string()
+        };
+        return Err(format!(
+            "no .entia files in {shown}; give the program's folder, as in `entia run examples/orders`"
+        ));
+    }
     let report = check(dir, model_checker)?;
     if report.verdict != Verdict::Accepted {
         print_text(&report);
@@ -189,15 +213,26 @@ fn compile(
 }
 
 fn run_build(args: &[String], model_checker: &ModelChecker) -> Result<bool, String> {
-    let (dir, out) = match args {
-        [dir] => (dir, "entia.wasm"),
-        [dir, flag, out] if flag == "-o" => (dir, out.as_str()),
-        _ => return Err(USAGE.to_string()),
+    let mut dir = None;
+    let mut out = None;
+    let mut iter = args.iter();
+    while let Some(arg) = iter.next() {
+        match arg.as_str() {
+            "-o" => out = Some(iter.next().ok_or(USAGE)?.clone()),
+            _ if arg.starts_with('-') => return Err(USAGE.to_string()),
+            _ if dir.is_none() => dir = Some(arg.as_str()),
+            _ => return Err(USAGE.to_string()),
+        }
+    }
+    let dir = Path::new(dir.unwrap_or("."));
+    let out = match out {
+        Some(out) => out,
+        None => format!("{}.wasm", folder_name(dir)),
     };
-    let Some((program, module)) = compile(Path::new(dir), model_checker)? else {
+    let Some((program, module)) = compile(dir, model_checker)? else {
         return Ok(false);
     };
-    std::fs::write(out, &module).map_err(|e| format!("cannot write {out}: {e}"))?;
+    std::fs::write(&out, &module).map_err(|e| format!("cannot write {out}: {e}"))?;
     let commands: Vec<&str> = program.commands.iter().map(|c| c.name.as_str()).collect();
     println!(
         "wrote {out}: {} bytes, {} command(s){}{}",
@@ -224,13 +259,36 @@ fn run_run(
             _ => positional.push(arg),
         }
     }
-    let [dir, command] = positional.as_slice() else {
-        return Err(USAGE.to_string());
+    // One argument is the folder when it names one, otherwise a command in
+    // the current folder.
+    let (dir, command) = match positional.as_slice() {
+        [] => (".", None),
+        [one] if Path::new(one.as_str()).is_dir() => (one.as_str(), None),
+        [command] => (".", Some(command.as_str())),
+        [dir, command] => (dir.as_str(), Some(command.as_str())),
+        _ => return Err(USAGE.to_string()),
     };
     let Some((program, module)) = compile(Path::new(dir), model_checker)? else {
         return Ok(false);
     };
-    if !program.commands.iter().any(|c| &c.name == *command) {
+    let Some(command) = command else {
+        let known: Vec<&str> = program.commands.iter().map(|c| c.name.as_str()).collect();
+        return Err(if known.is_empty() {
+            "the program has no commands to run".to_string()
+        } else {
+            let folder = if dir == "." {
+                String::new()
+            } else {
+                format!("{dir} ")
+            };
+            format!(
+                "name a command to run: {}\nfor example: entia run {folder}{}",
+                known.join(", "),
+                known[0]
+            )
+        });
+    };
+    if !program.commands.iter().any(|c| c.name == command) {
         let known: Vec<&str> = program.commands.iter().map(|c| c.name.as_str()).collect();
         return Err(if known.is_empty() {
             format!("no command `{command}`: the program has no commands")
@@ -487,6 +545,15 @@ fn external_model_check(
         .map_err(|e| format!("model checker printed no valid result ({e})"))
 }
 
+/// The name of a program's folder, for the default module name; `entia`
+/// when it has none (a root).
+fn folder_name(dir: &Path) -> String {
+    std::fs::canonicalize(dir)
+        .ok()
+        .and_then(|d| d.file_name().map(|n| n.to_string_lossy().into_owned()))
+        .unwrap_or_else(|| "entia".to_string())
+}
+
 fn collect(dir: &Path, files: &mut Vec<PathBuf>) -> std::io::Result<()> {
     for entry in std::fs::read_dir(dir)? {
         let path = entry?.path();
@@ -582,10 +649,11 @@ fn offset(text: &str, p: entia_diagnostics::Position) -> usize {
 /// Applies the `E0220` fixes (SPEC.md §10.4): edits the aggregate files, creates
 /// the action files, and formats every file it touched.
 fn run_fix(args: &[String]) -> Result<bool, String> {
-    let [dir] = args else {
-        return Err(USAGE.to_string());
+    let dir = match args {
+        [] => Path::new("."),
+        [dir] => Path::new(dir),
+        _ => return Err(USAGE.to_string()),
     };
-    let dir = Path::new(dir);
     let front = front_end(dir)?;
     let fixes: Vec<(&str, &entia_diagnostics::Fix)> = front
         .diagnostics
@@ -654,7 +722,7 @@ fn run_format(args: &[String]) -> Result<bool, String> {
         }
     }
     if paths.is_empty() {
-        return Err(USAGE.to_string());
+        paths.push(PathBuf::from("."));
     }
     let mut files = Vec::new();
     for path in &paths {

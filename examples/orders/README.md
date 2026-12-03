@@ -7,14 +7,21 @@ action fails and the command keeps nothing; `sales/cancelConfirmed.entia`
 cancels a confirmed order and a draft: the first keeps its `confirmedAt`,
 the second has none (SPEC.md §7.12.3.1).
 
+Install the tool once (see the top-level README), then in this folder:
+
 ```
-entia check examples/orders
-entia run examples/orders shipOrder
-entia run examples/orders shipOrder --trace     # the order after every member
-entia run examples/orders shipTooEarly          # result "failed", exit code 1
-entia run examples/orders cancelConfirmed       # a cancelled order keeps its confirmation time
-entia build examples/orders -o orders.wasm      # the WebAssembly module
+cd examples/orders
+entia check
+entia run                        # lists the commands
+entia run shipOrder
+entia run shipOrder --trace      # the order after every member
+entia run shipTooEarly           # result "failed", exit code 1
+entia run cancelConfirmed        # a cancelled order keeps its confirmation time
+entia build                      # writes orders.wasm, the WebAssembly module
 ```
+
+From the repository root the same works with the folder in front:
+`entia run examples/orders shipOrder`.
 
 The module needs nothing from its host. In Node 22 or later:
 

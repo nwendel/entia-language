@@ -578,7 +578,7 @@ future".
   separate script format: `command name() { let x = Aggregate.newAction(args),
   x.action(args), }` with literal arguments. It grows into full commands
   (parameters, `load`, `requires`, a store, events) later.
-- The compiler emits WasmGC; `entia run <dir> <command>` executes it in
+- The compiler emits WasmGC; `entia run [<dir>] <command>` executes it in
   Wasmtime and prints the created aggregates as JSON. No store; ids are
   counted per run. A refused action aborts the command and nothing is kept
   (the all-or-nothing rule above).
@@ -690,6 +690,19 @@ source of truth (path = identity, one declaration per file, git native); a
 view is never stored. Design only; the milestone is 4.4 in PLAN.md, on hold
 since 2026-11-30 (Niklas) until the editor phase.
 
+
+### The `entia` tool is a developer tool (decided 2026-12-03)
+
+Niklas found running Entia too complex (a Rust install and a long `cargo
+run -p entia_cli -- ...` command) and wants plain `entia build` / `entia
+run`. The compiler is a developer tool only: deployment ships just the
+`.wasm` that `entia build` writes, nothing of the compiler goes into a
+production runtime. Claude's choices, to change freely: one-step install
+scripts (`install.cmd` / `scripts/install.ps1` / `scripts/install.sh`,
+wrapping `cargo install --path crates/entia_cli`); every `<dir>` defaults to
+the current folder; `entia run` without a command lists the commands; one
+argument to `entia run` is the folder when it names one; `entia build`
+names the module `<folder>.wasm` (SPEC §1.2, §12.1).
 ### What a view is
 
 - A view is a **slice query from a focus declaration**: start at one

@@ -26,8 +26,82 @@ fn usage_errors_exit_2() {
     assert_eq!(entia(&[]).0, 2);
     assert_eq!(entia(&["--executor"]).0, 2);
     assert_eq!(entia(&["--audit", "--executor", " ", "run", ".", "x"]).0, 2);
-    assert_eq!(entia(&["build"]).0, 2);
-    assert_eq!(entia(&["format"]).0, 2);
+    assert_eq!(entia(&["build", "a", "b"]).0, 2);
+    assert_eq!(entia(&["format", "--bogus"]).0, 2);
+}
+
+#[test]
+fn help_and_version_exit_0() {
+    let (code, out) = entia(&["help"]);
+    assert_eq!(code, 0);
+    assert!(out.contains("entia run <command>"), "{out}");
+    let (code, out) = entia(&["--version"]);
+    assert_eq!(code, 0);
+    assert!(out.starts_with("entia "), "{out}");
+}
+
+fn entia_in(dir: &std::path::Path, args: &[&str]) -> (i32, String, String) {
+    let output = Command::new(env!("CARGO_BIN_EXE_entia"))
+        .args(args)
+        .current_dir(dir)
+        .output()
+        .expect("runs");
+    (
+        output.status.code().unwrap_or(-1),
+        String::from_utf8_lossy(&output.stdout).into_owned(),
+        String::from_utf8_lossy(&output.stderr).into_owned(),
+    )
+}
+
+/// SPEC.md §1.2, §12.1: the folder defaults to the current one.
+#[test]
+fn the_current_folder_is_the_default() {
+    let orders = PathBuf::from(example("orders"));
+    let (code, out, _) = entia_in(&orders, &["check"]);
+    assert_eq!(code, 0, "{out}");
+    let (code, out, _) = entia_in(&orders, &["run", "shipOrder", "--compact"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains(r#""result":"ok""#), "{out}");
+    // Without a command, the commands are listed.
+    let (code, _, err) = entia_in(&orders, &["run"]);
+    assert_eq!(code, 2);
+    assert!(
+        err.contains("cancelConfirmed, shipOrder, shipTooEarly"),
+        "{err}"
+    );
+    let parent = orders.parent().unwrap();
+    let (code, _, err) = entia_in(parent, &["run", "orders"]);
+    assert_eq!(code, 2);
+    assert!(err.contains("entia run orders cancelConfirmed"), "{err}");
+    // `entia build` names the module after the folder.
+    let dir = scratch("build-default");
+    let copy = dir.join("shop");
+    copy_tree(&orders, &copy);
+    let (code, out, err) = entia_in(&copy, &["build"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(out.starts_with("wrote shop.wasm"), "{out}");
+    assert!(copy.join("shop.wasm").exists());
+    // A folder without .entia files says so instead of building nothing.
+    let empty = scratch("build-empty");
+    let (code, _, err) = entia_in(&empty, &["build"]);
+    assert_eq!(code, 2);
+    assert!(
+        err.contains("no .entia files in the current folder"),
+        "{err}"
+    );
+}
+
+fn copy_tree(from: &std::path::Path, to: &std::path::Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for entry in std::fs::read_dir(from).unwrap() {
+        let path = entry.unwrap().path();
+        let target = to.join(path.file_name().unwrap());
+        if path.is_dir() {
+            copy_tree(&path, &target);
+        } else {
+            std::fs::copy(&path, &target).unwrap();
+        }
+    }
 }
 
 #[test]
@@ -225,4 +299,17 @@ fn run_escapes_strings_as_the_spec_says() {
     let (code, out) = entia(&["run", dir.to_str().unwrap(), "c", "--compact"]);
     assert_eq!(code, 0, "{out}");
     assert!(out.contains(r#""t":"a\rb\tc\nd\u001fe\"f\\g""#), "{out}");
+}
+
+/// SPEC.md §8.1: `entia format` without a path formats the current folder.
+#[test]
+fn format_defaults_to_the_current_folder() {
+    let dir = scratch("format-default");
+    std::fs::write(dir.join("Money.entia"), "value Money{amount:Decimal,}").unwrap();
+    let (code, _, _) = entia_in(&dir, &["format", "--check"]);
+    assert_eq!(code, 1);
+    let (code, _, _) = entia_in(&dir, &["format"]);
+    assert_eq!(code, 0);
+    let (code, _, _) = entia_in(&dir, &["format", "--check"]);
+    assert_eq!(code, 0);
 }

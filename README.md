@@ -43,8 +43,32 @@ done, and W1b (a Lean reference executor; proofs that running code only
 takes steps the model checker examined). See [PLAN.md](PLAN.md),
 [SPEC.md](SPEC.md), and [docs/AUTHORING.md](docs/AUTHORING.md).
 
+## Using the `entia` tool
+
+The `entia` command is a developer tool: it checks, runs and builds
+programs. Deployment ships only the `.wasm` file that `entia build` writes.
+
+Install it once (needs [Rust](https://rustup.rs)): on Windows double-click
+`install.cmd` (or run `scripts\install.ps1`); elsewhere run
+`scripts/install.sh`. It builds the tool and puts `entia` on your PATH; run
+it again after pulling changes. Then, in a program's folder:
+
+```
+cd examples/orders
+entia check              # type and state checks
+entia run                # lists the commands
+entia run shipOrder      # runs one and prints the result as JSON
+entia build              # writes orders.wasm
+```
+
+Every command also takes the folder first (`entia run examples/orders
+shipOrder`); `entia help` lists the rest.
+
+## Working on the toolchain
+
 Run everything with `scripts/check.sh` (needs Rust; Lean via elan for the
-proofs).
+proofs). Without installing, `cargo run -p entia_cli -- run examples/orders
+shipOrder` runs the tool from source.
 
 Design notes and decision history live in the Claude doc
 "LOB Language - Design Notes" (claude.ai artifact 8zSQmw56vzt4FF42dPnf4B);
