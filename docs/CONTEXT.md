@@ -121,6 +121,11 @@ shared/server/client placement.
   formatter can rebuild layout from braces, while a misindent in whitespace
   syntax is valid code with silently changed meaning — the one failure the
   compile-fix loop never catches). Formatter owns all layout.
+- `entia format` has zero configuration: the language decides all layout,
+  so AI authors need not care about it. It also adds missing trailing commas
+  (`E0101`, the only syntax error it repairs; SPEC §8.1), decided
+  2026-12-03. Niklas plans to tune the layout later for readable GitHub
+  diffs (all code is AI-written, so diffs are what people read).
 - Mandatory trailing commas; diff-stable constructs; prefix multi-line strings
   (Zig-style); parentheses for calls; pipeline `|>`; keywords over symbols.
 - No null, no exceptions: Result/Option, exhaustive match, `?` propagation,

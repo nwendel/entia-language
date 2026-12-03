@@ -32,10 +32,14 @@ impl ParsedFile {
         ast::lower(&self.syntax(), &self.text)
     }
 
-    /// The canonical layout, or `None` when the file has diagnostics.
+    /// The canonical text of the file (SPEC.md §8), or `None` when it has a
+    /// lexical or syntax diagnostic other than `E0101 missing-trailing-comma`,
+    /// whose commas the formatter adds (§8.1).
     pub fn formatted(&self) -> Option<String> {
+        let missing_comma = entia_diagnostics::Code::MissingTrailingComma.id();
         self.diagnostics
-            .is_empty()
+            .iter()
+            .all(|d| d.code == missing_comma)
             .then(|| format::format(&self.syntax()))
     }
 }

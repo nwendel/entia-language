@@ -1,11 +1,13 @@
 //! Canonical formatter (SPEC.md §8). Works on the lossless tree of a file
-//! without lexical or syntax diagnostics; comments are kept (§8.3).
+//! without lexical or syntax diagnostics other than `E0101` (it adds the
+//! missing commas); comments are kept (§8.3).
 
 use crate::syntax_kind::{SyntaxElement, SyntaxKind, SyntaxNode, SyntaxToken};
 
 const INDENT: &str = "    ";
 
-/// Formats a file. The caller guarantees the tree has no errors.
+/// Formats a file. The caller guarantees the tree has no errors other than
+/// `E0101 missing-trailing-comma`.
 pub fn format(root: &SyntaxNode) -> String {
     let mut out = Writer::default();
     let mut leading = Vec::new();
@@ -109,21 +111,68 @@ fn element_comments(element: &SyntaxElement) -> Vec<String> {
     }
 }
 
-/// Significant tokens of a node or token, in order.
-fn significant(element: &SyntaxElement) -> Vec<SyntaxToken> {
-    match element {
-        SyntaxElement::Node(node) => node
-            .descendants_with_tokens()
-            .filter_map(|e| e.into_token())
-            .filter(|t| !t.kind().is_trivia())
-            .collect(),
-        SyntaxElement::Token(token) if !token.kind().is_trivia() => vec![token.clone()],
-        SyntaxElement::Token(_) => Vec::new(),
+/// A significant token to write: from the tree, or a `,` the formatter adds.
+#[derive(Clone)]
+struct Tok {
+    kind: SyntaxKind,
+    text: String,
+}
+
+impl Tok {
+    fn comma() -> Tok {
+        Tok {
+            kind: SyntaxKind::Comma,
+            text: ",".to_string(),
+        }
     }
 }
 
+/// Significant tokens of a node or token, in order. A member inside a `{ }`
+/// that lacks its trailing `,` (`E0101`, parsed as if it were there) gets one
+/// (SPEC.md §8.1).
+fn significant(element: &SyntaxElement) -> Vec<Tok> {
+    let mut out = Vec::new();
+    push_significant(element, &mut out);
+    out
+}
+
+fn push_significant(element: &SyntaxElement, out: &mut Vec<Tok>) {
+    match element {
+        SyntaxElement::Node(node) => {
+            let children: Vec<SyntaxElement> = node.children_with_tokens().collect();
+            let mut inside = false;
+            for (i, child) in children.iter().enumerate() {
+                match child.kind() {
+                    SyntaxKind::LeftBrace => inside = true,
+                    SyntaxKind::RightBrace => inside = false,
+                    _ => {}
+                }
+                push_significant(child, out);
+                if inside && child.as_node().is_some() && !ends_with_comma(out) {
+                    let next = children[i + 1..]
+                        .iter()
+                        .find(|e| !e.kind().is_trivia())
+                        .map(|e| e.kind());
+                    if next != Some(SyntaxKind::Comma) {
+                        out.push(Tok::comma());
+                    }
+                }
+            }
+        }
+        SyntaxElement::Token(token) if !token.kind().is_trivia() => out.push(Tok {
+            kind: token.kind(),
+            text: token.text().to_string(),
+        }),
+        SyntaxElement::Token(_) => {}
+    }
+}
+
+fn ends_with_comma(tokens: &[Tok]) -> bool {
+    tokens.last().is_some_and(|t| t.kind == SyntaxKind::Comma)
+}
+
 /// Joins tokens on one line with the spacing rules of SPEC.md §8.2.
-fn join(tokens: &[SyntaxToken]) -> String {
+fn join(tokens: &[Tok]) -> String {
     use SyntaxKind::{
         Colon, Comma, Dot, LeftAngle, LeftBrace, LeftBracket, LeftParen, LowerName, RightAngle,
         RightBrace, RightBracket, RightParen, UpperName,
@@ -131,13 +180,13 @@ fn join(tokens: &[SyntaxToken]) -> String {
     let mut out = String::new();
     let mut previous: Option<SyntaxKind> = None;
     for (i, token) in tokens.iter().enumerate() {
-        let kind = token.kind();
+        let kind = token.kind;
         // The trailing comma of a parameter list is dropped (§3.2.1).
         // So is the one of a `[ ]` list literal (§7.16.3).
         if kind == Comma
             && tokens
                 .get(i + 1)
-                .is_some_and(|t| matches!(t.kind(), RightParen | RightBracket))
+                .is_some_and(|t| matches!(t.kind, RightParen | RightBracket))
         {
             continue;
         }
@@ -162,7 +211,7 @@ fn join(tokens: &[SyntaxToken]) -> String {
         if space {
             out.push(' ');
         }
-        out.push_str(token.text());
+        out.push_str(&token.text);
         previous = Some(kind);
     }
     out
@@ -447,7 +496,11 @@ fn member(out: &mut Writer, item: Item, indent: usize) {
         for comment in comments_in(&item.node) {
             out.line(indent, comment);
         }
-        let mut line = join(&significant(&SyntaxElement::Node(item.node.clone())));
+        let mut tokens = significant(&SyntaxElement::Node(item.node.clone()));
+        if !ends_with_comma(&tokens) {
+            tokens.push(Tok::comma());
+        }
+        let mut line = join(&tokens);
         if let Some(comment) = item.trailing {
             line.push(' ');
             line.push_str(&comment);
@@ -626,6 +679,46 @@ action Order.ship(id: String) fails A | B when no lines.status is Open {
         ] {
             assert!(once.contains(comment), "{comment} lost in:\n{once}");
         }
+    }
+
+    fn fmt_missing_commas(text: &str) -> String {
+        let parsed = parse_source("T.entia", text.as_bytes());
+        assert!(!parsed.diagnostics.is_empty(), "expected E0101");
+        assert!(
+            parsed.diagnostics.iter().all(|d| d.code == "E0101"),
+            "{:?}",
+            parsed.diagnostics
+        );
+        let once = parsed.formatted().expect("E0101 only");
+        let reparsed = parse_source("T.entia", once.as_bytes());
+        assert!(reparsed.diagnostics.is_empty(), "{once}");
+        once
+    }
+
+    #[test]
+    fn missing_trailing_commas_are_added() {
+        assert_eq!(
+            fmt_missing_commas("value Money { amount: Int, currency: String }\n"),
+            "value Money {\n    amount: Int,\n    currency: String,\n}\n"
+        );
+        assert_eq!(
+            fmt_missing_commas(
+                "entity Parcel {\n    parcelId: Int key\n    status: state {\n        Packed {\n            weight: Int\n            size: Int\n        }\n        Sent {}\n    }\n}\n"
+            ),
+            "entity Parcel {\n    parcelId: Int key,\n\n    status: state {\n        Packed { weight: Int, size: Int, },\n        Sent {},\n    },\n}\n"
+        );
+        assert_eq!(
+            fmt_missing_commas(
+                "aggregate Order {\n    s: state { A {}, B { x: Int } },\n    invariant i { s is A }\n}\n"
+            ),
+            "aggregate Order {\n    s: state {\n        A {},\n        B { x: Int, },\n    },\n\n    invariant i {\n        s is A,\n    },\n}\n"
+        );
+        assert_eq!(
+            fmt_missing_commas(
+                "action Order.ship(at: String) {\n    if all lines.status is Picked { s: A -> B { at: at } }\n    for each l in lines { l.status: Picked -> Shipped }\n}\n"
+            ),
+            "action Order.ship(at: String) {\n    if all lines.status is Picked {\n        s: A -> B { at: at, },\n    },\n    for each l in lines {\n        l.status: Picked -> Shipped,\n    },\n}\n"
+        );
     }
 
     #[test]

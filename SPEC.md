@@ -945,11 +945,16 @@ across groups").
 ## 8. Formatting
 
 8.1 `entia format [<path>...]` rewrites each `.entia` file (directories are
-walked; no path is the current folder) into the single canonical layout; `--check` changes nothing and lists
-the files that are not canonical. A file with lexical or syntax diagnostics
-is not formatted: its diagnostics are printed instead. Exit code 0 when every
-file is (now) canonical, 1 when `--check` found a file to change or a file
-has errors, 2 on usage or I/O errors.
+walked; no path is the current folder) into the single canonical layout;
+`--check` changes nothing and lists the files that are not canonical. A file
+with lexical or syntax diagnostics is not formatted: its diagnostics are
+printed instead. The exception is `E0101 missing-trailing-comma` (§3.4): the
+parser reads such a member as if the comma were there, and the formatter
+writes it, so a file whose only diagnostics are `E0101` is formatted and
+comes out without diagnostics. There are no layout options: the layout is the
+language's (§8.2). Exit code 0 when every file is (now) canonical, 1 when
+`--check` found a file to change or a file has errors, 2 on usage or I/O
+errors.
 
 8.2 Layout rules:
 - Four-space indentation per brace level; `\n` line endings; no trailing

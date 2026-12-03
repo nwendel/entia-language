@@ -1,5 +1,5 @@
 //! Formatter properties over every conformance source that has no lexical or
-//! syntax diagnostics (SPEC.md §8.4): formatting is idempotent, keeps the
+//! syntax diagnostics other than `E0101` (SPEC.md §8.1, §8.4): formatting is idempotent, keeps the
 //! declaration and its members (up to group reordering), and keeps comments.
 
 use entia_syntax::{SyntaxKind, parse_source};
@@ -71,9 +71,14 @@ fn formatting_conformance_sources() {
         };
         formatted_count += 1;
         let text = String::from_utf8(bytes).expect("utf-8 when it parses cleanly");
-        let twice = parse_source("T.entia", once.as_bytes())
-            .formatted()
-            .unwrap_or_else(|| panic!("{} formats to text with errors:\n{once}", path.display()));
+        // Formatted text has no diagnostics at all: missing commas are added.
+        let reparsed = parse_source("T.entia", once.as_bytes());
+        assert!(
+            reparsed.diagnostics.is_empty(),
+            "{} formats to text with errors:\n{once}",
+            path.display()
+        );
+        let twice = reparsed.formatted().expect("clean");
         assert_eq!(once, twice, "not idempotent: {}", path.display());
         assert_eq!(
             shape(&text),
