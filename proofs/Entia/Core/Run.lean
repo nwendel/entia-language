@@ -103,9 +103,14 @@ def stateOf (dims : List DimVal) (d : Nat) : Nat := (dims.getD d (0, [])).1
 
 /-! ## The run form (SPEC §11.3) -/
 
+/-- What a field is set to: a parameter, a parameter as an option, or the
+field's list before the step with a parameter appended or removed
+(SPEC §7.14.3: `lines[key].tags.append(p)`). -/
 inductive Val where
   | param (p : Nat)
   | some (p : Nat)
+  | appended (p : Nat)
+  | removed (p : Nat)
   deriving Repr, Inhabited
 
 inductive Fill where
@@ -221,6 +226,7 @@ def evalOn (r : RAggregate) (a : AggVal) (entity : Option (List DimVal)) : LExpr
   | .lit b => b
   | .all l d ss => (r.entities a l).all fun e => ss.contains (stateOf e.toEnt.dims d)
   | .any l d ss => (r.entities a l).any fun e => ss.contains (stateOf e.toEnt.dims d)
+  | .each l p => (r.entities a l).all fun e => p.eval (e.toEnt.dims.map (·.1))
   | .line d ss =>
     match entity with
     | some dims => ss.contains (stateOf dims d)
@@ -228,14 +234,20 @@ def evalOn (r : RAggregate) (a : AggVal) (entity : Option (List DimVal)) : LExpr
 
 def arg (args : List Value) (p : Nat) : Value := args.getD p .none
 
-def Val.eval (args : List Value) : Val → Value
-  | .param p => arg args p
-  | .some p => .some (arg args p)
-
 /-- The position of the first element that satisfies `p`. -/
 def findIdx {α : Type} (p : α → Bool) : List α → Option Nat
   | [] => none
   | x :: xs => if p x then some 0 else (findIdx p xs).map (· + 1)
+
+/-- `old` is the field before the step. -/
+def Val.eval (args : List Value) (old : Value) : Val → Value
+  | .param p => arg args p
+  | .some p => .some (arg args p)
+  | .appended p => .list (old.items ++ [arg args p])
+  | .removed p =>
+    match findIdx (fun v => v.eq (arg args p)) old.items with
+    | Option.some i => .list (old.items.eraseIdx i)
+    | Option.none => old
 
 /-- The fields of target state `target` of dimension `dim` (§7.12.3): from
 the arguments, or carried by name from the state the dimension was in; as
@@ -284,7 +296,7 @@ def execE (r : RAggregate) (decl : List Dimension) (a : AggVal) (args : List Val
     if ss.contains (stateOf before.dims d) then
       .ok { cur with dims := setDim cur.dims decl before.dims args d t fill }
     else .ok cur
-  | .set f v, cur => .ok { cur with fields := cur.fields.set f (v.eval args) }
+  | .set f v, cur => .ok { cur with fields := cur.fields.set f (v.eval args (before.fields.getD f .none)) }
   | .ite c thn els, cur =>
     if evalOn r a (some before.dims) c then execEs r decl a args before thn cur
     else execEs r decl a args before els cur
@@ -325,7 +337,7 @@ def execS (r : RAggregate) (a : AggVal) (args : List Value) : RStmt → AggVal �
     if ss.contains (stateOf a.dims d) then
       .ok { cur with dims := setDim cur.dims r.dims a.dims args d t fill }
     else .error notEnabled
-  | .set f v, cur => .ok { cur with fields := cur.fields.set f (v.eval args) }
+  | .set f v, cur => .ok { cur with fields := cur.fields.set f (v.eval args (a.fields.getD f .none)) }
   | .append f p, cur =>
     .ok { cur with fields := cur.fields.set f (.list ((a.fields.getD f .none).items ++ [arg args p])) }
   | .remove f p, cur =>
@@ -361,7 +373,9 @@ def execS (r : RAggregate) (a : AggVal) (args : List Value) : RStmt → AggVal �
     | some i =>
       let now := r.entities cur l
       let e := (now.getD i .none).toEnt
-      .ok (r.setList cur l (now.set i { e with fields := e.fields.set f (v.eval args) }.toValue))
+      let before := ((r.entities a l).getD i .none).toEnt
+      .ok (r.setList cur l (now.set i
+        { e with fields := e.fields.set f (v.eval args (before.fields.getD f .none)) }.toValue))
   | .forEach l body, cur =>
     match eachEntity r (r.entity l).dims a args body (r.entities a l) with
     | .error f => .error f
@@ -399,7 +413,7 @@ def exec (r : RAggregate) (act : RAction) (a : AggVal) (args : List Value) :
 in the action's start state. -/
 def create (c : RCreate) (id : Nat) (args : List Value) : AggVal :=
   { id,
-    fields := c.fields.map (·.eval args),
+    fields := c.fields.map (·.eval args .none),
     dims := c.start.map fun (state, fields) => (state, fields.map (arg args)) }
 
 /-! ## Running a command (SPEC §12.2) -/

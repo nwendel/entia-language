@@ -827,6 +827,17 @@ impl<'b> Body<'b> {
                                 self.line_assign(checker, line, field, param);
                             }
                         }
+                        LineChange::List {
+                            field,
+                            operation,
+                            param,
+                        } => {
+                            if !fields.insert(&field.text) {
+                                self.conflict(checker, field, "field");
+                            } else if let Some(declared) = self.line_field(checker, line, field) {
+                                self.list_edit(checker, declared, field, operation, param, None);
+                            }
+                        }
                     }
                 }
                 StmtKind::Each { line, .. } => {
@@ -949,6 +960,21 @@ impl<'b> Body<'b> {
                         self.line_assign(checker, decl, field, param);
                     }
                 }
+                StmtKind::Each {
+                    change:
+                        LineChange::List {
+                            field,
+                            operation,
+                            param,
+                        },
+                    ..
+                } => {
+                    if !changed.fields.insert(&field.text) {
+                        self.conflict(checker, field, "field");
+                    } else if let Some(declared) = self.line_field(checker, decl, field) {
+                        self.list_edit(checker, declared, field, operation, param, None);
+                    }
+                }
                 StmtKind::If(branch) => {
                     resolver.expr(checker, &branch.cond, &[], Some((&name.text, decl)));
                     let mut then = changed.clone();
@@ -965,9 +991,9 @@ impl<'b> Body<'b> {
                     stmt.span,
                     format!(
                         "inside `for each` only the loop's entity changes (`{}.dimension: From \
-                         -> To`, `{}.field := param`), with `if` and `fail`; move this out \
-                         of the loop",
-                        name.text, name.text
+                         -> To`, `{}.field := param`, `{}.field.append(param)`), with `if` \
+                         and `fail`; move this out of the loop",
+                        name.text, name.text, name.text
                     ),
                 )),
             }
@@ -1021,7 +1047,13 @@ impl<'b> Body<'b> {
 
     /// `lines[key].field = param` or `line.field = param`: a top-level
     /// field of the entity (SPEC.md §7.14.3).
-    fn line_assign(&self, checker: &mut Checker<'_>, line: &Decl, field: &Name, param: &Name) {
+    /// The field of an entity that a change names (`E0224`).
+    fn line_field<'d>(
+        &self,
+        checker: &mut Checker<'_>,
+        line: &'d Decl,
+        field: &Name,
+    ) -> Option<&'d Field> {
         let Some(declared) = line.fields.iter().find(|f| f.name.text == field.text) else {
             if !line.has_broken_members {
                 let of = line.name.as_ref().map_or("", |n| n.text.as_str());
@@ -1040,6 +1072,13 @@ impl<'b> Body<'b> {
                     )),
                 );
             }
+            return None;
+        };
+        Some(declared)
+    }
+
+    fn line_assign(&self, checker: &mut Checker<'_>, line: &Decl, field: &Name, param: &Name) {
+        let Some(declared) = self.line_field(checker, line, field) else {
             return;
         };
         if declared.key.is_some() {
@@ -1319,7 +1358,24 @@ impl<'b> Body<'b> {
                 field: name,
                 operation,
                 param,
-            } => {
+            } => self.list_edit(checker, field, name, operation, param, owned),
+        }
+    }
+
+    /// `name.operation(param)` on the list field `field` of the aggregate
+    /// or of an entity (SPEC.md §7.12.2, §7.14.3). `owned`: the entity of
+    /// an owned list.
+    fn list_edit(
+        &self,
+        checker: &mut Checker<'_>,
+        field: &Field,
+        name: &Name,
+        operation: &Name,
+        param: &Name,
+        owned: Option<&Decl>,
+    ) {
+        {
+            {
                 if operation.text != "append" && operation.text != "remove" {
                     checker.report(
                         Diagnostic::new(

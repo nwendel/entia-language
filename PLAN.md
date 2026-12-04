@@ -208,6 +208,31 @@ forward; the phase list below stays the full map.
          `if (` parses as a call to an action named `if` (SPEC §3), so a
          condition after `if` cannot start with a parenthesis.
 
+- [x] E6 Entities work like aggregates, part 1 (decided 2026-12-04; CONTEXT
+      "Entities work like aggregates"; SPEC §7.14.3, §7.14.4, §7.14.8).
+      `append` / `remove` on list fields of an entity, by key and in `for
+      each`; invariants inside an entity over its own dimensions, checked
+      exactly through the new Core atom `Each`. Done 2026-12-04: 158 cases
+      (5 at E6) pass on both conformance runs; the differential test
+      generates `Each`. Lean: `lower_expr`, `lowerExpr_wf`, `cond_variant`
+      and `evalOn_eq` extended to `Each` (new lemma `evalTag_tagOf`), the
+      executor's `Val` got `appended` / `removed`; everything still proved,
+      no `sorry`, so `run_safe` covers entity invariants. Fixed on the way
+      (regression test in `format.rs`): the formatter wrote `notes :=[..]`.
+      Not done: a fresh-eyes review (rule 4) of this change.
+- [ ] E7 Entities work like aggregates, part 2: an entity may own lists of
+      entities. Checked level by level (Niklas, 2026-12-04; CONTEXT, same
+      section): every entity type is its own small machine (own states plus
+      capped counts of its direct children), quantifiers read one level
+      down, the 8-tag limit applies per level, an entity's check treats
+      guards on its siblings as unknown (sound, approximate). Needs: the
+      entity-level machine in Rust and Lean (what every action of the
+      aggregate can do to one entity), nested `for each`, by-key paths
+      through two lists, the run form and code generator for nested lists,
+      and a soundness statement for the per-level check (state it; prove it
+      only as far as is proportionate, track the rest as an open
+      obligation).
+
 Composed views (4.4) are on hold (Niklas, 2026-11-30): designed, not
 scheduled in this track. They stay in Phase 4 with the editor.
 

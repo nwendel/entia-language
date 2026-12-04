@@ -1,0 +1,40 @@
+{
+  "milestone": "E6",
+  "spec": [
+    "7.14.8"
+  ],
+  "description": "An entity's invariants follow the aggregate's rules on the entity's own dimensions: unique names, known dimensions and states. They cannot read the aggregate or a list.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0216",
+      "file": "OrderLine.entia",
+      "line": 13,
+      "column": 15
+    },
+    {
+      "code": "E0206",
+      "file": "OrderLine.entia",
+      "line": 14,
+      "column": 19
+    },
+    {
+      "code": "E0205",
+      "file": "OrderLine.entia",
+      "line": 17,
+      "column": 9
+    },
+    {
+      "code": "E0224",
+      "file": "OrderLine.entia",
+      "line": 20,
+      "column": 13
+    },
+    {
+      "code": "E0224",
+      "file": "OrderLine.entia",
+      "line": 20,
+      "column": 42
+    }
+  ]
+}

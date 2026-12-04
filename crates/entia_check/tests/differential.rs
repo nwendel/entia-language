@@ -100,7 +100,35 @@ impl Rng {
                 Box::new(self.expr(shape, depth - 1, line)),
                 Box::new(self.expr(shape, depth - 1, line)),
             ),
+            // An invariant written inside the entity (SPEC.md §7.14.8).
+            7 if shape.lists.iter().any(|l| !l.is_empty()) => {
+                let l = self.below(shape.lists.len());
+                if shape.lists[l].is_empty() {
+                    return TagExpr::Lit(true);
+                }
+                TagExpr::Each(l, Box::new(self.own(&shape.lists[l], 2)))
+            }
             _ => TagExpr::Lit(self.below(4) != 0),
+        }
+    }
+
+    /// A condition on one entity's own dimensions, of the given sizes.
+    fn own(&mut self, sizes: &[usize], depth: usize) -> TagExpr {
+        let choice = if depth == 0 { 0 } else { self.below(5) };
+        match choice {
+            0 | 1 => {
+                let d = self.below(sizes.len());
+                TagExpr::Is(d, self.states(sizes[d]))
+            }
+            2 => TagExpr::Not(Box::new(self.own(sizes, depth - 1))),
+            3 => TagExpr::And(
+                Box::new(self.own(sizes, depth - 1)),
+                Box::new(self.own(sizes, depth - 1)),
+            ),
+            _ => TagExpr::Or(
+                Box::new(self.own(sizes, depth - 1)),
+                Box::new(self.own(sizes, depth - 1)),
+            ),
         }
     }
 
@@ -409,6 +437,7 @@ fn holds(lists: &Lists, e: &TagExpr, state: &[usize], line: Option<(usize, &[usi
         TagExpr::Lit(b) => *b,
         TagExpr::All(l, d, states) => present(*l).iter().all(|t| states.contains(&t[*d])),
         TagExpr::Any(l, d, states) => present(*l).iter().any(|t| states.contains(&t[*d])),
+        TagExpr::Each(l, p) => present(*l).iter().all(|t| p.eval(t)),
         TagExpr::Line(d, states) => line.is_some_and(|(_, t)| states.contains(&t[*d])),
     }
 }

@@ -174,8 +174,8 @@ fn ends_with_comma(tokens: &[Tok]) -> bool {
 /// Joins tokens on one line with the spacing rules of SPEC.md §8.2.
 fn join(tokens: &[Tok]) -> String {
     use SyntaxKind::{
-        Colon, Comma, Dot, LeftAngle, LeftBrace, LeftBracket, LeftParen, LowerName, RightAngle,
-        RightBrace, RightBracket, RightParen, UpperName,
+        Colon, ColonEquals, Comma, Dot, LeftAngle, LeftBrace, LeftBracket, LeftParen, LowerName,
+        RightAngle, RightBrace, RightBracket, RightParen, UpperName,
     };
     let mut out = String::new();
     let mut previous: Option<SyntaxKind> = None;
@@ -195,7 +195,7 @@ fn join(tokens: &[Tok]) -> String {
             Some(LeftParen | LeftAngle | LeftBracket | Dot) => false,
             Some(LeftBrace) if kind == RightBrace => false,
             Some(LowerName | UpperName) if kind == LeftParen => false,
-            Some(Comma) if kind == LeftBracket => true,
+            Some(Comma | ColonEquals) if kind == LeftBracket => true,
             Some(_) => !matches!(
                 kind,
                 Comma
@@ -796,6 +796,12 @@ action Order.ship(id: String) fails A | B when no lines.status is Open {
             ),
             "action Order.ship(at: String) {\n    if all lines.status is Picked {\n        s: A -> B {\n            at := at,\n        },\n    },\n    for each l in lines {\n        l.status: Picked -> Shipped,\n    },\n}\n"
         );
+    }
+
+    #[test]
+    fn list_literal_after_assignment_keeps_its_space() {
+        let text = "command demo() {\n    let o := O.create([L { id := \"a\", notes := [\"x\"], }, L { id := \"b\", notes := [], }]),\n}\n";
+        assert_eq!(fmt(text), text);
     }
 
     #[test]

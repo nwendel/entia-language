@@ -362,8 +362,8 @@ pub fn diagnostics(
             out.push(
                 Diagnostic::new(
                     Code::InvariantViolated,
-                    &source.file,
-                    source.invariants[v.invariant],
+                    &source.invariants[v.invariant].0,
+                    source.invariants[v.invariant].1,
                     format!("invariant `{}` is violated {how}", inv.name),
                 )
                 .with_expected("holds in every reachable state")

@@ -1,0 +1,3 @@
+aggregate Order {
+    lines: List<OrderLine>,
+}

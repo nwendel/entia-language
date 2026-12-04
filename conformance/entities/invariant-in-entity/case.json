@@ -1,0 +1,42 @@
+{
+  "milestone": "E6",
+  "spec": [
+    "7.14.8",
+    "7.8.1"
+  ],
+  "description": "An invariant inside an entity holds for every entity of the list that owns it. Shipping an unpaid line breaks it; the error is reported at the invariant in the entity, named with the list.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0300",
+      "file": "OrderLine.entia",
+      "line": 13,
+      "column": 15,
+      "path": [
+        {
+          "action": "Order.create",
+          "moves": [
+            {
+              "list": "lines",
+              "entities": "one"
+            }
+          ]
+        },
+        {
+          "action": "Order.shipLine",
+          "moves": [
+            {
+              "list": "lines",
+              "dimension": "status",
+              "from": "Open",
+              "to": "Shipped",
+              "entities": "one"
+            }
+          ]
+        }
+      ],
+      "found": "lines: status is Shipped and payment is Unpaid ×1",
+      "approximate": true
+    }
+  ]
+}

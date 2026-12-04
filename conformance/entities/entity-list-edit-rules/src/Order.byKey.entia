@@ -1,0 +1,5 @@
+action Order.byKey(lineId: String, note: String, count: Int) {
+    lines[lineId].notes.clear(note),
+    lines[lineId].lineId.append(note),
+    lines[lineId].missing.append(note),
+}

@@ -1,0 +1,3 @@
+action Order.dropNote(lineId: String, note: String) {
+    lines[lineId].notes.remove(note),
+}

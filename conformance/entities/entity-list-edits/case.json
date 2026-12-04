@@ -1,0 +1,48 @@
+{
+  "milestone": "E6",
+  "spec": [
+    "7.14.3",
+    "7.14.4",
+    "12.3"
+  ],
+  "description": "A list field of an entity takes `append` and `remove` like a list field of an aggregate: by key and inside `for each`, where every edit reads the list before the step.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "demo",
+      "trace": false,
+      "output": {
+        "command": "demo",
+        "result": "ok",
+        "aggregates": [
+          {
+            "aggregate": "Order",
+            "id": "Order/1",
+            "lines": [
+              {
+                "lineId": "L1",
+                "notes": [
+                  "gift",
+                  "picked"
+                ],
+                "status": {
+                  "state": "Picked"
+                }
+              },
+              {
+                "lineId": "L2",
+                "notes": [
+                  "picked"
+                ],
+                "status": {
+                  "state": "Picked"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -68,8 +68,10 @@ pub struct Dimension {
 
 /// Tag expressions, with names resolved to indices. `All` and `Any` read
 /// the lines of an owned list (list, line dimension, states; SPEC.md
-/// §7.14.5); `Line` reads the loop's line inside a `for each` (line
-/// dimension, states).
+/// §7.14.5); `Each` holds when every entity of an owned list satisfies a
+/// condition on the entity's own dimensions, which is how an invariant
+/// written inside an entity is checked (SPEC.md §7.14.8); `Line` reads the
+/// loop's line inside a `for each` (line dimension, states).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum TagExpr {
@@ -80,6 +82,7 @@ pub enum TagExpr {
     Lit(bool),
     All(usize, usize, Vec<usize>),
     Any(usize, usize, Vec<usize>),
+    Each(usize, Box<TagExpr>),
     Line(usize, Vec<usize>),
 }
 
@@ -94,7 +97,7 @@ impl TagExpr {
             TagExpr::And(a, b) => a.eval(state) && b.eval(state),
             TagExpr::Or(a, b) => a.eval(state) || b.eval(state),
             TagExpr::Lit(b) => *b,
-            TagExpr::All(..) | TagExpr::Any(..) | TagExpr::Line(..) => false,
+            TagExpr::All(..) | TagExpr::Any(..) | TagExpr::Each(..) | TagExpr::Line(..) => false,
         }
     }
 }
@@ -221,8 +224,9 @@ pub struct AggregateSource {
     pub line_states: Vec<(String, Vec<Vec<Span>>)>,
     /// Per action (change and delete), its file and the span of its name.
     pub actions: Vec<(String, Span)>,
-    /// Per invariant, the span of its name.
-    pub invariants: Vec<Span>,
+    /// Per invariant, the file and the span of its name: the aggregate's
+    /// own, then per owned list those of its entity (SPEC.md §7.14.8).
+    pub invariants: Vec<(String, Span)>,
 }
 
 /// A Core program plus, for each aggregate, its source locations.
@@ -459,7 +463,7 @@ impl Names<'_> {
                                 target: m.target,
                             }
                         }
-                        LineChange::Assign { .. } => Stmt::Touch(l),
+                        LineChange::Assign { .. } | LineChange::List { .. } => Stmt::Touch(l),
                     });
                 }
                 StmtKind::Each { change, .. } => {
@@ -568,7 +572,7 @@ fn aggregate(
             }
         }
     }
-    let invariants = decl
+    let mut invariants: Vec<Invariant> = decl
         .invariants
         .iter()
         .map(|i| Invariant {
@@ -576,6 +580,26 @@ fn aggregate(
             expr: names.expr(&i.expr, None),
         })
         .collect();
+    let mut invariant_spans: Vec<(String, Span)> = decl
+        .invariants
+        .iter()
+        .map(|i| (path.to_string(), i.name.span))
+        .collect();
+    // An invariant inside an entity holds for every entity of every list
+    // of it (SPEC.md §7.14.8).
+    for (l, (field, file, entity)) in owned.iter().enumerate() {
+        let own = Names {
+            dims: &lists[l].dims,
+            lists: &[],
+        };
+        for i in &entity.invariants {
+            invariants.push(Invariant {
+                name: format!("{}.{}", field.name.text, i.name.text),
+                expr: TagExpr::Each(l, Box::new(own.expr(&i.expr, None))),
+            });
+            invariant_spans.push((file.to_string(), i.name.span));
+        }
+    }
     let state_spans = |d: &Decl| -> Vec<Vec<Span>> {
         d.dimensions
             .iter()
@@ -590,7 +614,7 @@ fn aggregate(
             .map(|(_, file, line)| (file.to_string(), state_spans(line)))
             .collect(),
         actions: action_spans,
-        invariants: decl.invariants.iter().map(|i| i.name.span).collect(),
+        invariants: invariant_spans,
     };
     let aggregate = AggregateDecl {
         name,

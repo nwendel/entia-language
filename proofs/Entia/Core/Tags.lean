@@ -42,6 +42,7 @@ def LExpr.evalT (t : TState) (line : Option (List Nat)) : LExpr → Bool
   | .lit b => b
   | .all l d ss => (t.lists l).all fun e => ss.contains (e.getD d 0)
   | .any l d ss => (t.lists l).any fun e => ss.contains (e.getD d 0)
+  | .each l p => (t.lists l).all fun e => p.eval e
   | .line d ss =>
     match line with
     | some e => ss.contains (e.getD d 0)

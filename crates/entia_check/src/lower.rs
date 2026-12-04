@@ -212,6 +212,18 @@ pub fn lower_expr(layout: &Layout, e: &TagExpr) -> TagExpr {
             .fold(TagExpr::Lit(false), |acc, dim| {
                 TagExpr::Or(Box::new(acc), Box::new(TagExpr::Is(dim, vec![1, 2])))
             }),
+        // No entity with a tag that breaks the condition.
+        TagExpr::Each(l, p) => layout.lists.get(*l).map_or(TagExpr::Lit(true), |list| {
+            (0..list.tags)
+                .filter(|&t| {
+                    let states: Vec<usize> =
+                        (0..list.sizes.len()).map(|d| list.digit(t, d)).collect();
+                    !p.eval(&states)
+                })
+                .fold(TagExpr::Lit(true), |acc, t| {
+                    TagExpr::And(Box::new(acc), Box::new(TagExpr::Is(list.base + t, vec![0])))
+                })
+        }),
         TagExpr::Line(..) => TagExpr::Lit(false),
     }
 }
@@ -614,7 +626,7 @@ fn cond_variants(cond: &TagExpr) -> Vec<(Vec<TagExpr>, TagExpr)> {
             .collect()
     };
     match cond {
-        TagExpr::Is(..) | TagExpr::All(..) | TagExpr::Any(..) => vec![
+        TagExpr::Is(..) | TagExpr::All(..) | TagExpr::Any(..) | TagExpr::Each(..) => vec![
             (vec![cond.clone()], TagExpr::Lit(true)),
             (
                 vec![TagExpr::Not(Box::new(cond.clone()))],
@@ -690,7 +702,7 @@ fn eval_line(list: &ListLayout, cond: &TagExpr, tag: usize) -> bool {
         TagExpr::Not(e) => !eval_line(list, e, tag),
         TagExpr::And(a, b) => eval_line(list, a, tag) && eval_line(list, b, tag),
         TagExpr::Or(a, b) => eval_line(list, a, tag) || eval_line(list, b, tag),
-        TagExpr::Is(..) | TagExpr::All(..) | TagExpr::Any(..) => false,
+        TagExpr::Is(..) | TagExpr::All(..) | TagExpr::Any(..) | TagExpr::Each(..) => false,
     }
 }
 

@@ -489,13 +489,57 @@ if they turn out wrong):
   (`E0238` at the call otherwise).
 - `E0239 state-in-value` is new with the rename: a state dimension in a
   `value` points to `entity`.
-- Reserved for later (`E0900`): invariants inside an entity, calls inside
-  `if`, conditions on data, `fail` in `new`, assigning an entity's key or a
+- Reserved for later (`E0900`): invariants inside an entity (allowed since
+  E6, see "Entities work like aggregates"), calls inside `if`, conditions on data, `fail` in `new`, assigning an entity's key or a
   whole owned list in a change action.
 - Proved in W1b (`proofs/Entia/Core/Lowering.lean`): the lowering is
   well-formed and has a step for every run of a whole action on real
   lists. It is also tested against an independent executor and Rust
   against Lean.
+
+### Entities work like aggregates (decided 2026-12-04)
+
+Niklas (2026-12-04): "it is unexpected that an entity and an aggregate
+differ so much, they should be more similar". Decided: **full parity**. An
+entity gets everything an aggregate has, except what makes an aggregate an
+aggregate in DDD: an entity has no file of its own actions, is not
+referenced from outside, and lives only inside its aggregate. So an entity
+gets the same field edits (`:=`, `append`, `remove`), invariants, and its
+own owned lists of entities (nested lists).
+
+**How nested lists are checked (Niklas picked this on 2026-12-04): each
+level on its own.** Each aggregate and each entity is checked as its own
+small machine: its own states plus none/one/many counts of the entities it
+owns directly. A rule lives at the level that owns the data, and `all` /
+`any` / `no` read one level down. So an order cannot say `all
+lines.parcels.state is Sent`; the line says `status is Shipped implies all
+parcels.state is Sent` and the order says `all lines.status is Shipped`.
+The limit of 8 entity tags then applies per level. The price: an entity's
+check does not know its sibling entities, so a guard such as `when no
+lines.status is Open` is "might be true" there. That stays sound (a broken
+program is never accepted) but can give a false alarm, marked approximate.
+The alternative, one flat check that counts every combination of line
+state and parcel counts, was rejected: an entity with 2 states owning
+parcels with 2 states already needs 3^18 (387 million) abstract states.
+
+Steps (PLAN.md E6, E7):
+
+- **E6 (done 2026-12-04).** `lines[key].f.append(p)` / `.remove(p)` and the
+  same on the loop's entity in `for each`; invariants inside an entity over
+  its own dimensions (SPEC §7.14.8). Claude's choices: an entity invariant
+  becomes, per owned list of that entity, an aggregate invariant `Each list
+  expr` in Core, lowered exactly ("no entity has a tag that breaks it"), so
+  it needs no approximation and the existing proofs extend to it; it is
+  reported at the invariant in the entity's file and named
+  `list.invariant`. An entity invariant cannot read the owning aggregate:
+  that would tie the entity to one owner. In the run form a list edit on an
+  entity field is a `Set` whose value is `Appended p` / `Removed p`, so the
+  executor's proofs about `Set` cover it.
+- **E7 (next).** Entities that own lists of entities, checked level by
+  level as above; nested `for each`; entity invariants with quantifiers over
+  the entity's own lists. Also still different from aggregates and to be
+  settled there: an appended entity always starts in its first states (an
+  aggregate's `new` picks start states and supplies their fields).
 
 ## Permissions and identity
 

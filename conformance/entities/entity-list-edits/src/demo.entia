@@ -1,0 +1,8 @@
+command demo() {
+    let order := Order.create([OrderLine { lineId := "L1", notes := ["fragile"], }, OrderLine { lineId := "L2", notes := [], }]),
+    order.note("L1", "gift"),
+    order.dropNote("L1", "fragile"),
+    order.dropNote("L2", "missing"),
+    order.pickAll("picked"),
+    order.pickAll("again"),
+}

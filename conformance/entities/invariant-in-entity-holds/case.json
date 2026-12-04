@@ -1,0 +1,9 @@
+{
+  "milestone": "E6",
+  "spec": [
+    "7.14.8"
+  ],
+  "description": "An entity invariant over two of its dimensions holds when the only action that ships a line ships paid lines.",
+  "verdict": "accepted",
+  "diagnostics": []
+}

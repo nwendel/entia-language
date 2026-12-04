@@ -36,6 +36,9 @@ inductive LExpr where
   | all (list dim : Nat) (states : List Nat)
   /-- `any list.dim is states` -/
   | any (list dim : Nat) (states : List Nat)
+  /-- every entity of `list` satisfies `p`, read on the entity's own states:
+  an invariant written inside the entity (SPEC §7.14.8) -/
+  | each (list : Nat) (p : TagExpr)
   /-- `x.dim is states`, `x` the loop's entity -/
   | line (dim : Nat) (states : List Nat)
   deriving Repr, DecidableEq, Inhabited
@@ -119,6 +122,14 @@ def vectors : Nat → List (List Nat)
 
 /-! ## Expressions -/
 
+/-- A condition on one entity's own states, read on its tag. -/
+def evalTag (list : ListLayout) (tag : Nat) : TagExpr → Bool
+  | .is d ss => ss.contains (list.digit tag d)
+  | .not e => !(evalTag list tag e)
+  | .and a b => evalTag list tag a && evalTag list tag b
+  | .or a b => evalTag list tag a || evalTag list tag b
+  | .lit b => b
+
 /-- §7.14.5 on counts: `all` means no entity outside the states, `any` means
 some entity inside them. A loop atom outside `for each` reads as false. -/
 def lowerExpr (lay : List ListLayout) : LExpr → TagExpr
@@ -139,6 +150,12 @@ def lowerExpr (lay : List ListLayout) : LExpr → TagExpr
       ((List.range list.tags).filter fun t => ss.contains (list.digit t d)).foldl
         (fun acc t => .or acc (.is (list.base + t) [1, 2])) (.lit false)
     | none => .lit false
+  | .each l p =>
+    match lay[l]? with
+    | some list =>
+      ((List.range list.tags).filter fun t => !evalTag list t p).foldl
+        (fun acc t => .and acc (.is (list.base + t) [0])) (.lit true)
+    | none => .lit true
   | .line _ _ => .lit false
 
 /-! ## Branch paths -/
@@ -243,6 +260,7 @@ def condVariants : LExpr → List (List LExpr × LExpr)
   | .is d ss => [([.is d ss], .lit true), ([.not (.is d ss)], .lit false)]
   | .all l d ss => [([.all l d ss], .lit true), ([.not (.all l d ss)], .lit false)]
   | .any l d ss => [([.any l d ss], .lit true), ([.not (.any l d ss)], .lit false)]
+  | .each l p => [([.each l p], .lit true), ([.not (.each l p)], .lit false)]
   | .line d ss => [([], .line d ss)]
   | .lit b => [([], .lit b)]
   | .not e => (condVariants e).map fun (g, c) => (g, .not c)
@@ -403,6 +421,15 @@ What the front end guarantees about an aggregate as written. `lower_wf`
 well-formed `AggregateDecl`, which is what `check_sound`, `check_complete`
 and `counterexample_valid` assume. -/
 
+/-- Every dimension a condition on one entity mentions is one of the
+entity's. -/
+def TagExpr.DimsIn (sizes : List Nat) : TagExpr → Prop
+  | .is d _ => d < sizes.length
+  | .not e => e.DimsIn sizes
+  | .and a b => a.DimsIn sizes ∧ b.DimsIn sizes
+  | .or a b => a.DimsIn sizes ∧ b.DimsIn sizes
+  | .lit _ => True
+
 /-- Every index an expression mentions is in range. `line`: the dimension
 sizes of the loop's entity, inside `for each`. -/
 def LExpr.WfIn (e : LAggregate) (line : Option (List Nat)) : LExpr → Prop
@@ -413,6 +440,7 @@ def LExpr.WfIn (e : LAggregate) (line : Option (List Nat)) : LExpr → Prop
   | .lit _ => True
   | .all l d ss => ∃ sizes ∈ e.lists[l]?, ∃ n ∈ sizes[d]?, ∀ s ∈ ss, s < n
   | .any l d ss => ∃ sizes ∈ e.lists[l]?, ∃ n ∈ sizes[d]?, ∀ s ∈ ss, s < n
+  | .each l p => ∃ sizes ∈ e.lists[l]?, p.DimsIn sizes
   | .line d ss => ∃ sizes ∈ line, ∃ n ∈ sizes[d]?, ∀ s ∈ ss, s < n
 
 mutual

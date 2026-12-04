@@ -964,26 +964,16 @@ fn value_member(p: &mut Parser<'_>) -> SyntaxKind {
     }
 }
 
-/// An entity's members: fields (one marked `key`) and state dimensions
-/// (SPEC.md §7.14.1).
+/// An entity's members: fields (one marked `key`), state dimensions
+/// (SPEC.md §7.14.1) and invariants (SPEC.md §7.14.8).
 fn entity_member(p: &mut Parser<'_>) -> SyntaxKind {
     match p.peek_kind() {
         _ if at_state_dim(p) => state_dim(p),
-        Some(TokenKind::Keyword(Keyword::Invariant)) => {
-            let span = p.current_span();
-            p.reserved(
-                span,
-                "invariant in entity",
-                "an invariant inside an entity is not supported yet; write it in the \
-                 aggregate with `all` / `any` / `no`",
-            );
-            p.skip_until(&[TokenKind::Comma]);
-            SyntaxKind::UnsupportedClause
-        }
+        Some(TokenKind::Keyword(Keyword::Invariant)) => invariant(p),
         Some(k) if is_name(k) => field(p),
         Some(k) if is_unsupported_member(k) => unsupported_member(p),
         _ => {
-            p.error_unexpected("a field `name: Type` or a state dimension");
+            p.error_unexpected("a field `name: Type`, a state dimension, or `invariant`");
             SyntaxKind::Error
         }
     }
@@ -1181,7 +1171,12 @@ fn change_member(p: &mut Parser<'_>) -> SyntaxKind {
             if second == Some(TokenKind::Dot)
                 && matches!(
                     p.nth_kind(3),
-                    Some(TokenKind::Colon | TokenKind::ColonEquals | TokenKind::Equals)
+                    Some(
+                        TokenKind::Colon
+                            | TokenKind::ColonEquals
+                            | TokenKind::Equals
+                            | TokenKind::Dot
+                    )
                 ) =>
         {
             p.bump();
@@ -1209,7 +1204,8 @@ fn change_member(p: &mut Parser<'_>) -> SyntaxKind {
     }
 }
 
-/// The change after `lines[key].` or `line.`: a move or `field := param`.
+/// The change after `lines[key].` or `line.`: a move, `field := param` or
+/// `field.append(param)` (SPEC.md §7.14.3).
 fn line_change(p: &mut Parser<'_>) {
     if p.failed() {
         return;
@@ -1229,8 +1225,19 @@ fn line_change(p: &mut Parser<'_>) {
         p.expect_fill();
         p.expect_name(NameClass::Lower);
         p.finish_node();
+    } else if p.peek_kind() == Some(TokenKind::LowerName) && p.nth_kind(1) == Some(TokenKind::Dot) {
+        p.start_node(SyntaxKind::ListEdit);
+        p.bump();
+        p.bump();
+        p.expect_name(NameClass::Lower);
+        p.expect(TokenKind::LeftParen, "`(`");
+        p.expect_name(NameClass::Lower);
+        p.expect(TokenKind::RightParen, "`)`");
+        p.finish_node();
     } else {
-        p.error_unexpected("a move `dimension: From -> To` or `field := param`");
+        p.error_unexpected(
+            "a move `dimension: From -> To`, `field := param` or `field.append(param)`",
+        );
     }
 }
 

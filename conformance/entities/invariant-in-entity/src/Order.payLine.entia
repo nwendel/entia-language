@@ -1,0 +1,3 @@
+action Order.payLine(lineId: String) {
+    lines[lineId].payment: Unpaid -> Paid,
+}

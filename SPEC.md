@@ -18,7 +18,9 @@ Lean Core v0), **E1** parse + format + type-check values and aggregates, **E2**
 state model checker with counterexample paths, **E3** actions replace
 transitions, **E4** private actions (§7.13), **E5** entities owned by an
 aggregate, action logic and failure (§7.14–§7.15), **W1** running code: the
-first subset of commands, compiled to WebAssembly (§7.16, §12).
+first subset of commands, compiled to WebAssembly (§7.16, §12), **E6**
+entities work like aggregates: list edits on an entity's fields and
+invariants inside an entity (§7.14.3, §7.14.4, §7.14.8).
 
 Naming (Niklas, 2026-11-30): an **aggregate** is the unit that is loaded,
 saved and checked as a whole; it has its own file, its actions and its
@@ -104,7 +106,7 @@ declaration   = value_decl | entity_decl | aggregate_decl | action_decl
 
 value_decl    = "value" UpperName "{" { field "," } "}" ;
 entity_decl   = "entity" UpperName "{" { entity_member "," } "}" ;   (* E5, §7.14.1 *)
-entity_member = field | state_dim ;
+entity_member = field | state_dim | invariant ;                 (* invariant: E6, §7.14.8 *)
 aggregate_decl   = "aggregate" UpperName "{" { aggregate_member "," } "}" ;
 aggregate_member = field | state_dim | invariant
               | transitions ;           (* removed in E3: always E0220, §7.12.6 *)
@@ -132,7 +134,8 @@ change_member = move | assign | list_edit | call
               | line_member | for_each | if_member | fail ;   (* E5, §7.14–§7.15 *)
 line_member   = lowerName "[" lowerName "]" "." line_change ;  (* list[key]... *)
 line_change   = lowerName ":" state_set "->" UpperName [ supplies ]
-              | lowerName ":=" lowerName ;
+              | lowerName ":=" lowerName
+              | list_edit ;                 (* E6: a list field of the entity *)
 for_each      = "for" "each" lowerName "in" lowerName [ "where" tag_expr ]
                 "{" { each_member "," } "}" ;
 each_member   = lowerName "." line_change | each_if | fail ;
@@ -680,9 +683,8 @@ action Order.ship() when lifecycle is Confirmed and no lines.status is Open {
 
 7.14.1 **Entities.** `entity Name { members }` declares an entity: fields
 and zero or more state dimensions. Its dimensions follow §6.1 and §7.1–§7.2
-(`E0203`, `E0204`, `E0217`); invariants inside an entity are reserved
-(`E0900`, construct `invariant in entity`): an invariant over entities is
-written in the aggregate with the quantifiers of §7.14.5. An entity has
+(`E0203`, `E0204`, `E0217`), and it may have invariants over them
+(§7.14.8). An entity has
 exactly one field marked `key`, of type `String`, `Int` or `Date`; keys are
 unique within one list (§7.15.1). A missing key (at the entity's name), a
 second key (at the second `key`, with the first in `related`), a key of
@@ -717,6 +719,11 @@ that address one entity of an owned list by a parameter of the key's type
 - `lines[p].f := q` sets the entity's top-level field `f` (§7.12.2 rules;
   `E0224` for an unknown field). Setting the key is reserved (`E0900`,
   construct `assign key`).
+- `lines[p].f.append(q)` and `lines[p].f.remove(q)` edit the list field `f`
+  of the entity, exactly as `f.append(q)` and `f.remove(q)` edit a list
+  field of the aggregate (§7.12.2: `E0227`, `E0226`; `E0224` for an unknown
+  field). Like `:=`, an edit needs the entity to exist, and a field of one
+  entity is changed once along a branch path (`E0222`, at the second).
 
 The list must be an owned list of the aggregate (`E0224`). All such members
 of one list along one branch path (§7.14.6) use the same key parameter (`E0234
@@ -753,6 +760,8 @@ parameter). Its members are:
   `x.status: Picked -> Shipped, x.status: Open -> Cancelled,` is one
   mapping. Every move reads the tag before the step.
 - `x.f := p`: sets a field of the entity.
+- `x.f.append(p)`, `x.f.remove(p)`: edit a list field of the entity
+  (§7.14.3). The edit reads the list as it was before the step.
 - `if` (§7.14.6) and `fail` (§7.15.2).
 
 Anything else inside `for each` (aggregate moves and edits, members by key,
@@ -824,6 +833,35 @@ adds `{ "list", "entities": "none" | "one" | "many" }` per owned list. A
 `W0301` also reports, at the state, entity states that no entity of the
 owned list is ever in. An action none of whose variants is ever enabled is
 `W0302`.
+
+7.14.8 **Invariants in an entity (decided 2026-12-04, E6).** An entity may
+declare invariants, written like an aggregate's (§7.7, `E0216`):
+
+```
+entity OrderLine {
+    lineId: String key,
+
+    status: state { Open {}, Shipped {}, },
+    payment: state { Unpaid {}, Paid {}, },
+
+    invariant shippedMeansPaid {
+        status is Shipped implies payment is Paid,
+    },
+}
+```
+
+Its atoms read the entity's own dimensions (`E0205`, `E0206`). It cannot
+read the aggregate that owns it, or its sibling entities: a dimension of
+the aggregate is `E0205`, and a quantifier is `E0224`, because an entity
+owns no lists yet (PLAN.md E7). The invariant holds for **every entity of
+every owned list of that entity type**, in every reachable state of the
+owning aggregate: it means the same as a quantifier over the whole
+condition would in the aggregate. It is checked with the aggregate
+(§7.14.7): the counts say exactly whether some entity has a tag that breaks
+it. A violation is `E0300` at the invariant's name in the entity's file;
+its message names the invariant with the list (`lines.shippedMeansPaid`),
+and its path and `found` are the aggregate's (§7.8.1). An entity that no
+aggregate owns is not checked. **[Lean]**
 
 7.15 **Failure (decided 2026-11-30, E5).** An action either **succeeds**,
 making all its changes as one step, or **fails**, making no change at all
@@ -1029,8 +1067,7 @@ the next `{`, `when`, `requires`, or `where`, or a `new` or `delete` marker,
 at the same depth (the action itself is still checked). `private` together
 with `new` or `delete` (at that marker) and a call in a `new` body (at its
 name) are `E0900` as well (§7.13.1, §7.13.2); such a call is not checked.
-E5 reserves, with these construct names: `invariant in entity` (§7.14.1),
-`assign key` and `assign owned list` (§7.14.3), `more than 8 entity tags`
+E5 reserves, with these construct names: `assign key` and `assign owned list` (§7.14.3), `more than 8 entity tags`
 (§7.14.7), `call in if` and `expression` (a condition on data, §7.14.6),
 and `fail in new` (§7.15.2). W1 reserves `command parameters` (§7.16.1).
 Inside a
@@ -1175,7 +1212,8 @@ what the aggregates track needs. It is defined identically in `proofs/Entia/Core
 replaced v0's transitions with actions and added creations; Core v2 (E4)
 added `private` and `calls` to actions; Core v3 (E5) added entities and
 owned lists, replaced an action's `moves` and `calls` by a `body` of
-statements, and added the quantifiers.
+statements, and added the quantifiers. E6 added `Each` (still v3: a program
+without entity invariants has the same Core as before).
 
 ```
 Type      ::= Bool | Int | Decimal | String | Date | Instant
@@ -1190,6 +1228,9 @@ TagExpr   ::= Is DimIndex [StateIndex] | Not TagExpr | And TagExpr TagExpr
             | Or TagExpr TagExpr | Lit Bool
             | All ListIndex DimIndex [StateIndex]      -- dimension of the list's entity
             | Any ListIndex DimIndex [StateIndex]
+            | Each ListIndex TagExpr                   -- every entity of the list; the inner
+                                                       -- expression has only Is / Not / And / Or /
+                                                       -- Lit, on the entity's dimensions (§7.14.8)
             | Line DimIndex [StateIndex]               -- the loop's entity, inside ForEach
 Move      ::= (dim : DimIndex, sources : [StateIndex], target : StateIndex)
 Stmt      ::= Move Move                                -- inside ForEach: of the loop's entity, a filter
@@ -1224,8 +1265,10 @@ with a copy of its entity's dimensions. A body keeps source order; a `Call`
 names a private action by its index in `actions` (§7.13.2). Field edits of
 the aggregate, supplied fields, parameters, keys and failure payloads are
 checked by the front end and are not part of Core v3; they join Core with
-expressions. `Touch` stands for a field set by key, because the entity must
-exist. The initial abstract states (§7.6) are the `start`s of `creates`, or
+expressions. `Touch` stands for a field set or a list field edited by key,
+because the entity must exist. An invariant of an entity (§7.14.8) becomes
+one invariant per owned list of that entity, after the aggregate's own, in
+list order: `(list.name, Each list expr)`. The initial abstract states (§7.6) are the `start`s of `creates`, or
 the all-zero state when `creates` is empty, extended as §11.2 says.
 
 11.1 **JSON form.** `entia core <dir>` prints the Core program of an
@@ -1235,7 +1278,8 @@ strings `"bool" "int" "decimal" "string" "date" "instant"` or an object
 `{"list": T}`, `{"option": T}`, `{"valueRef": name}`, `{"entityRef": name}`,
 `{"aggregateRef": name}`; a `TagExpr` is `{"is": [d, [s, ...]]}`, `{"not":
 e}`, `{"and": [a, b]}`, `{"or": [a, b]}`, `{"lit": b}`, `{"all": [l, d, [s,
-...]]}`, `{"any": [l, d, [s, ...]]}`, or `{"line": [d, [s, ...]]}`. A `Stmt`
+...]]}`, `{"any": [l, d, [s, ...]]}`, `{"each": [l, e]}`, or `{"line": [d,
+[s, ...]]}`. A `Stmt`
 is `{"move": Move}`, `{"call": k}`, `{"line": {"list", "dim", "sources",
 "target"}}`, `{"touch": l}`, `{"append": l}`, `{"remove": l}`, `{"forEach":
 {"list", "body"}}`, `{"if": {"cond", "then", "else"}}`, or `{"fail":
@@ -1275,7 +1319,8 @@ dimension as the most significant digit, so tag 0 is the start tag.
 *Expressions.* `All l d S` becomes the conjunction, over the tags whose
 state of `d` is not in `S`, of "this count is 0"; `Any l d S` the
 disjunction, over the tags whose state is in `S`, of "this count is 1 or
-2"; `Line` outside a `ForEach` reads as false.
+2"; `Each l e` the conjunction, over the tags on which `e` is false, of
+"this count is 0"; `Line` outside a `ForEach` reads as false.
 
 *Initial states.* Per `new` action, in order, one initial state for every
 combination of counts of the lists' start tags (none, one, many; the last
@@ -1301,7 +1346,7 @@ lowered guard. A public change action has, in order:
    the targets set, either the requirement "count is 1 or 2" when `t` is
    the same tag, or the three ways to leave the tag (as for `Remove`) times
    the two ways to arrive at `t` (as for `Append`). A `ForEach` has, per
-   truth value of the aggregate-level atoms (`Is`, `All`, `Any`) in its
+   truth value of the aggregate-level atoms (`Is`, `All`, `Any`, `Each`) in its
    conditions (the first atom varies slowest, true first; the atoms as
    assumed become requirements), the map from tags to tags its body gives,
    the requirement that the count of every tag whose entities reach `Fail`
@@ -1366,6 +1411,7 @@ in short:
 
 ```
 Val      ::= Param ParamIndex | Some ParamIndex         -- Some: wrapped into an Option field
+           | Appended ParamIndex | Removed ParamIndex   -- a list field of an entity, edited (§7.14.3)
 Fill     ::= Param ParamIndex | Carry | CarryOption     -- per field of a move's target state (§7.12.3, §7.12.3.1)
 Payload  ::= Param ParamIndex | Entity FieldIndex       -- a field of the loop's entity
 RStmt    ::= Move (dim, sources, target, fill : [Fill]) -- inside ForEach: of the loop's entity, a filter
@@ -1446,14 +1492,16 @@ followed in order, and the first thing that fails decides the failure:
      no element is equal, the list stays as it is.
    - `list[k]...`: when `a`'s list has no entity with key `k`, `NotFound {
      key }`. A move of that entity fails with `NotEnabled` like a move of
-     the aggregate; a field of it is set like a field of the aggregate.
+     the aggregate; a field of it is set, and a list field of it is edited
+     with `append` or `remove`, like a field of the aggregate.
    - `list.append(e)`: when `a`'s list has an entity with `e`'s key,
      `DuplicateKey { key }`; otherwise `e` is added at the end.
      `list.remove(k)`: `NotFound { key }`, or the entity is removed; the
      others keep their order.
    - `for each x in list`: the entities of `a`'s list in list order, each
      with the loop's members in order. A move is a filter (§7.14.4): an
-     entity whose state is not in the sources is left alone. A `fail` ends
+     entity whose state is not in the sources is left alone. A list edit
+     reads the entity's list in `a`. A `fail` ends
      the action at the first entity that reaches it; its payload, like
      every expression of the action, reads the entity as it was before the
      action.

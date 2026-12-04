@@ -1,0 +1,60 @@
+{
+  "milestone": "E6",
+  "spec": [
+    "7.14.3",
+    "7.14.4",
+    "7.12.2"
+  ],
+  "description": "List edits on an entity's fields follow the aggregate's rules: `append` or `remove` (E0227), on a `List` field (E0226) of the entity (E0224), with a parameter of the element type (E0226), and each field is changed once (E0222).",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0227",
+      "file": "Order.byKey.entia",
+      "line": 2,
+      "column": 25
+    },
+    {
+      "code": "E0226",
+      "file": "Order.byKey.entia",
+      "line": 3,
+      "column": 19
+    },
+    {
+      "code": "E0224",
+      "file": "Order.byKey.entia",
+      "line": 4,
+      "column": 19
+    },
+    {
+      "code": "E0226",
+      "file": "Order.each.entia",
+      "line": 3,
+      "column": 27
+    },
+    {
+      "code": "E0222",
+      "file": "Order.each.entia",
+      "line": 4,
+      "column": 14
+    },
+    {
+      "code": "E0224",
+      "file": "Order.each.entia",
+      "line": 5,
+      "column": 14
+    },
+    {
+      "code": "E0226",
+      "file": "Order.twice.entia",
+      "line": 2,
+      "column": 32
+    },
+    {
+      "code": "E0222",
+      "file": "Order.twice.entia",
+      "line": 3,
+      "column": 19
+    }
+  ]
+}

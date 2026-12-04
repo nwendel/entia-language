@@ -47,6 +47,23 @@ partial def ty (j : Json) : Except String Ty :=
 def fields (j : Json) : Except String (List Core.Field) := do
   (← arr j).mapM fun f => do return ⟨← str (← field f "name"), ← ty (← field f "type")⟩
 
+partial def tagExpr (j : Json) : Except String TagExpr :=
+  (do
+    match ← arr (← field j "is") with
+    | [d, ss] => return .is (← nat d) (← (← arr ss).mapM nat)
+    | _ => throw "`is` takes [dimension, [states]]") <|>
+  (do return .not (← tagExpr (← field j "not"))) <|>
+  (do
+    match ← arr (← field j "and") with
+    | [a, b] => return .and (← tagExpr a) (← tagExpr b)
+    | _ => throw "`and` takes two operands") <|>
+  (do
+    match ← arr (← field j "or") with
+    | [a, b] => return .or (← tagExpr a) (← tagExpr b)
+    | _ => throw "`or` takes two operands") <|>
+  (do return .lit (← (← field j "lit").getBool?)) <|>
+  throw s!"not a condition on one entity: {j.compress}"
+
 partial def lexpr (j : Json) : Except String LExpr :=
   let atom (k : String) (make : Nat → Nat → List Nat → LExpr) : Except String LExpr := do
     match ← arr (← field j k) with
@@ -67,6 +84,10 @@ partial def lexpr (j : Json) : Except String LExpr :=
     | _ => throw "`or` takes two operands") <|>
   (do return .lit (← (← field j "lit").getBool?)) <|>
   atom "all" .all <|> atom "any" .any <|>
+  (do
+    match ← arr (← field j "each") with
+    | [l, p] => return .each (← nat l) (← tagExpr p)
+    | _ => throw "`each` takes [list, condition]") <|>
   (do
     match ← arr (← field j "line") with
     | [d, ss] => return .line (← nat d) (← (← arr ss).mapM nat)
@@ -171,6 +192,8 @@ open Entia.Run
 def val (j : Json) : Except String Val :=
   (do return .param (← nat (← field j "param"))) <|>
   (do return .some (← nat (← field j "some"))) <|>
+  (do return .appended (← nat (← field j "appended"))) <|>
+  (do return .removed (← nat (← field j "removed"))) <|>
   throw s!"not a value: {j.compress}"
 
 def fill (j : Json) : Except String Fill :=

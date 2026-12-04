@@ -253,7 +253,16 @@ pub struct Call {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LineChange {
     Move(Move),
-    Assign { field: Name, param: Name },
+    Assign {
+        field: Name,
+        param: Name,
+    },
+    /// `field.operation(param)` on a list field of the entity.
+    List {
+        field: Name,
+        operation: Name,
+        param: Name,
+    },
 }
 
 /// `field: value` in a `fail` payload; the value is a parameter, or
@@ -791,11 +800,22 @@ impl Lower<'_> {
 
     /// The change after `lines[key].` or `line.`.
     fn line_change(&self, node: &SyntaxNode) -> Option<LineChange> {
-        let child = node
-            .children()
-            .find(|n| matches!(n.kind(), SyntaxKind::Move | SyntaxKind::Assign))?;
+        let child = node.children().find(|n| {
+            matches!(
+                n.kind(),
+                SyntaxKind::Move | SyntaxKind::Assign | SyntaxKind::ListEdit
+            )
+        })?;
         match child.kind() {
             SyntaxKind::Move => Some(LineChange::Move(self.mv(&child)?)),
+            SyntaxKind::ListEdit => match self.lower_names(&child).as_slice() {
+                [field, operation, param] => Some(LineChange::List {
+                    field: field.clone(),
+                    operation: operation.clone(),
+                    param: param.clone(),
+                }),
+                _ => None,
+            },
             _ => match self.lower_names(&child).as_slice() {
                 [field, param] => Some(LineChange::Assign {
                     field: field.clone(),

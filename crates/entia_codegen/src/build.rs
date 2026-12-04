@@ -951,6 +951,9 @@ impl Gen<'_> {
                     };
                     self.wrap(&mut f, inner);
                 }
+                Val::Appended(_) | Val::Removed(_) => {
+                    unreachable!("a `new` action sets whole fields")
+                }
             }
         }
         for (d, start) in create.start.iter().enumerate() {
@@ -1048,6 +1051,7 @@ impl Gen<'_> {
                 let entity = entity.expect("a loop entity");
                 self.tag_is(f, entity, *d, states);
             }
+            TagExpr::Each(..) => unreachable!("only invariants hold `each`"),
             TagExpr::All(l, d, states) | TagExpr::Any(l, d, states) => {
                 let all = matches!(expr, TagExpr::All(..));
                 let (_, shape) = self.entity_of(cx.aggregate, *l);
@@ -1125,6 +1129,7 @@ impl Gen<'_> {
                 };
                 self.wrap(f, inner);
             }
+            Val::Appended(_) | Val::Removed(_) => unreachable!("handled as a list edit"),
         }
     }
 
@@ -1338,6 +1343,78 @@ impl Gen<'_> {
         list
     }
 
+    /// `field.append(param)` or `field.remove(param)` on a list field of
+    /// `target` that is not an owned list: the list before the step with the
+    /// parameter added, or without its first element equal to it.
+    fn list_edit(
+        &mut self,
+        f: &mut Fb,
+        cx: &ActionCx<'_>,
+        target: &Target,
+        field: usize,
+        param: usize,
+        append: bool,
+    ) {
+        let ty = target.shape.fields[field].ty.clone();
+        let Ty::List(element) = &ty else {
+            unreachable!("a list edit on a list")
+        };
+        let ValType::Ref(RefType {
+            heap_type: HeapType::Concrete(array),
+            ..
+        }) = self.rep(&ty)
+        else {
+            unreachable!()
+        };
+        let slot = target.shape.field_slot(field);
+        let list = {
+            let list = f.local(rf(array));
+            f.get(target.old);
+            f.op(get(target.shape.ty, slot));
+            f.set(list);
+            list
+        };
+        let value = Self::param(cx, param);
+        if append {
+            let new = Self::with(f, array, list, value);
+            Self::rebuild(f, target, slot, new);
+        } else {
+            // The first element equal to the parameter, if any.
+            let index = f.local(ValType::I32);
+            let i = f.local(ValType::I32);
+            let n = f.local(ValType::I32);
+            f.ops([I::I32Const(-1), I::LocalSet(index)]);
+            f.get(list);
+            f.ops([I::ArrayLen, I::LocalSet(n)]);
+            let equal = self.eq_fn(element);
+            let mut read = Fb::new(0);
+            self.element(&mut read, element);
+            count_loop(f, i, n, |f| {
+                f.get(list);
+                f.op(I::LocalGet(i));
+                f.ops(read.code);
+                f.ops([
+                    I::LocalGet(value),
+                    I::Call(equal),
+                    I::If(BlockType::Empty),
+                    I::LocalGet(i),
+                    I::LocalSet(index),
+                    I::Br(2),
+                    I::End,
+                ]);
+            });
+            f.ops([
+                I::LocalGet(index),
+                I::I32Const(0),
+                I::I32GeS,
+                I::If(BlockType::Empty),
+            ]);
+            let new = Self::without(f, array, list, index);
+            Self::rebuild(f, target, slot, new);
+            f.op(I::End);
+        }
+    }
+
     fn stmt(&mut self, f: &mut Fb, cx: &ActionCx<'_>, stmt: &Stmt, entity: Option<&Target>) {
         match stmt {
             Stmt::Move {
@@ -1361,6 +1438,19 @@ impl Gen<'_> {
                     self.fire(f, cx, &cx.target, &MoveOf::new(*dim, sources, *to, fill));
                 }
             },
+            Stmt::Set {
+                field,
+                value: Val::Appended(param) | Val::Removed(param),
+            } => {
+                let append = matches!(
+                    stmt,
+                    Stmt::Set {
+                        value: Val::Appended(_),
+                        ..
+                    }
+                );
+                self.list_edit(f, cx, entity.unwrap_or(&cx.target), *field, *param, append);
+            }
             Stmt::Set { field, value } => {
                 let target = entity.unwrap_or(&cx.target);
                 let ty = target.shape.fields[*field].ty.clone();
@@ -1370,58 +1460,8 @@ impl Gen<'_> {
                 Self::rebuild(f, target, target.shape.field_slot(*field), local);
             }
             Stmt::Append { field, param } | Stmt::Remove { field, param } => {
-                let ty = cx.target.shape.fields[*field].ty.clone();
-                let Ty::List(element) = &ty else {
-                    unreachable!("a list edit on a list")
-                };
-                let ValType::Ref(RefType {
-                    heap_type: HeapType::Concrete(array),
-                    ..
-                }) = self.rep(&ty)
-                else {
-                    unreachable!()
-                };
-                let slot = cx.target.shape.field_slot(*field);
-                let list = Self::old_list(f, cx, array, slot);
-                let value = Self::param(cx, *param);
-                if matches!(stmt, Stmt::Append { .. }) {
-                    let new = Self::with(f, array, list, value);
-                    Self::rebuild(f, &cx.target, slot, new);
-                } else {
-                    // The first element equal to the parameter, if any.
-                    let index = f.local(ValType::I32);
-                    let i = f.local(ValType::I32);
-                    let n = f.local(ValType::I32);
-                    f.ops([I::I32Const(-1), I::LocalSet(index)]);
-                    f.get(list);
-                    f.ops([I::ArrayLen, I::LocalSet(n)]);
-                    let equal = self.eq_fn(element);
-                    let mut read = Fb::new(0);
-                    self.element(&mut read, element);
-                    count_loop(f, i, n, |f| {
-                        f.get(list);
-                        f.op(I::LocalGet(i));
-                        f.ops(read.code);
-                        f.ops([
-                            I::LocalGet(value),
-                            I::Call(equal),
-                            I::If(BlockType::Empty),
-                            I::LocalGet(i),
-                            I::LocalSet(index),
-                            I::Br(2),
-                            I::End,
-                        ]);
-                    });
-                    f.ops([
-                        I::LocalGet(index),
-                        I::I32Const(0),
-                        I::I32GeS,
-                        I::If(BlockType::Empty),
-                    ]);
-                    let new = Self::without(f, array, list, index);
-                    Self::rebuild(f, &cx.target, slot, new);
-                    f.op(I::End);
-                }
+                let append = matches!(stmt, Stmt::Append { .. });
+                self.list_edit(f, cx, &cx.target, *field, *param, append);
             }
             Stmt::Add { list, param } => {
                 let (ty, array, slot) = self.owned(cx, *list);

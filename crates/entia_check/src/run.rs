@@ -13,13 +13,17 @@ use entia_syntax::ast::{
 use serde::Serialize;
 use std::collections::HashMap;
 
-/// A value an action writes: a parameter, or a parameter wrapped into an
-/// `Option` field (SPEC.md §7.12.2).
+/// A value an action writes: a parameter, a parameter wrapped into an
+/// `Option` field (SPEC.md §7.12.2), or, for a list field of an entity,
+/// the list before the step with a parameter appended or with its first
+/// element equal to the parameter removed (SPEC.md §7.14.3).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Val {
     Param(usize),
     Some(usize),
+    Appended(usize),
+    Removed(usize),
 }
 
 /// How a field of a target state is filled (SPEC.md §7.12.3).
@@ -438,6 +442,21 @@ impl Cx<'_> {
                 Stmt::Set {
                     field: index,
                     value: Self::val(&entity.fields[index].ty, env[param.text.as_str()], params),
+                }
+            }
+            LineChange::List {
+                field,
+                operation,
+                param,
+            } => {
+                let param = env[param.text.as_str()];
+                Stmt::Set {
+                    field: core::position(entity.fields.iter().map(|f| &f.name), &field.text),
+                    value: if operation.text == "append" {
+                        Val::Appended(param)
+                    } else {
+                        Val::Removed(param)
+                    },
                 }
             }
         }

@@ -417,6 +417,21 @@ theorem foldl_or_eval (σ : AbsState) (f : Nat → TagExpr) :
     simp only [List.foldl_cons, List.any_cons]
     rw [foldl_or_eval σ f ts]; simp [TagExpr.eval, Bool.or_assoc]
 
+/-- A condition on one entity reads the same on its tag as on its states. -/
+theorem evalTag_tagOf (L : ListLayout) (hpos : ∀ n ∈ L.sizes, 0 < n) (y : List Nat)
+    (hy : Within L.sizes y) : ∀ (p : TagExpr), p.DimsIn L.sizes →
+      evalTag L (L.tagOf y) p = p.eval y
+  | .is d ss, h => by
+    simp only [evalTag, TagExpr.eval]; rw [digit_tagOf L y hy d h hpos]
+  | .not a, h => by simp only [evalTag, TagExpr.eval]; rw [evalTag_tagOf L hpos y hy a h]
+  | .and a b, h => by
+    simp only [evalTag, TagExpr.eval]
+    rw [evalTag_tagOf L hpos y hy a h.1, evalTag_tagOf L hpos y hy b h.2]
+  | .or a b, h => by
+    simp only [evalTag, TagExpr.eval]
+    rw [evalTag_tagOf L hpos y hy a h.1, evalTag_tagOf L hpos y hy b h.2]
+  | .lit b, _ => rfl
+
 theorem min2_eq_zero (n : Nat) : min 2 n = 0 ↔ n = 0 := by omega
 
 /-- `lower_expr`: the lowered expression reads the capped counts exactly as
@@ -467,6 +482,37 @@ theorem lower_expr (e : LAggregate) (hw : e.Wf) (x : LExpr) (hx : x.WfIn e none)
       have := h y hy
       rw [← digit_tagOf L y hyw d hd hpos, show L.tagOf y = tag by simpa using hty] at this
       rw [← List.contains_iff_mem] at this
+      rw [this] at hc; cases hc
+  | each l p =>
+    obtain ⟨sizes, hs, hp⟩ := hx
+    obtain ⟨L, hL, rfl⟩ := layout_of_lists e l sizes hs
+    have hpos := layout_pos e hw l L hL
+    have hwl := wf_line e t ht l L hL
+    simp only [lowerExpr, hL, LExpr.evalT]
+    rw [foldl_and_eval]
+    simp only [TagExpr.eval, Bool.true_and]
+    rw [Bool.eq_iff_iff]
+    simp only [List.all_eq_true, List.mem_filter, List.mem_range, Bool.not_eq_true',
+      List.contains_iff_mem, and_imp]
+    constructor
+    · intro h y hy
+      have hyw := hwl y hy
+      have hlt := tagOf_lt L y hyw
+      rw [← evalTag_tagOf L hpos y hyw p hp]
+      cases hc : evalTag L (L.tagOf y) p with
+      | true => rfl
+      | false =>
+        have := h _ hlt hc
+        rw [alpha_count e t hlen l L hL _ hlt] at this
+        simp only [List.mem_singleton, min2_eq_zero, List.countP_eq_zero] at this
+        exact absurd (by simp) (this y hy)
+    · intro h tag hlt hc
+      rw [alpha_count e t hlen l L hL _ hlt]
+      simp only [List.mem_singleton, min2_eq_zero, List.countP_eq_zero]
+      intro y hy hty
+      have hyw := hwl y hy
+      have := h y hy
+      rw [← evalTag_tagOf L hpos y hyw p hp, show L.tagOf y = tag by simpa using hty] at this
       rw [this] at hc; cases hc
   | any l d ss =>
     obtain ⟨sizes, hs, n, hn, -⟩ := hx
@@ -758,6 +804,15 @@ theorem lowerExpr_wf (e : LAggregate) (line : Option (List Nat)) (x : LExpr)
       refine foldl_and_wf _ _ _ (.lit true) (by simp [TagExpr.WfIn]) ?_
       intro t ht
       exact count_is_wf e l L hL t (by simpa using (List.mem_filter.1 ht).1) [0] (by simp)
+  | each l p =>
+    simp only [lowerExpr]
+    cases hL : e.layout[l]? with
+    | none => trivial
+    | some L =>
+      simp only
+      refine foldl_and_wf _ _ _ (.lit true) (by simp [TagExpr.WfIn]) ?_
+      intro t ht
+      exact count_is_wf e l L hL t (by simpa using (List.mem_filter.1 ht).1) [0] (by simp)
   | any l d ss =>
     simp only [lowerExpr]
     cases hL : e.layout[l]? with
@@ -1001,6 +1056,9 @@ theorem condVariants_ok (e : LAggregate) (line : Option (List Nat)) : ∀ (c : L
     simp only [condVariants, List.mem_cons, List.mem_nil_iff, or_false] at hp
     rcases hp with rfl | rfl <;> (simp only [List.mem_singleton] at ha; subst ha; exact h)
   | .any l d ss, h, p, hp, a, ha => by
+    simp only [condVariants, List.mem_cons, List.mem_nil_iff, or_false] at hp
+    rcases hp with rfl | rfl <;> (simp only [List.mem_singleton] at ha; subst ha; exact h)
+  | .each l q, h, p, hp, a, ha => by
     simp only [condVariants, List.mem_cons, List.mem_nil_iff, or_false] at hp
     rcases hp with rfl | rfl <;> (simp only [List.mem_singleton] at ha; subst ha; exact h)
   | .line d ss, _, p, hp, a, ha => by
@@ -1654,6 +1712,17 @@ theorem cond_variant (e : LAggregate) (L : ListLayout) (hpos : ∀ n ∈ L.sizes
       · intro before _; simp only [LExpr.evalT, evalLine] at hv ⊢; exact hv
     | false =>
       refine ⟨([.not (.any l d ss)], .lit false), by simp [condVariants], ?_, ?_⟩
+      · intro a ha; simp only [List.mem_singleton] at ha; subst ha
+        simp only [LExpr.evalT] at hv ⊢; rw [hv]; rfl
+      · intro before _; simp only [LExpr.evalT, evalLine] at hv ⊢; exact hv
+  | .each l q, _ => by
+    cases hv : (LExpr.each l q).evalT t none with
+    | true =>
+      refine ⟨([.each l q], .lit true), by simp [condVariants], ?_, ?_⟩
+      · intro a ha; simp only [List.mem_singleton] at ha; subst ha; exact hv
+      · intro before _; simp only [LExpr.evalT, evalLine] at hv ⊢; exact hv
+    | false =>
+      refine ⟨([.not (.each l q)], .lit false), by simp [condVariants], ?_, ?_⟩
       · intro a ha; simp only [List.mem_singleton] at ha; subst ha
         simp only [LExpr.evalT] at hv ⊢; rw [hv]; rfl
       · intro before _; simp only [LExpr.evalT, evalLine] at hv ⊢; exact hv

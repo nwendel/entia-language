@@ -207,14 +207,21 @@ action Order.ship(clerk: String) fails LineNotReady when lifecycle is Confirmed 
   parameter (`E0232` anywhere else). Keep entities small: an aggregate's
   owned lists may have at most 8 entity tags together (the product of the
   state counts of the entity's dimensions; `E0900` beyond that).
-- One entity by key: `lines[key].dimension: From -> To` and
-  `lines[key].field := param`. One key per list per action (`E0234`).
+- One entity by key: `lines[key].dimension: From -> To`,
+  `lines[key].field := param`, and on a list field of the entity
+  `lines[key].field.append(param)` / `.remove(param)`. One key per list per
+  action (`E0234`).
   `lines.append(entity)` adds one in its first states, `lines.remove(key)`
   removes one. An owned list gets one kind of change per action (`E0222`).
 - Every entity: `for each x in lines [where condition] { ... }`. Inside,
   only `x` changes (`E0235`): `x.dimension: From -> To` is a filter (other
   entities are left alone), several moves of one dimension need disjoint
-  sources, plus `x.field := param`, `if` and `fail`.
+  sources, plus `x.field := param`, `x.field.append(param)` /
+  `.remove(param)`, `if` and `fail`.
+- An entity may have invariants over its own dimensions (`invariant name {
+  status is Shipped implies payment is Paid, }`). They hold for every entity
+  of every list that owns it and are checked with the aggregate; they cannot
+  read the aggregate or other entities.
 - Read entity states with `all lines.d is S`, `any lines.d is S`,
   `no lines.d is S`, in `when`, `if` and invariants. Inside `for each`,
   `x.d is S` reads the current entity. A plain `status is Open` at the
@@ -282,7 +289,7 @@ command shipOrder() {
 Command parameters, `load`, `requires` and results of commands, queries, functions, screens, permissions, `requires`/`where` on
 actions, `in`, `rule`, `scope`, `audit`, nested state machines, expressions
 in action bodies, `private new` / `private delete` actions, calls in `new`
-actions, invariants inside an entity, calls inside `if`, `fail` in a `new`
+actions, an entity that owns a list of entities, calls inside `if`, `fail` in a `new`
 action, replacing an owned list or an entity's key in a change action. Using them gives `E0900 not-yet-supported` (or a syntax
 error). Do not work around it; leave the construct out. Commands call
 actions; they never set fields.

@@ -1,0 +1,3 @@
+action Order.note(lineId: String, note: String) {
+    lines[lineId].notes.append(note),
+}

@@ -232,6 +232,8 @@ theorem evalOn_eq (r : RAggregate) (a : AggVal) (entity : Option (List DimVal)) 
     simp [evalOn, LExpr.evalT, tagState, List.all_map, stateOf_eq, Value.tags, Function.comp_def]
   | .any l d ss => by
     simp [evalOn, LExpr.evalT, tagState, List.any_map, stateOf_eq, Value.tags, Function.comp_def]
+  | .each l p => by
+    simp [evalOn, LExpr.evalT, tagState, List.all_map, Value.tags, tagsOf, Function.comp_def]
   | .line d ss => by
     cases entity <;> simp [evalOn, LExpr.evalT, stateOf_eq]
 
@@ -523,7 +525,9 @@ theorem execS_tags (r : RAggregate) (hr : r.Ok) (a : AggVal) (args : List Value)
       rw [tagState_setList r hr cur hin l x hl]
       have hres : ((r.entities cur l).set i
             (Ent.toValue { ((r.entities cur l).getD i Value.none).toEnt with
-              fields := ((r.entities cur l).getD i Value.none).toEnt.fields.set f (v.eval args) })).map
+              fields := ((r.entities cur l).getD i Value.none).toEnt.fields.set f
+                (v.eval args (((r.entities a l).getD i Value.none).toEnt.fields.getD f
+                  Value.none)) })).map
               Value.tags = (tagState r cur).lists l := by
         show _ = (r.entities cur l).map Value.tags
         rw [List.map_set, tags_toValue]
