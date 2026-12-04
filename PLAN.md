@@ -297,6 +297,10 @@ is breadth, not risk.
       "Guarantee levels and data rules"; provisional): SPEC section, linear
       arithmetic fragment, runtime fallback with a report, Lean statement
       `action_preserves_rules`. Needs expressions in Core.
+      Suggestion (2026-12-04, not decided): invariants themselves take full
+      expressions; state parts stay with the model checker, data parts are
+      proved inductively per action by SMT (or Lean), unprovable fails the
+      build. See CONTEXT "Open questions".
 - [ ] 2.8 Verified checkers in Lean: Core type checker and invariant checker,
       run by `entia build` on the exported Core IR. A bug in the Rust checker
       can then never reach a production build.

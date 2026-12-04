@@ -1280,6 +1280,22 @@ only (Niklas rejected `??` and other C-style operators):
 source state's field as carry-over does. Splitting the state (with and
 without `x`) remains the way to make the distinction a tag.
 
+Invariants with full expressions (suggestion, Niklas 2026-12-04, not
+decided): once expressions arrive, an `invariant` may use full expressions,
+not only tags, e.g. `count >= 0` or `Shipped implies count >= 1`, in the
+word-based style (`and or not implies`, `=` compares; `:=` only assigns).
+The checker splits the work. State parts stay with the bounded model
+checker, which abstracts field values and counts owned lists as none, one
+or many. Data parts are proved inductively per action: if the invariant
+holds before an action (and the action does not fail), it holds after.
+Each such obligation goes to a solver, SMT by default and Lean where it
+fits (formal proofs where they make sense). An invariant that cannot be
+proved fails the build. Today invariants are state-only. Open against
+"Guarantee levels and data rules": that direction lets rules outside the
+linear fragment fall back to a runtime check with a report, while this
+suggestion fails the build instead; settle it when expressions are
+designed.
+
 Reusable aggregate parts (proposed 2026-11-29, not confirmed): a standalone
 `machine` used as a dimension type, invariants proved once, users may only
 add `when` guards to its actions (restriction preserves invariants); a
