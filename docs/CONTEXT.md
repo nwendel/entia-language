@@ -1270,6 +1270,16 @@ other groups cannot read them? Not decided, not in SPEC. If adopted, note
 that `private` already marks private actions (helpers that are not steps),
 so a different word or a clear shared meaning is needed.
 
+Unwrapping an option on a move (Niklas, 2026-12-04: design it with
+expressions): a move from a state with `x: Option<T>` to one with `x: T`
+is `E0223` unless the action supplies a fresh `T` parameter (SPEC
+§7.12.3.1), so an existing value cannot be kept. Candidate forms, word-based
+only (Niklas rejected `??` and other C-style operators):
+`{ x := x else fail NotSet, }` (unwrap or fail the action) and
+`{ x := x else p, }` (fall back to a parameter), where the bare name reads the
+source state's field as carry-over does. Splitting the state (with and
+without `x`) remains the way to make the distinction a tag.
+
 Reusable aggregate parts (proposed 2026-11-29, not confirmed): a standalone
 `machine` used as a dimension type, invariants proved once, users may only
 add `when` guards to its actions (restriction preserves invariants); a
