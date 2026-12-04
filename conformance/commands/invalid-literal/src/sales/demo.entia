@@ -1,5 +1,5 @@
 command demo() {
-    let order = Order.create("A", none, []),
+    let order := Order.create("A", none, []),
     order.label(9223372036854775808, "2026-11-30 10:00:00", "2026-02-30"),
     order.label(9223372036854775807, "2026-11-30T24:00:00Z", "30.11.2026"),
     order.label(0, "2026-11-30T10:00:00", "2026-13-01"),

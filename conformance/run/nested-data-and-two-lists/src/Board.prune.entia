@@ -3,7 +3,7 @@ action Board.prune(maybe: Option<Int>, word: Option<String>, tree: Tree, row: Li
     words.remove(word),
     trees.remove(tree),
     matrix.remove(row),
-    switch = switch,
+    switch := switch,
     friends.remove(friend),
-    owner = friend,
+    owner := friend,
 }

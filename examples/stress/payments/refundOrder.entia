@@ -2,9 +2,9 @@ command refundOrder(payment: Payment.id, amount: Money, reason: String) -> Resul
     requires Staff with refundPayments(limit) where amount.amount <= limit.amount // GAP G9: Money comparison
     uses Db
 {
-    let payment = load(payment)?,
-    let refundId = newId(), // GAP: line keys are caller-supplied Strings (7.14.1)
-    payment.requestRefund(Refund { refundId: refundId, amount: amount, reason: reason, requestedBy: user.staff, })?,
-    emit RefundRequested { payment: payment, refundId: refundId, },
+    let payment := load(payment)?,
+    let refundId := newId(), // GAP: line keys are caller-supplied Strings (7.14.1)
+    payment.requestRefund(Refund { refundId := refundId, amount := amount, reason := reason, requestedBy := user.staff, })?,
+    emit RefundRequested { payment := payment, refundId := refundId, },
     payment
 }

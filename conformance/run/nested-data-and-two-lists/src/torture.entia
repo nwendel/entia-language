@@ -1,10 +1,10 @@
 command torture() {
-    let e = Empty.make(),
-    let f = Empty.make(),
+    let e := Empty.make(),
+    let f := Empty.make(),
     e.touch(),
-    let board = Board.make(Tree { label: "root", children:[Tree { label: "a", children:[], weight: 1.0, }, Tree { label: "b", children:[Tree { label: "c", children:[], weight: none, }], weight: none, }], weight: 2, }, [1, none, 2, none], ["x", none, ""], [Tree { label: "a", children:[], weight: 1.0, }, Tree { label: "a", children:[], weight: 1, }], [[1, 2], [], [1, 2], [3]], none, none, [e, f, e], [Task { due: "2026-01-01", owner: none, done: none, }, Task { due: "2026-01-02", owner: "ann", done: true, }, Task { due: "2026-01-03", owner: none, done: false, }], [Note { number: 9223372036854775807, text: "max", }, Note { number: 0, text: "zero", }]),
-    board.prune(none, "", Tree { label: "a", children:[], weight: 1.00, }, [1, 2], false, e),
+    let board := Board.make(Tree { label := "root", children :=[Tree { label := "a", children :=[], weight := 1.0, }, Tree { label := "b", children :=[Tree { label := "c", children :=[], weight := none, }], weight := none, }], weight := 2, }, [1, none, 2, none], ["x", none, ""], [Tree { label := "a", children :=[], weight := 1.0, }, Tree { label := "a", children :=[], weight := 1, }], [[1, 2], [], [1, 2], [3]], none, none, [e, f, e], [Task { due := "2026-01-01", owner := none, done := none, }, Task { due := "2026-01-02", owner := "ann", done := true, }, Task { due := "2026-01-03", owner := none, done := false, }], [Note { number := 9223372036854775807, text := "max", }, Note { number := 0, text := "zero", }]),
+    board.prune(none, "", Tree { label := "a", children :=[], weight := 1.00, }, [1, 2], false, e),
     board.work("2026-01-02", "2026-02-02", "bob", 0, "changed"),
     board.sweep("carl", true, 3),
-    board.swap(Task { due: "2026-01-09", owner: none, done: none, }, "2026-01-03", Note { number: 5, text: "five", }),
+    board.swap(Task { due := "2026-01-09", owner := none, done := none, }, "2026-01-03", Note { number := 5, text := "five", }),
 }

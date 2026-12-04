@@ -1,6 +1,6 @@
 action Order.create(number: String, lines: List<OrderLine>, tags: List<String>, note: Option<String>) new {
-    number: number,
-    lines: lines,
-    tags: tags,
-    note: note,
+    number := number,
+    lines := lines,
+    tags := tags,
+    note := note,
 }

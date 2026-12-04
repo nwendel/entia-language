@@ -12,9 +12,9 @@ action Order.shipLines(shipment: Shipment, lineIds: List<String>) fails LineNotR
     for each line in lines {
         if lineIds.contains(line.lineId) { // GAP G6: data condition on a line
             if line.status is Reserved {
-                line.status: Reserved -> Shipped { shipment: shipment, },
+                line.status: Reserved -> Shipped { shipment := shipment, },
             } else {
-                fail LineNotReserved { lineId: line.lineId, },
+                fail LineNotReserved { lineId := line.lineId, },
             },
         },
     },

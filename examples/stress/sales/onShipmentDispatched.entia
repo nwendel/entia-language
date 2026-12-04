@@ -1,4 +1,4 @@
 job onShipmentDispatched on shipping.ShipmentDispatched runs as system uses Db {
-    let order = load(event.order)?,
+    let order := load(event.order)?,
     order.shipLines(event.shipment, event.lines.map(line -> line.lineId))?,
 }

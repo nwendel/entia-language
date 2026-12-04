@@ -332,7 +332,7 @@ impl<'a> Checker<'a> {
                 } else {
                     let fields: Vec<String> = params
                         .iter()
-                        .map(|f| format!("{}: {}, ", f.name.text, f.name.text))
+                        .map(|f| format!("{} := {}, ", f.name.text, f.name.text))
                         .collect();
                     format!(" {{ {}}}", fields.concat())
                 };
@@ -965,7 +965,7 @@ impl<'b> Body<'b> {
                     stmt.span,
                     format!(
                         "inside `for each` only the loop's entity changes (`{}.dimension: From \
-                         -> To`, `{}.field = param`), with `if` and `fail`; move this out \
+                         -> To`, `{}.field := param`), with `if` and `fail`; move this out \
                          of the loop",
                         name.text, name.text
                     ),
@@ -1491,7 +1491,7 @@ impl<'b> Body<'b> {
                     self.path,
                     at.span,
                     format!(
-                        "state `{}` needs {} supplied: `{} {{ field: param, }}`",
+                        "state `{}` needs {} supplied: `{} {{ field := param, }}`",
                         state.name.text,
                         missing.join(", "),
                         state.name.text

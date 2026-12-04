@@ -2,5 +2,5 @@ action Order.keyAfterKey(lineId: String, quantity: Int) {
     if lifecycle is Draft {
         lines[lineId].status: Open -> Picked,
     },
-    lines[lineId].quantity = quantity,
+    lines[lineId].quantity := quantity,
 }

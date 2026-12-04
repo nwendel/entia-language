@@ -1,5 +1,5 @@
 action Order.cancel(reason: String) when fulfillment is Pending {
-    lifecycle: Draft | Confirmed -> Cancelled { reason: reason, },
+    lifecycle: Draft | Confirmed -> Cancelled { reason := reason, },
     for each line in lines {
         line.status: Open | Picked -> Cancelled,
     },

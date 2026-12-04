@@ -8,7 +8,7 @@ aggregate Order {
     // Owned lines with their own state (SPEC 7.14, decided, E5).
     lines: List<OrderLine>,
     // GAP G15: derived, recomputed on read.
-    total: Money = sumMoney(lines.map(line -> lineTotal(line.quantity, line.unitPrice, vatRate)), currency),
+    total: Money := sumMoney(lines.map(line -> lineTotal(line.quantity, line.unitPrice, vatRate)), currency),
 
     lifecycle: state {
         Draft {},

@@ -1,5 +1,5 @@
 action Order.confirm(at: Instant) {
     lifecycle: Placed -> Confirmed {
-        confirmedAt: at,
+        confirmedAt := at,
     },
 }

@@ -10,31 +10,31 @@
       "code": "E0225",
       "file": "Order.bad.entia",
       "line": 3,
-      "column": 25
+      "column": 27
     },
     {
       "code": "E0225",
       "file": "Order.bad.entia",
       "line": 5,
-      "column": 25
+      "column": 27
     },
     {
       "code": "E0224",
       "file": "Order.bad.entia",
       "line": 9,
-      "column": 39
+      "column": 41
     },
     {
       "code": "E0225",
       "file": "Order.bad.entia",
       "line": 11,
-      "column": 30
+      "column": 32
     },
     {
       "code": "E0222",
       "file": "Order.bad.entia",
       "line": 13,
-      "column": 37
+      "column": 39
     }
   ]
 }

@@ -1,6 +1,6 @@
 action StockItem.release(quantity: Int) fails InvalidQuantity {
     if quantity <= 0 or quantity > reserved {
-        fail InvalidQuantity { quantity: quantity, },
+        fail InvalidQuantity { quantity := quantity, },
     },
-    reserved = reserved - quantity,
+    reserved := reserved - quantity,
 }

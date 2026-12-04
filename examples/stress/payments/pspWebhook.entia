@@ -6,8 +6,8 @@ endpoint pspWebhook POST "/webhooks/psp"
     authenticated by pspSignature
     uses Db, Time
 {
-    let notice = decode<PspNotice>(request.body)?,
-    let payment = payments.paymentByKey(notice.idempotencyKey)?,
+    let notice := decode<PspNotice>(request.body)?,
+    let payment := payments.paymentByKey(notice.idempotencyKey)?,
     match notice.kind {
         Captured => if payment.status is Authorized { payment.capture(now())? },
         RefundSucceeded { refundId, reference } =>

@@ -7,17 +7,17 @@
 // while the PSP holds an authorization. Recovery is a sweep job plus the
 // webhook. None of this is visible to the model checker.
 job onOrderPlaced on sales.OrderPlaced runs as system uses Db, Http, Time {
-    let key = concat("order-", toString(event.order.id)),
-    let payment = transaction {
+    let key := concat("order-", toString(event.order.id)),
+    let payment := transaction {
         Payment.start(event.order, event.total, cardOnFile(event.order.customer)?, key)?
     },
-    let result = psp.authorize(key, event.total)?, // Http
+    let result := psp.authorize(key, event.total)?, // Http
     transaction {
-        let payment = load(payment.id)?,
+        let payment := load(payment.id)?,
         match result {
             Approved { reference, expiresAt } => payment.authorize(reference, expiresAt)?,
             Rejected { code } => payment.decline(code)?,
         }
-        emit PaymentChanged { payment: payment, order: event.order, change: toChange(result), },
+        emit PaymentChanged { payment := payment, order := event.order, change := toChange(result), },
     }
 }

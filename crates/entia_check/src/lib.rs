@@ -1100,7 +1100,7 @@ mod tests {
             [
                 (
                     "sales/Order.toPlaced.entia",
-                    "action Order.toPlaced(at: Date) {\n    lifecycle: Draft -> Placed { at: at, },\n}\n"
+                    "action Order.toPlaced(at: Date) {\n    lifecycle: Draft -> Placed { at := at, },\n}\n"
                 ),
                 (
                     "sales/Order.toGoneFromDraft.entia",
@@ -1174,64 +1174,64 @@ mod tests {
             )
         };
         assert_eq!(
-            c("{ lifecycle: Draft -> Placed { at: d, }, }"),
+            c("{ lifecycle: Draft -> Placed { at := d, }, }"),
             Vec::<&str>::new()
         );
         // Placed -> Confirmed carries `at`; `by` must be supplied.
         assert_eq!(c("{ lifecycle: Placed -> Confirmed, }"), ["E0223"]);
         assert_eq!(
-            c("{ lifecycle: Placed -> Confirmed { by: s, }, }"),
+            c("{ lifecycle: Placed -> Confirmed { by := s, }, }"),
             Vec::<&str>::new()
         );
         // Draft | Placed -> Confirmed: `at` does not carry from Draft.
         assert_eq!(
-            c("{ lifecycle: Draft | Placed -> Confirmed { by: s, }, }"),
+            c("{ lifecycle: Draft | Placed -> Confirmed { by := s, }, }"),
             ["E0223"]
         );
-        assert_eq!(c("{ lifecycle: Draft -> Placed { at: s, }, }"), ["E0226"]);
-        assert_eq!(c("{ lifecycle: Draft -> Placed { at: x, }, }"), ["E0225"]);
+        assert_eq!(c("{ lifecycle: Draft -> Placed { at := s, }, }"), ["E0226"]);
+        assert_eq!(c("{ lifecycle: Draft -> Placed { at := x, }, }"), ["E0225"]);
         assert_eq!(
-            c("{ lifecycle: Draft -> Placed { at: d, by: s, }, }"),
+            c("{ lifecycle: Draft -> Placed { at := d, by := s, }, }"),
             ["E0224"]
         );
         assert_eq!(
-            c("{ lifecycle: Draft -> Placed { at: d, at: d, }, }"),
+            c("{ lifecycle: Draft -> Placed { at := d, at := d, }, }"),
             ["E0222"]
         );
         assert_eq!(
-            c("{ lifecycle: Draft -> Placed { at: d, }, lifecycle: Placed -> Draft, }"),
+            c("{ lifecycle: Draft -> Placed { at := d, }, lifecycle: Placed -> Draft, }"),
             ["E0222"]
         );
         assert_eq!(
-            c("{ lifecycle: Draft -> Placed { at: d, }, payment: Unpaid -> Paid, }"),
+            c("{ lifecycle: Draft -> Placed { at := d, }, payment: Unpaid -> Paid, }"),
             Vec::<&str>::new()
         );
         assert_eq!(
-            c("when payment is Paid { lifecycle: Draft -> Placed { at: d, }, }"),
+            c("when payment is Paid { lifecycle: Draft -> Placed { at := d, }, }"),
             Vec::<&str>::new()
         );
         assert_eq!(
-            c("when lifecycle is Draft { lifecycle: Draft -> Placed { at: d, }, }"),
+            c("when lifecycle is Draft { lifecycle: Draft -> Placed { at := d, }, }"),
             ["E0207"]
         );
         assert_eq!(c("{ lifecycl: Draft -> Placed, }"), ["E0205"]);
         assert_eq!(c("{ lifecycle: Draft -> Plced, }"), ["E0206"]);
         // Field edits.
         assert_eq!(
-            c("{ number = s, note = s, lines.append(i), lines.remove(i), }"),
+            c("{ number := s, note := s, lines.append(i), lines.remove(i), }"),
             ["E0222"]
         );
         assert_eq!(
-            c("{ number = s, note = o, lines.append(i), }"),
+            c("{ number := s, note := o, lines.append(i), }"),
             Vec::<&str>::new()
         );
-        assert_eq!(c("{ number = i, }"), ["E0226"]);
-        assert_eq!(c("{ numbr = s, }"), ["E0224"]);
-        assert_eq!(c("{ lifecycle = s, }"), ["E0224"]);
+        assert_eq!(c("{ number := i, }"), ["E0226"]);
+        assert_eq!(c("{ numbr := s, }"), ["E0224"]);
+        assert_eq!(c("{ lifecycle := s, }"), ["E0224"]);
         assert_eq!(c("{ lines.push(i), }"), ["E0227"]);
         assert_eq!(c("{ number.append(s), }"), ["E0226"]);
         assert_eq!(c("{ lines.append(s), }"), ["E0226"]);
-        assert_eq!(c("{ note = o, number = q, }"), ["E0225"]);
+        assert_eq!(c("{ note := o, number := q, }"), ["E0225"]);
         // Parameters.
         assert_eq!(
             order_codes(
@@ -1252,32 +1252,40 @@ mod tests {
                 ),
             )
         };
-        assert_eq!(c("{ number: s, note: o, lines: l, }"), Vec::<&str>::new());
         assert_eq!(
-            c("{ number: s, note: s, lines: l, lifecycle: Placed { at: d, }, payment: Paid, }"),
+            c("{ number := s, note := o, lines := l, }"),
             Vec::<&str>::new()
         );
-        assert_eq!(c("{ number: s, lines: l, }"), ["E0223"]);
         assert_eq!(
-            c("{ number: s, note: o, lines: l, lifecycle: Placed, }"),
+            c(
+                "{ number := s, note := s, lines := l, lifecycle: Placed { at := d, }, payment: Paid, }"
+            ),
+            Vec::<&str>::new()
+        );
+        assert_eq!(c("{ number := s, lines := l, }"), ["E0223"]);
+        assert_eq!(
+            c("{ number := s, note := o, lines := l, lifecycle: Placed, }"),
             ["E0223"]
         );
-        assert_eq!(c("{ number: s, number: s, note: o, lines: l, }"), ["E0222"]);
         assert_eq!(
-            c("{ number: s, note: o, lines: l, payment: Paid, payment: Unpaid, }"),
+            c("{ number := s, number := s, note := o, lines := l, }"),
             ["E0222"]
         );
         assert_eq!(
-            c("{ number: s, note: o, lines: l, lifecycle: s, }"),
+            c("{ number := s, note := o, lines := l, payment: Paid, payment: Unpaid, }"),
+            ["E0222"]
+        );
+        assert_eq!(
+            c("{ number := s, note := o, lines := l, lifecycle := s, }"),
             ["E0224"]
         );
         assert_eq!(
-            c("{ number: Draft, note: o, lines: l, }"),
+            c("{ number: Draft, note := o, lines := l, }"),
             ["E0223", "E0224"]
         );
-        assert_eq!(c("{ number: d, note: o, lines: l, }"), ["E0226"]);
+        assert_eq!(c("{ number := d, note := o, lines := l, }"), ["E0226"]);
         assert_eq!(
-            c("{ number: s, note: o, lines: l, payment: Pending, }"),
+            c("{ number := s, note := o, lines := l, payment: Pending, }"),
             ["E0206"]
         );
         // A first state with fields must be chosen explicitly.

@@ -7,11 +7,11 @@
 // cannot grey out "Buy" for an empty shelf from the action's contract.
 action StockItem.reserve(quantity: Int) fails InvalidQuantity | OutOfStock when status is Active {
     if quantity <= 0 {
-        fail InvalidQuantity { quantity: quantity, },
+        fail InvalidQuantity { quantity := quantity, },
     } else if available < quantity {
         // GAP G6: payload values are parameters only (7.15.2); `available`
         // and `sku` are fields.
-        fail OutOfStock { sku: sku, requested: quantity, available: available, },
+        fail OutOfStock { sku := sku, requested := quantity, available := available, },
     },
-    reserved = reserved + quantity,
+    reserved := reserved + quantity,
 }

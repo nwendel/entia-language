@@ -11,7 +11,7 @@
       "code": "E0226",
       "file": "Order.edit.entia",
       "line": 2,
-      "column": 14
+      "column": 15
     },
     {
       "code": "E0226",
@@ -29,7 +29,7 @@
       "code": "E0226",
       "file": "Order.edit.entia",
       "line": 5,
-      "column": 44
+      "column": 46
     }
   ]
 }

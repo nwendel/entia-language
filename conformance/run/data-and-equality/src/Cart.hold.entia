@@ -1,4 +1,4 @@
 action Cart.hold(sku: Int, reason: String) {
-    items[sku].status: Open -> Held { reason: reason, },
-    items[sku].note = reason,
+    items[sku].status: Open -> Held { reason := reason, },
+    items[sku].note := reason,
 }

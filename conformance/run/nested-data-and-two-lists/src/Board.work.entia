@@ -1,6 +1,6 @@
 action Board.work(due: Date, since: Date, owner: String, number: Int, text: String) {
-    tasks[due].progress: Todo -> Doing { since: since, },
-    tasks[due].owner = owner,
+    tasks[due].progress: Todo -> Doing { since := since, },
+    tasks[due].owner := owner,
     tasks[due].review: Unseen -> Seen,
-    notes[number].text = text,
+    notes[number].text := text,
 }

@@ -309,7 +309,7 @@ impl<'a> Checker<'a> {
             } else {
                 (
                     format!(
-                        "`{}` is a `new` action; it creates an aggregate: write `let x = {}(...)`",
+                        "`{}` is a `new` action; it creates an aggregate: write `let x := {}(...)`",
                         action.dotted_name(),
                         action.dotted_name()
                     ),

@@ -132,6 +132,19 @@ shared/server/client placement.
   Open: values are immutable and cannot hold states, so grouping fields
   together with their states needs something else (candidate: a single
   owned `entity` field, no key, with its own states, like E5 owned lists).
+- Word-based, readable syntax over short C-style operators such as `??`
+  (Niklas, 2026-12-04).
+- `:=` sets a value, Ada-style (Niklas, 2026-12-04), so that `=` stays free
+  for comparison once expressions come. It is used everywhere source sets a
+  value: fields set by `new` (`number := number`), field edits
+  (`note := note`, `lines[k].f := p`, `line.f := p`), fields supplied to a
+  state (`Placed { placedOn := placedOn, }`), `fail` payloads, `let x :=` in
+  commands, and `Name { f := literal, }` literals. `:` stays for types and
+  dimensions: declarations, parameters, moves (`lifecycle: Draft -> Placed`)
+  and start states in `new` (`lifecycle: Draft`), since those name a
+  dimension and its states rather than set a field. The old `:` / `=` in a
+  value position is `E0100` with a fix to `:=` (SPEC §3.5). Older entries
+  below keep the syntax of their time.
 - Mandatory trailing commas; diff-stable constructs; prefix multi-line strings
   (Zig-style); parentheses for calls; pipeline `|>`; keywords over symbols.
 - No null, no exceptions: Result/Option, exhaustive match, `?` propagation,

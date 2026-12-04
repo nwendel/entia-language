@@ -11,9 +11,9 @@ query ordersAwaitingShipment(olderThan: Duration, page: Page) -> Paged<AwaitingR
       and order.lifecycle.confirmedAt < now() - olderThan
     order by order.lifecycle.confirmedAt
     select AwaitingRow {
-        order: order,
-        number: order.number,
-        openLines: count(line in order.lines where line.status is Reserved),
+        order := order,
+        number := order.number,
+        openLines := count(line in order.lines where line.status is Reserved),
     }
     page page
 }

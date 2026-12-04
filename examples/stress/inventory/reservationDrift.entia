@@ -7,12 +7,12 @@ query reservationDrift() -> List<DriftRow>
     uses Db
 {
     from StockItem as item
-    let held = sum(
+    let held := sum(
         from sales.Order as order,
              line in order.lines
         where line.sku == item.sku and line.status is Reserved
         select line.quantity
     )
     where held != item.reserved
-    select DriftRow { sku: item.sku, counter: item.reserved, held: held, }
+    select DriftRow { sku := item.sku, counter := item.reserved, held := held, }
 }

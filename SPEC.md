@@ -81,7 +81,9 @@ audit requires where match let return using may use`.
   closing quote, or end of file, is `E0002 unterminated-string`. An unknown
   escape is `E0005 invalid-escape`.
 
-2.6 **Punctuation**: `{ } ( ) < > , : . | -> == =`.
+2.6 **Punctuation**: `{ } ( ) < > , : := . | -> == =`. `:=` is one token
+(§3.5); `==` and `=` are reserved for comparisons and are not used by the
+grammar yet.
 
 2.7 Any other character is `E0001 unexpected-character`. The lexer recovers by
 skipping the character and continues, so one file can report several lexical
@@ -130,7 +132,7 @@ change_member = move | assign | list_edit | call
               | line_member | for_each | if_member | fail ;   (* E5, §7.14–§7.15 *)
 line_member   = lowerName "[" lowerName "]" "." line_change ;  (* list[key]... *)
 line_change   = lowerName ":" state_set "->" UpperName [ supplies ]
-              | lowerName "=" lowerName ;
+              | lowerName ":=" lowerName ;
 for_each      = "for" "each" lowerName "in" lowerName [ "where" tag_expr ]
                 "{" { each_member "," } "}" ;
 each_member   = lowerName "." line_change | each_if | fail ;
@@ -138,24 +140,24 @@ each_if       = "if" tag_expr "{" { each_member "," } "}"
                 [ "else" ( each_if | "{" { each_member "," } "}" ) ] ;
 if_member     = "if" tag_expr "{" { change_member "," } "}"
                 [ "else" ( if_member | "{" { change_member "," } "}" ) ] ;
-fail          = "fail" UpperName [ "{" { lowerName ":" value_ref "," } "}" ] ;
+fail          = "fail" UpperName [ "{" { lowerName ":=" value_ref "," } "}" ] ;
 value_ref     = lowerName [ "." lowerName ] ;          (* param, or x.field *)
 call          = lowerName "(" [ lowerName { "," lowerName } [ "," ] ] ")" ; (* E4, §7.13.2 *)
 move          = lowerName ":" state_set "->" UpperName [ supplies ] ;
-assign        = lowerName "=" lowerName ;                  (* field = param *)
+assign        = lowerName ":=" lowerName ;                 (* field := param *)
 list_edit     = lowerName "." lowerName "(" lowerName ")" ; (* field.append(param) *)
-new_member    = lowerName ":" lowerName                    (* field: param *)
+new_member    = lowerName ":=" lowerName                   (* field := param *)
               | lowerName ":" UpperName [ supplies ] ;     (* dimension: State *)
-supplies      = "{" { lowerName ":" lowerName "," } "}" ;  (* stateField: param *)
+supplies      = "{" { lowerName ":=" lowerName "," } "}" ; (* stateField := param *)
 
 command_decl  = "command" lowerName "(" ")" "{" { command_member "," } "}" ;
-command_member = "let" lowerName "=" UpperName "." lowerName args   (* create *)
+command_member = "let" lowerName ":=" UpperName "." lowerName args  (* create *)
               | lowerName "." lowerName args ;                      (* call *)
 args          = "(" [ literal { "," literal } [ "," ] ] ")" ;
 literal       = Integer | Decimal | String | "true" | "false"
               | lowerName                         (* a let name, or `none` *)
               | "[" [ literal { "," literal } [ "," ] ] "]"
-              | UpperName "{" { lowerName ":" literal "," } "}" ;
+              | UpperName "{" { lowerName ":=" literal "," } "}" ;
 
 transitions   = "transitions" "{" { transition "," } "}" ;
 transition    = lowerName ":" state_set "->" UpperName [ "when" tag_expr ] ;
@@ -175,11 +177,11 @@ atom          = lowerName "is" state_set | "true" | "false"
 only in the position right after an action's parameter list. From E5,
 `if`, `for` (before `each`) and `fail` (before a name) start a body member
 of that kind unless the member is a change of a field or dimension with
-that name (the next token is `:`, `=`, `.`, `(` or `[`); `else`, `each`,
+that name (the next token is `:`, `:=`, `=`, `.`, `(` or `[`); `else`, `each`,
 `key`, `fails`, `all`, `any` and `no` are markers only in the positions the
 grammar gives them. None of them is a keyword, so existing names stay
 valid. A `new_member`
-whose value is a lowerName sets a field; one whose value is an UpperName
+written with `:=` sets a field; one written with `:` and an UpperName
 chooses a dimension's start state.
 
 3.0 A state dimension is written like a field whose type is a `state { ... }`
@@ -226,6 +228,21 @@ are skipped by the parser without further diagnostics (cascade collapsing,
   rewrites the name into the expected class (`money` -> `Money`,
   `AlwaysHolds` -> `alwaysHolds`). A declaration whose name is wrong is not
   declared, and uses of the file's name are not reported as unknown.
+
+3.5 **Setting a value.** `:=` sets a value; `:` gives a type or names a
+dimension. Every place that sets a value uses `:=`: a field set by a `new`
+action (`number := number`), a field edit (`note := note`, also
+`lines[key].field := param` and `line.field := param`), a field supplied
+to a state (`Placed { placedOn := placedOn, }`), a field of a `fail`
+payload (`fail NotPicked { lineId := line.lineId, }`), a `let` in a command
+(`let order := Order.create(...)`), and a field of a `Name { }` literal
+(`OrderLine { lineId := "L1", }`). Declarations keep `:` (`placedOn:
+Date`, `lifecycle: state { ... }`, parameters), and so do a move
+(`lifecycle: Draft -> Placed`) and a start state in a `new` action
+(`lifecycle: Draft`): they name a dimension and its states, they do not
+set a field. `=` is left free for comparison. Where only a value can be
+set, a `:` or `=` in place of `:=` is `E0100` with a `fix` that replaces
+it with `:=`.
 
 ## 4. Kinds in the aggregates track
 
@@ -395,7 +412,7 @@ first in `related`) and parameter types follow §5.2. Wherever an action body
 uses a lowerName as a value, it names a parameter (`E0225
 unknown-parameter`, with a `fix` to the closest parameter name as in §5.2).
 
-7.12.2 **Field edits** (change actions). `f = p` sets the top-level field
+7.12.2 **Field edits** (change actions). `f := p` sets the top-level field
 `f` to parameter `p`; `f.append(p)` adds `p` to the list field `f`;
 `f.remove(p)` removes it. The field must be a top-level field of the aggregate
 (`E0224 unknown-field`, at the field name, with a closest-name `fix`; naming
@@ -407,7 +424,7 @@ be the element type `T` (`E0226 type-mismatch`, at the parameter, with the
 required type in `expected` and the parameter's type in `found`). Types are
 compared by name and arguments.
 
-7.12.3 **Moves** (change actions). A move `d: A | B -> C [{ field: param, }]`
+7.12.3 **Moves** (change actions). A move `d: A | B -> C [{ field := param, }]`
 moves dimension `d` from one of the source states to the target state. An
 action has at most one move per dimension and edits each field at most once
 (`E0222 conflicting-change`, at the second one). The target state's fields
@@ -435,7 +452,7 @@ draft. When no source has `f`, or one has it with another type, the field is
 said. An `Option<T>` never carries into a `T`.
 
 7.12.4 **Creation.** A `new` action constructs an aggregate. Its body sets
-every top-level field exactly once (`f: p`, typed as in §7.12.2; a missing
+every top-level field exactly once (`f := p`, typed as in §7.12.2; a missing
 field is `E0223` at the action's name; a repeated one `E0222`) and may
 choose the start state of each dimension at most once (`d: State { field:
 param, }`, `E0222` when repeated). A start state's fields must all be
@@ -527,12 +544,12 @@ It uses the action syntax with the marker `private` in front:
 ```
 // sales/Order.stopFulfillment.entia
 private action Order.stopFulfillment(note: String) {
-    fulfillment: Picking | Packed -> Stopped { note: note, },
+    fulfillment: Picking | Packed -> Stopped { note := note, },
 }
 
 // sales/Order.cancel.entia
 action Order.cancel(reason: String) when lifecycle is Placed {
-    lifecycle: Placed -> Cancelled { reason: reason, },
+    lifecycle: Placed -> Cancelled { reason := reason, },
     stopFulfillment(reason),
 }
 ```
@@ -697,7 +714,7 @@ that address one entity of an owned list by a parameter of the key's type
 - `lines[p].d: S -> T [supplies]` moves dimension `d` of that entity, like
   a move (§7.12.3) on the entity's dimensions and state fields (`E0205`,
   `E0206`, `E0222`, `E0223`, `E0224`).
-- `lines[p].f = q` sets the entity's top-level field `f` (§7.12.2 rules;
+- `lines[p].f := q` sets the entity's top-level field `f` (§7.12.2 rules;
   `E0224` for an unknown field). Setting the key is reserved (`E0900`,
   construct `assign key`).
 
@@ -716,7 +733,7 @@ an append is a later step). An existing key makes the action fail with
 `DuplicateKey`. On an owned list, `lines.remove(p)` takes a parameter of the
 key's type and removes the entity with that key in whatever state it is
 (`NotFound` when there is none). Replacing an owned list in a change action
-(`lines = p`) is reserved (`E0900`, construct `assign owned list`).
+(`lines := p`) is reserved (`E0900`, construct `assign owned list`).
 
 Along one branch path (§7.14.6), and together with what the action calls
 (§7.13.3), an owned list gets at most one of: members by key, one `append`,
@@ -735,7 +752,7 @@ parameter). Its members are:
   when their source sets are disjoint (`E0222` when they overlap), so
   `x.status: Picked -> Shipped, x.status: Open -> Cancelled,` is one
   mapping. Every move reads the tag before the step.
-- `x.f = p`: sets a field of the entity.
+- `x.f := p`: sets a field of the entity.
 - `if` (§7.14.6) and `fail` (§7.15.2).
 
 Anything else inside `for each` (aggregate moves and edits, members by key,
@@ -822,7 +839,7 @@ failures are never declared or raised by hand; naming one after `fails` or
 a client can show before trying (a disabled button with its reason);
 explicit failures are known only by trying.
 
-7.15.2 **`fail`.** The body member `fail Name [{ field: value, }]` makes the
+7.15.2 **`fail`.** The body member `fail Name [{ field := value, }]` makes the
 action fail with the failure `Name` (an UpperName). It is meant inside `if`
 and `for each`; an action whose every run reaches a `fail` is dead
 (`W0302`). Inside `for each`, the action fails if any entity reaches a
@@ -862,7 +879,7 @@ seen (§12). Loading, parameters, `requires`, results and events come later.
 ```
 // sales/demoOrder.entia
 command demoOrder() {
-    let order = Order.create("A-1001", [OrderLine { lineId: "L1", quantity: 3, },]),
+    let order := Order.create("A-1001", [OrderLine { lineId := "L1", quantity := 3, },]),
     order.confirm(),
     order.pickLine("L1"),
     order.ship(),
@@ -880,7 +897,7 @@ syntax error reports no `E0240` (cascade, §3.4).
 
 7.16.2 **Members** run in the order written (§12.2). There are two forms:
 
-- `let x = Aggregate.name(args)` creates an aggregate with a `new` action
+- `let x := Aggregate.name(args)` creates an aggregate with a `new` action
   and names it `x`. `Aggregate` must be an aggregate of the program
   (`E0218`) and `name` one of its `new` actions (`E0228`, at the name, with
   a `fix` to the closest `new` action). Let names are unique within the
@@ -917,7 +934,7 @@ type in `expected`):
 | `none` | `Option<T>` |
 | a literal that fits `T` | `Option<T>` (the option then holds it) |
 | `[a, b]` | `List<T>` when every element fits `T` |
-| `Name { field: literal, }` | the value or entity `Name` |
+| `Name { field := literal, }` | the value or entity `Name` |
 | a let name `x` | the aggregate that `x` names: a reference to it (§4.2) |
 
 A let name is looked up whatever the parameter's type (`E0240`, `E0244`).
@@ -963,7 +980,7 @@ errors.
   includes its parameters, marker and `when` guard), a state dimension, a
   state (`Placed {`, its fields, `},`), a `transitions` block, an invariant,
   an `if` or `for each` block, and a move, start state or `fail` that
-  supplies fields (`lifecycle: Placed -> Confirmed {`, `confirmedBy: by,`,
+  supplies fields (`lifecycle: Placed -> Confirmed {`, `confirmedBy := by,`,
   `},`) open `{` at the end of their header line, put each member on its own
   line ending with `,`, and close with `}` on its own line (followed by `,`
   when the construct is itself a member). An empty body is written open, the
@@ -979,7 +996,8 @@ errors.
 - Spacing inside a line: one space between tokens, except none before `,`
   `:` `)` `<` `>` `.`, none after `(` `<` `.`, none before a `(` that follows
   a name (`Order.confirm(by: User)`, `lines.append(line)`; `not (a is B)`
-  keeps its space), and none inside `()`; a `[` has no space before
+  keeps its space), and none inside `()`; `:=` has a space on both sides
+  (`note := note`); a `[` has no space before
   it except after a `,`. The trailing comma of a parameter list, of an
   argument list and of a `[ ]` list is dropped (§3.2.1, §7.16.3).
 - Aggregate members are ordered fields, state dimensions, `transitions`,
@@ -1177,7 +1195,7 @@ Move      ::= (dim : DimIndex, sources : [StateIndex], target : StateIndex)
 Stmt      ::= Move Move                                -- inside ForEach: of the loop's entity, a filter
             | Call ActionIndex
             | Line (list : ListIndex, dim : DimIndex, sources : [StateIndex], target : StateIndex)
-            | Touch ListIndex                          -- list[key].field = param
+            | Touch ListIndex                          -- list[key].field := param
             | Append ListIndex | Remove ListIndex
             | ForEach (list : ListIndex, body : [Stmt])
             | If (cond : TagExpr, then : [Stmt], else : [Stmt])
@@ -1396,7 +1414,7 @@ files exit with 2.
 12.2 **A command run.** A run starts with no aggregates. The members of
 the command run in order (§7.16.2):
 
-- `let x = Aggregate.name(args)` runs the `new` action: the new aggregate
+- `let x := Aggregate.name(args)` runs the `new` action: the new aggregate
   gets the next id of its aggregate, `Aggregate/1`, `Aggregate/2`, ...,
   counted per aggregate and per run; every field is set from the
   arguments, and every dimension is in the action's start state
@@ -1422,7 +1440,7 @@ followed in order, and the first thing that fails decides the failure:
      `NotEnabled`. Otherwise `d` becomes `T`, its fields taken from the
      arguments, or carried from `a`'s state of `d` (§7.12.3), as an
      option where §7.12.3.1 says so.
-   - `f = p` sets the field; when `f` is an `Option<T>` and `p` a `T`, the
+   - `f := p` sets the field; when `f` is an `Option<T>` and `p` a `T`, the
      option holds `p`. `f.append(p)` adds `p` at the end of the list.
      `f.remove(p)` removes the first element equal to `p` (§12.3.1); when
      no element is equal, the list stays as it is.

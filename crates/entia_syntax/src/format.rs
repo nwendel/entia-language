@@ -674,13 +674,13 @@ value Tag { // open
 
     #[test]
     fn actions() {
-        let input = "action  Order.confirm ( by :User , n:List< Int >, ) when s is A|B{s:A->C{f:by,},n=m,lines . append ( line ),}";
+        let input = "action  Order.confirm ( by :User , n:List< Int >, ) when s is A|B{s:A->C{f:=by,},n:=m,lines . append ( line ),}";
         let expected = "\
 action Order.confirm(by: User, n: List<Int>) when s is A | B {
     s: A -> C {
-        f: by,
+        f := by,
     },
-    n = m,
+    n := m,
     lines.append(line),
 }
 ";
@@ -691,8 +691,8 @@ action Order.confirm(by: User, n: List<Int>) when s is A | B {
             "action O.purge() delete when not (s is A)\n"
         );
         assert_eq!(
-            fmt("action O.place(c:C)new{c:c,s:A{x:c,},t:B,}"),
-            "action O.place(c: C) new {\n    c: c,\n    s: A {\n        x: c,\n    },\n    t: B,\n}\n"
+            fmt("action O.place(c:C)new{c:=c,s:A{x:=c,},t:B,}"),
+            "action O.place(c: C) new {\n    c := c,\n    s: A {\n        x := c,\n    },\n    t: B,\n}\n"
         );
         assert_eq!(fmt("action O.touch() {}"), "action O.touch() {\n}\n");
         assert_eq!(
@@ -703,19 +703,19 @@ action Order.confirm(by: User, n: List<Int>) when s is A | B {
 
     #[test]
     fn lines_logic_and_failure() {
-        let input = "action  Order.ship( id:String )fails A|B when no lines . status is Open{lines [ id ] . status:Open->Picked{by:id,},lines[id].n=id,for each line in lines where line.status is Picked{line.status:Picked->Shipped,if line.status is Open{fail A{lineId:line . lineId,by:id,},},},if all lines.status is Shipped{s:A->B,}else if s is C{fail B,}else{},if s is A{},lines.remove(id),}";
+        let input = "action  Order.ship( id:String )fails A|B when no lines . status is Open{lines [ id ] . status:Open->Picked{by:=id,},lines[id].n:=id,for each line in lines where line.status is Picked{line.status:Picked->Shipped,if line.status is Open{fail A{lineId:=line . lineId,by:=id,},},},if all lines.status is Shipped{s:A->B,}else if s is C{fail B,}else{},if s is A{},lines.remove(id),}";
         let expected = "\
 action Order.ship(id: String) fails A | B when no lines.status is Open {
     lines[id].status: Open -> Picked {
-        by: id,
+        by := id,
     },
-    lines[id].n = id,
+    lines[id].n := id,
     for each line in lines where line.status is Picked {
         line.status: Picked -> Shipped,
         if line.status is Open {
             fail A {
-                lineId: line.lineId,
-                by: id,
+                lineId := line.lineId,
+                by := id,
             },
         },
     },
@@ -792,9 +792,9 @@ action Order.ship(id: String) fails A | B when no lines.status is Open {
         );
         assert_eq!(
             fmt_missing_commas(
-                "action Order.ship(at: String) {\n    if all lines.status is Picked { s: A -> B { at: at } }\n    for each l in lines { l.status: Picked -> Shipped }\n}\n"
+                "action Order.ship(at: String) {\n    if all lines.status is Picked { s: A -> B { at := at } }\n    for each l in lines { l.status: Picked -> Shipped }\n}\n"
             ),
-            "action Order.ship(at: String) {\n    if all lines.status is Picked {\n        s: A -> B {\n            at: at,\n        },\n    },\n    for each l in lines {\n        l.status: Picked -> Shipped,\n    },\n}\n"
+            "action Order.ship(at: String) {\n    if all lines.status is Picked {\n        s: A -> B {\n            at := at,\n        },\n    },\n    for each l in lines {\n        l.status: Picked -> Shipped,\n    },\n}\n"
         );
     }
 

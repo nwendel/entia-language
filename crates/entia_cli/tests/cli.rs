@@ -201,7 +201,7 @@ fn fix_migrates_transitions_into_action_files() {
     );
     assert_eq!(
         std::fs::read_to_string(dir.join("work/Task.toDone.entia")).unwrap(),
-        "action Task.toDone(note: String) {\n    lifecycle: Open -> Done {\n        note: note,\n    },\n}\n"
+        "action Task.toDone(note: String) {\n    lifecycle: Open -> Done {\n        note := note,\n    },\n}\n"
     );
     assert_eq!(entia(&["check", path]).0, 0);
     // An existing file stops the migration before anything is written.
@@ -288,12 +288,12 @@ fn run_escapes_strings_as_the_spec_says() {
     std::fs::write(dir.join("B.entia"), "aggregate B {\n    t: String,\n}\n").unwrap();
     std::fs::write(
         dir.join("B.open.entia"),
-        "action B.open(t: String) new {\n    t: t,\n}\n",
+        "action B.open(t: String) new {\n    t := t,\n}\n",
     )
     .unwrap();
     std::fs::write(
         dir.join("c.entia"),
-        "command c() {\n    let b = B.open(\"a\\u{d}b\\tc\\nd\\u{1f}e\\\"f\\\\g\"),\n}\n",
+        "command c() {\n    let b := B.open(\"a\\u{d}b\\tc\\nd\\u{1f}e\\\"f\\\\g\"),\n}\n",
     )
     .unwrap();
     let (code, out) = entia(&["run", dir.to_str().unwrap(), "c", "--compact"]);

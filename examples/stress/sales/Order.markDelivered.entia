@@ -1,5 +1,5 @@
 // GAP G1: a shipment is delivered, but an order with two shipments is
 // "delivered" only when every shipment is. That fact lives in shipping.
 action Order.markDelivered(at: Instant) {
-    fulfillment: Shipped -> Delivered { deliveredAt: at, },
+    fulfillment: Shipped -> Delivered { deliveredAt := at, },
 }

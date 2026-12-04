@@ -6,7 +6,7 @@ aggregate StockItem {
     onHand: Int,
     reserved: Int,
     // GAP G15: a derived field, never stored, never edited by an action.
-    available: Int = onHand - reserved,
+    available: Int := onHand - reserved,
 
     status: state {
         Active {},

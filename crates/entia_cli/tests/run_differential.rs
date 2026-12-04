@@ -159,7 +159,7 @@ impl Gen<'_> {
         let target = self.rng.below(d.states.len());
         let carries = sources.iter().all(|s| d.states[*s].1);
         let supply = if d.states[target].1 && !(carries && self.rng.chance(50)) {
-            " { why: s, }"
+            " { why := s, }"
         } else {
             ""
         };
@@ -217,10 +217,10 @@ impl Gen<'_> {
         self.fail_count += 1;
         used.fails.push(name.clone());
         match (entity, self.rng.below(3)) {
-            (true, 0) => format!("fail {name} {{ id: x.id, qty: x.qty, }}"),
-            (true, 1) => format!("fail {name} {{ price: x.price, note: x.note, s: s, }}"),
+            (true, 0) => format!("fail {name} {{ id := x.id, qty := x.qty, }}"),
+            (true, 1) => format!("fail {name} {{ price := x.price, note := x.note, s := s, }}"),
             (_, 0) => format!("fail {name}"),
-            _ => format!("fail {name} {{ s: s, m: m, o: o, }}"),
+            _ => format!("fail {name} {{ s := s, m := m, o := o, }}"),
         }
     }
 
@@ -248,7 +248,7 @@ impl Gen<'_> {
                 2 => {
                     let (field, value) = self.entity_edit();
                     if fields.insert(field) {
-                        let _ = writeln!(out, "{indent}x.{field} = {value},");
+                        let _ = writeln!(out, "{indent}x.{field} := {value},");
                     }
                 }
                 3 | 4 if depth > 0 => {
@@ -307,7 +307,7 @@ impl Gen<'_> {
                         _ => ("price", "m"),
                     };
                     if used.fields.insert(field) {
-                        let _ = writeln!(out, "{indent}{field} = {value},");
+                        let _ = writeln!(out, "{indent}{field} := {value},");
                     }
                 }
                 3 => {
@@ -340,7 +340,7 @@ impl Gen<'_> {
                             } else {
                                 let (field, value) = self.entity_edit();
                                 if used.keyed[at].2.insert(field) {
-                                    let _ = writeln!(out, "{indent}{list}[k].{field} = {value},");
+                                    let _ = writeln!(out, "{indent}{list}[k].{field} := {value},");
                                 }
                             }
                         }
@@ -483,7 +483,7 @@ const INTS: [&str; 5] = ["0", "1", "2", "1_000", "9223372036854775807"];
 
 fn money(rng: &mut Rng) -> String {
     format!(
-        "Money {{ amount: {}, currency: {}, }}",
+        "Money {{ amount := {}, currency := {}, }}",
         rng.pick(&DECIMALS),
         rng.pick(&["\"EUR\"", "\"SEK\""])
     )
@@ -504,7 +504,7 @@ fn line(rng: &mut Rng, key: Key, k: usize) -> String {
         rng.pick(&TEXTS)
     };
     format!(
-        "Line {{ id: {}, qty: {}, note: {note}, price: {}, limit: {}, }}",
+        "Line {{ id := {}, qty := {}, note := {note}, price := {}, limit := {}, }}",
         key_literal(rng, key, k),
         rng.pick(&INTS),
         rng.pick(&DECIMALS),
@@ -587,14 +587,14 @@ fn program(rng: &mut Rng, dir: &Path) -> Vec<(String, Vec<String>)> {
     for list in &shape.lists {
         let _ = write!(create, ", {list}: List<Line>");
     }
-    create.push_str(") new {\n    title: title,\n    total: total,\n    limit: limit,\n    tags: tags,\n    amounts: amounts,\n    price: price,\n    friend: friend,\n");
+    create.push_str(") new {\n    title := title,\n    total := total,\n    limit := limit,\n    tags := tags,\n    amounts := amounts,\n    price := price,\n    friend := friend,\n");
     for list in &shape.lists {
-        let _ = writeln!(create, "    {list}: {list},");
+        let _ = writeln!(create, "    {list} := {list},");
     }
     for d in &shape.dims {
         if rng.chance(40) {
             let (state, why) = &d.states[rng.below(d.states.len())];
-            let supply = if *why { " { why: title, }" } else { "" };
+            let supply = if *why { " { why := title, }" } else { "" };
             let _ = writeln!(create, "    {}: {state}{supply},", d.name);
         }
     }
@@ -663,7 +663,7 @@ fn program(rng: &mut Rng, dir: &Path) -> Vec<(String, Vec<String>)> {
             let mut text = String::new();
             let _ = write!(
                 text,
-                "let a{l} = Agg.create({}, {}, {}, {}, {}, {}, {friend}",
+                "let a{l} := Agg.create({}, {}, {}, {}, {}, {}, {friend}",
                 rng.pick(&TEXTS),
                 rng.pick(&DECIMALS),
                 option_int(rng),

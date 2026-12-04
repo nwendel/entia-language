@@ -1,8 +1,8 @@
 command demo() {
-    let order = Order.create("A", none, [OrderLine { lineId: "L1", quantity 3, }, 4]),
+    let order := Order.create("A", none, [OrderLine { lineId := "L1", quantity 3, }, 4]),
     order.place("2026-11-30"),
     order.place(,),
     order place("2026-11-30"),
-    let other = Order.create("B", none, [OrderLine { lineId: "L1", quantity: 3 }]),
+    let other := Order.create("B", none, [OrderLine { lineId := "L1", quantity := 3 }]),
     other.place("2026-11-30")
 }

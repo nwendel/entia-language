@@ -88,27 +88,31 @@ aggregate Order {
 ## Actions: the only way to create, change and delete
 
 Every mutation is an `action`, one per file, named `Aggregate.name` and stored
-next to the aggregate's file (no per-aggregate folder):
+next to the aggregate's file (no per-aggregate folder). A value is set
+with `:=` (`number := number`, `{ placement := placement, }`,
+`let order := ...`); `:` gives a type or names a dimension
+(`number: String`, `lifecycle: Draft -> Placed`), and `=` is kept for
+comparisons:
 
 ```
 // sales/Order.open.entia
 action Order.open(number: String) new {
-    number: number,
+    number := number,
 }
 
 // sales/Order.place.entia
 action Order.place(placement: Placement) {
-    lifecycle: Draft -> Placed { placement: placement, },
+    lifecycle: Draft -> Placed { placement := placement, },
 }
 
 // sales/Order.cancel.entia
 action Order.cancel(reason: String) when payment is Unpaid {
-    lifecycle: Placed -> Cancelled { reason: reason, },
+    lifecycle: Placed -> Cancelled { reason := reason, },
 }
 
 // sales/Order.capture.entia
 action Order.capture(at: Instant) when lifecycle is Placed {
-    payment: Unpaid -> Captured { capturedAt: at, },
+    payment: Unpaid -> Captured { capturedAt := at, },
 }
 
 // sales/Order.purge.entia
@@ -119,17 +123,17 @@ action Order.purge() delete when lifecycle is Cancelled
   `action Order.cancel` (`E0213` otherwise), the aggregate must exist (`E0218`)
   and its file must be in the same folder (`E0219`).
 - A change action holds moves (`dimension: From | Other -> To`) and field
-  edits (`field = param`, `list.append(param)`, `list.remove(param)`). It may
+  edits (`field := param`, `list.append(param)`, `list.remove(param)`). It may
   move several dimensions at once, but each only once. Its `when` guard may
   only talk about dimensions it does not move (`E0207`).
 - Fields of the target state that exist with the same name and type in
   every source state carry over (`Cancelled` keeps `placement` above). Every
   other target field must be supplied from a parameter:
-  `To { field: param, }` (`E0223` names the missing ones).
+  `To { field := param, }` (`E0223` names the missing ones).
 - Values in a body are parameters only, of a fitting type (`E0225`,
   `E0226`); expressions come later.
 - A `new` action sets every top-level field and may pick a start state per
-  dimension (`lifecycle: Placed { placement: p, }`); unmentioned dimensions
+  dimension (`lifecycle: Placed { placement := p, }`); unmentioned dimensions
   start in their first state. The model checker starts from the start states
   of all `new` actions (or the first states if there are none).
 - A `delete` action has no body and only an optional `when`.
@@ -189,7 +193,7 @@ action Order.pickLine(lineId: String) when lifecycle is Confirmed {
 action Order.ship(clerk: String) fails LineNotReady when lifecycle is Confirmed {
     for each line in lines {
         if line.status is Open {
-            fail LineNotReady { lineId: line.lineId, by: clerk, },
+            fail LineNotReady { lineId := line.lineId, by := clerk, },
         },
         line.status: Picked -> Shipped,
     },
@@ -204,13 +208,13 @@ action Order.ship(clerk: String) fails LineNotReady when lifecycle is Confirmed 
   owned lists may have at most 8 entity tags together (the product of the
   state counts of the entity's dimensions; `E0900` beyond that).
 - One entity by key: `lines[key].dimension: From -> To` and
-  `lines[key].field = param`. One key per list per action (`E0234`).
+  `lines[key].field := param`. One key per list per action (`E0234`).
   `lines.append(entity)` adds one in its first states, `lines.remove(key)`
   removes one. An owned list gets one kind of change per action (`E0222`).
 - Every entity: `for each x in lines [where condition] { ... }`. Inside,
   only `x` changes (`E0235`): `x.dimension: From -> To` is a filter (other
   entities are left alone), several moves of one dimension need disjoint
-  sources, plus `x.field = param`, `if` and `fail`.
+  sources, plus `x.field := param`, `if` and `fail`.
 - Read entity states with `all lines.d is S`, `any lines.d is S`,
   `no lines.d is S`, in `when`, `if` and invariants. Inside `for each`,
   `x.d is S` reads the current entity. A plain `status is Open` at the
@@ -220,7 +224,7 @@ action Order.ship(clerk: String) fails LineNotReady when lifecycle is Confirmed 
   the step, and may mention dimensions the action moves. A dimension changes
   once along each branch (`E0222`). No calls inside `if`, no conditions on
   data yet (`E0900`).
-- Failure: `fail Name { field: param, }` makes the whole action do nothing
+- Failure: `fail Name { field := param, }` makes the whole action do nothing
   and return that failure. List every failure in the header: `fails A | B`
   before `when` (`E0238` with a fix when one is missing, `W0304` for one
   nothing raises). The same name always has the same payload (`E0237`).
@@ -241,7 +245,7 @@ and look at the result (SPEC.md §7.16, §12).
 ```
 // sales/shipOrder.entia
 command shipOrder() {
-    let order = Order.create("A-1001", [OrderLine { lineId: "L1", quantity: 3, }], ["web"], none),
+    let order := Order.create("A-1001", [OrderLine { lineId := "L1", quantity := 3, }], ["web"], none),
     order.confirm("2026-11-30T10:00:00Z"),
     order.pickLine("L1"),
     order.ship(),
@@ -249,12 +253,12 @@ command shipOrder() {
 ```
 
 - One command per file, named after it (`shipOrder.entia`), in any folder.
-- `let x = Aggregate.newAction(args)` creates; `x.action(args)` calls a
+- `let x := Aggregate.newAction(args)` creates; `x.action(args)` calls a
   public change or delete action. Nothing else is allowed in the body.
   After a delete action, `x` cannot be used again.
 - Arguments match the action's parameters by position. Literals: `3`,
   `12.50`, `"text"`, `true`, `false`, `none` (an empty `Option`), `[a, b]`
-  (a `List`), `Name { field: literal, }` (a value or an entity, every field
+  (a `List`), `Name { field := literal, }` (a value or an entity, every field
   given), and a let name where the parameter is an aggregate (a reference).
   A `Date` is written `"2026-11-30"`, an `Instant` `"2026-11-30T10:00:00Z"`.
   A plain literal is fine for an `Option` parameter. There are no negative

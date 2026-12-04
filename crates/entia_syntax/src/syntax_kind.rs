@@ -25,6 +25,7 @@ pub enum SyntaxKind {
     RightAngle,
     Comma,
     Colon,
+    ColonEquals,
     Dot,
     Pipe,
     Arrow,
@@ -61,13 +62,13 @@ pub enum SyntaxKind {
     PrivateMarker,
     /// `name(arg, ...)`: a call of a private action (SPEC.md §7.13.2).
     Call,
-    /// `d: A | B -> C { field: param, }` in a change action.
+    /// `d: A | B -> C { field := param, }` in a change action.
     Move,
-    /// `{ field: param, }` after a move or a start state.
+    /// `{ field := param, }` after a move or a start state.
     Supplies,
-    /// `field: param` inside supplies, or a field set by a `new` action.
+    /// `field := param` inside supplies, or a field set by a `new` action.
     FieldInit,
-    /// `field = param`.
+    /// `field := param`.
     Assign,
     /// `field.append(param)`.
     ListEdit,
@@ -108,7 +109,7 @@ pub enum SyntaxKind {
     ParenExpr,
     /// `command name() { ... }` (SPEC.md §7.16).
     CommandDecl,
-    /// `let x = Aggregate.name(args)` in a command.
+    /// `let x := Aggregate.name(args)` in a command.
     LetMember,
     /// `x.name(args)` in a command.
     CallMember,
@@ -118,15 +119,15 @@ pub enum SyntaxKind {
     Literal,
     /// `[literal, ...]`.
     ListLiteral,
-    /// `Name { field: literal, }`.
+    /// `Name { field := literal, }`.
     RecordLiteral,
-    /// `field: literal` in a record literal.
+    /// `field := literal` in a record literal.
     RecordField,
     /// A member or construct that holds a syntax error; dropped from checks.
     Error,
 }
 
-const ALL: [SyntaxKind; 82] = {
+const ALL: [SyntaxKind; 83] = {
     use SyntaxKind::*;
     [
         Whitespace,
@@ -148,6 +149,7 @@ const ALL: [SyntaxKind; 82] = {
         RightAngle,
         Comma,
         Colon,
+        ColonEquals,
         Dot,
         Pipe,
         Arrow,
@@ -268,6 +270,7 @@ impl From<TokenKind> for SyntaxKind {
             TokenKind::RightAngle => SyntaxKind::RightAngle,
             TokenKind::Comma => SyntaxKind::Comma,
             TokenKind::Colon => SyntaxKind::Colon,
+            TokenKind::ColonEquals => SyntaxKind::ColonEquals,
             TokenKind::Dot => SyntaxKind::Dot,
             TokenKind::Pipe => SyntaxKind::Pipe,
             TokenKind::Arrow => SyntaxKind::Arrow,

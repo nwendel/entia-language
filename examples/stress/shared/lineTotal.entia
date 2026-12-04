@@ -1,9 +1,9 @@
 // GAP G9: rounding is a business rule (per line, half-even, 2 decimals for SEK)
 // and has to be written somewhere; Decimal has no declared rounding contract.
 function lineTotal(quantity: Int, unitPrice: Money, vatRate: Decimal) -> Money {
-    let net = unitPrice.amount * toDecimal(quantity),
+    let net := unitPrice.amount * toDecimal(quantity),
     Money {
-        amount: round(net * (1 + vatRate), 2, HalfEven),
-        currency: unitPrice.currency,
+        amount := round(net * (1 + vatRate), 2, HalfEven),
+        currency := unitPrice.currency,
     }
 }

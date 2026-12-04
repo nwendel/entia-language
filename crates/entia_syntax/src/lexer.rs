@@ -113,6 +113,8 @@ pub enum TokenKind {
     RightAngle,
     Comma,
     Colon,
+    /// `:=`, which sets a value (SPEC.md §2.6).
+    ColonEquals,
     Dot,
     Pipe,
     Arrow,
@@ -257,6 +259,11 @@ impl Lexer<'_> {
                 self.bump();
                 self.bump();
                 TokenKind::Arrow
+            }
+            ':' if self.peek(1) == Some('=') => {
+                self.bump();
+                self.bump();
+                TokenKind::ColonEquals
             }
             '=' if self.peek(1) == Some('=') => {
                 self.bump();
@@ -503,11 +510,31 @@ mod tests {
     fn arrow_and_punctuation() {
         use TokenKind::*;
         assert_eq!(
-            kinds("a: A | B -> C, List<Int>{}().=="),
+            kinds("a: A | B -> C, List<Int>{}().== b := c=:"),
             [
-                LowerName, Colon, UpperName, Pipe, UpperName, Arrow, UpperName, Comma, UpperName,
-                LeftAngle, UpperName, RightAngle, LeftBrace, RightBrace, LeftParen, RightParen,
-                Dot, EqualEqual
+                LowerName,
+                Colon,
+                UpperName,
+                Pipe,
+                UpperName,
+                Arrow,
+                UpperName,
+                Comma,
+                UpperName,
+                LeftAngle,
+                UpperName,
+                RightAngle,
+                LeftBrace,
+                RightBrace,
+                LeftParen,
+                RightParen,
+                Dot,
+                EqualEqual,
+                LowerName,
+                ColonEquals,
+                LowerName,
+                Equals,
+                Colon
             ]
         );
     }

@@ -1,6 +1,6 @@
 action StockItem.discontinue(since: Date) fails StillReserved {
     if reserved > 0 {
-        fail StillReserved { reserved: reserved, },
+        fail StillReserved { reserved := reserved, },
     },
-    status: Active -> Discontinued { since: since, },
+    status: Active -> Discontinued { since := since, },
 }

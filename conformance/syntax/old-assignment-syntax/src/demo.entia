@@ -1,0 +1,5 @@
+command demo() {
+    let order = Order.create("A-1", []),
+    order.place("now"),
+    let other := Order.create("A-2", [Line { id: "L1", }]),
+}

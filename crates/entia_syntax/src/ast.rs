@@ -1203,7 +1203,7 @@ mod tests {
     #[test]
     fn lowers_actions() {
         let file = lower_text(
-            "action Order.confirm(by: User) when p is A {\n    s: A | B -> C { f: by, },\n    n = by,\n    lines.append(by),\n}\n",
+            "action Order.confirm(by: User) when p is A {\n    s: A | B -> C { f := by, },\n    n := by,\n    lines.append(by),\n}\n",
         );
         let a = file.action.unwrap();
         assert_eq!(a.dotted_name(), "Order.confirm");
@@ -1218,7 +1218,7 @@ mod tests {
             &a.body[2].kind,
             StmtKind::Edit(FieldEdit::List { operation, .. }) if operation.text == "append"
         ));
-        let file = lower_text("action Order.place(c: C) new { c: c, s: A { x: c, }, }");
+        let file = lower_text("action Order.place(c: C) new { c := c, s: A { x := c, }, }");
         let a = file.action.unwrap();
         assert_eq!(a.kind, ActionKind::New);
         assert_eq!(a.inits[0].field.text, "c");
@@ -1233,7 +1233,7 @@ mod tests {
     #[test]
     fn lowers_lines_logic_and_failure() {
         let file = lower_text(
-            "action Order.ship(id: String) fails NotReady | Empty when no lines.status is Open {\n    lines[id].status: Open -> Picked,\n    lines[id].quantity = id,\n    for each line in lines where line.status is Picked {\n        line.status: Picked -> Shipped,\n        if line.status is Open { fail NotReady { lineId: line.lineId, by: id, }, },\n    },\n    if all lines.status is Shipped { s: A -> B, } else if s is C { fail Empty, } else { t: A -> B, },\n}\n",
+            "action Order.ship(id: String) fails NotReady | Empty when no lines.status is Open {\n    lines[id].status: Open -> Picked,\n    lines[id].quantity := id,\n    for each line in lines where line.status is Picked {\n        line.status: Picked -> Shipped,\n        if line.status is Open { fail NotReady { lineId := line.lineId, by := id, }, },\n    },\n    if all lines.status is Shipped { s: A -> B, } else if s is C { fail Empty, } else { t: A -> B, },\n}\n",
         );
         let a = file.action.unwrap();
         assert!(!a.has_broken_members);

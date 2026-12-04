@@ -1,6 +1,6 @@
 action Order.ship(clerk: String) fails NothingToShip when lifecycle is Confirmed {
     if no lines.status is Picked {
-        fail NothingToShip { by: clerk, },
+        fail NothingToShip { by := clerk, },
     },
     for each line in lines {
         line.status: Picked -> Shipped,

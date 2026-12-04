@@ -1,6 +1,6 @@
 command demo() {
-    let ann = Customer.register("Ann"),
-    let order = Order.create("A-1\u{e9}\n", ann, []),
-    order.label(1_000, Money { amount: 12, currency: "EUR", }, [1, 2.50], "2026-11-30T23:59:59.123Z", "2024-02-29", true),
-    order.label(none, Money { amount: 0.5, currency: "EUR", }, [], none, "2026-12-31", none),
+    let ann := Customer.register("Ann"),
+    let order := Order.create("A-1\u{e9}\n", ann, []),
+    order.label(1_000, Money { amount := 12, currency := "EUR", }, [1, 2.50], "2026-11-30T23:59:59.123Z", "2024-02-29", true),
+    order.label(none, Money { amount := 0.5, currency := "EUR", }, [], none, "2026-12-31", none),
 }

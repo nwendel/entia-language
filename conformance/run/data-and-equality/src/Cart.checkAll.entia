@@ -1,7 +1,7 @@
 action Cart.checkAll() fails ItemHeld {
     for each item in items {
         if item.status is Held {
-            fail ItemHeld { sku: item.sku, price: item.price, },
+            fail ItemHeld { sku := item.sku, price := item.price, },
         },
     },
 }

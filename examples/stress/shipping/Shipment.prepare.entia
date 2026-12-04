@@ -9,8 +9,8 @@ new {
     } else if any line in lines: line.order != order { // GAP G6
         fail LineFromOtherOrder {},
     },
-    order: order,
-    warehouse: warehouse,
-    lines: lines,
-    carrier: carrier,
+    order := order,
+    warehouse := warehouse,
+    lines := lines,
+    carrier := carrier,
 }

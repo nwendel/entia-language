@@ -411,6 +411,29 @@ impl Parser<'_> {
         }
     }
 
+    /// `:=`, which sets a value (SPEC.md §3.5). The `:` and `=` of earlier
+    /// versions get a fix to `:=`.
+    fn expect_fill(&mut self) -> bool {
+        if self.failed() {
+            return false;
+        }
+        match self.peek() {
+            Some(t) if t.kind == TokenKind::ColonEquals => {
+                self.bump();
+                true
+            }
+            Some(t) if matches!(t.kind, TokenKind::Colon | TokenKind::Equals) => {
+                let fix = Fix::replace(t.span, ":=");
+                self.error_unexpected_with("`:=` (a value is set with `:=`)", Some(fix));
+                false
+            }
+            _ => {
+                self.error_unexpected("`:=`");
+                false
+            }
+        }
+    }
+
     fn expect_name(&mut self, class: NameClass) -> bool {
         if self.failed() {
             return false;
@@ -916,6 +939,17 @@ fn at_field(p: &Parser<'_>) -> bool {
     p.peek_kind().is_some_and(is_name) && p.nth_kind(1) == Some(TokenKind::Colon)
 }
 
+/// A name followed by `:=` sets a value (SPEC.md §3.5). Where only a value
+/// can be set, `:` and `=` are taken too, so that `expect_fill` can offer
+/// the fix to `:=`.
+fn at_fill(p: &Parser<'_>) -> bool {
+    p.peek_kind().is_some_and(is_name)
+        && matches!(
+            p.nth_kind(1),
+            Some(TokenKind::ColonEquals | TokenKind::Colon | TokenKind::Equals)
+        )
+}
+
 /// A value's members. A state dimension parses, so that the checker can
 /// point to `entity` (`E0239`, SPEC.md §7.14.1).
 fn value_member(p: &mut Parser<'_>) -> SyntaxKind {
@@ -1110,6 +1144,7 @@ fn change_member(p: &mut Parser<'_>) -> SyntaxKind {
         second,
         Some(
             TokenKind::Colon
+                | TokenKind::ColonEquals
                 | TokenKind::Equals
                 | TokenKind::Dot
                 | TokenKind::LeftParen
@@ -1123,9 +1158,11 @@ fn change_member(p: &mut Parser<'_>) -> SyntaxKind {
         }
         _ if lower && text == "fail" && second.is_some_and(is_name) => fail_member(p),
         _ if at_field(p) => move_member(p),
-        Some(TokenKind::LowerName) if second == Some(TokenKind::Equals) => {
+        Some(TokenKind::LowerName)
+            if matches!(second, Some(TokenKind::ColonEquals | TokenKind::Equals)) =>
+        {
             p.bump();
-            p.bump();
+            p.expect_fill();
             p.expect_name(NameClass::Lower);
             SyntaxKind::Assign
         }
@@ -1142,7 +1179,10 @@ fn change_member(p: &mut Parser<'_>) -> SyntaxKind {
         // `line.` + a change of the loop's line (SPEC.md §7.14.4).
         Some(TokenKind::LowerName)
             if second == Some(TokenKind::Dot)
-                && matches!(p.nth_kind(3), Some(TokenKind::Colon | TokenKind::Equals)) =>
+                && matches!(
+                    p.nth_kind(3),
+                    Some(TokenKind::Colon | TokenKind::ColonEquals | TokenKind::Equals)
+                ) =>
         {
             p.bump();
             p.bump();
@@ -1161,7 +1201,7 @@ fn change_member(p: &mut Parser<'_>) -> SyntaxKind {
         Some(TokenKind::LowerName) if second == Some(TokenKind::LeftParen) => call(p),
         _ => {
             p.error_unexpected(
-                "a move `dimension: From -> To`, `field = param`, `field.append(param)`, \
+                "a move `dimension: From -> To`, `field := param`, `field.append(param)`, \
                  a call `name(param)`, `if`, `for each`, or `fail`",
             );
             SyntaxKind::Error
@@ -1169,7 +1209,7 @@ fn change_member(p: &mut Parser<'_>) -> SyntaxKind {
     }
 }
 
-/// The change after `lines[key].` or `line.`: a move or `field = param`.
+/// The change after `lines[key].` or `line.`: a move or `field := param`.
 fn line_change(p: &mut Parser<'_>) {
     if p.failed() {
         return;
@@ -1179,15 +1219,18 @@ fn line_change(p: &mut Parser<'_>) {
         move_member(p);
         p.finish_node();
     } else if p.peek_kind() == Some(TokenKind::LowerName)
-        && p.nth_kind(1) == Some(TokenKind::Equals)
+        && matches!(
+            p.nth_kind(1),
+            Some(TokenKind::ColonEquals | TokenKind::Equals)
+        )
     {
         p.start_node(SyntaxKind::Assign);
         p.bump();
-        p.bump();
+        p.expect_fill();
         p.expect_name(NameClass::Lower);
         p.finish_node();
     } else {
-        p.error_unexpected("a move `dimension: From -> To` or `field = param`");
+        p.error_unexpected("a move `dimension: From -> To` or `field := param`");
     }
 }
 
@@ -1289,7 +1332,7 @@ fn for_each(p: &mut Parser<'_>) -> SyntaxKind {
     SyntaxKind::ForEach
 }
 
-/// `fail Name [{ field: value, }]` (SPEC.md §7.15.2).
+/// `fail Name [{ field := value, }]` (SPEC.md §7.15.2).
 fn fail_member(p: &mut Parser<'_>) -> SyntaxKind {
     p.bump(); // fail
     p.expect_name(NameClass::Upper);
@@ -1304,12 +1347,12 @@ fn fail_member(p: &mut Parser<'_>) -> SyntaxKind {
 }
 
 fn payload_field(p: &mut Parser<'_>) -> SyntaxKind {
-    if !at_field(p) {
-        p.error_unexpected("a field `name: param` or `name: line.field`");
+    if !at_fill(p) {
+        p.error_unexpected("a field `name := param` or `name := line.field`");
         return SyntaxKind::Error;
     }
     p.expect_name(NameClass::Lower);
-    p.expect(TokenKind::Colon, "`:`");
+    p.expect_fill();
     p.expect_name(NameClass::Lower);
     if p.at(TokenKind::Dot) {
         p.bump();
@@ -1356,12 +1399,12 @@ fn supplies(p: &mut Parser<'_>) {
 }
 
 fn field_init(p: &mut Parser<'_>) -> SyntaxKind {
-    if !at_field(p) {
-        p.error_unexpected("a field `name: param`");
+    if !at_fill(p) {
+        p.error_unexpected("a field `name := param`");
         return SyntaxKind::Error;
     }
     p.expect_name(NameClass::Lower);
-    p.expect(TokenKind::Colon, "`:`");
+    p.expect_fill();
     p.expect_name(NameClass::Lower);
     SyntaxKind::FieldInit
 }
@@ -1389,11 +1432,11 @@ fn new_member(p: &mut Parser<'_>) -> SyntaxKind {
         );
         return fail_member(p);
     }
-    if !at_field(p) {
-        p.error_unexpected("a field `name: param` or a start state `dimension: State`");
+    if !at_fill(p) {
+        p.error_unexpected("a field `name := param` or a start state `dimension: State`");
         return SyntaxKind::Error;
     }
-    if p.nth_kind(2) == Some(TokenKind::UpperName) {
+    if p.nth_kind(1) == Some(TokenKind::Colon) && p.nth_kind(2) == Some(TokenKind::UpperName) {
         p.expect_name(NameClass::Lower);
         p.bump(); // :
         p.bump(); // State
@@ -1406,13 +1449,13 @@ fn new_member(p: &mut Parser<'_>) -> SyntaxKind {
     }
 }
 
-/// A member of a command: `let x = Aggregate.name(args)` or
+/// A member of a command: `let x := Aggregate.name(args)` or
 /// `x.name(args)` (SPEC.md §7.16.2).
 fn command_member(p: &mut Parser<'_>) -> SyntaxKind {
     if p.at_keyword(Keyword::Let) {
         p.bump();
         p.expect_name(NameClass::Lower);
-        p.expect(TokenKind::Equals, "`=`");
+        p.expect_fill();
         p.expect_name(NameClass::Upper);
         p.expect(TokenKind::Dot, "`.`");
         p.expect_name(NameClass::Lower);
@@ -1420,7 +1463,7 @@ fn command_member(p: &mut Parser<'_>) -> SyntaxKind {
         return SyntaxKind::LetMember;
     }
     if p.peek_kind() != Some(TokenKind::LowerName) {
-        p.error_unexpected("`let x = Aggregate.action(...)` or a call `x.action(...)`");
+        p.error_unexpected("`let x := Aggregate.action(...)` or a call `x.action(...)`");
         return SyntaxKind::Error;
     }
     p.bump();
@@ -1503,12 +1546,12 @@ fn literal(p: &mut Parser<'_>) {
 }
 
 fn record_field(p: &mut Parser<'_>) -> SyntaxKind {
-    if !at_field(p) {
-        p.error_unexpected("a field `name: literal`");
+    if !at_fill(p) {
+        p.error_unexpected("a field `name := literal`");
         return SyntaxKind::Error;
     }
     p.expect_name(NameClass::Lower);
-    p.expect(TokenKind::Colon, "`:`");
+    p.expect_fill();
     literal(p);
     SyntaxKind::RecordField
 }
@@ -1787,7 +1830,7 @@ mod tests {
 
     #[test]
     fn actions() {
-        let text = "action Order.confirm(by: User, n: List<Int>,) when s is A {\n    s: A | B -> C { f: by, },\n    t: X -> Y,\n    n = m,\n    lines.append(line),\n}\n";
+        let text = "action Order.confirm(by: User, n: List<Int>,) when s is A {\n    s: A | B -> C { f := by, },\n    t: X -> Y,\n    n := m,\n    lines.append(line),\n}\n";
         let (root, diagnostics) = parse_text(text);
         assert!(diagnostics.is_empty(), "{diagnostics:?}");
         assert_eq!(root.text().to_string(), text);
@@ -1799,7 +1842,7 @@ mod tests {
             assert!(kinds.contains(&kind), "{kind:?}");
         }
         assert_eq!(
-            codes("action O.p(c: C) new { c: c, s: A { x: y, }, t: B, }"),
+            codes("action O.p(c: C) new { c := c, s: A { x := y, }, t: B, }"),
             []
         );
         assert_eq!(codes("action O.d() delete when s is A"), []);
@@ -1809,7 +1852,7 @@ mod tests {
         assert_eq!(codes("action O.p() new when s is A {}"), [("E0100", 1, 18)]);
         assert_eq!(codes("action O.d() delete {}"), [("E0100", 1, 21)]);
         assert_eq!(
-            codes("action O.d() { s: A -> , t = u, }"),
+            codes("action O.d() { s: A -> , t := u, }"),
             [("E0100", 1, 24)]
         );
     }

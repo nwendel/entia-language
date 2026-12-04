@@ -9,7 +9,7 @@ job expireUnpaidOrder for Order
 {
     if order.lifecycle is Placed and order.payment is Unpaid {
         for each line in order.lines where line.status is Reserved {
-            let item = inventory.stockItemBySku(line.sku, defaultWarehouse())?,
+            let item := inventory.stockItemBySku(line.sku, defaultWarehouse())?,
             item.release(line.quantity)?,
         }
         order.expire(now())?,

@@ -10,25 +10,25 @@
       "code": "E0223",
       "file": "sales/demo.entia",
       "line": 2,
-      "column": 42
+      "column": 43
     },
     {
       "code": "E0224",
       "file": "sales/demo.entia",
       "line": 2,
-      "column": 68
+      "column": 71
     },
     {
       "code": "E0222",
       "file": "sales/demo.entia",
       "line": 2,
-      "column": 109
+      "column": 116
     },
     {
       "code": "E0223",
       "file": "sales/demo.entia",
       "line": 2,
-      "column": 139
+      "column": 150
     }
   ]
 }
