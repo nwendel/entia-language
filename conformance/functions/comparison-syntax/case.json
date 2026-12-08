@@ -10,25 +10,25 @@
       "code": "E0100",
       "file": "chain.entia",
       "line": 2,
-      "column": 11
+      "column": 18
     },
     {
       "code": "E0100",
       "file": "chainEq.entia",
       "line": 2,
-      "column": 11
+      "column": 18
     },
     {
       "code": "E0100",
       "file": "emptyWith.entia",
       "line": 2,
-      "column": 14
+      "column": 21
     },
     {
       "code": "E0100",
       "file": "equals.entia",
       "line": 2,
-      "column": 7
+      "column": 14
     }
   ]
 }

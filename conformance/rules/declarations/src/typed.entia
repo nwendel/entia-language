@@ -3,5 +3,5 @@ function typed(n: Int): Int {
         next: n + 1,
     },
 
-    n,
+    return n,
 }

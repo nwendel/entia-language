@@ -2,5 +2,5 @@ function f(count: Int): Int {
     let a := b,
     let b := cuont + 1,
     let c := c,
-    a,
+    return a,
 }

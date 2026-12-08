@@ -1,5 +1,5 @@
 function chained(): Bool {
-    (makeBox() with {
+    return (makeBox() with {
         items := [],
     }).items = [] and true = true,
 }

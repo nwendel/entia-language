@@ -3,7 +3,7 @@ function checks(): List<Bool> {
         amount := 1,
         currency := "SEK",
     },
-    [guarded(m, m), unlessDifferent(m, m with {
+    return [guarded(m, m), unlessDifferent(m, m with {
         currency := "EUR",
     }), whenSame(m, m)],
 }

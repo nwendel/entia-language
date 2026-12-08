@@ -4,7 +4,7 @@ function equal(): List<Bool> {
         currency := "SEK",
     },
     let b := makeBox(),
-    [m = m with {
+    return [m = m with {
         amount := 1.500,
     }, m = m with {
         currency := "EUR",

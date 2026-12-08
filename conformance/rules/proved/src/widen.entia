@@ -4,7 +4,7 @@ function widen(r: Range, by: Int): Range {
         lowNotNegative: r.low >= 0,
     },
 
-    r with {
+    return r with {
         high := r.high + by,
     },
 }

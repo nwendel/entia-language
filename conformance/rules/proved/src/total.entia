@@ -6,5 +6,5 @@ function total(): Money {
     let fee := price with {
         amount := 12.50,
     },
-    double(add(price, fee)),
+    return double(add(price, fee)),
 }

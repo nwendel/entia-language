@@ -7,5 +7,5 @@ function demoCost(): Decimal {
         sku := "P1",
         name := "Lamp",
     },
-    cost(product, product, product.price),
+    return cost(product, product, product.price),
 }

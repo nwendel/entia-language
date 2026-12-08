@@ -6,5 +6,5 @@ function mixed(): Money {
     let eur := sek with {
         currency := "EUR",
     },
-    add(sek, eur),
+    return add(sek, eur),
 }

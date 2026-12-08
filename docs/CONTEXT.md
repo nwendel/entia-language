@@ -726,6 +726,13 @@ Niklas as a question):
   The word `requires` stays. He asked whether the commas after the block
   and after the result are needed; they stay for now because every member ends
   with a comma (Niklas: "ok, lets keep it").
+- **The result of a function is written `return expression,`** (Niklas,
+  2026-12-08), not as a bare last line (that was Claude's pick in X1,
+  never put to him) and not `result := expression,`. It is the last
+  member and there is exactly one for now. When `if` comes to functions,
+  early returns inside an `if` are meant to be allowed (Claude's
+  proposal, he asked "no early returns?" and then chose `return`); the
+  prover takes the failed condition as a fact after the `if`.
 - **Open idea: no comma after a closing brace** (Niklas, 2026-12-08: "i
   am thinking about dropping them after braces"). It would turn `},` into
   `}` for every member that ends with a block (states, invariants,

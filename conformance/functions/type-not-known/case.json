@@ -22,13 +22,13 @@
       "code": "E0249",
       "file": "f.entia",
       "line": 4,
-      "column": 5
+      "column": 12
     },
     {
       "code": "E0249",
       "file": "g.entia",
       "line": 2,
-      "column": 5
+      "column": 12
     }
   ]
 }

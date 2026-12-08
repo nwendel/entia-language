@@ -304,7 +304,7 @@ the file, anywhere in the program (SPEC.md §7.17, §12.8).
 ```
 // add.entia
 function add(a: Money, b: Money): Money {
-    Money {
+    return Money {
         amount := a.amount + b.amount,
         currency := a.currency,
     },
@@ -319,12 +319,13 @@ function demoMoney(): Money {
     let fee := price with {
         amount := 12.50,
     },
-    add(price, fee),
+    return add(price, fee),
 }
 ```
 
-- The body is `let name := expression,` lines and then one result
-  expression. There is no `return`.
+- The body is `let name := expression,` lines and then one
+  `return expression,` as the last line. A result without the word
+  `return` is an error.
 - `Name { field := x, }` makes a value; `x with { field := y, }` is a copy
   with those fields changed; `x.field` reads a field; `[a, b]` is a list.
 - Operators, loosest first: `implies`, `or`, `and`, `not`, then `=` `<>`
@@ -360,7 +361,7 @@ function add(a: Money, b: Money): Money {
         sameCurrency: a.currency = b.currency,
     },
 
-    Money {
+    return Money {
         amount := a.amount + b.amount,
         currency := a.currency,
     },
@@ -395,7 +396,7 @@ shape Named {
 
 // greeting.entia
 function greeting(who: Named): String {
-    who.name,
+    return who.name,
 }
 ```
 

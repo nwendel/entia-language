@@ -4,5 +4,5 @@ function a(m: Money, c: Customer, n: Int, t: Thing): String {
     let z := greeting("Ada"),
     let w := tag(t),
     let v := tag(c),
-    greeting(c),
+    return greeting(c),
 }

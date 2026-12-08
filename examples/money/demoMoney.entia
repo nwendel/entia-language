@@ -6,5 +6,5 @@ function demoMoney(): Money {
     let fee := price with {
         amount := 12.50,
     },
-    add(price, fee),
+    return add(price, fee),
 }

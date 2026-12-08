@@ -9,5 +9,5 @@ function a(who: Named, other: Named, c: Customer): Bool {
         name := who.name,
     },
     let unknown := who.email,
-    who = other,
+    return who = other,
 }

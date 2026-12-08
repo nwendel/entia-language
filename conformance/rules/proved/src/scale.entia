@@ -1,5 +1,5 @@
 function scale(m: Money, p: Percent): Money {
-    m with {
+    return m with {
         amount := m.amount * 2 + 1,
     },
 }

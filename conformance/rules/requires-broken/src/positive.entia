@@ -3,5 +3,5 @@ function positive(n: Int): Int {
         positive: n > 0,
     },
 
-    n,
+    return n,
 }

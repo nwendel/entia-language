@@ -10,7 +10,7 @@
       "code": "E0226",
       "file": "argument.entia",
       "line": 2,
-      "column": 12
+      "column": 19
     },
     {
       "code": "E0226",
@@ -22,7 +22,7 @@
       "code": "E0226",
       "file": "elements.entia",
       "line": 3,
-      "column": 9
+      "column": 16
     },
     {
       "code": "E0226",
@@ -34,19 +34,19 @@
       "code": "E0226",
       "file": "fields.entia",
       "line": 3,
-      "column": 23
+      "column": 30
     },
     {
       "code": "E0226",
       "file": "fields.entia",
       "line": 3,
-      "column": 41
+      "column": 48
     },
     {
       "code": "E0226",
       "file": "literal.entia",
       "line": 2,
-      "column": 5
+      "column": 12
     },
     {
       "code": "E0226",
@@ -82,19 +82,19 @@
       "code": "E0226",
       "file": "operands.entia",
       "line": 7,
-      "column": 9
+      "column": 16
     },
     {
       "code": "E0226",
       "file": "option.entia",
       "line": 2,
-      "column": 5
+      "column": 12
     },
     {
       "code": "E0226",
       "file": "result.entia",
       "line": 2,
-      "column": 5
+      "column": 12
     }
   ]
 }

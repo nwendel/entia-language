@@ -40,7 +40,7 @@
       "code": "E0223",
       "file": "a.entia",
       "line": 7,
-      "column": 5
+      "column": 12
     },
     {
       "code": "E0201",
@@ -52,13 +52,13 @@
       "code": "E0222",
       "file": "b.entia",
       "line": 3,
-      "column": 26
+      "column": 33
     },
     {
       "code": "E0224",
       "file": "b.entia",
       "line": 3,
-      "column": 58
+      "column": 65
     }
   ]
 }

@@ -1,5 +1,5 @@
 function same(b: Bag): Bag {
-    b with {
+    return b with {
         size := b.size,
     },
 }

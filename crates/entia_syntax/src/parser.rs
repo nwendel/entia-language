@@ -937,7 +937,7 @@ impl Parser<'_> {
         }
         if self.peek_kind() == Some(TokenKind::LeftBrace) {
             self.bump();
-            // Lets, then exactly one result expression (SPEC.md §7.17.2).
+            // Lets, then exactly one `return` (SPEC.md §7.17.2).
             let mut result: Option<Span> = None;
             let mut reported = false;
             let mut broken = false;
@@ -955,7 +955,7 @@ impl Parser<'_> {
                             "a function has at most one `requires` block, and it comes \
                              first in the body",
                         )
-                        .with_expected("a `let` or the result expression"),
+                        .with_expected("a `let` or the `return`"),
                     );
                 }
                 first = false;
@@ -969,8 +969,7 @@ impl Parser<'_> {
                             Code::UnexpectedToken,
                             self.file,
                             span,
-                            "the result expression is the last member of a function; \
-                             name earlier values with `let`",
+                            "the `return` is the last member of a function",
                         )
                         .with_expected("`}`")
                         .with_found(found),
@@ -989,9 +988,9 @@ impl Parser<'_> {
                         Code::UnexpectedToken,
                         self.file,
                         self.current_span(),
-                        format!("expected the function's result expression, found {found}"),
+                        format!("expected the function's `return expression,`, found {found}"),
                     )
-                    .with_expected("the result expression")
+                    .with_expected("`return`")
                     .with_found(found),
                 );
             }
@@ -1752,6 +1751,22 @@ fn function_member(p: &mut Parser<'_>) -> SyntaxKind {
         p.expect_fill();
         value_expr(p);
         return SyntaxKind::FunctionLet;
+    }
+    // `return expression` (SPEC.md §7.17.2).
+    if p.at_keyword(Keyword::Return) {
+        p.bump();
+    } else {
+        let found = p.found();
+        let diagnostic = Diagnostic::new(
+            Code::UnexpectedToken,
+            p.file,
+            p.current_span(),
+            "the result of a function is written `return expression,`; name other values \
+             with `let`",
+        )
+        .with_expected("`let` or `return`")
+        .with_found(found);
+        p.push(diagnostic);
     }
     value_expr(p);
     SyntaxKind::FunctionResult

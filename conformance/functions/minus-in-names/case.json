@@ -11,13 +11,13 @@
       "code": "E0001",
       "file": "bad.entia",
       "line": 2,
-      "column": 6
+      "column": 13
     },
     {
       "code": "E0001",
       "file": "digit.entia",
       "line": 2,
-      "column": 6
+      "column": 13
     }
   ]
 }

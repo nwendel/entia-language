@@ -1,4 +1,4 @@
 function fields(m: Money): Money {
     let a := m with { amount := "x", },
-    Money { amount := true, currency := 5, },
+    return Money { amount := true, currency := 5, },
 }

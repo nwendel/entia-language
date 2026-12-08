@@ -212,7 +212,7 @@ fn function(rng: &mut Rng, name: &str) -> String {
     let depth = 1 + rng.below(3);
     let _ = writeln!(
         text,
-        "    Out {{ i := {}, d := {}, b := {}, m := {}, same := {}, }},\n}}",
+        "    return Out {{ i := {}, d := {}, b := {}, m := {}, same := {}, }},\n}}",
         int(rng, &scope, depth),
         dec(rng, &scope, depth),
         boolean(rng, &scope, depth),
@@ -263,7 +263,10 @@ fn webassembly_and_reference_evaluator_agree() {
         "Out",
         "value Out {\n    i: Int,\n    d: Decimal,\n    b: Bool,\n    m: Money,\n    same: Bool,\n}\n",
     );
-    write("twice", "function twice(n: Int): Int {\n    n + n,\n}\n");
+    write(
+        "twice",
+        "function twice(n: Int): Int {\n    return n + n,\n}\n",
+    );
     let mut rng = Rng(0x2545_F491_4F6C_DD1D);
     let names: Vec<String> = (0..functions).map(|k| format!("f{k}")).collect();
     for name in &names {

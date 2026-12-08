@@ -1,4 +1,4 @@
 function cost(item: Priced, other: Named, any: Nothing): Decimal {
     let same := item,
-    same.price.amount * 2,
+    return same.price.amount * 2,
 }

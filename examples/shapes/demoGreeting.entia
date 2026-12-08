@@ -7,5 +7,5 @@ function demoGreeting(): List<String> {
         sku := "P1",
         name := "Lamp",
     },
-    [greeting(customer), greeting(product)],
+    return [greeting(customer), greeting(product)],
 }

@@ -7,5 +7,5 @@ function mixCurrencies(): Money {
         amount := 5,
         currency := "EUR",
     },
-    add(price, fee),
+    return add(price, fee),
 }

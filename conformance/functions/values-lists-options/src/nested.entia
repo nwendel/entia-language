@@ -4,5 +4,5 @@ function nested(): List<Option<Int>> {
         limit := none,
         note := none,
     },
-    [b.limit, c.limit, b.count, none],
+    return [b.limit, c.limit, b.count, none],
 }

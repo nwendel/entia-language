@@ -1,5 +1,5 @@
 function f(): Bool {
     let a := none,
     let b := [],
-    none = none,
+    return none = none,
 }

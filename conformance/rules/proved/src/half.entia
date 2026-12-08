@@ -3,7 +3,7 @@ function half(r: Range): Range {
         startsAtZero: r.low = 0,
     },
 
-    Range {
+    return Range {
         low := r.low,
         high := r.high,
         step := Percent {

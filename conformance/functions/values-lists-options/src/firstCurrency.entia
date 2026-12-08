@@ -1,5 +1,5 @@
 function firstCurrency(b: Box, fallback: Money): String {
-    (fallback with {
+    return (fallback with {
         amount := 0,
     }).currency,
 }

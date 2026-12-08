@@ -2,5 +2,5 @@ function answer(): Int {
     let three := 3,
     let nine := square(three),
     let total := sumOfSquares(three, double(2)),
-    double(total) - nine + 1,
+    return double(total) - nine + 1,
 }

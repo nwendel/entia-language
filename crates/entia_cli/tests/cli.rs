@@ -329,7 +329,7 @@ fn run_runs_a_function_without_parameters() {
     let dir = scratch("run-overflow");
     std::fs::write(
         dir.join("tooBig.entia"),
-        "function tooBig(): Int {\n    9223372036854775807 + 1,\n}\n",
+        "function tooBig(): Int {\n    return 9223372036854775807 + 1,\n}\n",
     )
     .unwrap();
     let (code, out) = entia(&["run", dir.to_str().unwrap(), "tooBig", "--compact"]);

@@ -3,7 +3,7 @@ function subtract(a: Money, b: Money): Money {
         sameCurrency: a.currency = b.currency,
     },
 
-    Money {
+    return Money {
         amount := a.amount - b.amount,
         currency := a.currency,
     },

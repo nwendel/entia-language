@@ -177,7 +177,7 @@ literal       = Integer | Decimal | String | "true" | "false"
               | UpperName "{" { lowerName ":=" literal "," } "}" ;
 
 function_decl = "function" lowerName params ":" type
-                "{" [ requires "," ] { let "," } expression "," "}" ;
+                "{" [ requires "," ] { let "," } "return" expression "," "}" ;
 requires      = "requires" "{" rule "," { rule "," } "}" ;   (* X3, §7.19.2 *)
 rule          = lowerName ":" expression ;
 let           = "let" lowerName ":=" expression ;
@@ -1055,7 +1055,7 @@ action bodies come later (§9).
 ```
 // shared/add.entia
 function add(a: Money, b: Money): Money {
-    Money {
+    return Money {
         amount := a.amount + b.amount,
         currency := a.currency,
     },
@@ -1070,11 +1070,11 @@ function demoMoney(): Money {
     let fee := price with {
         amount := 12.50,
     },
-    add(price, fee),
+    return add(price, fee),
 }
 ```
 
-7.17.1 **Declaration.** `function name(params): Type { lets, result, }` is
+7.17.1 **Declaration.** `function name(params): Type { lets, return result, }` is
 a top-level declaration, one per file (§1.3); `name` is a lowerName and
 must equal the file name without `.entia` (`E0213`). Function and command
 names are unique in the program, together (`E0200`). A function may sit in
@@ -1086,9 +1086,11 @@ syntax error: such a function is not checked further and uses of it are
 not reported (§3.4).
 
 7.17.2 **Body.** The body is zero or more `let name := expression,`
-members followed by exactly one result expression, each ending with `,`
-(§3). A `let` after the result, a missing result, or a second result is
-`E0100`. A let names the value of its expression for the members after it.
+members followed by exactly one `return expression,` member, each ending
+with `,` (§3). The expression after `return` is the function's **result
+expression**. A `let` after the `return`, a missing `return`, a second
+one, or a result expression without the word `return` is `E0100`. (A
+`requires` block may come before the lets, §7.19.2.) A let names the value of its expression for the members after it.
 Let names are unique within the function and distinct from its parameters
 (`E0241`, at the second, with the first in `related`). The result
 expression must have the function's result type (§7.17.5).
@@ -1193,7 +1195,7 @@ shape Named {
 
 // shared/greeting.entia
 function greeting(who: Named): String {
-    who.name,
+    return who.name,
 }
 ```
 
@@ -1261,7 +1263,7 @@ function add(a: Money, b: Money): Money {
         sameCurrency: a.currency = b.currency,
     },
 
-    Money {
+    return Money {
         amount := a.amount + b.amount,
         currency := a.currency,
     },
@@ -1378,7 +1380,7 @@ errors.
 - One-line constructs: a field, a type, a parameter list, a transition (its
   `when` guard included), a move or start state without supplied fields, a
   field edit, a tag expression, a command member with its arguments, and a
-  `let` or result member of a function with its expression are written on
+  `let` or `return` member of a function with its expression are written on
   one line, except for the `Name { }` and `with { }` in them (next rule). A
   function's header, with its parameters and result type, is one line
   ending with `{`. A `requires` block is a multi-line construct

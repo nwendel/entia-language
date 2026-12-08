@@ -11,7 +11,7 @@ function demo(): List<String> {
         sku := "P1",
         name := "Lamp",
     },
-    [greeting(customer), greeting(product), label(product), greeting(product with {
+    return [greeting(customer), greeting(product), label(product), greeting(product with {
         name := "Desk",
     })],
 }

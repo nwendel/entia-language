@@ -3,9 +3,15 @@
   "spec": [
     "7.17.2"
   ],
-  "description": "The body is lets followed by exactly one result.",
+  "description": "The body is lets followed by exactly one `return`; a result without the word `return` is rejected.",
   "verdict": "rejected",
   "diagnostics": [
+    {
+      "code": "E0100",
+      "file": "bare.entia",
+      "line": 2,
+      "column": 5
+    },
     {
       "code": "E0100",
       "file": "empty.entia",

@@ -1,5 +1,5 @@
 function argumentIsEvaluated(): String {
-    greeting(Customer {
+    return greeting(Customer {
         email := "x",
         name := "y",
     } with {

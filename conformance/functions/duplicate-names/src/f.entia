@@ -2,5 +2,5 @@ function f(a: Int, a: Int): Int {
     let b := 1,
     let b := 2,
     let a := 3,
-    b,
+    return b,
 }

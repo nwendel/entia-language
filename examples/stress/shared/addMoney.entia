@@ -1,8 +1,8 @@
 // GAP G9: a pure function; the `function` kind is reserved (E0900). Whether
 // `fail` (SPEC 7.15) also works in functions is open (G13).
 function addMoney(a: Money, b: Money) -> Result<Money, CurrencyMismatch> {
-    if a.currency != b.currency {
+    return if a.currency != b.currency {
         fail CurrencyMismatch { left := a.currency, right := b.currency, }
     }
-    Money { amount := a.amount + b.amount, currency := a.currency, }
+    return Money { amount := a.amount + b.amount, currency := a.currency, }
 }

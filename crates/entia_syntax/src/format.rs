@@ -723,13 +723,13 @@ aggregate Order {
     fn functions_and_expressions() {
         let input = "function  demo ( a:Int,b : Money ,) :Money{let x:=a+2*-3-( 1 ),\n\
             let ok := not x=1 and a<=3 or b . amount<>2 implies x<a,let l:=[ 1,2, ] = [],\n\
-            add (b,Money{amount:=1,currency:=\"SEK\"})with{amount:=-12.50}}";
+            return add (b,Money{amount:=1,currency:=\"SEK\"})with{amount:=-12.50}}";
         let expected = "\
 function demo(a: Int, b: Money): Money {
     let x := a + 2 * -3 - (1),
     let ok := not x = 1 and a <= 3 or b.amount <> 2 implies x < a,
     let l := [1, 2] = [],
-    add(b, Money {
+    return add(b, Money {
         amount := 1,
         currency := \"SEK\",
     }) with {
@@ -756,13 +756,13 @@ value Money {
             fmt("value Money{invariant notNegative{amount>=0,},amount:Decimal,}"),
             expected
         );
-        let function = "function f(a: Int): Int {\n    requires {\n        low: a > 0,\n        high: a < 9,\n    },\n\n    a,\n}\n";
+        let function = "function f(a: Int): Int {\n    requires {\n        low: a > 0,\n        high: a < 9,\n    },\n\n    return a,\n}\n";
         assert_eq!(
-            fmt("function f(a:Int):Int{requires{low:a>0,high:a<9,},a,}"),
+            fmt("function f(a:Int):Int{requires{low:a>0,high:a<9,},return a,}"),
             function
         );
         assert_eq!(
-            fmt_adding_commas("function f(a:Int):Int{requires{low:a>0\nhigh:a<9\n}\na,}"),
+            fmt_adding_commas("function f(a:Int):Int{requires{low:a>0\nhigh:a<9\n}\nreturn a,}"),
             function
         );
     }

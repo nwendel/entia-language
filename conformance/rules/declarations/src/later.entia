@@ -4,5 +4,5 @@ function later(n: Int): Int {
     },
 
     let m := n,
-    m,
+    return m,
 }

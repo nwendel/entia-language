@@ -1,5 +1,5 @@
 function refundable(payment: Payment) -> Money {
-    Money {
+    return Money {
         amount := payment.captured.amount
             - sum(refund in payment.refunds where refund.status is Requested | Succeeded: refund.amount.amount),
         currency := payment.captured.currency,

@@ -29,7 +29,7 @@
       "code": "E0226",
       "file": "a.entia",
       "line": 12,
-      "column": 5
+      "column": 12
     },
     {
       "code": "E0226",
@@ -41,7 +41,7 @@
       "code": "E0226",
       "file": "b.entia",
       "line": 3,
-      "column": 5
+      "column": 12
     }
   ]
 }

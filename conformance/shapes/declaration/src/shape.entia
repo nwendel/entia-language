@@ -1,3 +1,3 @@
 function shape(shape: Int): Int {
-    shape,
+    return shape,
 }

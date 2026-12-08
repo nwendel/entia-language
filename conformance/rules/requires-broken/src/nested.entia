@@ -3,5 +3,5 @@ function nested(a: Money, b: Money, c: Money): Money {
         sameCurrency: a.currency = b.currency,
     },
 
-    add(add(a, b), c),
+    return add(add(a, b), c),
 }

@@ -2,7 +2,7 @@
 // and has to be written somewhere; Decimal has no declared rounding contract.
 function lineTotal(quantity: Int, unitPrice: Money, vatRate: Decimal) -> Money {
     let net := unitPrice.amount * toDecimal(quantity),
-    Money {
+    return Money {
         amount := round(net * (1 + vatRate), 2, HalfEven),
         currency := unitPrice.currency,
     }

@@ -3,7 +3,7 @@ function makeBox(): Box {
         amount := 2,
         currency := "SEK",
     },
-    Box {
+    return Box {
         items := [m, m with {
             amount := m.amount * 2,
         }],
