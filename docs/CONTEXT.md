@@ -698,6 +698,11 @@ Niklas as a question):
   every function ends and the prover can later unfold calls.
 - Functions are not yet callable from actions and commands: action bodies
   have no expressions yet (the rest of the old X1 item: PLAN X1b).
+- Open: a function `box` and a value `Box` need the files `box.entia`
+  and `Box.entia`, which are the same file on Windows when they sit in
+  one folder. Found when a conformance case did exactly that. Not checked
+  by the compiler yet; put them in different folders or pick another
+  name.
 - Lean: `proofs/Entia/Core/Expr.lean` is the reference evaluator; the
   WebAssembly output is compared with it on every conformance function
   and on random functions (`expr_differential.rs`).

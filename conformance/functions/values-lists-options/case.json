@@ -11,10 +11,10 @@
   "diagnostics": [],
   "run": [
     {
-      "command": "box",
+      "command": "makeBox",
       "trace": false,
       "output": {
-        "function": "box",
+        "function": "makeBox",
         "result": "ok",
         "value": {
           "items": [
