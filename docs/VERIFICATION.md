@@ -1,0 +1,472 @@
+# Proving invariants at compile time
+
+Design, 2026-12-08. Status: **proposed**. Niklas asked for it on
+2026-12-08: "code written in entia should be proven somehow, for instance
+invariants on entities, aggregates should be able to be proven for all
+input, similar to how it is done in [Dafny]/Lean etc. and if code breaks an
+invariant then it is a compile error". Nothing here is implemented. The
+choices marked *Niklas* are his to make; the rest are Claude's proposals
+and can be changed. CONTEXT.md "Invariants proved for all inputs" carries
+the summary and the decisions; PLAN.md V1 to V5 carry the steps.
+
+## 1. What changes for the person writing Entia
+
+Today an `invariant` may only talk about state tags (`fulfillment is
+Shipped implies payment is Captured`), and the model checker proves it by
+exploring every reachable combination of tags. Data is invisible to it.
+
+With this design an `invariant` may use full expressions over the data of
+the aggregate or entity it sits in:
+
+```entia
+aggregate Order {
+    total: Int,
+    lines: List<OrderLine>,
+    lifecycle: state { Draft {}, Placed {}, Cancelled {}, },
+
+    invariant totalMatchesLines {
+        total = sum line in lines: line.price * line.quantity,
+    },
+    invariant placedIsNotEmpty {
+        lifecycle is Placed implies count of lines is at least 1,
+    },
+}
+
+entity OrderLine {
+    lineId: String key,
+    price: Int,
+    quantity: Int,
+    status: state { Open {}, Shipped {}, },
+
+    invariant positiveQuantity { quantity > 0, },
+    invariant noNegativePrice { price >= 0, },
+}
+```
+
+`entia check` then proves, for every public action, that **for all
+inputs** and for every state that satisfies the invariants before the
+action, the invariants still hold after it (unless the action fails, which
+changes nothing). There are exactly three outcomes per action and
+invariant:
+
+| Outcome | What the author sees |
+| --- | --- |
+| **Proved** | nothing; the build passes |
+| **Broken**: the solver found inputs that break it | error `E0310` with the concrete inputs, before and after |
+| **Can't prove**: the solver gave up within its budget | error `E0311` naming the obligation, the reason, and a suggested hint |
+
+A broken invariant is always a compile error. Whether "can't prove" is
+always an error, or whether an author may mark an invariant as checked at
+run time instead, is a choice for Niklas (section 9). The recommendation
+is: always an error.
+
+Nothing about this reaches the deployed program. Proofs happen in
+`entia check` / `entia build`; the `.wasm` carries no proof machinery and
+no runtime checks for proved invariants.
+
+One keyword: `rule` (reserved today, used for data rules in the stress
+test) is dropped. A data rule is an `invariant` like any other, so there is
+one way to write a rule (principle 5).
+
+## 2. How it works: one proof per action, by induction
+
+This is how Dafny, Verus and SPARK work, simplified by Entia's shape.
+
+The compiler proves an **inductive** statement per public action `A`:
+
+> For all states `s` and all parameter values `p`: if every invariant holds
+> in `s`, `A`'s `when` guard holds in `s`, and running `A(p)` on `s`
+> succeeds with state `s'`, then every invariant holds in `s'`.
+
+And per `new` action: for all parameters, if it succeeds, the invariants
+hold in the state it creates.
+
+Together that proves the invariants hold in every state any sequence of
+actions can produce (induction over the sequence), which is "for all
+inputs". `delete` needs nothing. Commands need nothing: they only call
+actions, and actions are atomic. Private actions are not steps (invariants
+need not hold after them, decided in E4); their bodies are pasted into
+their callers, so they are proved as part of each caller.
+
+### Why Entia's VCs are easy
+
+The statement above is turned into one logic formula, the
+*verification condition* (VC), and handed to an SMT solver, which either
+proves it valid or returns a counterexample. In Dafny the hard part is
+loops: every `while` needs a loop invariant written by the author. Entia has
+no `while` and no recursion (decided in E5). Its only loop is `for each`
+over an owned list, and a `for each` body cannot edit the aggregate
+(`E0235`) and so cannot depend on other elements. So a `for each` is a
+**map**: element `i` after = body applied to element `i` before. That is a
+quantified formula, not a loop, and needs no loop invariant. The author
+never writes one.
+
+### Building the VC
+
+The VC is built from Core (v3 statement trees plus the expression
+language from G6) by symbolic execution of the body, a weakest-precondition
+pass:
+
+| Core statement | In the formula |
+| --- | --- |
+| `when` guard, invariants before | assumptions |
+| field edit `f := e` | `f' = e` (e reads the state before the step, as everywhere in an action) |
+| state move `d: A -> B { x := e }` | `d = A` on the path, `d' = B`, carried fields per §7.12.3 |
+| `if c { ... } else { ... }` | both branches, with `c` / `not c` as path conditions |
+| `fail` | that path is dropped: a failed action changes nothing |
+| `lines.append(x)` | `lines' = lines ++ [x]` |
+| `lines.remove(k)` | `lines'` = `lines` without the element whose key is `k` |
+| `lines[k].f := e` | element with key `k` changed, every other element unchanged; missing key is `NotFound`, a failure |
+| `for each x in lines { body }` | `length lines' = length lines` and for every `i`, `lines'[i] = body(lines[i])`; elements in other states are unchanged (the move filters) |
+| call to a private action | its body, pasted in (as today) |
+| integer overflow | a failure (the semantics contract makes it a checked error), so the success path carries the in-range facts and the proof can use mathematical integers |
+
+Every invariant of the aggregate and of every entity kind it owns is
+assumed before and must be shown after. Unchanged things are framed
+automatically: a by-key edit proves the entity invariant for the touched
+element only, because the formula says all other elements are equal.
+
+### Types in the solver
+
+| Entia | SMT-LIB theory |
+| --- | --- |
+| `Int` | integers (`Int`), overflow handled as above |
+| `Decimal`, money amounts | rationals (`Real`) with the fixed scale as a constraint; rounding as a defined function |
+| `Bool` | `Bool` |
+| `String`, `Instant`, `Date` | equality only, unless an invariant uses length or order (then strings / integers) |
+| state dimension | an enumeration datatype; a state's fields are fields of its case |
+| `value` | a record datatype |
+| `Option<T>` | datatype `none | some(T)`; `x is set`, `x else d` |
+| `List<E>` of entities | sequence of records; `key` uniqueness is an invariant the compiler adds |
+| `all / any / no x in xs: P` | bounded quantifier over indexes, with generated triggers |
+| `sum x in xs: e`, `count of xs` | a function per distinct body, defined by its value on `[]` and on `xs ++ [x]` |
+
+Authors never see or write SMT, triggers, or the encoding.
+
+### Tags and data together
+
+Today's split stays, but the two checkers help each other:
+
+- An invariant over **tags only** stays with the bounded model checker. It
+  proves reachability, gives a shortest path as the counterexample, and
+  does not need the invariant to be inductive.
+- An invariant that mentions **any data** goes to the solver as a whole,
+  tags included (tags are just enumeration values there).
+- The model checker's result is fed to the solver as a fact: "the tags are
+  one of the reachable combinations". The model checker over-approximates,
+  so this is sound, and it removes most impossible "before" states from the
+  solver's search. Tag invariants are proved separately, so the solver may
+  assume them too (each invariant is shown preserved while assuming all of
+  them, which is the usual sound mutual induction).
+
+Nested entities follow the per-level rule Niklas picked on 2026-12-04: an
+invariant lives at the level that owns the data and reads one level down.
+The solver does not need that limit, but keeping it means a data invariant
+and a tag invariant obey the same rule, and it keeps each VC small. An
+entity invariant becomes, at the owning level, `all x in list: inv(x)`
+(the same `Each` construction E6 uses for tags).
+
+## 3. Worked examples
+
+All examples use the `Order` and `OrderLine` above.
+
+### 3.1 Proved without help
+
+```entia
+action Order.addLine(line: OrderLine) fails InvalidQuantity | NegativePrice when lifecycle is Draft {
+    if line.quantity <= 0 {
+        fail InvalidQuantity { quantity := line.quantity, },
+    } else if line.price < 0 {
+        fail NegativePrice { price := line.price, },
+    },
+    lines.append(line),
+    total := total + line.price * line.quantity,
+}
+```
+
+`positiveQuantity` and `noNegativePrice` for the new line follow from the
+two failed checks. For the old lines, they were true before and the
+lines are unchanged. `totalMatchesLines` needs `sum (lines ++ [line]) =
+sum lines + line.price * line.quantity`. That is a library fact (section
+5): the compiler adds it, so the solver proves the action in a few
+milliseconds. `price * quantity` is a product of two unknowns, which in
+general is undecidable, but here the same product appears on both sides,
+so the solver treats it as one term.
+
+### 3.2 Broken: a compile error with a counterexample
+
+Remove the first `if` and keep only the append:
+
+```text
+error[E0310]: Order.addLine can break invariant OrderLine.positiveQuantity
+  --> sales/Order.addLine.entia:5:5
+   |
+ 5 |     lines.append(line),
+   |     ^^^^^^^^^^^^^^^^^^ after this, `quantity > 0` is false for the new line
+   |
+   = for example (confirmed by running the action):
+       before:  lifecycle is Draft, total = 0, lines = []
+       input:   line = { lineId := "a", price := 0, quantity := 0, status: Open }
+       after:   lines = [{ lineId := "a", quantity := 0, ... }]
+   = the invariant is in sales/OrderLine.entia:6:5
+   = help: fail the action when `line.quantity <= 0`
+```
+
+Every counterexample is **run** through the Rust executor before it is
+shown: the before-state and the inputs go in, and the broken invariant
+must be false afterwards. If running it does not reproduce the break, the
+compiler reports an internal error instead of a wrong counterexample. So a
+counterexample is never a solver or encoding mistake.
+
+A real bug that tests rarely catch, rounding:
+
+```entia
+action Order.discount(percent: Int) fails InvalidPercent when lifecycle is Draft {
+    if percent < 0 or percent > 100 {
+        fail InvalidPercent { percent := percent, },
+    },
+    for each line in lines {
+        line.price := line.price * (100 - percent) / 100,
+    },
+    total := total * (100 - percent) / 100,
+}
+```
+
+```text
+error[E0310]: Order.discount can break invariant Order.totalMatchesLines
+   = for example (confirmed by running the action):
+       before:  total = 2, lines = [{ price := 1, quantity := 1 }, { price := 1, quantity := 1 }]
+       input:   percent := 50
+       after:   total = 1, but the lines add up to 0 (each price rounds down to 0)
+```
+
+### 3.3 Too hard for the solver, and the hint that fixes it
+
+Raise every price by a whole factor:
+
+```entia
+action Order.raisePrices(factor: Int) fails InvalidFactor when lifecycle is Draft {
+    if factor < 1 {
+        fail InvalidFactor { factor := factor, },
+    },
+    for each line in lines {
+        line.price := line.price * factor,
+    },
+    total := total * factor,
+}
+```
+
+This is correct, but the solver cannot prove it. To show `total * factor
+= sum line in lines': line.price * line.quantity` it needs
+
+```
+sum line in lines: (line.price * factor) * line.quantity
+    = factor * (sum line in lines: line.price * line.quantity)
+```
+
+That needs **induction** over the list (it is true for `[]`, and if it is
+true for `xs` it is true for `xs ++ [x]`), and SMT solvers do not do
+induction. It also multiplies unknowns (`factor` by a sum), which is
+outside the decidable linear fragment. The solver times out or answers
+"unknown":
+
+```text
+error[E0311]: can't prove that Order.raisePrices keeps Order.totalMatchesLines
+   = the solver could not decide it within its budget (not a counterexample)
+   = needed: a fact about `sum` over every line; facts about sums over a
+     list need induction, which the solver does not do on its own
+   = help: state the fact as a lemma proved by induction on `lines`,
+     and use it in the action:
+
+       lemma sumTimes(lines: List<OrderLine>, factor: Int) by induction on lines {
+           (sum line in lines: line.price * factor * line.quantity)
+               = factor * (sum line in lines: line.price * line.quantity),
+       }
+```
+
+The fix, in two files:
+
+```entia
+// sales/sumTimes.entia
+/// Multiplying every price by `factor` multiplies the total by `factor`.
+lemma sumTimes(lines: List<OrderLine>, factor: Int) by induction on lines {
+    (sum line in lines: line.price * factor * line.quantity)
+        = factor * (sum line in lines: line.price * line.quantity),
+}
+```
+
+```entia
+// sales/Order.raisePrices.entia
+action Order.raisePrices(factor: Int) fails InvalidFactor when lifecycle is Draft {
+    if factor < 1 {
+        fail InvalidFactor { factor := factor, },
+    },
+    for each line in lines {
+        line.price := line.price * factor,
+    },
+    total := total * factor,
+    using sumTimes(lines, factor),
+}
+```
+
+What happens:
+
+1. `by induction on lines` makes the compiler prove two small goals with the
+   solver: the statement for `[]` (both sides are 0), and the statement for
+   `xs ++ [x]` assuming it for `xs` (it is the `sum` definition plus
+   distributing `factor` over one addition). Both are easy for the solver.
+   The induction rule itself is proved once, in Lean.
+2. `using sumTimes(lines, factor)` adds the lemma's statement, with these
+   arguments, as a known fact in the action's proof. Like every condition
+   in an action, `lines` means the list before the step.
+3. With that fact the VC is linear in the unknown sum and proves at once.
+
+The compiler's `help` already contains the lemma text, because this shape
+(a `sum` whose body changed by a common factor or term) is recognisable.
+For an AI author the loop stays edit, check, fix.
+
+## 4. Hints, when the solver needs help
+
+Three forms, all word-based, no symbols beyond the expression language
+(`=` compares, `:=` assigns, `and or not implies`):
+
+- **`fact <expr>,`** in an action body: an intermediate step. The solver
+  proves it at that point (from what is known before it), then uses it.
+  Like Dafny's `assert`. A false `fact` is `E0312` with a counterexample.
+- **`lemma name(params) { <expr>, }`**, one per file, in a group: a
+  statement proved for all values of its parameters. Optional
+  `by induction on <list parameter>`. A lemma that can't be proved is
+  `E0313`. Lemmas are pure statements; they cannot read an aggregate
+  except through their parameters.
+- **`using name(args),`** in an action body (or in another lemma): bring a
+  lemma in at these arguments.
+
+Deliberately not included: triggers, `decreases` clauses, loop
+invariants, ghost state, or proofs written in Lean inside an Entia program.
+Each is something Dafny or Verus needs and Entia's restrictions make
+unnecessary, or (Lean) would put a proof assistant into the dev tool. If
+the hint forms above turn out not to be enough, Lean-proved lemmas are the
+next step (section 8, V5).
+
+## 5. The lemma library
+
+Common facts are built in and proved in Lean, so authors only write
+lemmas for unusual ones. The compiler adds a library fact to a VC when the
+VC mentions the shape it is about:
+
+- `sum` and `count` over `[]`, over `xs ++ [x]`, over `xs` without the
+  element with key `k`, and over `xs` with one element changed (the
+  difference is the change of that element);
+- `sum` over a `for each` map: the sum after equals the sum of the body
+  applied before;
+- `count` is at least 0; `sum` of non-negative terms is non-negative;
+- key uniqueness is preserved by `append` that checked for the key
+  (`DuplicateKey`), by `remove`, and by edits that do not touch the key.
+
+Each library fact is a Lean theorem about the Lean semantics of lists;
+the solver receives it as an axiom. So adding a library fact never adds
+trust.
+
+## 6. The solver and how it ships
+
+- **Z3**, statically linked into `entia.exe` through the `z3` Rust crate
+  (its bundled build compiles Z3 from source). MIT licence. Z3 is the
+  solver Dafny, Verus and F* use, and it is the strongest at the
+  quantifier, datatype and sequence mix that Entia's VCs have.
+- It ships inside the one `entia` dev tool (decided 2026-12-03 that the
+  tool is dev-only). Nothing to install separately, nothing at deploy time.
+  The executable grows; the exact size is measured in V1.
+- The Z3 version is pinned. Results are cached by a hash of (VC text, Z3
+  version, budget), so an unchanged action is never re-proved, which keeps
+  the edit loop fast (principle 3). VCs of different actions run in
+  parallel.
+- Budgets use Z3's resource limit, not wall-clock time, so "can't prove"
+  is the same on every machine and in CI. A run that is close to its
+  budget is flagged (`W0310`, proof is fragile) so it is fixed before it
+  starts failing on some other change. CI re-proves with several random
+  seeds to catch fragile proofs early, as Dafny's tooling does.
+- Rejected: calling a separate `z3.exe` over SMT-LIB text (an install
+  step and version drift); cvc5 as the main solver (weaker on this mix
+  today; see V5 for where it fits).
+
+## 7. How the Lean work fits
+
+Lean was not the wrong tool; so far it proves the compiler, not the
+programs. This design keeps that division and closes the gap between them:
+
+1. **The VC generator is proved sound in Lean.** Lean gets the same VC
+   generator, written over Core with expressions, and a theorem in
+   `proofs/Entia/Core/Verify.lean`:
+
+   ```lean
+   theorem vc_sound (a : Aggregate) (act : Action) (h : Valid (vc a act)) :
+     ∀ s p s', invariants a s → run a act s p = .ok s' → invariants a s'
+   ```
+
+   `run` is the existing Lean executor (W1b), so the statement is about
+   what the program actually does, not about a separate model. Together with
+   the existing checker theorems this gives `reachable_satisfies_invariants`
+   for programs whose VCs are valid.
+2. **Rust against Lean, as everywhere else.** The Rust VC generator is the
+   one in the dev loop. The conformance harness exports Core, runs both
+   generators, and compares their SMT-LIB output, as Rust and Lean
+   checkers are compared today. For production builds (PLAN 2.8) the Lean
+   generator is the one that runs.
+3. **Library facts and the induction rule are Lean theorems** (section 5).
+4. **What stays trusted** (stated openly, principle 6): Z3's "valid"
+   answer, the SMT-LIB encoding of the Lean formula type, and the Lean
+   kernel. Counterexamples are not trusted at all: they are re-run.
+5. **Later, to take Z3 out of the trusted base:** have cvc5 produce a proof
+   for each VC and check it in Lean (the Lean-SMT work does this
+   reconstruction). That would run in production builds only, where time
+   matters less. This is V5 and optional.
+
+## 8. Steps
+
+Each is one milestone (PLAN.md working rules), and each ends green with
+conformance cases and Lean statements.
+
+- **X1 Expressions in Core** (prerequisite, G6): one small pure expression
+  language (arithmetic, comparison, `and or not implies`, field reads,
+  Option `is set` / `else`, literals), its Core form and Lean semantics;
+  data conditions in `if`; edits with expressions. Needed by everything
+  else and by the run path anyway.
+- **V1 Data invariants on an aggregate's own fields.** Expressions in
+  `invariant`; the VC generator for actions without lists; Z3 linked in;
+  the model checker's reachable tags as a fact; counterexamples re-run;
+  `E0310`, `E0311`, `W0310`; caching and budgets. Lean: VC generator and
+  `vc_sound` stated, and proved for this fragment.
+- **V2 Lists and entities.** `all / any / no x in xs: expr`, entity data
+  invariants, by-key edits, `append`, `remove`, `for each` as a map,
+  nested levels per the E7 rule. `vc_sound` extended.
+- **V3 Sums, counts and hints.** `sum`, `count`; the lemma library proved
+  in Lean; `fact`, `lemma`, `by induction on`, `using`; `E0312`, `E0313`;
+  suggested lemmas in `help`.
+- **V4 Is the counterexample reachable?** An inductive counterexample may
+  start from a state no sequence of actions can reach (the invariant is
+  true, but not provable one action at a time). The compiler then searches
+  for a short real sequence of actions from `new` that reaches the
+  bad state. If it finds one, it shows the sequence; if not, the message
+  says the start state may be unreachable and suggests the extra invariant
+  that would rule it out.
+- **V5 (optional) Proof certificates.** cvc5 proofs checked in Lean for
+  production builds, so the solver leaves the trusted base.
+
+## 9. Decisions
+
+- *Niklas:* what "can't prove" means. Recommended: always a compile error;
+  the fix is a hint or a simpler invariant. Alternative: an invariant may
+  be marked to be checked at run time instead (a typed failure after the
+  action, listed in a report). The recommendation follows principle 1: an
+  AI author under pressure takes an escape hatch whenever it exists, and
+  then the guarantee is gone in exactly the hard cases.
+- Settled by this design (supersedes the runtime fallback in "Guarantee
+  levels and data rules", 2026-11-30, which Niklas called provisional):
+  data invariants on an aggregate and its entities are proved at compile
+  time for all inputs; a broken one is always an error. Level 2 (rules
+  across aggregates in one command, checked at commit) and level 3
+  (reconciliation across services) are unchanged.
+- Claude's choices (change them if wrong): `rule` dropped in favour of
+  `invariant`; Z3 linked in; hint forms `fact`, `lemma`, `by induction on`,
+  `using`; per-level reading rule kept for data; counterexamples re-run
+  before being shown; error codes `E0310` to `E0313`, `W0310`.

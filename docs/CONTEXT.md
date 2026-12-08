@@ -357,6 +357,10 @@ have to change in the future". Directions only; no SPEC section yet.
   that fragment are checked at runtime after the action (typed failure),
   and the compiler reports which rules fell back. Provisional: Niklas
   expects this may change. Needs expressions in Core first (G6).
+  **Superseded 2026-12-08** by "Invariants proved for all inputs": data
+  rules are `invariant`s, proved per action by an SMT solver for all
+  inputs, and a broken one is always a compile error; no silent runtime
+  fallback.
 - Loading from the database bypasses actions: hydration writes the stored
   properties directly. That is runtime machinery, not user code, and not
   expressible in Entia. Consequence: stored data is trusted to have been
@@ -540,6 +544,48 @@ Steps (PLAN.md E6, E7):
   the entity's own lists. Also still different from aggregates and to be
   settled there: an appended entity always starts in its first states (an
   aggregate's `new` picks start states and supplies their fields).
+
+### Invariants proved for all inputs (proposed 2026-12-08)
+
+Niklas (2026-12-08): code written in Entia should be proven; invariants on
+entities and aggregates proved "for all input, similar to how it is done in
+[Dafny]/Lean", and code that breaks an invariant is a compile error. Full
+design with worked examples: `docs/VERIFICATION.md`. Not implemented; steps
+X1, V1 to V5 in PLAN.md.
+
+- `invariant` takes full expressions over the data of the aggregate or
+  entity it sits in (`total = sum line in lines: line.price *
+  line.quantity`, `quantity > 0`). `rule` is dropped: one keyword.
+- Per public action (and per `new`), `entia check` proves by induction: if
+  all invariants hold before, the `when` guard holds and the action
+  succeeds, they hold after, for all parameter values. Failed paths change
+  nothing; private actions are proved inside their callers; commands need
+  nothing. Tag-only invariants stay with the model checker, whose reachable
+  tag set is given to the solver as a fact.
+- No loop invariants are ever needed: Entia has no `while`, and a `for
+  each` cannot edit the aggregate, so it is a map, encoded as a quantified
+  formula.
+- Three outcomes: proved; broken (`E0310`, with a concrete before / input /
+  after that the compiler has re-run through the executor, so it is never
+  a solver artefact); can't prove (`E0311`, with the reason and a suggested
+  hint).
+- Hints, word-based: `fact <expr>,` (intermediate step), `lemma` (own file,
+  optional `by induction on <list>`), `using lemma(args),`. Sums over lists
+  need induction, which SMT solvers do not do; common facts (sum and count
+  over append, remove, one changed element, a `for each` map) are a
+  built-in library proved in Lean.
+- Solver: Z3, statically linked into the `entia` dev tool, version pinned,
+  deterministic resource budgets, results cached by VC hash. Nothing ships
+  with the `.wasm`.
+- Lean: the VC generator is written in Lean too and proved sound against
+  the W1b executor (`vc_sound`); Rust and Lean generators are compared in
+  the conformance run. Trusted: Z3's "valid", the SMT-LIB encoding, the
+  Lean kernel. Optional later: cvc5 proof certificates checked in Lean so
+  Z3 leaves the trusted base.
+- Supersedes the runtime fallback for data rules in "Guarantee levels and
+  data rules". Levels 2 and 3 are unchanged.
+- Open for Niklas: whether "can't prove" is always an error (recommended)
+  or an invariant may be marked to be checked at run time instead.
 
 ## Permissions and identity
 
@@ -1062,7 +1108,12 @@ of the trusted definitions a human must review, and the trusted runtime base.
   salsa incrementality (incremental == from-scratch), LSP, RQL emission,
   client UI. Verus/Creusot and Alloy not used (Occam).
 - Trusted base: Lean kernel, reviewed semantics definitions and host axioms,
-  Wasm runtime, host, RavenDB, JS patch applier.
+  Wasm runtime, host, RavenDB, JS patch applier. With invariants proved for
+  all inputs (2026-12-08): also Z3's "valid" answers and the SMT-LIB
+  encoding, until proof certificates (PLAN V5).
+- Programs, not only the compiler (2026-12-08): user invariants are proved
+  per action by an SMT solver; Lean proves that VC generator sound. See
+  "Invariants proved for all inputs".
 - Open: whether a proof-ready WasmGC semantics exists (WasmCert covers Wasm
   1.0/2.0; Wasm 3.0 is authored in SpecTec) — phase 1 spike decides; else we
   write it as reviewed trusted spec.
@@ -1324,21 +1375,9 @@ only (Niklas rejected `??` and other C-style operators):
 source state's field as carry-over does. Splitting the state (with and
 without `x`) remains the way to make the distinction a tag.
 
-Invariants with full expressions (suggestion, Niklas 2026-12-04, not
-decided): once expressions arrive, an `invariant` may use full expressions,
-not only tags, e.g. `count >= 0` or `Shipped implies count >= 1`, in the
-word-based style (`and or not implies`, `=` compares; `:=` only assigns).
-The checker splits the work. State parts stay with the bounded model
-checker, which abstracts field values and counts owned lists as none, one
-or many. Data parts are proved inductively per action: if the invariant
-holds before an action (and the action does not fail), it holds after.
-Each such obligation goes to a solver, SMT by default and Lean where it
-fits (formal proofs where they make sense). An invariant that cannot be
-proved fails the build. Today invariants are state-only. Open against
-"Guarantee levels and data rules": that direction lets rules outside the
-linear fragment fall back to a runtime check with a report, while this
-suggestion fails the build instead; settle it when expressions are
-designed.
+Invariants with full expressions: moved out of the open questions on
+2026-12-08, see "Invariants proved for all inputs". Still open there: what
+"can't prove" means (Niklas).
 
 Reusable aggregate parts (proposed 2026-11-29, not confirmed): a standalone
 `machine` used as a dimension type, invariants proved once, users may only

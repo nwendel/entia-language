@@ -233,6 +233,30 @@ forward; the phase list below stays the full map.
       only as far as is proportionate, track the rest as an open
       obligation).
 
+Invariants proved for all inputs (proposed 2026-12-08; CONTEXT, same
+name; design and worked examples in docs/VERIFICATION.md). Not scheduled
+yet; one milestone each:
+
+- [ ] X1 Expressions in Core (G6): small pure expression language with
+      Core form and Lean semantics; data conditions in `if`; edits with
+      expressions. Prerequisite for V1.
+- [ ] V1 Data invariants on an aggregate's own fields: VC generator per
+      action, Z3 statically linked, reachable tags from the model checker
+      as a fact, counterexamples re-run through the executor, `E0310`,
+      `E0311`, `W0310`, cache and deterministic budgets. Lean: VC
+      generator and `vc_sound`, proved for this fragment.
+- [ ] V2 Lists and entities: `all / any / no x in xs: expr`, entity data
+      invariants, by-key edits, `append`, `remove`, `for each` as a map,
+      nested levels per the E7 rule; `vc_sound` extended.
+- [ ] V3 Sums, counts and hints: `sum`, `count`, lemma library proved in
+      Lean, `fact`, `lemma`, `by induction on`, `using`, `E0312`, `E0313`,
+      suggested lemmas in `help`.
+- [ ] V4 Reachability of counterexamples: search a short real action
+      sequence to the bad state; otherwise say it may be unreachable and
+      suggest the missing invariant.
+- [ ] V5 (optional) cvc5 proof certificates checked in Lean for production
+      builds, so Z3 leaves the trusted base.
+
 Composed views (4.4) are on hold (Niklas, 2026-11-30): designed, not
 scheduled in this track. They stay in Phase 4 with the editor.
 
@@ -318,14 +342,9 @@ is breadth, not risk.
 - [ ] 2.7 Proof: no partial write (a command commits all its action effects
       or none; every aggregate write happens after its permission check).
       Replaces "no mid-body rule failure" (2026-11-30).
-- [ ] 2.9 Data rules checked locally per action (decided 2026-11-30, CONTEXT
-      "Guarantee levels and data rules"; provisional): SPEC section, linear
-      arithmetic fragment, runtime fallback with a report, Lean statement
-      `action_preserves_rules`. Needs expressions in Core.
-      Suggestion (2026-12-04, not decided): invariants themselves take full
-      expressions; state parts stay with the model checker, data parts are
-      proved inductively per action by SMT (or Lean), unprovable fails the
-      build. See CONTEXT "Open questions".
+- [ ] 2.9 Data rules checked locally per action: replaced 2026-12-08 by
+      the X1 and V1 to V5 steps in the current track (CONTEXT "Invariants
+      proved for all inputs", docs/VERIFICATION.md). No runtime fallback.
 - [ ] 2.8 Verified checkers in Lean: Core type checker and invariant checker,
       run by `entia build` on the exported Core IR. A bug in the Rust checker
       can then never reach a production build.
