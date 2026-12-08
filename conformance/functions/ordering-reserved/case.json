@@ -1,0 +1,23 @@
+{
+  "milestone": "X1",
+  "spec": [
+    "7.17.5",
+    "9"
+  ],
+  "description": "Order on String, Date and Instant is reserved.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0900",
+      "file": "f.entia",
+      "line": 2,
+      "column": 7
+    },
+    {
+      "code": "E0900",
+      "file": "f.entia",
+      "line": 2,
+      "column": 16
+    }
+  ]
+}

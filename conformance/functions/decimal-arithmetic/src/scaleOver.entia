@@ -1,0 +1,3 @@
+function scaleOver(): Decimal {
+    9223372036854775807 * 10.0,
+}

@@ -1,0 +1,22 @@
+{
+  "milestone": "X1",
+  "spec": [
+    "7.17.4"
+  ],
+  "description": "A call must name a function of the program; a command or an action is not one.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0247",
+      "file": "f.entia",
+      "line": 2,
+      "column": 5
+    },
+    {
+      "code": "E0247",
+      "file": "f.entia",
+      "line": 2,
+      "column": 16
+    }
+  ]
+}

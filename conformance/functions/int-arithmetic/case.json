@@ -1,0 +1,110 @@
+{
+  "milestone": "X1",
+  "spec": [
+    "7.17.3",
+    "12.8"
+  ],
+  "description": "`*` binds tighter than `+` and `-`, which are left-associative; unary `-` binds tighter still; parentheses group. The largest and smallest `Int` are reachable; a result outside the range is the failure `Overflow`, also in the middle of an expression and in a let that the result does not use.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "precedence",
+      "trace": false,
+      "output": {
+        "function": "precedence",
+        "result": "ok",
+        "value": [
+          15,
+          20,
+          3,
+          9,
+          -6,
+          -5,
+          5,
+          19
+        ]
+      }
+    },
+    {
+      "command": "edges",
+      "trace": false,
+      "output": {
+        "function": "edges",
+        "result": "ok",
+        "value": [
+          9223372036854775807,
+          -9223372036854775808,
+          -9223372036854775808,
+          9223372030926249001
+        ]
+      }
+    },
+    {
+      "command": "addOver",
+      "trace": false,
+      "output": {
+        "function": "addOver",
+        "result": "failed",
+        "failure": {
+          "name": "Overflow"
+        }
+      }
+    },
+    {
+      "command": "subOver",
+      "trace": false,
+      "output": {
+        "function": "subOver",
+        "result": "failed",
+        "failure": {
+          "name": "Overflow"
+        }
+      }
+    },
+    {
+      "command": "mulOver",
+      "trace": false,
+      "output": {
+        "function": "mulOver",
+        "result": "failed",
+        "failure": {
+          "name": "Overflow"
+        }
+      }
+    },
+    {
+      "command": "negOver",
+      "trace": false,
+      "output": {
+        "function": "negOver",
+        "result": "failed",
+        "failure": {
+          "name": "Overflow"
+        }
+      }
+    },
+    {
+      "command": "midOver",
+      "trace": false,
+      "output": {
+        "function": "midOver",
+        "result": "failed",
+        "failure": {
+          "name": "Overflow"
+        }
+      }
+    },
+    {
+      "command": "unusedLet",
+      "trace": false,
+      "output": {
+        "function": "unusedLet",
+        "result": "failed",
+        "failure": {
+          "name": "Overflow"
+        }
+      }
+    }
+  ]
+}

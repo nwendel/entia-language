@@ -1,0 +1,29 @@
+{
+  "milestone": "X1",
+  "spec": [
+    "7.17.1",
+    "7.17.2"
+  ],
+  "description": "Parameter names are unique, and let names are unique and distinct from the parameters.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0221",
+      "file": "f.entia",
+      "line": 1,
+      "column": 20
+    },
+    {
+      "code": "E0241",
+      "file": "f.entia",
+      "line": 3,
+      "column": 9
+    },
+    {
+      "code": "E0241",
+      "file": "f.entia",
+      "line": 4,
+      "column": 9
+    }
+  ]
+}

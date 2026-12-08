@@ -1,0 +1,3 @@
+function inner(): Int {
+    double(double(double(square(-2)))),
+}

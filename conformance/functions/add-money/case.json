@@ -1,0 +1,24 @@
+{
+  "milestone": "X1",
+  "spec": [
+    "7.17",
+    "12.8"
+  ],
+  "description": "A function builds, copies and reads values and calls another function; a function without parameters is run by its name and prints its value.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "demoMoney",
+      "trace": false,
+      "output": {
+        "function": "demoMoney",
+        "result": "ok",
+        "value": {
+          "amount": "112.50",
+          "currency": "SEK"
+        }
+      }
+    }
+  ]
+}

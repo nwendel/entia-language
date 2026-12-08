@@ -1,0 +1,3 @@
+function noResult(): Int {
+    let a := 1,
+}

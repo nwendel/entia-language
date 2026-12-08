@@ -1,0 +1,4 @@
+function twoResults(): Int {
+    1,
+    2,
+}

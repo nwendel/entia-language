@@ -1,0 +1,89 @@
+{
+  "milestone": "X1",
+  "spec": [
+    "7.17.3",
+    "7.17.5",
+    "12.8",
+    "12.3.1"
+  ],
+  "description": "A `Name { }` literal gives every field; `with` replaces the named fields and keeps the rest; a value fits an `Option`, `none` is the empty option; lists and values are equal when their parts are, decimals by their number; a String literal is a `Date` where one is expected.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "box",
+      "trace": false,
+      "output": {
+        "function": "box",
+        "result": "ok",
+        "value": {
+          "items": [
+            {
+              "amount": "2",
+              "currency": "SEK"
+            },
+            {
+              "amount": "4",
+              "currency": "SEK"
+            }
+          ],
+          "note": "hi",
+          "count": 4,
+          "open": true,
+          "limit": 5,
+          "on": "2026-12-08"
+        }
+      }
+    },
+    {
+      "command": "nested",
+      "trace": false,
+      "output": {
+        "function": "nested",
+        "result": "ok",
+        "value": [
+          5,
+          null,
+          4,
+          null
+        ]
+      }
+    },
+    {
+      "command": "chained",
+      "trace": false,
+      "output": {
+        "function": "chained",
+        "result": "ok",
+        "value": true
+      }
+    },
+    {
+      "command": "equal",
+      "trace": false,
+      "output": {
+        "function": "equal",
+        "result": "ok",
+        "value": [
+          true,
+          false,
+          false,
+          true,
+          false,
+          true,
+          true,
+          false,
+          true,
+          false,
+          true,
+          true,
+          true,
+          true,
+          false,
+          false,
+          false
+        ]
+      }
+    }
+  ]
+}

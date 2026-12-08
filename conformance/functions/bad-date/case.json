@@ -1,0 +1,16 @@
+{
+  "milestone": "X1",
+  "spec": [
+    "7.17.5"
+  ],
+  "description": "A String literal where a Date or Instant is expected must be one.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0245",
+      "file": "f.entia",
+      "line": 2,
+      "column": 9
+    }
+  ]
+}

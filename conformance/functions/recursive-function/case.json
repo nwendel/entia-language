@@ -1,0 +1,22 @@
+{
+  "milestone": "X1",
+  "spec": [
+    "7.17.4"
+  ],
+  "description": "A function must not call itself, directly or through other functions; each cycle is reported once.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0248",
+      "file": "loop.entia",
+      "line": 1,
+      "column": 10
+    },
+    {
+      "code": "E0248",
+      "file": "ping.entia",
+      "line": 1,
+      "column": 10
+    }
+  ]
+}

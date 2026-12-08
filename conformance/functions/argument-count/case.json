@@ -1,0 +1,22 @@
+{
+  "milestone": "X1",
+  "spec": [
+    "7.17.4"
+  ],
+  "description": "A call gives one argument per parameter.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0230",
+      "file": "f.entia",
+      "line": 2,
+      "column": 12
+    },
+    {
+      "code": "E0230",
+      "file": "f.entia",
+      "line": 2,
+      "column": 27
+    }
+  ]
+}

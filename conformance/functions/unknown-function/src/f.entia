@@ -1,0 +1,3 @@
+function f(): Int {
+    duble(1) + missing(),
+}

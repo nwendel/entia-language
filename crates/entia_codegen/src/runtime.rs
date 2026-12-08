@@ -2,7 +2,7 @@
 //! the GC heap, JSON text, comparisons, and the copy of the result into
 //! linear memory (SPEC.md §12.5).
 
-use crate::build::{BUF, BYTES, Fb, rf};
+use crate::build::{BUF, BYTES, Fb, nullable, rf};
 use wasm_encoder::{BlockType, Instruction as I, MemArg, MemArgTarget, ValType};
 
 pub const RESERVE: u32 = 0;
@@ -17,7 +17,15 @@ pub const BYTES_EQ: u32 = 8;
 pub const DEC_LEN: u32 = 9;
 pub const DEC_EQ: u32 = 10;
 pub const OUT: u32 = 11;
-pub const COUNT: u32 = 12;
+pub const DEC_UNITS: u32 = 12;
+pub const DEC_SCALE: u32 = 13;
+pub const DEC_ALIGN: u32 = 14;
+pub const DEC_MAKE: u32 = 15;
+pub const DEC_ADD: u32 = 16;
+pub const DEC_MUL: u32 = 17;
+pub const DEC_NEG: u32 = 18;
+pub const DEC_CMP: u32 = 19;
+pub const COUNT: u32 = 20;
 
 const ARR: u32 = 0;
 const LEN: u32 = 1;
@@ -71,6 +79,69 @@ pub fn count_loop(f: &mut Fb, i: u32, n: u32, body: impl FnOnce(&mut Fb)) {
         I::End,
         I::End,
     ]);
+}
+
+/// An arithmetic operator on `i64` whose result must stay in range
+/// (SPEC.md §12.8).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Checked {
+    Add,
+    Sub,
+    Mul,
+}
+
+/// Sets local `r` to `a op b` (wrapping) and leaves 1 on the stack when
+/// the exact result is in the `i64` range, 0 otherwise.
+pub fn checked(f: &mut Fb, op: Checked, a: u32, b: u32, r: u32) {
+    let (a, b, r) = (I::LocalGet(a), I::LocalGet(b), I::LocalGet(r));
+    match op {
+        Checked::Add => {
+            // Overflow iff both operands differ in sign from the result.
+            f.ops([a.clone(), b.clone(), I::I64Add, set_of(&r)]);
+            f.ops([a, r.clone(), I::I64Xor, b, r, I::I64Xor, I::I64And]);
+            f.ops([I::I64Const(0), I::I64GeS]);
+        }
+        Checked::Sub => {
+            // Overflow iff the operands differ in sign and the result's
+            // sign differs from the left operand's.
+            f.ops([a.clone(), b.clone(), I::I64Sub, set_of(&r)]);
+            f.ops([a.clone(), b, I::I64Xor, a, r, I::I64Xor, I::I64And]);
+            f.ops([I::I64Const(0), I::I64GeS]);
+        }
+        Checked::Mul => {
+            f.ops([a.clone(), b.clone(), I::I64Mul, set_of(&r)]);
+            f.ops([
+                a.clone(),
+                I::I64Eqz,
+                I::If(BlockType::Result(ValType::I32)),
+                I::I32Const(1),
+                I::Else,
+                a.clone(),
+                I::I64Const(-1),
+                I::I64Eq,
+                I::If(BlockType::Result(ValType::I32)),
+                // -1 * b is out of range only for the smallest b.
+                b.clone(),
+                I::I64Const(i64::MIN),
+                I::I64Ne,
+                I::Else,
+                r,
+                a,
+                I::I64DivS,
+                b,
+                I::I64Eq,
+                I::End,
+                I::End,
+            ]);
+        }
+    }
+}
+
+fn set_of(get: &I<'static>) -> I<'static> {
+    match get {
+        I::LocalGet(local) => I::LocalSet(*local),
+        _ => unreachable!("a local"),
+    }
 }
 
 /// The runtime functions, in index order: name, parameters, results, body.
@@ -529,6 +600,469 @@ pub fn functions() -> Vec<(&'static str, Vec<ValType>, Vec<ValType>, Fb)> {
     f.op(I::LocalGet(n));
     out.push(("out", vec![buf], vec![i32t], f));
 
+    decimals(&mut out);
+
     debug_assert_eq!(out.len(), COUNT as usize);
     out
+}
+
+/// Decimal arithmetic (SPEC.md §12.8). A `Decimal` is text; its **units**
+/// are its digits read as one integer (`12.50` is 1250) and its **scale**
+/// the number of digits after the point. A result that is out of range is
+/// reported to the caller: as a 0 flag, or as a null text.
+fn decimals(out: &mut Vec<(&'static str, Vec<ValType>, Vec<ValType>, Fb)>) {
+    let bytes = rf(BYTES);
+    let maybe_bytes = nullable(bytes);
+    let i32t = ValType::I32;
+    let i64t = ValType::I64;
+
+    // dec_units(a) -> (units, ok)
+    let mut f = Fb::new(1);
+    let i = f.local(i32t);
+    let n = f.local(i32t);
+    let c = f.local(i32t);
+    let acc = f.local(i64t);
+    let neg = f.local(i32t);
+    let ok = f.local(i32t);
+    f.ops([
+        I::LocalGet(0),
+        I::ArrayLen,
+        I::LocalSet(n),
+        I::I32Const(1),
+        I::LocalSet(ok),
+    ]);
+    // The units are gathered below zero, where the range is one larger.
+    count_loop(&mut f, i, n, |f| {
+        f.ops([
+            I::LocalGet(0),
+            I::LocalGet(i),
+            I::ArrayGetU(BYTES),
+            I::LocalSet(c),
+            I::LocalGet(c),
+            I::I32Const(45),
+            I::I32Eq,
+            I::If(BlockType::Empty),
+            I::I32Const(1),
+            I::LocalSet(neg),
+            I::Else,
+            I::LocalGet(c),
+            I::I32Const(46),
+            I::I32Ne,
+            I::If(BlockType::Empty),
+            I::LocalGet(acc),
+            I::I64Const(i64::MIN / 10),
+            I::I64LtS,
+            I::If(BlockType::Empty),
+            I::I32Const(0),
+            I::LocalSet(ok),
+            I::End,
+            I::LocalGet(acc),
+            I::I64Const(10),
+            I::I64Mul,
+            I::LocalSet(acc),
+            // acc - d < MIN  iff  acc < MIN + d
+            I::LocalGet(acc),
+            I::I64Const(i64::MIN),
+            I::LocalGet(c),
+            I::I32Const(48),
+            I::I32Sub,
+            I::I64ExtendI32U,
+            I::I64Add,
+            I::I64LtS,
+            I::If(BlockType::Empty),
+            I::I32Const(0),
+            I::LocalSet(ok),
+            I::End,
+            I::LocalGet(acc),
+            I::LocalGet(c),
+            I::I32Const(48),
+            I::I32Sub,
+            I::I64ExtendI32U,
+            I::I64Sub,
+            I::LocalSet(acc),
+            I::End,
+            I::End,
+        ]);
+    });
+    f.ops([
+        I::LocalGet(neg),
+        I::I32Eqz,
+        I::If(BlockType::Empty),
+        I::LocalGet(acc),
+        I::I64Const(i64::MIN),
+        I::I64Eq,
+        I::If(BlockType::Empty),
+        I::I32Const(0),
+        I::LocalSet(ok),
+        I::End,
+        I::I64Const(0),
+        I::LocalGet(acc),
+        I::I64Sub,
+        I::LocalSet(acc),
+        I::End,
+        I::LocalGet(acc),
+        I::LocalGet(ok),
+    ]);
+    out.push(("dec_units", vec![bytes], vec![i64t, i32t], f));
+
+    // dec_scale(a): the number of digits after the point.
+    let mut f = Fb::new(1);
+    let i = f.local(i32t);
+    let n = f.local(i32t);
+    let scale = f.local(i32t);
+    f.ops([I::LocalGet(0), I::ArrayLen, I::LocalSet(n)]);
+    count_loop(&mut f, i, n, |f| {
+        f.ops([
+            I::LocalGet(0),
+            I::LocalGet(i),
+            I::ArrayGetU(BYTES),
+            I::I32Const(46),
+            I::I32Eq,
+            I::If(BlockType::Empty),
+            I::LocalGet(n),
+            I::LocalGet(i),
+            I::I32Sub,
+            I::I32Const(1),
+            I::I32Sub,
+            I::LocalSet(scale),
+            I::End,
+        ]);
+    });
+    f.op(I::LocalGet(scale));
+    out.push(("dec_scale", vec![bytes], vec![i32t], f));
+
+    // dec_align(units, by) -> (units * 10^by, ok)
+    let mut f = Fb::new(2);
+    let i = f.local(i32t);
+    let ok = f.local(i32t);
+    f.ops([
+        I::I32Const(1),
+        I::LocalSet(ok),
+        I::LocalGet(0),
+        I::I64Const(0),
+        I::I64Ne,
+        I::If(BlockType::Empty),
+    ]);
+    count_loop(&mut f, i, 1, |f| {
+        f.ops([
+            I::LocalGet(0),
+            I::I64Const(i64::MAX / 10),
+            I::I64GtS,
+            I::LocalGet(0),
+            I::I64Const(i64::MIN / 10),
+            I::I64LtS,
+            I::I32Or,
+            I::If(BlockType::Empty),
+            I::I32Const(0),
+            I::LocalSet(ok),
+            I::End,
+            I::LocalGet(0),
+            I::I64Const(10),
+            I::I64Mul,
+            I::LocalSet(0),
+        ]);
+    });
+    f.ops([I::End, I::LocalGet(0), I::LocalGet(ok)]);
+    out.push(("dec_align", vec![i64t, i32t], vec![i64t, i32t], f));
+
+    // dec_make(units, scale): the text, with `scale` digits after the point.
+    let mut f = Fb::new(2);
+    let buf = f.local(rf(BUF));
+    let mag = f.local(i64t);
+    let tmp = f.local(bytes);
+    let n = f.local(i32t);
+    let count = f.local(i32t);
+    let total = f.local(i32t);
+    let pad = f.local(i32t);
+    let k = f.local(i32t);
+    let res = f.local(bytes);
+    f.ops([I::Call(BUF_NEW), I::LocalSet(buf)]);
+    f.ops([
+        I::LocalGet(0),
+        I::I64Const(0),
+        I::I64LtS,
+        I::If(BlockType::Empty),
+    ]);
+    f.get(buf);
+    f.ops([
+        I::I32Const(45),
+        I::Call(PUT_BYTE),
+        I::I64Const(0),
+        I::LocalGet(0),
+        I::I64Sub,
+        I::LocalSet(mag),
+        I::Else,
+        I::LocalGet(0),
+        I::LocalSet(mag),
+        I::End,
+        I::I32Const(20),
+        I::ArrayNewDefault(BYTES),
+        I::LocalSet(tmp),
+        I::I32Const(20),
+        I::LocalSet(n),
+        I::Loop(BlockType::Empty),
+        I::LocalGet(n),
+        I::I32Const(1),
+        I::I32Sub,
+        I::LocalSet(n),
+    ]);
+    f.get(tmp);
+    f.ops([
+        I::LocalGet(n),
+        I::LocalGet(mag),
+        I::I64Const(10),
+        I::I64RemU,
+        I::I32WrapI64,
+        I::I32Const(48),
+        I::I32Add,
+        I::ArraySet(BYTES),
+        I::LocalGet(mag),
+        I::I64Const(10),
+        I::I64DivU,
+        I::LocalTee(mag),
+        I::I64Const(0),
+        I::I64Ne,
+        I::BrIf(0),
+        I::End,
+        I::I32Const(20),
+        I::LocalGet(n),
+        I::I32Sub,
+        I::LocalSet(count),
+        I::LocalGet(count),
+        I::LocalSet(total),
+        I::LocalGet(1),
+        I::I32Const(1),
+        I::I32Add,
+        I::LocalGet(count),
+        I::I32GtS,
+        I::If(BlockType::Empty),
+        I::LocalGet(1),
+        I::I32Const(1),
+        I::I32Add,
+        I::LocalSet(total),
+        I::End,
+        I::LocalGet(total),
+        I::LocalGet(count),
+        I::I32Sub,
+        I::LocalSet(pad),
+    ]);
+    count_loop(&mut f, k, total, |f| {
+        f.ops([
+            I::LocalGet(1),
+            I::I32Const(0),
+            I::I32Ne,
+            I::LocalGet(k),
+            I::LocalGet(total),
+            I::LocalGet(1),
+            I::I32Sub,
+            I::I32Eq,
+            I::I32And,
+            I::If(BlockType::Empty),
+        ]);
+        f.get(buf);
+        f.ops([I::I32Const(46), I::Call(PUT_BYTE), I::End]);
+        f.get(buf);
+        f.ops([
+            I::LocalGet(k),
+            I::LocalGet(pad),
+            I::I32LtS,
+            I::If(BlockType::Result(ValType::I32)),
+            I::I32Const(48),
+            I::Else,
+        ]);
+        f.get(tmp);
+        f.ops([
+            I::LocalGet(n),
+            I::LocalGet(k),
+            I::I32Add,
+            I::LocalGet(pad),
+            I::I32Sub,
+            I::ArrayGetU(BYTES),
+            I::End,
+            I::Call(PUT_BYTE),
+        ]);
+    });
+    f.get(buf);
+    f.ops([get(BUF, LEN), I::ArrayNewDefault(BYTES), I::LocalSet(res)]);
+    f.get(res);
+    f.op(I::I32Const(0));
+    f.get(buf);
+    f.ops([get(BUF, ARR), I::I32Const(0)]);
+    f.get(buf);
+    f.ops([get(BUF, LEN), copy()]);
+    f.get(res);
+    out.push(("dec_make", vec![i64t, i32t], vec![bytes], f));
+
+    /// Reads the units of both operands at their larger scale into `ua`
+    /// and `ub`, that scale into `s`, and whether all is in range into `ok`.
+    fn aligned(f: &mut Fb, ua: u32, ub: u32, s: u32, ok: u32) {
+        let t = f.local(ValType::I32);
+        let sa = f.local(ValType::I32);
+        let sb = f.local(ValType::I32);
+        f.ops([
+            I::LocalGet(0),
+            I::Call(DEC_UNITS),
+            I::LocalSet(ok),
+            I::LocalSet(ua),
+            I::LocalGet(1),
+            I::Call(DEC_UNITS),
+            I::LocalSet(t),
+            I::LocalSet(ub),
+            I::LocalGet(ok),
+            I::LocalGet(t),
+            I::I32And,
+            I::LocalSet(ok),
+            I::LocalGet(0),
+            I::Call(DEC_SCALE),
+            I::LocalSet(sa),
+            I::LocalGet(1),
+            I::Call(DEC_SCALE),
+            I::LocalSet(sb),
+            I::LocalGet(sa),
+            I::LocalGet(sb),
+            I::LocalGet(sa),
+            I::LocalGet(sb),
+            I::I32GtS,
+            I::Select,
+            I::LocalSet(s),
+            I::LocalGet(ua),
+            I::LocalGet(s),
+            I::LocalGet(sa),
+            I::I32Sub,
+            I::Call(DEC_ALIGN),
+            I::LocalSet(t),
+            I::LocalSet(ua),
+            I::LocalGet(ok),
+            I::LocalGet(t),
+            I::I32And,
+            I::LocalSet(ok),
+            I::LocalGet(ub),
+            I::LocalGet(s),
+            I::LocalGet(sb),
+            I::I32Sub,
+            I::Call(DEC_ALIGN),
+            I::LocalSet(t),
+            I::LocalSet(ub),
+            I::LocalGet(ok),
+            I::LocalGet(t),
+            I::I32And,
+            I::LocalSet(ok),
+        ]);
+    }
+
+    /// Ends a function that gives the text of `r` at scale `s`, or null
+    /// when `ok` is 0.
+    fn made(f: &mut Fb, r: u32, s: u32, ok: u32) {
+        f.ops([
+            I::LocalGet(ok),
+            I::If(BlockType::Result(nullable(rf(BYTES)))),
+            I::LocalGet(r),
+            I::LocalGet(s),
+            I::Call(DEC_MAKE),
+            I::Else,
+            I::RefNull(wasm_encoder::HeapType::Concrete(BYTES)),
+            I::End,
+        ]);
+    }
+
+    // dec_add(a, b, subtract): a + b or a - b, null when out of range.
+    let mut f = Fb::new(3);
+    let ua = f.local(i64t);
+    let ub = f.local(i64t);
+    let r = f.local(i64t);
+    let s = f.local(i32t);
+    let ok = f.local(i32t);
+    aligned(&mut f, ua, ub, s, ok);
+    f.ops([I::LocalGet(2), I::If(BlockType::Result(i32t))]);
+    checked(&mut f, Checked::Sub, ua, ub, r);
+    f.op(I::Else);
+    checked(&mut f, Checked::Add, ua, ub, r);
+    f.ops([I::End, I::LocalGet(ok), I::I32And, I::LocalSet(ok)]);
+    made(&mut f, r, s, ok);
+    out.push(("dec_add", vec![bytes, bytes, i32t], vec![maybe_bytes], f));
+
+    // dec_mul(a, b): null when out of range.
+    let mut f = Fb::new(2);
+    let ua = f.local(i64t);
+    let ub = f.local(i64t);
+    let r = f.local(i64t);
+    let s = f.local(i32t);
+    let ok = f.local(i32t);
+    let t = f.local(i32t);
+    f.ops([
+        I::LocalGet(0),
+        I::Call(DEC_UNITS),
+        I::LocalSet(ok),
+        I::LocalSet(ua),
+        I::LocalGet(1),
+        I::Call(DEC_UNITS),
+        I::LocalSet(t),
+        I::LocalSet(ub),
+        I::LocalGet(0),
+        I::Call(DEC_SCALE),
+        I::LocalGet(1),
+        I::Call(DEC_SCALE),
+        I::I32Add,
+        I::LocalSet(s),
+    ]);
+    checked(&mut f, Checked::Mul, ua, ub, r);
+    f.ops([
+        I::LocalGet(ok),
+        I::I32And,
+        I::LocalGet(t),
+        I::I32And,
+        I::LocalSet(ok),
+    ]);
+    made(&mut f, r, s, ok);
+    out.push(("dec_mul", vec![bytes, bytes], vec![maybe_bytes], f));
+
+    // dec_neg(a): null when out of range.
+    let mut f = Fb::new(1);
+    let u = f.local(i64t);
+    let s = f.local(i32t);
+    let ok = f.local(i32t);
+    f.ops([
+        I::LocalGet(0),
+        I::Call(DEC_UNITS),
+        I::LocalSet(ok),
+        I::LocalSet(u),
+        I::LocalGet(u),
+        I::I64Const(i64::MIN),
+        I::I64Ne,
+        I::LocalGet(ok),
+        I::I32And,
+        I::LocalSet(ok),
+        I::I64Const(0),
+        I::LocalGet(u),
+        I::I64Sub,
+        I::LocalSet(u),
+        I::LocalGet(0),
+        I::Call(DEC_SCALE),
+        I::LocalSet(s),
+    ]);
+    made(&mut f, u, s, ok);
+    out.push(("dec_neg", vec![bytes], vec![maybe_bytes], f));
+
+    // dec_cmp(a, b): -1, 0 or 1; 2 when out of range.
+    let mut f = Fb::new(2);
+    let ua = f.local(i64t);
+    let ub = f.local(i64t);
+    let s = f.local(i32t);
+    let ok = f.local(i32t);
+    aligned(&mut f, ua, ub, s, ok);
+    f.ops([
+        I::LocalGet(ok),
+        I::If(BlockType::Result(i32t)),
+        I::LocalGet(ua),
+        I::LocalGet(ub),
+        I::I64GtS,
+        I::LocalGet(ua),
+        I::LocalGet(ub),
+        I::I64LtS,
+        I::I32Sub,
+        I::Else,
+        I::I32Const(2),
+        I::End,
+    ]);
+    out.push(("dec_cmp", vec![bytes, bytes], vec![i32t], f));
 }

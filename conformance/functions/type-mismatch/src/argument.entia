@@ -1,0 +1,3 @@
+function argument(m: Money): Int {
+    double(m),
+}

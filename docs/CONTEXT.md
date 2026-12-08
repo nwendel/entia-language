@@ -594,8 +594,10 @@ X1, V1 to V5 in PLAN.md.
 
 ### Values (decided 2026-12-08)
 
-Niklas stepped back to look at `value` before more features. Decided, not
-yet in SPEC and not implemented (needs expressions, PLAN X1):
+Niklas stepped back to look at `value` before more features. Implemented
+so far (X1, SPEC §7.17 and §12.8): the comparison symbols, functions,
+`with`, and running a function; see "Functions and expressions" below. The
+rest is decided and not yet in SPEC:
 
 - **A value carries its own invariants and is always valid** (Niklas).
   `value Money { amount: Decimal, currency: Currency, invariant
@@ -655,6 +657,50 @@ yet in SPEC and not implemented (needs expressions, PLAN X1):
   as mutation. A future `let x := order.lines` is a read-only snapshot;
   only `for each line in lines` names the live entity. The compiler may
   append in place where the old list is not used again.
+
+### Functions and expressions (implemented in X1, 2026-12-08)
+
+Niklas asked for functions, shapes and the value decisions above to be
+built, and for a function without parameters to be an entry point like a
+command ("now that we are testing the language more"). Built in three
+steps; the first is done:
+
+1. **X1: expressions and functions** (done). `function name(params): Type
+   { let x := e, ..., result, }`, one per file, named like its file.
+   `entia run demoMoney` runs a function without parameters and prints
+   `{ "function", "result", "value" }`.
+2. Shapes, and `key` / `unique` on values including compound ones (next).
+3. Value invariants and `requires` on functions, proved with Z3 as in
+   VERIFICATION.md. Until then `invariant` in a value and `requires` on a
+   function are not accepted.
+
+Choices made by Claude while building X1 (mechanics; none was put to
+Niklas as a question):
+
+- Binding, loosest first: `implies`, `or`, `and`, `not`, comparison,
+  `+ -`, `*`, unary `-`, then `.field` and `with { }`. Comparisons do not
+  chain; `==` is an error with a fix to `=`.
+- `-` is the minus sign. Directly between a name and a letter (`a-b`) it
+  stays the "no hyphenated names" error, so subtraction of two names needs
+  spaces. `with` is a word only before `{`, not reserved.
+- A literal takes the type its place expects (`amount := 100` is a
+  Decimal); where nothing says the type, `none` and `[]` are errors
+  (`E0249`).
+- `Int` arithmetic is checked: a result outside 64 bits ends the run with
+  the built-in failure `Overflow`. Wrapping silently was rejected.
+- `Decimal` arithmetic is exact, never rounded: `+` and `-` work at the
+  larger number of decimals, `*` adds them (`1.5 * 1.5` is `2.25`). It
+  holds 18 digits; beyond that is `Overflow`. No division yet, because
+  division needs a rounding rule and that is Niklas's choice.
+- `<` on text and dates is reserved (`ordering`), no `if` expression, no
+  list operations beyond building and comparing.
+- Functions cannot call themselves, directly or in a circle (`E0248`), so
+  every function ends and the prover can later unfold calls.
+- Functions are not yet callable from actions and commands: action bodies
+  have no expressions yet (the rest of the old X1 item: PLAN X1b).
+- Lean: `proofs/Entia/Core/Expr.lean` is the reference evaluator; the
+  WebAssembly output is compared with it on every conformance function
+  and on random functions (`expr_differential.rs`).
 
 ## Permissions and identity
 

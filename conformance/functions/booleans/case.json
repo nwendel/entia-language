@@ -1,0 +1,91 @@
+{
+  "milestone": "X1",
+  "spec": [
+    "7.17.3",
+    "12.8"
+  ],
+  "description": "`not` binds tighter than `and`, `and` tighter than `or`, `or` tighter than `implies`, which is right-associative. The right side of `and`, `or` and `implies` is not evaluated when the left side decides, so an overflow there does not fail the run; when the left side does not decide, it does.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "logic",
+      "trace": false,
+      "output": {
+        "function": "logic",
+        "result": "ok",
+        "value": [
+          false,
+          true,
+          true,
+          false,
+          true,
+          false,
+          true,
+          true,
+          false,
+          true,
+          true,
+          false
+        ]
+      }
+    },
+    {
+      "command": "skipped",
+      "trace": false,
+      "output": {
+        "function": "skipped",
+        "result": "ok",
+        "value": [
+          false,
+          true,
+          true
+        ]
+      }
+    },
+    {
+      "command": "andOver",
+      "trace": false,
+      "output": {
+        "function": "andOver",
+        "result": "failed",
+        "failure": {
+          "name": "Overflow"
+        }
+      }
+    },
+    {
+      "command": "orOver",
+      "trace": false,
+      "output": {
+        "function": "orOver",
+        "result": "failed",
+        "failure": {
+          "name": "Overflow"
+        }
+      }
+    },
+    {
+      "command": "impliesOver",
+      "trace": false,
+      "output": {
+        "function": "impliesOver",
+        "result": "failed",
+        "failure": {
+          "name": "Overflow"
+        }
+      }
+    },
+    {
+      "command": "leftOver",
+      "trace": false,
+      "output": {
+        "function": "leftOver",
+        "result": "failed",
+        "failure": {
+          "name": "Overflow"
+        }
+      }
+    }
+  ]
+}

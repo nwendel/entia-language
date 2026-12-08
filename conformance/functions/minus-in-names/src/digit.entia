@@ -1,0 +1,3 @@
+function digit(a: Int): Int {
+    1-a,
+}

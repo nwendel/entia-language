@@ -1,0 +1,3 @@
+function literal(): Int {
+    1.5,
+}

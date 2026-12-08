@@ -2,7 +2,10 @@
 
 use crate::runtime::{self as rt, count_loop};
 use entia_check::core::{Dimension, Field, TagExpr, Ty};
-use entia_check::run::{Action, Aggregate, Create, Fill, Lit, Payload, Program, Step, Stmt, Val};
+use entia_check::run::{
+    Action, Aggregate, ArithOp, Create, Expr, Fill, Function as RunFunction, Lit, OrderOp, Payload,
+    Program, Step, Stmt, Val,
+};
 use std::collections::HashMap;
 use wasm_encoder::{
     BlockType, CodeSection, CompositeInnerType, CompositeType, ConstExpr, DataCountSection,
@@ -34,7 +37,7 @@ pub fn rf(index: u32) -> ValType {
     })
 }
 
-fn nullable(ty: ValType) -> ValType {
+pub fn nullable(ty: ValType) -> ValType {
     match ty {
         ValType::Ref(r) => ValType::Ref(RefType {
             nullable: true,
@@ -252,6 +255,8 @@ struct Gen<'p> {
     /// Per aggregate: its `new` actions, then its change and delete actions.
     creates: Vec<Vec<u32>>,
     actions: Vec<Vec<u32>>,
+    /// Per function of the program, its WebAssembly function.
+    functions: Vec<u32>,
 }
 
 pub fn compile(program: &Program) -> Vec<u8> {
@@ -270,6 +275,7 @@ pub fn compile(program: &Program) -> Vec<u8> {
         texts: HashMap::new(),
         creates: Vec::new(),
         actions: Vec::new(),
+        functions: Vec::new(),
     };
     g.declare_types();
     for (name, params, results, body) in rt::functions() {
@@ -282,10 +288,18 @@ pub fn compile(program: &Program) -> Vec<u8> {
     }
     g.declare_actions();
     g.define_actions();
+    g.declare_functions();
+    g.define_functions();
     let mut exports = Vec::new();
     for command in &program.commands {
         let index = g.command(command);
         exports.push((command.name.clone(), index));
+    }
+    for (k, function) in program.functions.iter().enumerate() {
+        if function.params.is_empty() {
+            let index = g.function_entry(k);
+            exports.push((function.name.clone(), index));
+        }
     }
     while let Some((helper, index)) = g.pending.pop() {
         let body = g.helper(&helper);
@@ -1885,6 +1899,336 @@ impl Gen<'_> {
         index
     }
 
+    // ---- functions and expressions (SPEC.md §7.17, §12.8) -------------------
+
+    /// The global that is 1 when a number went out of range in this run.
+    fn overflow(&self) -> u32 {
+        1 + self.program.aggregates.len() as u32
+    }
+
+    fn declare_functions(&mut self) {
+        let program = self.program;
+        for function in &program.functions {
+            let params = function.params.iter().map(|p| self.rep(&p.ty)).collect();
+            let results = vec![self.rep(&function.result)];
+            self.functions.push(self.funcs.len() as u32);
+            self.funcs.push(Func {
+                name: format!("function {}", function.name),
+                params,
+                results,
+                body: None,
+            });
+        }
+    }
+
+    fn define_functions(&mut self) {
+        let program = self.program;
+        for (k, function) in program.functions.iter().enumerate() {
+            let mut f = Fb::new(function.params.len() as u32);
+            let lets: Vec<u32> = function
+                .let_types
+                .iter()
+                .map(|ty| {
+                    let rep = self.rep(ty);
+                    f.local(rep)
+                })
+                .collect();
+            for (value, local) in function.lets.iter().zip(&lets) {
+                self.expr(&mut f, function, &lets, value);
+                f.set(*local);
+            }
+            self.expr(&mut f, function, &lets, &function.body);
+            self.funcs[self.functions[k] as usize].body = Some(f);
+        }
+    }
+
+    /// The type of a typed expression.
+    fn expr_ty(&self, function: &RunFunction, e: &Expr) -> Ty {
+        match e {
+            Expr::Bool(_)
+            | Expr::Order { .. }
+            | Expr::Equal { .. }
+            | Expr::Not(_)
+            | Expr::And(..)
+            | Expr::Or(..)
+            | Expr::Implies(..) => Ty::Bool,
+            Expr::Int(_) => Ty::Int,
+            Expr::Text(_) => Ty::String,
+            Expr::Dec(_) => Ty::Decimal,
+            Expr::None { of } => Ty::Option(Box::new(of.clone())),
+            Expr::Some(inner) => Ty::Option(Box::new(self.expr_ty(function, inner))),
+            Expr::List { element, .. } => Ty::List(Box::new(element.clone())),
+            Expr::Record { value, .. } | Expr::With { value, .. } => {
+                Ty::ValueRef(self.program.values[*value].name.clone())
+            }
+            Expr::Field { value, field, .. } => {
+                self.program.values[*value].fields[*field].ty.clone()
+            }
+            Expr::Param(p) => function.params[*p].ty.clone(),
+            Expr::Let(k) => function.let_types[*k].clone(),
+            Expr::Call {
+                function: callee, ..
+            } => self.program.functions[*callee].result.clone(),
+            Expr::Neg { dec, .. } | Expr::Arith { dec, .. } => {
+                if *dec {
+                    Ty::Decimal
+                } else {
+                    Ty::Int
+                }
+            }
+        }
+    }
+
+    fn set_overflow(&self, f: &mut Fb) {
+        f.ops([I::I32Const(1), I::GlobalSet(self.overflow())]);
+    }
+
+    /// Turns the text-or-null of a decimal operation into a text: null
+    /// means out of range (SPEC.md §12.8).
+    fn decimal_result(&mut self, f: &mut Fb) {
+        let result = f.local(nullable(rf(BYTES)));
+        f.ops([
+            I::LocalTee(result),
+            I::RefIsNull,
+            I::If(BlockType::Result(rf(BYTES))),
+        ]);
+        self.set_overflow(f);
+        self.text(f, b"0");
+        f.ops([I::Else, I::LocalGet(result), I::RefAsNonNull, I::End]);
+    }
+
+    /// Leaves the value of an expression on the stack.
+    fn expr(&mut self, f: &mut Fb, function: &RunFunction, lets: &[u32], e: &Expr) {
+        match e {
+            Expr::Bool(b) => f.op(I::I32Const(i32::from(*b))),
+            Expr::Int(n) => f.op(I::I64Const(*n)),
+            Expr::Text(text) | Expr::Dec(text) => self.text(f, text.as_bytes()),
+            Expr::None { of } => {
+                let rep = self.rep(&Ty::Option(Box::new(of.clone())));
+                f.op(I::RefNull(heap_of(rep)));
+            }
+            Expr::Some(inner) => {
+                self.expr(f, function, lets, inner);
+                let ty = self.expr_ty(function, inner);
+                self.wrap(f, &ty);
+            }
+            Expr::List { element, items } => {
+                for item in items {
+                    self.expr(f, function, lets, item);
+                }
+                let rep = self.rep(element);
+                f.op(I::ArrayNewFixed {
+                    array_type_index: self.array_of(rep),
+                    array_size: items.len() as u32,
+                });
+            }
+            Expr::Record { value, fields } => {
+                for field in fields {
+                    self.expr(f, function, lets, field);
+                }
+                f.op(I::StructNew(self.values[*value]));
+            }
+            Expr::With {
+                base,
+                value,
+                fields,
+            } => {
+                let ty = self.values[*value];
+                let old = f.local(rf(ty));
+                self.expr(f, function, lets, base);
+                f.set(old);
+                for k in 0..self.program.values[*value].fields.len() {
+                    match fields.iter().find(|(field, _)| *field == k) {
+                        Some((_, new)) => self.expr(f, function, lets, new),
+                        None => {
+                            f.get(old);
+                            f.op(get(ty, k as u32));
+                        }
+                    }
+                }
+                f.op(I::StructNew(ty));
+            }
+            Expr::Field { of, value, field } => {
+                self.expr(f, function, lets, of);
+                f.op(get(self.values[*value], *field as u32));
+            }
+            Expr::Param(p) => f.op(I::LocalGet(*p as u32)),
+            Expr::Let(k) => f.get(lets[*k]),
+            Expr::Call {
+                function: callee,
+                args,
+            } => {
+                for arg in args {
+                    self.expr(f, function, lets, arg);
+                }
+                f.op(I::Call(self.functions[*callee]));
+            }
+            Expr::Neg { dec: true, of } => {
+                self.expr(f, function, lets, of);
+                f.op(I::Call(rt::DEC_NEG));
+                self.decimal_result(f);
+            }
+            Expr::Neg { dec: false, of } => {
+                let x = f.local(ValType::I64);
+                self.expr(f, function, lets, of);
+                f.ops([
+                    I::LocalTee(x),
+                    I::I64Const(i64::MIN),
+                    I::I64Eq,
+                    I::If(BlockType::Empty),
+                ]);
+                self.set_overflow(f);
+                f.ops([I::End, I::I64Const(0), I::LocalGet(x), I::I64Sub]);
+            }
+            Expr::Arith {
+                op,
+                dec: true,
+                left,
+                right,
+            } => {
+                self.expr(f, function, lets, left);
+                self.expr(f, function, lets, right);
+                match op {
+                    ArithOp::Add => f.ops([I::I32Const(0), I::Call(rt::DEC_ADD)]),
+                    ArithOp::Sub => f.ops([I::I32Const(1), I::Call(rt::DEC_ADD)]),
+                    ArithOp::Mul => f.op(I::Call(rt::DEC_MUL)),
+                }
+                self.decimal_result(f);
+            }
+            Expr::Arith {
+                op,
+                dec: false,
+                left,
+                right,
+            } => {
+                let a = f.local(ValType::I64);
+                let b = f.local(ValType::I64);
+                let r = f.local(ValType::I64);
+                self.expr(f, function, lets, left);
+                f.set(a);
+                self.expr(f, function, lets, right);
+                f.set(b);
+                let op = match op {
+                    ArithOp::Add => rt::Checked::Add,
+                    ArithOp::Sub => rt::Checked::Sub,
+                    ArithOp::Mul => rt::Checked::Mul,
+                };
+                rt::checked(f, op, a, b, r);
+                f.ops([I::I32Eqz, I::If(BlockType::Empty)]);
+                self.set_overflow(f);
+                f.ops([I::End, I::LocalGet(r)]);
+            }
+            Expr::Order {
+                op,
+                dec,
+                left,
+                right,
+            } => {
+                self.expr(f, function, lets, left);
+                self.expr(f, function, lets, right);
+                if *dec {
+                    let c = f.local(ValType::I32);
+                    f.ops([
+                        I::Call(rt::DEC_CMP),
+                        I::LocalTee(c),
+                        I::I32Const(2),
+                        I::I32Eq,
+                        I::If(BlockType::Empty),
+                    ]);
+                    self.set_overflow(f);
+                    f.ops([I::End, I::LocalGet(c), I::I32Const(0)]);
+                    f.op(match op {
+                        OrderOp::Lt => I::I32LtS,
+                        OrderOp::Le => I::I32LeS,
+                        OrderOp::Gt => I::I32GtS,
+                        OrderOp::Ge => I::I32GeS,
+                    });
+                } else {
+                    f.op(match op {
+                        OrderOp::Lt => I::I64LtS,
+                        OrderOp::Le => I::I64LeS,
+                        OrderOp::Gt => I::I64GtS,
+                        OrderOp::Ge => I::I64GeS,
+                    });
+                }
+            }
+            Expr::Equal { ty, left, right } => {
+                self.expr(f, function, lets, left);
+                self.expr(f, function, lets, right);
+                f.op(I::Call(self.eq_fn(ty)));
+            }
+            Expr::Not(of) => {
+                self.expr(f, function, lets, of);
+                f.op(I::I32Eqz);
+            }
+            // The right side is not evaluated when the left side decides.
+            Expr::And(left, right) => {
+                self.expr(f, function, lets, left);
+                f.op(I::If(BlockType::Result(ValType::I32)));
+                self.expr(f, function, lets, right);
+                f.ops([I::Else, I::I32Const(0), I::End]);
+            }
+            Expr::Or(left, right) => {
+                self.expr(f, function, lets, left);
+                f.ops([
+                    I::If(BlockType::Result(ValType::I32)),
+                    I::I32Const(1),
+                    I::Else,
+                ]);
+                self.expr(f, function, lets, right);
+                f.op(I::End);
+            }
+            Expr::Implies(left, right) => {
+                self.expr(f, function, lets, left);
+                f.op(I::If(BlockType::Result(ValType::I32)));
+                self.expr(f, function, lets, right);
+                f.ops([I::Else, I::I32Const(1), I::End]);
+            }
+        }
+    }
+
+    /// The exported function of a function without parameters:
+    /// `(trace: i32) -> length` (SPEC.md §12.8).
+    fn function_entry(&mut self, k: usize) -> u32 {
+        let function = &self.program.functions[k];
+        let mut f = Fb::new(1);
+        let out = f.local(rf(BUF));
+        let rep = self.rep(&function.result);
+        let value = f.local(rep);
+        f.ops([I::I32Const(0), I::GlobalSet(self.overflow())]);
+        f.op(I::Call(self.functions[k]));
+        f.set(value);
+        f.ops([I::Call(rt::BUF_NEW), I::LocalSet(out)]);
+        self.put(
+            &mut f,
+            out,
+            &format!("{{\"function\":\"{}\",\"result\":", function.name),
+        );
+        f.ops([I::GlobalGet(self.overflow()), I::If(BlockType::Empty)]);
+        self.put(
+            &mut f,
+            out,
+            "\"failed\",\"failure\":{\"name\":\"Overflow\"}}",
+        );
+        f.op(I::Else);
+        self.put(&mut f, out, "\"ok\",\"value\":");
+        f.get(out);
+        f.get(value);
+        f.op(I::Call(self.json_fn(&function.result)));
+        self.put(&mut f, out, "}");
+        f.op(I::End);
+        f.get(out);
+        f.op(I::Call(rt::OUT));
+        let index = self.funcs.len() as u32;
+        self.funcs.push(Func {
+            name: function.name.clone(),
+            params: vec![ValType::I32],
+            results: vec![ValType::I32],
+            body: Some(f),
+        });
+        index
+    }
+
     /// `,"trace":[...]` when the command runs with a trace.
     fn trace(&mut self, f: &mut Fb, out: u32, trace: u32) {
         f.ops([I::LocalGet(0), I::If(BlockType::Empty)]);
@@ -1969,6 +2313,15 @@ impl Gen<'_> {
                 &ConstExpr::i64_const(0),
             );
         }
+        // Whether a number went out of range (SPEC.md §12.8).
+        globals.global(
+            GlobalType {
+                val_type: ValType::I32,
+                mutable: true,
+                shared: false,
+            },
+            &ConstExpr::i32_const(0),
+        );
         module.section(&globals);
 
         let mut export = ExportSection::new();

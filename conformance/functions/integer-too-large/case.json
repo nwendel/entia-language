@@ -1,0 +1,22 @@
+{
+  "milestone": "X1",
+  "spec": [
+    "7.17.5"
+  ],
+  "description": "An Integer above the largest `Int` is not an `Int`, also after `-`; as a `Decimal` it is fine.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0245",
+      "file": "f.entia",
+      "line": 2,
+      "column": 15
+    },
+    {
+      "code": "E0245",
+      "file": "f.entia",
+      "line": 3,
+      "column": 5
+    }
+  ]
+}

@@ -1,0 +1,106 @@
+{
+  "milestone": "X1",
+  "spec": [
+    "7.17.5",
+    "12.8"
+  ],
+  "description": "Decimal `+` and `-` work at the larger scale, `*` adds the scales; an Integer next to a Decimal is a Decimal; results keep their scale and zero has no sign. Comparisons align the scales. Units beyond the `Int` range are `Overflow`.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "sums",
+      "trace": false,
+      "output": {
+        "function": "sums",
+        "result": "ok",
+        "value": [
+          "3.00",
+          "2.25",
+          "-0.5",
+          "-0.25",
+          "0.00",
+          "-0.001",
+          "0.000001",
+          "0.0",
+          "300",
+          "0.3",
+          "-3.0",
+          "922337203685477580.7"
+        ]
+      }
+    },
+    {
+      "command": "orders",
+      "trace": false,
+      "output": {
+        "function": "orders",
+        "result": "ok",
+        "value": [
+          true,
+          false,
+          true,
+          true,
+          true,
+          false,
+          true,
+          true,
+          true
+        ]
+      }
+    },
+    {
+      "command": "scaleOver",
+      "trace": false,
+      "output": {
+        "function": "scaleOver",
+        "result": "failed",
+        "failure": {
+          "name": "Overflow"
+        }
+      }
+    },
+    {
+      "command": "alignOver",
+      "trace": false,
+      "output": {
+        "function": "alignOver",
+        "result": "failed",
+        "failure": {
+          "name": "Overflow"
+        }
+      }
+    },
+    {
+      "command": "compareOver",
+      "trace": false,
+      "output": {
+        "function": "compareOver",
+        "result": "failed",
+        "failure": {
+          "name": "Overflow"
+        }
+      }
+    },
+    {
+      "command": "literalOver",
+      "trace": false,
+      "output": {
+        "function": "literalOver",
+        "result": "failed",
+        "failure": {
+          "name": "Overflow"
+        }
+      }
+    },
+    {
+      "command": "bigLiteral",
+      "trace": false,
+      "output": {
+        "function": "bigLiteral",
+        "result": "ok",
+        "value": "12345678901234567890.5"
+      }
+    }
+  ]
+}

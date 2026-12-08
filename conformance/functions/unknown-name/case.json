@@ -1,0 +1,29 @@
+{
+  "milestone": "X1",
+  "spec": [
+    "7.17.4",
+    "7.17.2"
+  ],
+  "description": "A name is a parameter or an earlier let; a let does not see itself or later lets.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0240",
+      "file": "f.entia",
+      "line": 2,
+      "column": 14
+    },
+    {
+      "code": "E0240",
+      "file": "f.entia",
+      "line": 3,
+      "column": 14
+    },
+    {
+      "code": "E0240",
+      "file": "f.entia",
+      "line": 4,
+      "column": 14
+    }
+  ]
+}

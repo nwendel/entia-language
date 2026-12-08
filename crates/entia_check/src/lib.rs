@@ -7,6 +7,7 @@ mod actions;
 mod commands;
 pub mod core;
 mod expansion;
+mod functions;
 pub mod lower;
 pub mod model;
 pub mod run;
@@ -40,14 +41,27 @@ struct Declared<'a> {
     decl: &'a Decl,
 }
 
-pub fn check(files: &[File<'_>]) -> Vec<Diagnostic> {
-    let mut checker = Checker {
+fn checker<'a>() -> Checker<'a> {
+    Checker {
         declared: BTreeMap::new(),
         unknown_ok: HashSet::new(),
         siblings: HashMap::new(),
         stems: HashSet::new(),
+        value_order: Vec::new(),
         out: Vec::new(),
-    };
+    }
+}
+
+/// The functions of an accepted program in their typed form
+/// (SPEC.md §11.3), in path order.
+pub(crate) fn typed_functions(files: &[File<'_>]) -> Vec<run::Function> {
+    let mut checker = checker();
+    checker.declare(files);
+    checker.functions(files)
+}
+
+pub fn check(files: &[File<'_>]) -> Vec<Diagnostic> {
+    let mut checker = checker();
     checker.declare(files);
     for file in files {
         if let Some(decl) = &file.syntax.decl {
@@ -57,6 +71,7 @@ pub fn check(files: &[File<'_>]) -> Vec<Diagnostic> {
     checker.recursive_values(files);
     checker.actions(files);
     checker.commands(files);
+    checker.functions(files);
     checker.out
 }
 
@@ -71,6 +86,8 @@ struct Checker<'a> {
     siblings: HashMap<String, &'a entia_syntax::ast::Action>,
     /// Every file path without `.entia`.
     stems: HashSet<String>,
+    /// The declared values, in path order: their indices in Core.
+    value_order: Vec<&'a str>,
     out: Vec<Diagnostic>,
 }
 
@@ -176,7 +193,11 @@ impl<'a> Checker<'a> {
                 self.unknown_ok.insert(name.clone());
             }
             let Some(decl) = &file.syntax.decl else {
-                if file.syntax.action.is_none() && file.syntax.command.is_none() {
+                if file.syntax.action.is_none()
+                    && file.syntax.command.is_none()
+                    && file.syntax.function.is_none()
+                    && !file.syntax.broken_function
+                {
                     self.unknown_ok.insert(file_stem(file.path).to_string());
                 }
                 continue;
@@ -223,6 +244,9 @@ impl<'a> Checker<'a> {
                         decl,
                     },
                 );
+                if decl.kind == DeclKind::Value {
+                    self.value_order.push(&name.text);
+                }
             }
             let stem = file_stem(file.path);
             if name.text != stem {

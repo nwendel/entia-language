@@ -1,0 +1,5 @@
+function demoMoney(): Money {
+    let price := Money { amount := 100, currency := "SEK", },
+    let fee := price with { amount := 12.50, },
+    add(price, fee),
+}

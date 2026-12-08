@@ -1,0 +1,100 @@
+{
+  "milestone": "X1",
+  "spec": [
+    "7.17.5"
+  ],
+  "description": "The result, arguments, fields, list elements and operands must have the type their place says.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0226",
+      "file": "argument.entia",
+      "line": 2,
+      "column": 12
+    },
+    {
+      "code": "E0226",
+      "file": "elements.entia",
+      "line": 2,
+      "column": 18
+    },
+    {
+      "code": "E0226",
+      "file": "elements.entia",
+      "line": 3,
+      "column": 9
+    },
+    {
+      "code": "E0226",
+      "file": "fields.entia",
+      "line": 2,
+      "column": 33
+    },
+    {
+      "code": "E0226",
+      "file": "fields.entia",
+      "line": 3,
+      "column": 23
+    },
+    {
+      "code": "E0226",
+      "file": "fields.entia",
+      "line": 3,
+      "column": 41
+    },
+    {
+      "code": "E0226",
+      "file": "literal.entia",
+      "line": 2,
+      "column": 5
+    },
+    {
+      "code": "E0226",
+      "file": "operands.entia",
+      "line": 2,
+      "column": 18
+    },
+    {
+      "code": "E0226",
+      "file": "operands.entia",
+      "line": 3,
+      "column": 14
+    },
+    {
+      "code": "E0226",
+      "file": "operands.entia",
+      "line": 4,
+      "column": 18
+    },
+    {
+      "code": "E0226",
+      "file": "operands.entia",
+      "line": 5,
+      "column": 14
+    },
+    {
+      "code": "E0226",
+      "file": "operands.entia",
+      "line": 6,
+      "column": 15
+    },
+    {
+      "code": "E0226",
+      "file": "operands.entia",
+      "line": 7,
+      "column": 9
+    },
+    {
+      "code": "E0226",
+      "file": "option.entia",
+      "line": 2,
+      "column": 5
+    },
+    {
+      "code": "E0226",
+      "file": "result.entia",
+      "line": 2,
+      "column": 5
+    }
+  ]
+}

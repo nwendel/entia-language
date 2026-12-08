@@ -313,3 +313,29 @@ fn format_defaults_to_the_current_folder() {
     let (code, _, _) = entia_in(&dir, &["format", "--check"]);
     assert_eq!(code, 0);
 }
+
+#[test]
+fn run_runs_a_function_without_parameters() {
+    let money = example("money");
+    let (code, out) = entia(&["run", &money, "demoMoney", "--compact"]);
+    assert_eq!(code, 0, "{out}");
+    // SPEC.md §12.8: the order of the members is fixed.
+    assert_eq!(
+        out.trim_end(),
+        "{\"function\":\"demoMoney\",\"result\":\"ok\",\"value\":{\"amount\":\"112.50\",\"currency\":\"SEK\"}}"
+    );
+    // A function with parameters is not an entry point.
+    assert_eq!(entia(&["run", &money, "add"]).0, 2);
+    let dir = scratch("run-overflow");
+    std::fs::write(
+        dir.join("tooBig.entia"),
+        "function tooBig(): Int {\n    9223372036854775807 + 1,\n}\n",
+    )
+    .unwrap();
+    let (code, out) = entia(&["run", dir.to_str().unwrap(), "tooBig", "--compact"]);
+    assert_eq!(code, 1, "{out}");
+    assert_eq!(
+        out.trim_end(),
+        "{\"function\":\"tooBig\",\"result\":\"failed\",\"failure\":{\"name\":\"Overflow\"}}"
+    );
+}

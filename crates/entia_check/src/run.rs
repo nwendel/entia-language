@@ -192,12 +192,117 @@ pub struct RunCommand {
     pub steps: Vec<Step>,
 }
 
+/// The arithmetic operators (SPEC.md §7.17.3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ArithOp {
+    Add,
+    Sub,
+    Mul,
+}
+
+/// The order operators (SPEC.md §7.17.3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum OrderOp {
+    Lt,
+    Le,
+    Gt,
+    Ge,
+}
+
+/// An expression as the checker typed it (SPEC.md §7.17.5, §11.3): every
+/// literal has its type, a value given for an option is wrapped in `Some`,
+/// and names are indices.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Expr {
+    Bool(bool),
+    Int(i64),
+    /// A `String`, `Date` or `Instant`, as its text.
+    Text(String),
+    /// A `Decimal`, with the digits as written.
+    Dec(String),
+    /// `none` of an `Option<of>`.
+    None {
+        of: Ty,
+    },
+    Some(Box<Expr>),
+    List {
+        element: Ty,
+        items: Vec<Expr>,
+    },
+    /// A new value: its fields in declaration order.
+    Record {
+        value: usize,
+        fields: Vec<Expr>,
+    },
+    /// A copy of the value `base` (of the value type `value`) with fields
+    /// replaced.
+    With {
+        base: Box<Expr>,
+        value: usize,
+        fields: Vec<(usize, Expr)>,
+    },
+    /// A field of a value of the value type `value`.
+    Field {
+        of: Box<Expr>,
+        value: usize,
+        field: usize,
+    },
+    Param(usize),
+    Let(usize),
+    Call {
+        function: usize,
+        args: Vec<Expr>,
+    },
+    Neg {
+        dec: bool,
+        of: Box<Expr>,
+    },
+    Arith {
+        op: ArithOp,
+        dec: bool,
+        left: Box<Expr>,
+        right: Box<Expr>,
+    },
+    Order {
+        op: OrderOp,
+        dec: bool,
+        left: Box<Expr>,
+        right: Box<Expr>,
+    },
+    Equal {
+        ty: Ty,
+        left: Box<Expr>,
+        right: Box<Expr>,
+    },
+    Not(Box<Expr>),
+    And(Box<Expr>, Box<Expr>),
+    Or(Box<Expr>, Box<Expr>),
+    Implies(Box<Expr>, Box<Expr>),
+}
+
+/// A function (SPEC.md §7.17): `lets[k]` may use the parameters and the
+/// lets before it; `types[k]` is its type.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Function {
+    pub name: String,
+    pub params: Vec<Field>,
+    pub result: Ty,
+    pub lets: Vec<Expr>,
+    #[serde(rename = "letTypes")]
+    pub let_types: Vec<Ty>,
+    pub body: Expr,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize)]
 pub struct Program {
     pub values: Vec<ValueDecl>,
     pub entities: Vec<EntityDecl>,
     pub aggregates: Vec<Aggregate>,
     pub commands: Vec<RunCommand>,
+    pub functions: Vec<Function>,
 }
 
 /// Elaborates an accepted program into its run form. Panics on a program
@@ -214,6 +319,7 @@ pub fn elaborate(files: &[File<'_>]) -> Program {
         entities: core.entities,
         aggregates: Vec::new(),
         commands: Vec::new(),
+        functions: Vec::new(),
     };
     for aggregate in &core.aggregates {
         let actions: Vec<&AstAction> = files
@@ -279,6 +385,7 @@ pub fn elaborate(files: &[File<'_>]) -> Program {
             program.commands.push(run);
         }
     }
+    program.functions = crate::typed_functions(files);
     program
 }
 

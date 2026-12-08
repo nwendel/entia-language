@@ -1,0 +1,4 @@
+function b(): Money {
+    let x := Mony { amount := 1, currency := "SEK", },
+    Money { amount := 1, amount := 2, currency := "SEK", total := 3, },
+}

@@ -467,6 +467,125 @@ pub struct Command {
     pub has_broken_members: bool,
 }
 
+/// An operator with one operand (SPEC.md §7.17.3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UnaryOp {
+    Not,
+    Neg,
+}
+
+/// An operator with two operands (SPEC.md §7.17.3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BinaryOp {
+    Implies,
+    Or,
+    And,
+    Equal,
+    NotEqual,
+    Less,
+    LessEqual,
+    Greater,
+    GreaterEqual,
+    Add,
+    Sub,
+    Mul,
+}
+
+impl BinaryOp {
+    pub fn text(self) -> &'static str {
+        match self {
+            BinaryOp::Implies => "implies",
+            BinaryOp::Or => "or",
+            BinaryOp::And => "and",
+            BinaryOp::Equal => "=",
+            BinaryOp::NotEqual => "<>",
+            BinaryOp::Less => "<",
+            BinaryOp::LessEqual => "<=",
+            BinaryOp::Greater => ">",
+            BinaryOp::GreaterEqual => ">=",
+            BinaryOp::Add => "+",
+            BinaryOp::Sub => "-",
+            BinaryOp::Mul => "*",
+        }
+    }
+}
+
+/// An expression of a function (SPEC.md §7.17.3).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ValueExprKind {
+    /// The digits, without `_` separators.
+    Integer(String),
+    /// As written, without `_` separators.
+    Decimal(String),
+    /// The text between the quotes, escapes resolved.
+    String(String),
+    Bool(bool),
+    None,
+    /// A parameter or a let.
+    Name(String),
+    Call {
+        name: Name,
+        args: Vec<ValueExpr>,
+        /// The closing `)`.
+        close: Span,
+    },
+    Record {
+        name: Name,
+        fields: Vec<(Name, ValueExpr)>,
+    },
+    With {
+        base: Box<ValueExpr>,
+        fields: Vec<(Name, ValueExpr)>,
+    },
+    Field {
+        of: Box<ValueExpr>,
+        field: Name,
+    },
+    List(Vec<ValueExpr>),
+    Unary {
+        op: UnaryOp,
+        op_span: Span,
+        of: Box<ValueExpr>,
+    },
+    Binary {
+        op: BinaryOp,
+        op_span: Span,
+        left: Box<ValueExpr>,
+        right: Box<ValueExpr>,
+    },
+    Group(Box<ValueExpr>),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ValueExpr {
+    pub kind: ValueExprKind,
+    pub span: Span,
+}
+
+impl ValueExpr {
+    /// The expression without the parentheses around it.
+    pub fn ungrouped(&self) -> &ValueExpr {
+        match &self.kind {
+            ValueExprKind::Group(inner) => inner.ungrouped(),
+            _ => self,
+        }
+    }
+}
+
+/// `function name(params): Type { lets, result, }` (SPEC.md §7.17).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Function {
+    pub name: Name,
+    pub params: Vec<Param>,
+    pub result: TypeRef,
+    pub lets: Vec<(Name, ValueExpr)>,
+    /// The result expression; `None` when the body is broken.
+    pub body: Option<ValueExpr>,
+    /// A member had a syntax error and was dropped, or the body does not
+    /// have exactly one result after its lets (SPEC.md §7.17.2).
+    pub has_broken_members: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct SourceFile {
     pub decl: Option<Decl>,
@@ -474,6 +593,10 @@ pub struct SourceFile {
     pub action: Option<Action>,
     /// A command (SPEC.md §7.16).
     pub command: Option<Command>,
+    /// A function whose header parsed (SPEC.md §7.17).
+    pub function: Option<Function>,
+    /// The file holds a function whose header did not parse.
+    pub broken_function: bool,
     /// The name of a reserved-kind declaration (SPEC.md §9), if any.
     pub unsupported_name: Option<String>,
 }
@@ -503,6 +626,15 @@ pub fn lower(root: &SyntaxNode, text: &str) -> SourceFile {
                 if file.decl.is_none() && file.action.is_none() && file.command.is_none() =>
             {
                 file.command = lower.command(&node)
+            }
+            SyntaxKind::FunctionDecl
+                if file.decl.is_none()
+                    && file.action.is_none()
+                    && file.command.is_none()
+                    && file.function.is_none() =>
+            {
+                file.function = lower.function(&node);
+                file.broken_function = file.function.is_none();
             }
             SyntaxKind::UnsupportedDecl => {
                 file.unsupported_name = tokens(&node)
@@ -607,6 +739,169 @@ impl Lower<'_> {
             }
         }
         Some(command)
+    }
+
+    fn function(&self, node: &SyntaxNode) -> Option<Function> {
+        // A header with a syntax error is wrapped whole in an `Error` node
+        // (the parameter list is then not a child of the declaration).
+        let name = self.name(node, SyntaxKind::LowerName)?;
+        let params = node
+            .children()
+            .find(|n| n.kind() == SyntaxKind::ParamList)?
+            .children()
+            .filter(|n| n.kind() == SyntaxKind::Param)
+            .map(|n| {
+                Some(Param {
+                    name: self.name(&n, SyntaxKind::LowerName)?,
+                    ty: self.type_ref(&n.children().find(|c| c.kind() == SyntaxKind::Type)?)?,
+                })
+            })
+            .collect::<Option<Vec<_>>>()?;
+        let result = self.type_ref(&node.children().find(|n| n.kind() == SyntaxKind::Type)?)?;
+        let mut function = Function {
+            name,
+            params,
+            result,
+            lets: Vec::new(),
+            body: None,
+            has_broken_members: false,
+        };
+        let mut results = 0;
+        for child in node.children() {
+            match child.kind() {
+                SyntaxKind::FunctionLet | SyntaxKind::FunctionResult
+                    if child.descendants().any(|n| n.kind() == SyntaxKind::Error) =>
+                {
+                    function.has_broken_members = true
+                }
+                SyntaxKind::FunctionLet => {
+                    let name = self.name(&child, SyntaxKind::LowerName);
+                    let value = child.children().next().and_then(|n| self.value_expr(&n));
+                    match (name, value) {
+                        (Some(name), Some(value)) if results == 0 => {
+                            function.lets.push((name, value))
+                        }
+                        _ => function.has_broken_members = true,
+                    }
+                }
+                SyntaxKind::FunctionResult => {
+                    results += 1;
+                    match child.children().next().and_then(|n| self.value_expr(&n)) {
+                        Some(value) if results == 1 => function.body = Some(value),
+                        _ => function.has_broken_members = true,
+                    }
+                }
+                SyntaxKind::Error => function.has_broken_members = true,
+                _ => {}
+            }
+        }
+        if function.body.is_none() {
+            function.has_broken_members = true;
+        }
+        Some(function)
+    }
+
+    fn field_values(&self, node: &SyntaxNode) -> Option<Vec<(Name, ValueExpr)>> {
+        node.children()
+            .filter(|n| n.kind() == SyntaxKind::FieldValue)
+            .map(|n| {
+                Some((
+                    self.name(&n, SyntaxKind::LowerName)?,
+                    self.value_expr(&n.children().next()?)?,
+                ))
+            })
+            .collect()
+    }
+
+    fn value_expr(&self, node: &SyntaxNode) -> Option<ValueExpr> {
+        let span = self.node_span(node);
+        let token = || tokens(node).find(|t| !t.kind().is_trivia());
+        let exprs = || {
+            node.children()
+                .filter(|n| n.kind() != SyntaxKind::FieldValue)
+                .map(|n| self.value_expr(&n))
+                .collect::<Option<Vec<_>>>()
+        };
+        let kind = match node.kind() {
+            SyntaxKind::ValueLiteral => {
+                let token = token()?;
+                match token.kind() {
+                    SyntaxKind::Integer => ValueExprKind::Integer(token.text().replace('_', "")),
+                    SyntaxKind::Decimal => ValueExprKind::Decimal(token.text().replace('_', "")),
+                    SyntaxKind::String => ValueExprKind::String(unescape(token.text())),
+                    _ => ValueExprKind::Bool(token.text() == "true"),
+                }
+            }
+            SyntaxKind::NameExpr => {
+                let token = token()?;
+                if token.text() == "none" {
+                    ValueExprKind::None
+                } else {
+                    ValueExprKind::Name(token.text().to_string())
+                }
+            }
+            SyntaxKind::CallExpr => ValueExprKind::Call {
+                name: self.name(node, SyntaxKind::LowerName)?,
+                args: exprs()?,
+                close: tokens(node)
+                    .filter(|t| t.kind() == SyntaxKind::RightParen)
+                    .last()
+                    .map(|t| self.index.span(t.text_range()))?,
+            },
+            SyntaxKind::RecordExpr => ValueExprKind::Record {
+                name: self.name(node, SyntaxKind::UpperName)?,
+                fields: self.field_values(node)?,
+            },
+            SyntaxKind::WithExpr => ValueExprKind::With {
+                base: Box::new(exprs()?.into_iter().next()?),
+                fields: self.field_values(node)?,
+            },
+            SyntaxKind::FieldExpr => ValueExprKind::Field {
+                of: Box::new(exprs()?.into_iter().next()?),
+                field: self.name(node, SyntaxKind::LowerName)?,
+            },
+            SyntaxKind::ListExpr => ValueExprKind::List(exprs()?),
+            SyntaxKind::GroupExpr => ValueExprKind::Group(Box::new(exprs()?.into_iter().next()?)),
+            SyntaxKind::UnaryExpr => {
+                let token = token()?;
+                ValueExprKind::Unary {
+                    op: if token.kind() == SyntaxKind::Minus {
+                        UnaryOp::Neg
+                    } else {
+                        UnaryOp::Not
+                    },
+                    op_span: self.index.span(token.text_range()),
+                    of: Box::new(exprs()?.into_iter().next()?),
+                }
+            }
+            SyntaxKind::BinaryExpr => {
+                let token = token()?;
+                let op = match (token.kind(), token.text()) {
+                    (SyntaxKind::Keyword, "implies") => BinaryOp::Implies,
+                    (SyntaxKind::Keyword, "or") => BinaryOp::Or,
+                    (SyntaxKind::Keyword, "and") => BinaryOp::And,
+                    (SyntaxKind::Equals, _) => BinaryOp::Equal,
+                    (SyntaxKind::NotEquals, _) => BinaryOp::NotEqual,
+                    (SyntaxKind::LeftAngle, _) => BinaryOp::Less,
+                    (SyntaxKind::LessEquals, _) => BinaryOp::LessEqual,
+                    (SyntaxKind::RightAngle, _) => BinaryOp::Greater,
+                    (SyntaxKind::GreaterEquals, _) => BinaryOp::GreaterEqual,
+                    (SyntaxKind::Plus, _) => BinaryOp::Add,
+                    (SyntaxKind::Minus, _) => BinaryOp::Sub,
+                    (SyntaxKind::Star, _) => BinaryOp::Mul,
+                    _ => return None,
+                };
+                let mut operands = exprs()?.into_iter();
+                ValueExprKind::Binary {
+                    op,
+                    op_span: self.index.span(token.text_range()),
+                    left: Box::new(operands.next()?),
+                    right: Box::new(operands.next()?),
+                }
+            }
+            _ => return None,
+        };
+        Some(ValueExpr { kind, span })
     }
 
     fn command_member(&self, node: &SyntaxNode) -> Option<CommandMember> {
@@ -1312,6 +1607,55 @@ mod tests {
         let decl = file.decl.unwrap();
         assert!(decl.fields[0].key.is_some() && decl.fields[1].key.is_none());
         assert_eq!(decl.dimensions.len(), 1);
+    }
+
+    #[test]
+    fn lowers_a_function() {
+        let file = lower_text(
+            "function demo(a: Int, b: Money): Money {\n\
+             let x := a + 2 * -3 - 1,\n\
+             let ok := not x = 1 and a <= 3 or b.amount <> 2 implies true,\n\
+             add(b, Money { amount := 1, currency := \"SEK\", }) with { amount := 12.50, },\n}\n",
+        );
+        let function = file.function.expect("a function");
+        assert!(!function.has_broken_members);
+        assert_eq!(function.params.len(), 2);
+        assert_eq!(function.result.name.text, "Money");
+        assert_eq!(function.lets.len(), 2);
+        // `a + 2 * -3 - 1` is `(a + (2 * -3)) - 1`.
+        let ValueExprKind::Binary { op, left, .. } = &function.lets[0].1.kind else {
+            panic!("a binary expression");
+        };
+        assert_eq!(*op, BinaryOp::Sub);
+        assert!(matches!(
+            &left.kind,
+            ValueExprKind::Binary { op: BinaryOp::Add, right, .. }
+                if matches!(&right.kind, ValueExprKind::Binary { op: BinaryOp::Mul, .. })
+        ));
+        // `implies` binds loosest, then `or`, `and`, `not`, the comparison.
+        let ValueExprKind::Binary { op, left, .. } = &function.lets[1].1.kind else {
+            panic!("a binary expression");
+        };
+        assert_eq!(*op, BinaryOp::Implies);
+        assert!(matches!(
+            &left.kind,
+            ValueExprKind::Binary {
+                op: BinaryOp::Or,
+                ..
+            }
+        ));
+        assert!(matches!(
+            function.body.expect("a result").kind,
+            ValueExprKind::With { .. }
+        ));
+    }
+
+    #[test]
+    fn function_body_needs_one_result() {
+        let file = lower_text("function f(): Int {\n    let x := 1,\n}\n");
+        assert!(file.function.expect("a function").has_broken_members);
+        let file = lower_text("function f(: Int {\n    1,\n}\n");
+        assert!(file.function.is_none() && file.broken_function);
     }
 
     #[test]

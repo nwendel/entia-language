@@ -284,9 +284,44 @@ command shipOrder() {
 - `entia run` without a command lists the commands; `entia build` writes
   the WebAssembly module itself, `<folder>.wasm` (or `-o file.wasm`).
 
+## Functions: computing with values
+
+A function computes a value from its parameters. One per file, named like
+the file, anywhere in the program (SPEC.md §7.17, §12.8).
+
+```
+// add.entia
+function add(a: Money, b: Money): Money {
+    Money { amount := a.amount + b.amount, currency := a.currency, },
+}
+
+// demoMoney.entia
+function demoMoney(): Money {
+    let price := Money { amount := 100, currency := "SEK", },
+    let fee := price with { amount := 12.50, },
+    add(price, fee),
+}
+```
+
+- The body is `let name := expression,` lines and then one result
+  expression. There is no `return`.
+- `Name { field := x, }` makes a value; `x with { field := y, }` is a copy
+  with those fields changed; `x.field` reads a field; `[a, b]` is a list.
+- Operators, loosest first: `implies`, `or`, `and`, `not`, then `=` `<>`
+  `<` `<=` `>` `>=`, then `+` `-`, then `*`, then `-x`. Use parentheses
+  when in doubt. Write `a - b` with spaces.
+- `Int` and `Decimal` do not mix; a number literal becomes what the other
+  side is (`amount + 1` works for a Decimal `amount`). Decimal arithmetic
+  is exact: `1.50 + 1.5` is `3.00`.
+- A number that gets too large ends the run with the failure `Overflow`.
+- `entia run demoMoney` runs a function without parameters and prints its
+  value. To try a function with parameters, call it from one without.
+- Not yet: calling functions from actions and commands, division, `<` on
+  text and dates, `if` inside an expression, recursion (never).
+
 ## Not yet available
 
-Command parameters, `load`, `requires` and results of commands, queries, functions, screens, permissions, `requires`/`where` on
+Command parameters, `load`, `requires` and results of commands, queries, shapes, `requires` on functions, invariants in values, screens, permissions, `requires`/`where` on
 actions, `in`, `rule`, `scope`, `audit`, nested state machines, expressions
 in action bodies, `private new` / `private delete` actions, calls in `new`
 actions, an entity that owns a list of entities, calls inside `if`, `fail` in a `new`

@@ -1,0 +1,8 @@
+function operands(n: Int, d: Decimal, s: String): Bool {
+    let a := n + d,
+    let b := s + s,
+    let c := not n,
+    let e := n and true,
+    let f := -s,
+    n = d,
+}

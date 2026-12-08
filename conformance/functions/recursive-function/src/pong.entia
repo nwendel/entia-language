@@ -1,0 +1,4 @@
+function pong(n: Int): Int {
+    let x := ping(n),
+    x,
+}

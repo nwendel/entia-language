@@ -116,6 +116,11 @@ fn element_comments(element: &SyntaxElement) -> Vec<String> {
 struct Tok {
     kind: SyntaxKind,
     text: String,
+    /// A binary operator of an expression (SPEC.md §7.17.3): spaced on
+    /// both sides, also when it is `<` or `>`.
+    operator: bool,
+    /// The `-` of a negation: no space after it.
+    negation: bool,
 }
 
 impl Tok {
@@ -123,6 +128,8 @@ impl Tok {
         Tok {
             kind: SyntaxKind::Comma,
             text: ",".to_string(),
+            operator: false,
+            negation: false,
         }
     }
 }
@@ -159,11 +166,18 @@ fn push_significant(element: &SyntaxElement, out: &mut Vec<Tok>) {
                 }
             }
         }
-        SyntaxElement::Token(token) if !token.kind().is_trivia() => out.push(Tok {
-            kind: token.kind(),
-            text: token.text().to_string(),
-        }),
+        SyntaxElement::Token(token) if !token.kind().is_trivia() => out.push(tok(token)),
         SyntaxElement::Token(_) => {}
+    }
+}
+
+fn tok(token: &SyntaxToken) -> Tok {
+    let parent = token.parent().map(|n| n.kind());
+    Tok {
+        kind: token.kind(),
+        text: token.text().to_string(),
+        operator: parent == Some(SyntaxKind::BinaryExpr),
+        negation: parent == Some(SyntaxKind::UnaryExpr) && token.kind() == SyntaxKind::Minus,
     }
 }
 
@@ -179,6 +193,8 @@ fn join(tokens: &[Tok]) -> String {
     };
     let mut out = String::new();
     let mut previous: Option<SyntaxKind> = None;
+    let mut after_operator = false;
+    let mut after_negation = false;
     for (i, token) in tokens.iter().enumerate() {
         let kind = token.kind;
         // The trailing comma of a parameter list is dropped (§3.2.1).
@@ -192,10 +208,12 @@ fn join(tokens: &[Tok]) -> String {
         }
         let space = match previous {
             None => false,
+            Some(_) if after_negation => false,
+            Some(_) if after_operator || token.operator => true,
             Some(LeftParen | LeftAngle | LeftBracket | Dot) => false,
             Some(LeftBrace) if kind == RightBrace => false,
             Some(LowerName | UpperName) if kind == LeftParen => false,
-            Some(Comma | ColonEquals) if kind == LeftBracket => true,
+            Some(Comma | ColonEquals | SyntaxKind::Keyword) if kind == LeftBracket => true,
             Some(_) => !matches!(
                 kind,
                 Comma
@@ -213,6 +231,8 @@ fn join(tokens: &[Tok]) -> String {
         }
         out.push_str(&token.text);
         previous = Some(kind);
+        after_operator = token.operator;
+        after_negation = token.negation;
     }
     out
 }
@@ -240,6 +260,7 @@ fn is_multi_line(kind: SyntaxKind) -> bool {
             | SyntaxKind::AggregateDecl
             | SyntaxKind::EntityDecl
             | SyntaxKind::ActionDecl
+            | SyntaxKind::FunctionDecl
             | SyntaxKind::StateDim
             | SyntaxKind::StateCase
             | SyntaxKind::Transitions
@@ -517,10 +538,7 @@ fn supplies_block(
         if token.kind().is_comment() {
             hoisted.push(comment_text(&token));
         } else if !token.kind().is_trivia() && at.end() <= range.start() {
-            header.push(Tok {
-                kind: token.kind(),
-                text: token.text().to_string(),
-            });
+            header.push(tok(&token));
         }
     }
     let children: Vec<SyntaxElement> = supplies.children_with_tokens().collect();
@@ -579,6 +597,12 @@ mod tests {
     use super::*;
     use crate::parse_source;
 
+    fn fmt_adding_commas(text: &str) -> String {
+        parse_source("T.entia", text.as_bytes())
+            .formatted()
+            .expect("only missing commas")
+    }
+
     fn fmt(text: &str) -> String {
         let parsed = parse_source("T.entia", text.as_bytes());
         assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
@@ -615,6 +639,23 @@ aggregate Order {
 }
 ";
         assert_eq!(fmt(input), expected);
+        assert_eq!(fmt(expected), expected);
+    }
+
+    #[test]
+    fn functions_and_expressions() {
+        let input = "function  demo ( a:Int,b : Money ,) :Money{let x:=a+2*-3-( 1 ),\n\
+            let ok := not x=1 and a<=3 or b . amount<>2 implies x<a,let l:=[ 1,2, ] = [],\n\
+            add (b,Money{amount:=1,currency:=\"SEK\"})with{amount:=-12.50}}";
+        let expected = "\
+function demo(a: Int, b: Money): Money {
+    let x := a + 2 * -3 - (1),
+    let ok := not x = 1 and a <= 3 or b.amount <> 2 implies x < a,
+    let l := [1, 2] = [],
+    add(b, Money { amount := 1, currency := \"SEK\", }) with { amount := -12.50, },
+}
+";
+        assert_eq!(fmt_adding_commas(input), expected);
         assert_eq!(fmt(expected), expected);
     }
 

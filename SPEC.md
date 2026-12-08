@@ -1,11 +1,12 @@
 # Entia Language Specification — v0 (aggregates track)
 
-Status: v0, milestone W1. Covers the **aggregates track** only: `value`,
+Status: v0, milestone X1. Covers the **aggregates track** only: `value`,
 `entity` and `aggregate` declarations, fields and types, state dimensions with
 state-carried fields, actions (the only way to create, change and delete an
 aggregate, with tag moves guarded by other dimensions, `if`, `for each` and
 failure), invariants over state tags, and the first subset of `command`,
-which can be compiled to WebAssembly and run (§7.16, §12). Every other kind
+which can be compiled to WebAssembly and run (§7.16, §12), and functions
+with an expression language over values (§7.17, §12.8). Every other kind
 is reserved and rejected with `E0900` (see §9).
 
 This document is normative. Words "must", "must not", "may" are used in their
@@ -20,7 +21,8 @@ transitions, **E4** private actions (§7.13), **E5** entities owned by an
 aggregate, action logic and failure (§7.14–§7.15), **W1** running code: the
 first subset of commands, compiled to WebAssembly (§7.16, §12), **E6**
 entities work like aggregates: list edits on an entity's fields and
-invariants inside an entity (§7.14.3, §7.14.4, §7.14.8).
+invariants inside an entity (§7.14.3, §7.14.4, §7.14.8), **X1** functions
+and expressions over values, and running a function (§7.17, §12.8).
 
 Naming (Niklas, 2026-11-30): an **aggregate** is the unit that is loaded,
 saved and checked as a whole; it has its own file, its actions and its
@@ -63,16 +65,19 @@ member.
 - `UpperName`: `[A-Z][A-Za-z0-9]*` — type names, state names.
 - `lowerName`: `[a-z][A-Za-z0-9]*` — field names, dimension names,
   invariant names (later also permissions and other rule-like names).
-- There is no hyphenated name class: `-` is never part of a name, so
-  `always-true` is the name `always`, an `E0001` at `-`, and the name `true`.
-  Words are joined in camelCase (`noShippingCancelled`).
+- There is no hyphenated name class: `-` is never part of a name. A `-`
+  directly between a letter or digit and a letter is `E0001`, so
+  `always-true` is the name `always`, an `E0001` at `-`, and the name `true`;
+  words are joined in camelCase (`noShippingCancelled`). Any other `-` is
+  the minus sign (§2.6), so a subtraction of two names is written with
+  spaces: `a - b`.
 - Underscores are not allowed in identifiers (`E0001 unexpected-character`).
 
 2.4 **Keywords** (reserved, cannot be used as identifiers):
-`value entity aggregate action state transitions invariant when is not and or implies
-unique true false` and, reserved for later kinds and clauses:
-`function query command job event screen component permission in rule scope
-audit requires where match let return using may use`.
+`value entity aggregate action function command state transitions invariant
+when is not and or implies let unique true false` and, reserved for later
+kinds and clauses: `query job event screen component permission in rule
+scope audit requires where match return using may use`.
 
 2.5 **Literals** (lexed in v0, used in later milestones):
 - Integer: `0` or `[1-9][0-9]*`, with optional `_` digit separators between
@@ -83,9 +88,11 @@ audit requires where match let return using may use`.
   closing quote, or end of file, is `E0002 unterminated-string`. An unknown
   escape is `E0005 invalid-escape`.
 
-2.6 **Punctuation**: `{ } ( ) < > , : := . | -> == =`. `:=` is one token
-(§3.5); `==` and `=` are reserved for comparisons and are not used by the
-grammar yet.
+2.6 **Punctuation**: `{ } ( ) [ ] < > , : := . | -> == = <> <= >= + - *`.
+`:=` is one token (§3.5), and so are `->`, `==`, `<>`, `<=` and `>=`: the
+longest one that fits is taken. `=`, `<>`, `<`, `<=`, `>`, `>=`, `+`, `-`
+and `*` are the operators of expressions (§7.17.3); `==` is not used by
+the grammar and gets a `fix` to `=` there.
 
 2.7 Any other character is `E0001 unexpected-character`. The lexer recovers by
 skipping the character and continues, so one file can report several lexical
@@ -102,7 +109,8 @@ formatter decides layout.
 ```ebnf
 file          = declaration ;
 declaration   = value_decl | entity_decl | aggregate_decl | action_decl
-              | command_decl ;                                  (* W1, §7.16 *)
+              | command_decl                                    (* W1, §7.16 *)
+              | function_decl ;                                 (* X1, §7.17 *)
 
 value_decl    = "value" UpperName "{" { field "," } "}" ;
 entity_decl   = "entity" UpperName "{" { entity_member "," } "}" ;   (* E5, §7.14.1 *)
@@ -161,6 +169,25 @@ literal       = Integer | Decimal | String | "true" | "false"
               | lowerName                         (* a let name, or `none` *)
               | "[" [ literal { "," literal } [ "," ] ] "]"
               | UpperName "{" { lowerName ":=" literal "," } "}" ;
+
+function_decl = "function" lowerName params ":" type
+                "{" { let "," } expression "," "}" ;
+let           = "let" lowerName ":=" expression ;
+expression    = or_expr [ "implies" expression ] ;
+or_expr       = and_expr { "or" and_expr } ;
+and_expr      = not_expr { "and" not_expr } ;
+not_expr      = "not" not_expr | comparison ;
+comparison    = sum [ ( "=" | "<>" | "<" | "<=" | ">" | ">=" ) sum ] ;
+sum           = product { ( "+" | "-" ) product } ;
+product       = negation { "*" negation } ;
+negation      = "-" negation | postfix ;
+postfix       = primary { "." lowerName
+                        | "with" "{" { lowerName ":=" expression "," } "}" } ;
+primary       = Integer | Decimal | String | "true" | "false"
+              | lowerName [ "(" [ expression { "," expression } [ "," ] ] ")" ]
+              | UpperName "{" { lowerName ":=" expression "," } "}"
+              | "[" [ expression { "," expression } [ "," ] ] "]"
+              | "(" expression ")" ;
 
 transitions   = "transitions" "{" { transition "," } "}" ;
 transition    = lowerName ":" state_set "->" UpperName [ "when" tag_expr ] ;
@@ -997,6 +1024,134 @@ such a list (§7.12.4) and keys are unique within a list.
 failing action ends it with nothing kept (CONTEXT "Commands coordinate
 across groups").
 
+7.17 **Functions and expressions (decided 2026-12-08, X1).** A **function**
+is a pure computation: it takes values, gives one value back, changes
+nothing and reads nothing but its parameters. This milestone has functions
+over values and built-in types, an expression language for their bodies,
+and running a function without parameters (§12.8). Calling a function from
+an action or a command, `requires`, and expressions in invariants and in
+action bodies come later (§9).
+
+```
+// shared/add.entia
+function add(a: Money, b: Money): Money {
+    Money { amount := a.amount + b.amount, currency := a.currency, },
+}
+
+// shared/demoMoney.entia
+function demoMoney(): Money {
+    let price := Money { amount := 100, currency := "SEK", },
+    let fee := price with { amount := 12.50, },
+    add(price, fee),
+}
+```
+
+7.17.1 **Declaration.** `function name(params): Type { lets, result, }` is
+a top-level declaration, one per file (§1.3); `name` is a lowerName and
+must equal the file name without `.entia` (`E0213`). Function and command
+names are unique in the program, together (`E0200`). A function may sit in
+any directory. Parameter names are unique (`E0221`, at the second). A
+parameter type and the result type follow §5.2; an entity type in either
+place is `E0232` (§7.14.1). A function whose header has a syntax error is
+dropped (§3.3), and so is its body when a member of it was dropped for a
+syntax error: such a function is not checked further and uses of it are
+not reported (§3.4).
+
+7.17.2 **Body.** The body is zero or more `let name := expression,`
+members followed by exactly one result expression, each ending with `,`
+(§3). A `let` after the result, a missing result, or a second result is
+`E0100`. A let names the value of its expression for the members after it.
+Let names are unique within the function and distinct from its parameters
+(`E0241`, at the second, with the first in `related`). The result
+expression must have the function's result type (§7.17.5).
+
+7.17.3 **Expressions.** From loosest to tightest binding:
+
+| Form | Meaning |
+|---|---|
+| `a implies b` | right-associative; `b` is not evaluated when `a` is false |
+| `a or b` | `b` is not evaluated when `a` is true |
+| `a and b` | `b` is not evaluated when `a` is false |
+| `not a` | |
+| `a = b`, `a <> b` | equal, not equal (§12.3.1) |
+| `a < b`, `a <= b`, `a > b`, `a >= b` | order |
+| `a + b`, `a - b` | left-associative |
+| `a * b` | left-associative |
+| `-a` | negation |
+| `a.field` | the field of a value |
+| `a with { field := b, }` | a copy of the value `a` with the named fields replaced |
+| `name(a, b)` | a function call |
+| `Name { field := a, }` | a new value |
+| `[a, b]` | a list |
+| `name`, a literal, `(a)` | a parameter or let; `none`, `true`, `false`, numbers and strings as in §7.16.3 |
+
+A comparison does not chain: `a < b < c` and `a = b = c` are `E0100` at the
+second operator. `==` is `E0100` with a `fix` to `=`. `with` is a word
+with this meaning only after an expression and before `{` (it is not
+reserved). In an argument list and in a `[ ]` list the trailing comma is
+optional and the formatter drops it; a `Name { }` literal and a `with { }`
+follow the trailing-comma rule (§3). There is no operator for division, and
+none for text.
+
+7.17.4 **Names.** A lowerName used as a value names a parameter or an
+earlier let of the function (`E0240 unknown-name`, at the name, with a
+`fix` to the closest such name); `none` is always the literal. A call
+names a function of the program (`E0247 unknown-function`, at the name,
+with a `fix` to the closest function) and gives one argument per parameter,
+in order (`E0230`, at the closing `)`). Functions must not call themselves,
+directly or through other functions: each cycle of calls is reported once,
+as `E0248 recursive-function`, at the name of the function in the cycle
+whose file comes first in path order (§10.1), with the other functions of
+the cycle in `related`. So every function ends.
+
+7.17.5 **Types.** Every expression has one type. Where the place of an
+expression says which type it must have (the result against the result
+type, an argument against its parameter, a field of a `Name { }` or `with
+{ }` against the field, an element of a list against the list's element
+type, the other side of a comparison or of an arithmetic operator, an operand of
+`not`, `and`, `or` and `implies`), a literal is read as in §7.16.3: an Integer fits `Int` and
+`Decimal`, a String fits `String` and, when it is one, `Date` and
+`Instant` (`E0245` otherwise), `none` and a value of type `T` fit
+`Option<T>`, and `[ ]` fits a `List<T>` when its elements fit `T`. Where
+the place says nothing (the expression of a `let`, the left side of a
+comparison whose right side says nothing either, the expression before
+`.field` or `with`), an Integer is an `Int`, a Decimal a `Decimal`, a
+String a `String`, a `[ ]` list with elements a list of its first
+element's type, and `none` and the empty list `[]` are `E0249
+type-not-known`, at the literal. For a comparison, the side that is not a
+literal, `none`, `[ ]` list, or arithmetic on only such, says the type for
+the other; with two such sides the left one does. An Integer above
+9223372036854775807 is `E0245` wherever it is read as an `Int`, also after
+`-`.
+
+- `+`, `-`, `*` and negation take two `Int` and give `Int`, or two
+  `Decimal` and give `Decimal`. One operand says the type for a literal on
+  the other side, as for a comparison, so `amount + 1` adds decimals when
+  `amount` is a `Decimal`.
+- `<`, `<=`, `>`, `>=` take two `Int` or two `Decimal` and give `Bool`. On
+  `String`, `Date` and `Instant` they are reserved (`E0900`, construct
+  `ordering`, at the operator).
+- `=` and `<>` take two expressions of the same type and give `Bool`.
+- `not`, `and`, `or`, `implies` take `Bool` and give `Bool`.
+- `a.field`: `a` must be a value with that field (`E0224`, at the field
+  name, with a `fix` to the closest field); the type is the field's.
+- `Name { ... }`: `Name` must be a `value` (`E0201` when nothing has that
+  name, `E0226` at the name when it is an aggregate or an entity); every
+  field is given exactly once (`E0224`, `E0222`, `E0223`, as in §7.16.3).
+  The type is the value.
+- `a with { ... }`: `a` must be a value; each field named is a field of it
+  (`E0224`) and is named once (`E0222`); at least one field is named
+  (`E0100`). The type is `a`'s.
+- A call has the function's result type.
+
+Any other mismatch is `E0226 type-mismatch`, at the expression, with the
+type expected and the type found. An expression whose own parts were
+reported is not reported again (§10.1).
+
+7.17.6 **What an expression means** is §12.8. Evaluation always ends, and
+it can fail in one way only: a number outside the range of §12.8 is the
+failure `Overflow`.
+
 ## 8. Formatting
 
 8.1 `entia format [<path>...]` rewrites each `.entia` file (directories are
@@ -1029,19 +1184,24 @@ errors.
   read.)
 - One-line constructs: a field, a type, a parameter list, a transition (its
   `when` guard included), a move or start state without supplied fields, a
-  field edit, a tag expression, and a command member with its arguments
-  (`[ ]` lists and `Name { }` literals included) are written on one line.
+  field edit, a tag expression, a command member with its arguments
+  (`[ ]` lists and `Name { }` literals included), and a `let` or result
+  member of a function with its whole expression (`Name { }` and `with { }`
+  included, written `Name { a := 1, b := 2, }`) are written on one line. A
+  function's header, with its parameters and result type, is one line
+  ending with `{`.
 - Spacing inside a line: one space between tokens, except none before `,`
   `:` `)` `<` `>` `.`, none after `(` `<` `.`, none before a `(` that follows
   a name (`Order.confirm(by: User)`, `lines.append(line)`; `not (a is B)`
   keeps its space), and none inside `()`; `:=` has a space on both sides
-  (`note := note`); a `[` has no space before
-  it except after a `,`. The trailing comma of a parameter list, of an
+  (`note := note`), and so has every binary operator of
+  §7.17.3; a `-` that negates has no space after it; a `[` has no space
+  before it except after a `,`, `:=`, an operator or a keyword. The trailing comma of a parameter list, of an
   argument list and of a `[ ]` list is dropped (§3.2.1, §7.16.3).
 - Aggregate members are ordered fields, state dimensions, `transitions`,
   invariants (§3.1), keeping source order within each group, with one blank
   line between non-empty groups. There are no other blank lines.
-- Parentheses in tag expressions are kept as written.
+- Parentheses in tag expressions and in expressions are kept as written.
 
 8.3 Comments are kept. A comment on its own line stays before the member that
 follows it and moves with it; at the end of a body it stays at the end. A
@@ -1055,7 +1215,7 @@ tested properties (PLAN.md: parser and formatter are tested, not proved).
 
 ## 9. Not yet supported
 
-Any declaration of a reserved kind (`function`, `query`, `job`,
+Any declaration of a reserved kind (`query`, `job`,
 `event`, `screen`, `component`, `permission`; `command` unless it has the
 form `command name()` of §7.16.1), and any aggregate clause `in`,
 `rule`, `scope`, `audit`, or action clause `requires` / `where` (written
@@ -1070,6 +1230,8 @@ name) are `E0900` as well (§7.13.1, §7.13.2); such a call is not checked.
 E5 reserves, with these construct names: `assign key` and `assign owned list` (§7.14.3), `more than 8 entity tags`
 (§7.14.7), `call in if` and `expression` (a condition on data, §7.14.6),
 and `fail in new` (§7.15.2). W1 reserves `command parameters` (§7.16.1).
+X1 reserves `ordering` (`<`, `<=`, `>`, `>=` on `String`, `Date` and
+`Instant`, §7.17.5).
 Inside a
 `transitions` block (E0220) the same clauses are skipped silently. Names
 declared by reserved kinds are not reported as unknown when used.
@@ -1189,6 +1351,9 @@ report new diagnostics (for example `E0300` with a different path, §7.12.6).
 | E0244 | used-after-delete | 7.16.2 | W1 |
 | E0245 | invalid-literal | 7.16.3 | W1 |
 | E0246 | duplicate-key | 7.16.3 | W1 |
+| E0247 | unknown-function | 7.17.4 | X1 |
+| E0248 | recursive-function | 7.17.4 | X1 |
+| E0249 | type-not-known | 7.17.5 | X1 |
 | E0300 | invariant-violated | 7.8 | E2 |
 | W0301 | unreachable-state | 7.9 | E2 |
 | W0302 | dead-action | 7.9 | E2 (transitions until E3) |
@@ -1402,7 +1567,8 @@ Theorem statements (all proved; see `proofs/Entia/Core/StateGraph.lean` and
 
 11.3 **Run form (W1).** Core v3 leaves out the data that only execution
 needs. The **run form** adds it: `entia core <dir> --run` prints, for an
-accepted program, `{ "values", "entities", "aggregates", "commands" }` with
+accepted program, `{ "values", "entities", "aggregates", "commands",
+"functions" }` with
 `values` and `entities` as in Core. It is what the code generator compiles
 (§12.5) and what the reference executor reads (§12.7). It is defined
 identically in `crates/entia_check/src/run.rs` (Rust, which serializes it)
@@ -1429,7 +1595,28 @@ Lit      ::= Bool b | Int n | Text s | None | Some Lit | List [Lit] | Record [Li
 Step     ::= Create (bind : LetIndex, aggregate, create, args : [Lit])
            | Call (target : LetIndex, aggregate, action, args : [Lit])
 Command  ::= (name, lets : [AggregateIndex], steps : [Step])
+Expr     ::= Bool b | Int n | Text s                    -- X1, §7.17; Text: String, Date, Instant
+           | Dec s                                      -- a Decimal, digits as written
+           | None (of : Ty) | Some Expr                 -- of: the option's inner type
+           | List (element : Ty, items : [Expr])
+           | Record (value : ValueIndex, fields : [Expr])              -- in declaration order
+           | With (base : Expr, fields : [(FieldIndex, Expr)])
+           | Field (of : Expr, field : FieldIndex)
+           | Param ParamIndex | Let LetIndex
+           | Call (function : FunctionIndex, args : [Expr])
+           | Neg (dec : Bool, of : Expr)
+           | Arith (op : add | sub | mul, dec : Bool, left, right : Expr)
+           | Order (op : lt | le | gt | ge, dec : Bool, left, right : Expr)
+           | Equal (ty : Ty, left, right : Expr) | Not Expr
+           | And (left, right) | Or (left, right) | Implies (left, right)
+Function ::= (name, params : [Field], result : Ty, lets : [Expr], letTypes : [Ty], body : Expr)
 ```
+
+An `Expr` is what the checker made of an expression (§7.17.5): every
+literal has its type, a value given for an option is wrapped in `Some`,
+names are indices, `<>` is `Not (Equal ...)`, and `dec` says that an
+operator works on `Decimal`. `Let k` is the value of the function's let
+`k`; `lets[k]` may use the parameters and the lets before it.
 
 `actions` holds only the public change and delete actions, each as its
 **expansion** (§7.13.3): calls are replaced by their callees' bodies with
@@ -1627,10 +1814,10 @@ written by generated code. `entia run` executes the module in Wasmtime
 inside the `entia` binary; the same module runs in other engines with
 WebAssembly GC (tested with Node 22).
 
-12.6 **Limits of this milestone.** Arguments are literals; a command has
+12.6 **Limits of W1.** Arguments are literals; a command has
 no parameters, no result of its own, no `load`, and there is no store.
-Negative numbers, arithmetic and conditions on data are not in the language
-yet (§7.10, §7.14.6), so `Int` overflow cannot happen. A reference to an
+Negative numbers, arithmetic and conditions on data are not in actions and
+commands yet (§7.10, §7.14.6), so `Int` overflow cannot happen there. A reference to an
 aggregate that a later member deletes stays as it is (§7.12.7).
 
 12.7 **A second executor (W1b).** `entia --executor "<command>" run <dir>
@@ -1659,3 +1846,82 @@ with 3.
 The conformance suite runs every run case on both executors, with the
 audit; `crates/entia_cli/tests/run_differential.rs` does the same for
 random programs and commands.
+
+12.8 **Running a function (X1).** `entia run [<dir>] <name>` also takes
+the name of a function without parameters; commands and functions share
+one set of names (§7.17.1). Without a name, the list that is printed names
+the commands and then the functions without parameters. Naming a function
+that has parameters exits with 2. The compiled module exports each
+function without parameters under its name, like a command (§12.5); the
+`trace` argument is ignored.
+
+The lets are evaluated in order, then the result expression; each
+expression is evaluated as §7.17.3 says:
+
+- A literal is its value. An Integer read as a `Decimal` is that number
+  with the digits as written.
+- `Name { ... }` is the value with the given fields; `a with { ... }` is
+  `a` with the named fields replaced; `a.field` reads the field; `[a, b]`
+  is the list of its elements; a value given where an `Option<T>` is
+  expected is the option that holds it.
+- On `Int`, `+`, `-`, `*` and negation are those of the integers; when the
+  result is below -9223372036854775808 or above 9223372036854775807 the
+  evaluation fails with `Overflow`. `<`, `<=`, `>`, `>=` are the order of
+  the integers.
+- A `Decimal` is a whole number of units of its last digit: `12.50` is
+  1250 units at **scale** 2 (the number of digits after the point), and
+  `-0.5` is -5 units at scale 1. `a + b` and `a - b` first bring both
+  sides to the larger of the two scales (multiplying the units of the
+  other by a power of ten) and then add or subtract the units; the result
+  has that scale, so `1.50 + 1.5` is `3.00`. `a * b` multiplies the units
+  and adds the scales, so `1.5 * 1.5` is `2.25`. Negation negates the
+  units. `<`, `<=`, `>`, `>=` bring both sides to the larger scale and
+  compare the units. Every number of units in these steps (of an operand,
+  of an operand brought to the larger scale, of the result) must be within
+  the `Int` range, otherwise the evaluation fails with `Overflow`: decimal
+  arithmetic is exact for up to 18 digits. A result is written with its
+  scale's digits after the point, at least one digit before it, and `-`
+  in front when it is below zero (`-0.50`); zero has no sign.
+- `=` is §12.3.1 and `<>` its negation.
+- `a and b` is false when `a` is false, otherwise `b`; `a or b` is true
+  when `a` is true, otherwise `b`; `a implies b` is true when `a` is false,
+  otherwise `b`. The right side is not evaluated when the left side
+  decides.
+- A call evaluates its arguments and then the function's body with them.
+
+Except for the right sides just named, every part of an expression is
+evaluated, and a failure anywhere is the failure of the whole run. The
+order of evaluation cannot be observed otherwise.
+
+The result is one JSON object, members in this order:
+
+```json
+{ "function": "demoMoney", "result": "ok", "value": { "amount": "112.50", "currency": "SEK" } }
+```
+
+`result` is `"ok"` or `"failed"`; `value`, only when ok, is the function's
+value written as §12.4 says; `failure`, only when failed, is `{ "name":
+"Overflow" }`. The exit code is 0 when ok and 1 when failed.
+
+With `--executor` (§12.7) the function is run by the external executor:
+the run form has the program's functions (§11.3), and `entia-ref run
+<name>` runs `Entia.Run.runFunction` of `proofs/Entia/Core/Expr.lean`. The
+audit has nothing to add for a function: no aggregate is involved.
+
+Limits of this milestone: functions are not called from actions or
+commands; there is no order on text and dates, no division or rounding,
+no conditional expression and no operations on lists or options beyond
+building and comparing them.
+
+**[Lean]** `proofs/Entia/Core/Expr.lean` defines the expressions of the
+run form and their evaluation, and proves: `arith_exact` (an arithmetic
+step on `Int` that succeeds gives the integer result, in range; one that
+fails is out of range), `with_same` and `with_other` (after `a with { f := v }`,
+`.f` reads `v` and every other field reads as in `a`), `with_length`
+(`with` keeps the number of fields), and `and_short`, `or_short`,
+`implies_short` (the right side does not matter, also when it fails, once
+the left side decides). Not stated yet: that an expression the checker
+accepts evaluates without getting stuck (it needs the typing rules of
+§7.17.5 in Lean), and that the decimal steps compute the exact product and
+sum of the numbers the texts denote (PLAN.md X1).
+

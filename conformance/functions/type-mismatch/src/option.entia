@@ -1,0 +1,3 @@
+function option(n: Option<Int>): Int {
+    n,
+}

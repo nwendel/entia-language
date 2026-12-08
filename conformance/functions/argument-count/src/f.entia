@@ -1,0 +1,3 @@
+function f(): Int {
+    double() + double(1, 2),
+}

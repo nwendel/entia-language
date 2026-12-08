@@ -1,0 +1,42 @@
+{
+  "milestone": "X1",
+  "spec": [
+    "7.17.2",
+    "7.17.4",
+    "12.8"
+  ],
+  "description": "A let names a value for the members after it; a call evaluates the function body with the arguments; functions may call functions declared in any file and directory, in any order.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "answer",
+      "trace": false,
+      "output": {
+        "function": "answer",
+        "result": "ok",
+        "value": 42
+      }
+    },
+    {
+      "command": "inner",
+      "trace": false,
+      "output": {
+        "function": "inner",
+        "result": "ok",
+        "value": 32
+      }
+    },
+    {
+      "command": "callOver",
+      "trace": false,
+      "output": {
+        "function": "callOver",
+        "result": "failed",
+        "failure": {
+          "name": "Overflow"
+        }
+      }
+    }
+  ]
+}

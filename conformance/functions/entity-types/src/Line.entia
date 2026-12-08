@@ -1,0 +1,3 @@
+entity Line {
+    sku: String key,
+}

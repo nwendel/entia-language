@@ -1,0 +1,34 @@
+{
+  "milestone": "X1",
+  "spec": [
+    "7.17.3"
+  ],
+  "description": "A comparison does not chain, `==` is not an operator, and `with` needs at least one field.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0100",
+      "file": "chain.entia",
+      "line": 2,
+      "column": 11
+    },
+    {
+      "code": "E0100",
+      "file": "chainEq.entia",
+      "line": 2,
+      "column": 11
+    },
+    {
+      "code": "E0100",
+      "file": "emptyWith.entia",
+      "line": 2,
+      "column": 14
+    },
+    {
+      "code": "E0100",
+      "file": "equals.entia",
+      "line": 2,
+      "column": 7
+    }
+  ]
+}

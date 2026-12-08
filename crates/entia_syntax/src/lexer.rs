@@ -120,6 +120,13 @@ pub enum TokenKind {
     Arrow,
     EqualEqual,
     Equals,
+    /// `<>`, not equal (SPEC.md §7.17.3).
+    NotEquals,
+    LessEquals,
+    GreaterEquals,
+    Plus,
+    Minus,
+    Star,
     /// Text that could not be lexed; a diagnostic was reported for it.
     Error,
 }
@@ -270,6 +277,31 @@ impl Lexer<'_> {
                 self.bump();
                 TokenKind::EqualEqual
             }
+            '<' if self.peek(1) == Some('>') => {
+                self.bump();
+                self.bump();
+                TokenKind::NotEquals
+            }
+            '<' if self.peek(1) == Some('=') => {
+                self.bump();
+                self.bump();
+                TokenKind::LessEquals
+            }
+            '>' if self.peek(1) == Some('=') => {
+                self.bump();
+                self.bump();
+                TokenKind::GreaterEquals
+            }
+            // `-` is the minus of expressions (SPEC.md §7.17.3), but not
+            // between a name character and a letter: names are never
+            // hyphenated (SPEC.md §2.3).
+            '-' if !(self.index > 0
+                && self.chars[self.index - 1].is_ascii_alphanumeric()
+                && self.peek(1).is_some_and(|c| c.is_ascii_alphabetic())) =>
+            {
+                self.bump();
+                TokenKind::Minus
+            }
             _ => {
                 self.bump();
                 match c {
@@ -286,10 +318,13 @@ impl Lexer<'_> {
                     '.' => TokenKind::Dot,
                     '|' => TokenKind::Pipe,
                     '=' => TokenKind::Equals,
+                    '+' => TokenKind::Plus,
+                    '*' => TokenKind::Star,
                     _ => {
                         let message = if c == '-' {
                             "`-` is not allowed in names; join words in camelCase \
-                             (`noShippingCancelled`)"
+                             (`noShippingCancelled`), and write a subtraction with spaces \
+                             (`a - b`)"
                                 .to_string()
                         } else if c == '_' {
                             "underscores are not allowed in names; use camelCase".to_string()
@@ -499,7 +534,28 @@ mod tests {
 
     #[test]
     fn hyphen_is_not_part_of_a_name() {
-        assert_eq!(codes("a - b"), ["E0001"]);
+        assert_eq!(codes("a - b"), [] as [&str; 0]);
+        assert_eq!(codes("a-b"), ["E0001"]);
+        assert_eq!(
+            kinds("a - b -1 a-1 <> <= >= + * < >"),
+            [
+                TokenKind::LowerName,
+                TokenKind::Minus,
+                TokenKind::LowerName,
+                TokenKind::Minus,
+                TokenKind::Integer,
+                TokenKind::LowerName,
+                TokenKind::Minus,
+                TokenKind::Integer,
+                TokenKind::NotEquals,
+                TokenKind::LessEquals,
+                TokenKind::GreaterEquals,
+                TokenKind::Plus,
+                TokenKind::Star,
+                TokenKind::LeftAngle,
+                TokenKind::RightAngle,
+            ]
+        );
         assert_eq!(codes("always-true"), ["E0001"]);
         let (tokens, _) = lex("t.entia", "always-true");
         assert_eq!(tokens[0].kind, TokenKind::LowerName);

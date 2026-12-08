@@ -1,0 +1,3 @@
+function callOver(): Int {
+    square(square(square(100000))),
+}

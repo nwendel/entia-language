@@ -1,0 +1,3 @@
+function loop(n: Int): Int {
+    loop(n) + 1,
+}

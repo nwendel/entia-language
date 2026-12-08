@@ -31,6 +31,12 @@ pub enum SyntaxKind {
     Arrow,
     EqualEqual,
     Equals,
+    NotEquals,
+    LessEquals,
+    GreaterEquals,
+    Plus,
+    Minus,
+    Star,
     /// Text the lexer reported (SPEC.md §2.7). Skipped by the parser.
     ErrorToken,
     // Nodes.
@@ -123,11 +129,39 @@ pub enum SyntaxKind {
     RecordLiteral,
     /// `field := literal` in a record literal.
     RecordField,
+    /// `function name(params): Type { ... }` (SPEC.md §7.17).
+    FunctionDecl,
+    /// `let name := expression` in a function.
+    FunctionLet,
+    /// The result expression of a function.
+    FunctionResult,
+    /// `a op b` for every binary operator of SPEC.md §7.17.3.
+    BinaryExpr,
+    /// `not a` or `-a`.
+    UnaryExpr,
+    /// `a.field`.
+    FieldExpr,
+    /// `a with { field := b, }`.
+    WithExpr,
+    /// `Name { field := a, }`.
+    RecordExpr,
+    /// `field := expression` in a `RecordExpr` or a `WithExpr`.
+    FieldValue,
+    /// `[a, b]`.
+    ListExpr,
+    /// `name(a, b)`.
+    CallExpr,
+    /// A parameter, a let, or `none`.
+    NameExpr,
+    /// A number, a string, `true` or `false`.
+    ValueLiteral,
+    /// `(a)` in an expression of SPEC.md §7.17.3.
+    GroupExpr,
     /// A member or construct that holds a syntax error; dropped from checks.
     Error,
 }
 
-const ALL: [SyntaxKind; 83] = {
+const ALL: [SyntaxKind; 103] = {
     use SyntaxKind::*;
     [
         Whitespace,
@@ -155,6 +189,12 @@ const ALL: [SyntaxKind; 83] = {
         Arrow,
         EqualEqual,
         Equals,
+        NotEquals,
+        LessEquals,
+        GreaterEquals,
+        Plus,
+        Minus,
+        Star,
         ErrorToken,
         SourceFile,
         ValueDecl,
@@ -212,6 +252,20 @@ const ALL: [SyntaxKind; 83] = {
         ListLiteral,
         RecordLiteral,
         RecordField,
+        FunctionDecl,
+        FunctionLet,
+        FunctionResult,
+        BinaryExpr,
+        UnaryExpr,
+        FieldExpr,
+        WithExpr,
+        RecordExpr,
+        FieldValue,
+        ListExpr,
+        CallExpr,
+        NameExpr,
+        ValueLiteral,
+        GroupExpr,
         Error,
     ]
 };
@@ -276,6 +330,12 @@ impl From<TokenKind> for SyntaxKind {
             TokenKind::Arrow => SyntaxKind::Arrow,
             TokenKind::EqualEqual => SyntaxKind::EqualEqual,
             TokenKind::Equals => SyntaxKind::Equals,
+            TokenKind::NotEquals => SyntaxKind::NotEquals,
+            TokenKind::LessEquals => SyntaxKind::LessEquals,
+            TokenKind::GreaterEquals => SyntaxKind::GreaterEquals,
+            TokenKind::Plus => SyntaxKind::Plus,
+            TokenKind::Minus => SyntaxKind::Minus,
+            TokenKind::Star => SyntaxKind::Star,
             TokenKind::Error => SyntaxKind::ErrorToken,
         }
     }

@@ -1,0 +1,3 @@
+function chained(): Bool {
+    (box() with { items := [], }).items = [] and true = true,
+}

@@ -1,0 +1,3 @@
+function chainEq(a: Bool): Bool {
+    a = a = a,
+}

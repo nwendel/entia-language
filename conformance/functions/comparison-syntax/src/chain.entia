@@ -1,0 +1,3 @@
+function chain(a: Int): Bool {
+    1 < a < 3,
+}

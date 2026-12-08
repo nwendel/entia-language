@@ -271,10 +271,26 @@ fn run_run(
     let Some((program, module)) = compile(Path::new(dir), model_checker)? else {
         return Ok(false);
     };
+    // What can be run: the commands, then the functions without parameters
+    // (SPEC.md §12.8).
+    let runnable = || -> Vec<&str> {
+        program
+            .commands
+            .iter()
+            .map(|c| c.name.as_str())
+            .chain(
+                program
+                    .functions
+                    .iter()
+                    .filter(|f| f.params.is_empty())
+                    .map(|f| f.name.as_str()),
+            )
+            .collect()
+    };
     let Some(command) = command else {
-        let known: Vec<&str> = program.commands.iter().map(|c| c.name.as_str()).collect();
+        let known = runnable();
         return Err(if known.is_empty() {
-            "the program has no commands to run".to_string()
+            "the program has no commands or functions without parameters to run".to_string()
         } else {
             let folder = if dir == "." {
                 String::new()
@@ -282,19 +298,27 @@ fn run_run(
                 format!("{dir} ")
             };
             format!(
-                "name a command to run: {}\nfor example: entia run {folder}{}",
+                "name a command or a function to run: {}\nfor example: entia run {folder}{}",
                 known.join(", "),
                 known[0]
             )
         });
     };
-    if !program.commands.iter().any(|c| c.name == command) {
-        let known: Vec<&str> = program.commands.iter().map(|c| c.name.as_str()).collect();
+    if let Some(function) = program.functions.iter().find(|f| f.name == command)
+        && !function.params.is_empty()
+    {
+        return Err(format!(
+            "the function `{command}` takes parameters; only a function without parameters \
+             can be run (call it from one)"
+        ));
+    }
+    if !runnable().contains(&command) {
+        let known = runnable();
         return Err(if known.is_empty() {
-            format!("no command `{command}`: the program has no commands")
+            format!("no command or function `{command}`: the program has nothing to run")
         } else {
             format!(
-                "no command `{command}`; the program has: {}",
+                "no command or function `{command}`; the program has: {}",
                 known.join(", ")
             )
         });

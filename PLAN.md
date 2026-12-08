@@ -237,9 +237,31 @@ Invariants proved for all inputs (proposed 2026-12-08; CONTEXT, same
 name; design and worked examples in docs/VERIFICATION.md). Not scheduled
 yet; one milestone each:
 
-- [ ] X1 Expressions in Core (G6): small pure expression language with
-      Core form and Lean semantics; data conditions in `if`; edits with
-      expressions. Prerequisite for V1.
+- [x] X1 Expressions and functions (G6, first part; 2026-12-08; SPEC
+      §7.17, §11.3, §12.8; CONTEXT "Functions and expressions"):
+      `function` declarations with lets and one result; arithmetic on
+      `Int` (checked, `Overflow`) and `Decimal` (exact, by units and
+      scale), comparisons with math symbols, `not` / `and` / `or` /
+      `implies` with short-circuit, `Name { }`, `with { }`, `.field`,
+      `[ ]`, calls without recursion; `entia run <function>` for a function
+      without parameters. Lean: `Entia/Core/Expr.lean` (reference
+      evaluator, `arith_exact`, `arith_overflow`, `with_same`,
+      `with_other`, `with_length`, `and_short`, `or_short`,
+      `implies_short`), no `sorry`. Tested, not proved: the code generator
+      (22 conformance cases and random functions against the Lean
+      evaluator). Open obligations, not stated in Lean yet: (a) typing
+      rules of §7.17.5 and "a checked expression never gets stuck";
+      (b) `decArith` computes the exact sum and product of the numbers the
+      texts denote; (c) calls without cycles never run out of the depth
+      `runFunction` gives.
+- [ ] X1b Expressions inside actions and commands: data conditions in
+      `if`, edits and arguments with expressions, calls to functions.
+      Prerequisite for V1.
+- [ ] X2 Shapes (`shape Named { name: String, }` as a function parameter
+      type, fitting automatically) and `key` / `unique` on values,
+      including compound ones (CONTEXT "Values").
+- [ ] X3 Value invariants and `requires` on functions: syntax and
+      checking of the forms; proving them is V1 onwards.
 - [ ] V1 Data invariants on an aggregate's own fields: VC generator per
       action, Z3 statically linked, reachable tags from the model checker
       as a fact, counterexamples re-run through the executor, `E0310`,

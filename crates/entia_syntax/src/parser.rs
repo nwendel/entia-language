@@ -49,6 +49,7 @@ pub fn parse(file: &str, tokens: &[Token], truncated: bool) -> Parse {
         last_end: Position { line: 1, column: 1 },
         eof,
         nesting: 0,
+        member_failed: false,
     };
     p.source_file();
     let mut diagnostics = p.out;
@@ -181,6 +182,8 @@ struct Parser<'a> {
     /// Open `(` and `[` of the argument being parsed (SPEC.md §7.16.3), so
     /// that recovery skips the whole broken member.
     nesting: usize,
+    /// Whether the member parsed last was dropped for a syntax error.
+    member_failed: bool,
 }
 
 type Item = fn(&mut Parser<'_>) -> SyntaxKind;
@@ -530,6 +533,7 @@ impl Parser<'_> {
         }
         self.nesting = base;
         let failed = self.end();
+        self.member_failed = failed;
         self.wrap(checkpoint, if failed { SyntaxKind::Error } else { kind });
     }
 
@@ -607,6 +611,7 @@ impl Parser<'_> {
             {
                 self.command_decl()
             }
+            Some(TokenKind::Keyword(Keyword::Function)) => self.function_decl(),
             Some(kind) if is_declaration_keyword(kind) => self.unsupported_decl(),
             _ => {
                 let found = self.found();
@@ -897,6 +902,83 @@ impl Parser<'_> {
             self.bump();
         } else {
             self.error_unexpected("`}`");
+        }
+        self.finish_node();
+    }
+
+    /// `function name(params): Type { lets, result, }` (SPEC.md §7.17). The
+    /// header is one error unit, like an action's: a syntax error in it
+    /// wraps it in an `Error` node, which drops the function.
+    fn function_decl(&mut self) {
+        self.start_node(SyntaxKind::FunctionDecl);
+        let header = self.checkpoint();
+        self.begin();
+        self.bump(); // function
+        self.expect_name(NameClass::Lower);
+        self.params();
+        self.expect(TokenKind::Colon, "`:` and the result type");
+        type_ref(self);
+        if !self.failed() && !self.at(TokenKind::LeftBrace) {
+            self.error_unexpected("`{`");
+        }
+        let failed = self.failed();
+        if failed {
+            while self.peek_kind().is_some_and(|k| k != TokenKind::LeftBrace) {
+                self.bump();
+            }
+        }
+        self.end();
+        if failed {
+            self.wrap(header, SyntaxKind::Error);
+        }
+        if self.peek_kind() == Some(TokenKind::LeftBrace) {
+            self.bump();
+            // Lets, then exactly one result expression (SPEC.md §7.17.2).
+            let mut result: Option<Span> = None;
+            let mut reported = false;
+            let mut broken = false;
+            while self.peek_kind().is_some_and(|k| k != TokenKind::RightBrace) {
+                let span = self.current_span();
+                let is_let = self.peek_kind() == Some(TokenKind::Keyword(Keyword::Let));
+                if result.is_some() && !reported {
+                    reported = true;
+                    let found = self.found();
+                    self.out.push(
+                        Diagnostic::new(
+                            Code::UnexpectedToken,
+                            self.file,
+                            span,
+                            "the result expression is the last member of a function; \
+                             name earlier values with `let`",
+                        )
+                        .with_expected("`}`")
+                        .with_found(found),
+                    );
+                }
+                self.member(function_member);
+                broken |= self.member_failed;
+                if !is_let {
+                    result = Some(span);
+                }
+            }
+            if result.is_none() && !broken && !failed {
+                let found = self.found();
+                self.out.push(
+                    Diagnostic::new(
+                        Code::UnexpectedToken,
+                        self.file,
+                        self.current_span(),
+                        format!("expected the function's result expression, found {found}"),
+                    )
+                    .with_expected("the result expression")
+                    .with_found(found),
+                );
+            }
+            if self.peek_kind() == Some(TokenKind::RightBrace) {
+                self.bump();
+            } else {
+                self.error_unexpected("`}`");
+            }
         }
         self.finish_node();
     }
@@ -1561,6 +1643,240 @@ fn record_field(p: &mut Parser<'_>) -> SyntaxKind {
     p.expect_fill();
     literal(p);
     SyntaxKind::RecordField
+}
+
+// ---- functions and expressions (SPEC.md §7.17) -------------------------------
+
+fn function_member(p: &mut Parser<'_>) -> SyntaxKind {
+    if p.at_keyword(Keyword::Let) {
+        p.bump();
+        p.expect_name(NameClass::Lower);
+        p.expect_fill();
+        value_expr(p);
+        return SyntaxKind::FunctionLet;
+    }
+    value_expr(p);
+    SyntaxKind::FunctionResult
+}
+
+/// `expression` of SPEC.md §3: `implies`, right-associative.
+fn value_expr(p: &mut Parser<'_>) {
+    let checkpoint = p.checkpoint();
+    value_or(p);
+    if p.at_keyword(Keyword::Implies) {
+        p.bump();
+        value_expr(p);
+        p.wrap(checkpoint, SyntaxKind::BinaryExpr);
+    }
+}
+
+fn value_or(p: &mut Parser<'_>) {
+    let checkpoint = p.checkpoint();
+    value_and(p);
+    while p.at_keyword(Keyword::Or) {
+        p.bump();
+        value_and(p);
+        p.wrap(checkpoint, SyntaxKind::BinaryExpr);
+    }
+}
+
+fn value_and(p: &mut Parser<'_>) {
+    let checkpoint = p.checkpoint();
+    value_not(p);
+    while p.at_keyword(Keyword::And) {
+        p.bump();
+        value_not(p);
+        p.wrap(checkpoint, SyntaxKind::BinaryExpr);
+    }
+}
+
+fn value_not(p: &mut Parser<'_>) {
+    if p.at_keyword(Keyword::Not) {
+        p.start_node(SyntaxKind::UnaryExpr);
+        p.bump();
+        value_not(p);
+        p.finish_node();
+    } else {
+        comparison(p);
+    }
+}
+
+fn at_comparison(p: &Parser<'_>) -> bool {
+    !p.failed()
+        && matches!(
+            p.peek_kind(),
+            Some(
+                TokenKind::Equals
+                    | TokenKind::EqualEqual
+                    | TokenKind::NotEquals
+                    | TokenKind::LeftAngle
+                    | TokenKind::LessEquals
+                    | TokenKind::RightAngle
+                    | TokenKind::GreaterEquals
+            )
+        )
+}
+
+/// One comparison; comparisons do not chain (SPEC.md §7.17.3).
+fn comparison(p: &mut Parser<'_>) {
+    let checkpoint = p.checkpoint();
+    sum(p);
+    if !at_comparison(p) {
+        return;
+    }
+    if p.at(TokenKind::EqualEqual) {
+        let fix = p.peek().map(|t| Fix::replace(t.span, "="));
+        p.error_unexpected_with("`=` (equality is written with one `=`)", fix);
+        return;
+    }
+    p.bump();
+    sum(p);
+    p.wrap(checkpoint, SyntaxKind::BinaryExpr);
+    if at_comparison(p) {
+        p.error_unexpected("`and`, `or` or the end of the expression (comparisons do not chain)");
+    }
+}
+
+fn sum(p: &mut Parser<'_>) {
+    let checkpoint = p.checkpoint();
+    product(p);
+    while p.at(TokenKind::Plus) || p.at(TokenKind::Minus) {
+        p.bump();
+        product(p);
+        p.wrap(checkpoint, SyntaxKind::BinaryExpr);
+    }
+}
+
+fn product(p: &mut Parser<'_>) {
+    let checkpoint = p.checkpoint();
+    negation(p);
+    while p.at(TokenKind::Star) {
+        p.bump();
+        negation(p);
+        p.wrap(checkpoint, SyntaxKind::BinaryExpr);
+    }
+}
+
+fn negation(p: &mut Parser<'_>) {
+    if p.at(TokenKind::Minus) {
+        p.start_node(SyntaxKind::UnaryExpr);
+        p.bump();
+        negation(p);
+        p.finish_node();
+    } else {
+        postfix(p);
+    }
+}
+
+fn postfix(p: &mut Parser<'_>) {
+    let checkpoint = p.checkpoint();
+    primary(p);
+    loop {
+        if p.at(TokenKind::Dot) {
+            p.bump();
+            p.expect_name(NameClass::Lower);
+            p.wrap(checkpoint, SyntaxKind::FieldExpr);
+        } else if p.at_marker("with") && p.nth_kind(1) == Some(TokenKind::LeftBrace) {
+            p.bump(); // with
+            p.bump(); // {
+            if p.at(TokenKind::RightBrace) {
+                p.error_unexpected("a field `name := expression` (`with` changes at least one)");
+                p.bump(); // } (so that the member's recovery does not take it for the body's)
+            } else {
+                p.list(field_value);
+                p.close_brace();
+            }
+            p.wrap(checkpoint, SyntaxKind::WithExpr);
+        } else {
+            return;
+        }
+    }
+}
+
+fn field_value(p: &mut Parser<'_>) -> SyntaxKind {
+    if !at_fill(p) {
+        p.error_unexpected("a field `name := expression`");
+        return SyntaxKind::Error;
+    }
+    p.expect_name(NameClass::Lower);
+    p.expect_fill();
+    value_expr(p);
+    SyntaxKind::FieldValue
+}
+
+/// `expression, ...` up to `close`; a trailing comma is allowed.
+fn expressions(p: &mut Parser<'_>, close: TokenKind, expected: &str) {
+    p.nesting += 1;
+    while !p.failed() && !p.at(close) {
+        value_expr(p);
+        if p.at(TokenKind::Comma) {
+            p.bump();
+        } else {
+            break;
+        }
+    }
+    if p.expect(close, expected) {
+        p.nesting -= 1;
+    }
+}
+
+fn primary(p: &mut Parser<'_>) {
+    if p.failed() {
+        return;
+    }
+    match p.peek_kind() {
+        Some(
+            TokenKind::Integer
+            | TokenKind::Decimal
+            | TokenKind::String
+            | TokenKind::Keyword(Keyword::True | Keyword::False),
+        ) => {
+            p.start_node(SyntaxKind::ValueLiteral);
+            p.bump();
+            p.finish_node();
+        }
+        Some(TokenKind::LowerName) if p.nth_kind(1) == Some(TokenKind::LeftParen) => {
+            p.start_node(SyntaxKind::CallExpr);
+            p.bump();
+            p.bump();
+            expressions(p, TokenKind::RightParen, "`,` or `)`");
+            p.finish_node();
+        }
+        Some(TokenKind::LowerName) => {
+            p.start_node(SyntaxKind::NameExpr);
+            p.bump();
+            p.finish_node();
+        }
+        Some(TokenKind::UpperName) => {
+            p.start_node(SyntaxKind::RecordExpr);
+            p.bump();
+            if p.expect(
+                TokenKind::LeftBrace,
+                "`{` (a value is written `Name { field := ..., }`)",
+            ) {
+                p.list(field_value);
+                p.close_brace();
+            }
+            p.finish_node();
+        }
+        Some(TokenKind::LeftBracket) => {
+            p.start_node(SyntaxKind::ListExpr);
+            p.bump();
+            expressions(p, TokenKind::RightBracket, "`,` or `]`");
+            p.finish_node();
+        }
+        Some(TokenKind::LeftParen) => {
+            p.start_node(SyntaxKind::GroupExpr);
+            p.bump();
+            p.nesting += 1;
+            value_expr(p);
+            if p.expect(TokenKind::RightParen, "`)`") {
+                p.nesting -= 1;
+            }
+            p.finish_node();
+        }
+        _ => p.error_unexpected("an expression"),
+    }
 }
 
 fn invariant(p: &mut Parser<'_>) -> SyntaxKind {

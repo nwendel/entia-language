@@ -28,7 +28,7 @@ conformance/<area>/<case-name>/
 ```
 
 - `milestone`: the first milestone whose implementation must pass the case
-  (`E0`, `E1`, `E2`, `E3`, `E4`, `E5`, `W1`, in order). Cases rewritten for a later milestone
+  (`E0`, `E1`, `E2`, `E3`, `E4`, `E5`, `W1`, `E6`, `X1`, in order). Cases rewritten for a later milestone
   (the E2 transition cases became action cases in E3) carry that milestone.
 - `spec`: the SPEC.md sections the case exercises.
 - `verdict`: `accepted` or `rejected` (SPEC.md §10.1).
@@ -48,6 +48,9 @@ runner calls `<impl> run <case>/src <command> --compact` (with `--trace`
 when `trace` is true) and compares the printed JSON with `output` as JSON
 values, and the exit code with the result (0 for `ok`, 1 for `failed`).
 The order of the members of the result is pinned by a test of the CLI.
+`command` may also name a function without parameters (SPEC.md §12.8); its
+`output` is `{ "function", "result", "value" }` or `{ "function", "result",
+"failure" }`.
 
 ## Running
 

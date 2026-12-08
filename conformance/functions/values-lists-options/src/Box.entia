@@ -1,0 +1,8 @@
+value Box {
+    items: List<Money>,
+    note: Option<String>,
+    count: Int,
+    open: Bool,
+    limit: Option<Int>,
+    on: Date,
+}

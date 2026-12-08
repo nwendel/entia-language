@@ -1,0 +1,3 @@
+function equals(a: Int): Bool {
+    a == 1,
+}

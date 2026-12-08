@@ -39,8 +39,10 @@ helpers pasted into the actions that call them), E5 (entities owned by an
 aggregate, `if` / `for each` in actions, failure) and W1 (running code: a
 first subset of `command`, compiled to WebAssembly GC, `entia run` prints
 the resulting aggregates as JSON; try [examples/orders](examples/orders))
-done, and W1b (a Lean reference executor; proofs that running code only
-takes steps the model checker examined). See [PLAN.md](PLAN.md),
+done, W1b (a Lean reference executor; proofs that running code only
+takes steps the model checker examined), and X1 (functions and
+expressions; `entia run` also runs a function without parameters; try
+[examples/money](examples/money)). See [PLAN.md](PLAN.md),
 [SPEC.md](SPEC.md), and [docs/AUTHORING.md](docs/AUTHORING.md).
 
 ## Using the `entia` tool

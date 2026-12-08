@@ -1,0 +1,34 @@
+{
+  "milestone": "X1",
+  "spec": [
+    "7.17.5"
+  ],
+  "description": "`none` and the empty list need a place that says their type.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0249",
+      "file": "f.entia",
+      "line": 2,
+      "column": 14
+    },
+    {
+      "code": "E0249",
+      "file": "f.entia",
+      "line": 3,
+      "column": 14
+    },
+    {
+      "code": "E0249",
+      "file": "f.entia",
+      "line": 4,
+      "column": 5
+    },
+    {
+      "code": "E0249",
+      "file": "g.entia",
+      "line": 2,
+      "column": 5
+    }
+  ]
+}

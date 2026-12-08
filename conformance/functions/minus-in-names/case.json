@@ -1,0 +1,23 @@
+{
+  "milestone": "X1",
+  "spec": [
+    "2.3",
+    "2.6"
+  ],
+  "description": "A `-` directly between a letter or digit and a letter is not a minus sign; with spaces, or before a digit or a parenthesis, it is.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0001",
+      "file": "bad.entia",
+      "line": 2,
+      "column": 6
+    },
+    {
+      "code": "E0001",
+      "file": "digit.entia",
+      "line": 2,
+      "column": 6
+    }
+  ]
+}

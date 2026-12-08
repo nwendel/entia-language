@@ -397,6 +397,84 @@ def command (inp : Input) (j : Json) : Except String Run.Command := do
     throw s!"not a command member: {s.compress}"
   return { name := ← str (← field j "name"), lets, steps }
 
+/-! ### Functions (SPEC.md §11.3, §12.8) -/
+
+def arithOp (j : Json) : Except String ArithOp := do
+  match ← str j with
+  | "add" => pure .add
+  | "sub" => pure .sub
+  | "mul" => pure .mul
+  | other => throw s!"not an arithmetic operator: {other}"
+
+def orderOp (j : Json) : Except String OrderOp := do
+  match ← str j with
+  | "lt" => pure .lt
+  | "le" => pure .le
+  | "gt" => pure .gt
+  | "ge" => pure .ge
+  | other => throw s!"not an ordering operator: {other}"
+
+partial def expr (inp : Input) (j : Json) : Except String Expr :=
+  let pair (k : String) (make : Expr → Expr → Expr) : Except String Expr := do
+    match ← arr (← field j k) with
+    | [l, r] => return make (← expr inp l) (← expr inp r)
+    | _ => throw s!"`{k}` takes two expressions"
+  (do return .bool (← (← field j "bool").getBool?)) <|>
+  (do return .int (← (← field j "int").getInt?)) <|>
+  (do return .text (← str (← field j "text"))) <|>
+  (do return .dec (← str (← field j "dec"))) <|>
+  (do let _ ← field j "none"; return .none) <|>
+  (do return .some (← expr inp (← field j "some"))) <|>
+  (do return .list (← (← arr (← field (← field j "list") "items")).mapM (expr inp))) <|>
+  (do
+    let r ← field j "record"
+    let name := (inp.values.getD (← nat (← field r "value")) ⟨"", [], [], 0⟩).name
+    return .record name (← (← arr (← field r "fields")).mapM (expr inp))) <|>
+  (do
+    let w ← field j "with"
+    let changes ← (← arr (← field w "fields")).mapM fun entry => do
+      match ← arr entry with
+      | [i, e] => return (← nat i, ← expr inp e)
+      | _ => throw "a `with` entry is [field, expression]"
+    return .withFields (← expr inp (← field w "base")) changes) <|>
+  (do
+    let f ← field j "field"
+    return .field (← expr inp (← field f "of")) (← nat (← field f "field"))) <|>
+  (do return .param (← nat (← field j "param"))) <|>
+  (do return .letVal (← nat (← field j "let"))) <|>
+  (do
+    let c ← field j "call"
+    return .call (← nat (← field c "function")) (← (← arr (← field c "args")).mapM (expr inp))) <|>
+  (do
+    let n ← field j "neg"
+    return .neg (← (← field n "dec").getBool?) (← expr inp (← field n "of"))) <|>
+  (do
+    let a ← field j "arith"
+    return .arith (← arithOp (← field a "op")) (← (← field a "dec").getBool?)
+      (← expr inp (← field a "left")) (← expr inp (← field a "right"))) <|>
+  (do
+    let o ← field j "order"
+    return .order (← orderOp (← field o "op")) (← (← field o "dec").getBool?)
+      (← expr inp (← field o "left")) (← expr inp (← field o "right"))) <|>
+  (do
+    let e ← field j "equal"
+    return .equal (← expr inp (← field e "left")) (← expr inp (← field e "right"))) <|>
+  (do return .not (← expr inp (← field j "not"))) <|>
+  pair "and" .and <|> pair "or" .or <|> pair "implies" .implies <|>
+  throw s!"not an expression: {j.compress}"
+
+def function (inp : Input) (j : Json) : Except String RFunction := do
+  return {
+    name := ← str (← field j "name")
+    lets := ← (← arr (← field j "lets")).mapM (expr inp)
+    body := ← expr inp (← field j "body") }
+
+/-- The functions of the run form; none in a run form from before X1. -/
+def functions (inp : Input) (j : Json) : Except String (List RFunction) :=
+  match field j "functions" with
+  | .ok fs => do (← arr fs).mapM (function inp)
+  | .error _ => pure []
+
 /-! ### The result as JSON, members in the order of SPEC.md §12.4 -/
 
 def object (members : List (String × String)) : String :=
@@ -469,6 +547,15 @@ def result (inp : Input) (c : Run.Command) (trace : Bool) : String :=
     failure ++ traced ++
     [("aggregates", array ((c.lets.zip out.aggregates).filterMap fun (a, v) =>
       v.map (aggregateJson inp a)))])
+
+/-- The result of running a function (SPEC.md §12.8). -/
+def functionResult (inp : Input) (fns : List RFunction) (i : Nat) : String :=
+  let name := text (fns.getD i default).name
+  match runFunction fns i with
+  | .ok v => object [("function", name), ("result", text "ok"), ("value", value inp v)]
+  | .error f =>
+    object [("function", name), ("result", text "failed"),
+      ("failure", object [("name", text f.name)])]
 
 /-! ### `--audit`: what `RunProofs.lean` proves, checked again on this run -/
 
@@ -546,13 +633,20 @@ def runMain (args : List String) (audit : Bool) : IO UInt32 := do
       let inp ← Entia.Ref.Run.input j
       let commands ← (← Entia.Ref.arr (← Entia.Ref.field j "commands")).mapM
         (Entia.Ref.Run.command inp)
+      let functions ← Entia.Ref.Run.functions inp j
       match commands.find? (·.name == name) with
-      | some c => pure (inp, c)
-      | none => throw s!"no command `{name}`" with
+      | some c => pure (inp, Sum.inl c)
+      | none =>
+        match functions.findIdx? (·.name == name) with
+        | some i => pure (inp, Sum.inr (functions, i))
+        | none => throw s!"no command or function `{name}`" with
   | .error msg =>
     IO.eprintln s!"entia-ref: {msg}"
     return 2
-  | .ok (inp, c) =>
+  | .ok (inp, .inr (functions, i)) =>
+    IO.println (Entia.Ref.Run.functionResult inp functions i)
+    return 0
+  | .ok (inp, .inl c) =>
     if audit then
       let problems := Entia.Ref.Run.audit inp c
       if !problems.isEmpty then

@@ -1,0 +1,3 @@
+function ping(n: Int): Int {
+    pong(n),
+}
