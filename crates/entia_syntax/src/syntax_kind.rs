@@ -131,6 +131,12 @@ pub enum SyntaxKind {
     RecordLiteral,
     /// `field := literal` in a record literal.
     RecordField,
+    /// `invariant name { expression, }` in a value (SPEC.md §7.19.1).
+    ValueInvariant,
+    /// The expression (with its comma) in a value invariant.
+    ValueCondition,
+    /// `requires expression` in a function header (SPEC.md §7.19.2).
+    Requires,
     /// `function name(params): Type { ... }` (SPEC.md §7.17).
     FunctionDecl,
     /// `let name := expression` in a function.
@@ -163,7 +169,7 @@ pub enum SyntaxKind {
     Error,
 }
 
-const ALL: [SyntaxKind; 104] = {
+const ALL: [SyntaxKind; 107] = {
     use SyntaxKind::*;
     [
         Whitespace,
@@ -255,6 +261,9 @@ const ALL: [SyntaxKind; 104] = {
         ListLiteral,
         RecordLiteral,
         RecordField,
+        ValueInvariant,
+        ValueCondition,
+        Requires,
         FunctionDecl,
         FunctionLet,
         FunctionResult,

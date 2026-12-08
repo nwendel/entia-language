@@ -437,6 +437,7 @@ partial def expr (inp : Input) (j : Json) : Except String Expr :=
       | [i, e] => return (← nat i, ← expr inp e)
       | _ => throw "a `with` entry is [field, expression]"
     return .withFields (← expr inp (← field w "base")) changes) <|>
+  (do expr inp (← field (← field j "at") "of")) <|>
   (do
     let s ← field j "shape"
     let name := (inp.values.getD (← nat (← field s "shape")) ⟨"", [], [], 0⟩).name

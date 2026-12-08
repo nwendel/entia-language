@@ -176,6 +176,12 @@ pub struct Invariant {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ValueInvariant {
+    pub name: Name,
+    pub expr: ValueExpr,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Decl {
     pub kind: DeclKind,
     /// `None` when the name had a syntax error (the declaration is then not
@@ -185,6 +191,9 @@ pub struct Decl {
     pub dimensions: Vec<Dimension>,
     pub transitions: Vec<TransitionsBlock>,
     pub invariants: Vec<Invariant>,
+    /// The invariants of a value: expressions over its fields (SPEC.md
+    /// §7.19.1).
+    pub value_invariants: Vec<ValueInvariant>,
     /// Some member had a syntax error and was dropped.
     pub has_broken_members: bool,
 }
@@ -580,6 +589,8 @@ pub struct Function {
     pub name: Name,
     pub params: Vec<Param>,
     pub result: TypeRef,
+    /// `requires expression` (SPEC.md §7.19.2).
+    pub requires: Option<ValueExpr>,
     pub lets: Vec<(Name, ValueExpr)>,
     /// The result expression; `None` when the body is broken.
     pub body: Option<ValueExpr>,
@@ -709,6 +720,7 @@ impl Lower<'_> {
             dimensions: Vec::new(),
             transitions: Vec::new(),
             invariants: Vec::new(),
+            value_invariants: Vec::new(),
             has_broken_members: false,
         };
         for child in node.children() {
@@ -717,6 +729,20 @@ impl Lower<'_> {
                 SyntaxKind::StateDim => decl.dimensions.extend(self.dimension(&child)),
                 SyntaxKind::Transitions => decl.transitions.push(self.transitions(&child)),
                 SyntaxKind::Invariant => decl.invariants.extend(self.invariant(&child)),
+                SyntaxKind::ValueInvariant => {
+                    let name = self.name(&child, SyntaxKind::LowerName);
+                    let expr = child
+                        .children()
+                        .find(|n| n.kind() == SyntaxKind::ValueCondition)
+                        .and_then(|n| n.children().next())
+                        .and_then(|n| self.value_expr(&n));
+                    match (name, expr) {
+                        (Some(name), Some(expr)) => {
+                            decl.value_invariants.push(ValueInvariant { name, expr })
+                        }
+                        _ => decl.has_broken_members = true,
+                    }
+                }
                 SyntaxKind::Error => decl.has_broken_members = true,
                 _ => {}
             }
@@ -763,10 +789,15 @@ impl Lower<'_> {
             })
             .collect::<Option<Vec<_>>>()?;
         let result = self.type_ref(&node.children().find(|n| n.kind() == SyntaxKind::Type)?)?;
+        let requires = match node.children().find(|n| n.kind() == SyntaxKind::Requires) {
+            Some(requires) => Some(self.value_expr(&requires.children().next()?)?),
+            None => None,
+        };
         let mut function = Function {
             name,
             params,
             result,
+            requires,
             lets: Vec::new(),
             body: None,
             has_broken_members: false,

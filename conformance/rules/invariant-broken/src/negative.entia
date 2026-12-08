@@ -1,0 +1,6 @@
+function negative(): Money {
+    Money {
+        amount := 0 - 1,
+        currency := "SEK",
+    },
+}

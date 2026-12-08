@@ -1,0 +1,3 @@
+function nested(a: Money, b: Money, c: Money): Money requires a.currency = b.currency {
+    add(add(a, b), c),
+}

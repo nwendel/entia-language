@@ -43,7 +43,8 @@ done, W1b (a Lean reference executor; proofs that running code only
 takes steps the model checker examined), and X1 (functions and
 expressions; `entia run` also runs a function without parameters; try
 [examples/money](examples/money)), and X2 (shapes; try
-[examples/shapes](examples/shapes)). See [PLAN.md](PLAN.md),
+[examples/shapes](examples/shapes)), and X3 (invariants in values and
+`requires` on functions, proved by Z3 when the program is checked). See [PLAN.md](PLAN.md),
 [SPEC.md](SPEC.md), and [docs/AUTHORING.md](docs/AUTHORING.md).
 
 ## Using the `entia` tool

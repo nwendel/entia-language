@@ -1,0 +1,10 @@
+function mixed(): Money {
+    let sek := Money {
+        amount := 1,
+        currency := "SEK",
+    },
+    let eur := sek with {
+        currency := "EUR",
+    },
+    add(sek, eur),
+}

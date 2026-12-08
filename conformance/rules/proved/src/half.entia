@@ -1,0 +1,9 @@
+function half(r: Range): Range requires r.low = 0 {
+    Range {
+        low := r.low,
+        high := r.high,
+        step := Percent {
+            points := 50,
+        },
+    },
+}

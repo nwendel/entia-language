@@ -1,0 +1,53 @@
+{
+  "milestone": "X3",
+  "spec": [
+    "7.19",
+    "7.19.3",
+    "7.19.4"
+  ],
+  "description": "Invariants of built and copied values and the `requires` of calls are proved from the validity of the parameters, the function's own `requires`, the left side of `and` / `or` / `implies`, lets and the bodies of called functions; the functions then run.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "total",
+      "trace": false,
+      "output": {
+        "function": "total",
+        "result": "ok",
+        "value": {
+          "amount": "225.00",
+          "currency": "SEK"
+        }
+      }
+    },
+    {
+      "command": "range",
+      "trace": false,
+      "output": {
+        "function": "range",
+        "result": "ok",
+        "value": {
+          "low": 0,
+          "high": 15,
+          "step": {
+            "points": 50
+          }
+        }
+      }
+    },
+    {
+      "command": "checks",
+      "trace": false,
+      "output": {
+        "function": "checks",
+        "result": "ok",
+        "value": [
+          true,
+          true,
+          true
+        ]
+      }
+    }
+  ]
+}

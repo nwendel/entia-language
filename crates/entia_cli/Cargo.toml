@@ -10,11 +10,19 @@ publish.workspace = true
 name = "entia"
 path = "src/main.rs"
 
+[features]
+default = ["prover"]
+# The prover (SPEC.md §7.19): links Z3, which is built from source (needs
+# CMake, a C++ compiler and Python, and takes a while the first time).
+# Without it the tool rejects programs that have something to prove.
+prover = ["dep:entia_prove"]
+
 [dependencies]
 entia_diagnostics.workspace = true
 entia_syntax.workspace = true
 entia_check.workspace = true
 entia_codegen.workspace = true
+entia_prove = { workspace = true, optional = true }
 wasmtime = { version = "51.0.0", default-features = false, features = ["cranelift", "runtime", "gc", "gc-drc", "std"] }
 serde_json.workspace = true
 

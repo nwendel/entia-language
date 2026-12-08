@@ -1,0 +1,6 @@
+function squareOf(n: Int): Square {
+    Square {
+        side := n,
+        area := n * n,
+    },
+}

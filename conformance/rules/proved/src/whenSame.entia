@@ -1,0 +1,3 @@
+function whenSame(a: Money, b: Money): Bool {
+    a.currency = b.currency implies add(a, b).amount >= 0,
+}

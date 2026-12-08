@@ -1,0 +1,3 @@
+function inRequires(n: Int): Int requires positive(n) > 0 {
+    n,
+}

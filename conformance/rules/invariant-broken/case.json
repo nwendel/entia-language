@@ -1,0 +1,34 @@
+{
+  "milestone": "X3",
+  "spec": [
+    "7.19.3"
+  ],
+  "description": "A `Name { }` or a `with { }` whose value can break an invariant is rejected, in a function with parameters (for some arguments) and without.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "copy.entia",
+      "line": 2,
+      "column": 5
+    },
+    {
+      "code": "E0310",
+      "file": "inList.entia",
+      "line": 2,
+      "column": 9
+    },
+    {
+      "code": "E0310",
+      "file": "negative.entia",
+      "line": 2,
+      "column": 5
+    },
+    {
+      "code": "E0310",
+      "file": "subtract.entia",
+      "line": 2,
+      "column": 5
+    }
+  ]
+}

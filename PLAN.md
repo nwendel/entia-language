@@ -266,8 +266,18 @@ yet; one milestone each:
 - [ ] `key` / `unique` on values, including compound ones (CONTEXT
       "Values"): put off by Niklas on 2026-12-08, to be done with entity
       work.
-- [ ] X3 Value invariants and `requires` on functions: syntax and
-      checking of the forms; proving them is V1 onwards.
+- [x] X3 Value invariants and `requires` on functions (2026-12-08; SPEC
+      §7.19): `invariant` in a value, `requires` on a function header,
+      proved for all inputs by Z3 (`crates/entia_prove`, SMT-LIB text,
+      fixed resource limit); `E0310` with example values, `E0311`,
+      `E0251`; 6 conformance cases; examples/money. This is the first
+      part of V1 (the solver is in). Open obligations: (a) the guarantee
+      of §7.19.4 stated in Lean over `Entia.Run.eval`, and a Lean
+      generator to compare the SMT-LIB text with (VERIFICATION §7);
+      (b) counterexamples re-run through the executor before they are
+      shown; (c) a cache and `W0310`; (d) values with invariants in
+      commands (`E0900` now), which needs X1b; (e) checking outside input
+      at the edge; (f) the Windows build of Z3 is untested.
 - [ ] V1 Data invariants on an aggregate's own fields: VC generator per
       action, Z3 statically linked, reachable tags from the model checker
       as a fact, counterexamples re-run through the executor, `E0310`,

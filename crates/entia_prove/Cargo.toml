@@ -1,0 +1,15 @@
+[package]
+name = "entia_prove"
+description = "Proves value invariants and `requires` clauses with Z3 (SPEC.md §7.19)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+entia_check.workspace = true
+entia_diagnostics.workspace = true
+z3 = { version = "0.25.0", features = ["bundled"] }
+
+[lints]
+workspace = true

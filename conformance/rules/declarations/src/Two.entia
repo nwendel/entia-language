@@ -1,0 +1,8 @@
+value Two {
+    a: Int,
+
+    invariant both {
+        a > 0,
+        a < 9,
+    },
+}

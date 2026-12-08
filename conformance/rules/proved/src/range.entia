@@ -1,0 +1,7 @@
+function range(): Range {
+    widen(half(Range {
+        low := 0,
+        high := 10,
+        step := none,
+    }), 5),
+}

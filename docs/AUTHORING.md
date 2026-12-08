@@ -339,6 +339,42 @@ function demoMoney(): Money {
 - Not yet: calling functions from actions and commands, division, `<` on
   text and dates, `if` inside an expression, recursion (never).
 
+## Rules that are proved: invariants and requires
+
+A value can state what is always true of it, and a function what it needs
+from its arguments. The compiler proves both for every possible input
+(SPEC.md §7.19). Nothing is checked at run time.
+
+```
+value Money {
+    amount: Decimal,
+    currency: String,
+
+    invariant notNegative {
+        amount >= 0,
+    },
+}
+
+function add(a: Money, b: Money): Money requires a.currency = b.currency {
+    Money {
+        amount := a.amount + b.amount,
+        currency := a.currency,
+    },
+}
+```
+
+- Where a value is built (`Money { ... }`) or copied (`m with { ... }`),
+  its invariants must follow from what is known there. Where a function
+  is called, its `requires` must.
+- Known: every parameter is a valid value, the function's own `requires`,
+  and the left side of `and` / `implies` (`a.currency = b.currency and
+  add(a, b).amount > 0` is fine; without the first part it is not).
+- `E0310` means it can be false and shows values that break it. Fix the
+  code, or add a `requires` so that callers must rule the case out.
+- `E0311` means it could not be proved. State the missing fact in a
+  `requires` or as an invariant of a value the code reads.
+- A command cannot build a value that has invariants yet; use a function.
+
 ## Shapes: a function for anything with these fields
 
 Types match by name. A shape is the exception: it lists fields, and a
@@ -368,7 +404,7 @@ function greeting(who: Named): String {
 
 ## Not yet available
 
-Command parameters, `load`, `requires` and results of commands, queries, `key` and `unique` on values, `requires` on functions, invariants in values, screens, permissions, `requires`/`where` on
+Command parameters, `load`, `requires` and results of commands, queries, `key` and `unique` on values, screens, permissions, `requires`/`where` on
 actions, `in`, `rule`, `scope`, `audit`, nested state machines, expressions
 in action bodies, `private new` / `private delete` actions, calls in `new`
 actions, an entity that owns a list of entities, calls inside `if`, `fail` in a `new`

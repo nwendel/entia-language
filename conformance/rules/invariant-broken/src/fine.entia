@@ -1,0 +1,5 @@
+function fine(m: Money): Money {
+    m with {
+        currency := "EUR",
+    },
+}

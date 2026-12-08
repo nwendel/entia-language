@@ -1,0 +1,40 @@
+{
+  "milestone": "X3",
+  "spec": [
+    "7.19.3"
+  ],
+  "description": "A call whose arguments can break the callee's `requires` is rejected: unguarded, guarded the wrong way round, nested, with constants, and inside a `requires` (where the function's own `requires` is not a fact).",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "inRequires.entia",
+      "line": 1,
+      "column": 43
+    },
+    {
+      "code": "E0310",
+      "file": "mixed.entia",
+      "line": 9,
+      "column": 5
+    },
+    {
+      "code": "E0310",
+      "file": "nested.entia",
+      "line": 2,
+      "column": 5
+    },
+    {
+      "code": "E0310",
+      "file": "sum.entia",
+      "line": 2,
+      "column": 5
+    },
+    {
+      "code": "E0310",
+      "file": "wrongGuard.entia",
+      "line": 2,
+      "column": 32
+    }
+  ]
+}

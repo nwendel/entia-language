@@ -525,6 +525,22 @@ impl<'a> Checker<'a> {
                     return self.mismatch(path, literal, expected, lets);
                 }
                 let decl = declared.decl;
+                // A value with invariants is proved where it is built, and
+                // a command cannot prove yet (SPEC.md §7.19.5).
+                if !decl.value_invariants.is_empty() {
+                    self.report(
+                        Diagnostic::new(
+                            Code::NotYetSupported,
+                            path,
+                            name.span,
+                            format!(
+                                "`{}` has invariants; a command cannot build such a value yet",
+                                name.text
+                            ),
+                        )
+                        .with_found("value with invariants in a command"),
+                    );
+                }
                 self.record(path, command, name, fields, decl, lets);
             }
             _ => {

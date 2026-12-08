@@ -1,0 +1,5 @@
+function widen(r: Range, by: Int): Range requires by >= 0 and r.low >= 0 {
+    r with {
+        high := r.high + by,
+    },
+}

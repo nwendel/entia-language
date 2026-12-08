@@ -1,0 +1,3 @@
+function wrongGuard(a: Money, b: Money): Bool {
+    a.currency = b.currency or add(a, b).amount >= 0,
+}

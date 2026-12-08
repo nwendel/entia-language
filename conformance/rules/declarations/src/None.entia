@@ -1,0 +1,5 @@
+value None {
+    a: Int,
+
+    invariant nothing {},
+}

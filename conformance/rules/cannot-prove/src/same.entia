@@ -1,0 +1,5 @@
+function same(b: Bag): Bag {
+    b with {
+        size := b.size,
+    },
+}

@@ -1,6 +1,6 @@
 # Entia Language Specification — v0 (aggregates track)
 
-Status: v0, milestone X2. Covers the **aggregates track** only: `value`,
+Status: v0, milestone X3. Covers the **aggregates track** only: `value`,
 `entity` and `aggregate` declarations, fields and types, state dimensions with
 state-carried fields, actions (the only way to create, change and delete an
 aggregate, with tag moves guarded by other dimensions, `if`, `for each` and
@@ -23,7 +23,8 @@ first subset of commands, compiled to WebAssembly (§7.16, §12), **E6**
 entities work like aggregates: list edits on an entity's fields and
 invariants inside an entity (§7.14.3, §7.14.4, §7.14.8), **X1** functions
 and expressions over values, and running a function (§7.17, §12.8), **X2**
-shapes (§7.18).
+shapes (§7.18), **X3** invariants in values and `requires` on functions,
+proved when the program is checked (§7.19).
 
 Naming (Niklas, 2026-11-30): an **aggregate** is the unit that is loaded,
 saved and checked as a whole; it has its own file, its actions and its
@@ -114,7 +115,9 @@ declaration   = value_decl | entity_decl | aggregate_decl | action_decl
               | function_decl                                   (* X1, §7.17 *)
               | shape_decl ;                                    (* X2, §7.18 *)
 
-value_decl    = "value" UpperName "{" { field "," } "}" ;
+value_decl    = "value" UpperName "{" { value_member "," } "}" ;
+value_member  = field
+              | "invariant" lowerName "{" expression "," "}" ;  (* X3, §7.19.1 *)
 shape_decl    = "shape" UpperName "{" { field "," } "}" ;
 entity_decl   = "entity" UpperName "{" { entity_member "," } "}" ;   (* E5, §7.14.1 *)
 entity_member = field | state_dim | invariant ;                 (* invariant: E6, §7.14.8 *)
@@ -1234,6 +1237,101 @@ any argument (§12.8). **[Lean]** `shape_field` and `shape_length` in
 the argument's field that the shape names at `k`, and it has as many
 fields as the shape lists.
 
+7.19 **Rules that are proved (decided 2026-12-08, X3).** A value may
+state invariants, and a function may state what it requires of its
+arguments. Both are proved for all inputs when the program is checked;
+nothing is checked when the program runs.
+
+```
+// shared/Money.entia
+value Money {
+    amount: Decimal,
+    currency: String,
+
+    invariant notNegative {
+        amount >= 0,
+    },
+}
+
+// shared/add.entia
+function add(a: Money, b: Money): Money requires a.currency = b.currency {
+    Money {
+        amount := a.amount + b.amount,
+        currency := a.currency,
+    },
+}
+```
+
+7.19.1 **Invariants of a value.** `invariant name { expression, }` is a
+member of a `value`, after its fields (§8.2). The expression follows
+§7.17.3 to §7.17.5 with the value's fields as its names (`E0240` for
+another name), and its type is `Bool`. Invariant names are unique within
+the value (`E0216`). A value is **valid** when all its invariants are true
+of its fields and every value inside it is valid. A shape has no
+invariants (`E0100`).
+
+7.19.2 **`requires`.** `function name(params): Type requires expression {`
+states what every call must make true. The expression follows §7.17.3 to
+§7.17.5 with the parameters as its names, and its type is `Bool`. A
+function without parameters has no `requires` (`E0251
+requires-without-parameters`, at the expression).
+
+7.19.3 **What is proved, and where.** Three kinds of places give
+**obligations**:
+
+- a `Name { }` of a value: each invariant of that value, of the fields
+  given;
+- an `a with { }`: each invariant of the value, of the copy;
+- a call: the `requires` of the function called, of the arguments.
+
+Each obligation must be true for **every** value of the parameters of the
+function it is in, given these facts:
+
+- every parameter is valid (a value that comes in is valid, also inside an
+  `Option`);
+- the function's own `requires` holds (not for obligations inside the
+  `requires` itself);
+- at the right side of `and` and `implies` the left side is true, and at
+  the right side of `or` the left side is false (§12.8: the right side is
+  only evaluated then);
+- a let is its expression, and a call is the body of the function called,
+  on the arguments.
+
+The expression of an invariant is checked the same way, with the value's
+fields as the parameters. Numbers are the integers and the decimal numbers
+themselves: a computation that would leave the range fails with `Overflow`
+(§12.8) and so builds nothing. Nothing is known about a `List` that is a
+parameter or a field, so a comparison with one is neither true nor false
+for the proof.
+
+An obligation that can be false is `E0310 rule-broken`, at the place (the
+name of the value, the `with` expression, or the name of the function
+called), with values of the parameters that make it false in `found` (as
+`name = value`, at most six; fields of a parameter are `a.amount`, and an
+`Option` parameter also has `name is set`). An obligation that is neither
+proved nor shown false is `E0311 cannot-prove`, at the same place: the
+program is rejected, there is no check at run time instead (CONTEXT
+"Invariants proved for all inputs"). The proofs run only on a program
+without other errors.
+
+7.19.4 **The guarantee.** In an accepted program, every value that a
+function builds or returns is valid, and every call satisfies the
+`requires` of the function called, whenever the parameters of the function
+that is run are valid and satisfy its `requires`. A function without
+parameters, the only kind that is run (§12.8), therefore only ever builds
+valid values. Trusted, not proved: the translation of obligations into
+solver formulas (`crates/entia_prove`), and the solver's answer that a
+formula has no counterexample (Z3, linked into the tool, with a fixed
+resource limit so that the answer is the same on every machine). The Lean
+statement of this guarantee over `Entia.Run.eval` is an open obligation
+(PLAN.md X3).
+
+7.19.5 **Limits of this milestone.** A command cannot yet build a value
+that has invariants: `Name { }` of such a value in a command is `E0900`,
+construct `value with invariants in a command` (a command has no
+expressions and nothing is proved in it yet). Aggregates and entities have
+no invariants over data yet (VERIFICATION.md, V1).
+
 ## 8. Formatting
 
 8.1 `entia format [<path>...]` rewrites each `.entia` file (directories are
@@ -1269,8 +1367,10 @@ errors.
   field edit, a tag expression, a command member with its arguments, and a
   `let` or result member of a function with its expression are written on
   one line, except for the `Name { }` and `with { }` in them (next rule). A
-  function's header, with its parameters and result type, is one line
-  ending with `{`.
+  function's header, with its parameters, result type and `requires`, is
+  one line ending with `{`. An invariant of a value is a multi-line
+  construct (`invariant name {`, its expression, `},`) and comes after the
+  fields, with one blank line between, as in an aggregate.
 - A `Name { }` literal and a `with { }`, in a command member or in a
   function, are written open: `{` ends the line, each field is on its own
   line ending with `,`, one level deeper than the line the `{` is on, and
@@ -1326,7 +1426,7 @@ name) are `E0900` as well (§7.13.1, §7.13.2); such a call is not checked.
 E5 reserves, with these construct names: `assign key` and `assign owned list` (§7.14.3), `more than 8 entity tags`
 (§7.14.7), `call in if` and `expression` (a condition on data, §7.14.6),
 and `fail in new` (§7.15.2). W1 reserves `command parameters` (§7.16.1).
-X1 reserves `ordering` (`<`, `<=`, `>`, `>=` on `String`, `Date` and
+X3 reserves `value with invariants in a command` (§7.19.5). X1 reserves `ordering` (`<`, `<=`, `>`, `>=` on `String`, `Date` and
 `Instant`, §7.17.5).
 Inside a
 `transitions` block (E0220) the same clauses are skipped silently. Names
@@ -1451,7 +1551,10 @@ report new diagnostics (for example `E0300` with a different path, §7.12.6).
 | E0248 | recursive-function | 7.17.4 | X1 |
 | E0249 | type-not-known | 7.17.5 | X1 |
 | E0250 | misplaced-shape | 7.18.2 | X2 |
+| E0251 | requires-without-parameters | 7.19.2 | X3 |
 | E0300 | invariant-violated | 7.8 | E2 |
+| E0310 | rule-broken | 7.19.3 | X3 |
+| E0311 | cannot-prove | 7.19.3 | X3 |
 | W0301 | unreachable-state | 7.9 | E2 |
 | W0302 | dead-action | 7.9 | E2 (transitions until E3) |
 | W0303 | unused-private-action | 7.13.5 | E4 |
@@ -1665,7 +1768,7 @@ Theorem statements (all proved; see `proofs/Entia/Core/StateGraph.lean` and
 11.3 **Run form (W1).** Core v3 leaves out the data that only execution
 needs. The **run form** adds it: `entia core <dir> --run` prints, for an
 accepted program, `{ "values", "entities", "aggregates", "commands",
-"functions" }` with
+"functions", "invariants" }` (`invariants` only when there are any) with
 `values` and `entities` as in Core, and the shapes (§7.18) listed after
 the values, in path order, so that a ValueIndex can name one. It is what the code generator compiles
 (§12.5) and what the reference executor reads (§12.7). It is defined
@@ -1700,6 +1803,7 @@ Expr     ::= Bool b | Int n | Text s                    -- X1, §7.17; Text: Str
            | Record (value : ValueIndex, fields : [Expr])              -- in declaration order
            | With (base : Expr, fields : [(FieldIndex, Expr)])
            | Field (of : Expr, field : FieldIndex)
+           | At (site, of : Expr)                       -- X3, §7.19.3: means `of`; a place with obligations
            | Shape (of : Expr, shape : ValueIndex, fields : [FieldIndex])  -- X2, §7.18.5: `of`'s fields, as the shape
            | Param ParamIndex | Let LetIndex
            | Call (function : FunctionIndex, args : [Expr])
@@ -1708,7 +1812,8 @@ Expr     ::= Bool b | Int n | Text s                    -- X1, §7.17; Text: Str
            | Order (op : lt | le | gt | ge, dec : Bool, left, right : Expr)
            | Equal (ty : Ty, left, right : Expr) | Not Expr
            | And (left, right) | Or (left, right) | Implies (left, right)
-Function ::= (name, params : [Field], result : Ty, lets : [Expr], letTypes : [Ty], body : Expr)
+Function ::= (name, params : [Field], result : Ty, requires : Expr?, lets : [Expr], letTypes : [Ty], body : Expr)
+Invariant::= (value : ValueIndex, name, expr : Expr)   -- X3, §7.19.1; Param k is the value's field k
 ```
 
 An `Expr` is what the checker made of an expression (§7.17.5): every

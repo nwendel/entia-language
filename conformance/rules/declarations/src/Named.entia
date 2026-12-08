@@ -1,0 +1,6 @@
+shape Named {
+    name: String,
+    invariant x {
+        true,
+    },
+}

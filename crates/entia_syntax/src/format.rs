@@ -266,6 +266,7 @@ fn is_multi_line(kind: SyntaxKind) -> bool {
             | SyntaxKind::StateCase
             | SyntaxKind::Transitions
             | SyntaxKind::Invariant
+            | SyntaxKind::ValueInvariant
             | SyntaxKind::ForEach
             | SyntaxKind::IfMember
     )
@@ -734,6 +735,28 @@ function demo(a: Int, b: Money): Money {
 ";
         assert_eq!(fmt_adding_commas(input), expected);
         assert_eq!(fmt(expected), expected);
+    }
+
+    #[test]
+    fn invariants_and_requires() {
+        let expected = "\
+value Money {
+    amount: Decimal,
+
+    invariant notNegative {
+        amount >= 0,
+    },
+}
+";
+        assert_eq!(
+            fmt("value Money{invariant notNegative{amount>=0,},amount:Decimal,}"),
+            expected
+        );
+        let function = "function f(a: Int): Int requires a > 0 and a < 9 {\n    a,\n}\n";
+        assert_eq!(
+            fmt("function f(a:Int):Int requires a>0 and a<9{a,}"),
+            function
+        );
     }
 
     #[test]

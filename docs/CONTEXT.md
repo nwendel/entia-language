@@ -673,9 +673,10 @@ steps; the first is done:
    including compound ones, are put off (Niklas, 2026-12-08: "skip key and
    unique for now ... we are just doing stuff with values and that part is
    more connected to entities"); they come back with entity work.
-3. Value invariants and `requires` on functions, proved with Z3 as in
-   VERIFICATION.md. Until then `invariant` in a value and `requires` on a
-   function are not accepted.
+3. **X3: value invariants and `requires` on functions** (done, SPEC
+   §7.19), proved with Z3 when the program is checked. A broken rule is
+   `E0310` with example values; one that cannot be proved is `E0311`;
+   both reject the program (Niklas's decision: no run-time check instead).
 
 Choices made by Claude while building X1 (mechanics; none was put to
 Niklas as a question):
@@ -714,6 +715,25 @@ Niklas as a question):
   `shape` is not a reserved word, so fields may still be called `shape`.
   Aggregates and entities cannot be passed yet, because nothing can call a
   function with one (X1b).
+- Proofs (X3), Claude's mechanics: `invariant name { expression, }` in a
+  value reads the value's fields; `requires expression` sits on the
+  function's header line. Obligations arise where a value is built
+  (`Name { }`), copied (`with`) and where a function with `requires` is
+  called. Facts: parameters are valid, the own `requires`, the left side
+  of `and` / `or` / `implies` (so `a.currency = b.currency and add(a,
+  b)...` is the way to guard a call until there is an `if` expression),
+  and called functions are read through their bodies, so no `ensures` is
+  needed. Numbers are proved as unbounded; an overflow stops the run and
+  builds nothing. Lists are opaque to the prover. Z3 is linked in
+  (`crates/entia_prove`, the `z3` crate with its bundled build); the
+  obligations go to it as SMT-LIB text. The CLI has a `prover` cargo
+  feature, on by default; the install scripts fall back to a build
+  without it when Z3 cannot be built (it needs CMake, a C++ compiler and
+  Python), and that build refuses programs that have something to prove.
+  NOT tested on Windows. A command cannot build a value with invariants
+  yet (`E0900`), because nothing is proved in commands yet. Open: the
+  Lean statement of the guarantee, counterexamples re-run through the
+  executor, caching, `W0310`.
 - Open: a function `box` and a value `Box` need the files `box.entia`
   and `Box.entia`, which are the same file on Windows when they sit in
   one folder. Found when a conformance case did exactly that. Not checked

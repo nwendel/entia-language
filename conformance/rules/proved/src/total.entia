@@ -1,0 +1,10 @@
+function total(): Money {
+    let price := Money {
+        amount := 100,
+        currency := "SEK",
+    },
+    let fee := price with {
+        amount := 12.50,
+    },
+    double(add(price, fee)),
+}

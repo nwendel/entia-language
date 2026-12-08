@@ -1,0 +1,16 @@
+{
+  "milestone": "X3",
+  "spec": [
+    "7.19.3"
+  ],
+  "description": "Nothing is known about a list that is a field, so an invariant that compares one is not proved for a copy; that is a rejection, not a run-time check.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0311",
+      "file": "same.entia",
+      "line": 2,
+      "column": 5
+    }
+  ]
+}

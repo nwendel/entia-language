@@ -1,0 +1,65 @@
+{
+  "milestone": "X3",
+  "spec": [
+    "7.19.1",
+    "7.19.2"
+  ],
+  "description": "An invariant of a value has a unique name and one Bool expression over the fields; a shape has none; `requires` is a Bool over the parameters and needs parameters.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0216",
+      "file": "Money.entia",
+      "line": 8,
+      "column": 15
+    },
+    {
+      "code": "E0226",
+      "file": "Money.entia",
+      "line": 12,
+      "column": 9
+    },
+    {
+      "code": "E0240",
+      "file": "Money.entia",
+      "line": 15,
+      "column": 9
+    },
+    {
+      "code": "E0100",
+      "file": "Named.entia",
+      "line": 3,
+      "column": 5
+    },
+    {
+      "code": "E0100",
+      "file": "None.entia",
+      "line": 4,
+      "column": 24
+    },
+    {
+      "code": "E0100",
+      "file": "Two.entia",
+      "line": 6,
+      "column": 9
+    },
+    {
+      "code": "E0251",
+      "file": "answer.entia",
+      "line": 1,
+      "column": 33
+    },
+    {
+      "code": "E0240",
+      "file": "later.entia",
+      "line": 1,
+      "column": 38
+    },
+    {
+      "code": "E0226",
+      "file": "typed.entia",
+      "line": 1,
+      "column": 38
+    }
+  ]
+}

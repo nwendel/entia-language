@@ -53,6 +53,8 @@ impl Typed {
 /// The names an expression of one function can use.
 struct Scope<'s> {
     path: &'s str,
+    /// What a name can be here, for the message of an unknown one.
+    names: &'static str,
     params: Vec<(&'s str, Option<Ty>)>,
     lets: Vec<(&'s str, Option<Ty>)>,
 }
@@ -380,6 +382,14 @@ impl<'a> Checker<'a> {
 
         self.recursive_functions(&declared);
 
+        for file in files {
+            if let Some(decl) = &file.syntax.decl
+                && decl.kind == DeclKind::Value
+            {
+                self.value_invariants(file.path, decl, &signatures, &broken);
+            }
+        }
+
         let mut out = Vec::new();
         for (path, function) in &declared {
             if function.has_broken_members {
@@ -466,6 +476,7 @@ impl<'a> Checker<'a> {
         let no_entity = |ty: Option<Ty>| ty.filter(|t| !mentions_entity(t));
         let mut scope = Scope {
             path,
+            names: "a parameter or an earlier let of this function",
             params: function
                 .params
                 .iter()
@@ -475,6 +486,21 @@ impl<'a> Checker<'a> {
         };
         let result = no_entity(self.resolve(&function.result));
         let cx = Cx { signatures, broken };
+        self.sites.clear();
+        if let (Some(requires), true) = (&function.requires, function.params.is_empty()) {
+            self.report(Diagnostic::new(
+                Code::RequiresWithoutParameters,
+                path,
+                requires.span,
+                "`requires` says what a call must make true of its arguments; this function \
+                 has no parameters",
+            ));
+        }
+        // `requires` reads the parameters only (SPEC.md §7.19.2).
+        let requires = function
+            .requires
+            .as_ref()
+            .map(|e| self.expr(&cx, &scope, e, Expect::Type(&Ty::Bool)).expr);
         let mut lets = Vec::new();
         let mut let_types = Vec::new();
         let mut first: HashMap<&str, Span> = function
@@ -527,10 +553,80 @@ impl<'a> Checker<'a> {
                 })
                 .collect::<Option<Vec<_>>>()?,
             result: result?,
+            requires: match requires {
+                Some(typed) => Some(typed?),
+                None => None,
+            },
+            path: path.to_string(),
+            sites: std::mem::take(&mut self.sites),
             lets: lets.into_iter().collect::<Option<Vec<_>>>()?,
             let_types: let_types.into_iter().collect::<Option<Vec<_>>>()?,
             body: body.expr?,
         })
+    }
+
+    /// Marks a place where something is proved (SPEC.md §7.19.3).
+    fn at(&mut self, span: Span, of: Expr) -> Expr {
+        self.sites.push(span);
+        Expr::At {
+            site: self.sites.len() - 1,
+            of: Box::new(of),
+        }
+    }
+
+    /// The invariants of a value (SPEC.md §7.19.1): `Bool` expressions
+    /// over its fields, with unique names.
+    fn value_invariants(
+        &mut self,
+        path: &'a str,
+        decl: &'a entia_syntax::ast::Decl,
+        signatures: &HashMap<&'a str, Signature>,
+        broken: &HashSet<&str>,
+    ) {
+        let Some(name) = &decl.name else {
+            return;
+        };
+        let scope = Scope {
+            path,
+            names: "a field of this value",
+            params: decl
+                .fields
+                .iter()
+                .map(|f| (f.name.text.as_str(), self.resolve(&f.ty)))
+                .collect(),
+            lets: Vec::new(),
+        };
+        let cx = Cx { signatures, broken };
+        let mut first: HashMap<&str, Span> = HashMap::new();
+        for invariant in &decl.value_invariants {
+            if let Some(span) = first.get(invariant.name.text.as_str()) {
+                self.duplicate(
+                    Code::DuplicateInvariant,
+                    path,
+                    &invariant.name,
+                    *span,
+                    "invariant",
+                );
+            } else {
+                first.insert(&invariant.name.text, invariant.name.span);
+            }
+            self.sites.clear();
+            let before = self.out.len();
+            let typed = self.expr(&cx, &scope, &invariant.expr, Expect::Type(&Ty::Bool));
+            if let (Some(expr), true, false) = (
+                typed.expr,
+                self.out.len() == before,
+                decl.has_broken_members,
+            ) {
+                self.invariants.push(crate::run::Invariant {
+                    value: self.value_index(&name.text),
+                    name: invariant.name.text.clone(),
+                    expr,
+                    path: path.to_string(),
+                    sites: std::mem::take(&mut self.sites),
+                });
+            }
+        }
     }
 
     fn type_mismatch(&mut self, scope: &Scope<'_>, e: &ValueExpr, expected: &str, found: &str) {
@@ -832,9 +928,9 @@ impl<'a> Checker<'a> {
                         Code::UnknownName,
                         scope.path,
                         e.span,
-                        format!("`{name}` is not a parameter or an earlier let of this function"),
+                        format!("`{name}` is not {}", scope.names),
                     )
-                    .with_expected("a parameter or an earlier let")
+                    .with_expected(scope.names)
                     .with_found(name.clone())
                     .with_fix(suggestion(&as_name, candidates)),
                 );
@@ -897,9 +993,14 @@ impl<'a> Checker<'a> {
                 let exprs: Option<Vec<Expr>> = typed.into_iter().map(|t| t.expr).collect();
                 Typed {
                     ty: signature.result.clone(),
-                    expr: exprs.map(|args| Expr::Call {
-                        function: signature.index,
-                        args,
+                    expr: exprs.map(|args| {
+                        self.at(
+                            name.span,
+                            Expr::Call {
+                                function: signature.index,
+                                args,
+                            },
+                        )
                     }),
                 }
             }
@@ -988,7 +1089,10 @@ impl<'a> Checker<'a> {
                 }
                 let exprs: Option<Vec<Expr>> = ordered.into_iter().collect();
                 let value = self.value_index(&name.text);
-                Typed::of(ty, exprs.map(|fields| Expr::Record { value, fields }))
+                Typed::of(
+                    ty,
+                    exprs.map(|fields| self.at(name.span, Expr::Record { value, fields })),
+                )
             }
             ValueExprKind::With { base, fields } => {
                 let typed = self.infer(cx, scope, base, quiet);
@@ -1014,11 +1118,14 @@ impl<'a> Checker<'a> {
                     .collect();
                 let value = self.value_index(&name);
                 let expr = match (typed.expr, exprs) {
-                    (Some(base), Some(fields)) => Some(Expr::With {
-                        base: Box::new(base),
-                        value,
-                        fields,
-                    }),
+                    (Some(base), Some(fields)) => Some(self.at(
+                        e.span,
+                        Expr::With {
+                            base: Box::new(base),
+                            value,
+                            fields,
+                        },
+                    )),
                     _ => None,
                 };
                 Typed::of(Ty::ValueRef(name), expr)

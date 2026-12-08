@@ -531,7 +531,32 @@ fn check(dir: &Path, model_checker: &ModelChecker) -> Result<Report, String> {
             .diagnostics
             .extend(entia_check::model::diagnostics(&elaborated, &results)?);
     }
+    // Then, still without errors, the proofs of SPEC.md §7.19.
+    if !front.has_errors() {
+        let program = front.with_files(entia_check::run::elaborate);
+        front.diagnostics.extend(prove(&program)?);
+    }
     Ok(Report::new(front.diagnostics))
+}
+
+#[cfg(feature = "prover")]
+fn prove(program: &entia_check::run::Program) -> Result<Vec<Diagnostic>, String> {
+    Ok(entia_prove::prove(program))
+}
+
+/// A tool built without the prover accepts only programs with nothing to
+/// prove.
+#[cfg(not(feature = "prover"))]
+fn prove(program: &entia_check::run::Program) -> Result<Vec<Diagnostic>, String> {
+    if program.invariants.is_empty() && program.functions.iter().all(|f| f.requires.is_none()) {
+        return Ok(Vec::new());
+    }
+    Err(
+        "this program has invariants in values or `requires` on functions, and this `entia` \
+         was built without the prover; install CMake, a C++ compiler and Python, then run the \
+         install script again"
+            .to_string(),
+    )
 }
 
 /// Runs an external model checker: Core IR JSON on stdin, one result per

@@ -1963,6 +1963,7 @@ impl Gen<'_> {
             | Expr::Shape { shape: value, .. } => {
                 Ty::ValueRef(self.program.values[*value].name.clone())
             }
+            Expr::At { of, .. } => self.expr_ty(function, of),
             Expr::Field { value, field, .. } => {
                 self.program.values[*value].fields[*field].ty.clone()
             }
@@ -2050,6 +2051,7 @@ impl Gen<'_> {
                 }
                 f.op(I::StructNew(ty));
             }
+            Expr::At { of, .. } => self.expr(f, function, lets, of),
             Expr::Shape { of, shape, fields } => {
                 // A new struct of the shape with the fields it names.
                 let Ty::ValueRef(name) = self.expr_ty(function, of) else {

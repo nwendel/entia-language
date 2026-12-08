@@ -1,0 +1,3 @@
+function double(m: Money): Money {
+    add(m, m),
+}

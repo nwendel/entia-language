@@ -26,9 +26,22 @@ if (-not (Get-Command cargo -ErrorAction SilentlyContinue)) {
     exit 0
 }
 
-Write-Host "Building entia (the first build takes a few minutes)..."
+Write-Host "Building entia. The first build also builds the Z3 prover from source, which can take 30 minutes or more; later builds are quick."
+$ErrorActionPreference = "Continue"
 cargo install --path (Join-Path $repo "crates\entia_cli") --locked --force --quiet
-if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+$withProver = ($LASTEXITCODE -eq 0)
+if (-not $withProver) {
+    # Z3 needs CMake, the Visual Studio C++ build tools and Python. Without
+    # them, install the tool without the prover so that everything else works.
+    Write-Host ""
+    Write-Host "The build with the prover failed (see the messages above). Building without it..."
+    cargo install --path (Join-Path $repo "crates\entia_cli") --locked --force --quiet --no-default-features
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    Write-Host ""
+    Write-Host "Installed WITHOUT the prover: programs with 'invariant' in a value or 'requires' on a function are refused."
+    Write-Host "To get the prover, install CMake (https://cmake.org/download, tick 'add to PATH'), the 'Desktop development with C++' part of Visual Studio Build Tools, and Python, then run this script again."
+}
+$ErrorActionPreference = "Stop"
 
 Write-Host ""
 Write-Host "Installed. Try it (in a new terminal if 'entia' is not found):"

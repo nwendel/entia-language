@@ -1,0 +1,8 @@
+value Square {
+    side: Int,
+    area: Int,
+
+    invariant isSquare {
+        area = side * side,
+    },
+}

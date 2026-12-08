@@ -6,6 +6,7 @@
 
 use crate::File;
 use crate::core::{self, Declared, Dimension, EntityDecl, Field, Names, TagExpr, Ty, ValueDecl};
+use entia_diagnostics::Span;
 use entia_syntax::ast::{
     Action as AstAction, ActionKind, Command, FieldEdit, FieldInit, LineChange, Literal,
     LiteralKind, Move as AstMove, Stmt as AstStmt, StmtKind,
@@ -252,6 +253,13 @@ pub enum Expr {
         shape: usize,
         fields: Vec<usize>,
     },
+    /// `of`, marked as the place `site` of its function or invariant: a
+    /// `Name { }`, a `with { }` or a call, where something is proved
+    /// (SPEC.md §7.19.3). It means what `of` means.
+    At {
+        site: usize,
+        of: Box<Expr>,
+    },
     /// A field of a value of the value type `value`.
     Field {
         of: Box<Expr>,
@@ -298,10 +306,31 @@ pub struct Function {
     pub name: String,
     pub params: Vec<Field>,
     pub result: Ty,
+    /// What every call must make true (SPEC.md §7.19.2).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub requires: Option<Expr>,
+    /// The file, and the place in it of every `At` of this function.
+    #[serde(skip)]
+    pub path: String,
+    #[serde(skip)]
+    pub sites: Vec<Span>,
     pub lets: Vec<Expr>,
     #[serde(rename = "letTypes")]
     pub let_types: Vec<Ty>,
     pub body: Expr,
+}
+
+/// An invariant of a value (SPEC.md §7.19.1): `Param k` in `expr` is the
+/// value's field `k`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Invariant {
+    pub value: usize,
+    pub name: String,
+    pub expr: Expr,
+    #[serde(skip)]
+    pub path: String,
+    #[serde(skip)]
+    pub sites: Vec<Span>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize)]
@@ -311,6 +340,8 @@ pub struct Program {
     pub aggregates: Vec<Aggregate>,
     pub commands: Vec<RunCommand>,
     pub functions: Vec<Function>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub invariants: Vec<Invariant>,
 }
 
 /// Elaborates an accepted program into its run form. Panics on a program
@@ -331,6 +362,7 @@ pub fn elaborate(files: &[File<'_>]) -> Program {
         aggregates: Vec::new(),
         commands: Vec::new(),
         functions: Vec::new(),
+        invariants: Vec::new(),
     };
     for aggregate in &core.aggregates {
         let actions: Vec<&AstAction> = files
@@ -396,7 +428,7 @@ pub fn elaborate(files: &[File<'_>]) -> Program {
             program.commands.push(run);
         }
     }
-    program.functions = crate::typed_functions(files);
+    (program.functions, program.invariants) = crate::typed_functions(files);
     program
 }
 

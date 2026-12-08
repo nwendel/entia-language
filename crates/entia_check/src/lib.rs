@@ -49,16 +49,19 @@ fn checker<'a>() -> Checker<'a> {
         stems: HashSet::new(),
         value_order: Vec::new(),
         shape_order: Vec::new(),
+        sites: Vec::new(),
+        invariants: Vec::new(),
         out: Vec::new(),
     }
 }
 
 /// The functions of an accepted program in their typed form
 /// (SPEC.md §11.3), in path order.
-pub(crate) fn typed_functions(files: &[File<'_>]) -> Vec<run::Function> {
+pub(crate) fn typed_functions(files: &[File<'_>]) -> (Vec<run::Function>, Vec<run::Invariant>) {
     let mut checker = checker();
     checker.declare(files);
-    checker.functions(files)
+    let functions = checker.functions(files);
+    (functions, std::mem::take(&mut checker.invariants))
 }
 
 pub fn check(files: &[File<'_>]) -> Vec<Diagnostic> {
@@ -92,6 +95,11 @@ struct Checker<'a> {
     /// The declared shapes, in path order: in the run form they follow
     /// the values.
     shape_order: Vec<&'a str>,
+    /// The places of the `At` expressions of the function or invariant
+    /// being checked (SPEC.md §7.19.3).
+    sites: Vec<Span>,
+    /// The typed invariants of the values (SPEC.md §7.19.1).
+    invariants: Vec<run::Invariant>,
     out: Vec<Diagnostic>,
 }
 

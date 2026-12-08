@@ -602,7 +602,7 @@ impl Parser<'_> {
             }
             // `shape` is a word with this meaning only here (SPEC.md §7.18).
             Some(TokenKind::LowerName) if self.at_marker("shape") => {
-                self.decl(SyntaxKind::ShapeDecl, value_member)
+                self.decl(SyntaxKind::ShapeDecl, shape_member)
             }
             Some(TokenKind::Keyword(Keyword::Entity)) => {
                 self.decl(SyntaxKind::EntityDecl, entity_member)
@@ -922,8 +922,15 @@ impl Parser<'_> {
         self.params();
         self.expect(TokenKind::Colon, "`:` and the result type");
         type_ref(self);
+        // `requires expression` (SPEC.md §7.19.2).
+        if !self.failed() && self.peek_kind() == Some(TokenKind::Keyword(Keyword::Requires)) {
+            self.start_node(SyntaxKind::Requires);
+            self.bump();
+            value_expr(self);
+            self.finish_node();
+        }
         if !self.failed() && !self.at(TokenKind::LeftBrace) {
-            self.error_unexpected("`{`");
+            self.error_unexpected("`requires` or `{`");
         }
         let failed = self.failed();
         if failed {
@@ -1041,6 +1048,7 @@ fn at_fill(p: &Parser<'_>) -> bool {
 fn value_member(p: &mut Parser<'_>) -> SyntaxKind {
     match p.peek_kind() {
         _ if at_state_dim(p) => state_dim(p),
+        Some(TokenKind::Keyword(Keyword::Invariant)) => value_invariant(p),
         Some(k) if is_name(k) => field(p),
         Some(k) if is_unsupported_member(k) => unsupported_member(p),
         _ => {
@@ -1048,6 +1056,54 @@ fn value_member(p: &mut Parser<'_>) -> SyntaxKind {
             SyntaxKind::Error
         }
     }
+}
+
+/// A shape's members: fields (SPEC.md §7.18.1).
+fn shape_member(p: &mut Parser<'_>) -> SyntaxKind {
+    match p.peek_kind() {
+        _ if at_state_dim(p) => state_dim(p),
+        Some(k) if is_name(k) => field(p),
+        Some(k) if is_unsupported_member(k) => unsupported_member(p),
+        _ => {
+            p.error_unexpected("a field `name: Type`");
+            SyntaxKind::Error
+        }
+    }
+}
+
+/// `invariant name { expression, }` in a value (SPEC.md §7.19.1).
+fn value_invariant(p: &mut Parser<'_>) -> SyntaxKind {
+    p.bump(); // invariant
+    p.expect_name(NameClass::Lower);
+    if p.expect(TokenKind::LeftBrace, "`{`") {
+        let starts = p.list(|p| {
+            value_expr(p);
+            SyntaxKind::ValueCondition
+        });
+        if starts.is_empty() {
+            let found = p.found();
+            let diagnostic = Diagnostic::new(
+                Code::UnexpectedToken,
+                p.file,
+                p.current_span(),
+                format!("expected an expression, found {found}"),
+            )
+            .with_expected("an expression")
+            .with_found(found);
+            p.push(diagnostic);
+        } else if let Some(second) = starts.get(1) {
+            let diagnostic = Diagnostic::new(
+                Code::UnexpectedToken,
+                p.file,
+                *second,
+                "an invariant holds exactly one expression; combine them with `and`",
+            )
+            .with_expected("`}`");
+            p.push(diagnostic);
+        }
+        p.close_brace();
+    }
+    SyntaxKind::ValueInvariant
 }
 
 /// An entity's members: fields (one marked `key`), state dimensions

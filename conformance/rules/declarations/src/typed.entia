@@ -1,0 +1,3 @@
+function typed(n: Int): Int requires n + 1 {
+    n,
+}
