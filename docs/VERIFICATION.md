@@ -28,7 +28,7 @@ aggregate Order {
         total = sum line in lines: line.price * line.quantity,
     },
     invariant placedIsNotEmpty {
-        lifecycle is Placed implies count of lines is at least 1,
+        lifecycle is Placed implies count of lines >= 1,
     },
 }
 
@@ -134,7 +134,7 @@ element only, because the formula says all other elements are equal.
 | `Bool` | `Bool` |
 | `String`, `Instant`, `Date` | equality only, unless an invariant uses length or order (then strings / integers) |
 | state dimension | an enumeration datatype; a state's fields are fields of its case |
-| `value` | a record datatype |
+| `value` | a record datatype; its invariants hold for every value of the type (section 2, "Values") |
 | `Option<T>` | datatype `none | some(T)`; `x is set`, `x else d` |
 | `List<E>` of entities | sequence of records; `key` uniqueness is an invariant the compiler adds |
 | `all / any / no x in xs: P` | bounded quantifier over indexes, with generated triggers |
@@ -157,6 +157,33 @@ Today's split stays, but the two checkers help each other:
   solver's search. Tag invariants are proved separately, so the solver may
   assume them too (each invariant is shown preserved while assuming all of
   them, which is the usual sound mutual induction).
+
+### Values, functions and outside input
+
+Values carry their own invariants and are always valid (CONTEXT "Values
+(decided 2026-12-08)"). For the proofs that means:
+
+- Wherever a value appears (a parameter, a field, an element of a list),
+  its invariants are **assumed**. Nobody re-checks `amount >= 0` on a
+  `Money` that was passed in.
+- Wherever a value is **built** (a literal `Money { ... }` in an action or
+  function, or a copy `price with { amount := x, }`), its invariants are
+  an obligation, proved like an aggregate invariant: broken is `E0310`,
+  can't prove is `E0311`. A copy is proved again in full.
+- A function's `requires` is proved at every call (a currency mismatch in
+  `add(price, fee)` is a build error), and is assumed inside the function's
+  body. A function's result is a value, so its invariants are proved there.
+- Outside input (a command's parameters, from a client or another service)
+  is the one place the compiler cannot prove anything. There the runtime
+  checks each value's invariants once, before the command runs, and rejects
+  the command with a built-in failure naming the value and the rule. That
+  check is generated, never written by the author.
+
+So a rule on a value type is the way to state "valid from here on": the
+check happens once at the edge and every proof after it can rely on it.
+A rule that relates a value to the aggregate (`line.unitPrice.currency =
+currency`) still belongs in an `if ... fail` in the action, and the proof
+forces it to be there.
 
 Nested entities follow the per-level rule Niklas picked on 2026-12-04: an
 invariant lives at the level that owns the data and reads one level down.

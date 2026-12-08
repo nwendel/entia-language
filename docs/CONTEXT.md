@@ -582,6 +582,10 @@ X1, V1 to V5 in PLAN.md.
   the conformance run. Trusted: Z3's "valid", the SMT-LIB encoding, the
   Lean kernel. Optional later: cvc5 proof certificates checked in Lean so
   Z3 leaves the trusted base.
+- Values (decided 2026-12-08, "Values"): value invariants are assumed
+  wherever a value appears, proved wherever one is built (literal, `with`
+  copy, function result); a function's `requires` is proved at each call;
+  outside input is checked once at the command edge by generated code.
 - Supersedes the runtime fallback for data rules in "Guarantee levels and
   data rules". Levels 2 and 3 are unchanged.
 - "Can't prove" is always a compile error (Niklas, 2026-12-08, decision
