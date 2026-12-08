@@ -1,4 +1,4 @@
-function range(): Range {
+function widened(): Range {
     widen(half(Range {
         low := 0,
         high := 10,

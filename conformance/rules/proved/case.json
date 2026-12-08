@@ -22,10 +22,10 @@
       }
     },
     {
-      "command": "range",
+      "command": "widened",
       "trace": false,
       "output": {
-        "function": "range",
+        "function": "widened",
         "result": "ok",
         "value": {
           "low": 0,

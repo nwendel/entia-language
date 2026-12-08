@@ -7,6 +7,12 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 cargo fmt --all --check
+# Two files whose names differ only in case are one file on Windows.
+clash=$(git ls-files | tr 'A-Z' 'a-z' | sort | uniq -d)
+if [ -n "$clash" ]; then
+  echo "file names that differ only in case: $clash" >&2
+  exit 1
+fi
 cargo clippy --workspace --all-targets -- -D warnings
 cargo build --workspace --quiet
 
