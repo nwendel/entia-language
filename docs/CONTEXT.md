@@ -584,8 +584,9 @@ X1, V1 to V5 in PLAN.md.
   Z3 leaves the trusted base.
 - Supersedes the runtime fallback for data rules in "Guarantee levels and
   data rules". Levels 2 and 3 are unchanged.
-- Open for Niklas: whether "can't prove" is always an error (recommended)
-  or an invariant may be marked to be checked at run time instead.
+- "Can't prove" is always a compile error (Niklas, 2026-12-08, decision
+  card): no marker to check an invariant at run time instead. The fix is a
+  hint or a simpler invariant.
 
 ## Permissions and identity
 
@@ -1376,8 +1377,7 @@ source state's field as carry-over does. Splitting the state (with and
 without `x`) remains the way to make the distinction a tag.
 
 Invariants with full expressions: moved out of the open questions on
-2026-12-08, see "Invariants proved for all inputs". Still open there: what
-"can't prove" means (Niklas).
+2026-12-08, see "Invariants proved for all inputs".
 
 Reusable aggregate parts (proposed 2026-11-29, not confirmed): a standalone
 `machine` used as a dimension type, invariants proved once, users may only

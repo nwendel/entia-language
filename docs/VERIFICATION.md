@@ -55,10 +55,9 @@ invariant:
 | **Broken**: the solver found inputs that break it | error `E0310` with the concrete inputs, before and after |
 | **Can't prove**: the solver gave up within its budget | error `E0311` naming the obligation, the reason, and a suggested hint |
 
-A broken invariant is always a compile error. Whether "can't prove" is
-always an error, or whether an author may mark an invariant as checked at
-run time instead, is a choice for Niklas (section 9). The recommendation
-is: always an error.
+A broken invariant is always a compile error, and so is "can't prove"
+(Niklas, 2026-12-08): there is no way to mark an invariant as checked at
+run time instead.
 
 Nothing about this reaches the deployed program. Proofs happen in
 `entia check` / `entia build`; the `.wasm` carries no proof machinery and
@@ -454,12 +453,11 @@ conformance cases and Lean statements.
 
 ## 9. Decisions
 
-- *Niklas:* what "can't prove" means. Recommended: always a compile error;
-  the fix is a hint or a simpler invariant. Alternative: an invariant may
-  be marked to be checked at run time instead (a typed failure after the
-  action, listed in a report). The recommendation follows principle 1: an
-  AI author under pressure takes an escape hatch whenever it exists, and
-  then the guarantee is gone in exactly the hard cases.
+- *Niklas, 2026-12-08:* "can't prove" is always a compile error; the fix
+  is a hint or a simpler invariant. Rejected: a marker to check an
+  invariant at run time instead (an AI author under pressure takes an
+  escape hatch whenever it exists, so the guarantee would be gone in
+  exactly the hard cases).
 - Settled by this design (supersedes the runtime fallback in "Guarantee
   levels and data rules", 2026-11-30, which Niklas called provisional):
   data invariants on an aggregate and its entities are proved at compile
