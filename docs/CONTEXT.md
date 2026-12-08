@@ -618,6 +618,12 @@ yet in SPEC and not implemented (needs expressions, PLAN X1):
   String, invariant ... }`, read as `sku.code`. A one-field value may be
   marked `unique` or `key` (lifts SPEC §5.4 and §7.14.1 for them; closes
   G22). No wrapped form `value Sku: String`.
+- **Compound keys and compound unique go through a value** (Niklas): any
+  value made only of `String`, `Int` and `Date` fields, or of such values,
+  may be marked `key` or `unique`, so `number: OrderNumber unique` with
+  `value OrderNumber { year: Int, sequence: Int, }` is a compound unique.
+  `lines[k]` still takes one key, now a value. No `unique (a, b)` form
+  over separate fields.
 - **Copy with changes** (Niklas): `shipping := shipping with { city :=
   newCity, }`. Other fields carry over and the value's invariants are
   proved again for the copy.
