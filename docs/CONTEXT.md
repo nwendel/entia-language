@@ -588,6 +588,43 @@ X1, V1 to V5 in PLAN.md.
   card): no marker to check an invariant at run time instead. The fix is a
   hint or a simpler invariant.
 
+### Values (decided 2026-12-08)
+
+Niklas stepped back to look at `value` before more features. Decided, not
+yet in SPEC and not implemented (needs expressions, PLAN X1):
+
+- **A value carries its own invariants and is always valid** (Niklas).
+  `value Money { amount: Decimal, currency: Currency, invariant
+  notNegative { amount >= 0 }, }`. A value is immutable, so the rule only
+  has to hold where one is built: proved at compile time where an action or
+  function builds it (VERIFICATION.md), and checked once where data comes
+  in from outside. A command that receives a value breaking its rule is
+  rejected before it runs, with a built-in failure naming the value and the
+  rule (Claude's pick; authors write nothing).
+- **Comparisons use math symbols** (Niklas): `=`, `<>`, `<`, `<=`, `>`,
+  `>=`, one form only, no word forms such as `is at least`. The "no
+  C-style operators" rule is about cryptic ones like `??`. `<>` for not
+  equal is Claude's pick.
+- **Operations on values are named functions** (Niklas), not `+` on values:
+  `total := add(price, fee)`. No operator overloading stays. A function
+  states what it needs (`requires a.currency = b.currency`) and the
+  compiler proves it at every call, so a currency mismatch is a build
+  error. The `function` syntax is still to be designed.
+- **One-field values stay normal values** (Niklas): `value Sku { code:
+  String, invariant ... }`, read as `sku.code`. A one-field value may be
+  marked `unique` or `key` (lifts SPEC §5.4 and §7.14.1 for them; closes
+  G22). No wrapped form `value Sku: String`.
+- **Copy with changes** (Niklas): `shipping := shipping with { city :=
+  newCity, }`. Other fields carry over and the value's invariants are
+  proved again for the copy.
+- **Lists are always immutable; fields change.** A value and a list never
+  change. A field of an aggregate or entity can get a new one:
+  `tags.append(p)` means the field becomes the old list with `p` added. No
+  two names ever share something that can change, so an author may read it
+  as mutation. A future `let x := order.lines` is a read-only snapshot;
+  only `for each line in lines` names the live entity. The compiler may
+  append in place where the old list is not used again.
+
 ## Permissions and identity
 
 - Permission-based, never role-based in code. Permissions are declared things
