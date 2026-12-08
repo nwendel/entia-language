@@ -624,14 +624,22 @@ yet in SPEC and not implemented (needs expressions, PLAN X1):
   `value OrderNumber { year: Int, sequence: Int, }` is a compound unique.
   `lines[k]` still takes one key, now a value. No `unique (a, b)` form
   over separate fields.
-- **Types match by name, not by shape** (Niklas, 2026-12-08). A function
-  that takes a `Customer` takes only a `Customer`; invariants hang on the
-  name, so `CountryCode` never fits where `Sku` is expected. No nameless
-  types, no interfaces or declared shapes. When several kinds should go
-  into one function, declare a small value (`value Named { name: String,
-  }`), write a function that maps each kind to it, and pass that. Open
-  idea, not decided: building a value from another by matching field
-  names, as state moves carry fields over, to shorten such mappings.
+- **Types match by name; shapes are the one exception** (Niklas,
+  2026-12-08). A function that takes a `Customer` takes only a
+  `Customer`; invariants hang on the name, so `CountryCode` never fits
+  where `Sku` is expected. A **shape** is a declared list of fields,
+  `shape Named { name: String, }`, and a function may take one:
+  `function greeting(who: Named): String`. Anything that has those fields
+  with those types fits automatically (`greeting(customer)`); nothing is
+  implemented or declared on the type, as with Go interfaces. Limits that
+  keep it sound: a shape has fields only, no invariants and no behaviour;
+  a function only reads through it; a shape is allowed only as the type
+  of a function parameter, never as a field type. Rejected: types opting
+  in (`value Customer is Named`), and mapping functions as the only way.
+  Open: nameless shapes written inline (`who: { name: String }`); Claude
+  advises named shapes only, Niklas has not answered. The word `shape` is
+  a placeholder. Open idea: building a value from another by matching
+  field names, as state moves carry fields over.
 - `with` is only for copying a value with fields changed; lists keep
   `append` and `remove` (no `tags with p`).
 - **Copy with changes** (Niklas): `shipping := shipping with { city :=
