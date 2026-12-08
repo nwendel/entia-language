@@ -1,6 +1,6 @@
 # Entia Language Specification — v0 (aggregates track)
 
-Status: v0, milestone X1. Covers the **aggregates track** only: `value`,
+Status: v0, milestone X2. Covers the **aggregates track** only: `value`,
 `entity` and `aggregate` declarations, fields and types, state dimensions with
 state-carried fields, actions (the only way to create, change and delete an
 aggregate, with tag moves guarded by other dimensions, `if`, `for each` and
@@ -22,7 +22,8 @@ aggregate, action logic and failure (§7.14–§7.15), **W1** running code: the
 first subset of commands, compiled to WebAssembly (§7.16, §12), **E6**
 entities work like aggregates: list edits on an entity's fields and
 invariants inside an entity (§7.14.3, §7.14.4, §7.14.8), **X1** functions
-and expressions over values, and running a function (§7.17, §12.8).
+and expressions over values, and running a function (§7.17, §12.8), **X2**
+shapes (§7.18).
 
 Naming (Niklas, 2026-11-30): an **aggregate** is the unit that is loaded,
 saved and checked as a whole; it has its own file, its actions and its
@@ -110,9 +111,11 @@ formatter decides layout.
 file          = declaration ;
 declaration   = value_decl | entity_decl | aggregate_decl | action_decl
               | command_decl                                    (* W1, §7.16 *)
-              | function_decl ;                                 (* X1, §7.17 *)
+              | function_decl                                   (* X1, §7.17 *)
+              | shape_decl ;                                    (* X2, §7.18 *)
 
 value_decl    = "value" UpperName "{" { field "," } "}" ;
+shape_decl    = "shape" UpperName "{" { field "," } "}" ;
 entity_decl   = "entity" UpperName "{" { entity_member "," } "}" ;   (* E5, §7.14.1 *)
 entity_member = field | state_dim | invariant ;                 (* invariant: E6, §7.14.8 *)
 aggregate_decl   = "aggregate" UpperName "{" { aggregate_member "," } "}" ;
@@ -210,7 +213,8 @@ of that kind unless the member is a change of a field or dimension with
 that name (the next token is `:`, `:=`, `=`, `.`, `(` or `[`); `else`, `each`,
 `key`, `fails`, `all`, `any` and `no` are markers only in the positions the
 grammar gives them. None of them is a keyword, so existing names stay
-valid. A `new_member`
+valid. `shape` (X2) is a word with its meaning only as the first word of a
+file, before an UpperName. A `new_member`
 written with `:=` sets a field; one written with `:` and an UpperName
 chooses a dimension's start state.
 
@@ -294,6 +298,10 @@ dimensions (§7.14.1). Entities are embedded in their aggregate's document,
 in an owned list; they are never referenced from elsewhere and never stored
 on their own. A value has no states and no key: what needs either is an
 entity.
+
+4.5 **shape** (X2): a list of fields that a function may ask for instead
+of one named type (§7.18). A shape is not data: nothing is stored as a
+shape.
 
 ## 5. Types
 
@@ -1151,7 +1159,7 @@ the other; with two such sides the left one does. An Integer above
 - `a.field`: `a` must be a value with that field (`E0224`, at the field
   name, with a `fix` to the closest field); the type is the field's.
 - `Name { ... }`: `Name` must be a `value` (`E0201` when nothing has that
-  name, `E0226` at the name when it is an aggregate or an entity); every
+  name, `E0226` at the name when it is an aggregate, an entity or a shape); every
   field is given exactly once (`E0224`, `E0222`, `E0223`, as in §7.16.3).
   The type is the value.
 - `a with { ... }`: `a` must be a value; each field named is a field of it
@@ -1166,6 +1174,65 @@ reported is not reported again (§10.1).
 7.17.6 **What an expression means** is §12.8. Evaluation always ends, and
 it can fail in one way only: a number outside the range of §12.8 is the
 failure `Overflow`.
+
+7.18 **Shapes (decided 2026-12-08, X2).** Types match by name: a function
+that takes a `Customer` takes only a `Customer`. A **shape** is the one
+exception. It lists fields, and a function may take "anything that has
+these fields":
+
+```
+// shared/Named.entia
+shape Named {
+    name: String,
+}
+
+// shared/greeting.entia
+function greeting(who: Named): String {
+    who.name,
+}
+```
+
+`greeting(customer)` is accepted for every value `customer` that has a
+field `name: String`. Nothing is declared on the value.
+
+7.18.1 **Declaration.** `shape Name { fields }` is a top-level declaration,
+one per file, named like its file (§1.3); its name is a declaration name
+(§6.1, `E0200`). It has fields only, with unique names (`E0202`) and types
+that follow §5.2; it may have no fields. A state dimension in a shape is
+`E0239`, at the dimension's name; `key` and `unique` are `E0233` and
+`E0211`.
+
+7.18.2 **Where a shape is a type.** A shape may be named only as the whole
+type of a function parameter. Anywhere else a type is written (a field of
+a value, aggregate, entity, state or shape, a parameter of an action, a
+function's result, and inside `List< >` or `Option< >` also in a function
+parameter) it is `E0250 misplaced-shape`, at the name. `Name { }` with the
+name of a shape is `E0226`: a shape is not built.
+
+7.18.3 **What fits.** An argument for a parameter of shape `S` is an
+expression whose place says no type (§7.17.5) and whose type is `S`, a
+value, or another shape, that has every field of `S` under the same name
+with the same type; it may have more fields, in any order. Types of fields
+are compared as written: a `String` field does not fit an `Option<String>`
+field of the shape, and a value-typed field fits only the same value. An
+argument that does not fit is `E0226`, at the argument, naming each field
+that is missing or of another type. Aggregates and entities are not
+arguments of functions yet (§12.8, limits).
+
+7.18.4 **A shape is read-only.** An expression whose type is a shape (the
+parameter, a let of it) can be read with `.field` (`E0224` for a field the
+shape does not list, also when the argument has it), named by a `let`, put
+in a `[ ]` list, and passed to a parameter it fits. It is not copied
+(`with` on it is `E0226`, at the expression), not compared (`=` and `<>`
+on a type that is or holds a shape are `E0226`, at the left side), and
+never a function's result (§7.18.2).
+
+7.18.5 **Meaning.** A call passes the fields the shape lists, taken from
+the argument, in the shape's order; the argument is evaluated once, as
+any argument (§12.8). **[Lean]** `shape_field` and `shape_length` in
+`proofs/Entia/Core/Expr.lean`: field `k` of what the function receives is
+the argument's field that the shape names at `k`, and it has as many
+fields as the shape lists.
 
 ## 8. Formatting
 
@@ -1383,6 +1450,7 @@ report new diagnostics (for example `E0300` with a different path, §7.12.6).
 | E0247 | unknown-function | 7.17.4 | X1 |
 | E0248 | recursive-function | 7.17.4 | X1 |
 | E0249 | type-not-known | 7.17.5 | X1 |
+| E0250 | misplaced-shape | 7.18.2 | X2 |
 | E0300 | invariant-violated | 7.8 | E2 |
 | W0301 | unreachable-state | 7.9 | E2 |
 | W0302 | dead-action | 7.9 | E2 (transitions until E3) |
@@ -1598,7 +1666,8 @@ Theorem statements (all proved; see `proofs/Entia/Core/StateGraph.lean` and
 needs. The **run form** adds it: `entia core <dir> --run` prints, for an
 accepted program, `{ "values", "entities", "aggregates", "commands",
 "functions" }` with
-`values` and `entities` as in Core. It is what the code generator compiles
+`values` and `entities` as in Core, and the shapes (§7.18) listed after
+the values, in path order, so that a ValueIndex can name one. It is what the code generator compiles
 (§12.5) and what the reference executor reads (§12.7). It is defined
 identically in `crates/entia_check/src/run.rs` (Rust, which serializes it)
 and `proofs/Entia/Core/Run.lean` (Lean, which gives it its meaning);
@@ -1631,6 +1700,7 @@ Expr     ::= Bool b | Int n | Text s                    -- X1, §7.17; Text: Str
            | Record (value : ValueIndex, fields : [Expr])              -- in declaration order
            | With (base : Expr, fields : [(FieldIndex, Expr)])
            | Field (of : Expr, field : FieldIndex)
+           | Shape (of : Expr, shape : ValueIndex, fields : [FieldIndex])  -- X2, §7.18.5: `of`'s fields, as the shape
            | Param ParamIndex | Let LetIndex
            | Call (function : FunctionIndex, args : [Expr])
            | Neg (dec : Bool, of : Expr)
@@ -1892,7 +1962,8 @@ expression is evaluated as §7.17.3 says:
 - `Name { ... }` is the value with the given fields; `a with { ... }` is
   `a` with the named fields replaced; `a.field` reads the field; `[a, b]`
   is the list of its elements; a value given where an `Option<T>` is
-  expected is the option that holds it.
+  expected is the option that holds it; an argument for a shape parameter
+  is the fields the shape lists (§7.18.5).
 - On `Int`, `+`, `-`, `*` and negation are those of the integers; when the
   result is below -9223372036854775808 or above 9223372036854775807 the
   evaluation fails with `Overflow`. `<`, `<=`, `>`, `>=` are the order of

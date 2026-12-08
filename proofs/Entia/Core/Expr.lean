@@ -10,6 +10,7 @@ function of the conformance suite and on random expressions.
 
 TRUSTED DEFINITIONS: `Expr`, `RFunction`, `inRange`, `intArith`, `decUnits`,
 `decScale`, `decMake`, `decArith`, `decNeg`, `decOrder`, `replaceFields`,
+`pickFields`,
 `eval`, `evalLets`, `runBody`, `callFn` and `runFunction`. They are the
 meaning of §12.8; review them like spec text.
 
@@ -48,6 +49,8 @@ inductive Expr where
   | list (items : List Expr)
   | record (name : Name) (fields : List Expr)
   | withFields (base : Expr) (fields : List (Nat × Expr))
+  /-- The fields `fields` of `of`, as the shape `name` (SPEC §7.18). -/
+  | shape (of : Expr) (name : Name) (fields : List Nat)
   | field (of : Expr) (field : Nat)
   | param (p : Nat)
   | letVal (k : Nat)
@@ -149,6 +152,14 @@ def decOrder (op : OrderOp) (a b : String) : Except Failure Bool := do
 
 /-! ## Evaluation (SPEC §12.8) -/
 
+/-- The fields a shape names, in the shape's order (SPEC §7.18.5). -/
+def pickFields (fields : List Value) : List Nat → Option (List Value)
+  | [] => some []
+  | i :: rest =>
+    match fields[i]?, pickFields fields rest with
+    | some v, some vs => some (v :: vs)
+    | _, _ => none
+
 /-- The fields of a value with the given ones replaced, in order. -/
 def replaceFields (fields : List Value) : List (Nat × Value) → List Value
   | [] => fields
@@ -171,6 +182,13 @@ def eval (call : Nat → List Value → Except Failure Value) (params lets : Lis
     match ← eval call params lets base with
     | .record name old =>
       return .record name (replaceFields old (← evalFields call params lets fields))
+    | _ => .error stuck
+  | .shape of name fields => do
+    match ← eval call params lets of with
+    | .record _ own =>
+      match pickFields own fields with
+      | .some picked => return .record name picked
+      | .none => .error stuck
     | _ => .error stuck
   | .field of field => do
     match ← eval call params lets of with
@@ -323,6 +341,36 @@ theorem with_length (fields : List Value) (changes : List (Nat × Value)) :
   induction changes generalizing fields with
   | nil => rfl
   | cons c rest ih => obtain ⟨i, v⟩ := c; simp [replaceFields, ih]
+
+/-- A function that takes a shape reads, in field `k` of the shape, the
+field of the argument that the shape names there. -/
+theorem shape_field (fields picked : List Value) (indices : List Nat) (k : Nat)
+    (h : pickFields fields indices = some picked) (hk : k < indices.length) :
+    picked[k]? = fields[indices[k]]? := by
+  induction indices generalizing picked k with
+  | nil => cases hk
+  | cons i rest ih =>
+    unfold pickFields at h
+    split at h
+    · rename_i v vs hv hrest
+      cases h
+      cases k with
+      | zero => simp [hv]
+      | succ k => simpa using ih vs k hrest (by simpa using hk)
+    · cases h
+
+/-- A shape has as many fields as it names. -/
+theorem shape_length (fields picked : List Value) (indices : List Nat)
+    (h : pickFields fields indices = some picked) : picked.length = indices.length := by
+  induction indices generalizing picked with
+  | nil => cases h; rfl
+  | cons i rest ih =>
+    unfold pickFields at h
+    split at h
+    · rename_i v vs hv hrest
+      cases h
+      simp [ih vs hrest]
+    · cases h
 
 /-- `and`, `or` and `implies` do not evaluate their right side when the
 left side decides: whatever it is, also a failure, the result stands. -/

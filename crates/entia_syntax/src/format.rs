@@ -257,6 +257,7 @@ fn is_multi_line(kind: SyntaxKind) -> bool {
     matches!(
         kind,
         SyntaxKind::ValueDecl
+            | SyntaxKind::ShapeDecl
             | SyntaxKind::AggregateDecl
             | SyntaxKind::EntityDecl
             | SyntaxKind::ActionDecl
@@ -404,7 +405,10 @@ fn block(
         out.line(indent, format!("{header} {{{open_suffix}"));
         let reorder = matches!(
             node.kind(),
-            SyntaxKind::AggregateDecl | SyntaxKind::EntityDecl | SyntaxKind::ValueDecl
+            SyntaxKind::AggregateDecl
+                | SyntaxKind::EntityDecl
+                | SyntaxKind::ValueDecl
+                | SyntaxKind::ShapeDecl
         );
         members(out, items, pending, indent + 1, reorder);
         out.line(indent, format!("}}{suffix}"));
@@ -730,6 +734,13 @@ function demo(a: Int, b: Money): Money {
 ";
         assert_eq!(fmt_adding_commas(input), expected);
         assert_eq!(fmt(expected), expected);
+    }
+
+    #[test]
+    fn shapes() {
+        let expected = "shape Named {\n    name: String,\n}\n";
+        assert_eq!(fmt("shape  Named{name:String,}"), expected);
+        assert_eq!(fmt("shape Nothing {}"), "shape Nothing {\n}\n");
     }
 
     #[test]

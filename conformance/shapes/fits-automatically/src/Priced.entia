@@ -1,0 +1,4 @@
+shape Priced {
+    name: String,
+    price: Money,
+}

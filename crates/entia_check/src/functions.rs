@@ -153,7 +153,7 @@ impl<'a> Checker<'a> {
             name => {
                 let kind = self.declared.get(name)?.kind;
                 plain(match kind {
-                    DeclKind::Value => Ty::ValueRef(name.to_string()),
+                    DeclKind::Value | DeclKind::Shape => Ty::ValueRef(name.to_string()),
                     DeclKind::Entity => Ty::EntityRef(name.to_string()),
                     DeclKind::Aggregate => Ty::AggregateRef(name.to_string()),
                 })
@@ -163,10 +163,106 @@ impl<'a> Checker<'a> {
 
     /// The index of a value among the program's values, in path order.
     fn value_index(&self, name: &str) -> usize {
-        self.value_order
-            .iter()
-            .position(|v| *v == name)
-            .unwrap_or(0)
+        let shape = self.shape_order.iter().position(|s| *s == name);
+        match shape {
+            Some(index) => self.value_order.len() + index,
+            None => self
+                .value_order
+                .iter()
+                .position(|v| *v == name)
+                .unwrap_or(0),
+        }
+    }
+
+    fn mentions_shape(&self, ty: &Ty) -> bool {
+        match ty {
+            Ty::ValueRef(name) => self.is_shape(name),
+            Ty::List(inner) | Ty::Option(inner) => self.mentions_shape(inner),
+            _ => false,
+        }
+    }
+
+    /// An argument for a parameter whose type is the shape `shape`: a
+    /// value, or another shape, that has every field of the shape with the
+    /// same type (SPEC.md §7.18.3). The function receives those fields.
+    fn fit(&mut self, cx: &Cx<'_, 'a>, scope: &Scope<'_>, arg: &ValueExpr, shape: &str) -> Typed {
+        let typed = self.infer(cx, scope, arg, false);
+        let Some(found) = &typed.ty else {
+            return Typed::failed();
+        };
+        let wanted = Ty::ValueRef(shape.to_string());
+        if *found == wanted {
+            return typed;
+        }
+        let expected = format!("a value that fits the shape `{shape}`");
+        let Ty::ValueRef(name) = found else {
+            let found = format!("`{}`", ty_text(found));
+            self.type_mismatch(scope, arg, &expected, &found);
+            return Typed::failed();
+        };
+        let (Some(from), Some(to)) = (
+            self.declared.get(name.as_str()).map(|d| d.decl),
+            self.declared.get(shape).map(|d| d.decl),
+        ) else {
+            return Typed::failed();
+        };
+        let mut fields = Vec::new();
+        let mut problems = Vec::new();
+        for field in &to.fields {
+            let own = from
+                .fields
+                .iter()
+                .position(|f| f.name.text == field.name.text);
+            match own {
+                None => problems.push(format!(
+                    "it has no field `{}: {}`",
+                    field.name.text,
+                    crate::actions::type_text(&field.ty)
+                )),
+                Some(index) => {
+                    let (have, want) = (
+                        self.resolve(&from.fields[index].ty),
+                        self.resolve(&field.ty),
+                    );
+                    match (have, want) {
+                        (Some(have), Some(want)) if have != want => problems.push(format!(
+                            "its field `{}` is `{}`, not `{}`",
+                            field.name.text,
+                            ty_text(&have),
+                            ty_text(&want)
+                        )),
+                        _ => fields.push(index),
+                    }
+                }
+            }
+        }
+        if !problems.is_empty() {
+            if !(from.has_broken_members || to.has_broken_members) {
+                self.report(
+                    Diagnostic::new(
+                        Code::TypeMismatch,
+                        scope.path,
+                        arg.span,
+                        format!(
+                            "`{name}` does not fit the shape `{shape}`: {}",
+                            problems.join("; ")
+                        ),
+                    )
+                    .with_expected(expected)
+                    .with_found(name.clone()),
+                );
+            }
+            return Typed::failed();
+        }
+        let index = self.value_index(shape);
+        Typed::of(
+            wanted,
+            typed.expr.map(|of| Expr::Shape {
+                of: Box::new(of),
+                shape: index,
+                fields,
+            }),
+        )
     }
 
     /// Checks every function of the program and returns the typed form of
@@ -247,12 +343,17 @@ impl<'a> Checker<'a> {
                     }
                 }
             }
-            for ty in function
+            for (ty, is_param) in function
                 .params
                 .iter()
-                .map(|p| &p.ty)
-                .chain([&function.result])
+                .map(|p| (&p.ty, true))
+                .chain([(&function.result, false)])
             {
+                // A shape is the type of a parameter, and only that
+                // (SPEC.md §7.18.2).
+                if is_param && ty.args.is_none() && self.is_shape(&ty.name.text) {
+                    continue;
+                }
                 self.type_ref(path, ty);
                 self.line_type_use(path, ty, false, false);
             }
@@ -786,7 +887,12 @@ impl<'a> Checker<'a> {
                 let typed: Vec<Typed> = args
                     .iter()
                     .zip(&signature.params)
-                    .map(|(arg, param)| self.expr(cx, scope, arg, Self::expect_of(param)))
+                    .map(|(arg, param)| match param {
+                        Some(Ty::ValueRef(shape)) if self.is_shape(shape) => {
+                            self.fit(cx, scope, arg, shape)
+                        }
+                        _ => self.expr(cx, scope, arg, Self::expect_of(param)),
+                    })
                     .collect();
                 let exprs: Option<Vec<Expr>> = typed.into_iter().map(|t| t.expr).collect();
                 Typed {
@@ -827,6 +933,7 @@ impl<'a> Checker<'a> {
                 if declared.kind != DeclKind::Value {
                     let kind = match declared.kind {
                         DeclKind::Aggregate => "an aggregate",
+                        DeclKind::Shape => "a shape",
                         _ => "an entity",
                     };
                     self.report(
@@ -885,7 +992,16 @@ impl<'a> Checker<'a> {
             }
             ValueExprKind::With { base, fields } => {
                 let typed = self.infer(cx, scope, base, quiet);
-                let Some((name, decl)) = self.value_of(scope, base, &typed) else {
+                // A shape is read-only: there is no copy of it (SPEC.md §7.18.4).
+                let value = match &typed.ty {
+                    Some(Ty::ValueRef(shape)) if self.is_shape(shape) => {
+                        let found = format!("the shape `{shape}`");
+                        self.type_mismatch(scope, base, "a value", &found);
+                        None
+                    }
+                    _ => self.value_of(scope, base, &typed),
+                };
+                let Some((name, decl)) = value else {
                     for (_, value) in fields {
                         self.infer(cx, scope, value, true);
                     }
@@ -1082,7 +1198,24 @@ impl<'a> Checker<'a> {
                 right,
                 ..
             } => {
+                let (left_expr, right_expr) = (left, right);
                 let (left, right) = self.operands(cx, scope, left, right, quiet);
+                // Shapes are not compared: compare their fields (SPEC.md §7.18.4).
+                if let Some(ty) = left.ty.as_ref().or(right.ty.as_ref())
+                    && self.mentions_shape(ty)
+                {
+                    let found = format!(
+                        "`{}`; a shape is not compared, compare its fields",
+                        ty_text(ty)
+                    );
+                    let at = if left.ty.is_some() {
+                        left_expr
+                    } else {
+                        right_expr
+                    };
+                    self.type_mismatch(scope, at, "something that can be compared", &found);
+                    return Typed::of(Ty::Bool, None);
+                }
                 let expr = match (left.ty.or(right.ty), left.expr, right.expr) {
                     (Some(ty), Some(left), Some(right)) => {
                         let equal = Expr::Equal {

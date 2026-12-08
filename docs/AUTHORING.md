@@ -339,9 +339,36 @@ function demoMoney(): Money {
 - Not yet: calling functions from actions and commands, division, `<` on
   text and dates, `if` inside an expression, recursion (never).
 
+## Shapes: a function for anything with these fields
+
+Types match by name. A shape is the exception: it lists fields, and a
+function parameter of that shape takes any value that has them (SPEC.md
+§7.18).
+
+```
+// Named.entia
+shape Named {
+    name: String,
+}
+
+// greeting.entia
+function greeting(who: Named): String {
+    who.name,
+}
+```
+
+- `greeting(customer)` works for every value with a `name: String` field.
+  Nothing is written on the value.
+- The field types must be exactly the same; a `String` field does not fit
+  an `Option<String>` field of the shape.
+- A shape is only the type of a function parameter: not a field type, not
+  a result, not inside `List` or `Option` (`E0250`).
+- Inside the function the shape is read-only: read its fields, pass it
+  on. No `with`, no `=`, no `Named { }`.
+
 ## Not yet available
 
-Command parameters, `load`, `requires` and results of commands, queries, shapes, `requires` on functions, invariants in values, screens, permissions, `requires`/`where` on
+Command parameters, `load`, `requires` and results of commands, queries, `key` and `unique` on values, `requires` on functions, invariants in values, screens, permissions, `requires`/`where` on
 actions, `in`, `rule`, `scope`, `audit`, nested state machines, expressions
 in action bodies, `private new` / `private delete` actions, calls in `new`
 actions, an entity that owns a list of entities, calls inside `if`, `fail` in a `new`

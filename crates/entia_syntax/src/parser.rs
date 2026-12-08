@@ -600,6 +600,10 @@ impl Parser<'_> {
             Some(TokenKind::Keyword(Keyword::Aggregate)) => {
                 self.decl(SyntaxKind::AggregateDecl, aggregate_member)
             }
+            // `shape` is a word with this meaning only here (SPEC.md §7.18).
+            Some(TokenKind::LowerName) if self.at_marker("shape") => {
+                self.decl(SyntaxKind::ShapeDecl, value_member)
+            }
             Some(TokenKind::Keyword(Keyword::Entity)) => {
                 self.decl(SyntaxKind::EntityDecl, entity_member)
             }

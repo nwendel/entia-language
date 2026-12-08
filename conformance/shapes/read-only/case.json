@@ -1,0 +1,47 @@
+{
+  "milestone": "X2",
+  "spec": [
+    "7.18.4",
+    "7.18.2"
+  ],
+  "description": "A shape is not copied with `with`, not built with `Name { }`, not compared, and is not a value; only the fields it lists can be read.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0226",
+      "file": "a.entia",
+      "line": 2,
+      "column": 17
+    },
+    {
+      "code": "E0226",
+      "file": "a.entia",
+      "line": 5,
+      "column": 17
+    },
+    {
+      "code": "E0224",
+      "file": "a.entia",
+      "line": 11,
+      "column": 24
+    },
+    {
+      "code": "E0226",
+      "file": "a.entia",
+      "line": 12,
+      "column": 5
+    },
+    {
+      "code": "E0226",
+      "file": "b.entia",
+      "line": 2,
+      "column": 17
+    },
+    {
+      "code": "E0226",
+      "file": "b.entia",
+      "line": 3,
+      "column": 5
+    }
+  ]
+}

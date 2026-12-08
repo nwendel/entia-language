@@ -1,0 +1,52 @@
+{
+  "milestone": "X2",
+  "spec": [
+    "7.18.2"
+  ],
+  "description": "A shape is a type only as the whole type of a function parameter: not a field, not a result, not inside List or Option.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0250",
+      "file": "Holder.entia",
+      "line": 2,
+      "column": 10
+    },
+    {
+      "code": "E0250",
+      "file": "Pair.entia",
+      "line": 2,
+      "column": 12
+    },
+    {
+      "code": "E0250",
+      "file": "Team.entia",
+      "line": 2,
+      "column": 11
+    },
+    {
+      "code": "E0250",
+      "file": "Team.entia",
+      "line": 3,
+      "column": 19
+    },
+    {
+      "code": "E0250",
+      "file": "a.entia",
+      "line": 1,
+      "column": 25
+    },
+    {
+      "code": "E0250",
+      "file": "b.entia",
+      "line": 1,
+      "column": 22
+    },
+    {
+      "code": "E0250",
+      "file": "b.entia",
+      "line": 1,
+      "column": 42
+    }
+  ]
+}

@@ -257,9 +257,15 @@ yet; one milestone each:
 - [ ] X1b Expressions inside actions and commands: data conditions in
       `if`, edits and arguments with expressions, calls to functions.
       Prerequisite for V1.
-- [ ] X2 Shapes (`shape Named { name: String, }` as a function parameter
-      type, fitting automatically) and `key` / `unique` on values,
-      including compound ones (CONTEXT "Values").
+- [x] X2 Shapes (2026-12-08; SPEC §7.18): `shape Named { name: String, }`
+      as the type of a function parameter; values and other shapes fit
+      automatically by field name and type; read-only; `E0250`. Run form
+      `Shape`; Lean `pickFields`, `shape_field`, `shape_length`, no
+      `sorry`. 5 conformance cases. Not yet: aggregates and entities as
+      arguments (needs X1b).
+- [ ] `key` / `unique` on values, including compound ones (CONTEXT
+      "Values"): put off by Niklas on 2026-12-08, to be done with entity
+      work.
 - [ ] X3 Value invariants and `requires` on functions: syntax and
       checking of the forms; proving them is V1 onwards.
 - [ ] V1 Data invariants on an aggregate's own fields: VC generator per

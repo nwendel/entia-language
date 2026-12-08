@@ -47,6 +47,8 @@ pub struct Name {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DeclKind {
     Value,
+    /// A list of fields that values fit (SPEC.md §7.18).
+    Shape,
     Aggregate,
     /// An owned, keyed part of an aggregate (SPEC.md §7.14.1).
     Entity,
@@ -612,6 +614,9 @@ pub fn lower(root: &SyntaxNode, text: &str) -> SourceFile {
         match node.kind() {
             SyntaxKind::ValueDecl if file.decl.is_none() => {
                 file.decl = Some(lower.decl(&node, DeclKind::Value))
+            }
+            SyntaxKind::ShapeDecl if file.decl.is_none() => {
+                file.decl = Some(lower.decl(&node, DeclKind::Shape))
             }
             SyntaxKind::AggregateDecl if file.decl.is_none() => {
                 file.decl = Some(lower.decl(&node, DeclKind::Aggregate))

@@ -1,0 +1,3 @@
+function greeting(who: Named): String {
+    who.name,
+}

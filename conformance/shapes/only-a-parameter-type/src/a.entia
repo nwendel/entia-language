@@ -1,0 +1,3 @@
+function a(who: Named): Named {
+    who,
+}

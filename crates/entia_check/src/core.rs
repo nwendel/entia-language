@@ -233,6 +233,9 @@ pub struct AggregateSource {
 #[derive(Debug, Clone, Default)]
 pub struct Elaborated {
     pub program: Program,
+    /// The shapes, in path order (SPEC.md §7.18): not part of Core; the
+    /// run form lists them after the values.
+    pub shapes: Vec<ValueDecl>,
     pub sources: Vec<AggregateSource>,
 }
 
@@ -256,6 +259,7 @@ pub fn elaborate(files: &[File<'_>]) -> Elaborated {
         let fields = fields(&declared, &decl.fields);
         match decl.kind {
             DeclKind::Value => out.program.values.push(ValueDecl { name, fields }),
+            DeclKind::Shape => out.shapes.push(ValueDecl { name, fields }),
             DeclKind::Entity => out.program.entities.push(EntityDecl {
                 name,
                 key: decl
@@ -322,7 +326,7 @@ pub(crate) fn ty(declared: &Declared<'_>, t: &TypeRef) -> Ty {
         "List" => Ty::List(arg()),
         "Option" => Ty::Option(arg()),
         name => match declared.get(name).map(|(_, d)| d.kind) {
-            Some(DeclKind::Value) => Ty::ValueRef(name.to_string()),
+            Some(DeclKind::Value | DeclKind::Shape) => Ty::ValueRef(name.to_string()),
             Some(DeclKind::Entity) => Ty::EntityRef(name.to_string()),
             Some(DeclKind::Aggregate) => Ty::AggregateRef(name.to_string()),
             None => panic!("unresolved type `{name}` in an accepted program"),

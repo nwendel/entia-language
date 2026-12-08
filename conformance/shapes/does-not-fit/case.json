@@ -1,0 +1,40 @@
+{
+  "milestone": "X2",
+  "spec": [
+    "7.18.3"
+  ],
+  "description": "An argument that lacks a field of the shape, has it with another type (an Option is another type), or is not a value, does not fit.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0226",
+      "file": "a.entia",
+      "line": 2,
+      "column": 23
+    },
+    {
+      "code": "E0226",
+      "file": "a.entia",
+      "line": 3,
+      "column": 23
+    },
+    {
+      "code": "E0226",
+      "file": "a.entia",
+      "line": 4,
+      "column": 23
+    },
+    {
+      "code": "E0226",
+      "file": "a.entia",
+      "line": 5,
+      "column": 18
+    },
+    {
+      "code": "E0226",
+      "file": "a.entia",
+      "line": 6,
+      "column": 18
+    }
+  ]
+}

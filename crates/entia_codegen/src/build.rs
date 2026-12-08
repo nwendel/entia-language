@@ -1958,7 +1958,9 @@ impl Gen<'_> {
             Expr::None { of } => Ty::Option(Box::new(of.clone())),
             Expr::Some(inner) => Ty::Option(Box::new(self.expr_ty(function, inner))),
             Expr::List { element, .. } => Ty::List(Box::new(element.clone())),
-            Expr::Record { value, .. } | Expr::With { value, .. } => {
+            Expr::Record { value, .. }
+            | Expr::With { value, .. }
+            | Expr::Shape { shape: value, .. } => {
                 Ty::ValueRef(self.program.values[*value].name.clone())
             }
             Expr::Field { value, field, .. } => {
@@ -2047,6 +2049,21 @@ impl Gen<'_> {
                     }
                 }
                 f.op(I::StructNew(ty));
+            }
+            Expr::Shape { of, shape, fields } => {
+                // A new struct of the shape with the fields it names.
+                let Ty::ValueRef(name) = self.expr_ty(function, of) else {
+                    unreachable!("a shape is made of a value");
+                };
+                let ty = self.values[self.value_index(&name)];
+                let from = f.local(rf(ty));
+                self.expr(f, function, lets, of);
+                f.set(from);
+                for field in fields {
+                    f.get(from);
+                    f.op(get(ty, *field as u32));
+                }
+                f.op(I::StructNew(self.values[*shape]));
             }
             Expr::Field { of, value, field } => {
                 self.expr(f, function, lets, of);

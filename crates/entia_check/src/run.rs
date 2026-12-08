@@ -244,6 +244,14 @@ pub enum Expr {
         value: usize,
         fields: Vec<(usize, Expr)>,
     },
+    /// The fields `fields` of `of`, in this order, as the shape `shape`
+    /// (an index into the values, where the shapes follow the values):
+    /// what a function with a shape parameter receives (SPEC.md §7.18).
+    Shape {
+        of: Box<Expr>,
+        shape: usize,
+        fields: Vec<usize>,
+    },
     /// A field of a value of the value type `value`.
     Field {
         of: Box<Expr>,
@@ -313,9 +321,12 @@ pub fn elaborate(files: &[File<'_>]) -> Program {
         .filter_map(|f| Some((f.path, f.syntax.decl.as_ref()?)))
         .filter_map(|(path, d)| d.name.as_ref().map(|n| (n.text.as_str(), (path, d))))
         .collect();
-    let core = core::elaborate(files).program;
+    let elaborated = core::elaborate(files);
+    let core = elaborated.program;
+    let mut values = core.values;
+    values.extend(elaborated.shapes);
     let mut program = Program {
-        values: core.values,
+        values,
         entities: core.entities,
         aggregates: Vec::new(),
         commands: Vec::new(),

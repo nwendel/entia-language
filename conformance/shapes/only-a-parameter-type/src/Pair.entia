@@ -1,0 +1,3 @@
+shape Pair {
+    first: Named,
+}

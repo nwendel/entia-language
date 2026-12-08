@@ -1,0 +1,45 @@
+{
+  "milestone": "X2",
+  "spec": [
+    "7.18",
+    "7.18.3",
+    "7.18.5"
+  ],
+  "description": "A value fits a shape parameter when it has the shape's fields with the same types, in any order and with more fields; a shape fits a shape; an empty shape takes any value; the argument is an ordinary expression.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "demo",
+      "trace": false,
+      "output": {
+        "function": "demo",
+        "result": "ok",
+        "value": [
+          "Ada",
+          "Lamp",
+          "Lamp",
+          "Desk"
+        ]
+      }
+    },
+    {
+      "command": "demoCost",
+      "trace": false,
+      "output": {
+        "function": "demoCost",
+        "result": "ok",
+        "value": "19.00"
+      }
+    },
+    {
+      "command": "argumentIsEvaluated",
+      "trace": false,
+      "output": {
+        "function": "argumentIsEvaluated",
+        "result": "ok",
+        "value": "y"
+      }
+    }
+  ]
+}

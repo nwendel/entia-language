@@ -669,7 +669,10 @@ steps; the first is done:
    { let x := e, ..., result, }`, one per file, named like its file.
    `entia run demoMoney` runs a function without parameters and prints
    `{ "function", "result", "value" }`.
-2. Shapes, and `key` / `unique` on values including compound ones (next).
+2. **X2: shapes** (done, SPEC §7.18). `key` / `unique` on values,
+   including compound ones, are put off (Niklas, 2026-12-08: "skip key and
+   unique for now ... we are just doing stuff with values and that part is
+   more connected to entities"); they come back with entity work.
 3. Value invariants and `requires` on functions, proved with Z3 as in
    VERIFICATION.md. Until then `invariant` in a value and `requires` on a
    function are not accepted.
@@ -703,6 +706,14 @@ Niklas as a question):
   a `with { }` are always written open, one field per line, in functions
   and in commands (SPEC §8.2). Everything else in an expression stays on
   its line.
+- Shapes (X2), Claude's mechanics: a value fits when it has each field of
+  the shape with exactly the same type (a `String` does not fit an
+  `Option<String>` field); a shape also fits a shape; a shape is read-only
+  (no `with`, no `=`), is never a result and never a field type
+  (`E0250`). At a call the function receives just the shape's fields.
+  `shape` is not a reserved word, so fields may still be called `shape`.
+  Aggregates and entities cannot be passed yet, because nothing can call a
+  function with one (X1b).
 - Open: a function `box` and a value `Box` need the files `box.entia`
   and `Box.entia`, which are the same file on Windows when they sit in
   one folder. Found when a conformance case did exactly that. Not checked

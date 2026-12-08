@@ -48,6 +48,7 @@ fn checker<'a>() -> Checker<'a> {
         siblings: HashMap::new(),
         stems: HashSet::new(),
         value_order: Vec::new(),
+        shape_order: Vec::new(),
         out: Vec::new(),
     }
 }
@@ -88,6 +89,9 @@ struct Checker<'a> {
     stems: HashSet<String>,
     /// The declared values, in path order: their indices in Core.
     value_order: Vec<&'a str>,
+    /// The declared shapes, in path order: in the run form they follow
+    /// the values.
+    shape_order: Vec<&'a str>,
     out: Vec<Diagnostic>,
 }
 
@@ -244,8 +248,10 @@ impl<'a> Checker<'a> {
                         decl,
                     },
                 );
-                if decl.kind == DeclKind::Value {
-                    self.value_order.push(&name.text);
+                match decl.kind {
+                    DeclKind::Value => self.value_order.push(&name.text),
+                    DeclKind::Shape => self.shape_order.push(&name.text),
+                    _ => {}
                 }
             }
             let stem = file_stem(file.path);
@@ -318,6 +324,12 @@ impl<'a> Checker<'a> {
         }
     }
 
+    pub(crate) fn is_shape(&self, name: &str) -> bool {
+        self.declared
+            .get(name)
+            .is_some_and(|d| d.kind == DeclKind::Shape)
+    }
+
     /// `key` marks the one key field of an entity (SPEC.md §7.14.1).
     fn keys(&mut self, path: &str, decl: &Decl) {
         let line = decl.kind == DeclKind::Entity;
@@ -384,6 +396,19 @@ impl<'a> Checker<'a> {
     fn decl(&mut self, path: &str, decl: &Decl) {
         let aggregate = decl.kind == DeclKind::Aggregate;
         self.keys(path, decl);
+        if decl.kind == DeclKind::Shape {
+            for dimension in &decl.dimensions {
+                self.report(Diagnostic::new(
+                    Code::StateInValue,
+                    path,
+                    dimension.name.span,
+                    format!(
+                        "a shape lists fields only; `{}` cannot be a state dimension",
+                        dimension.name.text
+                    ),
+                ));
+            }
+        }
         if decl.kind == DeclKind::Value {
             for dimension in &decl.dimensions {
                 self.report(Diagnostic::new(
@@ -589,6 +614,21 @@ impl<'a> Checker<'a> {
                 );
             }
             Some(expected) => {
+                if self.is_shape(&name.text) {
+                    self.report(
+                        Diagnostic::new(
+                            Code::MisplacedShape,
+                            path,
+                            name.span,
+                            format!(
+                                "`{}` is a shape; a shape can only be the type of a function \
+                                 parameter",
+                                name.text
+                            ),
+                        )
+                        .with_found(name.text.clone()),
+                    );
+                }
                 let given = ty.args.as_ref().map_or(0, Vec::len);
                 if given != expected {
                     let message = match expected {

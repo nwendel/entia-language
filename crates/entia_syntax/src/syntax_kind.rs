@@ -42,6 +42,8 @@ pub enum SyntaxKind {
     // Nodes.
     SourceFile,
     ValueDecl,
+    /// `shape Name { fields }` (SPEC.md §7.18).
+    ShapeDecl,
     AggregateDecl,
     EntityDecl,
     /// A declaration of a reserved kind (SPEC.md §9).
@@ -161,7 +163,7 @@ pub enum SyntaxKind {
     Error,
 }
 
-const ALL: [SyntaxKind; 103] = {
+const ALL: [SyntaxKind; 104] = {
     use SyntaxKind::*;
     [
         Whitespace,
@@ -198,6 +200,7 @@ const ALL: [SyntaxKind; 103] = {
         ErrorToken,
         SourceFile,
         ValueDecl,
+        ShapeDecl,
         AggregateDecl,
         EntityDecl,
         UnsupportedDecl,

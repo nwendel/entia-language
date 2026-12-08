@@ -1,0 +1,5 @@
+value Thing {
+    name: String,
+    amount: Decimal,
+    tags: List<String>,
+}
