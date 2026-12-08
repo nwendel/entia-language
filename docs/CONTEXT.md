@@ -624,6 +624,16 @@ yet in SPEC and not implemented (needs expressions, PLAN X1):
   `value OrderNumber { year: Int, sequence: Int, }` is a compound unique.
   `lines[k]` still takes one key, now a value. No `unique (a, b)` form
   over separate fields.
+- **Types match by name, not by shape** (Niklas, 2026-12-08). A function
+  that takes a `Customer` takes only a `Customer`; invariants hang on the
+  name, so `CountryCode` never fits where `Sku` is expected. No nameless
+  types, no interfaces or declared shapes. When several kinds should go
+  into one function, declare a small value (`value Named { name: String,
+  }`), write a function that maps each kind to it, and pass that. Open
+  idea, not decided: building a value from another by matching field
+  names, as state moves carry fields over, to shorten such mappings.
+- `with` is only for copying a value with fields changed; lists keep
+  `append` and `remove` (no `tags with p`).
 - **Copy with changes** (Niklas): `shipping := shipping with { city :=
   newCity, }`. Other fields carry over and the value's invariants are
   proved again for the copy.
