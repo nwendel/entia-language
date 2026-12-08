@@ -637,7 +637,10 @@ yet in SPEC and not implemented (needs expressions, PLAN X1):
   of a function parameter, never as a field type. Rejected: types opting
   in (`value Customer is Named`), and mapping functions as the only way.
   Named shapes only to start with (Niklas): no nameless inline form
-  (`who: { name: String }`); it can be added later. The word `shape` is
+  (`who: { name: String }`); it can be added later. Niklas worries
+  that named shapes crowd the one program-wide pool of declaration names
+  (SPEC §6.1); to be solved with groups (names unique per group,
+  group-qualified across groups), not now. The word `shape` is
   a placeholder. Open idea: building a value from another by matching
   field names, as state moves carry fields over.
 - `with` is only for copying a value with fields changed; lists keep
