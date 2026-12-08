@@ -636,8 +636,8 @@ yet in SPEC and not implemented (needs expressions, PLAN X1):
   a function only reads through it; a shape is allowed only as the type
   of a function parameter, never as a field type. Rejected: types opting
   in (`value Customer is Named`), and mapping functions as the only way.
-  Open: nameless shapes written inline (`who: { name: String }`); Claude
-  advises named shapes only, Niklas has not answered. The word `shape` is
+  Named shapes only to start with (Niklas): no nameless inline form
+  (`who: { name: String }`); it can be added later. The word `shape` is
   a placeholder. Open idea: building a value from another by matching
   field names, as state moves carry fields over.
 - `with` is only for copying a value with fields changed; lists keep
