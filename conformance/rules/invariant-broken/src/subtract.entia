@@ -1,4 +1,8 @@
-function subtract(a: Money, b: Money): Money requires a.currency = b.currency {
+function subtract(a: Money, b: Money): Money {
+    requires {
+        sameCurrency: a.currency = b.currency,
+    },
+
     Money {
         amount := a.amount - b.amount,
         currency := a.currency,

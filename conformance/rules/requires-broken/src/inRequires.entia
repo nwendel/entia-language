@@ -1,3 +1,7 @@
-function inRequires(n: Int): Int requires positive(n) > 0 {
+function inRequires(n: Int): Int {
+    requires {
+        positiveResult: positive(n) > 0,
+    },
+
     n,
 }

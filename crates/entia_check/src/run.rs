@@ -299,6 +299,13 @@ pub enum Expr {
     Implies(Box<Expr>, Box<Expr>),
 }
 
+/// `requires name: expression,` (SPEC.md §7.19.2).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Requires {
+    pub name: String,
+    pub expr: Expr,
+}
+
 /// A function (SPEC.md §7.17): `lets[k]` may use the parameters and the
 /// lets before it; `types[k]` is its type.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -306,9 +313,10 @@ pub struct Function {
     pub name: String,
     pub params: Vec<Field>,
     pub result: Ty,
-    /// What every call must make true (SPEC.md §7.19.2).
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub requires: Option<Expr>,
+    /// What every call must make true (SPEC.md §7.19.2): the named
+    /// rules.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub requires: Vec<Requires>,
     /// The file, and the place in it of every `At` of this function.
     #[serde(skip)]
     pub path: String,

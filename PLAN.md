@@ -267,7 +267,7 @@ yet; one milestone each:
       "Values"): put off by Niklas on 2026-12-08, to be done with entity
       work.
 - [x] X3 Value invariants and `requires` on functions (2026-12-08; SPEC
-      §7.19): `invariant` in a value, `requires` on a function header,
+      §7.19): `invariant` in a value, a `requires` block of named rules in a function body,
       proved for all inputs by Z3 (`crates/entia_prove`, SMT-LIB text,
       fixed resource limit); `E0310` with example values, `E0311`,
       `E0251`; 6 conformance cases; examples/money. This is the first

@@ -1,3 +1,7 @@
-function positive(n: Int): Int requires n > 0 {
+function positive(n: Int): Int {
+    requires {
+        positive: n > 0,
+    },
+
     n,
 }

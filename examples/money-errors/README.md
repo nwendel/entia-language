@@ -4,7 +4,7 @@
 
 - `subtract.entia`: `a.amount - b.amount` can be below zero, which breaks
   the invariant `notNegative` of `Money`.
-- `mixCurrencies.entia`: `add` requires both amounts in the same currency,
-  and this call gives it SEK and EUR.
+- `mixCurrencies.entia`: the rule `sameCurrency` of `add` requires both amounts in
+  the same currency, and this call gives it SEK and EUR.
 
 The working versions are in `../money`.

@@ -1,3 +1,7 @@
-function typed(n: Int): Int requires n + 1 {
+function typed(n: Int): Int {
+    requires {
+        next: n + 1,
+    },
+
     n,
 }

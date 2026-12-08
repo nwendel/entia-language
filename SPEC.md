@@ -177,7 +177,9 @@ literal       = Integer | Decimal | String | "true" | "false"
               | UpperName "{" { lowerName ":=" literal "," } "}" ;
 
 function_decl = "function" lowerName params ":" type
-                "{" { let "," } expression "," "}" ;
+                "{" [ requires "," ] { let "," } expression "," "}" ;
+requires      = "requires" "{" rule "," { rule "," } "}" ;   (* X3, §7.19.2 *)
+rule          = lowerName ":" expression ;
 let           = "let" lowerName ":=" expression ;
 expression    = or_expr [ "implies" expression ] ;
 or_expr       = and_expr { "or" and_expr } ;
@@ -1254,7 +1256,11 @@ value Money {
 }
 
 // shared/add.entia
-function add(a: Money, b: Money): Money requires a.currency = b.currency {
+function add(a: Money, b: Money): Money {
+    requires {
+        sameCurrency: a.currency = b.currency,
+    },
+
     Money {
         amount := a.amount + b.amount,
         currency := a.currency,
@@ -1270,11 +1276,16 @@ the value (`E0216`). A value is **valid** when all its invariants are true
 of its fields and every value inside it is valid. A shape has no
 invariants (`E0100`).
 
-7.19.2 **`requires`.** `function name(params): Type requires expression {`
-states what every call must make true. The expression follows §7.17.3 to
-§7.17.5 with the parameters as its names, and its type is `Bool`. A
-function without parameters has no `requires` (`E0251
-requires-without-parameters`, at the expression).
+7.19.2 **`requires`.** `requires { name: expression, }` is a member of a
+function's body and states what every call must make true: each line is
+a named **rule**. A function has at most one `requires` block, it is the
+first member of the body, and it holds at least one rule (`E0100`
+otherwise; `requires` on the header line is `E0100` too). Each expression
+follows §7.17.3 to §7.17.5 with the parameters as its names (the lets
+come later and are not in scope), and its type is `Bool`. Rule names are
+unique within the function (`E0216`). A function without parameters has
+no `requires` (`E0251 requires-without-parameters`, at the name of the
+first rule).
 
 7.19.3 **What is proved, and where.** Three kinds of places give
 **obligations**:
@@ -1282,15 +1293,16 @@ requires-without-parameters`, at the expression).
 - a `Name { }` of a value: each invariant of that value, of the fields
   given;
 - an `a with { }`: each invariant of the value, of the copy;
-- a call: the `requires` of the function called, of the arguments.
+- a call: each rule in the `requires` of the function called, of the
+  arguments.
 
 Each obligation must be true for **every** value of the parameters of the
 function it is in, given these facts:
 
 - every parameter is valid (a value that comes in is valid, also inside an
   `Option`);
-- the function's own `requires` holds (not for obligations inside the
-  `requires` itself);
+- every rule of the function's own `requires` holds (not for obligations
+  inside the `requires` itself);
 - at the right side of `and` and `implies` the left side is true, and at
   the right side of `or` the left side is false (§12.8: the right side is
   only evaluated then);
@@ -1304,7 +1316,8 @@ themselves: a computation that would leave the range fails with `Overflow`
 parameter or a field, so a comparison with one is neither true nor false
 for the proof.
 
-An obligation that can be false is `E0310 rule-broken`, at the place (the
+An obligation that can be false is `E0310 rule-broken`, naming the
+invariant and its value or the rule and its function, at the place (the
 name of the value, the `with` expression, or the name of the function
 called), with values of the parameters that make it false in `found` (as
 `name = value`, at most six; fields of a parameter are `a.amount`, and an
@@ -1367,8 +1380,10 @@ errors.
   field edit, a tag expression, a command member with its arguments, and a
   `let` or result member of a function with its expression are written on
   one line, except for the `Name { }` and `with { }` in them (next rule). A
-  function's header, with its parameters, result type and `requires`, is
-  one line ending with `{`. An invariant of a value is a multi-line
+  function's header, with its parameters and result type, is one line
+  ending with `{`. A `requires` block is a multi-line construct
+  (`requires {`, one rule `name: expression,` per line, `},`) and one
+  blank line follows it. An invariant of a value is a multi-line
   construct (`invariant name {`, its expression, `},`) and comes after the
   fields, with one blank line between, as in an aggregate.
 - A `Name { }` literal and a `with { }`, in a command member or in a
@@ -1812,7 +1827,7 @@ Expr     ::= Bool b | Int n | Text s                    -- X1, §7.17; Text: Str
            | Order (op : lt | le | gt | ge, dec : Bool, left, right : Expr)
            | Equal (ty : Ty, left, right : Expr) | Not Expr
            | And (left, right) | Or (left, right) | Implies (left, right)
-Function ::= (name, params : [Field], result : Ty, requires : Expr?, lets : [Expr], letTypes : [Ty], body : Expr)
+Function ::= (name, params : [Field], result : Ty, requires : [(name, expr : Expr)], lets : [Expr], letTypes : [Ty], body : Expr)
 Invariant::= (value : ValueIndex, name, expr : Expr)   -- X3, §7.19.1; Param k is the value's field k
 ```
 

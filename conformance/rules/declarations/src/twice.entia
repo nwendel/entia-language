@@ -1,0 +1,8 @@
+function twice(n: Int): Int {
+    requires {
+        positive: n > 0,
+        positive: n > 1,
+    },
+
+    n,
+}

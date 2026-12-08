@@ -1,4 +1,8 @@
-function half(r: Range): Range requires r.low = 0 {
+function half(r: Range): Range {
+    requires {
+        startsAtZero: r.low = 0,
+    },
+
     Range {
         low := r.low,
         high := r.high,

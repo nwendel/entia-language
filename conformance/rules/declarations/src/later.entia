@@ -1,4 +1,8 @@
-function later(n: Int): Int requires m > 0 {
+function later(n: Int): Int {
+    requires {
+        positive: m > 0,
+    },
+
     let m := n,
     m,
 }

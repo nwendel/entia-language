@@ -548,7 +548,7 @@ fn prove(program: &entia_check::run::Program) -> Result<Vec<Diagnostic>, String>
 /// prove.
 #[cfg(not(feature = "prover"))]
 fn prove(program: &entia_check::run::Program) -> Result<Vec<Diagnostic>, String> {
-    if program.invariants.is_empty() && program.functions.iter().all(|f| f.requires.is_none()) {
+    if program.invariants.is_empty() && program.functions.iter().all(|f| f.requires.is_empty()) {
         return Ok(Vec::new());
     }
     Err(

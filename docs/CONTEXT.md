@@ -715,9 +715,26 @@ Niklas as a question):
   `shape` is not a reserved word, so fields may still be called `shape`.
   Aggregates and entities cannot be passed yet, because nothing can call a
   function with one (X1b).
+- **`requires` is a block of named rules inside the body** (Niklas,
+  2026-12-08): `requires { sameCurrency: a.currency = b.currency, },`
+  first in the function body, then a blank line, then lets and the
+  result. Errors name the rule. He first disliked the header form
+  (`): Money requires a.currency = b.currency {`) and wanted names; he
+  rejected one `requires name: expression,` line per rule (wanted a
+  blank line and less repetition) and lines between the header and a
+  `{` on its own line ("inconsistent braces"). The block was his idea.
+  The word `requires` stays. He asked whether the commas after the block
+  and after the result are needed; they stay for now because every member ends
+  with a comma (Niklas: "ok, lets keep it").
+- **Open idea: no comma after a closing brace** (Niklas, 2026-12-08: "i
+  am thinking about dropping them after braces"). It would turn `},` into
+  `}` for every member that ends with a block (states, invariants,
+  `requires`, `Name { }` results, `if`, `for each`), in the whole
+  language at once, with the formatter rewriting existing files. Not
+  decided; bring it up as its own piece of work.
 - Proofs (X3), Claude's mechanics: `invariant name { expression, }` in a
-  value reads the value's fields; `requires expression` sits on the
-  function's header line. Obligations arise where a value is built
+  value reads the value's fields; what a function requires is a block of
+  named rules, first in its body (see the next point). Obligations arise where a value is built
   (`Name { }`), copied (`with`) and where a function with `requires` is
   called. Facts: parameters are valid, the own `requires`, the left side
   of `and` / `or` / `implies` (so `a.currency = b.currency and add(a,

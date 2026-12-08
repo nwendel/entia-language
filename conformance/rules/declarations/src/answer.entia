@@ -1,3 +1,7 @@
-function answer(): Int requires true {
+function answer(): Int {
+    requires {
+        always: true,
+    },
+
     42,
 }

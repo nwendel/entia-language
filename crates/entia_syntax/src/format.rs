@@ -267,6 +267,7 @@ fn is_multi_line(kind: SyntaxKind) -> bool {
             | SyntaxKind::Transitions
             | SyntaxKind::Invariant
             | SyntaxKind::ValueInvariant
+            | SyntaxKind::Requires
             | SyntaxKind::ForEach
             | SyntaxKind::IfMember
     )
@@ -336,11 +337,14 @@ fn members(
         items.sort_by_key(|item| group(item.node.kind()));
     }
     let mut previous_group = None;
+    let mut after_requires = false;
     for item in items {
         let g = group(item.node.kind());
-        if reorder && previous_group.is_some_and(|p| p != g) {
+        // A blank line follows a `requires` block (SPEC.md §8.2).
+        if after_requires || reorder && previous_group.is_some_and(|p| p != g) {
             out.blank();
         }
+        after_requires = item.node.kind() == SyntaxKind::Requires;
         previous_group = Some(g);
         member(out, item, indent);
     }
@@ -390,7 +394,7 @@ fn block(
     for comment in hoisted {
         out.line(indent, comment);
     }
-    let header = join(&header);
+    let header = format!("{} ", join(&header));
 
     let Body {
         items,
@@ -400,10 +404,10 @@ fn block(
     let open_suffix = open_comment.map(|c| format!(" {c}")).unwrap_or_default();
     if items.is_empty() && pending.is_empty() && open_suffix.is_empty() {
         // An empty body is open, ready to be filled in (SPEC.md §8.2).
-        out.line(indent, format!("{header} {{"));
+        out.line(indent, format!("{header}{{"));
         out.line(indent, format!("}}{suffix}"));
     } else {
-        out.line(indent, format!("{header} {{{open_suffix}"));
+        out.line(indent, format!("{header}{{{open_suffix}"));
         let reorder = matches!(
             node.kind(),
             SyntaxKind::AggregateDecl
@@ -752,9 +756,13 @@ value Money {
             fmt("value Money{invariant notNegative{amount>=0,},amount:Decimal,}"),
             expected
         );
-        let function = "function f(a: Int): Int requires a > 0 and a < 9 {\n    a,\n}\n";
+        let function = "function f(a: Int): Int {\n    requires {\n        low: a > 0,\n        high: a < 9,\n    },\n\n    a,\n}\n";
         assert_eq!(
-            fmt("function f(a:Int):Int requires a>0 and a<9{a,}"),
+            fmt("function f(a:Int):Int{requires{low:a>0,high:a<9,},a,}"),
+            function
+        );
+        assert_eq!(
+            fmt_adding_commas("function f(a:Int):Int{requires{low:a>0\nhigh:a<9\n}\na,}"),
             function
         );
     }

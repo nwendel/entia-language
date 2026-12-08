@@ -4,7 +4,7 @@
     "7.19.1",
     "7.19.2"
   ],
-  "description": "An invariant of a value has a unique name and one Bool expression over the fields; a shape has none; `requires` is a Bool over the parameters and needs parameters.",
+  "description": "An invariant of a value has a unique name and one Bool expression over the fields; a shape has none; the one `requires` block comes first in the body, holds named Bool rules over the parameters with unique names, and needs parameters.",
   "verdict": "rejected",
   "diagnostics": [
     {
@@ -46,20 +46,44 @@
     {
       "code": "E0251",
       "file": "answer.entia",
+      "line": 3,
+      "column": 9
+    },
+    {
+      "code": "E0100",
+      "file": "empty.entia",
+      "line": 3,
+      "column": 5
+    },
+    {
+      "code": "E0100",
+      "file": "header.entia",
       "line": 1,
-      "column": 33
+      "column": 30
+    },
+    {
+      "code": "E0100",
+      "file": "late.entia",
+      "line": 3,
+      "column": 5
     },
     {
       "code": "E0240",
       "file": "later.entia",
-      "line": 1,
-      "column": 38
+      "line": 3,
+      "column": 19
+    },
+    {
+      "code": "E0216",
+      "file": "twice.entia",
+      "line": 4,
+      "column": 9
     },
     {
       "code": "E0226",
       "file": "typed.entia",
-      "line": 1,
-      "column": 38
+      "line": 3,
+      "column": 15
     }
   ]
 }

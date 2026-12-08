@@ -355,7 +355,11 @@ value Money {
     },
 }
 
-function add(a: Money, b: Money): Money requires a.currency = b.currency {
+function add(a: Money, b: Money): Money {
+    requires {
+        sameCurrency: a.currency = b.currency,
+    },
+
     Money {
         amount := a.amount + b.amount,
         currency := a.currency,
@@ -365,12 +369,14 @@ function add(a: Money, b: Money): Money requires a.currency = b.currency {
 
 - Where a value is built (`Money { ... }`) or copied (`m with { ... }`),
   its invariants must follow from what is known there. Where a function
-  is called, its `requires` must.
+  is called, every rule in its `requires` block must. The block is the
+  first thing in the body, one `name: expression,` per line; errors name
+  the rule that fails.
 - Known: every parameter is a valid value, the function's own `requires`,
   and the left side of `and` / `implies` (`a.currency = b.currency and
   add(a, b).amount > 0` is fine; without the first part it is not).
 - `E0310` means it can be false and shows values that break it. Fix the
-  code, or add a `requires` so that callers must rule the case out.
+  code, or add a rule to `requires` so that callers must rule the case out.
 - `E0311` means it could not be proved. State the missing fact in a
   `requires` or as an invariant of a value the code reads.
 - A command cannot build a value that has invariants yet; use a function.

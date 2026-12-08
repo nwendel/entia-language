@@ -1,0 +1,8 @@
+function late(n: Int): Int {
+    let m := n,
+    requires {
+        positive: n > 0,
+    },
+
+    m,
+}

@@ -3,7 +3,7 @@
 //! that what is checked is what is compiled.
 
 use crate::core::Ty;
-use crate::run::{ArithOp, Expr, Function as RunFunction, OrderOp};
+use crate::run::{ArithOp, Expr, Function as RunFunction, OrderOp, Requires as RunRequires};
 use crate::{Checker, File, commands, file_stem, strongly_connected, suggestion};
 use entia_diagnostics::{Code, Diagnostic, Span};
 use entia_syntax::ast::{
@@ -487,20 +487,27 @@ impl<'a> Checker<'a> {
         let result = no_entity(self.resolve(&function.result));
         let cx = Cx { signatures, broken };
         self.sites.clear();
-        if let (Some(requires), true) = (&function.requires, function.params.is_empty()) {
+        if let (Some((name, _)), true) = (function.requires.first(), function.params.is_empty()) {
             self.report(Diagnostic::new(
                 Code::RequiresWithoutParameters,
                 path,
-                requires.span,
+                name.span,
                 "`requires` says what a call must make true of its arguments; this function \
                  has no parameters",
             ));
         }
         // `requires` reads the parameters only (SPEC.md §7.19.2).
-        let requires = function
-            .requires
-            .as_ref()
-            .map(|e| self.expr(&cx, &scope, e, Expect::Type(&Ty::Bool)).expr);
+        let mut requires = Vec::new();
+        let mut named: HashMap<&str, Span> = HashMap::new();
+        for (name, e) in &function.requires {
+            if let Some(span) = named.get(name.text.as_str()) {
+                self.duplicate(Code::DuplicateInvariant, path, name, *span, "rule");
+            } else {
+                named.insert(&name.text, name.span);
+            }
+            let typed = self.expr(&cx, &scope, e, Expect::Type(&Ty::Bool));
+            requires.push((name.text.clone(), typed.expr));
+        }
         let mut lets = Vec::new();
         let mut let_types = Vec::new();
         let mut first: HashMap<&str, Span> = function
@@ -553,10 +560,10 @@ impl<'a> Checker<'a> {
                 })
                 .collect::<Option<Vec<_>>>()?,
             result: result?,
-            requires: match requires {
-                Some(typed) => Some(typed?),
-                None => None,
-            },
+            requires: requires
+                .into_iter()
+                .map(|(name, expr)| Some(RunRequires { name, expr: expr? }))
+                .collect::<Option<Vec<_>>>()?,
             path: path.to_string(),
             sites: std::mem::take(&mut self.sites),
             lets: lets.into_iter().collect::<Option<Vec<_>>>()?,

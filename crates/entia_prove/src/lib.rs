@@ -12,7 +12,7 @@
 //! Lean statement of soundness is an open obligation (PLAN.md X3).
 
 use entia_check::core::Ty;
-use entia_check::run::{ArithOp, Expr, Function, OrderOp, Program};
+use entia_check::run::{ArithOp, Expr, Function, OrderOp, Program, Requires};
 use entia_diagnostics::{Code, Diagnostic, Span};
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -44,7 +44,7 @@ enum Sym {
 /// What an obligation is about, for the message.
 enum Goal {
     Invariant { value: String, name: String },
-    Requires { function: String },
+    Requires { function: String, name: String },
 }
 
 struct Obligation {
@@ -404,16 +404,17 @@ impl<'p> Unit<'p> {
         if let Expr::Call { function, args } = of {
             let args: Vec<Sym> = args.iter().map(|a| self.eval(env, a, path)).collect();
             let callee = self.function(*function);
-            if let Some(requires) = &callee.requires {
+            for requires in &callee.requires {
                 let inner = Env {
                     params: args.clone(),
                     lets: Vec::new(),
                 };
-                let term = self.boolean(&inner, requires, None);
+                let term = self.boolean(&inner, &requires.expr, None);
                 self.obligations.push(Obligation {
                     site,
                     goal: Goal::Requires {
                         function: callee.name.clone(),
+                        name: requires.name.clone(),
                     },
                     path: facts.to_vec(),
                     term,
@@ -549,7 +550,7 @@ struct Subject<'p> {
     path: &'p str,
     sites: &'p [Span],
     params: Vec<(&'p str, &'p Ty)>,
-    requires: Option<&'p Expr>,
+    requires: &'p [Requires],
     lets: &'p [Expr],
     body: &'p Expr,
 }
@@ -573,8 +574,8 @@ fn prove_subject(program: &Program, subject: &Subject<'_>, out: &mut Vec<Diagnos
     };
     // What `requires` itself builds or calls is proved without it.
     let about_parameters = assumed.len();
-    if let Some(requires) = subject.requires {
-        let term = unit.boolean(&env, requires, Some(&[]));
+    for requires in subject.requires {
+        let term = unit.boolean(&env, &requires.expr, Some(&[]));
         assumed.push(term);
     }
     let in_requires = unit.obligations.len();
@@ -594,7 +595,7 @@ fn prove_subject(program: &Program, subject: &Subject<'_>, out: &mut Vec<Diagnos
             Goal::Invariant { value, name } => {
                 format!("the invariant `{name}` of `{value}`")
             }
-            Goal::Requires { function } => format!("the `requires` of `{function}`"),
+            Goal::Requires { function, name } => format!("the rule `{name}` of `{function}`"),
         };
         let span = subject.sites[obligation.site];
         match solve(&script) {
@@ -638,7 +639,7 @@ pub fn prove(program: &Program) -> Vec<Diagnostic> {
                 .iter()
                 .map(|p| (p.name.as_str(), &p.ty))
                 .collect(),
-            requires: function.requires.as_ref(),
+            requires: &function.requires,
             lets: &function.lets,
             body: &function.body,
         };
@@ -653,7 +654,7 @@ pub fn prove(program: &Program) -> Vec<Diagnostic> {
                 .iter()
                 .map(|f| (f.name.as_str(), &f.ty))
                 .collect(),
-            requires: None,
+            requires: &[],
             lets: &[],
             body: &invariant.expr,
         };

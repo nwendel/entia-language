@@ -589,8 +589,8 @@ pub struct Function {
     pub name: Name,
     pub params: Vec<Param>,
     pub result: TypeRef,
-    /// `requires expression` (SPEC.md §7.19.2).
-    pub requires: Option<ValueExpr>,
+    /// The `requires name: expression` lines (SPEC.md §7.19.2).
+    pub requires: Vec<(Name, ValueExpr)>,
     pub lets: Vec<(Name, ValueExpr)>,
     /// The result expression; `None` when the body is broken.
     pub body: Option<ValueExpr>,
@@ -789,15 +789,11 @@ impl Lower<'_> {
             })
             .collect::<Option<Vec<_>>>()?;
         let result = self.type_ref(&node.children().find(|n| n.kind() == SyntaxKind::Type)?)?;
-        let requires = match node.children().find(|n| n.kind() == SyntaxKind::Requires) {
-            Some(requires) => Some(self.value_expr(&requires.children().next()?)?),
-            None => None,
-        };
         let mut function = Function {
             name,
             params,
             result,
-            requires,
+            requires: Vec::new(),
             lets: Vec::new(),
             body: None,
             has_broken_members: false,
@@ -809,6 +805,18 @@ impl Lower<'_> {
                     if child.descendants().any(|n| n.kind() == SyntaxKind::Error) =>
                 {
                     function.has_broken_members = true
+                }
+                SyntaxKind::Requires => {
+                    for rule in child.children() {
+                        let name = self.name(&rule, SyntaxKind::LowerName);
+                        let value = rule.children().next().and_then(|n| self.value_expr(&n));
+                        match (rule.kind(), name, value) {
+                            (SyntaxKind::RequiresRule, Some(name), Some(value)) => {
+                                function.requires.push((name, value))
+                            }
+                            _ => function.has_broken_members = true,
+                        }
+                    }
                 }
                 SyntaxKind::FunctionLet => {
                     let name = self.name(&child, SyntaxKind::LowerName);

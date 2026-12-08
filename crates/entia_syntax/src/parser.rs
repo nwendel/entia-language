@@ -922,15 +922,8 @@ impl Parser<'_> {
         self.params();
         self.expect(TokenKind::Colon, "`:` and the result type");
         type_ref(self);
-        // `requires expression` (SPEC.md §7.19.2).
-        if !self.failed() && self.peek_kind() == Some(TokenKind::Keyword(Keyword::Requires)) {
-            self.start_node(SyntaxKind::Requires);
-            self.bump();
-            value_expr(self);
-            self.finish_node();
-        }
         if !self.failed() && !self.at(TokenKind::LeftBrace) {
-            self.error_unexpected("`requires` or `{`");
+            self.error_unexpected("`{`");
         }
         let failed = self.failed();
         if failed {
@@ -948,9 +941,26 @@ impl Parser<'_> {
             let mut result: Option<Span> = None;
             let mut reported = false;
             let mut broken = false;
+            let mut first = true;
             while self.peek_kind().is_some_and(|k| k != TokenKind::RightBrace) {
                 let span = self.current_span();
-                let is_let = self.peek_kind() == Some(TokenKind::Keyword(Keyword::Let));
+                let is_requires = self.peek_kind() == Some(TokenKind::Keyword(Keyword::Requires));
+                // The one `requires` block comes first (SPEC.md §7.19.2).
+                if is_requires && !first {
+                    self.out.push(
+                        Diagnostic::new(
+                            Code::UnexpectedToken,
+                            self.file,
+                            span,
+                            "a function has at most one `requires` block, and it comes \
+                             first in the body",
+                        )
+                        .with_expected("a `let` or the result expression"),
+                    );
+                }
+                first = false;
+                let is_let =
+                    is_requires || self.peek_kind() == Some(TokenKind::Keyword(Keyword::Let));
                 if result.is_some() && !reported {
                     reported = true;
                     let found = self.found();
@@ -1708,6 +1718,34 @@ fn record_field(p: &mut Parser<'_>) -> SyntaxKind {
 // ---- functions and expressions (SPEC.md §7.17) -------------------------------
 
 fn function_member(p: &mut Parser<'_>) -> SyntaxKind {
+    // `requires { name: expression, }` (SPEC.md §7.19.2).
+    if p.at_keyword(Keyword::Requires) {
+        p.bump();
+        if p.expect(TokenKind::LeftBrace, "`{`") {
+            let starts = p.list(|p| {
+                p.expect_name(NameClass::Lower);
+                p.expect(TokenKind::Colon, "`:` after the name of the rule");
+                if !p.failed() {
+                    value_expr(p);
+                }
+                SyntaxKind::RequiresRule
+            });
+            if starts.is_empty() {
+                let found = p.found();
+                let diagnostic = Diagnostic::new(
+                    Code::UnexpectedToken,
+                    p.file,
+                    p.current_span(),
+                    format!("expected a rule `name: expression,`, found {found}"),
+                )
+                .with_expected("a rule")
+                .with_found(found);
+                p.push(diagnostic);
+            }
+            p.close_brace();
+        }
+        return SyntaxKind::Requires;
+    }
     if p.at_keyword(Keyword::Let) {
         p.bump();
         p.expect_name(NameClass::Lower);

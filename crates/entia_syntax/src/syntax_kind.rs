@@ -135,8 +135,10 @@ pub enum SyntaxKind {
     ValueInvariant,
     /// The expression (with its comma) in a value invariant.
     ValueCondition,
-    /// `requires expression` in a function header (SPEC.md §7.19.2).
+    /// `requires { rules }` in a function body (SPEC.md §7.19.2).
     Requires,
+    /// `name: expression` in a `requires` block.
+    RequiresRule,
     /// `function name(params): Type { ... }` (SPEC.md §7.17).
     FunctionDecl,
     /// `let name := expression` in a function.
@@ -169,7 +171,7 @@ pub enum SyntaxKind {
     Error,
 }
 
-const ALL: [SyntaxKind; 107] = {
+const ALL: [SyntaxKind; 108] = {
     use SyntaxKind::*;
     [
         Whitespace,
@@ -264,6 +266,7 @@ const ALL: [SyntaxKind; 107] = {
         ValueInvariant,
         ValueCondition,
         Requires,
+        RequiresRule,
         FunctionDecl,
         FunctionLet,
         FunctionResult,
