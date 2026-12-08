@@ -574,12 +574,16 @@ It uses the action syntax with the marker `private` in front:
 ```
 // sales/Order.stopFulfillment.entia
 private action Order.stopFulfillment(note: String) {
-    fulfillment: Picking | Packed -> Stopped { note := note, },
+    fulfillment: Picking | Packed -> Stopped {
+        note := note,
+    },
 }
 
 // sales/Order.cancel.entia
 action Order.cancel(reason: String) when lifecycle is Placed {
-    lifecycle: Placed -> Cancelled { reason := reason, },
+    lifecycle: Placed -> Cancelled {
+        reason := reason,
+    },
     stopFulfillment(reason),
 }
 ```
@@ -944,7 +948,10 @@ seen (§12). Loading, parameters, `requires`, results and events come later.
 ```
 // sales/demoOrder.entia
 command demoOrder() {
-    let order := Order.create("A-1001", [OrderLine { lineId := "L1", quantity := 3, },]),
+    let order := Order.create("A-1001", [OrderLine {
+        lineId := "L1",
+        quantity := 3,
+    }]),
     order.confirm(),
     order.pickLine("L1"),
     order.ship(),
@@ -1035,13 +1042,21 @@ action bodies come later (§9).
 ```
 // shared/add.entia
 function add(a: Money, b: Money): Money {
-    Money { amount := a.amount + b.amount, currency := a.currency, },
+    Money {
+        amount := a.amount + b.amount,
+        currency := a.currency,
+    },
 }
 
 // shared/demoMoney.entia
 function demoMoney(): Money {
-    let price := Money { amount := 100, currency := "SEK", },
-    let fee := price with { amount := 12.50, },
+    let price := Money {
+        amount := 100,
+        currency := "SEK",
+    },
+    let fee := price with {
+        amount := 12.50,
+    },
     add(price, fee),
 }
 ```
@@ -1184,12 +1199,26 @@ errors.
   read.)
 - One-line constructs: a field, a type, a parameter list, a transition (its
   `when` guard included), a move or start state without supplied fields, a
-  field edit, a tag expression, a command member with its arguments
-  (`[ ]` lists and `Name { }` literals included), and a `let` or result
-  member of a function with its whole expression (`Name { }` and `with { }`
-  included, written `Name { a := 1, b := 2, }`) are written on one line. A
+  field edit, a tag expression, a command member with its arguments, and a
+  `let` or result member of a function with its expression are written on
+  one line, except for the `Name { }` and `with { }` in them (next rule). A
   function's header, with its parameters and result type, is one line
   ending with `{`.
+- A `Name { }` literal and a `with { }`, in a command member or in a
+  function, are written open: `{` ends the line, each field is on its own
+  line ending with `,`, one level deeper than the line the `{` is on, and
+  `}` starts the next line at the level of the line the `{` is on; what
+  follows the `}` continues on that line:
+
+  ```
+  let fee := price with {
+      amount := 12.50,
+  },
+  order.addLine(OrderLine {
+      lineId := "L3",
+      quantity := 2,
+  }),
+  ```
 - Spacing inside a line: one space between tokens, except none before `,`
   `:` `)` `<` `>` `.`, none after `(` `<` `.`, none before a `(` that follows
   a name (`Order.confirm(by: User)`, `lines.append(line)`; `not (a is B)`

@@ -102,17 +102,23 @@ action Order.open(number: String) new {
 
 // sales/Order.place.entia
 action Order.place(placement: Placement) {
-    lifecycle: Draft -> Placed { placement := placement, },
+    lifecycle: Draft -> Placed {
+        placement := placement,
+    },
 }
 
 // sales/Order.cancel.entia
 action Order.cancel(reason: String) when payment is Unpaid {
-    lifecycle: Placed -> Cancelled { reason := reason, },
+    lifecycle: Placed -> Cancelled {
+        reason := reason,
+    },
 }
 
 // sales/Order.capture.entia
 action Order.capture(at: Instant) when lifecycle is Placed {
-    payment: Unpaid -> Captured { capturedAt := at, },
+    payment: Unpaid -> Captured {
+        capturedAt := at,
+    },
 }
 
 // sales/Order.purge.entia
@@ -193,7 +199,10 @@ action Order.pickLine(lineId: String) when lifecycle is Confirmed {
 action Order.ship(clerk: String) fails LineNotReady when lifecycle is Confirmed {
     for each line in lines {
         if line.status is Open {
-            fail LineNotReady { lineId := line.lineId, by := clerk, },
+            fail LineNotReady {
+                lineId := line.lineId,
+                by := clerk,
+            },
         },
         line.status: Picked -> Shipped,
     },
@@ -252,7 +261,10 @@ and look at the result (SPEC.md §7.16, §12).
 ```
 // sales/shipOrder.entia
 command shipOrder() {
-    let order := Order.create("A-1001", [OrderLine { lineId := "L1", quantity := 3, }], ["web"], none),
+    let order := Order.create("A-1001", [OrderLine {
+        lineId := "L1",
+        quantity := 3,
+    }], ["web"], none),
     order.confirm("2026-11-30T10:00:00Z"),
     order.pickLine("L1"),
     order.ship(),
@@ -292,13 +304,21 @@ the file, anywhere in the program (SPEC.md §7.17, §12.8).
 ```
 // add.entia
 function add(a: Money, b: Money): Money {
-    Money { amount := a.amount + b.amount, currency := a.currency, },
+    Money {
+        amount := a.amount + b.amount,
+        currency := a.currency,
+    },
 }
 
 // demoMoney.entia
 function demoMoney(): Money {
-    let price := Money { amount := 100, currency := "SEK", },
-    let fee := price with { amount := 12.50, },
+    let price := Money {
+        amount := 100,
+        currency := "SEK",
+    },
+    let fee := price with {
+        amount := 12.50,
+    },
     add(price, fee),
 }
 ```

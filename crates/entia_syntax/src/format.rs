@@ -583,13 +583,81 @@ fn member(out: &mut Writer, item: Item, indent: usize) {
         if !ends_with_comma(&tokens) {
             tokens.push(Tok::comma());
         }
-        let mut line = join(&tokens);
-        if let Some(comment) = item.trailing {
-            line.push(' ');
-            line.push_str(&comment);
+        let open_literals = matches!(
+            item.node.kind(),
+            SyntaxKind::FunctionLet
+                | SyntaxKind::FunctionResult
+                | SyntaxKind::LetMember
+                | SyntaxKind::CallMember
+        );
+        let mut lines = if open_literals {
+            literal_lines(&tokens)
+        } else {
+            vec![(0, join(&tokens))]
+        };
+        if let (Some(comment), Some((_, last))) = (item.trailing, lines.last_mut()) {
+            last.push(' ');
+            last.push_str(&comment);
         }
-        out.line(indent, line);
+        for (depth, line) in lines {
+            out.line(indent + depth, line);
+        }
     }
+}
+
+/// The lines of a member of a function or command: every `Name { }` and
+/// `with { }` in it is written open, each field on its own line (SPEC.md
+/// §8.2). Each line comes with its depth inside those braces.
+fn literal_lines(tokens: &[Tok]) -> Vec<(usize, String)> {
+    use SyntaxKind::{
+        Comma, LeftBrace, LeftBracket, LeftParen, RightBrace, RightBracket, RightParen,
+    };
+    let mut lines = Vec::new();
+    let mut current: Vec<Tok> = Vec::new();
+    // The open brackets around the current token; the depth of a line is
+    // the number of `{` among those open where it starts.
+    let mut open: Vec<SyntaxKind> = Vec::new();
+    let mut depth = 0;
+    let braces = |open: &[SyntaxKind]| open.iter().filter(|k| **k == LeftBrace).count();
+    for token in tokens {
+        match token.kind {
+            LeftBrace => {
+                current.push(token.clone());
+                lines.push((depth, join(&current)));
+                current.clear();
+                open.push(LeftBrace);
+                depth = braces(&open);
+            }
+            RightBrace => {
+                if !current.is_empty() {
+                    lines.push((depth, join(&current)));
+                    current.clear();
+                }
+                open.pop();
+                depth = braces(&open);
+                current.push(token.clone());
+            }
+            Comma if open.last() == Some(&LeftBrace) => {
+                current.push(token.clone());
+                lines.push((depth, join(&current)));
+                current.clear();
+            }
+            kind => {
+                match kind {
+                    LeftParen | LeftBracket => open.push(kind),
+                    RightParen | RightBracket => {
+                        open.pop();
+                    }
+                    _ => {}
+                }
+                current.push(token.clone());
+            }
+        }
+    }
+    if !current.is_empty() {
+        lines.push((depth, join(&current)));
+    }
+    lines
 }
 
 #[cfg(test)]
@@ -652,7 +720,12 @@ function demo(a: Int, b: Money): Money {
     let x := a + 2 * -3 - (1),
     let ok := not x = 1 and a <= 3 or b.amount <> 2 implies x < a,
     let l := [1, 2] = [],
-    add(b, Money { amount := 1, currency := \"SEK\", }) with { amount := -12.50, },
+    add(b, Money {
+        amount := 1,
+        currency := \"SEK\",
+    }) with {
+        amount := -12.50,
+    },
 }
 ";
         assert_eq!(fmt_adding_commas(input), expected);
@@ -841,7 +914,7 @@ action Order.ship(id: String) fails A | B when no lines.status is Open {
 
     #[test]
     fn list_literal_after_assignment_keeps_its_space() {
-        let text = "command demo() {\n    let o := O.create([L { id := \"a\", notes := [\"x\"], }, L { id := \"b\", notes := [], }]),\n}\n";
+        let text = "command demo() {\n    let o := O.create([L {\n        id := \"a\",\n        notes := [\"x\"],\n    }, L {\n        id := \"b\",\n        notes := [],\n    }]),\n}\n";
         assert_eq!(fmt(text), text);
     }
 

@@ -698,6 +698,11 @@ Niklas as a question):
   every function ends and the prover can later unfold calls.
 - Functions are not yet callable from actions and commands: action bodies
   have no expressions yet (the rest of the old X1 item: PLAN X1b).
+- Layout (Niklas, 2026-12-08: the one-line form "doesn't look like what
+  we have agreed on with diff friendly format"): a `Name { }` literal and
+  a `with { }` are always written open, one field per line, in functions
+  and in commands (SPEC §8.2). Everything else in an expression stays on
+  its line.
 - Open: a function `box` and a value `Box` need the files `box.entia`
   and `Box.entia`, which are the same file on Windows when they sit in
   one folder. Found when a conformance case did exactly that. Not checked
