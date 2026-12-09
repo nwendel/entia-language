@@ -62,9 +62,20 @@ Info "found    $((& cargo --version) -join ' ')"
 Info "found    $((& rustc --version) -join ' ')"
 
 Step "Step 2: checking what the Z3 prover build needs"
+# CMake and Python are only needed to compile Z3 itself. When an earlier run
+# already compiled it (its library is in the cargo target folder), cargo reuses
+# it, so only the Visual Studio C++ build tools (for linking) are still needed.
+$crate = Join-Path $repo "crates\entia_cli"
+$z3built = Test-Path (Join-Path $repo "target\release\build\z3-sys-*\out\lib\*z3*.lib")
 $ok = $true
-if (-not (Found "CMake" "cmake")) { $ok = $false }
-if (-not ((Found "Python" "python") -or (Found "Python (py launcher)" "py"))) { $ok = $false }
+if ($z3built) {
+    Info "Z3 was already built by an earlier run, so CMake and Python are not needed."
+} else {
+    Info "Z3 has not been built yet, so it will be compiled from source; that needs"
+    Info "CMake, Python and the Visual Studio C++ build tools."
+    if (-not (Found "CMake" "cmake")) { $ok = $false }
+    if (-not ((Found "Python" "python") -or (Found "Python (py launcher)" "py"))) { $ok = $false }
+}
 $vswhere = Join-Path ${env:ProgramFiles(x86)} "Microsoft Visual Studio\Installer\vswhere.exe"
 $vc = $null
 if (Test-Path $vswhere) {
@@ -78,8 +89,6 @@ if ($ok) {
     Warn "probably fail. The script will then build entia WITHOUT the prover instead."
 }
 
-$crate = Join-Path $repo "crates\entia_cli"
-$z3built = Test-Path (Join-Path $repo "target\release\build\z3-sys-*")
 Step "Step 3: building entia WITH the Z3 prover"
 Info "command: cargo install --path $crate --locked --force"
 if ($z3built) {
