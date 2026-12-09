@@ -935,8 +935,9 @@ settled.
   }
   ```
 
-  No limit means `Type`. Inside the body only what the limit promises can
-  be used.
+  Inside the body only what the limit promises can be used.
+- **A stand-in always states its limit** (Niklas, decided). There is no
+  bare `<Item>`; to accept anything, write `<Item: Type>`.
 - **Spelling: angle brackets, `<Item: Entity>`** (Claude's pick, used in
   every example; **open**, Niklas has not confirmed). It matches
   `List<String>`. Alternatives shown: `right: same as left` (cannot name a
@@ -956,10 +957,10 @@ settled.
   standard library declares a bare `type`:
 
   ```
-  intrinsic type List<Item> {
+  intrinsic type List<Item: Type> {
   }
 
-  intrinsic type Option<Item> {
+  intrinsic type Option<Item: Type> {
   }
   ```
 
