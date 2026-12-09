@@ -291,10 +291,21 @@ yet; one milestone each:
       (c) facts about the result of a function that calls itself
       (`ensures`), today only "valid"; (d) the random differential test
       (`expr_differential.rs`) does not generate `if` or self-calls yet.
-- [ ] X5 `var` and `for each step in 1 to n` in functions (asked by
-      Niklas 2026-12-09, after X4): assignment, loops, non-returning
-      `if` blocks; loop invariants for the prover (syntax to be chosen
-      by Niklas with the `takeMany` example in the thread).
+- [x] X5 `var`, assignment and `for each name in first to last` in
+      functions (2026-12-09; SPEC §7.17.2, §7.19.7, §12.8): blocks need
+      not return any more (only the body must), `E0252 not-a-var`, run
+      form `For`, loop invariants (`invariant name { }` first in the
+      loop; proved before the first round and after a round, known after
+      the loop), unknown valid values for what a loop assigns; Lean
+      `Flow`, `iterate`, `Block.loop` with `if_falls_through`,
+      `loop_empty`, `loop_round`, `loop_returns`; 4 new cases;
+      examples/fibonacci (loop form), examples/stock. Open obligations:
+      (a) the invariant syntax was built as `invariant` while Niklas's
+      card (`invariant` or a `keeps` block) was open: follow his answer;
+      (b) loops over lists; (c) the random differential test does not
+      generate loops; (d) a Lean statement of the loop rule (an invariant
+      proved before the first round and kept by a round holds after
+      `iterate`).
 - [ ] V1 Data invariants on an aggregate's own fields: VC generator per
       action, Z3 statically linked, reachable tags from the model checker
       as a fact, counterexamples re-run through the executor, `E0310`,

@@ -1,0 +1,34 @@
+{
+  "milestone": "X5",
+  "spec": [
+    "7.19.7"
+  ],
+  "description": "Without an invariant nothing is known after a loop about what it assigns; an invariant that fails before the first round, or that a round may not keep, is rejected; what a round builds is proved for every round.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0311",
+      "file": "eachRound.entia",
+      "line": 6,
+      "column": 17
+    },
+    {
+      "code": "E0311",
+      "file": "notKept.entia",
+      "line": 4,
+      "column": 19
+    },
+    {
+      "code": "E0311",
+      "file": "takeMany.entia",
+      "line": 12,
+      "column": 12
+    },
+    {
+      "code": "E0310",
+      "file": "wrongStart.entia",
+      "line": 4,
+      "column": 19
+    }
+  ]
+}

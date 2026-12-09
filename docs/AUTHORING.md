@@ -330,6 +330,20 @@ function demoMoney(): Money {
 - `if condition { ... },` with a `return` inside is an early return: what
   follows it runs only when the condition is false. `else if` and `else`
   work as usual. A let lives until the end of its block.
+- `var name := expression,` is a name that can change; `name :=
+  expression,` gives it a new value (only a `var`: `E0252`). A `let`
+  never changes.
+- `for each step in 1 to n { ... },` runs its block for 1, 2, ... n (not
+  at all when n is below 1). Both ends are computed once. A `return`
+  inside ends the function.
+- The proofs do not run a loop. After it, they know nothing about the
+  `var`s it assigns except what its invariants say. So when a value built
+  after a loop must satisfy a rule, state what every round keeps true,
+  first in the loop:
+  `invariant tracks { left = stock.count - each * step, },`. It must hold
+  before the first round (with `step` one below the first number) and
+  after every round; after the loop it is known with `step` being the
+  last number. See `examples/stock`.
 - A function may call itself. The compiler must then prove that it ends
   (`E0312` otherwise): some `Int` parameter, or the difference of two,
   must be at least 0 and get smaller at every call to itself, so guard
@@ -349,8 +363,8 @@ function demoMoney(): Money {
 - `entia run demoMoney` runs a function without parameters and prints its
   value. To try a function with parameters, call it from one without.
 - Not yet: calling functions from actions and commands, division, `<` on
-  text and dates, `if` inside an expression, loops, functions that call
-  each other in a cycle.
+  text and dates, `if` inside an expression, loops over a list, functions
+  that call each other in a cycle.
 
 ## Rules that are proved: invariants and requires
 

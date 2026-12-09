@@ -4,7 +4,8 @@
 
 use crate::core::Ty;
 use crate::run::{
-    ArithOp, Expr, FnStmt as Stmt, Function as RunFunction, OrderOp, Requires as RunRequires,
+    ArithOp, Expr, FnStmt as Stmt, Function as RunFunction, LoopInvariant, OrderOp,
+    Requires as RunRequires,
 };
 use crate::{Checker, File, commands, file_stem, strongly_connected, suggestion};
 use entia_diagnostics::{Code, Diagnostic, Span};
@@ -59,6 +60,8 @@ struct Scope<'s> {
     names: &'static str,
     params: Vec<(&'s str, Option<Ty>)>,
     lets: Vec<(&'s str, Option<Ty>)>,
+    /// The let slots that are a `var`.
+    vars: HashSet<usize>,
 }
 
 pub(crate) fn ty_text(ty: &Ty) -> String {
@@ -493,6 +496,7 @@ impl<'a> Checker<'a> {
                 .map(|p| (p.name.text.as_str(), no_entity(self.resolve(&p.ty))))
                 .collect(),
             lets: Vec::new(),
+            vars: HashSet::new(),
         };
         let result = no_entity(self.resolve(&function.result));
         let cx = Cx { signatures, broken };
@@ -557,6 +561,33 @@ impl<'a> Checker<'a> {
         })
     }
 
+    /// A new let, var or loop name is distinct from the parameters and the
+    /// names in scope (SPEC.md §7.17.2).
+    fn fresh_name(
+        &mut self,
+        scope: &Scope<'a>,
+        first: &mut HashMap<&'a str, Span>,
+        name: &'a Name,
+    ) {
+        if let Some(span) = first.get(name.text.as_str()) {
+            self.report(
+                Diagnostic::new(
+                    Code::DuplicateLet,
+                    scope.path,
+                    name.span,
+                    format!(
+                        "`{}` is already a parameter or a let of this function",
+                        name.text
+                    ),
+                )
+                .with_found(name.text.clone())
+                .with_related(scope.path, *span, "first declared here"),
+            );
+        } else {
+            first.insert(&name.text, name.span);
+        }
+    }
+
     /// The statements of a block (SPEC.md §7.17.2). A let is in scope up
     /// to the end of its block; its slot stays its own.
     fn block(
@@ -576,32 +607,120 @@ impl<'a> Checker<'a> {
         };
         for statement in block {
             match statement {
-                Statement::Let { name, value } => {
-                    let typed = self.expr(cx, scope, value, Expect::Free);
-                    if let Some(span) = first.get(name.text.as_str()) {
-                        self.report(
-                            Diagnostic::new(
-                                Code::DuplicateLet,
+                Statement::Assign { name, value } => {
+                    let slot = scope.lets.iter().rposition(|(n, _)| *n == name.text);
+                    let Some(slot) = slot else {
+                        let is_param = scope.params.iter().any(|(n, _)| *n == name.text);
+                        self.report(match is_param {
+                            true => Diagnostic::new(
+                                Code::NotAVar,
                                 scope.path,
                                 name.span,
                                 format!(
-                                    "`{}` is already a parameter or a let of this function",
+                                    "`{}` is a parameter; only a `var` gets a new value",
                                     name.text
                                 ),
-                            )
-                            .with_found(name.text.clone())
-                            .with_related(
-                                scope.path,
-                                *span,
-                                "first declared here",
                             ),
-                        );
-                    } else {
-                        first.insert(&name.text, name.span);
+                            false => Diagnostic::new(
+                                Code::UnknownName,
+                                scope.path,
+                                name.span,
+                                format!("`{}` is not a `var` of this function", name.text),
+                            )
+                            .with_expected("a `var` in scope")
+                            .with_found(name.text.clone()),
+                        });
+                        self.expr(cx, scope, value, Expect::Unknown);
+                        out = None;
+                        continue;
+                    };
+                    if !scope.vars.contains(&slot) {
+                        self.report(Diagnostic::new(
+                            Code::NotAVar,
+                            scope.path,
+                            name.span,
+                            format!(
+                                "`{}` is not a `var`; only a `var` gets a new value (declare \
+                                 it with `var {} := ...`)",
+                                name.text, name.text
+                            ),
+                        ));
                     }
+                    let ty = scope.lets[slot].1.clone();
+                    let expect = match &ty {
+                        Some(ty) => Expect::Type(ty),
+                        None => Expect::Unknown,
+                    };
+                    let typed = self.expr(cx, scope, value, expect);
+                    push(&mut out, typed.expr.map(|value| Stmt::Let { slot, value }));
+                }
+                Statement::For {
+                    name,
+                    from,
+                    to,
+                    invariants,
+                    body,
+                } => {
+                    let from = self.expr(cx, scope, from, Expect::Type(&Ty::Int)).expr;
+                    let to = self.expr(cx, scope, to, Expect::Type(&Ty::Int)).expr;
+                    self.fresh_name(scope, first, name);
+                    let slot = scope.lets.len();
+                    scope.lets.push((name.text.as_str(), Some(Ty::Int)));
+                    let_types.push(Some(Ty::Int));
+                    // The invariants read what is in scope at the loop, and
+                    // the loop's name (SPEC.md §7.19.7).
+                    let mut named: HashMap<&str, Span> = HashMap::new();
+                    let mut kept = Some(Vec::new());
+                    for (invariant, e) in invariants {
+                        if let Some(span) = named.get(invariant.text.as_str()) {
+                            self.duplicate(
+                                Code::DuplicateInvariant,
+                                scope.path,
+                                invariant,
+                                *span,
+                                "invariant",
+                            );
+                        } else {
+                            named.insert(&invariant.text, invariant.span);
+                        }
+                        let typed = self.expr(cx, scope, e, Expect::Type(&Ty::Bool));
+                        self.sites.push(invariant.span);
+                        let site = self.sites.len() - 1;
+                        match (kept.as_mut(), typed.expr) {
+                            (Some(list), Some(expr)) => list.push(LoopInvariant {
+                                name: invariant.text.clone(),
+                                expr,
+                                site,
+                            }),
+                            _ => kept = None,
+                        }
+                    }
+                    let body = self.block(cx, scope, first, let_types, result, body);
+                    // The loop's name is out of scope after it.
+                    first.remove(name.text.as_str());
+                    scope.lets[slot].0 = "";
+                    push(
+                        &mut out,
+                        (|| {
+                            Some(Stmt::For {
+                                slot,
+                                from: from?,
+                                to: to?,
+                                invariants: kept?,
+                                body: body?,
+                            })
+                        })(),
+                    );
+                }
+                Statement::Let { name, value } | Statement::Var { name, value } => {
+                    let typed = self.expr(cx, scope, value, Expect::Free);
+                    self.fresh_name(scope, first, name);
                     // A let that repeats a name is still in scope under its
                     // slot, so that later lets keep their slots.
                     let slot = scope.lets.len();
+                    if matches!(statement, Statement::Var { .. }) {
+                        scope.vars.insert(slot);
+                    }
                     scope.lets.push((name.text.as_str(), typed.ty.clone()));
                     let_types.push(typed.ty);
                     push(&mut out, typed.expr.map(|value| Stmt::Let { slot, value }));
@@ -677,6 +796,7 @@ impl<'a> Checker<'a> {
                 .map(|f| (f.name.text.as_str(), self.resolve(&f.ty)))
                 .collect(),
             lets: Vec::new(),
+            vars: HashSet::new(),
         };
         let cx = Cx { signatures, broken };
         let mut first: HashMap<&str, Span> = HashMap::new();

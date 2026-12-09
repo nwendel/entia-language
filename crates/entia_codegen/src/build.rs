@@ -1976,6 +1976,36 @@ impl Gen<'_> {
                     self.expr(f, function, lets, value);
                     f.op(I::Return);
                 }
+                FnStmt::For {
+                    slot,
+                    from,
+                    to,
+                    body,
+                    ..
+                } => {
+                    let step = lets[*slot];
+                    let last = f.local(ValType::I64);
+                    self.expr(f, function, lets, from);
+                    f.set(step);
+                    self.expr(f, function, lets, to);
+                    f.op(I::LocalSet(last));
+                    f.ops([I::Block(BlockType::Empty), I::Loop(BlockType::Empty)]);
+                    f.get(step);
+                    f.ops([I::LocalGet(last), I::I64GtS, I::BrIf(1)]);
+                    // After a failure nothing more is computed.
+                    f.ops([I::GlobalGet(self.overflow()), I::If(BlockType::Empty)]);
+                    self.leave(f, function, lets);
+                    f.op(I::End);
+                    self.statements(f, function, lets, body);
+                    // The last round is not followed by a step that could
+                    // leave the range of `Int`.
+                    f.get(step);
+                    f.ops([I::LocalGet(last), I::I64Eq, I::BrIf(1)]);
+                    f.get(step);
+                    f.ops([I::I64Const(1), I::I64Add]);
+                    f.set(step);
+                    f.ops([I::Br(0), I::End, I::End]);
+                }
             }
         }
     }

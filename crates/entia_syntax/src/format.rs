@@ -268,6 +268,7 @@ fn is_multi_line(kind: SyntaxKind) -> bool {
             | SyntaxKind::Invariant
             | SyntaxKind::ValueInvariant
             | SyntaxKind::Requires
+            | SyntaxKind::FunctionFor
             | SyntaxKind::ForEach
             | SyntaxKind::IfMember
     )
@@ -340,11 +341,16 @@ fn members(
     let mut after_requires = false;
     for item in items {
         let g = group(item.node.kind());
-        // A blank line follows a `requires` block (SPEC.md §8.2).
-        if after_requires || reorder && previous_group.is_some_and(|p| p != g) {
+        let kind = item.node.kind();
+        // A blank line follows a `requires` block and the invariants of a
+        // loop (SPEC.md §8.2).
+        if after_requires && kind != SyntaxKind::ValueInvariant
+            || reorder && previous_group.is_some_and(|p| p != g)
+        {
             out.blank();
         }
-        after_requires = item.node.kind() == SyntaxKind::Requires;
+        after_requires =
+            kind == SyntaxKind::Requires || !reorder && kind == SyntaxKind::ValueInvariant;
         previous_group = Some(g);
         member(out, item, indent);
     }
@@ -595,6 +601,8 @@ fn member(out: &mut Writer, item: Item, indent: usize) {
         let open_literals = matches!(
             item.node.kind(),
             SyntaxKind::FunctionLet
+                | SyntaxKind::FunctionVar
+                | SyntaxKind::FunctionAssign
                 | SyntaxKind::FunctionResult
                 | SyntaxKind::LetMember
                 | SyntaxKind::CallMember
@@ -759,6 +767,32 @@ function f(n: Int): Int {
 ";
         let input = "function f(n:Int):Int{if n<0{return 0,}else if n=0{let one:=1,return one,}\
             else{return Money{amount:=1,}.amount,},}";
+        assert_eq!(fmt(input), expected);
+        assert_eq!(fmt(expected), expected);
+    }
+
+    #[test]
+    fn loops_in_functions() {
+        let expected = "\
+function f(n: Int): Int {
+    var x := 0,
+    for each k in 1 to n {
+        invariant fine {
+            x >= 0,
+        },
+        invariant more {
+            true,
+        },
+
+        x := x + k,
+    },
+    for each k in 1 to 2 {
+    },
+    return x,
+}
+";
+        let input = "function f(n:Int):Int{var x:=0,for each k in 1 to n{invariant fine{x>=0,},\
+            invariant more{true,},x:=x+k,},for each k in 1 to 2{},return x,}";
         assert_eq!(fmt(input), expected);
         assert_eq!(fmt(expected), expected);
     }

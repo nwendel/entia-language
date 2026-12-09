@@ -1,0 +1,15 @@
+function takeMany(stock: Stock, each: Int, times: Int): Stock {
+    requires {
+        eachNotNegative: each >= 0,
+        timesNotNegative: times >= 0,
+        enough: stock.count >= each * times,
+    },
+
+    var left := stock.count,
+    for each step in 1 to times {
+        left := left - each,
+    },
+    return Stock {
+        count := left,
+    },
+}

@@ -139,6 +139,14 @@ pub enum SyntaxKind {
     Requires,
     /// `name: expression` in a `requires` block.
     RequiresRule,
+    /// `var name := expression` in a function (SPEC.md §7.17.2).
+    FunctionVar,
+    /// `name := expression` in a function.
+    FunctionAssign,
+    /// `for each name in from to to { statements }` in a function.
+    FunctionFor,
+    /// The first or the last number of a `for each` in a function.
+    ForBound,
     /// `function name(params): Type { ... }` (SPEC.md §7.17).
     FunctionDecl,
     /// `let name := expression` in a function.
@@ -171,7 +179,7 @@ pub enum SyntaxKind {
     Error,
 }
 
-const ALL: [SyntaxKind; 108] = {
+const ALL: [SyntaxKind; 112] = {
     use SyntaxKind::*;
     [
         Whitespace,
@@ -267,6 +275,10 @@ const ALL: [SyntaxKind; 108] = {
         ValueCondition,
         Requires,
         RequiresRule,
+        FunctionVar,
+        FunctionAssign,
+        FunctionFor,
+        ForBound,
         FunctionDecl,
         FunctionLet,
         FunctionResult,

@@ -1,9 +1,9 @@
 {
-  "milestone": "X4",
+  "milestone": "X5",
   "spec": [
     "7.17.2"
   ],
-  "description": "Every block ends with a statement that returns, and nothing follows one.",
+  "description": "A function returns on every path, and nothing follows a statement that returns.",
   "verdict": "rejected",
   "diagnostics": [
     {
@@ -27,14 +27,8 @@
     {
       "code": "E0100",
       "file": "noReturnInElse.entia",
-      "line": 5,
-      "column": 5
-    },
-    {
-      "code": "E0100",
-      "file": "noReturnInIf.entia",
-      "line": 4,
-      "column": 5
+      "line": 6,
+      "column": 1
     },
     {
       "code": "E0100",

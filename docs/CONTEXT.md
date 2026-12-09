@@ -744,12 +744,20 @@ Niklas as a question):
   (`TooDeep`), so that both implementations agree and the WebAssembly
   stack is safe; cycles through other functions stay forbidden; the
   proofs of callers know only that the result of such a function is
-  valid. X5 (next): `var name := expression,` for names that change and
-  `for each step in 1 to n { }`, reusing the loop words of actions;
-  Claude dropped `repeat n` and `a, b := b, a + b` from the first
-  sketch. A loop whose result must satisfy a rule needs what stays true
-  in every round written down; the syntax for that is Niklas's choice,
-  to be put to him with the `takeMany` example.
+  valid. X5 (done): `var name := expression,` for names that change, `name :=
+  expression,` to change one, and `for each step in 1 to n { }`,
+  reusing the loop words of actions; Claude dropped `repeat n` and `a, b
+  := b, a + b` from the first sketch. Claude's mechanics: both ends of
+  the range are included and computed once; no round when the last is
+  below the first; a `return` in a round ends the function; with `var`,
+  a block of an `if` need not return any more. A loop whose result must
+  satisfy a rule needs what stays true in every round written down
+  (shown to Niklas with `takeMany`, examples/stock). Its syntax was put
+  to Niklas on a card (2026-12-09): `invariant name { expression },`
+  first in the loop (Claude's recommendation, and what is built), or a
+  `keeps { name: expression, },` block. No answer yet when X5 was
+  committed: follow it when it comes. The rule holds after every round
+  with the loop's name being the round just done.
 - **Open idea: no comma after a closing brace** (Niklas, 2026-12-08: "i
   am thinking about dropping them after braces"). It would turn `},` into
   `}` for every member that ends with a block (states, invariants,

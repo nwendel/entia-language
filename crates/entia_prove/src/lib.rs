@@ -12,7 +12,9 @@
 //! Lean statement of soundness is an open obligation (PLAN.md X3).
 
 use entia_check::core::Ty;
-use entia_check::run::{ArithOp, Expr, FnStmt, Function, OrderOp, Program, Requires};
+use entia_check::run::{
+    ArithOp, Expr, FnStmt, Function, LoopInvariant, OrderOp, Program, Requires,
+};
 use entia_diagnostics::{Code, Diagnostic, ExampleValue, Rule, Span};
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -23,7 +25,7 @@ pub fn solver_version() -> String {
 }
 
 /// A symbolic value: the shape of the data with SMT terms at the leaves.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 enum Sym {
     Bool(String),
     Int(String),
@@ -43,8 +45,21 @@ enum Sym {
 
 /// What an obligation is about, for the message.
 enum Goal {
-    Invariant { value: String, name: String },
-    Requires { function: String, name: String },
+    Invariant {
+        value: String,
+        name: String,
+    },
+    Requires {
+        function: String,
+        name: String,
+    },
+    /// An invariant of a loop of `function`: before the first round, or
+    /// after a round.
+    Loop {
+        function: String,
+        name: String,
+        first: bool,
+    },
 }
 
 struct Obligation {
@@ -93,10 +108,55 @@ struct Unit<'p> {
     self_calls: Vec<SelfCall>,
 }
 
-struct Env {
+struct Env<'p> {
     params: Vec<Sym>,
     /// The let slots that have a value so far.
     lets: Vec<Option<Sym>>,
+    /// The function whose statements are read, if any.
+    function: Option<&'p Function>,
+}
+
+/// The parts of a `for each`.
+struct Loop<'a> {
+    slot: usize,
+    from: &'a Expr,
+    to: &'a Expr,
+    invariants: &'a [LoopInvariant],
+    body: &'a [FnStmt],
+}
+
+/// What a block returns, and when: `cond` is `true` for a block that
+/// returns on every path.
+struct Ret {
+    cond: String,
+    value: Sym,
+}
+
+fn and(a: &str, b: &str) -> String {
+    match (a, b) {
+        ("true", other) | (other, "true") => other.to_string(),
+        _ => format!("(and {a} {b})"),
+    }
+}
+
+/// The let slots a block assigns, the loops in it included.
+fn assigned(block: &[FnStmt], out: &mut Vec<usize>) {
+    for statement in block {
+        match statement {
+            FnStmt::Let { slot, .. } => out.push(*slot),
+            FnStmt::If {
+                then, otherwise, ..
+            } => {
+                assigned(then, out);
+                assigned(otherwise, out);
+            }
+            FnStmt::For { slot, body, .. } => {
+                out.push(*slot);
+                assigned(body, out);
+            }
+            FnStmt::Return(_) => {}
+        }
+    }
 }
 
 fn quoted(name: &str) -> String {
@@ -222,6 +282,7 @@ impl<'p> Unit<'p> {
                 let env = Env {
                     params: fields.to_vec(),
                     lets: Vec::new(),
+                    function: None,
                 };
                 (i.name.clone(), self.boolean(&env, &i.expr, None))
             })
@@ -408,6 +469,26 @@ impl<'p> Unit<'p> {
         Sym::Bool(format!("({op} {a} {b})"))
     }
 
+    /// A valid value of type `ty` about which nothing else is known: the
+    /// result of a call that is not read through, or a `var` that a loop
+    /// assigns. It is valid where the place being read is reached.
+    fn opaque(&mut self, ty: &Ty, what: &str) -> Sym {
+        self.fresh += 1;
+        self.approximate = true;
+        let name = format!("{what} {}", self.fresh);
+        let value = self.any(ty, &name, false);
+        let mut facts = Vec::new();
+        self.valid(&value, &mut facts);
+        let reached = match self.guards.len() {
+            0 => "true".to_string(),
+            _ => format!("(and true {})", self.guards.join(" ")),
+        };
+        for fact in facts {
+            self.extra.push(format!("(=> {reached} {fact})"));
+        }
+        value
+    }
+
     /// The result of a call: the callee's body on the arguments. A call
     /// to a function that is being read already (a function that calls
     /// itself, SPEC.md §7.17.4) is not read through: its result is a
@@ -415,29 +496,17 @@ impl<'p> Unit<'p> {
     fn call(&mut self, function: usize, args: Vec<Sym>) -> Sym {
         let callee = self.function(function);
         if self.stack.contains(&function) {
-            self.fresh += 1;
-            self.approximate = true;
-            let name = format!("result {}", self.fresh);
-            let result = self.any(&callee.result, &name, false);
-            let mut facts = Vec::new();
-            self.valid(&result, &mut facts);
-            let reached = match self.guards.len() {
-                0 => "true".to_string(),
-                _ => format!("(and true {})", self.guards.join(" ")),
-            };
-            for fact in facts {
-                self.extra.push(format!("(=> {reached} {fact})"));
-            }
-            return result;
+            return self.opaque(&callee.result, "result");
         }
         let mut env = Env {
             params: args,
             lets: vec![None; callee.let_types.len()],
+            function: Some(callee),
         };
         self.stack.push(function);
         let result = self.block(&mut env, &callee.body, None);
         self.stack.pop();
-        result
+        result.expect("a function returns").value
     }
 
     /// `a` where `cond` holds and `b` where it does not.
@@ -470,30 +539,37 @@ impl<'p> Unit<'p> {
         }
     }
 
-    /// What a block returns (every block ends with a `return`, SPEC.md
-    /// §7.17.2). Inside an `if` its condition is a fact, and after an
-    /// `if` without `else` the condition is known to be false.
-    fn block(&mut self, env: &mut Env, block: &[FnStmt], path: Option<&[String]>) -> Sym {
+    /// Reads a block: the let slots of `env` are what they are after it,
+    /// and the result says what it returns and when. Inside an `if` its
+    /// condition is a fact, and after a statement that may return, it did
+    /// not (SPEC.md §7.19.3).
+    fn block(
+        &mut self,
+        env: &mut Env<'p>,
+        block: &[FnStmt],
+        path: Option<&[String]>,
+    ) -> Option<Ret> {
         let mut facts: Option<Vec<String>> = path.map(<[String]>::to_vec);
-        let with = |facts: &Option<Vec<String>>, fact: &str| {
+        let with = |facts: &Option<Vec<String>>, new: &[&str]| {
             facts.as_ref().map(|facts| {
                 let mut facts = facts.clone();
-                facts.push(fact.to_string());
+                facts.extend(new.iter().map(|f| f.to_string()));
                 facts
             })
         };
-        let mut guards = 0;
-        // The `if`s without `else` passed so far: condition and result.
-        let mut earlier: Vec<(String, Sym)> = Vec::new();
-        let mut result = None;
+        let guards = self.guards.len();
+        // The statements passed that return on some paths.
+        let mut earlier: Vec<Ret> = Vec::new();
+        let mut last = None;
         for statement in block {
-            match statement {
+            let partial = match statement {
                 FnStmt::Let { slot, value } => {
                     let value = self.eval(env, value, facts.as_deref());
                     env.lets[*slot] = Some(value);
+                    None
                 }
                 FnStmt::Return(value) => {
-                    result = Some(self.eval(env, value, facts.as_deref()));
+                    last = Some(self.eval(env, value, facts.as_deref()));
                     break;
                 }
                 FnStmt::If {
@@ -503,29 +579,208 @@ impl<'p> Unit<'p> {
                 } => {
                     let cond = self.boolean(env, cond, facts.as_deref());
                     let not = format!("(not {cond})");
+                    let before = env.lets.clone();
                     self.guards.push(cond.clone());
-                    let then = self.block(env, then, with(&facts, &cond).as_deref());
+                    let a = self.block(env, then, with(&facts, &[&cond]).as_deref());
                     self.guards.pop();
+                    let after_then = std::mem::replace(&mut env.lets, before);
                     self.guards.push(not.clone());
-                    if otherwise.is_empty() {
-                        guards += 1;
-                        facts = with(&facts, &not);
-                        earlier.push((cond, then));
-                    } else {
-                        let other = self.block(env, otherwise, with(&facts, &not).as_deref());
-                        self.guards.pop();
-                        result = Some(self.choose(&cond, then, other));
-                        break;
+                    let b = self.block(env, otherwise, with(&facts, &[&not]).as_deref());
+                    self.guards.pop();
+                    // A slot is what the block that ran left in it.
+                    let after_else = std::mem::take(&mut env.lets);
+                    env.lets = after_then
+                        .into_iter()
+                        .zip(after_else)
+                        .map(|slots| match slots {
+                            (Some(a), Some(b)) if a == b => Some(a),
+                            (Some(a), Some(b)) => Some(self.choose(&cond, a, b)),
+                            (a, b) => a.or(b),
+                        })
+                        .collect();
+                    match (a, b) {
+                        (None, None) => None,
+                        (Some(a), None) => Some(Ret {
+                            cond: and(&cond, &a.cond),
+                            value: a.value,
+                        }),
+                        (None, Some(b)) => Some(Ret {
+                            cond: and(&not, &b.cond),
+                            value: b.value,
+                        }),
+                        (Some(a), Some(b)) => Some(Ret {
+                            cond: match (a.cond.as_str(), b.cond.as_str()) {
+                                ("true", "true") => "true".to_string(),
+                                (a, b) => format!("(ite {cond} {a} {b})"),
+                            },
+                            value: self.choose(&cond, a.value, b.value),
+                        }),
                     }
                 }
+                FnStmt::For {
+                    slot,
+                    from,
+                    to,
+                    invariants,
+                    body,
+                } => {
+                    let parts = Loop {
+                        slot: *slot,
+                        from,
+                        to,
+                        invariants,
+                        body,
+                    };
+                    self.repeat(env, &parts, facts.as_deref())
+                }
+            };
+            if let Some(ret) = partial {
+                if ret.cond == "true" {
+                    last = Some(ret.value);
+                    break;
+                }
+                let not = format!("(not {})", ret.cond);
+                self.guards.push(not.clone());
+                facts = with(&facts, &[&not]);
+                earlier.push(ret);
             }
         }
-        self.guards.truncate(self.guards.len() - guards);
-        let mut result = result.expect("a block ends with a return");
-        for (cond, then) in earlier.into_iter().rev() {
-            result = self.choose(&cond, then, result);
+        self.guards.truncate(guards);
+        let cond = match (&last, earlier.len()) {
+            (Some(_), _) => "true".to_string(),
+            (None, 0) => return None,
+            (None, _) => {
+                let conds: Vec<&str> = earlier.iter().map(|r| r.cond.as_str()).collect();
+                format!("(or false {})", conds.join(" "))
+            }
+        };
+        let mut value = match last {
+            Some(value) => value,
+            None => earlier.pop().expect("a return").value,
+        };
+        for ret in earlier.into_iter().rev() {
+            value = self.choose(&ret.cond, ret.value, value);
         }
-        result
+        Some(Ret { cond, value })
+    }
+
+    /// Reads a loop (SPEC.md §7.19.7): its body is read once, for a round
+    /// about which nothing is known but the range of its number; the
+    /// slots it assigns hold unknown valid values in that round and after
+    /// the loop.
+    fn repeat(
+        &mut self,
+        env: &mut Env<'p>,
+        parts: &Loop<'_>,
+        path: Option<&[String]>,
+    ) -> Option<Ret> {
+        let Loop {
+            slot,
+            from,
+            to,
+            invariants,
+            body,
+        } = *parts;
+        let function = env.function.expect("a loop is in a function");
+        let int = |sym: Sym| match sym {
+            Sym::Int(term) => term,
+            other => unreachable!("a loop from or to {other:?}"),
+        };
+        let from = int(self.eval(env, from, path));
+        let to = int(self.eval(env, to, path));
+        let mut slots = Vec::new();
+        assigned(body, &mut slots);
+        slots.sort();
+        slots.dedup();
+        // Only what was declared before the loop lives on after it.
+        slots.retain(|s| env.lets[*s].is_some());
+        // Before the first round every invariant holds, with the loop's
+        // name one below the first number.
+        env.lets[slot] = Some(Sym::Int(format!("(- {from} 1)")));
+        if let Some(facts) = path {
+            for invariant in invariants {
+                let term = self.boolean(env, &invariant.expr, None);
+                self.obligations.push(Obligation {
+                    site: invariant.site,
+                    goal: Goal::Loop {
+                        function: function.name.clone(),
+                        name: invariant.name.clone(),
+                        first: true,
+                    },
+                    path: facts.to_vec(),
+                    term,
+                    approximate: self.approximate,
+                });
+            }
+        }
+        let before = env.lets.clone();
+        for &s in &slots {
+            env.lets[s] = Some(self.opaque(&function.let_types[s], "in the loop"));
+        }
+        self.fresh += 1;
+        let name = format!("round {}", self.fresh);
+        let step = self.constant(&name, "Int", None);
+        let mut round = vec![format!("(<= {from} {step})"), format!("(<= {step} {to})")];
+        // The round before kept the invariants.
+        env.lets[slot] = Some(Sym::Int(format!("(- {step} 1)")));
+        for invariant in invariants {
+            let term = self.boolean(env, &invariant.expr, None);
+            round.push(term);
+        }
+        env.lets[slot] = Some(Sym::Int(step.clone()));
+        let facts = path.map(|facts| {
+            let mut facts = facts.to_vec();
+            facts.extend(round.iter().cloned());
+            facts
+        });
+        self.guards.extend(round.iter().cloned());
+        let returned = self.block(env, body, facts.as_deref());
+        // A round that does not return keeps them.
+        if let Some(mut facts) = facts {
+            if let Some(ret) = &returned {
+                facts.push(format!("(not {})", ret.cond));
+            }
+            for invariant in invariants {
+                let term = self.boolean(env, &invariant.expr, None);
+                self.obligations.push(Obligation {
+                    site: invariant.site,
+                    goal: Goal::Loop {
+                        function: function.name.clone(),
+                        name: invariant.name.clone(),
+                        first: false,
+                    },
+                    path: facts.clone(),
+                    term,
+                    approximate: true,
+                });
+            }
+        }
+        self.guards.truncate(self.guards.len() - round.len());
+        env.lets = before;
+        // After the loop: unchanged when no round ran.
+        let ran = format!("(<= {from} {to})");
+        for &s in &slots {
+            let after = self.opaque(&function.let_types[s], "after the loop");
+            let old = env.lets[s].take().expect("declared before the loop");
+            env.lets[s] = Some(self.choose(&ran, after, old));
+        }
+        // After the last round they hold, with the loop's name the last
+        // number.
+        env.lets[slot] = Some(Sym::Int(to.clone()));
+        let reached = and(&format!("(and true {})", self.guards.join(" ")), &ran);
+        for invariant in invariants {
+            let term = self.boolean(env, &invariant.expr, None);
+            self.extra.push(format!("(=> {reached} {term})"));
+        }
+        env.lets[slot] = None;
+        // A `return` in the body: the loop may return, some valid value.
+        returned.map(|_| {
+            let unknown = self.unknown("Bool");
+            Ret {
+                cond: and(&ran, &unknown),
+                value: self.opaque(&function.result, "returned in the loop"),
+            }
+        })
     }
 
     /// A marked place: what is built or called there, and with `path` the
@@ -541,6 +796,7 @@ impl<'p> Unit<'p> {
                 let inner = Env {
                     params: args.clone(),
                     lets: Vec::new(),
+                    function: None,
                 };
                 let term = self.boolean(&inner, &requires.expr, None);
                 self.obligations.push(Obligation {
@@ -790,6 +1046,10 @@ fn prove_subject(program: &Program, subject: &Subject<'_>, out: &mut Vec<Diagnos
             Body::Expr(_) => Vec::new(),
             Body::Function(k) => vec![None; program.functions[k].let_types.len()],
         },
+        function: match subject.body {
+            Body::Expr(_) => None,
+            Body::Function(k) => Some(&program.functions[k]),
+        },
     };
     // What `requires` itself builds or calls is proved without it.
     let about_parameters = assumed.len();
@@ -826,6 +1086,18 @@ fn prove_subject(program: &Program, subject: &Subject<'_>, out: &mut Vec<Diagnos
                 format!("the invariant `{name}` of `{value}`")
             }
             Goal::Requires { function, name } => format!("the rule `{name}` of `{function}`"),
+            Goal::Loop {
+                function,
+                name,
+                first: true,
+            } => format!(
+                "before the first round, the invariant `{name}` of the loop in `{function}`"
+            ),
+            Goal::Loop {
+                function,
+                name,
+                first: false,
+            } => format!("after a round, the invariant `{name}` of the loop in `{function}`"),
         };
         let rule = match &obligation.goal {
             Goal::Invariant { value, name } => Rule {
@@ -835,6 +1107,11 @@ fn prove_subject(program: &Program, subject: &Subject<'_>, out: &mut Vec<Diagnos
             },
             Goal::Requires { function, name } => Rule {
                 kind: "requires",
+                name: name.clone(),
+                of: function.clone(),
+            },
+            Goal::Loop { function, name, .. } => Rule {
+                kind: "loop-invariant",
                 name: name.clone(),
                 of: function.clone(),
             },
@@ -866,7 +1143,8 @@ fn prove_subject(program: &Program, subject: &Subject<'_>, out: &mut Vec<Diagnos
                     span,
                     format!(
                         "cannot prove that {what} holds here; state what makes it true in a \
-                         `requires`, or in an invariant of a value it reads"
+                         `requires`, in an invariant of a value it reads, or in an \
+                         `invariant` of a loop before it"
                     ),
                 )
                 .with_rule(rule, Vec::new()),

@@ -1,0 +1,4 @@
+function toParameter(n: Int): Int {
+    n := 2,
+    return n,
+}

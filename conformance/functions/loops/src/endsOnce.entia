@@ -1,0 +1,9 @@
+function endsOnce(): Int {
+    var last := 3,
+    var rounds := 0,
+    for each k in 1 to last {
+        last := last + 1,
+        rounds := rounds + 1,
+    },
+    return rounds,
+}

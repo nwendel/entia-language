@@ -949,7 +949,20 @@ impl Parser<'_> {
                 self.member(function_requires);
             }
             self.block_broken = failed;
-            function_block(self);
+            if !function_block(self) && !self.block_broken {
+                let found = self.found();
+                let diagnostic = Diagnostic::new(
+                    Code::UnexpectedToken,
+                    self.file,
+                    self.current_span(),
+                    format!(
+                        "expected `return expression,` at the end of the function, found {found}"
+                    ),
+                )
+                .with_expected("`return`")
+                .with_found(found);
+                self.push(diagnostic);
+            }
             if self.peek_kind() == Some(TokenKind::RightBrace) {
                 self.bump();
             } else {
@@ -1701,9 +1714,9 @@ fn function_requires(p: &mut Parser<'_>) -> SyntaxKind {
     SyntaxKind::Requires
 }
 
-/// The statements of a function body or of a block of an `if` in it, up
-/// to its `}`: lets and `if`s, ending with a `return` (SPEC.md §7.17.2).
-fn function_block(p: &mut Parser<'_>) {
+/// The statements of a function body or of a block in it, up to its `}`
+/// (SPEC.md §7.17.2). Whether the block returns: its last statement does.
+fn function_block(p: &mut Parser<'_>) -> bool {
     let mut returned = false;
     let mut reported = false;
     while p.peek_kind().is_some_and(|k| k != TokenKind::RightBrace) {
@@ -1720,6 +1733,20 @@ fn function_block(p: &mut Parser<'_>) {
                 .with_expected("a `let`, an `if` or a `return`"),
             );
             p.member(function_requires);
+            p.block_broken = true;
+            continue;
+        }
+        if p.peek_kind() == Some(TokenKind::Keyword(Keyword::Invariant)) {
+            p.push(
+                Diagnostic::new(
+                    Code::UnexpectedToken,
+                    p.file,
+                    span,
+                    "an `invariant` belongs to a `for each` loop and comes first in its body",
+                )
+                .with_expected("a statement"),
+            );
+            p.member(value_invariant);
             p.block_broken = true;
             continue;
         }
@@ -1742,24 +1769,33 @@ fn function_block(p: &mut Parser<'_>) {
         p.block_broken |= p.member_failed;
         returned |= p.statement_returns;
     }
-    if !returned && !p.block_broken {
-        let found = p.found();
-        let diagnostic = Diagnostic::new(
-            Code::UnexpectedToken,
-            p.file,
-            p.current_span(),
-            format!("expected `return expression,` at the end of the block, found {found}"),
-        )
-        .with_expected("`return`")
-        .with_found(found);
-        p.push(diagnostic);
-    }
+    returned
 }
 
-/// A statement of a function: `let`, `if` or `return` (SPEC.md §7.17.2).
+/// A statement of a function: `let`, `var`, an assignment, `if`, `for
+/// each` or `return` (SPEC.md §7.17.2).
 fn function_member(p: &mut Parser<'_>) -> SyntaxKind {
     if p.at_marker("if") {
         return function_if(p);
+    }
+    if p.at_marker("for") && p.nth_token(1).is_some_and(|t| t.text == "each") {
+        return function_for(p);
+    }
+    // `var name := expression`: a name that can be assigned again.
+    if p.at_marker("var") && p.nth_kind(1) == Some(TokenKind::LowerName) {
+        p.bump();
+        p.expect_name(NameClass::Lower);
+        p.expect_fill();
+        value_expr(p);
+        return SyntaxKind::FunctionVar;
+    }
+    // `name := expression`: a new value for a `var`.
+    if p.peek_kind() == Some(TokenKind::LowerName) && p.nth_kind(1) == Some(TokenKind::ColonEquals)
+    {
+        p.expect_name(NameClass::Lower);
+        p.expect_fill();
+        value_expr(p);
+        return SyntaxKind::FunctionAssign;
     }
     if p.at_keyword(Keyword::Let) {
         p.bump();
@@ -1780,7 +1816,7 @@ fn function_member(p: &mut Parser<'_>) -> SyntaxKind {
             "the result of a function is written `return expression,`; name other values \
              with `let`",
         )
-        .with_expected("`let`, `if` or `return`")
+        .with_expected("a statement: `let`, `var`, `if`, `for each` or `return`")
         .with_found(found);
         p.push(diagnostic);
     }
@@ -1789,17 +1825,51 @@ fn function_member(p: &mut Parser<'_>) -> SyntaxKind {
     SyntaxKind::FunctionResult
 }
 
+/// `for each name in from to to { statements }` in a function (SPEC.md
+/// §7.17.2).
+fn function_for(p: &mut Parser<'_>) -> SyntaxKind {
+    p.bump(); // for
+    p.bump(); // each
+    p.expect_name(NameClass::Lower);
+    p.expect(TokenKind::Keyword(Keyword::In), "`in`");
+    if !p.failed() {
+        p.start_node(SyntaxKind::ForBound);
+        value_expr(p);
+        p.finish_node();
+    }
+    if p.at_marker("to") {
+        p.bump();
+        p.start_node(SyntaxKind::ForBound);
+        value_expr(p);
+        p.finish_node();
+    } else if !p.failed() {
+        p.error_unexpected("`to` and the last number");
+    }
+    if p.expect(TokenKind::LeftBrace, "`{`") {
+        // What every round keeps true comes first (SPEC.md §7.19.7).
+        while p.peek_kind() == Some(TokenKind::Keyword(Keyword::Invariant)) {
+            p.member(value_invariant);
+            p.block_broken |= p.member_failed;
+        }
+        function_block(p);
+        p.close_brace();
+    }
+    p.statement_returns = false;
+    SyntaxKind::FunctionFor
+}
+
 /// `if condition { statements } else { statements }` in a function; `else
 /// if` chains (SPEC.md §7.17.2). The statement returns when it has an
-/// `else` (every block ends with a `return`).
+/// `else` and all its blocks return.
 fn function_if(p: &mut Parser<'_>) -> SyntaxKind {
     p.bump(); // if
     p.start_node(SyntaxKind::IfCond);
     value_expr(p);
     p.finish_node();
     let mut returns = false;
+    let mut then = false;
     if p.expect(TokenKind::LeftBrace, "`{`") {
-        function_block(p);
+        then = function_block(p);
         p.close_brace();
     }
     if p.at_marker("else") {
@@ -1808,12 +1878,11 @@ fn function_if(p: &mut Parser<'_>) -> SyntaxKind {
         if p.at_marker("if") {
             p.start_node(SyntaxKind::IfMember);
             function_if(p);
-            returns = p.statement_returns;
+            returns = then && p.statement_returns;
             p.finish_node();
         } else if p.expect(TokenKind::LeftBrace, "`{` or `if`") {
-            function_block(p);
+            returns = function_block(p) && then;
             p.close_brace();
-            returns = true;
         }
         p.finish_node();
     }

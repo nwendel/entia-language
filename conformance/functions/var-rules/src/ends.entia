@@ -1,0 +1,5 @@
+function ends(): Int {
+    for each k in true to "x" {
+    },
+    return 1,
+}

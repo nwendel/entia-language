@@ -1,0 +1,12 @@
+function largest(a: Int, b: Int, c: Int): Int {
+    var best := a,
+    if b > best {
+        best := b,
+    },
+    if c > best {
+        best := c,
+    } else {
+        let unused := 0,
+    },
+    return best,
+}

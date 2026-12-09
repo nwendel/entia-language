@@ -1,0 +1,11 @@
+function eachRound(from: Int): Stock {
+    var last := Stock {
+        count := 0,
+    },
+    for each k in from to 10 {
+        last := Stock {
+            count := k,
+        },
+    },
+    return last,
+}

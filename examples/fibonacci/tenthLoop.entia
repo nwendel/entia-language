@@ -1,0 +1,3 @@
+function tenthLoop(): Int {
+    return fibonacciLoop(10),
+}

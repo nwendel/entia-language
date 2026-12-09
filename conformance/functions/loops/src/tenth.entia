@@ -1,0 +1,3 @@
+function tenth(): Int {
+    return fibonacci(10),
+}

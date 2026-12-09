@@ -1,0 +1,13 @@
+function restock(stock: Stock, rounds: Int): Stock {
+    requires {
+        notNegative: rounds >= 0,
+    },
+
+    var current := stock,
+    for each round in 1 to rounds {
+        current := current with {
+            count := current.count + 1,
+        },
+    },
+    return current,
+}

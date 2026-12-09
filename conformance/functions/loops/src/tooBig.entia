@@ -1,0 +1,3 @@
+function tooBig(): Int {
+    return fibonacci(100),
+}

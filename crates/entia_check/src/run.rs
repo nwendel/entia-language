@@ -306,14 +306,37 @@ pub struct Requires {
     pub expr: Expr,
 }
 
+/// `invariant name { expression, }` of a loop (SPEC.md §7.19.7).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct LoopInvariant {
+    pub name: String,
+    pub expr: Expr,
+    /// Its place among the function's sites: the name.
+    #[serde(skip)]
+    pub site: usize,
+}
+
 /// A statement of a function body (SPEC.md §7.17.2, §11.3).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum FnStmt {
-    /// Names the value in the let slot `slot`.
+    /// Puts the value in the let slot `slot`: a `let`, a `var`, or an
+    /// assignment to a `var`.
     Let {
         slot: usize,
         value: Expr,
+    },
+    /// Runs `body` once for every integer from `from` to `to`, both
+    /// included and evaluated once, in order, with the integer in the
+    /// slot `slot` (SPEC.md §7.17.2).
+    For {
+        slot: usize,
+        from: Expr,
+        to: Expr,
+        /// What every round keeps true (SPEC.md §7.19.7); not run.
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        invariants: Vec<LoopInvariant>,
+        body: Vec<FnStmt>,
     },
     /// Runs `then` when `cond` is true and `otherwise` (empty without an
     /// `else`) when it is false; what follows runs when the block run did

@@ -26,7 +26,8 @@ and expressions over values, and running a function (§7.17, §12.8), **X2**
 shapes (§7.18), **X3** invariants in values and `requires` on functions,
 proved when the program is checked (§7.19), **X4** `if` with early
 `return` in functions, and functions that call themselves, proved to end
-(§7.17.2, §7.19.6).
+(§7.17.2, §7.19.6), **X5** `var`, assignment and `for each` loops over a
+range of integers in functions, with loop invariants (§7.17.2, §7.19.7).
 
 Naming (Niklas, 2026-11-30): an **aggregate** is the unit that is loaded,
 saved and checked as a whole; it has its own file, its actions and its
@@ -181,7 +182,11 @@ literal       = Integer | Decimal | String | "true" | "false"
 function_decl = "function" lowerName params ":" type
                 "{" [ requires "," ] block "}" ;
 block         = { statement "," } ;                          (* X4, §7.17.2 *)
-statement     = let | "return" expression | if ;
+statement     = let | "return" expression | if
+              | "var" lowerName ":=" expression              (* X5 *)
+              | lowerName ":=" expression
+              | "for" "each" lowerName "in" expression "to" expression
+                "{" { "invariant" lowerName "{" expression "," "}" "," } block "}" ;
 if            = "if" expression "{" block "}"
                 [ "else" ( if | "{" block "}" ) ] ;
 requires      = "requires" "{" rule "," { rule "," } "}" ;   (* X3, §7.19.2 *)
@@ -1097,6 +1102,14 @@ statement is
 
 - `let name := expression`, which names the value of its expression for
   the statements after it in its block, and in the blocks inside those;
+- `var name := expression` (X5), a let whose name can get a new value;
+- `name := expression` (X5), which gives the `var` `name` in scope a new
+  value of its type (`E0252 not-a-var`, at the name, for a let, a loop's
+  name or a parameter; `E0240` for another name);
+- `for each name in first to last { block }` (X5): `first` and `last` are
+  expressions of type `Int`; `name` is a let of type `Int` in the block.
+  The block may start with invariants (§7.19.7). `for`, `each`, `to` and
+  `var` are not reserved words;
 - `return expression`, which ends the function with that value: its
   **result expression**, which must have the function's result type
   (§7.17.5);
@@ -1104,15 +1117,18 @@ statement is
   `else` and another `if` (X4). The condition is an expression of type
   `Bool`. `if` and `else` are not reserved words.
 
-Every block ends with a statement that **returns**: a `return`, or an
-`if` that has a final `else`. Nothing follows a statement that returns.
-So a block without one, a statement after one, and a result expression
-without the word `return` are `E0100`. (An `if` without `else` is
-followed by what happens when its condition is false: an early return.)
+A statement **returns** when it is a `return`, or an `if` with a final
+`else` whose blocks all end with a statement that returns. The body of a
+function ends with a statement that returns, and nothing follows a
+statement that returns, in any block. So a body without one at its end, a
+statement after one, and a result expression without the word `return`
+are `E0100`. (An `if` with a `return` and no `else` is an early return:
+what follows it happens when its condition is false.)
 
 The name of a let is distinct from the parameters and from every let in
 scope (`E0241`, at the second, with the first in `related`); two blocks
-that are not inside each other may use the same name.
+that are not inside each other may use the same name. The same holds for
+a `var` and for the name of a loop.
 
 ```
 function fibonacci(n: Int): Int {
@@ -1124,6 +1140,21 @@ function fibonacci(n: Int): Int {
         return n,
     },
     return fibonacci(n - 1) + fibonacci(n - 2),
+}
+
+function fibonacciLoop(n: Int): Int {
+    requires {
+        notNegative: n >= 0,
+    },
+
+    var a := 0,
+    var b := 1,
+    for each step in 1 to n {
+        let next := a + b,
+        a := b,
+        b := next,
+    },
+    return a,
 }
 ```
 
@@ -1400,6 +1431,31 @@ nothing else is known. An obligation that depends on such a result and is
 not proved is `E0311`, never `E0310`. (That the result is valid is the
 induction step: the function ends, and its own obligations are proved.)
 
+7.19.7 **Loops in the proofs (X5).** A loop is not run by the proofs:
+its body is read once, for a round about which this is known: the loop's
+name is at least `first` and at most `last`; every `var` declared before
+the loop that the body assigns holds some valid value of its type; and
+every invariant of the loop held after the round before.
+
+`invariant name { expression, }` at the start of a loop's block states
+what every round keeps true. The expression has type `Bool` and reads
+what is in scope at the loop and the loop's name; names are unique within
+the loop (`E0216`); an `invariant` elsewhere in a function is `E0100`. It
+gives two obligations, at its name: it is true **before the first
+round**, with the loop's name being `first - 1`; and it is true **after a
+round** that did not return, given that it was true after the round
+before (with the loop's name one lower). After the loop, when `first <=
+last`, every invariant is known with the loop's name being `last`, and
+the `var`s the body assigns are otherwise unknown valid values; when
+`first > last` they are what they were. Invariants are not evaluated when
+the program runs.
+
+A loop with a `return` in its body may return some valid value of the
+result type; nothing else is known of it. An obligation that is not
+proved and that arose after such unknown values came into play is
+`E0311`, never `E0310` (the after-a-round obligation always). A loop
+always ends: `last` is evaluated once.
+
 ## 8. Formatting
 
 8.1 `entia format [<path>...]` rewrites each `.entia` file (directories are
@@ -1433,12 +1489,15 @@ errors.
 - One-line constructs: a field, a type, a parameter list, a transition (its
   `when` guard included), a move or start state without supplied fields, a
   field edit, a tag expression, a command member with its arguments, and a
-  `let` or `return` member of a function with its expression are written on
+  `let`, `var`, assignment or `return` member of a function with its expression are written on
   one line, except for the `Name { }` and `with { }` in them (next rule). A
   function's header, with its parameters and result type, is one line
   ending with `{`. A `requires` block is a multi-line construct
   (`requires {`, one rule `name: expression,` per line, `},`) and one
-  blank line follows it. An invariant of a value is a multi-line
+  blank line follows it. An `if` and a `for each` in a function are
+  multi-line constructs like those of an action; the invariants of a loop
+  come first in its block, each a multi-line construct, and one blank
+  line follows the last. An invariant of a value is a multi-line
   construct (`invariant name {`, its expression, `},`) and comes after the
   fields, with one blank line between, as in an aggregate.
 - A `Name { }` literal and a `with { }`, in a command member or in a
@@ -1540,7 +1599,8 @@ declared by reserved kinds are not reported as unknown when used.
   `"approximate": true` (§7.14.7).
 - `rule` is present on `E0310` and `E0311` (§7.19.3): `{ "kind", "name",
   "of" }`, where `kind` is `"invariant"` (`of` is the value) or
-  `"requires"` (`of` is the function called). `example` is present on an
+  `"requires"` (`of` is the function called) or `"loop-invariant"` (`of` is
+  the function that holds the loop). `example` is present on an
   `E0310` whose rule fails only for some inputs: a list of `{ "name",
   "value" }`, the inputs that break the rule in the order of `found`,
   each `value` a string in Entia notation (`"0.0"`, `"\"SEK\""`,
@@ -1630,6 +1690,7 @@ report new diagnostics (for example `E0300` with a different path, §7.12.6).
 | E0249 | type-not-known | 7.17.5 | X1 |
 | E0250 | misplaced-shape | 7.18.2 | X2 |
 | E0251 | requires-without-parameters | 7.19.2 | X3 |
+| E0252 | not-a-var | 7.17.2 | X5 |
 | E0300 | invariant-violated | 7.8 | E2 |
 | E0310 | rule-broken | 7.19.3 | X3 |
 | E0311 | cannot-prove | 7.19.3 | X3 |
@@ -1892,7 +1953,8 @@ Expr     ::= Bool b | Int n | Text s                    -- X1, §7.17; Text: Str
            | Equal (ty : Ty, left, right : Expr) | Not Expr
            | And (left, right) | Or (left, right) | Implies (left, right)
 Function ::= (name, params : [Field], result : Ty, requires : [(name, expr : Expr)], letTypes : [Ty], body : [FnStmt])
-FnStmt   ::= Let (slot : LetIndex, value : Expr)            -- X4, §7.17.2; slots are numbered in the order the lets are written
+FnStmt   ::= Let (slot : LetIndex, value : Expr)            -- X4, §7.17.2; slots are numbered in the order the lets, vars and loops are written; an assignment is a Let on the var's slot
+           | For (slot : LetIndex, from, to : Expr, invariants : [(name, expr : Expr)], body : [FnStmt])   -- X5; invariants omitted when empty, not run
            | If (cond : Expr, then : [FnStmt], otherwise : [FnStmt])   -- `otherwise` is empty without an `else`
            | Return Expr
 Invariant::= (value : ValueIndex, name, expr : Expr)   -- X3, §7.19.1; Param k is the value's field k
@@ -2141,9 +2203,13 @@ that has parameters exits with 2. The compiled module exports each
 function without parameters under its name, like a command (§12.5); the
 `trace` argument is ignored.
 
-The statements of the body run in order (§7.17.2): a `let` evaluates its
-expression; an `if` evaluates its condition and runs its block when it
-is true, or the block of its `else`, if any, when it is false; a `return`
+The statements of the body run in order (§7.17.2): a `let`, a `var` and
+an assignment evaluate their expression, which the name then is; an `if`
+evaluates its condition and runs its block when it is true, or the block
+of its `else`, if any, when it is false; a `for each` evaluates `first`
+and then `last`, once, and runs its block once for every integer from
+`first` to `last`, both included, in order, with the loop's name being
+that integer (no round when `last` is below `first`); a `return`
 evaluates its expression, which is the result of the function, and
 nothing more runs. Each expression is evaluated as §7.17.3 says:
 
@@ -2202,8 +2268,8 @@ audit has nothing to add for a function: no aggregate is involved.
 
 Limits of this milestone: functions are not called from actions or
 commands; there is no order on text and dates, no division or rounding,
-no conditional expression, no loop, and no operations on lists or options
-beyond building and comparing them.
+no conditional expression, no loop over a list, and no operations on
+lists or options beyond building and comparing them.
 
 **[Lean]** `proofs/Entia/Core/Expr.lean` defines the expressions of the
 run form and their evaluation, and proves: `arith_exact` (an arithmetic
@@ -2216,7 +2282,11 @@ the left side decides). For statements (X4) it defines `Block` and
 `evalBlock` and proves `if_true`, `if_false` (an `if` whose block returns
 gives that value, what follows is not run), `if_skipped` (an `if` without
 `else` whose condition is false goes on with what follows), `slot_read`
-(a let is read back) and `call_too_deep` (no depth left is `TooDeep`).
+(a let is read back) and `call_too_deep` (no depth left is `TooDeep`);
+for X5, `if_falls_through` (a block that does not return hands what it
+assigned to what follows), `loop_empty` (no round when the last number is
+below the first), `loop_round` and `loop_returns` (a round is followed by
+the next with the next integer, and a round that returns ends the loop).
 Not stated yet: that a function with a measure (§7.19.6) never reaches
 `TooDeep` by running forever, which is what the measure is for (PLAN.md
 X4); and that an expression the checker

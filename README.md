@@ -46,7 +46,9 @@ expressions; `entia run` also runs a function without parameters; try
 [examples/shapes](examples/shapes)), and X3 (invariants in values and
 `requires` on functions, proved by Z3 when the program is checked), and
 X4 (`if` and early `return` in functions, and functions that call
-themselves; try [examples/fibonacci](examples/fibonacci)). See [PLAN.md](PLAN.md),
+themselves; try [examples/fibonacci](examples/fibonacci)), and X5 (`var`
+and `for each` loops in functions, with loop invariants; try
+[examples/stock](examples/stock)). See [PLAN.md](PLAN.md),
 [SPEC.md](SPEC.md), and [docs/AUTHORING.md](docs/AUTHORING.md).
 
 ## Using the `entia` tool

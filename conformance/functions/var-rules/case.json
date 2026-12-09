@@ -1,0 +1,102 @@
+{
+  "milestone": "X5",
+  "spec": [
+    "7.17.2",
+    "7.17.4",
+    "7.17.5"
+  ],
+  "description": "Only a `var` gets a new value, of its own type; the ends of a loop are `Int`; the loop's name is a let of its body; invariants belong to loops; a function returns on every path.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0240",
+      "file": "afterLoop.entia",
+      "line": 4,
+      "column": 12
+    },
+    {
+      "code": "E0226",
+      "file": "ends.entia",
+      "line": 2,
+      "column": 19
+    },
+    {
+      "code": "E0226",
+      "file": "ends.entia",
+      "line": 2,
+      "column": 27
+    },
+    {
+      "code": "E0100",
+      "file": "invariantOutside.entia",
+      "line": 2,
+      "column": 5
+    },
+    {
+      "code": "E0226",
+      "file": "invariantType.entia",
+      "line": 4,
+      "column": 13
+    },
+    {
+      "code": "E0216",
+      "file": "invariantType.entia",
+      "line": 6,
+      "column": 19
+    },
+    {
+      "code": "E0100",
+      "file": "noTo.entia",
+      "line": 2,
+      "column": 21
+    },
+    {
+      "code": "E0100",
+      "file": "notEveryPath.entia",
+      "line": 6,
+      "column": 1
+    },
+    {
+      "code": "E0100",
+      "file": "onlyInLoop.entia",
+      "line": 5,
+      "column": 1
+    },
+    {
+      "code": "E0226",
+      "file": "otherType.entia",
+      "line": 3,
+      "column": 10
+    },
+    {
+      "code": "E0241",
+      "file": "taken.entia",
+      "line": 3,
+      "column": 14
+    },
+    {
+      "code": "E0252",
+      "file": "toLet.entia",
+      "line": 3,
+      "column": 5
+    },
+    {
+      "code": "E0252",
+      "file": "toLoopName.entia",
+      "line": 3,
+      "column": 9
+    },
+    {
+      "code": "E0252",
+      "file": "toParameter.entia",
+      "line": 2,
+      "column": 5
+    },
+    {
+      "code": "E0240",
+      "file": "toUnknown.entia",
+      "line": 2,
+      "column": 5
+    }
+  ]
+}

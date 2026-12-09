@@ -590,6 +590,25 @@ pub enum Statement {
         name: Name,
         value: ValueExpr,
     },
+    /// `var name := value`: a name that can be assigned again.
+    Var {
+        name: Name,
+        value: ValueExpr,
+    },
+    /// `name := value`.
+    Assign {
+        name: Name,
+        value: ValueExpr,
+    },
+    /// `for each name in from to to { body }`.
+    For {
+        name: Name,
+        from: ValueExpr,
+        to: ValueExpr,
+        /// What every round keeps true (SPEC.md §7.19.7).
+        invariants: Vec<(Name, ValueExpr)>,
+        body: Vec<Statement>,
+    },
     /// `else if` is an `otherwise` that holds one `If`.
     If {
         cond: ValueExpr,
@@ -604,7 +623,22 @@ impl Statement {
     pub fn exprs<'a>(block: &'a [Statement], out: &mut Vec<&'a ValueExpr>) {
         for statement in block {
             match statement {
-                Statement::Let { value, .. } | Statement::Return(value) => out.push(value),
+                Statement::Let { value, .. }
+                | Statement::Var { value, .. }
+                | Statement::Assign { value, .. }
+                | Statement::Return(value) => out.push(value),
+                Statement::For {
+                    from,
+                    to,
+                    invariants,
+                    body,
+                    ..
+                } => {
+                    out.push(from);
+                    out.push(to);
+                    out.extend(invariants.iter().map(|(_, e)| e));
+                    Statement::exprs(body, out);
+                }
                 Statement::If {
                     cond,
                     then,
@@ -620,14 +654,26 @@ impl Statement {
         }
     }
 
-    /// The block returns on every path, nothing follows a statement that
-    /// returns, and every block of an `if` returns (SPEC.md §7.17.2).
-    fn well_formed(block: &[Statement]) -> bool {
-        let returns = |s: &Statement| match s {
-            Statement::Let { .. } => false,
+    /// The statement returns on every path (SPEC.md §7.17.2).
+    fn returns(&self) -> bool {
+        match self {
             Statement::Return(_) => true,
-            Statement::If { otherwise, .. } => otherwise.is_some(),
-        };
+            Statement::If {
+                then,
+                otherwise: Some(otherwise),
+                ..
+            } => Statement::block_returns(then) && Statement::block_returns(otherwise),
+            _ => false,
+        }
+    }
+
+    fn block_returns(block: &[Statement]) -> bool {
+        block.last().is_some_and(Statement::returns)
+    }
+
+    /// Nothing follows a statement that returns, in this block and the
+    /// blocks in it.
+    fn well_formed(block: &[Statement]) -> bool {
         let nested = block.iter().all(|s| match s {
             Statement::If {
                 then, otherwise, ..
@@ -635,9 +681,13 @@ impl Statement {
                 Statement::well_formed(then)
                     && otherwise.as_deref().is_none_or(Statement::well_formed)
             }
+            Statement::For { body, .. } => Statement::well_formed(body),
             _ => true,
         });
-        nested && block.last().is_some_and(returns) && !block[..block.len() - 1].iter().any(returns)
+        nested
+            && !block[..block.len().saturating_sub(1)]
+                .iter()
+                .any(Statement::returns)
     }
 }
 
@@ -762,6 +812,14 @@ impl Lower<'_> {
             .map(|t| self.token_name(&t))
     }
 
+    /// The `n`th lowerName token of a node, counted from 0.
+    fn nth_name(&self, node: &SyntaxNode, n: usize) -> Option<Name> {
+        tokens(node)
+            .filter(|t| t.kind() == SyntaxKind::LowerName)
+            .nth(n)
+            .map(|t| self.token_name(&t))
+    }
+
     fn token_name(&self, token: &SyntaxToken) -> Name {
         Name {
             text: token.text().to_string(),
@@ -875,7 +933,9 @@ impl Lower<'_> {
             }
         }
         match self.statements(node) {
-            Some(body) if Statement::well_formed(&body) => function.body = body,
+            Some(body) if Statement::well_formed(&body) && Statement::block_returns(&body) => {
+                function.body = body
+            }
             _ => function.has_broken_members = true,
         }
         Some(function)
@@ -891,6 +951,40 @@ impl Lower<'_> {
                     name: self.name(&child, SyntaxKind::LowerName)?,
                     value: self.value_expr(&child.children().next()?)?,
                 }),
+                SyntaxKind::FunctionVar => out.push(Statement::Var {
+                    // After the word `var`.
+                    name: self.nth_name(&child, 1)?,
+                    value: self.value_expr(&child.children().next()?)?,
+                }),
+                SyntaxKind::FunctionAssign => out.push(Statement::Assign {
+                    name: self.name(&child, SyntaxKind::LowerName)?,
+                    value: self.value_expr(&child.children().next()?)?,
+                }),
+                SyntaxKind::FunctionFor => {
+                    let mut bounds = child
+                        .children()
+                        .filter(|n| n.kind() == SyntaxKind::ForBound);
+                    out.push(Statement::For {
+                        // After the words `for each`.
+                        name: self.nth_name(&child, 2)?,
+                        from: self.value_expr(&bounds.next()?.children().next()?)?,
+                        to: self.value_expr(&bounds.next()?.children().next()?)?,
+                        invariants: child
+                            .children()
+                            .filter(|n| n.kind() == SyntaxKind::ValueInvariant)
+                            .map(|n| {
+                                let condition = n
+                                    .children()
+                                    .find(|n| n.kind() == SyntaxKind::ValueCondition)?;
+                                Some((
+                                    self.name(&n, SyntaxKind::LowerName)?,
+                                    self.value_expr(&condition.children().next()?)?,
+                                ))
+                            })
+                            .collect::<Option<Vec<_>>>()?,
+                        body: self.statements(&child)?,
+                    })
+                }
                 SyntaxKind::FunctionResult => {
                     out.push(Statement::Return(
                         self.value_expr(&child.children().next()?)?,
@@ -1792,9 +1886,20 @@ mod tests {
         let file = lower_text("function f(): Int {\n    let x := 1,\n}\n");
         assert!(file.function.expect("a function").has_broken_members);
         let file = lower_text(
-            "function f(n: Int): Int {\n    if n > 0 {\n        let x := 1,\n    },\n    return 1,\n}\n",
+            "function f(n: Int): Int {\n    if n > 0 {\n        return 1,\n    } else {\n    },\n}\n",
         );
         assert!(file.function.expect("a function").has_broken_members);
+        let file = lower_text(
+            "function f(n: Int): Int {\n    var x := 0,\n    for each k in 1 to n {\n        \
+             invariant fine {\n            x >= 0,\n        },\n        x := x + k,\n    },\n    return x,\n}\n",
+        );
+        let function = file.function.expect("a function");
+        assert!(!function.has_broken_members);
+        assert!(matches!(
+            &function.body[..],
+            [Statement::Var { .. }, Statement::For { invariants, body, .. }, Statement::Return(_)]
+                if invariants.len() == 1 && matches!(&body[..], [Statement::Assign { .. }])
+        ));
         let file = lower_text(
             "function f(n: Int): Int {\n    if n > 0 {\n        return 1,\n    } else if n < 0 {\n        return 2,\n    } else {\n        return 3,\n    },\n}\n",
         );

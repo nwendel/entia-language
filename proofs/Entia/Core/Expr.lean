@@ -11,7 +11,7 @@ function of the conformance suite and on random expressions.
 TRUSTED DEFINITIONS: `Expr`, `RFunction`, `inRange`, `intArith`, `decUnits`,
 `decScale`, `decMake`, `decArith`, `decNeg`, `decOrder`, `replaceFields`,
 `pickFields`,
-`Block`, `setSlot`, `eval`, `evalBlock`, `runBody`, `callDepth`, `callFn`
+`Block`, `Flow`, `setSlot`, `eval`, `iterate`, `evalBlock`, `runBody`, `callDepth`, `callFn`
 and `runFunction`. They are the meaning of §12.8; review them like spec
 text.
 
@@ -67,15 +67,17 @@ inductive Expr where
   deriving Repr, Inhabited
 
 /-- The statements of a function body, in order (SPEC §7.17.2, §11.3):
-`letS k e rest` names the value of `e` in let slot `k`; `ifS c thn els
-rest` runs `thn` when `c` is true and `els` when it is false, and `rest`
-when the block run did not return; `ret e` returns; `done` is the end of
-a block. -/
+`letS k e rest` puts the value of `e` in let slot `k` (a `let`, a `var` or
+an assignment); `ifS c thn els rest` runs `thn` when `c` is true and `els`
+when it is false, and `rest` when the block run did not return; `loop k a
+b body rest` runs `body` for every integer from `a` to `b`, in slot `k`,
+and then `rest`; `ret e` returns; `done` is the end of a block. -/
 inductive Block where
   | done
   | ret (e : Expr)
   | letS (k : Nat) (e : Expr) (rest : Block)
   | ifS (c : Expr) (thn els rest : Block)
+  | loop (k : Nat) (a b : Expr) (body rest : Block)
   deriving Repr, Inhabited
 
 /-- A function (SPEC §7.17). -/
@@ -295,12 +297,27 @@ def setSlot (lets : List Value) (k : Nat) (v : Value) : List Value :=
   if k < lets.length then lets.set k v
   else lets ++ List.replicate (k - lets.length) Value.none ++ [v]
 
-/-- Runs a block: `some v` when it returned `v`, `none` when it reached its
-end without returning. -/
+/-- How running a block ended: it returned a value, or it reached its end
+with these let slots. -/
+inductive Flow where
+  | returned (v : Value)
+  | next (lets : List Value)
+
+/-- `n` rounds of a loop, the first with the integer `i`: each round gets
+the let slots the one before left, and a round that returns ends the loop. -/
+def iterate (round : List Value → Int → Except Failure Flow) :
+    Nat → Int → List Value → Except Failure Flow
+  | 0, _, lets => .ok (.next lets)
+  | n + 1, i, lets => do
+    match ← round lets i with
+    | .returned v => return .returned v
+    | .next lets => iterate round n (i + 1) lets
+
+/-- Runs a block. -/
 def evalBlock (call : Nat → List Value → Except Failure Value) (params : List Value) :
-    List Value → Block → Except Failure (Option Value)
-  | _, .done => .ok .none
-  | lets, .ret e => do return .some (← eval call params lets e)
+    List Value → Block → Except Failure Flow
+  | lets, .done => .ok (.next lets)
+  | lets, .ret e => do return .returned (← eval call params lets e)
   | lets, .letS k e rest => do
     let v ← eval call params lets e
     evalBlock call params (setSlot lets k v) rest
@@ -308,19 +325,30 @@ def evalBlock (call : Nat → List Value → Except Failure Value) (params : Lis
     match ← eval call params lets c with
     | .bool true =>
       match ← evalBlock call params lets thn with
-      | .some v => return .some v
-      | .none => evalBlock call params lets rest
+      | .returned v => return .returned v
+      | .next lets => evalBlock call params lets rest
     | .bool false =>
       match ← evalBlock call params lets els with
-      | .some v => return .some v
-      | .none => evalBlock call params lets rest
+      | .returned v => return .returned v
+      | .next lets => evalBlock call params lets rest
     | _ => .error stuck
+  -- Both ends are evaluated once, before the first round.
+  | lets, .loop k a b body rest => do
+    let first ← eval call params lets a
+    let last ← eval call params lets b
+    match first, last with
+    | .int x, .int y =>
+      match ← iterate (fun lets i => evalBlock call params (setSlot lets k (.int i)) body)
+          (y - x + 1).toNat x lets with
+      | .returned v => return .returned v
+      | .next lets => evalBlock call params lets rest
+    | _, _ => .error stuck
 
 def runBody (call : Nat → List Value → Except Failure Value) (f : RFunction)
     (args : List Value) : Except Failure Value := do
   match ← evalBlock call args [] f.body with
-  | .some v => .ok v
-  | .none => .error stuck
+  | .returned v => .ok v
+  | .next _ => .error stuck
 
 /-- How deep calls may nest (SPEC §12.8). -/
 def callDepth : Nat := 1000
@@ -433,8 +461,8 @@ block returns, so does the `if`: what follows is not run. -/
 theorem if_true (call : Nat → List Value → Except Failure Value) (params lets : List Value)
     (c : Expr) (thn els rest : Block) (v : Value)
     (hc : eval call params lets c = .ok (.bool true))
-    (ht : evalBlock call params lets thn = .ok (some v)) :
-    evalBlock call params lets (.ifS c thn els rest) = .ok (some v) := by
+    (ht : evalBlock call params lets thn = .ok (.returned v)) :
+    evalBlock call params lets (.ifS c thn els rest) = .ok (.returned v) := by
   simp [evalBlock, hc, ht, bind, Except.bind, pure, Except.pure]
 
 /-- An `if` whose condition is false runs its `else` block, and when that
@@ -442,17 +470,48 @@ block returns, so does the `if`. -/
 theorem if_false (call : Nat → List Value → Except Failure Value) (params lets : List Value)
     (c : Expr) (thn els rest : Block) (v : Value)
     (hc : eval call params lets c = .ok (.bool false))
-    (he : evalBlock call params lets els = .ok (some v)) :
-    evalBlock call params lets (.ifS c thn els rest) = .ok (some v) := by
+    (he : evalBlock call params lets els = .ok (.returned v)) :
+    evalBlock call params lets (.ifS c thn els rest) = .ok (.returned v) := by
   simp [evalBlock, hc, he, bind, Except.bind, pure, Except.pure]
 
 /-- An `if` without `else` whose condition is false goes on with what
-follows it. -/
+follows it, the let slots unchanged. -/
 theorem if_skipped (call : Nat → List Value → Except Failure Value) (params lets : List Value)
     (c : Expr) (thn rest : Block)
     (hc : eval call params lets c = .ok (.bool false)) :
     evalBlock call params lets (.ifS c thn .done rest) = evalBlock call params lets rest := by
   simp [evalBlock, hc, bind, Except.bind]
+
+/-- A block that does not return hands its let slots, so also what it
+assigned, to what follows the `if`. -/
+theorem if_falls_through (call : Nat → List Value → Except Failure Value)
+    (params lets after : List Value) (c : Expr) (thn els rest : Block)
+    (hc : eval call params lets c = .ok (.bool true))
+    (ht : evalBlock call params lets thn = .ok (.next after)) :
+    evalBlock call params lets (.ifS c thn els rest) = evalBlock call params after rest := by
+  simp [evalBlock, hc, ht, bind, Except.bind]
+
+/-- A loop whose last number is below its first runs no round. -/
+theorem loop_empty (call : Nat → List Value → Except Failure Value) (params lets : List Value)
+    (k : Nat) (a b : Expr) (body rest : Block) (x y : Int)
+    (ha : eval call params lets a = .ok (.int x)) (hb : eval call params lets b = .ok (.int y))
+    (h : y < x) :
+    evalBlock call params lets (.loop k a b body rest) = evalBlock call params lets rest := by
+  have : (y - x + 1).toNat = 0 := by omega
+  simp [evalBlock, ha, hb, this, iterate, bind, Except.bind]
+
+/-- A round that does not return is followed by the next round, with the
+next integer and the let slots the round left. -/
+theorem loop_round (round : List Value → Int → Except Failure Flow) (n : Nat) (i : Int)
+    (lets after : List Value) (h : round lets i = .ok (.next after)) :
+    iterate round (n + 1) i lets = iterate round n (i + 1) after := by
+  simp [iterate, h, bind, Except.bind]
+
+/-- A round that returns ends the loop with that value. -/
+theorem loop_returns (round : List Value → Int → Except Failure Flow) (n : Nat) (i : Int)
+    (lets : List Value) (v : Value) (h : round lets i = .ok (.returned v)) :
+    iterate round (n + 1) i lets = .ok (.returned v) := by
+  simp [iterate, h, bind, Except.bind, pure, Except.pure]
 
 /-- A let is read back from its slot. -/
 theorem slot_read (lets : List Value) (k : Nat) (v : Value) : (setSlot lets k v)[k]? = some v := by

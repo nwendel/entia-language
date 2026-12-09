@@ -1,0 +1,6 @@
+function invariantOutside(): Int {
+    invariant fine {
+        true,
+    },
+    return 1,
+}

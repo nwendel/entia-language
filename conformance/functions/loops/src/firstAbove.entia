@@ -1,0 +1,10 @@
+function firstAbove(limit: Int): Int {
+    var total := 0,
+    for each k in 1 to 1000 {
+        total := total + k,
+        if total > limit {
+            return k,
+        },
+    },
+    return 0,
+}

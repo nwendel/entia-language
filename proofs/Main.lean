@@ -481,6 +481,11 @@ partial def block (inp : Input) : List Json → Except String Block
       let i ← field j "if"
       return .ifS (← expr inp (← field i "cond")) (← block inp (← arr (← field i "then")))
         (← block inp (← arr (← field i "otherwise"))) (← block inp rest)) <|>
+    (do
+      let f ← field j "for"
+      return .loop (← nat (← field f "slot")) (← expr inp (← field f "from"))
+        (← expr inp (← field f "to")) (← block inp (← arr (← field f "body")))
+        (← block inp rest)) <|>
     throw s!"not a statement: {j.compress}"
 
 def function (inp : Input) (j : Json) : Except String RFunction := do

@@ -1,0 +1,5 @@
+function noTo(): Int {
+    for each k in 1 {
+    },
+    return 1,
+}

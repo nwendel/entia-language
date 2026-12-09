@@ -1,0 +1,33 @@
+{
+  "milestone": "X5",
+  "spec": [
+    "7.19.7"
+  ],
+  "description": "An invariant of a loop holds before the first round and is kept by every round; after the loop it is known, with the loop's name the last number.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "demo",
+      "trace": false,
+      "output": {
+        "function": "demo",
+        "result": "ok",
+        "value": {
+          "count": 1
+        }
+      }
+    },
+    {
+      "command": "restocked",
+      "trace": false,
+      "output": {
+        "function": "restocked",
+        "result": "ok",
+        "value": {
+          "count": 5
+        }
+      }
+    }
+  ]
+}

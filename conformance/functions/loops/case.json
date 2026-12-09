@@ -1,0 +1,100 @@
+{
+  "milestone": "X5",
+  "spec": [
+    "7.17.2",
+    "12.8"
+  ],
+  "description": "`var`, assignment and `for each name in first to last`: the rounds run in order, both ends are evaluated once, a `return` in a round ends the function, and a failure ends the run.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "tenth",
+      "trace": false,
+      "output": {
+        "function": "tenth",
+        "result": "ok",
+        "value": 55
+      }
+    },
+    {
+      "command": "ninety",
+      "trace": false,
+      "output": {
+        "function": "ninety",
+        "result": "ok",
+        "value": 2880067194370816120
+      }
+    },
+    {
+      "command": "tooBig",
+      "trace": false,
+      "output": {
+        "function": "tooBig",
+        "result": "failed",
+        "failure": {
+          "name": "Overflow"
+        }
+      }
+    },
+    {
+      "command": "sums",
+      "trace": false,
+      "output": {
+        "function": "sums",
+        "result": "ok",
+        "value": [
+          5050,
+          5,
+          0,
+          0,
+          0
+        ]
+      }
+    },
+    {
+      "command": "found",
+      "trace": false,
+      "output": {
+        "function": "found",
+        "result": "ok",
+        "value": [
+          5,
+          1,
+          0
+        ]
+      }
+    },
+    {
+      "command": "triangle",
+      "trace": false,
+      "output": {
+        "function": "triangle",
+        "result": "ok",
+        "value": 55
+      }
+    },
+    {
+      "command": "largestOf",
+      "trace": false,
+      "output": {
+        "function": "largestOf",
+        "result": "ok",
+        "value": [
+          3,
+          3,
+          3
+        ]
+      }
+    },
+    {
+      "command": "endsOnce",
+      "trace": false,
+      "output": {
+        "function": "endsOnce",
+        "result": "ok",
+        "value": 3
+      }
+    }
+  ]
+}

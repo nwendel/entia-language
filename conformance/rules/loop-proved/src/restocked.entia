@@ -1,0 +1,5 @@
+function restocked(): Stock {
+    return restock(Stock {
+        count := 1,
+    }, 4),
+}
