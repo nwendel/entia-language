@@ -263,6 +263,24 @@ pub struct Related {
     pub message: String,
 }
 
+/// The rule an `E0310` or `E0311` is about (SPEC.md §10.1).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Rule {
+    /// `"invariant"` of a value or `"requires"` of a function.
+    pub kind: &'static str,
+    pub name: String,
+    /// The value or the function that states the rule.
+    pub of: String,
+}
+
+/// One input of the example that breaks a rule (SPEC.md §10.1).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ExampleValue {
+    pub name: String,
+    /// The value as Entia writes it.
+    pub value: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Diagnostic {
     pub code: &'static str,
@@ -286,6 +304,13 @@ pub struct Diagnostic {
     /// capped counts may allow a path no real run has (SPEC.md §7.14.7).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub approximate: bool,
+    /// The rule of an `E0310` or `E0311`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rule: Option<Rule>,
+    /// The inputs that break the rule of an `E0310`; absent when the
+    /// rule is broken whatever the inputs are.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub example: Vec<ExampleValue>,
 }
 
 impl Diagnostic {
@@ -308,6 +333,8 @@ impl Diagnostic {
             related: Vec::new(),
             path: None,
             approximate: false,
+            rule: None,
+            example: Vec::new(),
         }
     }
 
@@ -318,6 +345,12 @@ impl Diagnostic {
 
     pub fn approximate(mut self, approximate: bool) -> Self {
         self.approximate = approximate;
+        self
+    }
+
+    pub fn with_rule(mut self, rule: Rule, example: Vec<ExampleValue>) -> Self {
+        self.rule = Some(rule);
+        self.example = example;
         self
     }
 

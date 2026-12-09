@@ -1477,13 +1477,21 @@ declared by reserved kinds are not reported as unknown when used.
 - `verdict` is `"rejected"` when any diagnostic has severity `"error"`,
   otherwise `"accepted"`.
 - `file` is relative to `<dir>`, using `/` separators.
-- `expected`, `found`, `fix`, `related`, `path` are optional. `path` is the
+- `expected`, `found`, `fix`, `related`, `path`, `rule`, `example` are
+  optional. `path` is the
   counterexample for `E0300`: a list of steps `{ "action", "moves": [ {
   "dimension", "from", "to", "via" } ] }` (§7.8.1; `from` is absent in the
   moves of a creating `new` action; `via` is present only on a move a
   private action wrote, §7.13.5). A change of an owned list has `list` and
   `entities` as well, and an `E0300` through owned lists has
   `"approximate": true` (§7.14.7).
+- `rule` is present on `E0310` and `E0311` (§7.19.3): `{ "kind", "name",
+  "of" }`, where `kind` is `"invariant"` (`of` is the value) or
+  `"requires"` (`of` is the function called). `example` is present on an
+  `E0310` whose rule fails only for some inputs: a list of `{ "name",
+  "value" }`, the inputs that break the rule in the order of `found`,
+  each `value` a string in Entia notation (`"0.0"`, `"\"SEK\""`,
+  `"true"`). `found` and the message keep the same example as text.
 - `fix` is `{ "title", "edits": [ { "span", "text" } ], "files": [ {
   "file", "text" } ] }`: replacing each span (in the diagnostic's file) by
   its text and creating each file (its path relative to `<dir>`, `/`

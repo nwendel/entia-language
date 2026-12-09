@@ -378,6 +378,9 @@ function add(a: Money, b: Money): Money {
   add(a, b).amount > 0` is fine; without the first part it is not).
 - `E0310` means it can be false and shows values that break it. Fix the
   code, or add a rule to `requires` so that callers must rule the case out.
+- In `--format json` both errors carry `rule` (`kind`, `name`, `of`), and
+  `E0310` carries `example`, the inputs that break the rule as `name` /
+  `value` pairs.
 - `E0311` means it could not be proved. State the missing fact in a
   `requires` or as an invariant of a value the code reads.
 - A command cannot build a value that has invariants yet; use a function.

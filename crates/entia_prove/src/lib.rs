@@ -13,7 +13,7 @@
 
 use entia_check::core::Ty;
 use entia_check::run::{ArithOp, Expr, Function, OrderOp, Program, Requires};
-use entia_diagnostics::{Code, Diagnostic, Span};
+use entia_diagnostics::{Code, Diagnostic, ExampleValue, Rule, Span};
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
@@ -511,7 +511,7 @@ fn shown_value(value: &str) -> String {
 
 impl Unit<'_> {
     /// The parameters of a model, as `name = value`, at most six.
-    fn example(&self, model: &str) -> String {
+    fn example(&self, model: &str) -> Vec<ExampleValue> {
         let mut parts = Vec::new();
         for (constant, name) in &self.shown {
             let Some(value) = model_value(model, constant) else {
@@ -531,12 +531,15 @@ impl Unit<'_> {
                 },
                 _ => shown_value(value),
             };
-            parts.push(format!("{name} = {value}"));
+            parts.push(ExampleValue {
+                name: name.clone(),
+                value,
+            });
             if parts.len() == 6 {
                 break;
             }
         }
-        parts.join(", ")
+        parts
     }
 
     fn is_text(&self, constant: &str) -> bool {
@@ -597,11 +600,28 @@ fn prove_subject(program: &Program, subject: &Subject<'_>, out: &mut Vec<Diagnos
             }
             Goal::Requires { function, name } => format!("the rule `{name}` of `{function}`"),
         };
+        let rule = match &obligation.goal {
+            Goal::Invariant { value, name } => Rule {
+                kind: "invariant",
+                name: name.clone(),
+                of: value.clone(),
+            },
+            Goal::Requires { function, name } => Rule {
+                kind: "requires",
+                name: name.clone(),
+                of: function.clone(),
+            },
+        };
         let span = subject.sites[obligation.site];
         match solve(&script) {
             Answer::Proved => {}
             Answer::Broken(model) if !unit.approximate => {
-                let example = unit.example(&model);
+                let values = unit.example(&model);
+                let example = values
+                    .iter()
+                    .map(|v| format!("{} = {}", v.name, v.value))
+                    .collect::<Vec<_>>()
+                    .join(", ");
                 let message = match example.is_empty() {
                     true => format!("{what} does not hold here"),
                     false => format!("{what} does not hold here when {example}"),
@@ -610,17 +630,20 @@ fn prove_subject(program: &Program, subject: &Subject<'_>, out: &mut Vec<Diagnos
                 if !example.is_empty() {
                     diagnostic = diagnostic.with_found(example);
                 }
-                out.push(diagnostic);
+                out.push(diagnostic.with_rule(rule, values));
             }
-            Answer::Broken(_) | Answer::Unknown => out.push(Diagnostic::new(
-                Code::CannotProve,
-                subject.path,
-                span,
-                format!(
-                    "cannot prove that {what} holds here; state what makes it true in a \
-                     `requires`, or in an invariant of a value it reads"
-                ),
-            )),
+            Answer::Broken(_) | Answer::Unknown => out.push(
+                Diagnostic::new(
+                    Code::CannotProve,
+                    subject.path,
+                    span,
+                    format!(
+                        "cannot prove that {what} holds here; state what makes it true in a \
+                         `requires`, or in an invariant of a value it reads"
+                    ),
+                )
+                .with_rule(rule, Vec::new()),
+            ),
         }
     }
 }

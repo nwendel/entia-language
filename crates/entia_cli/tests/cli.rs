@@ -339,3 +339,28 @@ fn run_runs_a_function_without_parameters() {
         "{\"function\":\"tooBig\",\"result\":\"failed\",\"failure\":{\"name\":\"Overflow\"}}"
     );
 }
+
+/// SPEC.md §10.1: a proof error names its rule and gives the breaking
+/// inputs as fields.
+#[cfg(feature = "prover")]
+#[test]
+fn proof_errors_carry_rule_and_example() {
+    let (code, out) = entia(&["check", &example("money-errors"), "--format", "json"]);
+    assert_eq!(code, 1, "{out}");
+    let compact: String = out.split_whitespace().collect();
+    assert!(
+        compact
+            .contains("\"rule\":{\"kind\":\"requires\",\"name\":\"sameCurrency\",\"of\":\"add\"}"),
+        "{out}"
+    );
+    assert!(
+        compact.contains(
+            "\"rule\":{\"kind\":\"invariant\",\"name\":\"notNegative\",\"of\":\"Money\"}"
+        ),
+        "{out}"
+    );
+    assert!(
+        compact.contains("\"example\":[{\"name\":\"a.amount\",\"value\":\"0.0\"}"),
+        "{out}"
+    );
+}
