@@ -64,7 +64,8 @@ change; the principles above are what a change is judged against.
   imperative piece has exactly one job (update functions are the only writers
   of UI state; commands coordinate; pure functions compute). Explicit code
   over generation; roughly 70% declarative and 30% imperative.
-- **No second way in.** No macros, no operator overloading, no build-time
+- **No second way in.** No macros, no new operators (the existing ones can
+  be defined for your own types, 2026-12-09), no build-time
   code, one canonical formatter, and no abbreviations in names (word-list
   checked, small sanctioned list: id, url, http).
 - **Enforcement order.** Unrepresentable by types, then proven over the
@@ -630,7 +631,9 @@ rest is decided and not yet in SPEC:
   C-style operators" rule is about cryptic ones like `??`. `<>` for not
   equal is Claude's pick.
 - **Operations on values are named functions** (Niklas), not `+` on values:
-  `total := add(price, fee)`. No operator overloading stays. A function
+  `total := add(price, fee)`. No operator overloading stays. (Replaced
+  2026-12-09: operators can be defined, see "Operators, intrinsics and
+  the standard library".) A function
   states what it needs (`requires a.currency = b.currency`) and the
   compiler proves it at every call, so a currency mismatch is a build
   error. The `function` syntax is still to be designed.
@@ -822,6 +825,179 @@ Niklas as a question):
 - Lean: `proofs/Entia/Core/Expr.lean` is the reference evaluator; the
   WebAssembly output is compared with it on every conformance function
   and on random functions (`expr_differential.rs`).
+
+### Operators, intrinsics and the standard library (discussed 2026-12-09)
+
+Design only: nothing here is in SPEC or implemented. It replaces "operations
+on values are named functions, no operator overloading" from 2026-12-08.
+Each point says who settled it. "Niklas" means he decided it; "Claude's
+pick" means it was shown to him and not objected to; "open" means not
+settled.
+
+**Operators are functions**
+
+- **An operator is a function whose name is in quotes** (Niklas, decided).
+  A quoted name is used between or in front of values, a plain name is
+  called with parentheses, so `"not"` and `not(...)` can be told apart.
+
+  ```
+  function "+"(a: Money, b: Money): Money {
+      requires {
+          sameCurrency: a.currency = b.currency
+      }
+
+      return Money {
+          amount := a.amount + b.amount
+          currency := a.currency
+      }
+  }
+
+  let total := price + fee
+  ```
+
+  `requires` is proved at every use, like any call. Errors name the rule
+  "of `+` on Money".
+- **Only operators the language already has may be quoted** (agreed with
+  Niklas; he pointed out that new word operators would also change where a
+  line ends). No `"plus"`, no new symbols such as `<+>`. Binding strength
+  and line continuation stay fixed by the language.
+- **Which ones you may define** (Claude's pick): any of them, when at
+  least one side is your own type. What `+` means between two `Int`s or
+  `and` between two `Bool`s can never be changed. `and`, `or` and
+  `implies` skip their right side only in the built-in `Bool` form (the
+  proofs use the left side as a fact); your own `"and"` on your own type
+  is an ordinary function that works out both sides.
+- **`"="` and `"<>"` are fixed** (Niklas: `=` on values is built in). The
+  standard library declares them once for every value, so a second `"="`
+  for your value clashes. Proofs, `key` and `unique` rely on equal meaning
+  the same. For a looser comparison write a named function.
+- An operator has no second, named form (Claude's pick): once `"+"` exists
+  for Money there is no `add(price, fee)` unless you write that too.
+
+**`intrinsic` and a standard library written in Entia**
+
+- **The standard library declares every built-in type, operator and
+  function in Entia** (Niklas's idea), so everything usable is listed in
+  one readable place.
+- **`intrinsic` goes first, before the declaration** (Niklas, decided;
+  he first chose "in the body" and then changed it). It means the
+  compiler supplies what would normally stand between the braces. The
+  word is his choice (over `builtin`, `native`, `provided`), because it
+  is closely tied to the compiler.
+- **Braces are always written, also when empty** (Niklas, decided). The
+  only content allowed is rules such as `requires`.
+- **Only the standard library may write `intrinsic`** (Niklas, decided).
+
+  ```
+  intrinsic function "+"(a: Int, b: Int): Int {
+  }
+
+  intrinsic function "/"(a: Decimal, b: Decimal): Decimal {
+      requires {
+          notZero: b <> 0
+      }
+  }
+
+  intrinsic value Int {
+  }
+  ```
+
+**Kinds as built-in shapes**
+
+- **Built-in shapes name the kinds** (Niklas's idea), fitted by the
+  compiler by what a thing is, not by its fields. **`Type` is above all of
+  them, and every aggregate is also an entity** (Niklas, decided):
+
+  ```
+  Type
+  ├── Value
+  └── Entity
+      └── Aggregate
+  ```
+
+  `"="` is declared for `Value`, so entities and aggregates cannot be
+  compared with it; compare keys or use a quantifier.
+
+**Stand-in types**
+
+- **Functions with stand-in types are allowed in your own programs**, not
+  only in the standard library (Niklas, decided). A stand-in may be
+  limited by a built-in shape or one of your own:
+
+  ```
+  function longestName<Item: Named>(items: List<Item>): Option<Item> {
+      ...
+  }
+  ```
+
+  No limit means `Type`. Inside the body only what the limit promises can
+  be used.
+- **Spelling: angle brackets, `<Item: Entity>`** (Claude's pick, used in
+  every example; **open**, Niklas has not confirmed). It matches
+  `List<String>`. Alternatives shown: `right: same as left` (cannot name a
+  list's item type) and a `for any Thing: Value` line before the function.
+- With stand-ins, "both sides are the same value type" is said in the
+  declaration:
+
+  ```
+  intrinsic function "="<Thing: Value>(left: Thing, right: Thing): Bool {
+  }
+  ```
+
+**`List` and `Option`**
+
+- **Declared with the word `type`** (Niklas, decided; replaces the working
+  word `container`), because they are not fixed to one kind. Only the
+  standard library declares a bare `type`:
+
+  ```
+  intrinsic type List<Item> {
+  }
+
+  intrinsic type Option<Item> {
+  }
+  ```
+
+- A `List` or `Option` of values is a value; one of entities is not
+  (Claude's pick), so `order.tags = other.tags` works and
+  `order.lines = other.lines` is a build error.
+- **`List` stays the one spelling for both** (Niklas, tentative: "for now,
+  but I am uncertain"). The alternative was a separate name for an
+  aggregate's own entities (`Entities<OrderLine>`). Look at it again with
+  the entity work.
+- Things can be declared for lists of entities only, such as the indexer
+  (Niklas's example):
+
+  ```
+  intrinsic function "[]"<Item: Entity>(items: List<Item>, key: Key<Item>): Item {
+  }
+  ```
+
+**Keys**
+
+- **`Key<Item>` is the type of an entity's key** (Niklas's form, over
+  `key of Item`), allowed only for entities and aggregates.
+- **`Key<OrderLine>` is its own type** (Niklas, decided on a card): a
+  plain `String` or a `Key<Customer>` does not fit where a
+  `Key<OrderLine>` is expected, so ids of different things cannot be mixed
+  up. **Open** (mechanics, with the entity work): how key fields and
+  references are typed, and how a literal or outside text becomes a key.
+- **What may be a key** (Niklas, confirmed): `String`, `Int`, `Date`, or a
+  value made only of those, as decided 2026-12-08. An `Option` of such a
+  thing may be part of a compound key (`none` equals `none`), but the key
+  as a whole cannot be an `Option`. A `List` can never be in a key.
+- This rule could get its own built-in shape under `Value` (working name
+  `Plain`, Claude's suggestion, **open**), which `key` and `unique` would
+  require.
+
+**Open**
+
+- Confirm angle brackets for stand-ins.
+- `List` for both values and entities, or a second name.
+- Values with stand-ins (`value Pair<Left: Value, Right: Value>`): follows
+  naturally, not asked for yet. A value can hold only values; to pair a
+  value with an entity, hold the entity's `Key<...>`.
+- The `Key` mechanics above, and the name `Plain`.
 
 ## Permissions and identity
 
