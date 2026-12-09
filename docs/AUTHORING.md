@@ -451,8 +451,12 @@ proved at every `+`, as for a call.
 - Only these operators can be declared. `=` and `<>` are the same for
   every value; write a function for another kind of equal. No new
   operators (`E0253`).
-- At least one parameter is a value of your program: `+` between two
-  `Int`s cannot be changed (`E0254`). No `List`, `Option` or shape
+- At least one parameter is a value of your program (`E0254`). What the
+  standard library declares, like `+` between two `Int`s, cannot be
+  declared again (`E0200`). The folder `standard` of the language lists
+  it all, one file each, such as `standard/Int.plus.Int.entia`; those
+  files start with `intrinsic`, a word only they may use (`E0256` in a
+  program). No `List`, `Option` or shape
   parameters yet.
 - Several operators may share an operator when their parameter types
   differ (`Money.times.Int`, `Money.times.Decimal`, `Int.times.Money`).

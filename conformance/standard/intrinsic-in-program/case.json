@@ -1,0 +1,41 @@
+{
+  "milestone": "X7",
+  "spec": [
+    "7.21.1",
+    "7.21.2"
+  ],
+  "description": "`intrinsic` before a value, an operator or a function of a program is rejected at the word; a statement in an intrinsic is a syntax error; `intrinsic` is still a name elsewhere.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0256",
+      "file": "Money.entia",
+      "line": 2,
+      "column": 1
+    },
+    {
+      "code": "E0256",
+      "file": "Weight.plus.Weight.entia",
+      "line": 1,
+      "column": 1
+    },
+    {
+      "code": "E0256",
+      "file": "thrice.entia",
+      "line": 1,
+      "column": 1
+    },
+    {
+      "code": "E0100",
+      "file": "thrice.entia",
+      "line": 2,
+      "column": 5
+    },
+    {
+      "code": "E0256",
+      "file": "twice.entia",
+      "line": 1,
+      "column": 1
+    }
+  ]
+}

@@ -29,7 +29,8 @@ proved when the program is checked (§7.19), **X4** `if` with early
 (§7.17.2, §7.19.6), **X5** `var`, assignment and `for each` loops over a
 range of integers in functions, with loop invariants (§7.17.2, §7.19.7),
 **X6** operators of the program: `operator "+"(a: Money, b: Money)`
-(§7.20).
+(§7.20), **X7** the standard library: the built-in types and operators
+written in Entia with `intrinsic` (§7.21).
 
 Naming (Niklas, 2026-11-30): an **aggregate** is the unit that is loaded,
 saved and checked as a whole; it has its own file, its actions and its
@@ -130,6 +131,9 @@ declaration   = value_decl | entity_decl | aggregate_decl | action_decl
               | function_decl                                   (* X1, §7.17 *)
               | shape_decl                                      (* X2, §7.18 *)
               | operator_decl ;                                 (* X6, §7.20 *)
+(* X7, §7.21: in the standard library a value_decl, an operator_decl or a
+   function_decl may begin with "intrinsic"; an intrinsic operator_decl
+   or function_decl has an empty block. *)
 
 value_decl    = "value" UpperName "{" { value_member NL } "}" ;
 value_member  = field
@@ -1604,6 +1608,71 @@ name of the member whose file comes first in path order, with the others
 in `related`. These cycles are looked for in programs whose functions and
 operators have no other diagnostic.
 
+7.21 **The standard library (decided 2026-12-09, X7).** What Entia
+provides is itself written in Entia, in the folder `standard` of the
+language: one declaration per file, the file named after it as in a
+program (§1.3, §7.20.2). The files are part of the `entia` tool. A
+program never names the folder and has nothing to import: everything in
+it is in scope in every program.
+
+7.21.1 **`intrinsic`.** A declaration that begins with the word
+`intrinsic` is provided by the compiler. It states the name and, for an
+operator or a function, the parameters and the result, and has no body:
+its braces are always written and are empty.
+
+```entia
+/// A whole number from -9223372036854775808 to 9223372036854775807.
+intrinsic value Int {
+}
+```
+
+```entia
+/// The sum. The run fails with `Overflow` when the result does not fit.
+intrinsic operator "+"(a: Int, b: Int): Int {
+}
+```
+
+`intrinsic` stands before `value`, `operator` or `function`. An intrinsic
+operator or function may hold a `requires` block (§7.19.2) and nothing
+else; a statement there is `E0100`, at the statement. An intrinsic value
+has no members. `intrinsic` is a word only at the start of a declaration
+(§2): elsewhere it is a name.
+
+7.21.2 **Only the standard library.** `intrinsic` in a file of a program
+is `E0256 intrinsic-outside-standard`, at the word. The declaration is
+not checked further.
+
+7.21.3 **What the standard library declares.** As of X7:
+
+- the types `Bool`, `Int`, `Decimal`, `String`, `Date` and `Instant`
+  (§5.1), each an `intrinsic value`;
+- on `Int` and on `Decimal`, each with both parameters of that type: `+`,
+  `-`, `*`, `-` with one parameter, `<`, `<=`, `>` and `>=` (§7.17.3,
+  §7.17.5);
+- on `Bool`: `not`, `and`, `or` and `implies` (§7.17.3). With these, the
+  right operand is skipped as §7.17.3 says; an operator of a program is
+  different (§7.20.4).
+
+`=` and `<>` (the same for every value, §7.20.1), `List` and `Option`
+need a declaration that stands for any type and are declared with
+stand-in types (X8); until then the compiler provides them without a
+file.
+
+A program cannot declare what the standard library declares: an operator
+whose name (§7.20.2) is that of a file of the standard library is `E0200`,
+at the quoted operator, naming the file; this comes before `E0254`. A
+declaration named like a built-in type is `E0200` as before (§6.1).
+
+7.21.4 **The files and the compiler agree.** The compiler holds the
+meaning of each intrinsic declaration; the file holds its name, its types
+and its description. The two are kept the same by a test of the compiler:
+every file parses without a diagnostic, is in the canonical layout (§8),
+declares something the compiler provides with exactly those types, and
+everything the compiler provides under §7.21.3 has its file. As of X7 the
+compiler does not yet read the types of the built-in operators from the
+files when it checks a program; it does so once the standard library also
+holds declarations with a body (X8).
+
 ## 8. Formatting
 
 8.1 `entia format [<path>...]` rewrites each `.entia` file (directories are
@@ -1851,6 +1920,7 @@ report new diagnostics (for example `E0300` with a different path, §7.12.6).
 | E0253 | unknown-operator | 7.20.1 | X6 |
 | E0254 | operator-parameters | 7.20.3 | X6 |
 | E0255 | operator-not-declared | 7.20.4 | X6 |
+| E0256 | intrinsic-outside-standard | 7.21.2 | X7 |
 | E0300 | invariant-violated | 7.8 | E2 |
 | E0310 | rule-broken | 7.19.3 | X3 |
 | E0311 | cannot-prove | 7.19.3 | X3 |

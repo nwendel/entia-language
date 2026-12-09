@@ -11,6 +11,7 @@ mod functions;
 pub mod lower;
 pub mod model;
 pub mod run;
+pub mod standard;
 
 use entia_diagnostics::{Code, Diagnostic, Fix, Span};
 use entia_syntax::ast::{Decl, DeclKind, Dimension, Expr, Field, Name, SourceFile, TypeRef};
@@ -66,6 +67,7 @@ pub(crate) fn typed_functions(files: &[File<'_>]) -> (Vec<run::Function>, Vec<ru
 
 pub fn check(files: &[File<'_>]) -> Vec<Diagnostic> {
     let mut checker = checker();
+    checker.intrinsics(files);
     checker.declare(files);
     for file in files {
         if let Some(decl) = &file.syntax.decl {
@@ -195,6 +197,33 @@ impl<'a> Checker<'a> {
             .with_found(name.text.clone())
             .with_related(path, first, "first declared here"),
         );
+    }
+
+    // ---- intrinsic (SPEC.md §7.21.2) -------------------------------------
+
+    /// `intrinsic` is for the standard library: a program has no way to
+    /// say what the compiler provides.
+    fn intrinsics(&mut self, files: &[File<'a>]) {
+        for file in files {
+            let span = match (&file.syntax.decl, &file.syntax.function) {
+                (Some(decl), _) => decl.intrinsic,
+                (None, Some(function)) => function.intrinsic,
+                _ => None,
+            };
+            if let Some(span) = span {
+                self.report(
+                    Diagnostic::new(
+                        Code::IntrinsicOutsideStandard,
+                        file.path,
+                        span,
+                        "`intrinsic` marks what the compiler itself provides, and only the \
+                         standard library can use it; remove the word and write the \
+                         declaration in full",
+                    )
+                    .with_found("intrinsic"),
+                );
+            }
+        }
     }
 
     // ---- declarations (SPEC.md §1.3, §6.1) ------------------------------

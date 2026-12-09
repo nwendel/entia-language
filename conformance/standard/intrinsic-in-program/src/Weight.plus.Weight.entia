@@ -1,0 +1,2 @@
+intrinsic operator "+"(a: Weight, b: Weight): Weight {
+}

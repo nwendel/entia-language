@@ -184,6 +184,8 @@ pub struct ValueInvariant {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Decl {
     pub kind: DeclKind,
+    /// The word `intrinsic` before the declaration (SPEC.md §7.21).
+    pub intrinsic: Option<Span>,
     /// `None` when the name had a syntax error (the declaration is then not
     /// declared, SPEC.md §3.4).
     pub name: Option<Name>,
@@ -752,6 +754,8 @@ pub struct Function {
     /// The operator between the quotes of `operator "+"(...)`, at the
     /// quoted operator; `None` for a function.
     pub operator: Option<Name>,
+    /// The word `intrinsic` before the declaration (SPEC.md §7.21).
+    pub intrinsic: Option<Span>,
     pub params: Vec<Param>,
     pub result: TypeRef,
     /// The `requires name: expression` lines (SPEC.md §7.19.2).
@@ -884,9 +888,18 @@ impl Lower<'_> {
         }
     }
 
+    /// The word `intrinsic` when the declaration starts with it.
+    fn intrinsic(&self, node: &SyntaxNode) -> Option<Span> {
+        tokens(node)
+            .find(|t| !t.kind().is_trivia())
+            .filter(|t| t.kind() == SyntaxKind::LowerName && t.text() == "intrinsic")
+            .map(|t| self.index.span(t.text_range()))
+    }
+
     fn decl(&self, node: &SyntaxNode, kind: DeclKind) -> Decl {
         let mut decl = Decl {
             kind,
+            intrinsic: self.intrinsic(node),
             name: self.name(node, SyntaxKind::UpperName),
             fields: Vec::new(),
             dimensions: Vec::new(),
@@ -955,8 +968,10 @@ impl Lower<'_> {
     fn function(&self, node: &SyntaxNode) -> Option<Function> {
         // A header with a syntax error is wrapped whole in an `Error` node
         // (the parameter list is then not a child of the declaration).
+        let intrinsic = self.intrinsic(node);
         let operator = tokens(node)
-            .find(|t| !t.kind().is_trivia())
+            .filter(|t| !t.kind().is_trivia())
+            .nth(usize::from(intrinsic.is_some()))
             .filter(|t| t.kind() == SyntaxKind::LowerName && t.text() == "operator")
             .and_then(|_| tokens(node).find(|t| t.kind() == SyntaxKind::String))
             .map(|t| Name {
@@ -965,7 +980,7 @@ impl Lower<'_> {
             });
         let name = match &operator {
             Some(operator) => operator.clone(),
-            None => self.name(node, SyntaxKind::LowerName)?,
+            None => self.nth_name(node, usize::from(intrinsic.is_some()))?,
         };
         let params = node
             .children()
@@ -990,6 +1005,7 @@ impl Lower<'_> {
         let mut function = Function {
             name,
             operator,
+            intrinsic,
             params,
             result,
             requires: Vec::new(),
@@ -1017,6 +1033,8 @@ impl Lower<'_> {
             }
         }
         match self.statements(node) {
+            // The compiler provides the body of an intrinsic (SPEC.md §7.21.2).
+            Some(body) if function.intrinsic.is_some() && body.is_empty() => {}
             Some(body) if Statement::well_formed(&body) && Statement::block_returns(&body) => {
                 function.body = body
             }

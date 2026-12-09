@@ -1,0 +1,41 @@
+{
+  "milestone": "X7",
+  "spec": [
+    "7.21.3",
+    "7.20.3"
+  ],
+  "description": "An operator that the standard library declares cannot be declared by a program; one it does not declare still needs a value of the program; a built-in type cannot be declared.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0200",
+      "file": "Decimal.atMost.Decimal.entia",
+      "line": 1,
+      "column": 10
+    },
+    {
+      "code": "E0200",
+      "file": "Int.entia",
+      "line": 1,
+      "column": 7
+    },
+    {
+      "code": "E0200",
+      "file": "Int.plus.Int.entia",
+      "line": 1,
+      "column": 10
+    },
+    {
+      "code": "E0254",
+      "file": "String.plus.String.entia",
+      "line": 1,
+      "column": 10
+    },
+    {
+      "code": "E0200",
+      "file": "not.Bool.entia",
+      "line": 1,
+      "column": 10
+    }
+  ]
+}

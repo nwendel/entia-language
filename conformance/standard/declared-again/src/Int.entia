@@ -1,0 +1,3 @@
+value Int {
+    digits: String
+}

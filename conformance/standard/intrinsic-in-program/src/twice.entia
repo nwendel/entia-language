@@ -1,0 +1,2 @@
+intrinsic function twice(a: Int): Int {
+}

@@ -1,0 +1,3 @@
+function intrinsic(intrinsic: Int): Int {
+    return intrinsic
+}

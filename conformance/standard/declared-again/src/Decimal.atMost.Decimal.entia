@@ -1,0 +1,3 @@
+operator "<="(a: Decimal, b: Decimal): Bool {
+    return true
+}

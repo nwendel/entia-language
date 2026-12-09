@@ -833,8 +833,9 @@ Niklas as a question):
 It replaces "operations on values are named functions, no operator
 overloading" from 2026-12-08. **Implemented so far: X6**, operators on
 your own values (SPEC §7.20, `examples/operators`); see "X6 as built" at
-the end of this section. Everything else here is design only: the
-standard library, `intrinsic`, the kind shapes, stand-in types, `Key`.
+the end of this section. The standard library and `intrinsic` are
+implemented in a first part (SPEC §7.21; "X7 as built"). Everything else
+here is design only: the kind shapes, stand-in types, `Key`.
 Each point says who settled it. "Niklas" means he decided it; "Claude's
 pick" means it was shown to him and not objected to; "open" means not
 settled.
@@ -1045,6 +1046,27 @@ chosen; each is cheap to change:
   (done), the `standard` files with `intrinsic`, stand-in types, `Key`.
   He parked `Key` (2026-12-09): "right now I am focusing on functions and
   values".
+
+**X7 as built (2026-12-09)** — the first part of the standard library
+(SPEC §7.21); Claude's picks, since Niklas asked only for "step 2":
+
+- **The folder `standard/`** at the top of the repository: one file per
+  declaration, each with a `///` description. 6 types (`Bool`, `Int`,
+  `Decimal`, `String`, `Date`, `Instant`) as `intrinsic value`, 20
+  operators on `Int`, `Decimal` and `Bool` as `intrinsic operator`.
+- **The files are built into the tool.** A program names nothing and
+  imports nothing. A test of the compiler fails when a file and what the
+  compiler provides differ, in either direction, so the folder is a true
+  list of what exists.
+- **The files do not drive the compiler yet.** It still types `1 + 2`
+  from its own table. Reading the table from the files is worth doing
+  when the folder also holds declarations with a body, which needs
+  stand-in types (X8). Also waiting for X8: `=`, `<>`, `List`, `Option`,
+  and `>` derived from `<`.
+- **`intrinsic` in a program** is `E0256`. Declaring `+` for two `Int`s
+  in a program is `E0200` and names the standard file.
+- **A `requires` block is allowed in an intrinsic** by the grammar (for a
+  later division or indexing); none of today's files has one.
 
 ## Permissions and identity
 

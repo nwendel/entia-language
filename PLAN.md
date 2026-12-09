@@ -324,20 +324,34 @@ yet; one milestone each:
       found on the typed functions. 9 new cases (conformance/operators);
       examples/operators. No new Lean obligation: nothing new reaches
       Core. Open: (a) `<` does not give `>`, `<=`, `>=` (comes with the
-      standard library, X7); (b) operators on lists, options and shapes
+      standard library, X8); (b) operators on lists, options and shapes
       (`E0900`); (c) operators in actions and commands wait for
       expressions there (X1b); (d) cycles through operators are looked
       for only when the functions have no other diagnostic.
-- [ ] X7 The standard library `standard/` written in Entia, with
-      `intrinsic` declarations for the built-in types and operators and
-      regular declarations built on them (docs/CONTEXT.md "Operators,
-      intrinsics and the standard library"). The built-in operator table
-      of the checker is replaced by these files.
+- [x] X7 The standard library, first part (2026-12-09; SPEC §7.21):
+      the folder `standard/` with 26 files, one `intrinsic value` for
+      each of `Bool`, `Int`, `Decimal`, `String`, `Date`, `Instant` and
+      one `intrinsic operator` for each built-in operator on `Int`,
+      `Decimal` and `Bool`. `intrinsic` parses before `value`,
+      `operator` and `function`, with empty braces; in a program it is
+      `E0256 intrinsic-outside-standard`. The files are built into the
+      checker (`entia_check::standard`) and a test keeps them and what
+      the compiler provides the same in both directions. An operator of
+      a program named like a standard one is `E0200`. 2 new cases
+      (conformance/standard). No new Lean obligation: nothing new
+      reaches Core. Not done, moved to X8: (a) the checker still types
+      the built-in operators from its own table, not from the files;
+      (b) no declarations with a body in `standard` yet (`>` from `<`
+      needs stand-in types to be worth writing once); (c) `=`, `<>`,
+      `List`, `Option` have no file; (d) `entia check standard` reports
+      `E0256` for every file, since the tool treats it as a program.
 - [ ] X8 Stand-in types on functions and operators (`<Item: Entity>`,
       always with a limit), the built-in shapes `Type`, `Value`, `Entity`,
       `Aggregate`, and `intrinsic type List<Item: Type>`. Touches the
       checker, the prover and the Lean reference. Needs Niklas's
-      confirmation of the angle brackets.
+      confirmation of the angle brackets. Then: `=`, `<>`, `List` and
+      `Option` in `standard`, declarations with a body there, and the
+      checker reading the built-in operators from the files.
 - [ ] X9 `Key<Item>` as its own type, with the entity work (parked by
       Niklas 2026-12-09).
 - [ ] V1 Data invariants on an aggregate's own fields: VC generator per

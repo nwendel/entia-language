@@ -678,6 +678,22 @@ impl<'a> Checker<'a> {
                 Some(_) => {}
             }
         }
+        if let Some(standard) = crate::standard::load().get(&function.name.text) {
+            self.report(
+                Diagnostic::new(
+                    Code::DuplicateDeclaration,
+                    path,
+                    operator.span,
+                    format!(
+                        "`{symbol}` for these types is declared in the standard library ({}) \
+                         and cannot be declared again",
+                        standard.path
+                    ),
+                )
+                .with_found(function.name.text.clone()),
+            );
+            return false;
+        }
         if known && !own {
             self.report(
                 Diagnostic::new(

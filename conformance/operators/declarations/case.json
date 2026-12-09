@@ -3,13 +3,14 @@
   "spec": [
     "7.20.1",
     "7.20.2",
-    "7.20.3"
+    "7.20.3",
+    "7.21.3"
   ],
   "description": "What is in the quotes is an operator of the language, never `=`; the parameters are as many as the operator has operands, none is a list, an option or a shape, and one is a value of the program; the name made of the types and the operator's word is the file name and is unique; without quotes it is a syntax error.",
   "verdict": "rejected",
   "diagnostics": [
     {
-      "code": "E0254",
+      "code": "E0200",
       "file": "Int.plus.Int.entia",
       "line": 1,
       "column": 10

@@ -50,7 +50,8 @@ themselves; try [examples/fibonacci](examples/fibonacci)), and X5 (`var`
 and `for each` loops in functions, with loop invariants; try
 [examples/stock](examples/stock)), and X6 (operators for your own values,
 `operator "+"(a: Money, b: Money)`; try
-[examples/operators](examples/operators)). See [PLAN.md](PLAN.md),
+[examples/operators](examples/operators)), and X7 (the built-in types and
+operators written in Entia; read [standard](standard)). See [PLAN.md](PLAN.md),
 [SPEC.md](SPEC.md), and [docs/AUTHORING.md](docs/AUTHORING.md).
 
 ## Using the `entia` tool

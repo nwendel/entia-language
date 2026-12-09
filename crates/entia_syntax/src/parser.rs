@@ -54,6 +54,7 @@ pub fn parse(file: &str, tokens: &[Token], truncated: bool) -> Parse {
         statement_returns: false,
         block_broken: false,
         member_start: 0,
+        intrinsic: false,
     };
     p.source_file();
     let mut diagnostics = p.out;
@@ -194,6 +195,8 @@ struct Parser<'a> {
     block_broken: bool,
     /// The index of the first token of the member being parsed.
     member_start: usize,
+    /// The declaration being parsed starts with `intrinsic` (SPEC.md §7.21).
+    intrinsic: bool,
 }
 
 type Item = fn(&mut Parser<'_>) -> SyntaxKind;
@@ -645,7 +648,35 @@ impl Parser<'_> {
         self.finish_node();
     }
 
+    /// Whether the `n`th significant token from here is the word `text`.
+    fn nth_marker(&self, n: usize, text: &str) -> bool {
+        self.nth_token(n)
+            .is_some_and(|t| t.kind == TokenKind::LowerName && t.text == text)
+    }
+
     fn declaration(&mut self) {
+        // `intrinsic` is a word with this meaning only here, before the
+        // kind of a declaration the compiler provides (SPEC.md §7.21).
+        if self.at_marker("intrinsic") {
+            match self.nth_kind(1) {
+                Some(TokenKind::Keyword(Keyword::Value)) => {
+                    self.intrinsic = true;
+                    return self.decl(SyntaxKind::ValueDecl, value_member);
+                }
+                Some(TokenKind::Keyword(Keyword::Function)) => {
+                    self.intrinsic = true;
+                    return self.function_decl();
+                }
+                Some(TokenKind::LowerName)
+                    if self.nth_marker(1, "operator")
+                        && self.nth_kind(2) == Some(TokenKind::String) =>
+                {
+                    self.intrinsic = true;
+                    return self.function_decl();
+                }
+                _ => {}
+            }
+        }
         match self.peek_kind() {
             Some(TokenKind::Keyword(Keyword::Value)) => {
                 self.decl(SyntaxKind::ValueDecl, value_member)
@@ -737,6 +768,9 @@ impl Parser<'_> {
         // The header runs in a scope so that a lexical error in it suppresses
         // syntax errors (SPEC.md §3.4). A bad name does not stop parsing.
         self.begin();
+        if std::mem::take(&mut self.intrinsic) {
+            self.bump(); // intrinsic
+        }
         self.bump(); // keyword
         match self.peek().cloned() {
             Some(t) if t.kind == TokenKind::UpperName => self.bump(),
@@ -1009,6 +1043,10 @@ impl Parser<'_> {
         self.start_node(SyntaxKind::FunctionDecl);
         let header = self.checkpoint();
         self.begin();
+        let intrinsic = std::mem::take(&mut self.intrinsic);
+        if intrinsic {
+            self.bump(); // intrinsic
+        }
         if self.at_marker("operator") {
             // `operator "+"(params): Type { ... }` (SPEC.md §7.20): a
             // function whose name is the quoted operator.
@@ -1042,7 +1080,29 @@ impl Parser<'_> {
                 self.member(function_requires);
             }
             self.block_broken = failed;
-            if !function_block(self) && !self.block_broken {
+            if intrinsic {
+                // The compiler provides the body (SPEC.md §7.21.2).
+                if self.peek_kind() != Some(TokenKind::RightBrace) {
+                    let found = self.found();
+                    let diagnostic = Diagnostic::new(
+                        Code::UnexpectedToken,
+                        self.file,
+                        self.current_span(),
+                        format!(
+                            "an intrinsic has no body: expected `}}` after its rules, found \
+                             {found}"
+                        ),
+                    )
+                    .with_expected("`}`")
+                    .with_found(found);
+                    self.push(diagnostic);
+                    self.start_node(SyntaxKind::Error);
+                    while self.peek_kind().is_some_and(|k| k != TokenKind::RightBrace) {
+                        self.bump();
+                    }
+                    self.finish_node();
+                }
+            } else if !function_block(self) && !self.block_broken {
                 let found = self.found();
                 let diagnostic = Diagnostic::new(
                     Code::UnexpectedToken,
