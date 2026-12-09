@@ -1773,6 +1773,10 @@ of the trusted definitions a human must review, and the trusted runtime base.
   Wasm runtime, host, RavenDB, JS patch applier. With invariants proved for
   all inputs (2026-12-08): also Z3's "valid" answers and the SMT-LIB
   encoding, until proof certificates (PLAN V5).
+- Lean stays for everything (Niklas, 2026-12-09, decision card): every
+  soundness-relevant feature keeps getting its Lean theorems in the same
+  milestone, as the working rules say. Rejected: Lean for the core only
+  (checkers, executor, VC generator) with tests elsewhere; dropping Lean.
 - Programs, not only the compiler (2026-12-08): user invariants are proved
   per action by an SMT solver; Lean proves that VC generator sound. See
   "Invariants proved for all inputs".

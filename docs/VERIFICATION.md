@@ -417,6 +417,9 @@ trust.
 
 ## 7. How the Lean work fits
 
+Niklas (2026-12-09): Lean stays for everything, not only for the core, so
+every step below lands with its Lean theorems in the same milestone.
+
 Lean was not the wrong tool; so far it proves the compiler, not the
 programs. This design keeps that division and closes the gap between them:
 
