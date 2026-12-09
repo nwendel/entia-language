@@ -3,8 +3,8 @@
 use crate::runtime::{self as rt, count_loop};
 use entia_check::core::{Dimension, Field, TagExpr, Ty};
 use entia_check::run::{
-    Action, Aggregate, ArithOp, Create, Expr, Fill, Function as RunFunction, Lit, OrderOp, Payload,
-    Program, Step, Stmt, Val,
+    Action, Aggregate, ArithOp, Create, Expr, Fill, FnStmt, Function as RunFunction, Lit, OrderOp,
+    Payload, Program, Step, Stmt, Val,
 };
 use std::collections::HashMap;
 use wasm_encoder::{
@@ -24,6 +24,11 @@ const FIXED_TYPES: u32 = 4;
 
 /// The global that holds the failure of the action that just failed.
 const FAIL: u32 = 0;
+/// How deep the calls of a function run may nest (SPEC.md §12.8).
+pub const CALL_DEPTH: i32 = 1000;
+/// The failure global: a number went out of range, or the calls nested
+/// too deep.
+const FAILED_TOO_DEEP: i32 = 2;
 
 pub fn heap(index: u32) -> HeapType {
     HeapType::Concrete(index)
@@ -1906,6 +1911,75 @@ impl Gen<'_> {
         1 + self.program.aggregates.len() as u32
     }
 
+    /// How deep the calls are nested right now (SPEC.md §12.8).
+    fn depth(&self) -> u32 {
+        self.overflow() + 1
+    }
+
+    /// A value of type `ty`: what a function returns after a failure,
+    /// where nothing reads it.
+    fn placeholder(&self, ty: &Ty) -> Expr {
+        match ty {
+            Ty::Bool => Expr::Bool(false),
+            Ty::Int | Ty::AggregateRef(_) => Expr::Int(0),
+            Ty::Decimal => Expr::Dec("0".to_string()),
+            Ty::String | Ty::Date | Ty::Instant => Expr::Text(String::new()),
+            Ty::List(element) => Expr::List {
+                element: (**element).clone(),
+                items: Vec::new(),
+            },
+            Ty::Option(of) => Expr::None { of: (**of).clone() },
+            Ty::ValueRef(name) => {
+                let value = self.value_index(name);
+                Expr::Record {
+                    value,
+                    fields: self.program.values[value]
+                        .fields
+                        .iter()
+                        .map(|f| self.placeholder(&f.ty))
+                        .collect(),
+                }
+            }
+            Ty::EntityRef(_) => unreachable!("functions do not return entities"),
+        }
+    }
+
+    /// Leaves the function with a placeholder: a failure is recorded.
+    fn leave(&mut self, f: &mut Fb, function: &RunFunction, lets: &[u32]) {
+        let placeholder = self.placeholder(&function.result);
+        self.expr(f, function, lets, &placeholder);
+        f.op(I::Return);
+    }
+
+    fn statements(&mut self, f: &mut Fb, function: &RunFunction, lets: &[u32], block: &[FnStmt]) {
+        for statement in block {
+            match statement {
+                FnStmt::Let { slot, value } => {
+                    self.expr(f, function, lets, value);
+                    f.set(lets[*slot]);
+                }
+                FnStmt::If {
+                    cond,
+                    then,
+                    otherwise,
+                } => {
+                    self.expr(f, function, lets, cond);
+                    f.op(I::If(BlockType::Empty));
+                    self.statements(f, function, lets, then);
+                    if !otherwise.is_empty() {
+                        f.op(I::Else);
+                        self.statements(f, function, lets, otherwise);
+                    }
+                    f.op(I::End);
+                }
+                FnStmt::Return(value) => {
+                    self.expr(f, function, lets, value);
+                    f.op(I::Return);
+                }
+            }
+        }
+    }
+
     fn declare_functions(&mut self) {
         let program = self.program;
         for function in &program.functions {
@@ -1933,11 +2007,9 @@ impl Gen<'_> {
                     f.local(rep)
                 })
                 .collect();
-            for (value, local) in function.lets.iter().zip(&lets) {
-                self.expr(&mut f, function, &lets, value);
-                f.set(*local);
-            }
-            self.expr(&mut f, function, &lets, &function.body);
+            self.statements(&mut f, function, &lets, &function.body);
+            // Every path has returned (SPEC.md §7.17.2).
+            f.op(I::Unreachable);
             self.funcs[self.functions[k] as usize].body = Some(f);
         }
     }
@@ -2080,7 +2152,37 @@ impl Gen<'_> {
                 for arg in args {
                     self.expr(f, function, lets, arg);
                 }
-                f.op(I::Call(self.functions[*callee]));
+                // Calls nest at most `CALL_DEPTH` deep (SPEC.md §12.8).
+                f.ops([
+                    I::GlobalGet(self.depth()),
+                    I::I32Const(CALL_DEPTH),
+                    I::I32GeU,
+                    I::If(BlockType::Empty),
+                    I::GlobalGet(self.overflow()),
+                    I::I32Eqz,
+                    I::If(BlockType::Empty),
+                    I::I32Const(FAILED_TOO_DEEP),
+                    I::GlobalSet(self.overflow()),
+                    I::End,
+                ]);
+                self.leave(f, function, lets);
+                f.ops([
+                    I::End,
+                    I::GlobalGet(self.depth()),
+                    I::I32Const(1),
+                    I::I32Add,
+                    I::GlobalSet(self.depth()),
+                    I::Call(self.functions[*callee]),
+                    I::GlobalGet(self.depth()),
+                    I::I32Const(1),
+                    I::I32Sub,
+                    I::GlobalSet(self.depth()),
+                ]);
+                // After a failure nothing more is computed: the callers
+                // return at once.
+                f.ops([I::GlobalGet(self.overflow()), I::If(BlockType::Empty)]);
+                self.leave(f, function, lets);
+                f.op(I::End);
             }
             Expr::Neg { dec: true, of } => {
                 self.expr(f, function, lets, of);
@@ -2215,6 +2317,7 @@ impl Gen<'_> {
         let rep = self.rep(&function.result);
         let value = f.local(rep);
         f.ops([I::I32Const(0), I::GlobalSet(self.overflow())]);
+        f.ops([I::I32Const(1), I::GlobalSet(self.depth())]);
         f.op(I::Call(self.functions[k]));
         f.set(value);
         f.ops([I::Call(rt::BUF_NEW), I::LocalSet(out)]);
@@ -2224,11 +2327,18 @@ impl Gen<'_> {
             &format!("{{\"function\":\"{}\",\"result\":", function.name),
         );
         f.ops([I::GlobalGet(self.overflow()), I::If(BlockType::Empty)]);
-        self.put(
-            &mut f,
-            out,
-            "\"failed\",\"failure\":{\"name\":\"Overflow\"}}",
-        );
+        self.put(&mut f, out, "\"failed\",\"failure\":{\"name\":\"");
+        f.ops([
+            I::GlobalGet(self.overflow()),
+            I::I32Const(FAILED_TOO_DEEP),
+            I::I32Eq,
+            I::If(BlockType::Empty),
+        ]);
+        self.put(&mut f, out, "TooDeep");
+        f.op(I::Else);
+        self.put(&mut f, out, "Overflow");
+        f.op(I::End);
+        self.put(&mut f, out, "\"}}");
         f.op(I::Else);
         self.put(&mut f, out, "\"ok\",\"value\":");
         f.get(out);
@@ -2332,15 +2442,18 @@ impl Gen<'_> {
                 &ConstExpr::i64_const(0),
             );
         }
-        // Whether a number went out of range (SPEC.md §12.8).
-        globals.global(
-            GlobalType {
-                val_type: ValType::I32,
-                mutable: true,
-                shared: false,
-            },
-            &ConstExpr::i32_const(0),
-        );
+        // The failure of a function run, 0 for none, and how deep its
+        // calls are nested (SPEC.md §12.8).
+        for _ in 0..2 {
+            globals.global(
+                GlobalType {
+                    val_type: ValType::I32,
+                    mutable: true,
+                    shared: false,
+                },
+                &ConstExpr::i32_const(0),
+            );
+        }
         module.section(&globals);
 
         let mut export = ExportSection::new();

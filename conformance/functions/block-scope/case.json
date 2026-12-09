@@ -1,0 +1,30 @@
+{
+  "milestone": "X4",
+  "spec": [
+    "7.17.2",
+    "7.17.4",
+    "7.17.5"
+  ],
+  "description": "A let is in scope up to the end of its block; its name is distinct from the lets in scope; the condition of an `if` is a `Bool`.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0241",
+      "file": "again.entia",
+      "line": 4,
+      "column": 13
+    },
+    {
+      "code": "E0226",
+      "file": "notBool.entia",
+      "line": 2,
+      "column": 8
+    },
+    {
+      "code": "E0240",
+      "file": "outOfScope.entia",
+      "line": 6,
+      "column": 12
+    }
+  ]
+}

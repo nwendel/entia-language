@@ -24,7 +24,9 @@ entities work like aggregates: list edits on an entity's fields and
 invariants inside an entity (§7.14.3, §7.14.4, §7.14.8), **X1** functions
 and expressions over values, and running a function (§7.17, §12.8), **X2**
 shapes (§7.18), **X3** invariants in values and `requires` on functions,
-proved when the program is checked (§7.19).
+proved when the program is checked (§7.19), **X4** `if` with early
+`return` in functions, and functions that call themselves, proved to end
+(§7.17.2, §7.19.6).
 
 Naming (Niklas, 2026-11-30): an **aggregate** is the unit that is loaded,
 saved and checked as a whole; it has its own file, its actions and its
@@ -177,7 +179,11 @@ literal       = Integer | Decimal | String | "true" | "false"
               | UpperName "{" { lowerName ":=" literal "," } "}" ;
 
 function_decl = "function" lowerName params ":" type
-                "{" [ requires "," ] { let "," } "return" expression "," "}" ;
+                "{" [ requires "," ] block "}" ;
+block         = { statement "," } ;                          (* X4, §7.17.2 *)
+statement     = let | "return" expression | if ;
+if            = "if" expression "{" block "}"
+                [ "else" ( if | "{" block "}" ) ] ;
 requires      = "requires" "{" rule "," { rule "," } "}" ;   (* X3, §7.19.2 *)
 rule          = lowerName ":" expression ;
 let           = "let" lowerName ":=" expression ;
@@ -1085,15 +1091,41 @@ dropped (§3.3), and so is its body when a member of it was dropped for a
 syntax error: such a function is not checked further and uses of it are
 not reported (§3.4).
 
-7.17.2 **Body.** The body is zero or more `let name := expression,`
-members followed by exactly one `return expression,` member, each ending
-with `,` (§3). The expression after `return` is the function's **result
-expression**. A `let` after the `return`, a missing `return`, a second
-one, or a result expression without the word `return` is `E0100`. (A
-`requires` block may come before the lets, §7.19.2.) A let names the value of its expression for the members after it.
-Let names are unique within the function and distinct from its parameters
-(`E0241`, at the second, with the first in `related`). The result
-expression must have the function's result type (§7.17.5).
+7.17.2 **Body.** After an optional `requires` block (§7.19.2), the body
+is a **block**: a list of **statements**, each ending with `,` (§3). A
+statement is
+
+- `let name := expression`, which names the value of its expression for
+  the statements after it in its block, and in the blocks inside those;
+- `return expression`, which ends the function with that value: its
+  **result expression**, which must have the function's result type
+  (§7.17.5);
+- `if condition { block }`, optionally followed by `else { block }` or by
+  `else` and another `if` (X4). The condition is an expression of type
+  `Bool`. `if` and `else` are not reserved words.
+
+Every block ends with a statement that **returns**: a `return`, or an
+`if` that has a final `else`. Nothing follows a statement that returns.
+So a block without one, a statement after one, and a result expression
+without the word `return` are `E0100`. (An `if` without `else` is
+followed by what happens when its condition is false: an early return.)
+
+The name of a let is distinct from the parameters and from every let in
+scope (`E0241`, at the second, with the first in `related`); two blocks
+that are not inside each other may use the same name.
+
+```
+function fibonacci(n: Int): Int {
+    requires {
+        notNegative: n >= 0,
+    },
+
+    if n < 2 {
+        return n,
+    },
+    return fibonacci(n - 1) + fibonacci(n - 2),
+}
+```
 
 7.17.3 **Expressions.** From loosest to tightest binding:
 
@@ -1128,11 +1160,14 @@ earlier let of the function (`E0240 unknown-name`, at the name, with a
 `fix` to the closest such name); `none` is always the literal. A call
 names a function of the program (`E0247 unknown-function`, at the name,
 with a `fix` to the closest function) and gives one argument per parameter,
-in order (`E0230`, at the closing `)`). Functions must not call themselves,
-directly or through other functions: each cycle of calls is reported once,
-as `E0248 recursive-function`, at the name of the function in the cycle
-whose file comes first in path order (§10.1), with the other functions of
-the cycle in `related`. So every function ends.
+in order (`E0230`, at the closing `)`).
+
+A function may call itself in its body (X4); it is then proved to end
+(§7.19.6). Functions must not call each other in a cycle of two or more,
+and a function must not call itself in its own `requires`: each such
+cycle is reported once, as `E0248 recursive-function`, at the name of the
+function in the cycle whose file comes first in path order (§10.1), with
+the other functions of the cycle in `related`.
 
 7.17.5 **Types.** Every expression has one type. Where the place of an
 expression says which type it must have (the result against the result
@@ -1346,6 +1381,24 @@ that has invariants: `Name { }` of such a value in a command is `E0900`,
 construct `value with invariants in a command` (a command has no
 expressions and nothing is proved in it yet). Aggregates and entities have
 no invariants over data yet (VERIFICATION.md, V1).
+
+7.19.6 **A function that calls itself ends (X4).** For a function with a
+call to itself in its body, a **measure** must exist: one of its `Int`
+parameters `p`, or the difference `q - p` of two of them, such that at
+every call to itself, given the facts there (§7.19.3), the measure of the
+parameters is at least 0 and the measure of the arguments is smaller.
+The parameters are tried in order, then the differences. Without one the
+function is `E0312 may-not-end`, at its first call to itself; the measure
+cannot be written by hand yet. Calls then nest at most as deep as the
+first measure, so every run of an accepted function ends (or fails,
+§12.8).
+
+In the proofs (§7.19.3), a call to the function that is being proved, or
+to one whose body is being read for it already, is not read through its
+body: its result is some valid value of the result type about which
+nothing else is known. An obligation that depends on such a result and is
+not proved is `E0311`, never `E0310`. (That the result is valid is the
+induction step: the function ends, and its own obligations are proved.)
 
 ## 8. Formatting
 
@@ -1580,6 +1633,7 @@ report new diagnostics (for example `E0300` with a different path, §7.12.6).
 | E0300 | invariant-violated | 7.8 | E2 |
 | E0310 | rule-broken | 7.19.3 | X3 |
 | E0311 | cannot-prove | 7.19.3 | X3 |
+| E0312 | may-not-end | 7.19.6 | X4 |
 | W0301 | unreachable-state | 7.9 | E2 |
 | W0302 | dead-action | 7.9 | E2 (transitions until E3) |
 | W0303 | unused-private-action | 7.13.5 | E4 |
@@ -1837,7 +1891,10 @@ Expr     ::= Bool b | Int n | Text s                    -- X1, §7.17; Text: Str
            | Order (op : lt | le | gt | ge, dec : Bool, left, right : Expr)
            | Equal (ty : Ty, left, right : Expr) | Not Expr
            | And (left, right) | Or (left, right) | Implies (left, right)
-Function ::= (name, params : [Field], result : Ty, requires : [(name, expr : Expr)], lets : [Expr], letTypes : [Ty], body : Expr)
+Function ::= (name, params : [Field], result : Ty, requires : [(name, expr : Expr)], letTypes : [Ty], body : [FnStmt])
+FnStmt   ::= Let (slot : LetIndex, value : Expr)            -- X4, §7.17.2; slots are numbered in the order the lets are written
+           | If (cond : Expr, then : [FnStmt], otherwise : [FnStmt])   -- `otherwise` is empty without an `else`
+           | Return Expr
 Invariant::= (value : ValueIndex, name, expr : Expr)   -- X3, §7.19.1; Param k is the value's field k
 ```
 
@@ -2084,8 +2141,11 @@ that has parameters exits with 2. The compiled module exports each
 function without parameters under its name, like a command (§12.5); the
 `trace` argument is ignored.
 
-The lets are evaluated in order, then the result expression; each
-expression is evaluated as §7.17.3 says:
+The statements of the body run in order (§7.17.2): a `let` evaluates its
+expression; an `if` evaluates its condition and runs its block when it
+is true, or the block of its `else`, if any, when it is false; a `return`
+evaluates its expression, which is the result of the function, and
+nothing more runs. Each expression is evaluated as §7.17.3 says:
 
 - A literal is its value. An Integer read as a `Decimal` is that number
   with the digits as written.
@@ -2118,6 +2178,8 @@ expression is evaluated as §7.17.3 says:
   otherwise `b`. The right side is not evaluated when the left side
   decides.
 - A call evaluates its arguments and then the function's body with them.
+  Calls nest at most 1000 deep, the function that is run being the
+  first: a call that would be the 1001st fails with `TooDeep` (X4).
 
 Except for the right sides just named, every part of an expression is
 evaluated, and a failure anywhere is the failure of the whole run. The
@@ -2131,7 +2193,7 @@ The result is one JSON object, members in this order:
 
 `result` is `"ok"` or `"failed"`; `value`, only when ok, is the function's
 value written as §12.4 says; `failure`, only when failed, is `{ "name":
-"Overflow" }`. The exit code is 0 when ok and 1 when failed.
+"Overflow" }` or `{ "name": "TooDeep" }`. The exit code is 0 when ok and 1 when failed.
 
 With `--executor` (§12.7) the function is run by the external executor:
 the run form has the program's functions (§11.3), and `entia-ref run
@@ -2140,8 +2202,8 @@ audit has nothing to add for a function: no aggregate is involved.
 
 Limits of this milestone: functions are not called from actions or
 commands; there is no order on text and dates, no division or rounding,
-no conditional expression and no operations on lists or options beyond
-building and comparing them.
+no conditional expression, no loop, and no operations on lists or options
+beyond building and comparing them.
 
 **[Lean]** `proofs/Entia/Core/Expr.lean` defines the expressions of the
 run form and their evaluation, and proves: `arith_exact` (an arithmetic
@@ -2150,7 +2212,14 @@ fails is out of range), `with_same` and `with_other` (after `a with { f := v }`,
 `.f` reads `v` and every other field reads as in `a`), `with_length`
 (`with` keeps the number of fields), and `and_short`, `or_short`,
 `implies_short` (the right side does not matter, also when it fails, once
-the left side decides). Not stated yet: that an expression the checker
+the left side decides). For statements (X4) it defines `Block` and
+`evalBlock` and proves `if_true`, `if_false` (an `if` whose block returns
+gives that value, what follows is not run), `if_skipped` (an `if` without
+`else` whose condition is false goes on with what follows), `slot_read`
+(a let is read back) and `call_too_deep` (no depth left is `TooDeep`).
+Not stated yet: that a function with a measure (§7.19.6) never reaches
+`TooDeep` by running forever, which is what the measure is for (PLAN.md
+X4); and that an expression the checker
 accepts evaluates without getting stuck (it needs the typing rules of
 §7.17.5 in Lean), and that the decimal steps compute the exact product and
 sum of the numbers the texts denote (PLAN.md X1).

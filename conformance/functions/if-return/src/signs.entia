@@ -1,0 +1,3 @@
+function signs(): List<Int> {
+    return [sign(0 - 5), sign(0), sign(7), clamp(0 - 3), clamp(4), clamp(99)],
+}

@@ -1,0 +1,6 @@
+function skipped(): Int {
+    if 1 = 2 {
+        return 9223372036854775807 + 1,
+    },
+    return 1,
+}

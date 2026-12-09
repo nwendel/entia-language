@@ -44,7 +44,9 @@ takes steps the model checker examined), and X1 (functions and
 expressions; `entia run` also runs a function without parameters; try
 [examples/money](examples/money)), and X2 (shapes; try
 [examples/shapes](examples/shapes)), and X3 (invariants in values and
-`requires` on functions, proved by Z3 when the program is checked). See [PLAN.md](PLAN.md),
+`requires` on functions, proved by Z3 when the program is checked), and
+X4 (`if` and early `return` in functions, and functions that call
+themselves; try [examples/fibonacci](examples/fibonacci)). See [PLAN.md](PLAN.md),
 [SPEC.md](SPEC.md), and [docs/AUTHORING.md](docs/AUTHORING.md).
 
 ## Using the `entia` tool

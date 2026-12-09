@@ -1,0 +1,24 @@
+{
+  "milestone": "X4",
+  "spec": [
+    "7.19.3",
+    "7.19.6"
+  ],
+  "description": "At a call to itself the rules of `requires` are proved with the facts of the `if`s passed, and the result of such a call is a valid value.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "three",
+      "trace": false,
+      "output": {
+        "function": "three",
+        "result": "ok",
+        "value": {
+          "amount": "3",
+          "currency": "SEK"
+        }
+      }
+    }
+  ]
+}

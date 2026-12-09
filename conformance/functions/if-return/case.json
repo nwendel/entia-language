@@ -1,0 +1,55 @@
+{
+  "milestone": "X4",
+  "spec": [
+    "7.17.2",
+    "12.8"
+  ],
+  "description": "`if`, `else if` and `else` in a function, early `return`, lets inside blocks, and the same let name in blocks that are not inside each other.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "signs",
+      "trace": false,
+      "output": {
+        "function": "signs",
+        "result": "ok",
+        "value": [
+          -1,
+          0,
+          1,
+          0,
+          4,
+          10
+        ]
+      }
+    },
+    {
+      "command": "picked",
+      "trace": false,
+      "output": {
+        "function": "picked",
+        "result": "ok",
+        "value": [
+          {
+            "amount": "1",
+            "currency": "SEK"
+          },
+          {
+            "amount": "2",
+            "currency": "EUR"
+          }
+        ]
+      }
+    },
+    {
+      "command": "skipped",
+      "trace": false,
+      "output": {
+        "function": "skipped",
+        "result": "ok",
+        "value": 1
+      }
+    }
+  ]
+}

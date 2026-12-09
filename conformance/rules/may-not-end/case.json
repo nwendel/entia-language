@@ -1,0 +1,28 @@
+{
+  "milestone": "X4",
+  "spec": [
+    "7.19.6"
+  ],
+  "description": "A function that calls itself needs a measure: an `Int` parameter, or a difference of two, that is at least 0 and gets smaller at every call to itself.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0312",
+      "file": "exact.entia",
+      "line": 5,
+      "column": 12
+    },
+    {
+      "code": "E0312",
+      "file": "grows.entia",
+      "line": 5,
+      "column": 12
+    },
+    {
+      "code": "E0312",
+      "file": "noInt.entia",
+      "line": 5,
+      "column": 12
+    }
+  ]
+}

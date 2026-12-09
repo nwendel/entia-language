@@ -3,11 +3,13 @@
 //! that what is checked is what is compiled.
 
 use crate::core::Ty;
-use crate::run::{ArithOp, Expr, Function as RunFunction, OrderOp, Requires as RunRequires};
+use crate::run::{
+    ArithOp, Expr, FnStmt as Stmt, Function as RunFunction, OrderOp, Requires as RunRequires,
+};
 use crate::{Checker, File, commands, file_stem, strongly_connected, suggestion};
 use entia_diagnostics::{Code, Diagnostic, Span};
 use entia_syntax::ast::{
-    BinaryOp, DeclKind, Function, Name, TypeRef, UnaryOp, ValueExpr, ValueExprKind,
+    BinaryOp, DeclKind, Function, Name, Statement, TypeRef, UnaryOp, ValueExpr, ValueExprKind,
 };
 use std::collections::{HashMap, HashSet};
 
@@ -417,11 +419,19 @@ impl<'a> Checker<'a> {
             .iter()
             .map(|(_, function)| {
                 let mut names = Vec::new();
-                for (_, value) in &function.lets {
-                    calls(value, &mut names);
+                let mut exprs = Vec::new();
+                Statement::exprs(&function.body, &mut exprs);
+                for (_, rule) in &function.requires {
+                    calls(rule, &mut names);
                 }
-                if let Some(body) = &function.body {
-                    calls(body, &mut names);
+                let in_requires = names.contains(&function.name.text.as_str());
+                for e in exprs {
+                    calls(e, &mut names);
+                }
+                // A function may call itself in its body (SPEC.md
+                // §7.17.4), not in its `requires`.
+                if !in_requires {
+                    names.retain(|n| *n != function.name.text);
                 }
                 let mut targets: Vec<usize> =
                     names.iter().filter_map(|n| index.get(n).copied()).collect();
@@ -444,14 +454,14 @@ impl<'a> Checker<'a> {
                 .collect();
             let message = if members.len() == 1 {
                 format!(
-                    "the function {} calls itself; a function must not call itself, so that \
-                     it always ends",
+                    "the function {} calls itself in its `requires`; it may call itself \
+                     only in its body",
                     names[0]
                 )
             } else {
                 format!(
-                    "the functions {} call each other; functions must not call themselves \
-                     through other functions, so that they always end",
+                    "the functions {} call each other; a function may call itself, but \
+                     not through other functions",
                     names.join(", ")
                 )
             };
@@ -508,44 +518,20 @@ impl<'a> Checker<'a> {
             let typed = self.expr(&cx, &scope, e, Expect::Type(&Ty::Bool));
             requires.push((name.text.clone(), typed.expr));
         }
-        let mut lets = Vec::new();
-        let mut let_types = Vec::new();
         let mut first: HashMap<&str, Span> = function
             .params
             .iter()
             .map(|p| (p.name.text.as_str(), p.name.span))
             .collect();
-        for (name, value) in &function.lets {
-            let typed = self.expr(&cx, &scope, value, Expect::Free);
-            if let Some(span) = first.get(name.text.as_str()) {
-                self.report(
-                    Diagnostic::new(
-                        Code::DuplicateLet,
-                        path,
-                        name.span,
-                        format!(
-                            "`{}` is already a parameter or a let of this function",
-                            name.text
-                        ),
-                    )
-                    .with_found(name.text.clone())
-                    .with_related(path, *span, "first declared here"),
-                );
-            } else {
-                first.insert(&name.text, name.span);
-            }
-            // A let that repeats a name is still in scope under its index,
-            // so that later lets keep their indices.
-            scope.lets.push((name.text.as_str(), typed.ty.clone()));
-            lets.push(typed.expr);
-            let_types.push(typed.ty);
-        }
-        let body = function.body.as_ref()?;
-        let expect = match &result {
-            Some(ty) => Expect::Type(ty),
-            None => Expect::Unknown,
-        };
-        let body = self.expr(&cx, &scope, body, expect);
+        let mut let_types = Vec::new();
+        let body = self.block(
+            &cx,
+            &mut scope,
+            &mut first,
+            &mut let_types,
+            result.as_ref(),
+            &function.body,
+        );
         Some(RunFunction {
             name: function.name.text.clone(),
             params: function
@@ -566,10 +552,99 @@ impl<'a> Checker<'a> {
                 .collect::<Option<Vec<_>>>()?,
             path: path.to_string(),
             sites: std::mem::take(&mut self.sites),
-            lets: lets.into_iter().collect::<Option<Vec<_>>>()?,
             let_types: let_types.into_iter().collect::<Option<Vec<_>>>()?,
-            body: body.expr?,
+            body: body?,
         })
+    }
+
+    /// The statements of a block (SPEC.md §7.17.2). A let is in scope up
+    /// to the end of its block; its slot stays its own.
+    fn block(
+        &mut self,
+        cx: &Cx<'_, 'a>,
+        scope: &mut Scope<'a>,
+        first: &mut HashMap<&'a str, Span>,
+        let_types: &mut Vec<Option<Ty>>,
+        result: Option<&Ty>,
+        block: &'a [Statement],
+    ) -> Option<Vec<Stmt>> {
+        let start = scope.lets.len();
+        let mut out = Some(Vec::new());
+        let push = |out: &mut Option<Vec<Stmt>>, stmt: Option<Stmt>| match (out.as_mut(), stmt) {
+            (Some(list), Some(stmt)) => list.push(stmt),
+            _ => *out = None,
+        };
+        for statement in block {
+            match statement {
+                Statement::Let { name, value } => {
+                    let typed = self.expr(cx, scope, value, Expect::Free);
+                    if let Some(span) = first.get(name.text.as_str()) {
+                        self.report(
+                            Diagnostic::new(
+                                Code::DuplicateLet,
+                                scope.path,
+                                name.span,
+                                format!(
+                                    "`{}` is already a parameter or a let of this function",
+                                    name.text
+                                ),
+                            )
+                            .with_found(name.text.clone())
+                            .with_related(
+                                scope.path,
+                                *span,
+                                "first declared here",
+                            ),
+                        );
+                    } else {
+                        first.insert(&name.text, name.span);
+                    }
+                    // A let that repeats a name is still in scope under its
+                    // slot, so that later lets keep their slots.
+                    let slot = scope.lets.len();
+                    scope.lets.push((name.text.as_str(), typed.ty.clone()));
+                    let_types.push(typed.ty);
+                    push(&mut out, typed.expr.map(|value| Stmt::Let { slot, value }));
+                }
+                Statement::If {
+                    cond,
+                    then,
+                    otherwise,
+                } => {
+                    let cond = self.expr(cx, scope, cond, Expect::Type(&Ty::Bool)).expr;
+                    let then = self.block(cx, scope, first, let_types, result, then);
+                    let otherwise = match otherwise {
+                        Some(block) => self.block(cx, scope, first, let_types, result, block),
+                        None => Some(Vec::new()),
+                    };
+                    push(
+                        &mut out,
+                        (|| {
+                            Some(Stmt::If {
+                                cond: cond?,
+                                then: then?,
+                                otherwise: otherwise?,
+                            })
+                        })(),
+                    );
+                }
+                Statement::Return(value) => {
+                    let expect = match result {
+                        Some(ty) => Expect::Type(ty),
+                        None => Expect::Unknown,
+                    };
+                    let typed = self.expr(cx, scope, value, expect);
+                    push(&mut out, typed.expr.map(Stmt::Return));
+                }
+            }
+        }
+        // The lets of the block are out of scope; their names are free
+        // again.
+        for (name, _) in &mut scope.lets[start..] {
+            first.remove(*name);
+            *name = "";
+        }
+        out
     }
 
     /// Marks a place where something is proved (SPEC.md §7.19.3).

@@ -12,7 +12,7 @@
 //! Lean statement of soundness is an open obligation (PLAN.md X3).
 
 use entia_check::core::Ty;
-use entia_check::run::{ArithOp, Expr, Function, OrderOp, Program, Requires};
+use entia_check::run::{ArithOp, Expr, FnStmt, Function, OrderOp, Program, Requires};
 use entia_diagnostics::{Code, Diagnostic, ExampleValue, Rule, Span};
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -54,6 +54,16 @@ struct Obligation {
     /// `implies` that leads there.
     path: Vec<String>,
     term: String,
+    /// A value about which nothing is known was in play when the
+    /// obligation arose: a model is then not a counterexample.
+    approximate: bool,
+}
+
+/// A call of the function being proved to itself (SPEC.md §7.17.4).
+struct SelfCall {
+    site: usize,
+    path: Vec<String>,
+    args: Vec<Sym>,
 }
 
 /// The symbolic evaluation of one function or invariant.
@@ -73,11 +83,20 @@ struct Unit<'p> {
     approximate: bool,
     fresh: usize,
     obligations: Vec<Obligation>,
+    /// The conditions under which the place being read is reached.
+    guards: Vec<String>,
+    /// What is known of the results of calls that are not read through:
+    /// they are valid, where the call is reached.
+    extra: Vec<String>,
+    /// The functions being read: the one proved, then the ones called.
+    stack: Vec<usize>,
+    self_calls: Vec<SelfCall>,
 }
 
 struct Env {
     params: Vec<Sym>,
-    lets: Vec<Sym>,
+    /// The let slots that have a value so far.
+    lets: Vec<Option<Sym>>,
 }
 
 fn quoted(name: &str) -> String {
@@ -95,6 +114,10 @@ impl<'p> Unit<'p> {
             approximate: false,
             fresh: 0,
             obligations: Vec::new(),
+            guards: Vec::new(),
+            extra: Vec::new(),
+            stack: Vec::new(),
+            self_calls: Vec::new(),
         }
     }
 
@@ -304,7 +327,7 @@ impl<'p> Unit<'p> {
                 other => unreachable!("a field of {other:?}"),
             },
             Expr::Param(p) => env.params[*p].clone(),
-            Expr::Let(k) => env.lets[*k].clone(),
+            Expr::Let(k) => env.lets[*k].clone().expect("a let is read after it is set"),
             Expr::Call { function, args } => {
                 let args: Vec<Sym> = args.iter().map(|a| self.eval(env, a, path)).collect();
                 self.call(*function, args)
@@ -376,23 +399,133 @@ impl<'p> Unit<'p> {
             });
             facts
         });
+        self.guards.push(match negated {
+            true => format!("(not {a})"),
+            false => a.clone(),
+        });
         let b = self.boolean(env, right, inner.as_deref());
+        self.guards.pop();
         Sym::Bool(format!("({op} {a} {b})"))
     }
 
-    /// The result of a call: the callee's body on the arguments. Functions
-    /// do not call themselves (SPEC.md §7.17.4), so this ends.
+    /// The result of a call: the callee's body on the arguments. A call
+    /// to a function that is being read already (a function that calls
+    /// itself, SPEC.md §7.17.4) is not read through: its result is a
+    /// valid value of the result type about which nothing else is known.
     fn call(&mut self, function: usize, args: Vec<Sym>) -> Sym {
         let callee = self.function(function);
+        if self.stack.contains(&function) {
+            self.fresh += 1;
+            self.approximate = true;
+            let name = format!("result {}", self.fresh);
+            let result = self.any(&callee.result, &name, false);
+            let mut facts = Vec::new();
+            self.valid(&result, &mut facts);
+            let reached = match self.guards.len() {
+                0 => "true".to_string(),
+                _ => format!("(and true {})", self.guards.join(" ")),
+            };
+            for fact in facts {
+                self.extra.push(format!("(=> {reached} {fact})"));
+            }
+            return result;
+        }
         let mut env = Env {
             params: args,
-            lets: Vec::new(),
+            lets: vec![None; callee.let_types.len()],
         };
-        for value in &callee.lets {
-            let value = self.eval(&env, value, None);
-            env.lets.push(value);
+        self.stack.push(function);
+        let result = self.block(&mut env, &callee.body, None);
+        self.stack.pop();
+        result
+    }
+
+    /// `a` where `cond` holds and `b` where it does not.
+    fn choose(&mut self, cond: &str, a: Sym, b: Sym) -> Sym {
+        let ite = |a: &str, b: &str| format!("(ite {cond} {a} {b})");
+        match (a, b) {
+            (Sym::Bool(a), Sym::Bool(b)) => Sym::Bool(ite(&a, &b)),
+            (Sym::Int(a), Sym::Int(b)) => Sym::Int(ite(&a, &b)),
+            (Sym::Dec(a), Sym::Dec(b)) => Sym::Dec(ite(&a, &b)),
+            (Sym::Text(a), Sym::Text(b)) => Sym::Text(ite(&a, &b)),
+            (Sym::Record(value, a), Sym::Record(_, b)) => Sym::Record(
+                value,
+                a.into_iter()
+                    .zip(b)
+                    .map(|(a, b)| self.choose(cond, a, b))
+                    .collect(),
+            ),
+            (Sym::Option { some: a, value: x }, Sym::Option { some: b, value: y }) => Sym::Option {
+                some: ite(&a, &b),
+                value: Box::new(self.choose(cond, *x, *y)),
+            },
+            (Sym::List(Some(a)), Sym::List(Some(b))) if a.len() == b.len() => Sym::List(Some(
+                a.into_iter()
+                    .zip(b)
+                    .map(|(a, b)| self.choose(cond, a, b))
+                    .collect(),
+            )),
+            (Sym::List(_), Sym::List(_)) => Sym::List(None),
+            (a, b) => unreachable!("chose between {a:?} and {b:?}"),
         }
-        self.eval(&env, &callee.body, None)
+    }
+
+    /// What a block returns (every block ends with a `return`, SPEC.md
+    /// §7.17.2). Inside an `if` its condition is a fact, and after an
+    /// `if` without `else` the condition is known to be false.
+    fn block(&mut self, env: &mut Env, block: &[FnStmt], path: Option<&[String]>) -> Sym {
+        let mut facts: Option<Vec<String>> = path.map(<[String]>::to_vec);
+        let with = |facts: &Option<Vec<String>>, fact: &str| {
+            facts.as_ref().map(|facts| {
+                let mut facts = facts.clone();
+                facts.push(fact.to_string());
+                facts
+            })
+        };
+        let mut guards = 0;
+        // The `if`s without `else` passed so far: condition and result.
+        let mut earlier: Vec<(String, Sym)> = Vec::new();
+        let mut result = None;
+        for statement in block {
+            match statement {
+                FnStmt::Let { slot, value } => {
+                    let value = self.eval(env, value, facts.as_deref());
+                    env.lets[*slot] = Some(value);
+                }
+                FnStmt::Return(value) => {
+                    result = Some(self.eval(env, value, facts.as_deref()));
+                    break;
+                }
+                FnStmt::If {
+                    cond,
+                    then,
+                    otherwise,
+                } => {
+                    let cond = self.boolean(env, cond, facts.as_deref());
+                    let not = format!("(not {cond})");
+                    self.guards.push(cond.clone());
+                    let then = self.block(env, then, with(&facts, &cond).as_deref());
+                    self.guards.pop();
+                    self.guards.push(not.clone());
+                    if otherwise.is_empty() {
+                        guards += 1;
+                        facts = with(&facts, &not);
+                        earlier.push((cond, then));
+                    } else {
+                        let other = self.block(env, otherwise, with(&facts, &not).as_deref());
+                        self.guards.pop();
+                        result = Some(self.choose(&cond, then, other));
+                        break;
+                    }
+                }
+            }
+        }
+        self.guards.truncate(self.guards.len() - guards);
+        let mut result = result.expect("a block ends with a return");
+        for (cond, then) in earlier.into_iter().rev() {
+            result = self.choose(&cond, then, result);
+        }
+        result
     }
 
     /// A marked place: what is built or called there, and with `path` the
@@ -418,6 +551,14 @@ impl<'p> Unit<'p> {
                     },
                     path: facts.to_vec(),
                     term,
+                    approximate: self.approximate,
+                });
+            }
+            if self.stack.first() == Some(function) {
+                self.self_calls.push(SelfCall {
+                    site,
+                    path: facts.to_vec(),
+                    args: args.clone(),
                 });
             }
             return self.call(*function, args);
@@ -434,6 +575,7 @@ impl<'p> Unit<'p> {
                     },
                     path: facts.to_vec(),
                     term,
+                    approximate: self.approximate,
                 });
             }
         }
@@ -447,11 +589,76 @@ impl<'p> Unit<'p> {
         for (name, sort) in &self.consts {
             let _ = writeln!(out, "(declare-const {name} {sort})");
         }
-        for fact in assumed.iter().chain(&obligation.path) {
+        for fact in assumed.iter().chain(&self.extra).chain(&obligation.path) {
             let _ = writeln!(out, "(assert {fact})");
         }
         let _ = writeln!(out, "(assert (not {}))", obligation.term);
         out
+    }
+}
+
+impl Unit<'_> {
+    /// A function that calls itself ends (SPEC.md §7.17.4): some measure,
+    /// an `Int` parameter or the difference of two, is at least 0 at
+    /// every call to itself and smaller in the call.
+    fn ends(
+        &self,
+        params: &[Sym],
+        assumed: &[String],
+        subject: &Subject<'_>,
+        name: &str,
+        out: &mut Vec<Diagnostic>,
+    ) {
+        let Some(first) = self.self_calls.first() else {
+            return;
+        };
+        let ints: Vec<usize> = (0..params.len())
+            .filter(|&p| matches!(params[p], Sym::Int(_)))
+            .collect();
+        let int = |syms: &[Sym], p: usize| match &syms[p] {
+            Sym::Int(term) => term.clone(),
+            other => unreachable!("an Int parameter is {other:?}"),
+        };
+        // A parameter `p`, or the difference `q - p` of two.
+        let mut measures: Vec<(usize, Option<usize>)> = ints.iter().map(|&p| (p, None)).collect();
+        for &p in &ints {
+            measures.extend(ints.iter().filter(|&&q| q != p).map(|&q| (p, Some(q))));
+        }
+        let measure = |&(p, q): &(usize, Option<usize>), syms: &[Sym]| match q {
+            None => int(syms, p),
+            Some(q) => format!("(- {} {})", int(syms, q), int(syms, p)),
+        };
+        let proved = measures.iter().any(|m| {
+            self.self_calls.iter().all(|call| {
+                let before = measure(m, params);
+                let obligation = Obligation {
+                    site: call.site,
+                    goal: Goal::Requires {
+                        function: String::new(),
+                        name: String::new(),
+                    },
+                    path: call.path.clone(),
+                    term: format!(
+                        "(and (>= {before} 0) (< {} {before}))",
+                        measure(m, &call.args)
+                    ),
+                    approximate: true,
+                };
+                matches!(solve(&self.script(assumed, &obligation)), Answer::Proved)
+            })
+        });
+        if !proved {
+            out.push(Diagnostic::new(
+                Code::MayNotEnd,
+                subject.path,
+                subject.sites[first.site],
+                format!(
+                    "cannot prove that `{name}` always ends: for the calls to itself, no \
+                     `Int` parameter (or difference of two) is shown to be at least 0 and to \
+                     get smaller in the call"
+                ),
+            ));
+        }
     }
 }
 
@@ -554,8 +761,14 @@ struct Subject<'p> {
     sites: &'p [Span],
     params: Vec<(&'p str, &'p Ty)>,
     requires: &'p [Requires],
-    lets: &'p [Expr],
-    body: &'p Expr,
+    body: Body<'p>,
+}
+
+enum Body<'p> {
+    /// An invariant.
+    Expr(&'p Expr),
+    /// The function with this index.
+    Function(usize),
 }
 
 fn prove_subject(program: &Program, subject: &Subject<'_>, out: &mut Vec<Diagnostic>) {
@@ -573,7 +786,10 @@ fn prove_subject(program: &Program, subject: &Subject<'_>, out: &mut Vec<Diagnos
     }
     let mut env = Env {
         params,
-        lets: Vec::new(),
+        lets: match subject.body {
+            Body::Expr(_) => Vec::new(),
+            Body::Function(k) => vec![None; program.functions[k].let_types.len()],
+        },
     };
     // What `requires` itself builds or calls is proved without it.
     let about_parameters = assumed.len();
@@ -582,11 +798,22 @@ fn prove_subject(program: &Program, subject: &Subject<'_>, out: &mut Vec<Diagnos
         assumed.push(term);
     }
     let in_requires = unit.obligations.len();
-    for value in subject.lets {
-        let value = unit.eval(&env, value, Some(&[]));
-        env.lets.push(value);
+    match subject.body {
+        Body::Expr(body) => {
+            unit.eval(&env, body, Some(&[]));
+        }
+        Body::Function(k) => {
+            unit.stack.push(k);
+            unit.block(&mut env, &program.functions[k].body, Some(&[]));
+            unit.ends(
+                &env.params,
+                &assumed,
+                subject,
+                &program.functions[k].name,
+                out,
+            );
+        }
     }
-    unit.eval(&env, subject.body, Some(&[]));
 
     for (index, obligation) in unit.obligations.iter().enumerate() {
         let assumed = match index < in_requires {
@@ -615,7 +842,7 @@ fn prove_subject(program: &Program, subject: &Subject<'_>, out: &mut Vec<Diagnos
         let span = subject.sites[obligation.site];
         match solve(&script) {
             Answer::Proved => {}
-            Answer::Broken(model) if !unit.approximate => {
+            Answer::Broken(model) if !obligation.approximate => {
                 let values = unit.example(&model);
                 let example = values
                     .iter()
@@ -653,7 +880,7 @@ fn prove_subject(program: &Program, subject: &Subject<'_>, out: &mut Vec<Diagnos
 /// (not proved).
 pub fn prove(program: &Program) -> Vec<Diagnostic> {
     let mut out = Vec::new();
-    for function in &program.functions {
+    for (index, function) in program.functions.iter().enumerate() {
         let subject = Subject {
             path: &function.path,
             sites: &function.sites,
@@ -663,8 +890,7 @@ pub fn prove(program: &Program) -> Vec<Diagnostic> {
                 .map(|p| (p.name.as_str(), &p.ty))
                 .collect(),
             requires: &function.requires,
-            lets: &function.lets,
-            body: &function.body,
+            body: Body::Function(index),
         };
         prove_subject(program, &subject, &mut out);
     }
@@ -678,8 +904,7 @@ pub fn prove(program: &Program) -> Vec<Diagnostic> {
                 .map(|f| (f.name.as_str(), &f.ty))
                 .collect(),
             requires: &[],
-            lets: &[],
-            body: &invariant.expr,
+            body: Body::Expr(&invariant.expr),
         };
         prove_subject(program, &subject, &mut out);
     }

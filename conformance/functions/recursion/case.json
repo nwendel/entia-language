@@ -1,0 +1,71 @@
+{
+  "milestone": "X4",
+  "spec": [
+    "7.17.4",
+    "7.19.6",
+    "12.8"
+  ],
+  "description": "A function may call itself; calls nest at most 1000 deep (`TooDeep`), and a failure inside ends the whole run.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "tenth",
+      "trace": false,
+      "output": {
+        "function": "tenth",
+        "result": "ok",
+        "value": 55
+      }
+    },
+    {
+      "command": "sumUpTo",
+      "trace": false,
+      "output": {
+        "function": "sumUpTo",
+        "result": "ok",
+        "value": 5050
+      }
+    },
+    {
+      "command": "deepest",
+      "trace": false,
+      "output": {
+        "function": "deepest",
+        "result": "ok",
+        "value": 998
+      }
+    },
+    {
+      "command": "tooDeep",
+      "trace": false,
+      "output": {
+        "function": "tooDeep",
+        "result": "failed",
+        "failure": {
+          "name": "TooDeep"
+        }
+      }
+    },
+    {
+      "command": "twenty",
+      "trace": false,
+      "output": {
+        "function": "twenty",
+        "result": "ok",
+        "value": 2432902008176640000
+      }
+    },
+    {
+      "command": "tooBig",
+      "trace": false,
+      "output": {
+        "function": "tooBig",
+        "result": "failed",
+        "failure": {
+          "name": "Overflow"
+        }
+      }
+    }
+  ]
+}

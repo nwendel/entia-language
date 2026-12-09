@@ -1,0 +1,3 @@
+function twenty(): Int {
+    return factorial(20),
+}

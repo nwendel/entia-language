@@ -1,9 +1,9 @@
 {
-  "milestone": "X1",
+  "milestone": "X4",
   "spec": [
     "7.17.4"
   ],
-  "description": "A function must not call itself, directly or through other functions; each cycle is reported once.",
+  "description": "Functions must not call each other in a cycle, and a function must not call itself in its `requires`; each cycle is reported once.",
   "verdict": "rejected",
   "diagnostics": [
     {

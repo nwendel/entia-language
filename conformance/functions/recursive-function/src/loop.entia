@@ -1,3 +1,7 @@
 function loop(n: Int): Int {
-    return loop(n) + 1,
+    requires {
+        again: loop(n) > 0,
+    },
+
+    return n,
 }

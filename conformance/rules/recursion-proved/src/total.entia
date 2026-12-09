@@ -1,0 +1,16 @@
+function total(n: Int): Money {
+    requires {
+        notNegative: n >= 0,
+    },
+
+    if n = 0 {
+        return Money {
+            amount := 0,
+            currency := "SEK",
+        },
+    },
+    let rest := total(n - 1),
+    return rest with {
+        amount := rest.amount + 1,
+    },
+}

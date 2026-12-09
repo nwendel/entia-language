@@ -1,0 +1,12 @@
+function pick(first: Bool): Money {
+    if first {
+        return Money {
+            amount := 1,
+            currency := "SEK",
+        },
+    },
+    return Money {
+        amount := 2,
+        currency := "EUR",
+    },
+}

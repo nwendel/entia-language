@@ -583,7 +583,65 @@ impl ValueExpr {
     }
 }
 
-/// `function name(params): Type { lets, result, }` (SPEC.md §7.17).
+/// A statement of a function body (SPEC.md §7.17.2).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Statement {
+    Let {
+        name: Name,
+        value: ValueExpr,
+    },
+    /// `else if` is an `otherwise` that holds one `If`.
+    If {
+        cond: ValueExpr,
+        then: Vec<Statement>,
+        otherwise: Option<Vec<Statement>>,
+    },
+    Return(ValueExpr),
+}
+
+impl Statement {
+    /// Every expression of these statements and the blocks in them.
+    pub fn exprs<'a>(block: &'a [Statement], out: &mut Vec<&'a ValueExpr>) {
+        for statement in block {
+            match statement {
+                Statement::Let { value, .. } | Statement::Return(value) => out.push(value),
+                Statement::If {
+                    cond,
+                    then,
+                    otherwise,
+                } => {
+                    out.push(cond);
+                    Statement::exprs(then, out);
+                    if let Some(otherwise) = otherwise {
+                        Statement::exprs(otherwise, out);
+                    }
+                }
+            }
+        }
+    }
+
+    /// The block returns on every path, nothing follows a statement that
+    /// returns, and every block of an `if` returns (SPEC.md §7.17.2).
+    fn well_formed(block: &[Statement]) -> bool {
+        let returns = |s: &Statement| match s {
+            Statement::Let { .. } => false,
+            Statement::Return(_) => true,
+            Statement::If { otherwise, .. } => otherwise.is_some(),
+        };
+        let nested = block.iter().all(|s| match s {
+            Statement::If {
+                then, otherwise, ..
+            } => {
+                Statement::well_formed(then)
+                    && otherwise.as_deref().is_none_or(Statement::well_formed)
+            }
+            _ => true,
+        });
+        nested && block.last().is_some_and(returns) && !block[..block.len() - 1].iter().any(returns)
+    }
+}
+
+/// `function name(params): Type { requires, statements }` (SPEC.md §7.17).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Function {
     pub name: Name,
@@ -591,11 +649,10 @@ pub struct Function {
     pub result: TypeRef,
     /// The `requires name: expression` lines (SPEC.md §7.19.2).
     pub requires: Vec<(Name, ValueExpr)>,
-    pub lets: Vec<(Name, ValueExpr)>,
-    /// The result expression; `None` when the body is broken.
-    pub body: Option<ValueExpr>,
-    /// A member had a syntax error and was dropped, or the body does not
-    /// have exactly one result after its lets (SPEC.md §7.17.2).
+    /// Lets and `if`s, ending with a `return`.
+    pub body: Vec<Statement>,
+    /// A member had a syntax error and was dropped, or the body is not
+    /// statements that end with a `return` (SPEC.md §7.17.2).
     pub has_broken_members: bool,
 }
 
@@ -794,55 +851,87 @@ impl Lower<'_> {
             params,
             result,
             requires: Vec::new(),
-            lets: Vec::new(),
-            body: None,
+            body: Vec::new(),
             has_broken_members: false,
         };
-        let mut results = 0;
         for child in node.children() {
             match child.kind() {
-                SyntaxKind::FunctionLet | SyntaxKind::FunctionResult
-                    if child.descendants().any(|n| n.kind() == SyntaxKind::Error) =>
-                {
-                    function.has_broken_members = true
-                }
                 SyntaxKind::Requires => {
                     for rule in child.children() {
                         let name = self.name(&rule, SyntaxKind::LowerName);
                         let value = rule.children().next().and_then(|n| self.value_expr(&n));
                         match (rule.kind(), name, value) {
-                            (SyntaxKind::RequiresRule, Some(name), Some(value)) => {
+                            (SyntaxKind::RequiresRule, Some(name), Some(value))
+                                if function.body.is_empty() =>
+                            {
                                 function.requires.push((name, value))
                             }
                             _ => function.has_broken_members = true,
                         }
                     }
                 }
-                SyntaxKind::FunctionLet => {
-                    let name = self.name(&child, SyntaxKind::LowerName);
-                    let value = child.children().next().and_then(|n| self.value_expr(&n));
-                    match (name, value) {
-                        (Some(name), Some(value)) if results == 0 => {
-                            function.lets.push((name, value))
-                        }
-                        _ => function.has_broken_members = true,
-                    }
-                }
-                SyntaxKind::FunctionResult => {
-                    results += 1;
-                    match child.children().next().and_then(|n| self.value_expr(&n)) {
-                        Some(value) if results == 1 => function.body = Some(value),
-                        _ => function.has_broken_members = true,
-                    }
-                }
                 SyntaxKind::Error => function.has_broken_members = true,
                 _ => {}
             }
         }
-        if function.body.is_none() {
-            function.has_broken_members = true;
+        match self.statements(node) {
+            Some(body) if Statement::well_formed(&body) => function.body = body,
+            _ => function.has_broken_members = true,
         }
         Some(function)
+    }
+
+    /// The statements among the children of a function, an `if` or an
+    /// `else`; `None` when one is broken.
+    fn statements(&self, node: &SyntaxNode) -> Option<Vec<Statement>> {
+        let mut out = Vec::new();
+        for child in node.children() {
+            match child.kind() {
+                SyntaxKind::FunctionLet => out.push(Statement::Let {
+                    name: self.name(&child, SyntaxKind::LowerName)?,
+                    value: self.value_expr(&child.children().next()?)?,
+                }),
+                SyntaxKind::FunctionResult => {
+                    out.push(Statement::Return(
+                        self.value_expr(&child.children().next()?)?,
+                    ));
+                }
+                SyntaxKind::IfMember => out.push(self.function_if(&child)?),
+                SyntaxKind::Error => return None,
+                _ => {}
+            }
+        }
+        Some(out)
+    }
+
+    fn function_if(&self, node: &SyntaxNode) -> Option<Statement> {
+        let cond = node.children().find(|n| n.kind() == SyntaxKind::IfCond)?;
+        let cond = self.value_expr(&cond.children().next()?)?;
+        let then = self.statements(node)?;
+        let otherwise = match node.children().find(|n| n.kind() == SyntaxKind::ElseClause) {
+            None => None,
+            Some(clause) => Some(
+                // `else if ...` has no braces of its own.
+                match clause
+                    .children_with_tokens()
+                    .any(|e| e.kind() == SyntaxKind::LeftBrace)
+                {
+                    true => self.statements(&clause)?,
+                    false => vec![
+                        self.function_if(
+                            &clause
+                                .children()
+                                .find(|n| n.kind() == SyntaxKind::IfMember)?,
+                        )?,
+                    ],
+                },
+            ),
+        };
+        Some(Statement::If {
+            cond,
+            then,
+            otherwise,
+        })
     }
 
     fn field_values(&self, node: &SyntaxNode) -> Option<Vec<(Name, ValueExpr)>> {
@@ -1659,15 +1748,22 @@ mod tests {
             "function demo(a: Int, b: Money): Money {\n\
              let x := a + 2 * -3 - 1,\n\
              let ok := not x = 1 and a <= 3 or b.amount <> 2 implies true,\n\
-             add(b, Money { amount := 1, currency := \"SEK\", }) with { amount := 12.50, },\n}\n",
+             return add(b, Money { amount := 1, currency := \"SEK\", }) with { amount := 12.50, },\n}\n",
         );
         let function = file.function.expect("a function");
         assert!(!function.has_broken_members);
         assert_eq!(function.params.len(), 2);
         assert_eq!(function.result.name.text, "Money");
-        assert_eq!(function.lets.len(), 2);
+        let [
+            Statement::Let { value: first, .. },
+            Statement::Let { value: second, .. },
+            Statement::Return(result),
+        ] = &function.body[..]
+        else {
+            panic!("two lets and a return");
+        };
         // `a + 2 * -3 - 1` is `(a + (2 * -3)) - 1`.
-        let ValueExprKind::Binary { op, left, .. } = &function.lets[0].1.kind else {
+        let ValueExprKind::Binary { op, left, .. } = &first.kind else {
             panic!("a binary expression");
         };
         assert_eq!(*op, BinaryOp::Sub);
@@ -1677,7 +1773,7 @@ mod tests {
                 if matches!(&right.kind, ValueExprKind::Binary { op: BinaryOp::Mul, .. })
         ));
         // `implies` binds loosest, then `or`, `and`, `not`, the comparison.
-        let ValueExprKind::Binary { op, left, .. } = &function.lets[1].1.kind else {
+        let ValueExprKind::Binary { op, left, .. } = &second.kind else {
             panic!("a binary expression");
         };
         assert_eq!(*op, BinaryOp::Implies);
@@ -1688,17 +1784,28 @@ mod tests {
                 ..
             }
         ));
-        assert!(matches!(
-            function.body.expect("a result").kind,
-            ValueExprKind::With { .. }
-        ));
+        assert!(matches!(result.kind, ValueExprKind::With { .. }));
     }
 
     #[test]
     fn function_body_needs_one_result() {
         let file = lower_text("function f(): Int {\n    let x := 1,\n}\n");
         assert!(file.function.expect("a function").has_broken_members);
-        let file = lower_text("function f(: Int {\n    1,\n}\n");
+        let file = lower_text(
+            "function f(n: Int): Int {\n    if n > 0 {\n        let x := 1,\n    },\n    return 1,\n}\n",
+        );
+        assert!(file.function.expect("a function").has_broken_members);
+        let file = lower_text(
+            "function f(n: Int): Int {\n    if n > 0 {\n        return 1,\n    } else if n < 0 {\n        return 2,\n    } else {\n        return 3,\n    },\n}\n",
+        );
+        let function = file.function.expect("a function");
+        assert!(!function.has_broken_members);
+        assert!(matches!(
+            &function.body[..],
+            [Statement::If { otherwise: Some(other), .. }]
+                if matches!(&other[..], [Statement::If { otherwise: Some(_), .. }])
+        ));
+        let file = lower_text("function f(: Int {\n    return 1,\n}\n");
         assert!(file.function.is_none() && file.broken_function);
     }
 

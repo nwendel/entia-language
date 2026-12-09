@@ -1,0 +1,7 @@
+value Count {
+    n: Int,
+
+    invariant notNegative {
+        n >= 0,
+    },
+}

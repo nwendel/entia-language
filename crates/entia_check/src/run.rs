@@ -306,8 +306,28 @@ pub struct Requires {
     pub expr: Expr,
 }
 
-/// A function (SPEC.md §7.17): `lets[k]` may use the parameters and the
-/// lets before it; `types[k]` is its type.
+/// A statement of a function body (SPEC.md §7.17.2, §11.3).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum FnStmt {
+    /// Names the value in the let slot `slot`.
+    Let {
+        slot: usize,
+        value: Expr,
+    },
+    /// Runs `then` when `cond` is true and `otherwise` (empty without an
+    /// `else`) when it is false; what follows runs when the block run did
+    /// not return.
+    If {
+        cond: Expr,
+        then: Vec<FnStmt>,
+        otherwise: Vec<FnStmt>,
+    },
+    Return(Expr),
+}
+
+/// A function (SPEC.md §7.17): `let_types[k]` is the type of let slot
+/// `k`; the slots are numbered in the order the lets are written.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Function {
     pub name: String,
@@ -322,10 +342,9 @@ pub struct Function {
     pub path: String,
     #[serde(skip)]
     pub sites: Vec<Span>,
-    pub lets: Vec<Expr>,
     #[serde(rename = "letTypes")]
     pub let_types: Vec<Ty>,
-    pub body: Expr,
+    pub body: Vec<FnStmt>,
 }
 
 /// An invariant of a value (SPEC.md §7.19.1): `Param k` in `expr` is the

@@ -1,0 +1,12 @@
+function clamp(n: Int): Int {
+    let low := 0,
+    if n < low {
+        let result := low,
+        return result,
+    },
+    if n > 10 {
+        let result := 10,
+        return result,
+    },
+    return n,
+}

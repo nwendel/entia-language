@@ -1,0 +1,46 @@
+{
+  "milestone": "X4",
+  "spec": [
+    "7.17.2"
+  ],
+  "description": "Every block ends with a statement that returns, and nothing follows one.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0100",
+      "file": "afterElse.entia",
+      "line": 7,
+      "column": 5
+    },
+    {
+      "code": "E0100",
+      "file": "afterReturn.entia",
+      "line": 4,
+      "column": 9
+    },
+    {
+      "code": "E0100",
+      "file": "bareInBlock.entia",
+      "line": 3,
+      "column": 9
+    },
+    {
+      "code": "E0100",
+      "file": "noReturnInElse.entia",
+      "line": 5,
+      "column": 5
+    },
+    {
+      "code": "E0100",
+      "file": "noReturnInIf.entia",
+      "line": 4,
+      "column": 5
+    },
+    {
+      "code": "E0100",
+      "file": "onlyIf.entia",
+      "line": 5,
+      "column": 1
+    }
+  ]
+}

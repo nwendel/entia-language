@@ -733,6 +733,23 @@ Niklas as a question):
   early returns inside an `if` are meant to be allowed (Claude's
   proposal, he asked "no early returns?" and then chose `return`); the
   prover takes the failed condition as a fact after the `if`.
+- **Functions get both ways to repeat work** (Niklas, 2026-12-09: "i want
+  both examples", after seeing fibonacci written with a function that
+  calls itself and with a loop). X4 (done): `if` with early `return`, and
+  a function may call itself. Claude's mechanics: every block ends with a
+  `return` for now (an `if` block that does not return has no effect
+  without `var`); the compiler finds the measure that shows the function
+  ends by itself (an `Int` parameter or a difference of two; `E0312`
+  otherwise, no hand-written measure yet); calls nest at most 1000 deep
+  (`TooDeep`), so that both implementations agree and the WebAssembly
+  stack is safe; cycles through other functions stay forbidden; the
+  proofs of callers know only that the result of such a function is
+  valid. X5 (next): `var name := expression,` for names that change and
+  `for each step in 1 to n { }`, reusing the loop words of actions;
+  Claude dropped `repeat n` and `a, b := b, a + b` from the first
+  sketch. A loop whose result must satisfy a rule needs what stays true
+  in every round written down; the syntax for that is Niklas's choice,
+  to be put to him with the `takeMany` example.
 - **Open idea: no comma after a closing brace** (Niklas, 2026-12-08: "i
   am thinking about dropping them after braces"). It would turn `},` into
   `}` for every member that ends with a block (states, invariants,

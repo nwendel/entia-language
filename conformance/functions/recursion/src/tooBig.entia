@@ -1,0 +1,3 @@
+function tooBig(): Int {
+    return factorial(21),
+}

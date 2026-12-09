@@ -1,0 +1,7 @@
+function guarded(n: Int): Int {
+    if n < 0 {
+        return 0,
+    } else {
+        return fibonacci(n),
+    },
+}

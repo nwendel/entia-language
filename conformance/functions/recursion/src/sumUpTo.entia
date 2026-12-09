@@ -1,0 +1,3 @@
+function sumUpTo(): Int {
+    return upTo(1, 101),
+}

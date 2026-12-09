@@ -11,14 +11,15 @@ function of the conformance suite and on random expressions.
 TRUSTED DEFINITIONS: `Expr`, `RFunction`, `inRange`, `intArith`, `decUnits`,
 `decScale`, `decMake`, `decArith`, `decNeg`, `decOrder`, `replaceFields`,
 `pickFields`,
-`eval`, `evalLets`, `runBody`, `callFn` and `runFunction`. They are the
-meaning of §12.8; review them like spec text.
+`Block`, `setSlot`, `eval`, `evalBlock`, `runBody`, `callDepth`, `callFn`
+and `runFunction`. They are the meaning of §12.8; review them like spec
+text.
 
 An expression the checker accepted never reaches `stuck`: that needs the
 typing rules of §7.17.5 in Lean and is not stated yet (PLAN.md X1). `stuck`
-is also the answer when the depth allowed for calls runs out, which it does
-not for functions without call cycles (§7.17.4) at the depth `runFunction`
-gives.
+is also the answer for a block that ends without a `return`, which the
+checker does not accept (§7.17.2). When the depth allowed for calls runs
+out the answer is the failure `TooDeep` (§12.8).
 
 Not modelled here (done by the unverified glue of `Main.lean`): JSON.
 -/
@@ -65,17 +66,30 @@ inductive Expr where
   | implies (left right : Expr)
   deriving Repr, Inhabited
 
-/-- A function (SPEC §7.17): `lets[k]` may use the parameters and the lets
-before it. -/
+/-- The statements of a function body, in order (SPEC §7.17.2, §11.3):
+`letS k e rest` names the value of `e` in let slot `k`; `ifS c thn els
+rest` runs `thn` when `c` is true and `els` when it is false, and `rest`
+when the block run did not return; `ret e` returns; `done` is the end of
+a block. -/
+inductive Block where
+  | done
+  | ret (e : Expr)
+  | letS (k : Nat) (e : Expr) (rest : Block)
+  | ifS (c : Expr) (thn els rest : Block)
+  deriving Repr, Inhabited
+
+/-- A function (SPEC §7.17). -/
 structure RFunction where
   name : Name
-  lets : List Expr
-  body : Expr
+  body : Block
   deriving Repr, Inhabited
 
 /-! ## Numbers (SPEC §12.8) -/
 
 def overflow : Failure := ⟨"Overflow", []⟩
+
+/-- Calls nested deeper than `callDepth` (SPEC §12.8). -/
+def tooDeep : Failure := ⟨"TooDeep", []⟩
 
 /-- What evaluation answers on an expression the checker would not accept. -/
 def stuck : Failure := ⟨"Stuck", []⟩
@@ -274,31 +288,55 @@ def evalFields (call : Nat → List Value → Except Failure Value) (params lets
     return (i, v) :: (← evalFields call params lets rest)
 end
 
-/-- The lets of a function, in order: each may use the ones before it. -/
-def evalLets (call : Nat → List Value → Except Failure Value) (params : List Value) :
-    List Value → List Expr → Except Failure (List Value)
-  | done, [] => .ok done
-  | done, e :: rest => do
-    let v ← eval call params done e
-    evalLets call params (done ++ [v]) rest
+/-- The let slots with slot `k` set to `v`. Slots are numbered in the
+order the lets are written, so a slot before `k` may be unset (its let is
+in a block that did not run); nothing reads it then. -/
+def setSlot (lets : List Value) (k : Nat) (v : Value) : List Value :=
+  if k < lets.length then lets.set k v
+  else lets ++ List.replicate (k - lets.length) Value.none ++ [v]
+
+/-- Runs a block: `some v` when it returned `v`, `none` when it reached its
+end without returning. -/
+def evalBlock (call : Nat → List Value → Except Failure Value) (params : List Value) :
+    List Value → Block → Except Failure (Option Value)
+  | _, .done => .ok .none
+  | lets, .ret e => do return .some (← eval call params lets e)
+  | lets, .letS k e rest => do
+    let v ← eval call params lets e
+    evalBlock call params (setSlot lets k v) rest
+  | lets, .ifS c thn els rest => do
+    match ← eval call params lets c with
+    | .bool true =>
+      match ← evalBlock call params lets thn with
+      | .some v => return .some v
+      | .none => evalBlock call params lets rest
+    | .bool false =>
+      match ← evalBlock call params lets els with
+      | .some v => return .some v
+      | .none => evalBlock call params lets rest
+    | _ => .error stuck
 
 def runBody (call : Nat → List Value → Except Failure Value) (f : RFunction)
     (args : List Value) : Except Failure Value := do
-  let lets ← evalLets call args [] f.lets
-  eval call args lets f.body
+  match ← evalBlock call args [] f.body with
+  | .some v => .ok v
+  | .none => .error stuck
 
-/-- Function `i` on its arguments, with calls nested at most `depth` deep. -/
+/-- How deep calls may nest (SPEC §12.8). -/
+def callDepth : Nat := 1000
+
+/-- Function `i` on its arguments, with calls nested at most `depth` deep:
+deeper is the failure `TooDeep`. -/
 def callFn (fns : List RFunction) : Nat → Nat → List Value → Except Failure Value
-  | 0, _, _ => .error stuck
+  | 0, _, _ => .error tooDeep
   | depth + 1, i, args =>
     match fns[i]? with
     | .some f => runBody (callFn fns depth) f args
     | .none => .error stuck
 
-/-- Running a function without parameters (SPEC §12.8). Without call cycles
-(§7.17.4) a chain of calls is at most as long as the program has functions. -/
+/-- Running a function without parameters (SPEC §12.8). -/
 def runFunction (fns : List RFunction) (i : Nat) : Except Failure Value :=
-  callFn fns (fns.length + 1) i []
+  callFn fns callDepth i []
 
 /-! ## What is proved -/
 
@@ -389,5 +427,44 @@ theorem implies_short (call : Nat → List Value → Except Failure Value)
     (h : eval call params lets left = .ok (.bool false)) :
     eval call params lets (.implies left right) = .ok (.bool true) := by
   simp [eval, h, bind, Except.bind, pure, Except.pure]
+
+/-- An `if` whose condition is true runs its first block, and when that
+block returns, so does the `if`: what follows is not run. -/
+theorem if_true (call : Nat → List Value → Except Failure Value) (params lets : List Value)
+    (c : Expr) (thn els rest : Block) (v : Value)
+    (hc : eval call params lets c = .ok (.bool true))
+    (ht : evalBlock call params lets thn = .ok (some v)) :
+    evalBlock call params lets (.ifS c thn els rest) = .ok (some v) := by
+  simp [evalBlock, hc, ht, bind, Except.bind, pure, Except.pure]
+
+/-- An `if` whose condition is false runs its `else` block, and when that
+block returns, so does the `if`. -/
+theorem if_false (call : Nat → List Value → Except Failure Value) (params lets : List Value)
+    (c : Expr) (thn els rest : Block) (v : Value)
+    (hc : eval call params lets c = .ok (.bool false))
+    (he : evalBlock call params lets els = .ok (some v)) :
+    evalBlock call params lets (.ifS c thn els rest) = .ok (some v) := by
+  simp [evalBlock, hc, he, bind, Except.bind, pure, Except.pure]
+
+/-- An `if` without `else` whose condition is false goes on with what
+follows it. -/
+theorem if_skipped (call : Nat → List Value → Except Failure Value) (params lets : List Value)
+    (c : Expr) (thn rest : Block)
+    (hc : eval call params lets c = .ok (.bool false)) :
+    evalBlock call params lets (.ifS c thn .done rest) = evalBlock call params lets rest := by
+  simp [evalBlock, hc, bind, Except.bind]
+
+/-- A let is read back from its slot. -/
+theorem slot_read (lets : List Value) (k : Nat) (v : Value) : (setSlot lets k v)[k]? = some v := by
+  unfold setSlot
+  split
+  · rename_i h; simp [h]
+  · rename_i h
+    have : lets.length ≤ k := Nat.le_of_not_lt h
+    simp [List.getElem?_append, this]
+
+/-- A call nested deeper than the depth allowed fails with `TooDeep`. -/
+theorem call_too_deep (fns : List RFunction) (i : Nat) (args : List Value) :
+    callFn fns 0 i args = .error tooDeep := rfl
 
 end Entia.Run

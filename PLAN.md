@@ -278,6 +278,23 @@ yet; one milestone each:
       shown; (c) a cache and `W0310`; (d) values with invariants in
       commands (`E0900` now), which needs X1b; (e) checking outside input
       at the edge; (f) the Windows build of Z3 is untested.
+- [x] X4 `if` with early `return` in functions, and functions that call
+      themselves (2026-12-09; SPEC §7.17.2, §7.17.4, §7.19.6, §12.8):
+      statements in the run form (`FnStmt`), `E0312 may-not-end` with an
+      automatic measure (an `Int` parameter or a difference of two),
+      calls at most 1000 deep (`TooDeep`), failures unwind at once in
+      the WebAssembly code; Lean `Block` / `evalBlock` with `if_true`,
+      `if_false`, `if_skipped`, `slot_read`, `call_too_deep`; 8 cases;
+      examples/fibonacci. Open obligations: (a) a Lean statement that a
+      function with a measure ends within the depth its measure gives;
+      (b) a measure written by hand (`decreases`) and mutual recursion;
+      (c) facts about the result of a function that calls itself
+      (`ensures`), today only "valid"; (d) the random differential test
+      (`expr_differential.rs`) does not generate `if` or self-calls yet.
+- [ ] X5 `var` and `for each step in 1 to n` in functions (asked by
+      Niklas 2026-12-09, after X4): assignment, loops, non-returning
+      `if` blocks; loop invariants for the prover (syntax to be chosen
+      by Niklas with the `takeMany` example in the thread).
 - [ ] V1 Data invariants on an aggregate's own fields: VC generator per
       action, Z3 statically linked, reachable tags from the model checker
       as a fact, counterexamples re-run through the executor, `E0310`,

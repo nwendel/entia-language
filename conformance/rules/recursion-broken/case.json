@@ -1,0 +1,29 @@
+{
+  "milestone": "X4",
+  "spec": [
+    "7.19.3",
+    "7.19.6"
+  ],
+  "description": "A call to itself that can break the function's own `requires` is rejected; what depends on the result of a function that calls itself is not proved from its body.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "down.entia",
+      "line": 9,
+      "column": 12
+    },
+    {
+      "code": "E0310",
+      "file": "minusOne.entia",
+      "line": 2,
+      "column": 12
+    },
+    {
+      "code": "E0311",
+      "file": "wrap.entia",
+      "line": 6,
+      "column": 12
+    }
+  ]
+}

@@ -323,9 +323,20 @@ function demoMoney(): Money {
 }
 ```
 
-- The body is `let name := expression,` lines and then one
-  `return expression,` as the last line. A result without the word
-  `return` is an error.
+- The body is statements: `let name := expression,`, `if`, and
+  `return expression,`. Every block ends with a `return` (or an `if`
+  that has a final `else`); a result without the word `return` is an
+  error.
+- `if condition { ... },` with a `return` inside is an early return: what
+  follows it runs only when the condition is false. `else if` and `else`
+  work as usual. A let lives until the end of its block.
+- A function may call itself. The compiler must then prove that it ends
+  (`E0312` otherwise): some `Int` parameter, or the difference of two,
+  must be at least 0 and get smaller at every call to itself, so guard
+  the call (`if n <= 0 { return ... },` first, not `if n = 0`). Calls
+  nest at most 1000 deep at run time (failure `TooDeep`). What the
+  result of such a function is, beyond being a valid value, is not known
+  to the proofs of its callers. See `examples/fibonacci`.
 - `Name { field := x, }` makes a value; `x with { field := y, }` is a copy
   with those fields changed; `x.field` reads a field; `[a, b]` is a list.
 - Operators, loosest first: `implies`, `or`, `and`, `not`, then `=` `<>`
@@ -338,7 +349,8 @@ function demoMoney(): Money {
 - `entia run demoMoney` runs a function without parameters and prints its
   value. To try a function with parameters, call it from one without.
 - Not yet: calling functions from actions and commands, division, `<` on
-  text and dates, `if` inside an expression, recursion (never).
+  text and dates, `if` inside an expression, loops, functions that call
+  each other in a cycle.
 
 ## Rules that are proved: invariants and requires
 

@@ -50,6 +50,8 @@ pub fn parse(file: &str, tokens: &[Token], truncated: bool) -> Parse {
         eof,
         nesting: 0,
         member_failed: false,
+        statement_returns: false,
+        block_broken: false,
     };
     p.source_file();
     let mut diagnostics = p.out;
@@ -184,6 +186,10 @@ struct Parser<'a> {
     nesting: usize,
     /// Whether the member parsed last was dropped for a syntax error.
     member_failed: bool,
+    /// The statement of a function just parsed returns on every path.
+    statement_returns: bool,
+    /// A statement of the function being parsed had a syntax error.
+    block_broken: bool,
 }
 
 type Item = fn(&mut Parser<'_>) -> SyntaxKind;
@@ -937,63 +943,13 @@ impl Parser<'_> {
         }
         if self.peek_kind() == Some(TokenKind::LeftBrace) {
             self.bump();
-            // Lets, then exactly one `return` (SPEC.md §7.17.2).
-            let mut result: Option<Span> = None;
-            let mut reported = false;
-            let mut broken = false;
-            let mut first = true;
-            while self.peek_kind().is_some_and(|k| k != TokenKind::RightBrace) {
-                let span = self.current_span();
-                let is_requires = self.peek_kind() == Some(TokenKind::Keyword(Keyword::Requires));
-                // The one `requires` block comes first (SPEC.md §7.19.2).
-                if is_requires && !first {
-                    self.out.push(
-                        Diagnostic::new(
-                            Code::UnexpectedToken,
-                            self.file,
-                            span,
-                            "a function has at most one `requires` block, and it comes \
-                             first in the body",
-                        )
-                        .with_expected("a `let` or the `return`"),
-                    );
-                }
-                first = false;
-                let is_let =
-                    is_requires || self.peek_kind() == Some(TokenKind::Keyword(Keyword::Let));
-                if result.is_some() && !reported {
-                    reported = true;
-                    let found = self.found();
-                    self.out.push(
-                        Diagnostic::new(
-                            Code::UnexpectedToken,
-                            self.file,
-                            span,
-                            "the `return` is the last member of a function",
-                        )
-                        .with_expected("`}`")
-                        .with_found(found),
-                    );
-                }
-                self.member(function_member);
-                broken |= self.member_failed;
-                if !is_let {
-                    result = Some(span);
-                }
+            // An optional `requires` block, then statements that end
+            // with a `return` (SPEC.md §7.17.2, §7.19.2).
+            if self.peek_kind() == Some(TokenKind::Keyword(Keyword::Requires)) {
+                self.member(function_requires);
             }
-            if result.is_none() && !broken && !failed {
-                let found = self.found();
-                self.out.push(
-                    Diagnostic::new(
-                        Code::UnexpectedToken,
-                        self.file,
-                        self.current_span(),
-                        format!("expected the function's `return expression,`, found {found}"),
-                    )
-                    .with_expected("`return`")
-                    .with_found(found),
-                );
-            }
+            self.block_broken = failed;
+            function_block(self);
             if self.peek_kind() == Some(TokenKind::RightBrace) {
                 self.bump();
             } else {
@@ -1716,34 +1672,94 @@ fn record_field(p: &mut Parser<'_>) -> SyntaxKind {
 
 // ---- functions and expressions (SPEC.md §7.17) -------------------------------
 
-fn function_member(p: &mut Parser<'_>) -> SyntaxKind {
-    // `requires { name: expression, }` (SPEC.md §7.19.2).
-    if p.at_keyword(Keyword::Requires) {
-        p.bump();
-        if p.expect(TokenKind::LeftBrace, "`{`") {
-            let starts = p.list(|p| {
-                p.expect_name(NameClass::Lower);
-                p.expect(TokenKind::Colon, "`:` after the name of the rule");
-                if !p.failed() {
-                    value_expr(p);
-                }
-                SyntaxKind::RequiresRule
-            });
-            if starts.is_empty() {
-                let found = p.found();
-                let diagnostic = Diagnostic::new(
+/// `requires { name: expression, }` (SPEC.md §7.19.2).
+fn function_requires(p: &mut Parser<'_>) -> SyntaxKind {
+    p.bump(); // requires
+    if p.expect(TokenKind::LeftBrace, "`{`") {
+        let starts = p.list(|p| {
+            p.expect_name(NameClass::Lower);
+            p.expect(TokenKind::Colon, "`:` after the name of the rule");
+            if !p.failed() {
+                value_expr(p);
+            }
+            SyntaxKind::RequiresRule
+        });
+        if starts.is_empty() {
+            let found = p.found();
+            let diagnostic = Diagnostic::new(
+                Code::UnexpectedToken,
+                p.file,
+                p.current_span(),
+                format!("expected a rule `name: expression,`, found {found}"),
+            )
+            .with_expected("a rule")
+            .with_found(found);
+            p.push(diagnostic);
+        }
+        p.close_brace();
+    }
+    SyntaxKind::Requires
+}
+
+/// The statements of a function body or of a block of an `if` in it, up
+/// to its `}`: lets and `if`s, ending with a `return` (SPEC.md §7.17.2).
+fn function_block(p: &mut Parser<'_>) {
+    let mut returned = false;
+    let mut reported = false;
+    while p.peek_kind().is_some_and(|k| k != TokenKind::RightBrace) {
+        let span = p.current_span();
+        if p.peek_kind() == Some(TokenKind::Keyword(Keyword::Requires)) {
+            p.push(
+                Diagnostic::new(
                     Code::UnexpectedToken,
                     p.file,
-                    p.current_span(),
-                    format!("expected a rule `name: expression,`, found {found}"),
+                    span,
+                    "a function has at most one `requires` block, and it comes first in \
+                     the body",
                 )
-                .with_expected("a rule")
-                .with_found(found);
-                p.push(diagnostic);
-            }
-            p.close_brace();
+                .with_expected("a `let`, an `if` or a `return`"),
+            );
+            p.member(function_requires);
+            p.block_broken = true;
+            continue;
         }
-        return SyntaxKind::Requires;
+        if returned && !reported {
+            reported = true;
+            let found = p.found();
+            p.push(
+                Diagnostic::new(
+                    Code::UnexpectedToken,
+                    p.file,
+                    span,
+                    "nothing can follow here: the block has already returned",
+                )
+                .with_expected("`}`")
+                .with_found(found),
+            );
+        }
+        p.statement_returns = false;
+        p.member(function_member);
+        p.block_broken |= p.member_failed;
+        returned |= p.statement_returns;
+    }
+    if !returned && !p.block_broken {
+        let found = p.found();
+        let diagnostic = Diagnostic::new(
+            Code::UnexpectedToken,
+            p.file,
+            p.current_span(),
+            format!("expected `return expression,` at the end of the block, found {found}"),
+        )
+        .with_expected("`return`")
+        .with_found(found);
+        p.push(diagnostic);
+    }
+}
+
+/// A statement of a function: `let`, `if` or `return` (SPEC.md §7.17.2).
+fn function_member(p: &mut Parser<'_>) -> SyntaxKind {
+    if p.at_marker("if") {
+        return function_if(p);
     }
     if p.at_keyword(Keyword::Let) {
         p.bump();
@@ -1764,12 +1780,45 @@ fn function_member(p: &mut Parser<'_>) -> SyntaxKind {
             "the result of a function is written `return expression,`; name other values \
              with `let`",
         )
-        .with_expected("`let` or `return`")
+        .with_expected("`let`, `if` or `return`")
         .with_found(found);
         p.push(diagnostic);
     }
     value_expr(p);
+    p.statement_returns = true;
     SyntaxKind::FunctionResult
+}
+
+/// `if condition { statements } else { statements }` in a function; `else
+/// if` chains (SPEC.md §7.17.2). The statement returns when it has an
+/// `else` (every block ends with a `return`).
+fn function_if(p: &mut Parser<'_>) -> SyntaxKind {
+    p.bump(); // if
+    p.start_node(SyntaxKind::IfCond);
+    value_expr(p);
+    p.finish_node();
+    let mut returns = false;
+    if p.expect(TokenKind::LeftBrace, "`{`") {
+        function_block(p);
+        p.close_brace();
+    }
+    if p.at_marker("else") {
+        p.start_node(SyntaxKind::ElseClause);
+        p.bump();
+        if p.at_marker("if") {
+            p.start_node(SyntaxKind::IfMember);
+            function_if(p);
+            returns = p.statement_returns;
+            p.finish_node();
+        } else if p.expect(TokenKind::LeftBrace, "`{` or `if`") {
+            function_block(p);
+            p.close_brace();
+            returns = true;
+        }
+        p.finish_node();
+    }
+    p.statement_returns = returns;
+    SyntaxKind::IfMember
 }
 
 /// `expression` of SPEC.md §3: `implies`, right-associative.

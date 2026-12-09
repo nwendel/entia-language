@@ -468,11 +468,25 @@ partial def expr (inp : Input) (j : Json) : Except String Expr :=
   pair "and" .and <|> pair "or" .or <|> pair "implies" .implies <|>
   throw s!"not an expression: {j.compress}"
 
+/-- The statements of a block of a function (SPEC.md §11.3). -/
+partial def block (inp : Input) : List Json → Except String Block
+  | [] => return .done
+  | j :: rest =>
+    (do return .ret (← expr inp (← field j "return"))) <|>
+    (do
+      let l ← field j "let"
+      return .letS (← nat (← field l "slot")) (← expr inp (← field l "value"))
+        (← block inp rest)) <|>
+    (do
+      let i ← field j "if"
+      return .ifS (← expr inp (← field i "cond")) (← block inp (← arr (← field i "then")))
+        (← block inp (← arr (← field i "otherwise"))) (← block inp rest)) <|>
+    throw s!"not a statement: {j.compress}"
+
 def function (inp : Input) (j : Json) : Except String RFunction := do
   return {
     name := ← str (← field j "name")
-    lets := ← (← arr (← field j "lets")).mapM (expr inp)
-    body := ← expr inp (← field j "body") }
+    body := ← block inp (← arr (← field j "body")) }
 
 /-- The functions of the run form; none in a run form from before X1. -/
 def functions (inp : Input) (j : Json) : Except String (List RFunction) :=

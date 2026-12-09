@@ -742,6 +742,28 @@ function demo(a: Int, b: Money): Money {
     }
 
     #[test]
+    fn if_in_functions() {
+        let expected = "\
+function f(n: Int): Int {
+    if n < 0 {
+        return 0,
+    } else if n = 0 {
+        let one := 1,
+        return one,
+    } else {
+        return Money {
+            amount := 1,
+        }.amount,
+    },
+}
+";
+        let input = "function f(n:Int):Int{if n<0{return 0,}else if n=0{let one:=1,return one,}\
+            else{return Money{amount:=1,}.amount,},}";
+        assert_eq!(fmt(input), expected);
+        assert_eq!(fmt(expected), expected);
+    }
+
+    #[test]
     fn invariants_and_requires() {
         let expected = "\
 value Money {

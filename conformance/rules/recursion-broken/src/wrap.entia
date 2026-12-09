@@ -1,0 +1,9 @@
+function wrap(k: Int): Count {
+    requires {
+        notNegative: k >= 0,
+    },
+
+    return Count {
+        n := fibonacci(k),
+    },
+}
