@@ -1,0 +1,17 @@
+{
+  "milestone": "W1",
+  "spec": [
+    "7.25.1",
+    "7.14.3"
+  ],
+  "description": "A new entity starts in the first state of every dimension, so an entity's constructor is E0223 when such a state has fields.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0223",
+      "file": "Part.create.constructor.entia",
+      "line": 1,
+      "column": 18
+    }
+  ]
+}

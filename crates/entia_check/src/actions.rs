@@ -4,8 +4,8 @@
 use crate::{Checker, File, Resolver, Seen, not_a_loop_line, suggestion};
 use entia_diagnostics::{Code, Diagnostic, Fix, Position};
 use entia_syntax::ast::{
-    Action, ActionKind, Call, Decl, DeclKind, Dimension, Fail, Field, FieldEdit, FieldInit,
-    LineChange, Move, Name, Param, StateCase, Stmt, StmtKind, TypeRef, action_concept,
+    Action, ActionKind, Call, Decl, DeclKind, DeletionUse, Dimension, Fail, Field, FieldEdit,
+    FieldInit, LineChange, Move, Name, Param, StateCase, Stmt, StmtKind, TypeRef, action_concept,
 };
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -261,10 +261,15 @@ impl<'a> Checker<'a> {
             return None;
         }
         let aggregate = &action.aggregate;
+        // An entity has constructors and deletions, but no actions: it
+        // changes through its aggregate's (SPEC.md §7.25).
         let declared = self
             .declared
             .get(aggregate.text.as_str())
-            .filter(|d| d.kind == DeclKind::Aggregate)
+            .filter(|d| {
+                d.kind == DeclKind::Aggregate
+                    || d.kind == DeclKind::Entity && action.kind != ActionKind::Change
+            })
             .map(|d| (d.path, d.decl));
         let Some((aggregate_path, decl)) = declared else {
             if self.unknown_ok.contains(&aggregate.text) {
@@ -450,8 +455,22 @@ impl<'a> Checker<'a> {
                     }
                     body.field_init(self, init);
                 }
+                let is_entity = decl.kind == DeclKind::Entity;
                 let mut started = Seen::new();
                 for start in &action.starts {
+                    if is_entity {
+                        // Reserved (SPEC.md §7.25.1): an entity starts in the
+                        // first state of every dimension, as with `append`.
+                        self.report(reserved(
+                            path,
+                            &start.dimension,
+                            "start state of an entity",
+                            "choosing a start state in an entity's constructor is not \
+                             supported yet; a new entity starts in the first state of \
+                             every dimension",
+                        ));
+                        continue;
+                    }
                     if started.add(&start.dimension).is_some() {
                         body.conflict(self, &start.dimension, "dimension");
                         continue;
@@ -504,6 +523,18 @@ impl<'a> Checker<'a> {
                     // Dimensions left to their first state need it to be empty.
                     let mut missing_states = Vec::new();
                     for d in &decl.dimensions {
+                        if is_entity {
+                            // A new entity starts in its first states, which
+                            // must not need fields (as with `append`).
+                            if let Some(first) = d.states.first().filter(|s| !s.fields.is_empty()) {
+                                missing_states.push(format!(
+                                    "a new entity starts in `{}` of `{}`, which has fields; \
+                                     put a state without fields first",
+                                    first.name.text, d.name.text
+                                ));
+                            }
+                            continue;
+                        }
                         if action
                             .starts
                             .iter()
@@ -1238,7 +1269,137 @@ impl<'b> Body<'b> {
                 field: name,
                 operation,
                 param,
-            } => self.list_edit(checker, field, name, operation, param, owned),
+                deletion,
+            } => {
+                if !self.deletion_use(checker, name, operation, deletion.as_ref(), owned) {
+                    return;
+                }
+                self.list_edit(checker, field, name, operation, param, owned)
+            }
+        }
+    }
+
+    /// An entity leaves an owned list only through one of its deletions:
+    /// `lines.remove(lines[key].drop())`, and a deletion is given only
+    /// there (SPEC.md §7.25.2). Returns whether to go on with the edit.
+    fn deletion_use(
+        &self,
+        checker: &mut Checker<'_>,
+        name: &Name,
+        operation: &Name,
+        deletion: Option<&DeletionUse>,
+        owned: Option<&Decl>,
+    ) -> bool {
+        let removing = owned.is_some() && operation.text == "remove";
+        let deletions = |checker: &Checker<'_>, entity: &str| -> Vec<String> {
+            let Some(declared) = checker.declared.get(entity) else {
+                return Vec::new();
+            };
+            let prefix = crate::actions::in_directory(
+                crate::actions::directory(declared.path),
+                &format!("{entity}."),
+            );
+            let mut names: Vec<String> = checker
+                .siblings
+                .iter()
+                .filter(|(stem, a)| stem.starts_with(&prefix) && a.kind == ActionKind::Delete)
+                .map(|(_, a)| a.name.text.clone())
+                .collect();
+            names.sort();
+            names
+        };
+        match (deletion, owned.filter(|_| removing)) {
+            (None, None) => true,
+            (Some(deletion), None) => {
+                checker.report(
+                    Diagnostic::new(
+                        Code::RemoveNeedsDeletion,
+                        self.path,
+                        deletion.name.span,
+                        format!(
+                            "a deletion is given only to `remove` on an owned list; `{}` {}",
+                            name.text,
+                            if owned.is_some() {
+                                format!("is owned, but this is `{}`", operation.text)
+                            } else {
+                                "is not an owned list".to_string()
+                            }
+                        ),
+                    )
+                    .with_found(deletion.name.text.clone()),
+                );
+                false
+            }
+            (None, Some(line)) => {
+                let entity = line.name.as_ref().map(|n| n.text.as_str()).unwrap_or("");
+                let candidates = deletions(checker, entity);
+                let example = candidates.first().map(String::as_str).unwrap_or("drop");
+                checker.report(
+                    Diagnostic::new(
+                        Code::RemoveNeedsDeletion,
+                        self.path,
+                        operation.span,
+                        format!(
+                            "an entity leaves `{}` only through one of its deletions: \
+                             `{}.remove({}[key].{example}())`{}",
+                            name.text,
+                            name.text,
+                            name.text,
+                            if candidates.is_empty() {
+                                format!(
+                                    "; declare one, as in `deletion {entity}.{example}() {{ }}`"
+                                )
+                            } else {
+                                String::new()
+                            }
+                        ),
+                    )
+                    .with_expected(format!("a deletion of `{entity}`"))
+                    .with_found(operation.text.clone()),
+                );
+                false
+            }
+            (Some(deletion), Some(line)) => {
+                if deletion.list.text != name.text {
+                    checker.report(
+                        Diagnostic::new(
+                            Code::RemoveNeedsDeletion,
+                            self.path,
+                            deletion.list.span,
+                            format!(
+                                "`{}.remove` takes an entity of `{}`: write `{}[key].{}()`",
+                                name.text, name.text, name.text, deletion.name.text
+                            ),
+                        )
+                        .with_expected(name.text.clone())
+                        .with_found(deletion.list.text.clone()),
+                    );
+                    return false;
+                }
+                let entity = line.name.as_ref().map(|n| n.text.as_str()).unwrap_or("");
+                let candidates = deletions(checker, entity);
+                if !candidates.contains(&deletion.name.text) {
+                    let known = checker.declared.contains_key(entity);
+                    if known {
+                        checker.report(
+                            Diagnostic::new(
+                                Code::UnknownAction,
+                                self.path,
+                                deletion.name.span,
+                                format!("`{entity}` has no deletion `{}`", deletion.name.text),
+                            )
+                            .with_expected(format!("a deletion of `{entity}`"))
+                            .with_found(deletion.name.text.clone())
+                            .with_fix(suggestion(
+                                &deletion.name,
+                                candidates.iter().map(String::as_str),
+                            )),
+                        );
+                    }
+                    return false;
+                }
+                true
+            }
         }
     }
 

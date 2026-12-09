@@ -1,5 +1,6 @@
-constructor Customer.register(name: String) {
+constructor Customer.register(name: String, contacts: List<Contact>) {
     return Customer {
         name := name
+        contacts := contacts
     }
 }

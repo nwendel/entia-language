@@ -1,0 +1,6 @@
+constructor Note.create(number: Int, text: String) {
+    return Note {
+        number := number
+        text := text
+    }
+}

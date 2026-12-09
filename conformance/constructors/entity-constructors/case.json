@@ -1,0 +1,47 @@
+{
+  "milestone": "D1",
+  "spec": [
+    "7.25.1",
+    "7.16.3"
+  ],
+  "description": "An entity has constructors (a `String` argument fills an `Option<String>` field) but no actions (E0218); choosing a start state in an entity's constructor is reserved (E0900); a command makes an entity only with a constructor: a record literal of an entity is E0268, an unknown constructor E0228, a wrong argument count E0230.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0226",
+      "file": "OrderLine.create.constructor.entia",
+      "line": 5,
+      "column": 17
+    },
+    {
+      "code": "E0218",
+      "file": "OrderLine.pick.action.entia",
+      "line": 1,
+      "column": 8
+    },
+    {
+      "code": "E0900",
+      "file": "OrderLine.picked.constructor.entia",
+      "line": 6,
+      "column": 9
+    },
+    {
+      "code": "E0268",
+      "file": "demo.command.entia",
+      "line": 2,
+      "column": 74
+    },
+    {
+      "code": "E0228",
+      "file": "demo.command.entia",
+      "line": 6,
+      "column": 18
+    },
+    {
+      "code": "E0230",
+      "file": "demo.command.entia",
+      "line": 6,
+      "column": 43
+    }
+  ]
+}

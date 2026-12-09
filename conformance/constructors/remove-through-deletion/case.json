@@ -1,0 +1,41 @@
+{
+  "milestone": "D1",
+  "spec": [
+    "7.25.2",
+    "7.14.3"
+  ],
+  "description": "An entity leaves an owned list only through one of its deletions, `lines.remove(lines[key].drop())`: a plain key (E0269), a deletion on another list, on `append` or on a list that is not owned (E0269), and an unknown deletion (E0228).",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0269",
+      "file": "Order.byKey.action.entia",
+      "line": 2,
+      "column": 11
+    },
+    {
+      "code": "E0269",
+      "file": "Order.onAppend.action.entia",
+      "line": 2,
+      "column": 32
+    },
+    {
+      "code": "E0269",
+      "file": "Order.onTags.action.entia",
+      "line": 2,
+      "column": 27
+    },
+    {
+      "code": "E0228",
+      "file": "Order.unknownDeletion.action.entia",
+      "line": 2,
+      "column": 32
+    },
+    {
+      "code": "E0269",
+      "file": "Order.wrongList.action.entia",
+      "line": 2,
+      "column": 18
+    }
+  ]
+}

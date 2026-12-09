@@ -1711,6 +1711,22 @@ fn change_member(p: &mut Parser<'_>) -> SyntaxKind {
             p.expect_name(NameClass::Lower);
             p.expect(TokenKind::LeftParen, "`(`");
             p.expect_name(NameClass::Lower);
+            // `lines.remove(lines[key].drop())` (SPEC.md §7.25.2).
+            if p.at(TokenKind::LeftBracket) {
+                p.bump();
+                p.expect_name(NameClass::Lower);
+                p.expect(TokenKind::RightBracket, "`]`");
+                p.expect(
+                    TokenKind::Dot,
+                    "`.` and a deletion, as in `lines[key].drop()`",
+                );
+                p.expect_name(NameClass::Lower);
+                p.expect(TokenKind::LeftParen, "`(`");
+                p.expect(
+                    TokenKind::RightParen,
+                    "`)`: a deletion takes no arguments here",
+                );
+            }
             p.expect(TokenKind::RightParen, "`)`");
             SyntaxKind::ListEdit
         }
@@ -2103,6 +2119,15 @@ fn literal(p: &mut Parser<'_>) {
             if p.expect(TokenKind::RightBracket, "`,` or `]`") {
                 p.nesting -= 1;
             }
+            p.finish_node();
+        }
+        // `OrderLine.create(args)`: a constructor call (SPEC.md §7.25.1).
+        Some(TokenKind::UpperName) if p.nth_kind(1) == Some(TokenKind::Dot) => {
+            p.start_node(SyntaxKind::ConstructLiteral);
+            p.bump();
+            p.bump();
+            p.expect_name(NameClass::Lower);
+            arguments(p);
             p.finish_node();
         }
         Some(TokenKind::UpperName) => {
@@ -2885,6 +2910,14 @@ mod tests {
             []
         );
         assert_eq!(codes("deletion O.d() {}"), []);
+        assert_eq!(
+            codes("action O.d(k: K) {\n    lines.remove(lines[k].drop())\n}"),
+            []
+        );
+        assert_eq!(
+            codes("action O.d(k: K) {\n    lines.remove(lines[k].drop(k))\n}"),
+            [("E0100", 2, 32)]
+        );
         assert_eq!(codes("action O.d() {}"), []);
         assert_eq!(codes("action O.d {}"), [("E0100", 1, 12)]);
         // The old markers are gone.

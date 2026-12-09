@@ -1,0 +1,5 @@
+constructor Part.create(partId: Int) {
+    return Part {
+        partId := partId
+    }
+}

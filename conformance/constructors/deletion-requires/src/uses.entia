@@ -1,4 +1,4 @@
 use standard {
-    "not"
-    String
+    operator "not"(Bool)
+    value String
 }

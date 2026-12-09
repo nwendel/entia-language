@@ -1,5 +1,5 @@
 action Order.removeThenKey(lineId: String) {
-    lines.remove(lineId)
+    lines.remove(lines[lineId].drop())
     if lifecycle is Draft {
         lines[lineId].status: Open -> Picked
     }

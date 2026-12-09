@@ -8,8 +8,8 @@ use crate::File;
 use crate::core::{self, Declared, Dimension, EntityDecl, Field, Names, TagExpr, Ty, ValueDecl};
 use entia_diagnostics::Span;
 use entia_syntax::ast::{
-    Action as AstAction, ActionKind, Command, FieldEdit, FieldInit, LineChange, Literal,
-    LiteralKind, Move as AstMove, Stmt as AstStmt, StmtKind,
+    Action as AstAction, ActionKind, Command, DeletionUse, Expr as AstExpr, FieldEdit, FieldInit,
+    LineChange, Literal, LiteralKind, Move as AstMove, Stmt as AstStmt, StmtKind,
 };
 use serde::Serialize;
 use std::collections::HashMap;
@@ -82,10 +82,13 @@ pub enum Stmt {
         list: usize,
         param: usize,
     },
-    /// `lines.remove(key)` on an owned list.
+    /// `lines.remove(lines[key].deletion())` on an owned list: the
+    /// entity must satisfy `guard`, the deletion's `requires` (SPEC.md
+    /// §7.25.2), read with `Line` atoms on the entity's dimensions.
     Drop {
         list: usize,
         key: usize,
+        guard: TagExpr,
     },
     /// `lines[key].change`: `change` is a `Move` or a `Set` on the entity.
     At {
@@ -498,6 +501,50 @@ pub fn elaborate(files: &[File<'_>]) -> Program {
         refinements: Vec::new(),
         value_fields: Vec::new(),
     };
+    // The constructors and deletions of entities (SPEC.md §7.25).
+    let entity_actions = |kind: ActionKind| {
+        files
+            .iter()
+            .filter_map(|f| f.syntax.action.as_ref())
+            .filter(move |a| a.kind == kind)
+            .filter(|a| program.entities.iter().any(|e| e.name == a.aggregate.text))
+    };
+    let deletions: HashMap<(String, String), &AstAction> = entity_actions(ActionKind::Delete)
+        .map(|a| ((a.aggregate.text.clone(), a.name.text.clone()), a))
+        .collect();
+    let constructors: Constructors = entity_actions(ActionKind::New)
+        .map(|a| {
+            let entity = program
+                .entities
+                .iter()
+                .find(|e| e.name == a.aggregate.text)
+                .expect("filtered");
+            let params: Vec<Field> = a
+                .params
+                .iter()
+                .map(|p| Field {
+                    name: p.name.text.clone(),
+                    ty: core::ty(&declared, &p.ty),
+                })
+                .collect();
+            let fields = entity
+                .fields
+                .iter()
+                .map(|f| {
+                    let init = a
+                        .inits
+                        .iter()
+                        .find(|i| i.field.text == f.name)
+                        .expect("a constructor sets every field");
+                    core::position(params.iter().map(|p| &p.name), &init.param.text)
+                })
+                .collect();
+            (
+                (a.aggregate.text.clone(), a.name.text.clone()),
+                EntityConstructor { params, fields },
+            )
+        })
+        .collect();
     for aggregate in &core.aggregates {
         let actions: Vec<&AstAction> = files
             .iter()
@@ -520,6 +567,7 @@ pub fn elaborate(files: &[File<'_>]) -> Program {
             fields: &aggregate.fields,
             entities: &program.entities,
             by_name: &by_name,
+            deletions: &deletions,
         };
         let mut creates = Vec::new();
         let mut run_actions = Vec::new();
@@ -558,7 +606,7 @@ pub fn elaborate(files: &[File<'_>]) -> Program {
     }
     for file in files {
         if let Some(command) = &file.syntax.command {
-            let run = command_steps(&program, command);
+            let run = command_steps(&program, &constructors, command);
             program.commands.push(run);
         }
     }
@@ -580,7 +628,54 @@ struct Cx<'c> {
     fields: &'c [Field],
     entities: &'c [EntityDecl],
     by_name: &'c HashMap<&'c str, &'c AstAction>,
+    /// The deletions of entities, by entity and name.
+    deletions: &'c HashMap<(String, String), &'c AstAction>,
 }
+
+/// A condition written on an entity's own dimensions (a deletion's
+/// `requires`), as `Line` atoms (SPEC.md §7.25.2).
+fn entity_condition(dims: &[Dimension], expr: &AstExpr) -> TagExpr {
+    let atom = |dimension: &str, states: &[entia_syntax::ast::Name]| {
+        let d = core::position(dims.iter().map(|d| &d.name), dimension);
+        TagExpr::Line(
+            d,
+            states
+                .iter()
+                .map(|s| core::position(dims[d].states.iter().map(|s| &s.name), &s.text))
+                .collect(),
+        )
+    };
+    match expr {
+        AstExpr::Is { dimension, states }
+        | AstExpr::LineIs {
+            dimension, states, ..
+        } => atom(&dimension.text, states),
+        AstExpr::Literal(b) => TagExpr::Lit(*b),
+        AstExpr::Not(e) => TagExpr::Not(Box::new(entity_condition(dims, e))),
+        AstExpr::And(a, b) => TagExpr::And(
+            Box::new(entity_condition(dims, a)),
+            Box::new(entity_condition(dims, b)),
+        ),
+        AstExpr::Or(a, b) => TagExpr::Or(
+            Box::new(entity_condition(dims, a)),
+            Box::new(entity_condition(dims, b)),
+        ),
+        AstExpr::Implies(a, b) => TagExpr::Or(
+            Box::new(TagExpr::Not(Box::new(entity_condition(dims, a)))),
+            Box::new(entity_condition(dims, b)),
+        ),
+        AstExpr::Quant { .. } => unreachable!("an entity's deletion reads its own dimensions"),
+    }
+}
+
+/// An entity's constructor, for the literals of commands: its parameters
+/// and, per field of the entity, the parameter that sets it.
+struct EntityConstructor {
+    params: Vec<Field>,
+    fields: Vec<usize>,
+}
+
+type Constructors = HashMap<(String, String), EntityConstructor>;
 
 impl Cx<'_> {
     fn params(&self, action: &AstAction) -> Vec<Field> {
@@ -604,6 +699,23 @@ impl Cx<'_> {
             .iter()
             .find(|e| &e.name == name)
             .expect("entity of an owned list")
+    }
+
+    /// The `requires` of the deletion an owned list's entity leaves
+    /// through, as a condition on that entity: `Line` atoms on its
+    /// dimensions (SPEC.md §7.25.2).
+    fn deletion_guard(&self, list: usize, deletion: Option<&DeletionUse>) -> TagExpr {
+        let entity = self.entity(list);
+        let Some(guard) = deletion
+            .and_then(|d| {
+                self.deletions
+                    .get(&(entity.name.clone(), d.name.text.clone()))
+            })
+            .and_then(|a| a.guard.as_ref())
+        else {
+            return TagExpr::Lit(true);
+        };
+        entity_condition(&entity.dims, guard)
     }
 
     /// `field = param`: wrapped when the field is an `Option` of the
@@ -774,13 +886,18 @@ impl Cx<'_> {
                     field,
                     operation,
                     param,
+                    deletion,
                 }) => {
                     let param = env[param.text.as_str()];
                     let append = operation.text == "append";
                     let owned = self.names.lists.iter().position(|l| l.name == field.text);
                     out.push(match (owned, append) {
                         (Some(list), true) => Stmt::Add { list, param },
-                        (Some(list), false) => Stmt::Drop { list, key: param },
+                        (Some(list), false) => Stmt::Drop {
+                            list,
+                            key: param,
+                            guard: self.deletion_guard(list, deletion.as_ref()),
+                        },
                         (None, true) => Stmt::Append {
                             field: self.field(&field.text),
                             param,
@@ -854,7 +971,7 @@ impl Cx<'_> {
     }
 }
 
-fn command_steps(program: &Program, command: &Command) -> RunCommand {
+fn command_steps(program: &Program, constructors: &Constructors, command: &Command) -> RunCommand {
     let mut names: HashMap<&str, usize> = HashMap::new();
     let mut lets = Vec::new();
     let mut steps = Vec::new();
@@ -862,7 +979,7 @@ fn command_steps(program: &Program, command: &Command) -> RunCommand {
         let lit = |args: &[Literal], params: &[Field], names: &HashMap<&str, usize>| -> Vec<Lit> {
             args.iter()
                 .zip(params)
-                .map(|(a, p)| literal(program, a, &p.ty, names))
+                .map(|(a, p)| literal(program, constructors, a, &p.ty, names))
                 .collect()
         };
         match &member.binding {
@@ -906,7 +1023,13 @@ fn command_steps(program: &Program, command: &Command) -> RunCommand {
     }
 }
 
-fn literal(program: &Program, literal_: &Literal, ty: &Ty, names: &HashMap<&str, usize>) -> Lit {
+fn literal(
+    program: &Program,
+    constructors: &Constructors,
+    literal_: &Literal,
+    ty: &Ty,
+    names: &HashMap<&str, usize>,
+) -> Lit {
     let fields = |declared: &[Field], given: &[(entia_syntax::ast::Name, Literal)]| {
         Lit::Record(
             declared
@@ -916,14 +1039,20 @@ fn literal(program: &Program, literal_: &Literal, ty: &Ty, names: &HashMap<&str,
                         .iter()
                         .find(|(n, _)| n.text == f.name)
                         .expect("a literal gives every field");
-                    literal(program, value, &f.ty, names)
+                    literal(program, constructors, value, &f.ty, names)
                 })
                 .collect(),
         )
     };
     match (ty, &literal_.kind) {
         (Ty::Option(_), LiteralKind::None) => Lit::None,
-        (Ty::Option(inner), _) => Lit::Some(Box::new(literal(program, literal_, inner, names))),
+        (Ty::Option(inner), _) => Lit::Some(Box::new(literal(
+            program,
+            constructors,
+            literal_,
+            inner,
+            names,
+        ))),
         (Ty::Bool, LiteralKind::Bool(b)) => Lit::Bool(*b),
         (Ty::Int, LiteralKind::Integer(digits)) => Lit::Int(digits.parse().expect("checked")),
         (
@@ -933,7 +1062,7 @@ fn literal(program: &Program, literal_: &Literal, ty: &Ty, names: &HashMap<&str,
         (Ty::List(inner), LiteralKind::List(items)) => Lit::List(
             items
                 .iter()
-                .map(|i| literal(program, i, inner, names))
+                .map(|i| literal(program, constructors, i, inner, names))
                 .collect(),
         ),
         (Ty::ValueRef(name), LiteralKind::Record { fields: given, .. }) => {
@@ -945,6 +1074,29 @@ fn literal(program: &Program, literal_: &Literal, ty: &Ty, names: &HashMap<&str,
             fields(&entity.expect("accepted program").fields, given)
         }
         (Ty::AggregateRef(_), LiteralKind::Name(name)) => Lit::Ref(names[name.as_str()]),
+        // `OrderLine.create(args)`: each field from the argument of the
+        // parameter that sets it (SPEC.md §7.25.1).
+        (Ty::EntityRef(entity), LiteralKind::Construct { name, args, .. }) => {
+            let constructor = &constructors[&(entity.clone(), name.text.clone())];
+            let declared = program.entities.iter().find(|e| &e.name == entity);
+            Lit::Record(
+                declared
+                    .expect("accepted program")
+                    .fields
+                    .iter()
+                    .zip(&constructor.fields)
+                    .map(|(field, &param)| {
+                        let given = &constructor.params[param];
+                        let value = literal(program, constructors, &args[param], &given.ty, names);
+                        if field.ty != given.ty && matches!(field.ty, Ty::Option(_)) {
+                            Lit::Some(Box::new(value))
+                        } else {
+                            value
+                        }
+                    })
+                    .collect(),
+            )
+        }
         _ => panic!("a literal of the wrong type in an accepted program"),
     }
 }

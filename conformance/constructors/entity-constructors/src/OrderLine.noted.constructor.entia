@@ -1,0 +1,7 @@
+constructor OrderLine.noted(lineId: String, quantity: Int, note: String) {
+    return OrderLine {
+        lineId := lineId
+        quantity := quantity
+        note := note
+    }
+}

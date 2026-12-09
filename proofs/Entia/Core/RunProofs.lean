@@ -58,7 +58,7 @@ def RStmt.erase : RStmt → List Stmt
   | .append _ _ => []
   | .remove _ _ => []
   | .add l _ => [.append l]
-  | .drop l _ => [.remove l]
+  | .drop l _ _ => [.remove l]
   | .atMove l _ d ss t _ => [.line l d ss t]
   | .atSet l _ _ _ => [.touch l]
   | .forEach l body => [.forEach l (EStmt.eraseAll body)]
@@ -466,19 +466,21 @@ theorem execS_tags (r : RAggregate) (hr : r.Ok) (a : AggVal) (args : List Value)
         l (tagState r cur)
       simp only [List.map_append, List.map_cons, List.map_nil, hnew]
       exact TBody.one this
-  | .drop l k, cur, cur', _, _, hin, h => by
+  | .drop l k g, cur, cur', _, _, hin, h => by
     simp only [execS] at h
     split at h
     · cases h
     · next i hfind =>
-      cases h
-      obtain ⟨⟨x, hl⟩, hlt⟩ := findKey_in r a l i _ hfind
-      refine ⟨fieldsIn_setList r cur hin l _, ?_⟩
-      rw [tagState_setList r hr cur hin l x hl]
-      have := TStmt.remove (t := tagState r a) (pick := pickOf r a args key) (dims := dimsOf r)
-        l i (tagState r cur) (by simpa [tagState] using hlt)
-      simp only [map_eraseIdx']
-      exact TBody.one this
+      split at h
+      · cases h
+        obtain ⟨⟨x, hl⟩, hlt⟩ := findKey_in r a l i _ hfind
+        refine ⟨fieldsIn_setList r cur hin l _, ?_⟩
+        rw [tagState_setList r hr cur hin l x hl]
+        have := TStmt.remove (t := tagState r a) (pick := pickOf r a args key) (dims := dimsOf r)
+          l i (tagState r cur) (by simpa [tagState] using hlt)
+        simp only [map_eraseIdx']
+        exact TBody.one this
+      · cases h
   | .atMove l k d ss t fill, cur, cur', _, hkey, hin, h => by
     simp only [execS] at h
     split at h
@@ -957,16 +959,18 @@ theorem execS_keys (r : RAggregate) (hr : r.Ok) (a : AggVal) (ha : KeysOk r a)
       subst hw
       obtain ⟨v, hv, rfl⟩ := List.mem_map.1 hu
       exact hnone v hv
-  | .drop l k, cur, cur', _, hin, hk, h => by
+  | .drop l k g, cur, cur', _, hin, hk, h => by
     simp only [execS] at h
     split at h
     · cases h
     · next i hfind =>
-      cases h
-      obtain ⟨⟨x, hl⟩, -⟩ := findKey_in r a l i _ hfind
-      refine ⟨fieldsIn_setList r cur hin l _, keysOk_setList r hr cur hin hk l x hl _ ?_⟩
-      simp only [keysOf, map_eraseIdx', Distinct]
-      exact (ha l x hl).sublist (List.eraseIdx_sublist _ _)
+      split at h
+      · cases h
+        obtain ⟨⟨x, hl⟩, -⟩ := findKey_in r a l i _ hfind
+        refine ⟨fieldsIn_setList r cur hin l _, keysOk_setList r hr cur hin hk l x hl _ ?_⟩
+        simp only [keysOf, map_eraseIdx', Distinct]
+        exact (ha l x hl).sublist (List.eraseIdx_sublist _ _)
+      · cases h
   | .atMove l k d ss t fill, cur, cur', _, hin, hk, h => by
     simp only [execS] at h
     split at h

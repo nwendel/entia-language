@@ -1,0 +1,4 @@
+aggregate Order {
+    number: String
+    lines: List<OrderLine>
+}

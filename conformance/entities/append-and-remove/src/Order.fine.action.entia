@@ -1,4 +1,4 @@
 action Order.fine(line: OrderLine, parcelId: Int) {
     lines.append(line)
-    parcels.remove(parcelId)
+    parcels.remove(parcels[parcelId].drop())
 }

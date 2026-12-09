@@ -1,3 +1,0 @@
-command demo() {
-    let box := Box.pack([Part { partId := 1 }])
-}

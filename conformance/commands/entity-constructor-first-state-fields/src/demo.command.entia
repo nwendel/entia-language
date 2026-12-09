@@ -1,0 +1,3 @@
+command demo() {
+    let box := Box.pack([Part.create(1)])
+}

@@ -1,0 +1,63 @@
+{
+  "milestone": "D1",
+  "spec": [
+    "7.25.2",
+    "12.3"
+  ],
+  "description": "An entity leaves its list through a deletion: removed when its `requires` holds, NotEnabled when it does not (the command keeps nothing), NotFound for a missing key.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "dropOpen",
+      "output": {
+        "command": "dropOpen",
+        "result": "ok",
+        "aggregates": [
+          {
+            "aggregate": "Order",
+            "id": "Order/1",
+            "number": "A-1",
+            "lines": [
+              {
+                "lineId": "L2",
+                "status": {
+                  "state": "Open"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "command": "dropShipped",
+      "output": {
+        "command": "dropShipped",
+        "result": "failed",
+        "failure": {
+          "step": 3,
+          "action": "Order.dropLine",
+          "name": "NotEnabled"
+        },
+        "aggregates": []
+      }
+    },
+    {
+      "command": "dropMissing",
+      "output": {
+        "command": "dropMissing",
+        "result": "failed",
+        "failure": {
+          "step": 2,
+          "action": "Order.dropLine",
+          "name": "NotFound",
+          "fields": {
+            "key": "L9"
+          }
+        },
+        "aggregates": []
+      }
+    }
+  ]
+}

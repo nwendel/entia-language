@@ -140,7 +140,9 @@ inductive RStmt where
   | append (field param : Nat)
   | remove (field param : Nat)
   | add (list param : Nat)
-  | drop (list key : Nat)
+  /-- `lines.remove(lines[key].deletion())`: `guard` is the deletion's
+  `requires`, read on the entity (§7.25.2). -/
+  | drop (list key : Nat) (guard : LExpr)
   | atMove (list key dim : Nat) (sources : List Nat) (target : Nat) (fill : List Fill)
   | atSet (list key field : Nat) (value : Val)
   | forEach (list : Nat) (body : List EStmt)
@@ -351,11 +353,14 @@ def execS (r : RAggregate) (a : AggVal) (args : List Value) : RStmt → AggVal �
     match findKey (r.entity l) old key with
     | some _ => .error ⟨"DuplicateKey", [("key", key)]⟩
     | none => .ok (r.setList cur l (old ++ [arg args p]))
-  | .drop l k, cur =>
+  | .drop l k g, cur =>
     let old := r.entities a l
     match findKey (r.entity l) old (arg args k) with
     | none => .error ⟨"NotFound", [("key", arg args k)]⟩
-    | some i => .ok (r.setList cur l (old.eraseIdx i))
+    | some i =>
+      if evalOn r a (some (old.getD i .none).toEnt.dims) g then
+        .ok (r.setList cur l (old.eraseIdx i))
+      else .error notEnabled
   | .atMove l k d ss t fill, cur =>
     match findKey (r.entity l) (r.entities a l) (arg args k) with
     | none => .error ⟨"NotFound", [("key", arg args k)]⟩

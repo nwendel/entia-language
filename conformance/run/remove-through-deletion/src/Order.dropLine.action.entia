@@ -1,0 +1,3 @@
+action Order.dropLine(lineId: String) {
+    lines.remove(lines[lineId].drop())
+}

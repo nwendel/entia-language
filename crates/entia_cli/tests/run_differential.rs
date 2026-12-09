@@ -356,7 +356,14 @@ impl Gen<'_> {
                         if self.rng.chance(50) {
                             let _ = writeln!(out, "{indent}{list}.append(line)");
                         } else {
-                            let _ = writeln!(out, "{indent}{list}.remove(k)");
+                            // Through a deletion (SPEC.md §7.25.2): `dropIf`
+                            // has a `requires` on the entity's states.
+                            let deletion = if !shape.entity_dims.is_empty() && self.rng.chance(60) {
+                                "dropIf"
+                            } else {
+                                "drop"
+                            };
+                            let _ = writeln!(out, "{indent}{list}.remove({list}[k].{deletion}())");
                         }
                     }
                 }
@@ -505,8 +512,15 @@ fn line(rng: &mut Rng, key: Key, k: usize) -> String {
     } else {
         rng.pick(&TEXTS)
     };
+    // An entity is made by a constructor (SPEC.md §7.25.1); `noted` takes
+    // the note as a `String` for the `Option<String>` field.
+    let constructor = if note != "none" && rng.chance(50) {
+        "noted"
+    } else {
+        "make"
+    };
     format!(
-        "Line {{ id := {}, qty := {}, note := {note}, price := {}, limit := {} }}",
+        "Line.{constructor}({}, {}, {note}, {}, {})",
         key_literal(rng, key, k),
         rng.pick(&INTS),
         rng.pick(&DECIMALS),
@@ -574,6 +588,27 @@ fn program(rng: &mut Rng, dir: &Path) -> Vec<(String, Vec<String>)> {
     }
     entity.push_str("}\n");
     write("Line", entity);
+    for (name, note) in [("make", "Option<String>"), ("noted", "String")] {
+        write(
+            &format!("Line.{name}"),
+            format!(
+                "constructor Line.{name}(id: {key}, qty: Int, note: {note}, price: Decimal, limit: Option<Int>) {{\n    return Line {{\n        id := id\n        qty := qty\n        note := note\n        price := price\n        limit := limit\n    }}\n}}\n"
+            ),
+        );
+    }
+    write("Line.drop", "deletion Line.drop() {\n}\n".to_string());
+    if !shape.entity_dims.is_empty() {
+        let d = &shape.entity_dims[rng.below(shape.entity_dims.len())];
+        let of = rng.subset(d.states.len());
+        write(
+            "Line.dropIf",
+            format!(
+                "deletion Line.dropIf() {{\n    requires {{\n        allowed: {} is {}\n    }}\n}}\n",
+                d.name,
+                states(d, &of)
+            ),
+        );
+    }
     let mut aggregate = "aggregate Agg {\n    title: String\n    total: Decimal\n    limit: Option<Int>\n    tags: List<String>\n    amounts: List<Decimal>\n    price: Money\n    friend: Option<Agg>\n".to_string();
     for list in &shape.lists {
         let _ = writeln!(aggregate, "    {list}: List<Line>");

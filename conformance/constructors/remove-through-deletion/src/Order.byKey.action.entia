@@ -1,0 +1,3 @@
+action Order.byKey(lineId: String) {
+    lines.remove(lineId)
+}

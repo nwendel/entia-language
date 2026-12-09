@@ -243,7 +243,11 @@ partial def rstmt (j : Json) : Except String RStmt :=
     let s ← field j "set"
     return .set (← nat (← field s "field")) (← val (← field s "value"))) <|>
   two "append" "field" "param" .append <|> two "remove" "field" "param" .remove <|>
-  two "add" "list" "param" .add <|> two "drop" "list" "key" .drop <|>
+  two "add" "list" "param" .add <|>
+  (do
+    let d ← field j "drop"
+    return .drop (← nat (← field d "list")) (← nat (← field d "key"))
+      (← lexpr (← field d "guard"))) <|>
   (do
     let a ← field j "at"
     let list ← nat (← field a "list")

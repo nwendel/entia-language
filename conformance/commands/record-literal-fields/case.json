@@ -3,32 +3,32 @@
   "spec": [
     "7.16.3"
   ],
-  "description": "A `Name { }` literal gives every field exactly once.",
+  "description": "A value literal `Name { }` gives every field exactly once: a missing field (E0223), an unknown one (E0224), one given twice (E0222).",
   "verdict": "rejected",
   "diagnostics": [
     {
       "code": "E0223",
       "file": "sales/demo.command.entia",
       "line": 2,
-      "column": 43
+      "column": 47
     },
     {
       "code": "E0224",
       "file": "sales/demo.command.entia",
       "line": 2,
-      "column": 71
+      "column": 83
     },
     {
       "code": "E0222",
       "file": "sales/demo.command.entia",
       "line": 2,
-      "column": 115
+      "column": 122
     },
     {
       "code": "E0223",
       "file": "sales/demo.command.entia",
       "line": 2,
-      "column": 148
+      "column": 152
     }
   ]
 }

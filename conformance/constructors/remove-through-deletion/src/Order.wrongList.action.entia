@@ -1,0 +1,3 @@
+action Order.wrongList(lineId: String) {
+    lines.remove(tags[lineId].drop())
+}

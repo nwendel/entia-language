@@ -1,0 +1,10 @@
+entity OrderLine {
+    lineId: String key
+
+    status: state {
+        Open {
+        }
+        Shipped {
+        }
+    }
+}

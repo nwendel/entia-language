@@ -1513,7 +1513,7 @@ impl Gen<'_> {
                 let new = Self::with(f, array, old, value);
                 Self::rebuild(f, &cx.target, slot, new);
             }
-            Stmt::Drop { list, key } => {
+            Stmt::Drop { list, key, guard } => {
                 let (ty, array, slot) = self.owned(cx, *list);
                 let Ty::List(element) = &ty else {
                     unreachable!()
@@ -1524,6 +1524,25 @@ impl Gen<'_> {
                 let key = Self::param(cx, *key);
                 let found = self.find(f, old, element, &shape, key_field, key);
                 self.not_found(f, cx, found, key, &shape.fields[key_field].ty);
+                // The deletion's `requires` on the entity (SPEC.md §7.25.2).
+                if *guard != TagExpr::Lit(true) {
+                    let entity = f.local(rf(shape.ty));
+                    let mut read = Fb::new(0);
+                    self.element(&mut read, element);
+                    f.get(old);
+                    f.op(I::LocalGet(found));
+                    f.ops(read.code.iter().cloned());
+                    f.set(entity);
+                    let one = Target {
+                        shape,
+                        old: entity,
+                        cur: entity,
+                    };
+                    self.cond(f, cx, guard, Some(&one));
+                    f.ops([I::I32Eqz, I::If(BlockType::Empty)]);
+                    self.fail(f, cx, "NotEnabled", None);
+                    f.op(I::End);
+                }
                 let new = Self::without(f, array, old, found);
                 Self::rebuild(f, &cx.target, slot, new);
             }

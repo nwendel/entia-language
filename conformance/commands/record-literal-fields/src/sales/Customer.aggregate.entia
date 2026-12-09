@@ -1,3 +1,4 @@
 aggregate Customer {
     name: String
+    contacts: List<Contact>
 }

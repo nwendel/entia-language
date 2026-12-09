@@ -80,6 +80,8 @@ pub enum SyntaxKind {
     DeletionDecl,
     /// `return Type { fields, start states }` in a constructor.
     ConstructorReturn,
+    /// `OrderLine.create(args)` as a literal: a call of a constructor.
+    ConstructLiteral,
     /// `private` in front of `action` (SPEC.md §7.13).
     PrivateMarker,
     /// `name(arg, ...)`: a call of a private action (SPEC.md §7.13.2).
@@ -200,7 +202,7 @@ pub enum SyntaxKind {
     Error,
 }
 
-const ALL: [SyntaxKind; 120] = {
+const ALL: [SyntaxKind; 121] = {
     use SyntaxKind::*;
     [
         Whitespace,
@@ -261,6 +263,7 @@ const ALL: [SyntaxKind; 120] = {
         ConstructorDecl,
         DeletionDecl,
         ConstructorReturn,
+        ConstructLiteral,
         PrivateMarker,
         Call,
         Move,

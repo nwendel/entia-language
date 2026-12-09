@@ -1,5 +1,5 @@
 command demo() {
-    let order := Order.create([OrderLine { lineId := "L1", notes := ["fragile"] }, OrderLine { lineId := "L2", notes := [] }])
+    let order := Order.create([OrderLine.create("L1", ["fragile"]), OrderLine.create("L2", [])])
     order.note("L1", "gift")
     order.dropNote("L1", "fragile")
     order.dropNote("L2", "missing")

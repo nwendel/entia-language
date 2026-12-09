@@ -223,12 +223,22 @@ pub struct Move {
 pub enum FieldEdit {
     /// `field = param`
     Assign { field: Name, param: Name },
-    /// `field.operation(param)`
+    /// `field.operation(param)`, or `lines.remove(lines[key].drop())`:
+    /// then `param` is the key and `deletion` the rest (SPEC.md §7.25.2).
     List {
         field: Name,
         operation: Name,
         param: Name,
+        deletion: Option<DeletionUse>,
     },
+}
+
+/// `lines[key].drop()` as the argument of `remove`: the list in front of
+/// `[`, and the deletion of the entity (SPEC.md §7.25.2).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeletionUse {
+    pub list: Name,
+    pub name: Name,
 }
 
 impl FieldEdit {
@@ -443,6 +453,13 @@ pub enum LiteralKind {
     Record {
         name: Name,
         fields: Vec<(Name, Literal)>,
+    },
+    /// `OrderLine.create(args)`: a call of an entity's constructor
+    /// (SPEC.md §7.25.1).
+    Construct {
+        ty: Name,
+        name: Name,
+        args: Vec<Literal>,
     },
 }
 
@@ -1725,6 +1742,16 @@ impl Lower<'_> {
                     .map(|n| self.literal(&n))
                     .collect::<Option<Vec<_>>>()?,
             ),
+            SyntaxKind::ConstructLiteral => LiteralKind::Construct {
+                ty: self.name(node, SyntaxKind::UpperName)?,
+                name: self.name(node, SyntaxKind::LowerName)?,
+                args: node
+                    .children()
+                    .find(|n| n.kind() == SyntaxKind::ArgList)?
+                    .children()
+                    .map(|n| self.literal(&n))
+                    .collect::<Option<Vec<_>>>()?,
+            },
             SyntaxKind::RecordLiteral => LiteralKind::Record {
                 name: self.name(node, SyntaxKind::UpperName)?,
                 fields: node
@@ -1956,6 +1983,16 @@ impl Lower<'_> {
                         field: field.clone(),
                         operation: operation.clone(),
                         param: param.clone(),
+                        deletion: None,
+                    })),
+                    [field, operation, list, key, name] => Some(StmtKind::Edit(FieldEdit::List {
+                        field: field.clone(),
+                        operation: operation.clone(),
+                        param: key.clone(),
+                        deletion: Some(DeletionUse {
+                            list: list.clone(),
+                            name: name.clone(),
+                        }),
                     })),
                     _ => None,
                 },
@@ -2322,6 +2359,15 @@ mod tests {
         assert_eq!(a.requires.len(), 2);
         assert!(matches!(a.guard, Some(Expr::And(..))));
         assert!(lower_text("deletion Order.Purge() {}").action.is_none());
+        // An entity leaves an owned list through a deletion (SPEC.md §7.25.2).
+        let a = lower_text("action Order.drop(k: String) {\n    lines.remove(lines[k].drop())\n}")
+            .action
+            .unwrap();
+        assert!(matches!(
+            &a.body[0].kind,
+            StmtKind::Edit(FieldEdit::List { param, deletion: Some(d), .. })
+                if param.text == "k" && d.list.text == "lines" && d.name.text == "drop"
+        ));
     }
 
     #[test]

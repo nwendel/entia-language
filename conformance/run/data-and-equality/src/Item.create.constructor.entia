@@ -1,0 +1,7 @@
+constructor Item.create(sku: Int, price: Money, note: Option<String>) {
+    return Item {
+        sku := sku
+        price := price
+        note := note
+    }
+}

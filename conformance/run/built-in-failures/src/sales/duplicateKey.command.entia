@@ -1,4 +1,4 @@
 command duplicateKey() {
-    let order := Order.create("A-1001", [OrderLine { lineId := "L1", quantity := 3 }, OrderLine { lineId := "L2", quantity := 1 }], ["web"], none)
-    order.addLine(OrderLine { lineId := "L2", quantity := 5 })
+    let order := Order.create("A-1001", [OrderLine.create("L1", 3), OrderLine.create("L2", 1)], ["web"], none)
+    order.addLine(OrderLine.create("L2", 5))
 }

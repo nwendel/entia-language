@@ -89,6 +89,7 @@ fn describe(literal: &Literal, lets: &Lets<'_>) -> String {
         },
         LiteralKind::List(_) => "a list".to_string(),
         LiteralKind::Record { name, .. } => format!("`{} {{ }}`", name.text),
+        LiteralKind::Construct { ty, name, .. } => format!("`{}.{}(...)`", ty.text, name.text),
     }
 }
 
@@ -534,6 +535,82 @@ impl<'a> Checker<'a> {
                     );
                 }
             }
+            // An entity is made only by one of its constructors (SPEC.md
+            // §7.25.1).
+            (_, LiteralKind::Record { name, .. })
+                if self
+                    .declared
+                    .get(name.text.as_str())
+                    .is_some_and(|d| d.kind == DeclKind::Entity) =>
+            {
+                let candidates = self.constructors_of(&name.text);
+                let example = candidates.first().map(String::as_str).unwrap_or("create");
+                self.report(
+                    Diagnostic::new(
+                        Code::EntityLiteral,
+                        path,
+                        name.span,
+                        format!(
+                            "an entity is made by one of its constructors, as in `{}.{example}(...)`{}",
+                            name.text,
+                            if candidates.is_empty() {
+                                format!(
+                                    "; declare one in `{}.{example}.constructor.entia`",
+                                    name.text
+                                )
+                            } else {
+                                String::new()
+                            }
+                        ),
+                    )
+                    .with_expected(format!("a constructor of `{}`", name.text))
+                    .with_found(format!("`{} {{ }}`", name.text)),
+                );
+            }
+            (_, LiteralKind::Construct { ty, name, args })
+                if ty.text == type_name
+                    && self
+                        .declared
+                        .get(type_name)
+                        .is_some_and(|d| d.kind == DeclKind::Entity) =>
+            {
+                let Some(constructor) = self.constructor_of(type_name, &name.text) else {
+                    let candidates = self.constructors_of(type_name);
+                    self.report(
+                        Diagnostic::new(
+                            Code::UnknownAction,
+                            path,
+                            name.span,
+                            format!("`{type_name}` has no constructor `{}`", name.text),
+                        )
+                        .with_expected(format!("a constructor of `{type_name}`"))
+                        .with_found(name.text.clone())
+                        .with_fix(suggestion(name, candidates.iter().map(String::as_str))),
+                    );
+                    return;
+                };
+                if constructor.params.len() != args.len() {
+                    self.report(
+                        Diagnostic::new(
+                            Code::ArgumentCount,
+                            path,
+                            name.span,
+                            format!(
+                                "`{}` takes {} argument(s), {} given",
+                                constructor.dotted_name(),
+                                constructor.params.len(),
+                                args.len()
+                            ),
+                        )
+                        .with_expected(constructor.params.len().to_string())
+                        .with_found(args.len().to_string()),
+                    );
+                    return;
+                }
+                for (param, arg) in constructor.params.iter().zip(args) {
+                    self.literal(path, command, arg, &param.ty, lets);
+                }
+            }
             (_, LiteralKind::Record { name, fields }) if name.text == type_name => {
                 let Some(declared) = self.declared.get(type_name) else {
                     return;
@@ -669,16 +746,54 @@ impl<'a> Checker<'a> {
     }
 
     /// Keys are unique within a list (SPEC.md §7.15.1, §7.16.3).
+    /// The constructor `name` of the entity `entity`.
+    pub(crate) fn constructor_of(&self, entity: &str, name: &str) -> Option<&'a Action> {
+        let declared = self.declared.get(entity)?;
+        let stem = in_directory(directory(declared.path), &format!("{entity}.{name}"));
+        self.siblings
+            .get(&stem)
+            .copied()
+            .filter(|a| a.kind == ActionKind::New)
+    }
+
+    /// The names of the constructors of `entity`, sorted.
+    fn constructors_of(&self, entity: &str) -> Vec<String> {
+        let Some(declared) = self.declared.get(entity) else {
+            return Vec::new();
+        };
+        let prefix = in_directory(directory(declared.path), &format!("{entity}."));
+        let mut names: Vec<String> = self
+            .siblings
+            .iter()
+            .filter(|(stem, a)| stem.starts_with(&prefix) && a.kind == ActionKind::New)
+            .map(|(_, a)| a.name.text.clone())
+            .collect();
+        names.sort();
+        names
+    }
+
     fn duplicate_keys(&mut self, path: &str, entity: &Decl, items: &[Literal]) {
         let Some(key) = entity.fields.iter().find(|f| f.key.is_some()) else {
             return;
         };
+        let entity_name = entity.name.as_ref().map(|n| n.text.as_str()).unwrap_or("");
         let mut seen: HashMap<String, Span> = HashMap::new();
         for item in items {
-            let LiteralKind::Record { fields, .. } = &item.kind else {
-                continue;
+            // The key is the argument the constructor sets it from.
+            let value = match &item.kind {
+                LiteralKind::Construct { name, args, .. } => {
+                    self.constructor_of(entity_name, &name.text).and_then(|c| {
+                        let init = c.inits.iter().find(|i| i.field.text == key.name.text)?;
+                        let index = c
+                            .params
+                            .iter()
+                            .position(|p| p.name.text == init.param.text)?;
+                        args.get(index)
+                    })
+                }
+                _ => None,
             };
-            let Some((_, value)) = fields.iter().find(|(f, _)| f.text == key.name.text) else {
+            let Some(value) = value else {
                 continue;
             };
             let text = match &value.kind {

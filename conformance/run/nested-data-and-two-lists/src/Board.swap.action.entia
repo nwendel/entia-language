@@ -3,6 +3,6 @@ action Board.swap(task: Task, due: Date, note: Note) {
         tasks.append(task)
         notes.append(note)
     } else {
-        tasks.remove(due)
+        tasks.remove(tasks[due].drop())
     }
 }
