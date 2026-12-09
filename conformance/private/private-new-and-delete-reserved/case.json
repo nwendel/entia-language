@@ -10,19 +10,19 @@
   "diagnostics": [
     {
       "code": "E0900",
-      "file": "Order.create.entia",
+      "file": "Order.create.action.entia",
       "line": 3,
       "column": 5
     },
     {
       "code": "E0900",
-      "file": "Order.purge.entia",
+      "file": "Order.purge.action.entia",
       "line": 1,
       "column": 30
     },
     {
       "code": "E0900",
-      "file": "Order.seed.entia",
+      "file": "Order.seed.action.entia",
       "line": 1,
       "column": 41
     }

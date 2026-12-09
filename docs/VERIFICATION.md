@@ -225,7 +225,7 @@ Remove the first `if` and keep only the append:
 
 ```text
 error[E0310]: Order.addLine can break invariant OrderLine.positiveQuantity
-  --> sales/Order.addLine.entia:5:5
+  --> sales/Order.addLine.action.entia:5:5
    |
  5 |     lines.append(line),
    |     ^^^^^^^^^^^^^^^^^^ after this, `quantity > 0` is false for the new line
@@ -234,7 +234,7 @@ error[E0310]: Order.addLine can break invariant OrderLine.positiveQuantity
        before:  lifecycle is Draft, total = 0, lines = []
        input:   line = { lineId := "a", price := 0, quantity := 0, status: Open }
        after:   lines = [{ lineId := "a", quantity := 0, ... }]
-   = the invariant is in sales/OrderLine.entia:6:5
+   = the invariant is in sales/OrderLine.entity.entia:6:5
    = help: fail the action when `line.quantity <= 0`
 ```
 

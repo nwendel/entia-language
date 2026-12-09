@@ -8,19 +8,19 @@
   "diagnostics": [
     {
       "code": "E0244",
-      "file": "sales/demo.entia",
+      "file": "sales/demo.command.entia",
       "line": 5,
       "column": 18
     },
     {
       "code": "E0244",
-      "file": "sales/demo.entia",
+      "file": "sales/demo.command.entia",
       "line": 6,
       "column": 5
     },
     {
       "code": "E0244",
-      "file": "sales/demo.entia",
+      "file": "sales/demo.command.entia",
       "line": 7,
       "column": 36
     }

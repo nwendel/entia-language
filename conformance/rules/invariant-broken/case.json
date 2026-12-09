@@ -8,25 +8,25 @@
   "diagnostics": [
     {
       "code": "E0310",
-      "file": "copy.entia",
+      "file": "copy.function.Money.Decimal.entia",
       "line": 2,
       "column": 12
     },
     {
       "code": "E0310",
-      "file": "inList.entia",
+      "file": "inList.function.Money.entia",
       "line": 2,
       "column": 16
     },
     {
       "code": "E0310",
-      "file": "negative.entia",
+      "file": "negative.function.entia",
       "line": 2,
       "column": 12
     },
     {
       "code": "E0310",
-      "file": "subtract.entia",
+      "file": "subtract.function.Money.Money.entia",
       "line": 6,
       "column": 12
     }

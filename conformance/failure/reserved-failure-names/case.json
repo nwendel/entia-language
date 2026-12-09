@@ -8,19 +8,19 @@
   "diagnostics": [
     {
       "code": "E0236",
-      "file": "Order.declares.entia",
+      "file": "Order.declares.action.entia",
       "line": 1,
       "column": 31
     },
     {
       "code": "E0236",
-      "file": "Order.raises.entia",
+      "file": "Order.raises.action.entia",
       "line": 3,
       "column": 14
     },
     {
       "code": "E0236",
-      "file": "Order.raises.entia",
+      "file": "Order.raises.action.entia",
       "line": 5,
       "column": 14
     }

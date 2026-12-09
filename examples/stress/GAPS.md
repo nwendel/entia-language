@@ -79,9 +79,9 @@ tags.
 
 ### G1. Cross-aggregate consistency is outside every proof
 
-**Where:** `inventory/StockItem.entia` (comment), `inventory/reservationDrift.entia`,
-`sales/Order.entia` (`payment` dimension), `shipping/Shipment.entia`,
-`sales/onPaymentEvent.entia`.
+**Where:** `inventory/StockItem.aggregate.entia` (comment), `inventory/reservationDrift.query.entia`,
+`sales/Order.aggregate.entia` (`payment` dimension), `shipping/Shipment.aggregate.entia`,
+`sales/onPaymentEvent.job.entia`.
 
 **What the domain needs.** The rules that matter most in this domain are
 relations between aggregates:
@@ -98,7 +98,7 @@ aggregate's tags (SPEC §7.4–§7.8). Actions are single-aggregate and atomic.
 Commands coordinate several aggregates, but nothing states, let alone
 proves, a relation between them. Every relation above is maintained by
 hand-written command or handler code, and a forgotten call (see the
-`Declined` branch of `sales/onPaymentEvent.entia`, which expires the order
+`Declined` branch of `sales/onPaymentEvent.job.entia`, which expires the order
 but never releases the stock) compiles cleanly.
 
 **Conflict with decided design.** CONTEXT: "Everything checkable is checked
@@ -132,7 +132,7 @@ same aggregate, accept bigger aggregates, and let G21 decide where that stops.
 
 ### G2. "No mid-body business-rule failure" does not hold for multi-aggregate commands
 
-**Where:** `sales/placeOrder.entia`, `sales/cancelOrder.entia`.
+**Where:** `sales/placeOrder.command.entia`, `sales/cancelOrder.command.entia`.
 
 **What the domain needs.** Placing an order reserves stock for every line.
 Whether line 3 can be reserved is known only after its `StockItem` is
@@ -162,10 +162,10 @@ guarantee.
 
 ### G3. Data rules cannot be checked by the tag checker
 
-**Where:** `inventory/StockItem.entia` (`reservedWithinStock`),
-`inventory/StockItem.reserve.entia`, `inventory/StockItem.adjust.entia`,
-`payments/Payment.entia` (`refundsWithinCapture`),
-`payments/Payment.requestRefund.entia`.
+**Where:** `inventory/StockItem.aggregate.entia` (`reservedWithinStock`),
+`inventory/StockItem.reserve.action.entia`, `inventory/StockItem.adjust.action.entia`,
+`payments/Payment.aggregate.entia` (`refundsWithinCapture`),
+`payments/Payment.requestRefund.action.entia`.
 
 **What the domain needs.** `0 <= reserved <= onHand`; refunds never exceed
 the captured amount; `refunded` equals the sum of succeeded refunds.
@@ -214,9 +214,9 @@ reuses Core expressions (G6).
 
 ### G5. Group ownership is contradictory; the strict reading makes the core flow event-driven
 
-**Where:** `sales/placeOrder.entia`, `sales/cancelOrder.entia`,
-`shipping/shipOrder.entia`, `inventory/onShipmentDispatched.entia`,
-`sales/onShipmentDispatched.entia`.
+**Where:** `sales/placeOrder.command.entia`, `sales/cancelOrder.command.entia`,
+`shipping/shipOrder.command.entia`, `inventory/onShipmentDispatched.job.entia`,
+`sales/onShipmentDispatched.job.entia`.
 
 **What the domain needs.** Placing an order changes `Order` (sales) and
 `StockItem` (inventory) together. Shipping changes `Shipment` (shipping),
@@ -254,8 +254,8 @@ to the same deployable, which the compiler already plans to report.
 
 ### G4. Summary dimensions and data-decided targets give spurious counterexamples
 
-**Where:** `sales/Order.shipLines.entia`, `sales/Order.recordPartialRefund.entia`,
-`sales/Order.recordFullRefund.entia`, `sales/Order.entia` (`fulfillment`).
+**Where:** `sales/Order.shipLines.action.entia`, `sales/Order.recordPartialRefund.action.entia`,
+`sales/Order.recordFullRefund.action.entia`, `sales/Order.aggregate.entia` (`fulfillment`).
 
 `Order.fulfillment` is a summary of the line states (all shipped means
 Shipped). When an action ships some lines, whether the order becomes
@@ -309,8 +309,8 @@ already makes a checked error.
 
 ### G8. No union / enum kind
 
-**Where:** `shared/Currency.entia`, `sales/CancelReason.entia`,
-`payments/PaymentMethod.entia`, every `...Failure` union, `shipping/Carrier.entia`.
+**Where:** `shared/Currency.union.entia`, `sales/CancelReason.union.entia`,
+`payments/PaymentMethod.union.entia`, every `...Failure` union, `shipping/Carrier.union.entia`.
 
 Closed sets of cases with optional data are everywhere: currencies,
 payment methods, cancel reasons, carriers, failure sets, event payloads.
@@ -324,8 +324,8 @@ pleasant unification and makes the deferred reusable machines
 
 ### G11. External calls, inbound webhooks, idempotency
 
-**Where:** `payments/onOrderPlaced.entia`, `payments/pspWebhook.entia`,
-`sales/cancelOrder.entia`.
+**Where:** `payments/onOrderPlaced.job.entia`, `payments/pspWebhook.endpoint.entia`,
+`sales/cancelOrder.command.entia`.
 
 A payment service provider call cannot sit inside a database transaction.
 The flow is: commit Pending, call out with an idempotency key, commit the
@@ -352,8 +352,8 @@ the authoring doc should show the Pending / Requested pattern.
 
 ### G12. Commands are sequential, action bodies are pasted in
 
-**Where:** `sales/placeOrder.entia` (two lines with the same SKU),
-`sales/onPaymentEvent.entia` (`recordAuthorization` then `confirm` on
+**Where:** `sales/placeOrder.command.entia` (two lines with the same SKU),
+`sales/onPaymentEvent.job.entia` (`recordAuthorization` then `confirm` on
 the same order).
 
 E4 deliberately made calls inside an action **pasted in**: every guard
@@ -379,7 +379,7 @@ consistent with the per-aggregate proofs.
 
 ### G7. References to an owned item from another aggregate
 
-`Shipment.lines` must point at one line of one order (`sales/LineRef.entia`).
+`Shipment.lines` must point at one line of one order (`sales/LineRef.value.entia`).
 SPEC 7.14.1 says lines that need a lifecycle across aggregates should be
 aggregates. Making `OrderLine` an aggregate would lose the capped counts and
 the one-step-per-order actions, and bring back G1 for every line, so the

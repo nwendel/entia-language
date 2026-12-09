@@ -491,16 +491,19 @@ pub enum UnaryOp {
     Neg,
 }
 
-/// The word an operator has in the name of its file (SPEC.md §7.20.2);
-/// `None` when the text is not an operator that can be declared.
+/// The word an operator has in the name of its file (SPEC.md §7.20.2),
+/// with two operands, or with one for `not`; `None` when the text is not
+/// an operator that a program can declare. `-` with one operand is
+/// `negate`, and the standard library's `=` and `<>` are `equal` and
+/// `notEqual` ([`operator_name`]).
 pub fn operator_word(symbol: &str) -> Option<&'static str> {
     Some(match symbol {
         "+" => "plus",
         "-" => "minus",
         "*" => "times",
-        "<" => "less",
+        "<" => "lessThan",
         "<=" => "atMost",
-        ">" => "greater",
+        ">" => "greaterThan",
         ">=" => "atLeast",
         "not" => "not",
         "and" => "and",
@@ -510,44 +513,144 @@ pub fn operator_word(symbol: &str) -> Option<&'static str> {
     })
 }
 
-/// The name of a function that shares its name with others, as its file
-/// is named: the name and the types of its parameters,
-/// `describe.Money` (SPEC.md §7.24.5). A function without parameters has
-/// no such name.
-pub fn function_file_name(name: &str, params: &[Param]) -> String {
-    if params.is_empty() {
-        return String::new();
+/// The operator a word of a file name stands for, and how many
+/// operands it has there: the reverse of [`operator_name`].
+pub fn operator_of_word(word: &str) -> Option<(&'static str, usize)> {
+    match word {
+        "negate" => return Some(("-", 1)),
+        "equal" => return Some(("=", 2)),
+        "notEqual" => return Some(("<>", 2)),
+        _ => {}
     }
-    let mut out = name.to_string();
-    for param in params {
+    [
+        "+", "-", "*", "<", "<=", ">", ">=", "not", "and", "or", "implies",
+    ]
+    .into_iter()
+    .find(|s| operator_word(s) == Some(word))
+    .map(|s| (s, if s == "not" { 1 } else { 2 }))
+}
+
+/// The concepts as a file name has them (SPEC.md §1.3).
+pub const CONCEPTS: [&str; 9] = [
+    "value",
+    "shape",
+    "aggregate",
+    "entity",
+    "action",
+    "command",
+    "function",
+    "operator",
+    "type",
+];
+
+/// The word of a concept in a file name (SPEC.md §1.3).
+pub fn concept_word(kind: DeclKind) -> &'static str {
+    match kind {
+        DeclKind::Value => "value",
+        DeclKind::Shape => "shape",
+        DeclKind::Aggregate => "aggregate",
+        DeclKind::Entity => "entity",
+    }
+}
+
+fn push_types(out: &mut String, types: &[&str]) {
+    for ty in types {
         out.push('.');
-        out.push_str(&param.ty.name.text);
+        out.push_str(ty);
     }
+}
+
+/// The name of an operator, which is that of its file without `.entia`:
+/// the word of the operator, `operator`, and the types of its
+/// parameters, `plus.operator.Money.Money`, `negate.operator.Money`
+/// (SPEC.md §1.3, §7.20.2).
+pub fn operator_name(symbol: &str, types: &[&str]) -> String {
+    let word = match (symbol, types.len()) {
+        ("-", 1) => "negate",
+        ("=", _) => "equal",
+        ("<>", _) => "notEqual",
+        _ => operator_word(symbol).unwrap_or("operator"),
+    };
+    let mut out = format!("{word}.operator");
+    push_types(&mut out, types);
+    out
+}
+
+/// The name of a function's file without `.entia`: the name,
+/// `function`, and the types of its parameters,
+/// `describe.function.Money` (SPEC.md §1.3).
+pub fn function_file_name(name: &str, params: &[Param]) -> String {
+    let types: Vec<&str> = params.iter().map(|p| p.ty.name.text.as_str()).collect();
+    let mut out = format!("{name}.function");
+    push_types(&mut out, &types);
     out
 }
 
 /// The name a call uses for a function: `describe` for
-/// `describe.Money` (SPEC.md §7.24.5).
+/// `describe.function.Money` (SPEC.md §7.24.5).
 pub fn called_name(name: &str) -> &str {
     name.split('.').next().unwrap_or(name)
 }
 
-/// The name of an operator's file without `.entia`: `Money.plus.Money`
-/// for two operands, `minus.Money` for one (SPEC.md §7.20.2).
+/// The name of an operator's file without `.entia` (SPEC.md §7.20.2).
 pub fn operator_file_name(symbol: &str, params: &[Param]) -> String {
-    let word = operator_word(symbol).unwrap_or("operator");
-    match params {
-        [one] => format!("{word}.{}", one.ty.name.text),
-        [left, rest @ ..] => {
-            let mut name = format!("{}.{word}", left.ty.name.text);
-            for param in rest {
-                name.push('.');
-                name.push_str(&param.ty.name.text);
-            }
-            name
-        }
-        [] => word.to_string(),
+    let types: Vec<&str> = params.iter().map(|p| p.ty.name.text.as_str()).collect();
+    operator_name(symbol, &types)
+}
+
+/// The name, without `.entia`, of the file a declaration must be in
+/// (SPEC.md §1.3): `Money.value`, `Order.confirm.action`,
+/// `shipOrder.command`, `describe.function.Money`,
+/// `plus.operator.Money.Money`, `List.type`. `None` when the file holds
+/// no declaration whose name parsed.
+pub fn required_file_name(file: &SourceFile) -> Option<String> {
+    if let Some(decl) = &file.decl {
+        let name = decl.name.as_ref()?;
+        return Some(format!("{}.{}", name.text, concept_word(decl.kind)));
     }
+    if let Some(action) = &file.action {
+        return Some(format!("{}.action", action.dotted_name()));
+    }
+    if let Some(command) = &file.command {
+        return Some(format!("{}.command", command.name.text));
+    }
+    if let Some(function) = &file.function {
+        return Some(match &function.operator {
+            Some(operator) => operator_file_name(&operator.text, &function.params),
+            None => function_file_name(called_name(&function.name.text), &function.params),
+        });
+    }
+    if let Some(of) = &file.intrinsic_type {
+        return Some(format!("{}.type", of.name.text));
+    }
+    None
+}
+
+/// The names of the functions that several files declare, from the
+/// names of the files without `.entia` (`describe.function.Money`,
+/// `describe.function.Weight`): each such function is known by its
+/// file's name (SPEC.md §7.24.5).
+pub fn shared_function_names<'s>(stems: impl IntoIterator<Item = &'s str>) -> Vec<String> {
+    // The first file name of each function name; the same file name in
+    // two folders is one function declared twice, not two of one name.
+    let mut seen: Vec<(&str, &str)> = Vec::new();
+    let mut shared: Vec<String> = Vec::new();
+    for stem in stems {
+        let mut parts = stem.split('.');
+        let (Some(name), Some("function")) = (parts.next(), parts.next()) else {
+            continue;
+        };
+        match seen.iter().find(|(n, _)| *n == name) {
+            Some((_, first)) if *first != stem => {
+                if !shared.iter().any(|s| s == name) {
+                    shared.push(name.to_string());
+                }
+            }
+            Some(_) => {}
+            None => seen.push((name, stem)),
+        }
+    }
+    shared
 }
 
 /// An operator with two operands (SPEC.md §7.17.3).
@@ -798,7 +901,7 @@ pub struct TypeParameter {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Function {
     /// For an operator (SPEC.md §7.20) the name its file has, such as
-    /// `Money.plus.Money`, at the quoted operator.
+    /// `plus.operator.Money.Money`, at the quoted operator.
     pub name: Name,
     /// The operator between the quotes of `operator "+"(...)`, at the
     /// quoted operator; `None` for a function.
@@ -845,16 +948,17 @@ pub struct IntrinsicType {
 }
 
 pub fn lower(root: &SyntaxNode, text: &str) -> SourceFile {
-    lower_named(root, text, "")
+    lower_named(root, text, "", &[])
 }
 
-/// `lower` of a file named `stem.entia`: a function in a file named
-/// after it and the types of its parameters, `describe.Money.entia`, is
-/// one of several functions of that name (SPEC.md §7.24.5).
-pub fn lower_named(root: &SyntaxNode, text: &str, stem: &str) -> SourceFile {
+/// `lower` of a file named `stem.entia`: a function whose name is in
+/// `shared` is one of several functions of that name, and is known by
+/// its file's name, `describe.function.Money` (SPEC.md §7.24.5).
+pub fn lower_named(root: &SyntaxNode, text: &str, stem: &str, shared: &[String]) -> SourceFile {
     let index = LineIndex::new(text);
     let lower = Lower {
         stem,
+        shared,
         index: &index,
         broken: std::cell::Cell::new(false),
     };
@@ -941,6 +1045,7 @@ fn tokens(node: &SyntaxNode) -> impl Iterator<Item = SyntaxToken> {
 
 struct Lower<'a> {
     stem: &'a str,
+    shared: &'a [String],
     index: &'a LineIndex<'a>,
     /// A body member of the action being lowered was dropped.
     broken: std::cell::Cell<bool>,
@@ -1078,10 +1183,14 @@ impl Lower<'_> {
                 text: operator_file_name(&operator.text, &params),
                 span: operator.span,
             },
-            None if self.stem == function_file_name(&name.text, &params) => Name {
-                text: self.stem.to_string(),
-                span: name.span,
-            },
+            None if self.shared.contains(&name.text)
+                && self.stem == function_file_name(&name.text, &params) =>
+            {
+                Name {
+                    text: self.stem.to_string(),
+                    span: name.span,
+                }
+            }
             None => name,
         };
         let type_parameters = self.type_parameters(node)?;

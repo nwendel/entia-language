@@ -8,37 +8,37 @@
   "diagnostics": [
     {
       "code": "E0233",
-      "file": "BadKey.entia",
+      "file": "BadKey.entity.entia",
       "line": 2,
       "column": 18
     },
     {
       "code": "E0233",
-      "file": "InState.entia",
+      "file": "InState.entity.entia",
       "line": 6,
       "column": 26
     },
     {
       "code": "E0233",
-      "file": "Money.entia",
+      "file": "Money.value.entia",
       "line": 2,
       "column": 17
     },
     {
       "code": "E0233",
-      "file": "NoKey.entia",
+      "file": "NoKey.entity.entia",
       "line": 1,
       "column": 8
     },
     {
       "code": "E0233",
-      "file": "Order.entia",
+      "file": "Order.aggregate.entia",
       "line": 2,
       "column": 20
     },
     {
       "code": "E0233",
-      "file": "TwoKeys.entia",
+      "file": "TwoKeys.entity.entia",
       "line": 3,
       "column": 16
     }

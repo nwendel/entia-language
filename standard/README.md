@@ -8,16 +8,16 @@ its braces are empty because there is nothing to write there. Only this
 folder may use the word.
 
 A declaration without `intrinsic` is plain Entia built on the others:
-`<>` (`Item.notEqual.Item.entia`), which is `not (a = b)`, the shape
+`<>` (`notEqual.operator.Item.Item.entia`), which is `not (a = b)`, the shape
 `Ordered`, and `>`, `<=` and `>=` for every type that fits it
-(`Item.greater.Item.entia`: `b < a`).
+(`greaterThan.operator.Item.Item.entia`: `b < a`).
 
 What is here:
 
 - the types `Bool`, `Int`, `Decimal`, `String`, `Date`, `Instant`;
 - `List` and `Option`, which take a type (`intrinsic type`);
 - the operators on `Int`, `Decimal` and `Bool`, one file each, named as
-  in a program (`Int.plus.Int.entia`);
+  in a program (`plus.operator.Int.Int.entia`);
 - `=` and `<>` for every value, written with a type parameter (`Item`);
 - the shape `Ordered` (anything with `<`), and `>`, `<=`, `>=` written
   once for it (SPEC.md §7.24.4). `Int` and `Decimal` keep their own

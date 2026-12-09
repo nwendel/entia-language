@@ -8,13 +8,13 @@
   "diagnostics": [
     {
       "code": "E0228",
-      "file": "sales/demo.entia",
+      "file": "sales/demo.command.entia",
       "line": 2,
       "column": 24
     },
     {
       "code": "E0228",
-      "file": "sales/demo.entia",
+      "file": "sales/demo.command.entia",
       "line": 3,
       "column": 11
     }

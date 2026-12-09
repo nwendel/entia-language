@@ -8,7 +8,7 @@
   "diagnostics": [
     {
       "code": "E0001",
-      "file": "Note.entia",
+      "file": "Note.value.entia",
       "line": 2,
       "column": 9
     }

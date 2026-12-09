@@ -9,13 +9,13 @@
   "diagnostics": [
     {
       "code": "E0220",
-      "file": "Task.entia",
+      "file": "Task.aggregate.entia",
       "line": 3,
       "column": 5
     },
     {
       "code": "E0220",
-      "file": "Task.entia",
+      "file": "Task.aggregate.entia",
       "line": 4,
       "column": 5
     }

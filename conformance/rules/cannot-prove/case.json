@@ -8,7 +8,7 @@
   "diagnostics": [
     {
       "code": "E0311",
-      "file": "same.entia",
+      "file": "same.function.Bag.entia",
       "line": 2,
       "column": 12
     }

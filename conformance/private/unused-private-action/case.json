@@ -9,13 +9,13 @@
   "diagnostics": [
     {
       "code": "W0303",
-      "file": "Order.halt.entia",
+      "file": "Order.halt.action.entia",
       "line": 1,
       "column": 22
     },
     {
       "code": "W0303",
-      "file": "Order.stopFulfillment.entia",
+      "file": "Order.stopFulfillment.action.entia",
       "line": 1,
       "column": 22
     }

@@ -6,8 +6,8 @@
   "description": "An unsupplied `Option<T>` target field carries as an option only when some source has the field and every source that has it has it as a `T` or an `Option<T>` (`cancelConfirmed` is accepted). No source has it, a source has it with another type, or an `Option<T>` into a `T`: E0223.",
   "verdict": "rejected",
   "diagnostics": [
-    { "code": "E0223", "file": "Order.cancel.entia", "line": 2, "column": 46 },
-    { "code": "E0223", "file": "Order.cancelDraft.entia", "line": 2, "column": 25 },
-    { "code": "E0223", "file": "Order.reopen.entia", "line": 2, "column": 29 }
+    { "code": "E0223", "file": "Order.cancel.action.entia", "line": 2, "column": 46 },
+    { "code": "E0223", "file": "Order.cancelDraft.action.entia", "line": 2, "column": 25 },
+    { "code": "E0223", "file": "Order.reopen.action.entia", "line": 2, "column": 29 }
   ]
 }

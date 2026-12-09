@@ -8,19 +8,19 @@
   "diagnostics": [
     {
       "code": "E0900",
-      "file": "Order.place.entia",
+      "file": "Order.place.action.entia",
       "line": 1,
       "column": 22
     },
     {
       "code": "E0900",
-      "file": "Order.place.entia",
+      "file": "Order.place.action.entia",
       "line": 1,
       "column": 42
     },
     {
       "code": "E0206",
-      "file": "Order.place.entia",
+      "file": "Order.place.action.entia",
       "line": 1,
       "column": 79
     }

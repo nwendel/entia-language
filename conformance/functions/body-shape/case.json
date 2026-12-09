@@ -8,31 +8,31 @@
   "diagnostics": [
     {
       "code": "E0100",
-      "file": "bare.entia",
+      "file": "bare.function.Int.entia",
       "line": 2,
       "column": 5
     },
     {
       "code": "E0100",
-      "file": "empty.entia",
+      "file": "empty.function.entia",
       "line": 2,
       "column": 1
     },
     {
       "code": "E0100",
-      "file": "letAfter.entia",
+      "file": "letAfter.function.entia",
       "line": 3,
       "column": 5
     },
     {
       "code": "E0100",
-      "file": "noResult.entia",
+      "file": "noResult.function.entia",
       "line": 3,
       "column": 1
     },
     {
       "code": "E0100",
-      "file": "twoResults.entia",
+      "file": "twoResults.function.entia",
       "line": 3,
       "column": 5
     }

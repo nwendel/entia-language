@@ -108,7 +108,7 @@ fn copy_tree(from: &std::path::Path, to: &std::path::Path) {
 fn check_reports_json_and_exit_code() {
     let dir = scratch("check");
     std::fs::write(
-        dir.join("Money.entia"),
+        dir.join("Money.value.entia"),
         "value Money {\n    amount: Decimel\n}\n",
     )
     .unwrap();
@@ -117,7 +117,7 @@ fn check_reports_json_and_exit_code() {
     assert!(out.contains("\"code\": \"E0201\""), "{out}");
     assert!(out.contains("\"text\": \"Decimal\""), "{out}");
     std::fs::write(
-        dir.join("Money.entia"),
+        dir.join("Money.value.entia"),
         "value Money {\n    amount: Decimal\n}\n",
     )
     .unwrap();
@@ -127,7 +127,7 @@ fn check_reports_json_and_exit_code() {
 #[test]
 fn format_rewrites_and_check_mode_detects() {
     let dir = scratch("format");
-    let file = dir.join("Money.entia");
+    let file = dir.join("Money.value.entia");
     std::fs::write(&file, "value Money{amount:Decimal}").unwrap();
     let path = dir.to_str().unwrap();
     assert_eq!(entia(&["format", "--check", path]).0, 1);
@@ -147,12 +147,12 @@ fn format_rewrites_and_check_mode_detects() {
 fn check_reports_counterexample_and_core_exports_ir() {
     let dir = scratch("states");
     std::fs::write(
-        dir.join("Task.entia"),
+        dir.join("Task.aggregate.entia"),
         "aggregate Task {\n    lifecycle: state { Open {}, Done {} }\n    invariants { staysOpen: lifecycle is Open }\n}\n",
     )
     .unwrap();
     std::fs::write(
-        dir.join("Task.finish.entia"),
+        dir.join("Task.finish.action.entia"),
         "action Task.finish() {\n    lifecycle: Open -> Done\n}\n",
     )
     .unwrap();
@@ -184,7 +184,7 @@ fn fix_migrates_transitions_into_action_files() {
     let dir = scratch("fix");
     std::fs::create_dir_all(dir.join("work")).unwrap();
     std::fs::write(
-        dir.join("work/Task.entia"),
+        dir.join("work/Task.aggregate.entia"),
         "aggregate Task {\n    lifecycle: state { Open {}, Done { note: String } }\n\n    transitions {\n        lifecycle: Open -> Done\n    }\n\n    invariants { open: lifecycle is Open | Done }\n}\n",
     )
     .unwrap();
@@ -194,26 +194,29 @@ fn fix_migrates_transitions_into_action_files() {
     assert!(out.contains("error[E0220]"), "{out}");
     let (code, out) = entia(&["fix", path]);
     assert_eq!(code, 0, "{out}");
-    assert!(out.contains("migrated: work/Task.toDone.entia"), "{out}");
+    assert!(
+        out.contains("migrated: work/Task.toDone.action.entia"),
+        "{out}"
+    );
     assert_eq!(
-        std::fs::read_to_string(dir.join("work/Task.entia")).unwrap(),
+        std::fs::read_to_string(dir.join("work/Task.aggregate.entia")).unwrap(),
         "aggregate Task {\n    lifecycle: state {\n        Open {\n        }\n        Done {\n            note: String\n        }\n    }\n\n    invariants {\n        open: lifecycle is Open | Done\n    }\n}\n"
     );
     assert_eq!(
-        std::fs::read_to_string(dir.join("work/Task.toDone.entia")).unwrap(),
+        std::fs::read_to_string(dir.join("work/Task.toDone.action.entia")).unwrap(),
         "action Task.toDone(note: String) {\n    lifecycle: Open -> Done {\n        note := note\n    }\n}\n"
     );
     assert_eq!(entia(&["check", path]).0, 0);
     // An existing file stops the migration before anything is written.
     std::fs::write(
-        dir.join("work/Task.entia"),
+        dir.join("work/Task.aggregate.entia"),
         "aggregate Task {\n    lifecycle: state { Open {}, Done {} }\n    transitions { lifecycle: Open -> Done }\n}\n",
     )
     .unwrap();
     let (code, _) = entia(&["fix", path]);
     assert_eq!(code, 2);
     assert!(
-        std::fs::read_to_string(dir.join("work/Task.entia"))
+        std::fs::read_to_string(dir.join("work/Task.aggregate.entia"))
             .unwrap()
             .contains("transitions")
     );
@@ -252,7 +255,11 @@ fn run_prints_the_result_in_member_order() {
 #[test]
 fn run_refuses_a_rejected_program() {
     let dir = scratch("run-rejected");
-    std::fs::write(dir.join("demo.entia"), "command demo() {\n    x.go()\n}\n").unwrap();
+    std::fs::write(
+        dir.join("demo.command.entia"),
+        "command demo() {\n    x.go()\n}\n",
+    )
+    .unwrap();
     let (code, out) = entia(&["run", dir.to_str().unwrap(), "demo"]);
     assert_eq!(code, 1);
     assert!(out.contains("E0240"), "{out}");
@@ -285,14 +292,18 @@ fn core_run_prints_the_run_form() {
 #[test]
 fn run_escapes_strings_as_the_spec_says() {
     let dir = scratch("run-escapes");
-    std::fs::write(dir.join("B.entia"), "aggregate B {\n    t: String\n}\n").unwrap();
     std::fs::write(
-        dir.join("B.open.entia"),
+        dir.join("B.aggregate.entia"),
+        "aggregate B {\n    t: String\n}\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("B.open.action.entia"),
         "action B.open(t: String) new {\n    t := t\n}\n",
     )
     .unwrap();
     std::fs::write(
-        dir.join("c.entia"),
+        dir.join("c.command.entia"),
         "command c() {\n    let b := B.open(\"a\\u{d}b\\tc\\nd\\u{1f}e\\\"f\\\\g\")\n}\n",
     )
     .unwrap();
@@ -305,7 +316,7 @@ fn run_escapes_strings_as_the_spec_says() {
 #[test]
 fn format_defaults_to_the_current_folder() {
     let dir = scratch("format-default");
-    std::fs::write(dir.join("Money.entia"), "value Money{amount:Decimal}").unwrap();
+    std::fs::write(dir.join("Money.value.entia"), "value Money{amount:Decimal}").unwrap();
     let (code, _, _) = entia_in(&dir, &["format", "--check"]);
     assert_eq!(code, 1);
     let (code, _, _) = entia_in(&dir, &["format"]);
@@ -328,7 +339,7 @@ fn run_runs_a_function_without_parameters() {
     assert_eq!(entia(&["run", &money, "add"]).0, 2);
     let dir = scratch("run-overflow");
     std::fs::write(
-        dir.join("tooBig.entia"),
+        dir.join("tooBig.function.entia"),
         "function tooBig(): Int {\n    return 9223372036854775807 + 1\n}\n",
     )
     .unwrap();

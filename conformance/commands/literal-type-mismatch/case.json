@@ -8,109 +8,109 @@
   "diagnostics": [
     {
       "code": "E0226",
-      "file": "sales/demo.entia",
+      "file": "sales/demo.command.entia",
       "line": 2,
       "column": 34
     },
     {
       "code": "E0226",
-      "file": "sales/demo.entia",
+      "file": "sales/demo.command.entia",
       "line": 3,
       "column": 31
     },
     {
       "code": "E0226",
-      "file": "sales/demo.entia",
+      "file": "sales/demo.command.entia",
       "line": 3,
       "column": 37
     },
     {
       "code": "E0226",
-      "file": "sales/demo.entia",
+      "file": "sales/demo.command.entia",
       "line": 3,
       "column": 45
     },
     {
       "code": "E0226",
-      "file": "sales/demo.entia",
+      "file": "sales/demo.command.entia",
       "line": 3,
       "column": 70
     },
     {
       "code": "E0226",
-      "file": "sales/demo.entia",
+      "file": "sales/demo.command.entia",
       "line": 3,
       "column": 85
     },
     {
       "code": "E0226",
-      "file": "sales/demo.entia",
+      "file": "sales/demo.command.entia",
       "line": 4,
       "column": 17
     },
     {
       "code": "E0226",
-      "file": "sales/demo.entia",
+      "file": "sales/demo.command.entia",
       "line": 4,
       "column": 22
     },
     {
       "code": "E0226",
-      "file": "sales/demo.entia",
+      "file": "sales/demo.command.entia",
       "line": 4,
       "column": 25
     },
     {
       "code": "E0226",
-      "file": "sales/demo.entia",
+      "file": "sales/demo.command.entia",
       "line": 4,
       "column": 32
     },
     {
       "code": "E0226",
-      "file": "sales/demo.entia",
+      "file": "sales/demo.command.entia",
       "line": 4,
       "column": 37
     },
     {
       "code": "E0226",
-      "file": "sales/demo.entia",
+      "file": "sales/demo.command.entia",
       "line": 5,
       "column": 17
     },
     {
       "code": "E0226",
-      "file": "sales/demo.entia",
+      "file": "sales/demo.command.entia",
       "line": 5,
       "column": 22
     },
     {
       "code": "E0226",
-      "file": "sales/demo.entia",
+      "file": "sales/demo.command.entia",
       "line": 5,
       "column": 28
     },
     {
       "code": "E0226",
-      "file": "sales/demo.entia",
+      "file": "sales/demo.command.entia",
       "line": 5,
       "column": 34
     },
     {
       "code": "E0226",
-      "file": "sales/demo.entia",
+      "file": "sales/demo.command.entia",
       "line": 5,
       "column": 40
     },
     {
       "code": "E0226",
-      "file": "sales/demo.entia",
+      "file": "sales/demo.command.entia",
       "line": 6,
       "column": 18
     },
     {
       "code": "E0226",
-      "file": "sales/demo.entia",
+      "file": "sales/demo.command.entia",
       "line": 7,
       "column": 35
     }

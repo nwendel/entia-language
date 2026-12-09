@@ -10,19 +10,19 @@
   "diagnostics": [
     {
       "code": "E0100",
-      "file": "Order.reopen.entia",
+      "file": "Order.reopen.action.entia",
       "line": 3,
       "column": 18
     },
     {
       "code": "E0100",
-      "file": "Order.reopen.entia",
+      "file": "Order.reopen.action.entia",
       "line": 4,
       "column": 10
     },
     {
       "code": "E0100",
-      "file": "Order.shut.entia",
+      "file": "Order.shut.action.entia",
       "line": 1,
       "column": 1
     }

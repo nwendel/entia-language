@@ -9,7 +9,7 @@
   "diagnostics": [
     {
       "code": "E0218",
-      "file": "OrderLine.pick.entia",
+      "file": "OrderLine.pick.action.entia",
       "line": 1,
       "column": 8
     }

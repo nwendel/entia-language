@@ -8,7 +8,7 @@
   "diagnostics": [
     {
       "code": "E0215",
-      "file": "Ticket.entia",
+      "file": "Ticket.aggregate.entia",
       "line": 3,
       "column": 16
     }

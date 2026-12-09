@@ -11,7 +11,7 @@
   "diagnostics": [
     {
       "code": "W0301",
-      "file": "OrderLine.entia",
+      "file": "OrderLine.entity.entia",
       "line": 9,
       "column": 9
     }

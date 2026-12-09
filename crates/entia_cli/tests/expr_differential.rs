@@ -253,7 +253,8 @@ fn webassembly_and_reference_evaluator_agree() {
     }
     let dir = scratch();
     let write = |name: &str, text: &str| {
-        std::fs::write(dir.join(format!("{name}.entia")), text).expect("writes");
+        let file = entia_syntax::file_name_for(text).unwrap_or(format!("{name}.entia"));
+        std::fs::write(dir.join(file), text).expect("writes");
     };
     write(
         "Money",

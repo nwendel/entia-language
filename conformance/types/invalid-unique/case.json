@@ -8,13 +8,13 @@
   "diagnostics": [
     {
       "code": "E0211",
-      "file": "Money.entia",
+      "file": "Money.value.entia",
       "line": 2,
       "column": 21
     },
     {
       "code": "E0211",
-      "file": "Order.entia",
+      "file": "Order.aggregate.entia",
       "line": 2,
       "column": 21
     }

@@ -8,13 +8,13 @@
   "diagnostics": [
     {
       "code": "E0202",
-      "file": "Person.entia",
+      "file": "Person.aggregate.entia",
       "line": 3,
       "column": 5
     },
     {
       "code": "E0202",
-      "file": "Person.entia",
+      "file": "Person.aggregate.entia",
       "line": 6,
       "column": 31
     }

@@ -8,19 +8,19 @@
   "diagnostics": [
     {
       "code": "E0229",
-      "file": "Order.cancel.entia",
+      "file": "Order.cancel.action.entia",
       "line": 4,
       "column": 5
     },
     {
       "code": "E0229",
-      "file": "Order.cancel.entia",
+      "file": "Order.cancel.action.entia",
       "line": 5,
       "column": 5
     },
     {
       "code": "E0229",
-      "file": "Order.stopFulfillment.entia",
+      "file": "Order.stopFulfillment.action.entia",
       "line": 3,
       "column": 5
     }

@@ -495,11 +495,12 @@ fn front_end(dir: &Path) -> Result<FrontEnd, String> {
         parsed.push((relative, file));
     }
     let mut diagnostics: Vec<Diagnostic> = Vec::new();
+    let syntaxes = entia_syntax::lower_program(parsed.iter().map(|(_, file)| file));
     let lowered: Vec<_> = parsed
         .into_iter()
-        .map(|(relative, file)| {
+        .zip(syntaxes)
+        .map(|((relative, file), syntax)| {
             diagnostics.extend(file.diagnostics.iter().cloned());
-            let syntax = file.lower();
             (relative, syntax)
         })
         .collect();

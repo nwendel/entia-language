@@ -10,7 +10,7 @@
   "diagnostics": [
     {
       "code": "W0301",
-      "file": "Order.entia",
+      "file": "Order.aggregate.entia",
       "line": 13,
       "column": 9
     }

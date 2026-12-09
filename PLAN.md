@@ -56,8 +56,8 @@ forward; the phase list below stays the full map.
 
 - [x] E3 Actions replace transitions (proposed 2026-11-29, SPEC §7.12):
       top-level `action` declarations, one per file, named with the aggregate
-      as a dotted prefix next to the aggregate file (`sales/Order.confirm.entia`
-      beside `sales/Order.entia`, no per-aggregate folders; file-name check
+      as a dotted prefix next to the aggregate file (`sales/Order.confirm.action.entia`
+      beside `sales/Order.aggregate.entia`, no per-aggregate folders; file-name check
       `E0213`, `E0218 unknown-aggregate`, `E0219 action-not-beside-aggregate`,
       SPEC §7.12.7): plain `action Aggregate.name(params) when ... { moves, edits }`,
       `action Aggregate.name(params) new { fields, start states }` (gives the
@@ -315,7 +315,7 @@ yet; one milestone each:
       `.entia` file, test and doc example converted.
 - [x] X6 Operators of the program (2026-12-09; SPEC §7.20):
       `operator "+"(a: Money, b: Money): Money { ... }` in the file
-      `Money.plus.Money.entia`; a use is matched by the types of its
+      `plus.operator.Money.Money.entia`; a use is matched by the types of its
       operands and is a call of the operator, so the run form, the code
       generator, the prover and the Lean executor are unchanged (an
       operator is a function there, under its file name). `E0253
@@ -374,7 +374,7 @@ yet; one milestone each:
       fields. A refinement fits where its base does (also inside `List`
       and `Option`); a base becomes one where the rules are proved
       (`E0310`/`E0311`), so nothing is checked at run time. Operators
-      come from the base. `standard/length.entia`: `length(text:
+      come from the base. `standard/length.function.String.entia`: `length(text:
       String): Int`, counted in characters (WebAssembly helper
       `text_len`, Lean `String.length`, an uninterpreted function in the
       prover). `E0260 invalid-refinement`; `E0900 refinement in a
@@ -413,7 +413,7 @@ yet; one milestone each:
       is proved to agree (rule kind `agrees`, `E0310`/`E0311`), also for
       the intrinsic ones on `Int` and `Decimal` (a prover test);
       functions that share a name by parameter types
-      (`describe.Money.entia`). All in the checker and the prover:
+      (then `describe.Money.entia`, now `describe.function.Money.entia`). All in the checker and the prover:
       nothing new reaches Core, no new Lean obligation. `E0261
       without-self`. 6 conformance cases (`shape-limits`),
       `examples/ordered`. Open: (a) an operator with `requires` does not

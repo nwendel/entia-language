@@ -8,13 +8,13 @@
   "diagnostics": [
     {
       "code": "E0206",
-      "file": "Task.close.entia",
+      "file": "Task.close.action.entia",
       "line": 2,
       "column": 24
     },
     {
       "code": "E0206",
-      "file": "Task.finish.entia",
+      "file": "Task.finish.action.entia",
       "line": 1,
       "column": 37
     }

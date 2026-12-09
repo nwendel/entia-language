@@ -8,19 +8,19 @@
   "diagnostics": [
     {
       "code": "E0222",
-      "file": "Order.place.entia",
+      "file": "Order.place.action.entia",
       "line": 2,
       "column": 50
     },
     {
       "code": "E0222",
-      "file": "Order.place.entia",
+      "file": "Order.place.action.entia",
       "line": 3,
       "column": 5
     },
     {
       "code": "E0222",
-      "file": "Order.place.entia",
+      "file": "Order.place.action.entia",
       "line": 5,
       "column": 5
     }

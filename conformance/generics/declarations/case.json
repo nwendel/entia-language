@@ -10,55 +10,55 @@
   "diagnostics": [
     {
       "code": "E0256",
-      "file": "Box.entia",
+      "file": "Box.type.entia",
       "line": 1,
       "column": 1
     },
     {
       "code": "E0900",
-      "file": "Money.plus.Item.entia",
+      "file": "plus.operator.Money.Item.entia",
       "line": 1,
       "column": 14
     },
     {
       "code": "E0100",
-      "file": "bare.entia",
+      "file": "bare.function.Item.entia",
       "line": 1,
       "column": 19
     },
     {
       "code": "E0200",
-      "file": "dup.entia",
+      "file": "dup.function.Item.entia",
       "line": 1,
       "column": 26
     },
     {
       "code": "E0257",
-      "file": "limit.entia",
+      "file": "limit.function.Item.Line.entia",
       "line": 1,
       "column": 22
     },
     {
       "code": "E0900",
-      "file": "limit.entia",
+      "file": "limit.function.Item.Line.entia",
       "line": 1,
       "column": 35
     },
     {
       "code": "E0200",
-      "file": "taken.entia",
+      "file": "taken.function.Money.Int.entia",
       "line": 1,
       "column": 16
     },
     {
       "code": "E0200",
-      "file": "taken.entia",
+      "file": "taken.function.Money.Int.entia",
       "line": 1,
       "column": 29
     },
     {
       "code": "E0258",
-      "file": "unused.entia",
+      "file": "unused.function.Item.entia",
       "line": 1,
       "column": 29
     }

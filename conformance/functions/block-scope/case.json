@@ -10,19 +10,19 @@
   "diagnostics": [
     {
       "code": "E0241",
-      "file": "again.entia",
+      "file": "again.function.Int.entia",
       "line": 4,
       "column": 13
     },
     {
       "code": "E0226",
-      "file": "notBool.entia",
+      "file": "notBool.function.Int.entia",
       "line": 2,
       "column": 8
     },
     {
       "code": "E0240",
-      "file": "outOfScope.entia",
+      "file": "outOfScope.function.Int.entia",
       "line": 6,
       "column": 12
     }

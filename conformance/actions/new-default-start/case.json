@@ -9,19 +9,19 @@
   "diagnostics": [
     {
       "code": "W0301",
-      "file": "Task.entia",
+      "file": "Task.aggregate.entia",
       "line": 2,
       "column": 34
     },
     {
       "code": "W0301",
-      "file": "Task.entia",
+      "file": "Task.aggregate.entia",
       "line": 2,
       "column": 43
     },
     {
       "code": "W0302",
-      "file": "Task.finish.entia",
+      "file": "Task.finish.action.entia",
       "line": 1,
       "column": 13
     }

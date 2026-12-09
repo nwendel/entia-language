@@ -10,13 +10,13 @@
   "diagnostics": [
     {
       "code": "E0001",
-      "file": "Customer.entia",
+      "file": "Customer.aggregate.entia",
       "line": 2,
       "column": 17
     },
     {
       "code": "E0001",
-      "file": "billing/Invoice.entia",
+      "file": "billing/Invoice.aggregate.entia",
       "line": 2,
       "column": 19
     }

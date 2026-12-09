@@ -1,14 +1,27 @@
 {
   "milestone": "E1",
   "spec": [
-    "1.3"
+    "1.3",
+    "1.3.1"
   ],
-  "description": "The declared name equals the file name.",
+  "description": "The declared name equals the file name. Every file names its concept (\u00a71.3.1): a value in `Coin.aggregate.entia`, or in `Note.entia` with no concept, is `E0213` too.",
   "verdict": "rejected",
   "diagnostics": [
     {
       "code": "E0213",
-      "file": "Price.entia",
+      "file": "Price.value.entia",
+      "line": 1,
+      "column": 7
+    },
+    {
+      "code": "E0213",
+      "file": "Coin.aggregate.entia",
+      "line": 1,
+      "column": 7
+    },
+    {
+      "code": "E0213",
+      "file": "Note.entia",
       "line": 1,
       "column": 7
     }

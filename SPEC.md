@@ -55,12 +55,41 @@ every `.entia` file under `<dir>`. In every command of the tool, `<dir>` may
 be left out and is then the current folder.
 
 1.3 One declaration per file: a file must contain exactly one top-level declaration
-(`E0212 one-declaration-per-file`). The declared name must equal the file name
-without extension (`E0213 file-name-mismatch`, at the declared name); for an
-action the declared name is its dotted name `Aggregate.name` (§7.12.9). Path is
-identity. A second declaration is reported at its first token and the rest of
-the file is ignored; a file with no declaration is reported at line 1,
-column 1. Any other token after the declaration is `E0100`.
+(`E0212 one-declaration-per-file`). Path is identity. A second declaration is
+reported at its first token and the rest of the file is ignored; a file with
+no declaration is reported at line 1, column 1. Any other token after the
+declaration is `E0100`.
+
+1.3.1 **File names (decided 2026-12-09).** Every file is named
+`name.concept.entia`, and a function or an operator adds the types of its
+parameters, in order: `name.concept.Type1.Type2.entia`. `name` is the
+declared name (for an action its dotted name `Aggregate.name`, §7.12.9;
+for an operator the word of §7.20.2), `concept` is the word that starts the
+declaration (`value`, `shape`, `aggregate`, `entity`, `action`, `command`,
+`function`, `operator`; `type` for an `intrinsic type`, §7.21.1), and a
+type is written by its name alone (`List` for `List<Money>`):
+
+```
+Money.value.entia                  value Money { ... }
+PositiveInt.value.entia            value PositiveInt refines Int { ... }
+Ordered.shape.entia                shape Ordered { ... }
+Order.aggregate.entia              aggregate Order { ... }
+OrderLine.entity.entia             entity OrderLine { ... }
+Order.confirm.action.entia         action Order.confirm() { ... }
+shipOrder.command.entia            command shipOrder() { ... }
+total.function.entia               function total(): Int { ... }
+describe.function.Money.entia      function describe(of: Money): String { ... }
+plus.operator.Money.Money.entia    operator "+"(a: Money, b: Money): Money { ... }
+negate.operator.Money.entia        operator "-"(a: Money): Money { ... }
+```
+
+A file whose name is not the one its declaration asks for is `E0213
+file-name-mismatch`, at the declared name (the quoted operator for an
+operator), with the file name in `found` and the required file name in
+`expected`. Names are compared exactly, including letter case. A function
+and an operator, or a function and a value, with one name never share a
+file name. A reserved concept (§9) is not checked; a file with no
+declaration keeps any name.
 
 1.4 Line endings are `\n` or `\r\n`. Columns count Unicode scalar values,
 starting at 1; lines start at 1.
@@ -599,20 +628,19 @@ after its dotted name and sits in the same directory as its aggregate's file.
 There are no per-aggregate folders. The path mirrors the declaration:
 
 ```
-sales/Order.entia            aggregate Order { ... }
-sales/Order.place.entia      action Order.place(...) new { ... }
-sales/Order.confirm.entia    action Order.confirm(...) { ... }
-sales/Order.purge.entia      action Order.purge() delete when ...
+sales/Order.aggregate.entia            aggregate Order { ... }
+sales/Order.place.action.entia      action Order.place(...) new { ... }
+sales/Order.confirm.action.entia    action Order.confirm(...) { ... }
+sales/Order.purge.action.entia      action Order.purge() delete when ...
 ```
 
 The checks, in this order (a file that fails one is not checked further):
 
-- The file name without `.entia` equals the declared `Aggregate.name`
-  (`E0213 file-name-mismatch`, §1.3, at the declared name, with the file
-  name in `found` and the required file name in `expected`). Names are
-  compared exactly, including letter case. Because an aggregate, value or other
-  declaration name has no dot, a dotted file name that holds anything but an
-  action is `E0213` as well.
+- The file is named `Aggregate.name.action.entia` (`E0213
+  file-name-mismatch`, §1.3.1, at the declared name, with the file name in
+  `found` and the required file name in `expected`). Names are compared
+  exactly, including letter case. A file named like an action that holds
+  anything but an action is `E0213` as well.
 - `Aggregate` names an aggregate of the program (`E0218 unknown-aggregate`, at the
   aggregate name, with a `fix` to the closest aggregate name as in §5.2). A value
   is not an aggregate. An aggregate whose declaration has a syntax error in its
@@ -638,14 +666,14 @@ call, that is never a step of its own, and after which nothing is checked.
 It uses the action syntax with the marker `private` in front:
 
 ```
-// sales/Order.stopFulfillment.entia
+// sales/Order.stopFulfillment.action.entia
 private action Order.stopFulfillment(note: String) {
     fulfillment: Picking | Packed -> Stopped {
         note := note
     }
 }
 
-// sales/Order.cancel.entia
+// sales/Order.cancel.action.entia
 action Order.cancel(reason: String) when lifecycle is Placed {
     lifecycle: Placed -> Cancelled {
         reason := reason
@@ -733,7 +761,7 @@ ends: there is no `while`, no recursion (§7.13.4), and `for each` runs only
 over an owned list.
 
 ```
-// sales/OrderLine.entia
+// sales/OrderLine.entity.entia
 entity OrderLine {
     lineId: String key
     quantity: Int
@@ -746,7 +774,7 @@ entity OrderLine {
     }
 }
 
-// sales/Order.entia
+// sales/Order.aggregate.entia
 aggregate Order {
     lines: List<OrderLine>
 
@@ -764,12 +792,12 @@ aggregate Order {
     }
 }
 
-// sales/Order.pickLine.entia
+// sales/Order.pickLine.action.entia
 action Order.pickLine(lineId: String) when lifecycle is Confirmed {
     lines[lineId].status: Open -> Picked
 }
 
-// sales/Order.ship.entia
+// sales/Order.ship.action.entia
 action Order.ship() when lifecycle is Confirmed and no lines.status is Open {
     for each line in lines {
         line.status: Picked -> Shipped
@@ -1012,7 +1040,7 @@ whose arguments are literals, so that actions can be run and their results
 seen (§12). Loading, parameters, `requires`, results and events come later.
 
 ```
-// sales/demoOrder.entia
+// sales/demoOrder.command.entia
 command demoOrder() {
     let order := Order.create("A-1001", [OrderLine {
         lineId := "L1"
@@ -1025,8 +1053,8 @@ command demoOrder() {
 ```
 
 7.16.1 **Declaration.** `command name() { members }` is a top-level
-declaration, one per file (§1.3); `name` is a lowerName and must equal the
-file name without `.entia` (`E0213`). Command names are unique in the
+declaration, one per file (§1.3); `name` is a lowerName and the file is
+`name.command.entia` (§1.3.1, `E0213`). Command names are unique in the
 program (`E0200`). A command may sit in any directory. A parameter list
 that is not empty is reserved (`E0900`, construct `command parameters`, at
 the first parameter; the command is then skipped like a reserved concept), and
@@ -1106,7 +1134,7 @@ an action or a command, `requires`, and expressions in invariants and in
 action bodies come later (§9).
 
 ```
-// shared/add.entia
+// shared/add.function.Money.Money.entia
 function add(a: Money, b: Money): Money {
     return Money {
         amount := a.amount + b.amount
@@ -1114,7 +1142,7 @@ function add(a: Money, b: Money): Money {
     }
 }
 
-// shared/demoMoney.entia
+// shared/demoMoney.function.entia
 function demoMoney(): Money {
     let price := Money {
         amount := 100
@@ -1129,7 +1157,8 @@ function demoMoney(): Money {
 
 7.17.1 **Declaration.** `function name(params): Type { lets, return result }` is
 a top-level declaration, one per file (§1.3); `name` is a lowerName and
-must equal the file name without `.entia` (`E0213`). Function and command
+the file is `name.function.Types.entia`, with the types of the parameters
+(§1.3.1, `E0213`): `total.function.Order.entia`. Function and command
 names are unique in the program, together (`E0200`). A function may sit in
 any directory. Parameter names are unique (`E0221`, at the second). A
 parameter type and the result type follow §5.2; an entity type in either
@@ -1303,12 +1332,12 @@ exception. It lists fields, and a function may take "anything that has
 these fields":
 
 ```
-// shared/Named.entia
+// shared/Named.shape.entia
 shape Named {
     name: String
 }
 
-// shared/greeting.entia
+// shared/greeting.function.Named.entia
 function greeting(who: Named): String {
     return who.name
 }
@@ -1362,7 +1391,7 @@ arguments. Both are proved for all inputs when the program is checked;
 nothing is checked when the program runs.
 
 ```
-// shared/Money.entia
+// shared/Money.value.entia
 value Money {
     amount: Decimal
     currency: String
@@ -1372,7 +1401,7 @@ value Money {
     }
 }
 
-// shared/add.entia
+// shared/add.function.Money.Money.entia
 function add(a: Money, b: Money): Money {
     requires {
         sameCurrency: a.currency = b.currency
@@ -1517,7 +1546,7 @@ every use, the invariants of the result, how it runs) holds for an
 operator and its uses.
 
 ```
-// shared/Money.plus.Money.entia
+// shared/plus.operator.Money.Money.entia
 operator "+"(a: Money, b: Money): Money {
     requires {
         sameCurrency: a.currency = b.currency
@@ -1529,7 +1558,7 @@ operator "+"(a: Money, b: Money): Money {
     }
 }
 
-// shared/demoTotal.entia
+// shared/demoTotal.function.entia
 function demoTotal(): Money {
     let price := Money {
         amount := 100
@@ -1554,17 +1583,18 @@ quotes.
 
 7.20.2 **Declaration.** `operator "op"(params): Type { ... }` is a
 top-level declaration, one per file (§1.3), with the body of a function
-(§7.17.2, §7.19.2). Its **name** is made of its parameter types and the
-word of the operator: `Left.word.Right` for two parameters and `word.Of`
-for one, with the words
+(§7.17.2, §7.19.2). Its **name** is its file name without `.entia`
+(§1.3.1): the word of the operator, `operator`, and its parameter types,
+with the words
 
-| `+` | `-` | `*` | `<` | `<=` | `>` | `>=` | `not` | `and` | `or` | `implies` |
-|---|---|---|---|---|---|---|---|---|---|---|
-| `plus` | `minus` | `times` | `less` | `atMost` | `greater` | `atLeast` | `not` | `and` | `or` | `implies` |
+| `+` | `-` | `-` (one operand) | `*` | `<` | `<=` | `>` | `>=` | `=` | `<>` | `not` | `and` | `or` | `implies` |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| `plus` | `minus` | `negate` | `times` | `lessThan` | `atMost` | `greaterThan` | `atLeast` | `equal` | `notEqual` | `not` | `and` | `or` | `implies` |
 
-so `operator "+"(a: Money, b: Money)` is `Money.plus.Money` and `operator
-"-"(a: Money)` is `minus.Money`. The name must equal the file name without
-`.entia` (`E0213`, at the quoted operator) and is unique among the
+so `operator "+"(a: Money, b: Money)` is `plus.operator.Money.Money` and
+`operator "-"(a: Money)` is `negate.operator.Money` (`=` and `<>` are the
+standard library's, §7.21.3). A file not so named is `E0213`, at the
+quoted operator. The name is unique among the
 functions, operators and commands of the program (`E0200`): there is at
 most one operator for an operator and its parameter types. The name is
 what `rule.of` carries (§10.1) and what the run form has (§11.3); a call
@@ -1623,7 +1653,8 @@ operators have no other diagnostic.
 7.21 **The standard library (decided 2026-12-09, X7).** What Entia
 provides is itself written in Entia, in the folder `standard` of the
 language: one declaration per file, the file named after it as in a
-program (§1.3, §7.20.2). The files are part of the `entia` tool. A
+program (§1.3.1, §7.20.2): `Int.value.entia`, `List.type.entia`,
+`plus.operator.Int.Int.entia`, `length.function.String.entia`. The files are part of the `entia` tool. A
 program never names the folder and has nothing to import: everything in
 it is in scope in every program.
 
@@ -1671,10 +1702,10 @@ As of X8, with type parameters (§7.22):
   `intrinsic type List<Item: Type> {` `}`. `type` is a word only after
   `intrinsic`;
 - `=` for every value: `intrinsic operator "="<Item: Value>(a: Item, b:
-  Item): Bool`, in `Item.equal.Item.entia`;
+  Item): Bool`, in `equal.operator.Item.Item.entia`;
 - `<>` for every value, the first declaration with a body: `operator
   "<>"<Item: Value>(a: Item, b: Item): Bool` with the body `return not (a
-  = b)`, in `Item.notEqual.Item.entia`.
+  = b)`, in `notEqual.operator.Item.Item.entia`.
 
 As of X12 (§7.24): the shape `Ordered`, and `>`, `<=` and `>=` for every
 type that fits it, each with a body (§7.24.4).
@@ -1815,14 +1846,14 @@ value that *is* another value with rules added: every `PositiveInt` is an
 rules read the value itself as `value`:
 
 ```entia
-// shared/PositiveInt.entia
+// shared/PositiveInt.value.entia
 value PositiveInt refines Int {
     invariants {
         isPositive: value > 0
     }
 }
 
-// shared/LargeMoney.entia
+// shared/LargeMoney.value.entia
 value LargeMoney refines Money {
     invariants {
         large: value.amount >= 1000
@@ -1923,7 +1954,7 @@ type must have. Such a shape limits a type parameter, so that a generic
 function can use them on a type it does not name.
 
 ```entia
-// standard/Ordered.entia
+// standard/Ordered.shape.entia
 shape Ordered {
     operator "<"(a: Self, b: Self): Bool
 }
@@ -2014,19 +2045,19 @@ A program cannot yet declare an operator with type parameters (`E0900`,
 §7.22.2).
 
 7.24.5 **Functions that share a name.** Several functions may have one
-name when each is for other parameter types. Each is in a file named
-after the function and the types of its parameters, as an operator is
-(§7.20.2): `function describe(of: Money): String` in
-`describe.Money.entia`, `function describe(of: Int): String` in
-`describe.Int.entia`. The name of such a function, in `rule.of` and in
-the run form, is that of its file without `.entia`.
+name when each is for other parameter types. Each is in its own file,
+which names the types of its parameters as every function's does
+(§1.3.1): `function describe(of: Money): String` in
+`describe.function.Money.entia`, `function describe(of: Int): String` in
+`describe.function.Int.entia`. The name of such a function, in `rule.of`
+and in the run form, is that of its file without `.entia`; a function
+whose name no other file has keeps its plain name (`describe`).
 
 A call `describe(x)` is matched by the types of its arguments: an
 argument that is not a literal has its own type, a literal is read as on
 its own (§7.20.4). No function for those types is `E0247`, at the name,
-naming the types. A function named `describe` in `describe.entia` beside
-these is `E0200`, at its name: all of them are named after their types,
-or there is one. Such a function has at least one parameter, no type
+naming the types. Such a function has at least one parameter (one
+without, beside others of its name, is `E0200` at its name), no type
 parameters, and no `List` or `Option` as the whole type of a parameter
 (`E0900`); it is not named like a function of the standard library
 (`E0200`). Functions that share a name must not call each other in a
@@ -2165,7 +2196,7 @@ declared by reserved concepts are not reported as unknown when used.
       "name": "unknown-type",
       "severity": "error",
       "message": "unknown type `Custmer`",
-      "file": "Order.entia",
+      "file": "Order.aggregate.entia",
       "span": { "start": { "line": 3, "column": 15 }, "end": { "line": 3, "column": 23 } },
       "expected": "a built-in type, value, entity, or aggregate",
       "found": "Custmer",
@@ -2245,7 +2276,7 @@ report new diagnostics (for example `E0300` with a different path, §7.12.6).
 | E0209 | wrong-type-arity | 5.2 | E1 |
 | E0211 | invalid-unique | 5.4 | E1 |
 | E0212 | one-declaration-per-file | 1.3 | E1 |
-| E0213 | file-name-mismatch | 1.3 | E1 |
+| E0213 | file-name-mismatch | 1.3.1 | E1 |
 | E0214 | duplicate-transitions-block | 3.2 | retired in E3 |
 | E0215 | reserved-field-name | 4.3 | E1 |
 | E0216 | duplicate-invariant | 6.1 | E1 |

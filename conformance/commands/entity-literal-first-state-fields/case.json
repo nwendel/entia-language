@@ -9,7 +9,7 @@
   "diagnostics": [
     {
       "code": "E0223",
-      "file": "demo.entia",
+      "file": "demo.command.entia",
       "line": 2,
       "column": 26
     }

@@ -8,67 +8,67 @@
   "diagnostics": [
     {
       "code": "E0224",
-      "file": "Order.notOwned.entia",
+      "file": "Order.notOwned.action.entia",
       "line": 2,
       "column": 5
     },
     {
       "code": "E0900",
-      "file": "Order.rekey.entia",
+      "file": "Order.rekey.action.entia",
       "line": 2,
       "column": 19
     },
     {
       "code": "E0222",
-      "file": "Order.twice.entia",
+      "file": "Order.twice.action.entia",
       "line": 3,
       "column": 19
     },
     {
       "code": "E0222",
-      "file": "Order.twice.entia",
+      "file": "Order.twice.action.entia",
       "line": 5,
       "column": 19
     },
     {
       "code": "E0234",
-      "file": "Order.twoKeys.entia",
+      "file": "Order.twoKeys.action.entia",
       "line": 3,
       "column": 11
     },
     {
       "code": "E0225",
-      "file": "Order.unknownKey.entia",
+      "file": "Order.unknownKey.action.entia",
       "line": 2,
       "column": 11
     },
     {
       "code": "E0205",
-      "file": "Order.unknownNames.entia",
+      "file": "Order.unknownNames.action.entia",
       "line": 2,
       "column": 19
     },
     {
       "code": "E0206",
-      "file": "Order.unknownNames.entia",
+      "file": "Order.unknownNames.action.entia",
       "line": 3,
       "column": 35
     },
     {
       "code": "E0224",
-      "file": "Order.unknownNames.entia",
+      "file": "Order.unknownNames.action.entia",
       "line": 4,
       "column": 19
     },
     {
       "code": "E0226",
-      "file": "Order.wrongFieldType.entia",
+      "file": "Order.wrongFieldType.action.entia",
       "line": 2,
       "column": 31
     },
     {
       "code": "E0226",
-      "file": "Order.wrongKeyType.entia",
+      "file": "Order.wrongKeyType.action.entia",
       "line": 2,
       "column": 11
     }

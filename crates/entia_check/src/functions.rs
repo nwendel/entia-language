@@ -11,7 +11,7 @@ use crate::{Checker, File, commands, file_stem, strongly_connected, suggestion};
 use entia_diagnostics::{Code, Diagnostic, Span};
 use entia_syntax::ast::{
     BinaryOp, DeclKind, Function, Name, Statement, TypeRef, UnaryOp, ValueExpr, ValueExprKind,
-    operator_word,
+    called_name, operator_word,
 };
 use std::collections::{HashMap, HashSet};
 
@@ -592,7 +592,7 @@ impl<'a> Checker<'a> {
                 Some((path, span, first_is_function)) if is_function || *first_is_function => {
                     let kind = if !*first_is_function {
                         "command"
-                    } else if name.text.contains('.') {
+                    } else if name.text.contains(".operator") {
                         "operator"
                     } else {
                         "function"
@@ -677,20 +677,21 @@ impl<'a> Checker<'a> {
                 .operator
                 .as_ref()
                 .is_none_or(|o| operator_word(&o.text).is_some());
-            if named && function.name.text != stem {
-                self.report(
-                    Diagnostic::new(
-                        Code::FileNameMismatch,
-                        *path,
-                        function.name.span,
-                        format!(
-                            "`{}` is declared in `{stem}.entia`; the file must be named `{}.entia`",
-                            function.name.text, function.name.text
-                        ),
-                    )
-                    .with_expected(format!("{}.entia", function.name.text))
-                    .with_found(format!("{stem}.entia")),
-                );
+            let required = match &function.operator {
+                Some(_) => function.name.text.clone(),
+                None => entia_syntax::ast::function_file_name(
+                    called_name(&function.name.text),
+                    &function.params,
+                ),
+            };
+            if named && required != stem {
+                self.report(crate::file_name_mismatch(
+                    path,
+                    function.name.span,
+                    called_name(&function.name.text),
+                    stem,
+                    &required,
+                ));
             }
             let mut seen: HashMap<&str, Span> = HashMap::new();
             for param in &function.params {
@@ -1327,38 +1328,31 @@ impl<'a> Checker<'a> {
             }
             let name = function.name.text.as_str();
             let called = entia_syntax::ast::called_name(name);
-            let several = overloads
-                .get(called)
-                .is_some_and(|keys| keys.iter().any(|k| k.contains('.')));
+            let several = overloads.get(called).is_some_and(|keys| keys.len() > 1);
             if !several {
                 continue;
             }
             if name == called {
-                // `describe.entia` beside `describe.Money.entia`.
+                // A file not named after the function (E0213).
+                continue;
+            }
+            if function.params.is_empty() {
                 let other = overloads[called]
                     .iter()
-                    .find(|k| k.contains('.'))
+                    .find(|k| **k != name)
                     .copied()
                     .unwrap_or_default();
-                let wanted = entia_syntax::ast::function_file_name(name, &function.params);
                 self.report(
                     Diagnostic::new(
                         Code::DuplicateDeclaration,
                         *path,
                         function.name.span,
-                        match wanted.is_empty() {
-                            true => format!(
-                                "`{name}` is also declared for types (`{other}.entia`); a \
-                                 function without parameters cannot share its name"
-                            ),
-                            false => format!(
-                                "`{name}` is also declared for types (`{other}.entia`); name \
-                                 this file after its parameter types too: `{wanted}.entia`"
-                            ),
-                        },
+                        format!(
+                            "`{called}` is also declared for types (`{other}.entia`); a \
+                             function without parameters cannot share its name"
+                        ),
                     )
-                    .with_expected(format!("{wanted}.entia"))
-                    .with_found(name.to_string()),
+                    .with_found(called.to_string()),
                 );
                 continue;
             }

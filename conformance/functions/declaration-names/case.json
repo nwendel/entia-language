@@ -9,13 +9,13 @@
   "diagnostics": [
     {
       "code": "E0200",
-      "file": "b/same.entia",
+      "file": "b/same.function.entia",
       "line": 1,
       "column": 10
     },
     {
       "code": "E0213",
-      "file": "wrong.entia",
+      "file": "wrong.function.entia",
       "line": 1,
       "column": 10
     }

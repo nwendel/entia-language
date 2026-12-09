@@ -9,13 +9,13 @@
   "diagnostics": [
     {
       "code": "W0301",
-      "file": "sales/Order.entia",
+      "file": "sales/Order.aggregate.entia",
       "line": 8,
       "column": 9
     },
     {
       "code": "W0301",
-      "file": "sales/Order.entia",
+      "file": "sales/Order.aggregate.entia",
       "line": 9,
       "column": 9
     }

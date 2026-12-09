@@ -8,13 +8,13 @@
   "diagnostics": [
     {
       "code": "E0100",
-      "file": "Order.remark.entia",
+      "file": "Order.remark.action.entia",
       "line": 1,
       "column": 34
     },
     {
       "code": "E0206",
-      "file": "Order.stopFulfillment.entia",
+      "file": "Order.stopFulfillment.action.entia",
       "line": 2,
       "column": 38
     }

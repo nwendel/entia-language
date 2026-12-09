@@ -10,8 +10,13 @@ with the milestone that implements it.
 
 ## Files
 
-- One declaration per file. The file is named after it: `Order.entia` holds
-  `aggregate Order`. Folders are free for now (groups arrive later).
+- One declaration per file, named `name.concept.entia`: `Order.aggregate.entia`
+  holds `aggregate Order`, `Money.value.entia` holds `value Money`,
+  `Order.confirm.action.entia` holds `action Order.confirm`. Functions and
+  operators add their parameter types: `describe.function.Money.entia`,
+  `plus.operator.Money.Money.entia` (SPEC.md §1.3.1). A wrong name is
+  `E0213`, whose `expected` is the right one. Folders are free for now
+  (groups arrive later).
 - Run `entia check <dir> --format json` after every edit. Fix the first
   error first; later ones are often caused by it. Many diagnostics carry a
   `fix` with exact replacement edits (misspelled type, wrong name casing,
@@ -61,7 +66,7 @@ Model lifecycle as states, not as status fields plus booleans. Put data that
 only exists in some states inside those states.
 
 ```
-// sales/Order.entia
+// sales/Order.aggregate.entia
 aggregate Order {
     number: String unique
 
@@ -101,37 +106,37 @@ with `:=` (`number := number`, `{ placement := placement }`,
 comparisons:
 
 ```
-// sales/Order.open.entia
+// sales/Order.open.action.entia
 action Order.open(number: String) new {
     number := number
 }
 
-// sales/Order.place.entia
+// sales/Order.place.action.entia
 action Order.place(placement: Placement) {
     lifecycle: Draft -> Placed {
         placement := placement
     }
 }
 
-// sales/Order.cancel.entia
+// sales/Order.cancel.action.entia
 action Order.cancel(reason: String) when payment is Unpaid {
     lifecycle: Placed -> Cancelled {
         reason := reason
     }
 }
 
-// sales/Order.capture.entia
+// sales/Order.capture.action.entia
 action Order.capture(at: Instant) when lifecycle is Placed {
     payment: Unpaid -> Captured {
         capturedAt := at
     }
 }
 
-// sales/Order.purge.entia
+// sales/Order.purge.action.entia
 action Order.purge() delete when lifecycle is Cancelled
 ```
 
-- The file name is the dotted name: `Order.cancel.entia` holds
+- The file name is the dotted name: `Order.cancel.action.entia` holds
   `action Order.cancel` (`E0213` otherwise), the aggregate must exist (`E0218`)
   and its file must be in the same folder (`E0219`).
 - A change action holds moves (`dimension: From | Other -> To`) and field
@@ -175,7 +180,7 @@ action Order.purge() delete when lifecycle is Cancelled
 ## Entities: the parts of an aggregate that have states
 
 ```
-// sales/OrderLine.entia
+// sales/OrderLine.entity.entia
 entity OrderLine {
     lineId: String key
     quantity: Int
@@ -187,7 +192,7 @@ entity OrderLine {
     }
 }
 
-// sales/Order.entia
+// sales/Order.aggregate.entia
 aggregate Order {
     lines: List<OrderLine>
     ...
@@ -196,12 +201,12 @@ aggregate Order {
     }
 }
 
-// sales/Order.pickLine.entia
+// sales/Order.pickLine.action.entia
 action Order.pickLine(lineId: String) when lifecycle is Confirmed {
     lines[lineId].status: Open -> Picked
 }
 
-// sales/Order.ship.entia
+// sales/Order.ship.action.entia
 action Order.ship(clerk: String) fails LineNotReady when lifecycle is Confirmed {
     for each line in lines {
         if line.status is Open {
@@ -265,7 +270,7 @@ no parameters and its arguments are literals, so it is a way to run actions
 and look at the result (SPEC.md §7.16, §12).
 
 ```
-// sales/shipOrder.entia
+// sales/shipOrder.command.entia
 command shipOrder() {
     let order := Order.create("A-1001", [OrderLine {
         lineId := "L1"
@@ -277,7 +282,7 @@ command shipOrder() {
 }
 ```
 
-- One command per file, named after it (`shipOrder.entia`), in any folder.
+- One command per file, named after it (`shipOrder.command.entia`), in any folder.
 - `let x := Aggregate.newAction(args)` creates; `x.action(args)` calls a
   public change or delete action. Nothing else is allowed in the body.
   After a delete action, `x` cannot be used again.
@@ -304,11 +309,12 @@ command shipOrder() {
 
 ## Functions: computing with values
 
-A function computes a value from its parameters. One per file, named like
-the file, anywhere in the program (SPEC.md §7.17, §12.8).
+A function computes a value from its parameters. One per file, named
+`name.function.Types.entia` after it and its parameter types, anywhere in
+the program (SPEC.md §7.17, §12.8).
 
 ```
-// add.entia
+// add.function.Money.Money.entia
 function add(a: Money, b: Money): Money {
     return Money {
         amount := a.amount + b.amount
@@ -316,7 +322,7 @@ function add(a: Money, b: Money): Money {
     }
 }
 
-// demoMoney.entia
+// demoMoney.function.entia
 function demoMoney(): Money {
     let price := Money {
         amount := 100
@@ -427,7 +433,7 @@ An operator is written like a function, with the word `operator` and the
 operator in quotes where the name would be:
 
 ```
-// Money.plus.Money.entia
+// plus.operator.Money.Money.entia
 operator "+"(a: Money, b: Money): Money {
     requires {
         sameCurrency: a.currency = b.currency
@@ -444,22 +450,22 @@ Then `price + fee` works wherever both are `Money`, and `sameCurrency` is
 proved at every `+`, as for a call.
 
 - The file is named after the parameter types and the operator's word:
-  `Money.plus.Money.entia`, `Money.times.Int.entia`, `minus.Money.entia`
-  (one operand). The words: `+` plus, `-` minus, `*` times, `<` less, `<=`
-  atMost, `>` greater, `>=` atLeast, and `not`, `and`, `or`, `implies` as
-  they are.
+  `plus.operator.Money.Money.entia`, `times.operator.Money.Int.entia`, `negate.operator.Money.entia`
+  (one operand). The words: `+` plus, `-` minus (negate with one operand),
+  `*` times, `<` lessThan, `<=` atMost, `>` greaterThan, `>=` atLeast, and
+  `not`, `and`, `or`, `implies` as they are.
 - Only these operators can be declared. `=` and `<>` are the same for
   every value; write a function for another kind of equal. No new
   operators (`E0253`).
 - At least one parameter is a value of your program (`E0254`). What the
   standard library declares, like `+` between two `Int`s, cannot be
   declared again (`E0200`). The folder `standard` of the language lists
-  it all, one file each, such as `standard/Int.plus.Int.entia`; those
+  it all, one file each, such as `standard/plus.operator.Int.Int.entia`; those
   files start with `intrinsic`, a word only they may use (`E0256` in a
   program). No `List`, `Option` or shape
   parameters yet.
 - Several operators may share an operator when their parameter types
-  differ (`Money.times.Int`, `Money.times.Decimal`, `Int.times.Money`).
+  differ (`times.operator.Money.Int`, `times.operator.Money.Decimal`, `times.operator.Int.Money`).
   The types of the two sides pick one; none that fits is `E0255`.
 - Declare each comparison you use: `<` does not give you `>`.
 - Your own `and`, `or` and `implies` always work out both sides. Only
@@ -534,7 +540,8 @@ function largest<Item: Ordered>(a: Item, b: Item): Item {
 - An operator that has `requires` does not fit a shape.
 - A type that does not fit is `E0226` at the call, saying what it lacks.
 - Several functions may share a name, one per parameter type, each in a
-  file named after it: `describe.Money.entia`, `describe.Int.entia`. A
+  file named after it: `describe.function.Money.entia`,
+  `describe.function.Int.entia`. A
   shape can then ask for `function describe(of: Self): String`.
 - See `examples/ordered`.
 
@@ -545,12 +552,12 @@ function parameter of that shape takes any value that has them (SPEC.md
 §7.18).
 
 ```
-// Named.entia
+// Named.shape.entia
 shape Named {
     name: String
 }
 
-// greeting.entia
+// greeting.function.Named.entia
 function greeting(who: Named): String {
     return who.name
 }

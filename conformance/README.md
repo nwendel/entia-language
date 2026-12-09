@@ -10,7 +10,7 @@ Each case is a directory holding `case.json` and a `src/` program:
 ```
 conformance/<area>/<case-name>/
   case.json
-  src/<Name>.entia ...
+  src/<name>.<concept>.entia ...
 ```
 
 `case.json`:
@@ -22,7 +22,7 @@ conformance/<area>/<case-name>/
   "description": "Type names must resolve.",
   "verdict": "rejected",
   "diagnostics": [
-    { "code": "E0201", "file": "Order.entia", "line": 2, "column": 15 }
+    { "code": "E0201", "file": "Order.aggregate.entia", "line": 2, "column": 15 }
   ]
 }
 ```

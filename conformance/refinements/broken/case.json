@@ -9,37 +9,37 @@
   "diagnostics": [
     {
       "code": "E0310",
-      "file": "fromInt.entia",
+      "file": "fromInt.function.Int.entia",
       "line": 2,
       "column": 12
     },
     {
       "code": "E0310",
-      "file": "lower.entia",
+      "file": "lower.function.PositiveInt.entia",
       "line": 2,
       "column": 12
     },
     {
       "code": "E0310",
-      "file": "pass.entia",
+      "file": "pass.function.Int.entia",
       "line": 2,
       "column": 18
     },
     {
       "code": "E0310",
-      "file": "shorten.entia",
+      "file": "shorten.function.String.entia",
       "line": 2,
       "column": 12
     },
     {
       "code": "E0310",
-      "file": "tooLong.entia",
+      "file": "tooLong.function.entia",
       "line": 2,
       "column": 12
     },
     {
       "code": "E0310",
-      "file": "zero.entia",
+      "file": "zero.function.entia",
       "line": 2,
       "column": 12
     }

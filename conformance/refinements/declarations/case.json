@@ -11,55 +11,55 @@
   "diagnostics": [
     {
       "code": "E0260",
-      "file": "Many.entia",
+      "file": "Many.value.entia",
       "line": 1,
       "column": 20
     },
     {
       "code": "E0260",
-      "file": "OfShape.entia",
+      "file": "OfShape.value.entia",
       "line": 1,
       "column": 23
     },
     {
       "code": "E0208",
-      "file": "Ping.entia",
+      "file": "Ping.value.entia",
       "line": 1,
       "column": 7
     },
     {
       "code": "E0240",
-      "file": "Plain.entia",
+      "file": "Plain.value.entia",
       "line": 5,
       "column": 19
     },
     {
       "code": "E0254",
-      "file": "PositiveInt.plus.PositiveInt.entia",
+      "file": "plus.operator.PositiveInt.PositiveInt.entia",
       "line": 1,
       "column": 17
     },
     {
       "code": "E0254",
-      "file": "PositiveInt.plus.PositiveInt.entia",
+      "file": "plus.operator.PositiveInt.PositiveInt.entia",
       "line": 1,
       "column": 33
     },
     {
       "code": "E0260",
-      "file": "WithField.entia",
+      "file": "WithField.value.entia",
       "line": 2,
       "column": 5
     },
     {
       "code": "E0226",
-      "file": "built.entia",
+      "file": "built.function.entia",
       "line": 2,
       "column": 12
     },
     {
       "code": "E0200",
-      "file": "length.entia",
+      "file": "length.function.String.entia",
       "line": 1,
       "column": 10
     }

@@ -9,19 +9,19 @@
   "diagnostics": [
     {
       "code": "E0222",
-      "file": "Order.cancel.entia",
+      "file": "Order.cancel.action.entia",
       "line": 4,
       "column": 5
     },
     {
       "code": "E0222",
-      "file": "Order.hold.entia",
+      "file": "Order.hold.action.entia",
       "line": 3,
       "column": 5
     },
     {
       "code": "E0222",
-      "file": "Order.hold.entia",
+      "file": "Order.hold.action.entia",
       "line": 5,
       "column": 5
     }

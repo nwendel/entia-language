@@ -9,7 +9,7 @@
   "diagnostics": [
     {
       "code": "E0900",
-      "file": "Order.entia",
+      "file": "Order.aggregate.entia",
       "line": 3,
       "column": 5
     }

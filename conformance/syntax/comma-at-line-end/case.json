@@ -9,13 +9,13 @@
   "diagnostics": [
     {
       "code": "E0103",
-      "file": "Money.entia",
+      "file": "Money.value.entia",
       "line": 2,
       "column": 20
     },
     {
       "code": "E0201",
-      "file": "Money.entia",
+      "file": "Money.value.entia",
       "line": 3,
       "column": 15
     }

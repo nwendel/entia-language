@@ -11,67 +11,67 @@
   "diagnostics": [
     {
       "code": "E0200",
-      "file": "Int.plus.Int.entia",
+      "file": "plus.operator.Int.Int.entia",
       "line": 1,
       "column": 10
     },
     {
       "code": "E0900",
-      "file": "List.plus.Money.entia",
+      "file": "plus.operator.List.Money.entia",
       "line": 1,
       "column": 17
     },
     {
       "code": "E0254",
-      "file": "Money.not.Money.entia",
+      "file": "not.operator.Money.Money.entia",
       "line": 1,
       "column": 10
     },
     {
       "code": "E0253",
-      "file": "Money.operator.Money.entia",
+      "file": "quotedWord.operator.entia",
       "line": 1,
       "column": 10
     },
     {
       "code": "E0250",
-      "file": "Money.plus.Named.entia",
+      "file": "plus.operator.Money.Named.entia",
       "line": 1,
       "column": 27
     },
     {
       "code": "E0254",
-      "file": "Weight.minus.Weight.Weight.entia",
+      "file": "minus.operator.Weight.Weight.Weight.entia",
       "line": 1,
       "column": 10
     },
     {
       "code": "E0200",
-      "file": "again/Money.plus.Money.entia",
+      "file": "plus.operator.Money.Money.entia",
       "line": 1,
       "column": 10
     },
     {
       "code": "E0253",
-      "file": "equal.entia",
+      "file": "equal.operator.Money.Money.entia",
       "line": 1,
       "column": 10
     },
     {
       "code": "E0100",
-      "file": "noQuotes.entia",
+      "file": "noQuotes.operator.entia",
       "line": 1,
       "column": 10
     },
     {
       "code": "E0254",
-      "file": "plus.Money.entia",
+      "file": "plus.operator.Money.entia",
       "line": 1,
       "column": 10
     },
     {
       "code": "E0213",
-      "file": "wrongName.entia",
+      "file": "wrongName.operator.Money.Money.entia",
       "line": 1,
       "column": 10
     }

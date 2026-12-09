@@ -8,13 +8,13 @@
   "diagnostics": [
     {
       "code": "E0230",
-      "file": "f.entia",
+      "file": "f.function.entia",
       "line": 2,
       "column": 19
     },
     {
       "code": "E0230",
-      "file": "f.entia",
+      "file": "f.function.entia",
       "line": 2,
       "column": 34
     }

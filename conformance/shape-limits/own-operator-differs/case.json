@@ -8,7 +8,7 @@
   "diagnostics": [
     {
       "code": "E0310",
-      "file": "Weight.greater.Weight.entia",
+      "file": "greaterThan.operator.Weight.Weight.entia",
       "line": 1,
       "column": 10
     }

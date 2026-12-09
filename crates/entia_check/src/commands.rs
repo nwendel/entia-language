@@ -101,20 +101,11 @@ impl<'a> Checker<'a> {
             };
             let name = &command.name;
             let stem = file_stem(file.path);
-            if name.text != stem {
-                self.report(
-                    Diagnostic::new(
-                        Code::FileNameMismatch,
-                        file.path,
-                        name.span,
-                        format!(
-                            "`{}` is declared in `{stem}.entia`; the file must be named `{}.entia`",
-                            name.text, name.text
-                        ),
-                    )
-                    .with_expected(format!("{}.entia", name.text))
-                    .with_found(format!("{stem}.entia")),
-                );
+            let required = format!("{}.command", name.text);
+            if required != stem {
+                self.report(crate::file_name_mismatch(
+                    file.path, name.span, &name.text, stem, &required,
+                ));
             }
             match first.get(name.text.as_str()) {
                 Some((path, span)) => self.report(

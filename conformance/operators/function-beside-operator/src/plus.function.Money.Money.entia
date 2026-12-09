@@ -1,0 +1,6 @@
+function plus(a: Money, b: Money): Money {
+    return Money {
+        amount := a.amount + b.amount + 1
+        currency := a.currency
+    }
+}

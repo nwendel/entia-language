@@ -8,7 +8,7 @@
   "diagnostics": [
     {
       "code": "E0200",
-      "file": "sales/Money.entia",
+      "file": "sales/Money.value.entia",
       "line": 1,
       "column": 7
     }

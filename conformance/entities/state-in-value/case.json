@@ -9,7 +9,7 @@
   "diagnostics": [
     {
       "code": "E0239",
-      "file": "Money.entia",
+      "file": "Money.value.entia",
       "line": 4,
       "column": 5
     }

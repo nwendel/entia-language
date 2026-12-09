@@ -9,7 +9,7 @@
   "diagnostics": [
     {
       "code": "E0312",
-      "file": "Weight.times.Int.entia",
+      "file": "times.operator.Weight.Int.entia",
       "line": 7,
       "column": 18
     }

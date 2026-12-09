@@ -9,7 +9,7 @@
   "diagnostics": [
     {
       "code": "E0100",
-      "file": "Money.entia",
+      "file": "Money.value.entia",
       "line": 3,
       "column": 3
     }

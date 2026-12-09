@@ -338,7 +338,7 @@ impl<'a> Checker<'a> {
                 };
                 let sources: Vec<&str> = t.sources.iter().map(|s| s.text.as_str()).collect();
                 files.push(NewFile {
-                    file: in_directory(dir, &format!("{aggregate}.{name}.entia")),
+                    file: in_directory(dir, &format!("{aggregate}.{name}.action.entia")),
                     text: format!(
                         "action {aggregate}.{name}({}){guard} {{\n    {}: {} -> {}{supplies}\n}}\n",
                         param_list.join(", "),
@@ -374,10 +374,12 @@ impl<'a> Checker<'a> {
 
     pub(crate) fn actions(&mut self, files: &[File<'a>]) {
         for file in files {
+            // Kept without `.action`: `sales/Order.confirm`.
             let stem = file.path.strip_suffix(".entia").unwrap_or(file.path);
+            let stem = stem.strip_suffix(".action").unwrap_or(stem);
             self.stems.insert(stem.to_string());
             if let Some(action) = &file.syntax.action
-                && crate::file_stem(file.path) == action.dotted_name()
+                && crate::file_stem(file.path) == format!("{}.action", action.dotted_name())
             {
                 self.siblings.insert(stem.to_string(), action);
             }
@@ -407,19 +409,15 @@ impl<'a> Checker<'a> {
     fn action(&mut self, path: &str, action: &Action) -> Option<Raised> {
         let dotted = action.dotted_name();
         let stem = crate::file_stem(path);
-        if stem != dotted {
-            self.report(
-                Diagnostic::new(
-                    Code::FileNameMismatch,
-                    path,
-                    action.dotted,
-                    format!(
-                        "`{dotted}` is declared in `{stem}.entia`; the file must be named `{dotted}.entia`"
-                    ),
-                )
-                .with_expected(format!("{dotted}.entia"))
-                .with_found(format!("{stem}.entia")),
-            );
+        let required = format!("{dotted}.action");
+        if stem != required {
+            self.report(crate::file_name_mismatch(
+                path,
+                action.dotted,
+                &dotted,
+                stem,
+                &required,
+            ));
             return None;
         }
         let aggregate = &action.aggregate;
@@ -461,7 +459,8 @@ impl<'a> Checker<'a> {
             return None;
         };
         if directory(aggregate_path) != directory(path) {
-            let required = in_directory(directory(aggregate_path), &format!("{dotted}.entia"));
+            let required =
+                in_directory(directory(aggregate_path), &format!("{dotted}.action.entia"));
             self.report(
                 Diagnostic::new(
                     Code::ActionNotBesideAggregate,

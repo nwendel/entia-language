@@ -9,7 +9,10 @@ use crate::core::Ty;
 use crate::file_stem;
 use crate::run::{ArithOp, OrderOp};
 use entia_diagnostics::Span;
-use entia_syntax::ast::{Decl, DeclKind, SourceFile, TypeRef, ValueExpr, ValueExprKind};
+use entia_syntax::ast::{
+    Decl, DeclKind, SourceFile, TypeRef, ValueExpr, ValueExprKind, function_file_name,
+    operator_name,
+};
 use std::sync::OnceLock;
 
 macro_rules! file {
@@ -24,41 +27,41 @@ macro_rules! file {
 /// Every file of the standard library, in path order: its path and its
 /// text.
 pub const FILES: [(&str, &str); 35] = [
-    file!("Bool.and.Bool.entia"),
-    file!("Bool.entia"),
-    file!("Bool.implies.Bool.entia"),
-    file!("Bool.or.Bool.entia"),
-    file!("Date.entia"),
-    file!("Decimal.atLeast.Decimal.entia"),
-    file!("Decimal.atMost.Decimal.entia"),
-    file!("Decimal.entia"),
-    file!("Decimal.greater.Decimal.entia"),
-    file!("Decimal.less.Decimal.entia"),
-    file!("Decimal.minus.Decimal.entia"),
-    file!("Decimal.plus.Decimal.entia"),
-    file!("Decimal.times.Decimal.entia"),
-    file!("Instant.entia"),
-    file!("Int.atLeast.Int.entia"),
-    file!("Int.atMost.Int.entia"),
-    file!("Int.entia"),
-    file!("Int.greater.Int.entia"),
-    file!("Int.less.Int.entia"),
-    file!("Int.minus.Int.entia"),
-    file!("Int.plus.Int.entia"),
-    file!("Int.times.Int.entia"),
-    file!("Item.atLeast.Item.entia"),
-    file!("Item.atMost.Item.entia"),
-    file!("Item.equal.Item.entia"),
-    file!("Item.greater.Item.entia"),
-    file!("Item.notEqual.Item.entia"),
-    file!("List.entia"),
-    file!("Option.entia"),
-    file!("Ordered.entia"),
-    file!("String.entia"),
-    file!("length.entia"),
-    file!("minus.Decimal.entia"),
-    file!("minus.Int.entia"),
-    file!("not.Bool.entia"),
+    file!("Bool.value.entia"),
+    file!("Date.value.entia"),
+    file!("Decimal.value.entia"),
+    file!("Instant.value.entia"),
+    file!("Int.value.entia"),
+    file!("List.type.entia"),
+    file!("Option.type.entia"),
+    file!("Ordered.shape.entia"),
+    file!("String.value.entia"),
+    file!("and.operator.Bool.Bool.entia"),
+    file!("atLeast.operator.Decimal.Decimal.entia"),
+    file!("atLeast.operator.Int.Int.entia"),
+    file!("atLeast.operator.Item.Item.entia"),
+    file!("atMost.operator.Decimal.Decimal.entia"),
+    file!("atMost.operator.Int.Int.entia"),
+    file!("atMost.operator.Item.Item.entia"),
+    file!("equal.operator.Item.Item.entia"),
+    file!("greaterThan.operator.Decimal.Decimal.entia"),
+    file!("greaterThan.operator.Int.Int.entia"),
+    file!("greaterThan.operator.Item.Item.entia"),
+    file!("implies.operator.Bool.Bool.entia"),
+    file!("length.function.String.entia"),
+    file!("lessThan.operator.Decimal.Decimal.entia"),
+    file!("lessThan.operator.Int.Int.entia"),
+    file!("minus.operator.Decimal.Decimal.entia"),
+    file!("minus.operator.Int.Int.entia"),
+    file!("negate.operator.Decimal.entia"),
+    file!("negate.operator.Int.entia"),
+    file!("not.operator.Bool.entia"),
+    file!("notEqual.operator.Item.Item.entia"),
+    file!("or.operator.Bool.Bool.entia"),
+    file!("plus.operator.Decimal.Decimal.entia"),
+    file!("plus.operator.Int.Int.entia"),
+    file!("times.operator.Decimal.Decimal.entia"),
+    file!("times.operator.Int.Int.entia"),
 ];
 
 /// The types the compiler can provide for an `intrinsic value`
@@ -346,13 +349,13 @@ impl Library {
 fn provided_operators() -> Vec<(String, &'static str, Vec<Ty>, Ty, Intrinsic)> {
     let mut out = Vec::new();
     for (name, ty, dec) in [("Int", Ty::Int, false), ("Decimal", Ty::Decimal, true)] {
-        for (word, symbol, op) in [
-            ("plus", "+", ArithOp::Add),
-            ("minus", "-", ArithOp::Sub),
-            ("times", "*", ArithOp::Mul),
+        for (symbol, op) in [
+            ("+", ArithOp::Add),
+            ("-", ArithOp::Sub),
+            ("*", ArithOp::Mul),
         ] {
             out.push((
-                format!("{name}.{word}.{name}"),
+                operator_name(symbol, &[name, name]),
                 symbol,
                 vec![ty.clone(), ty.clone()],
                 ty.clone(),
@@ -360,20 +363,20 @@ fn provided_operators() -> Vec<(String, &'static str, Vec<Ty>, Ty, Intrinsic)> {
             ));
         }
         out.push((
-            format!("minus.{name}"),
+            operator_name("-", &[name]),
             "-",
             vec![ty.clone()],
             ty.clone(),
             Intrinsic::Neg { dec },
         ));
-        for (word, symbol, op) in [
-            ("less", "<", OrderOp::Lt),
-            ("atMost", "<=", OrderOp::Le),
-            ("greater", ">", OrderOp::Gt),
-            ("atLeast", ">=", OrderOp::Ge),
+        for (symbol, op) in [
+            ("<", OrderOp::Lt),
+            ("<=", OrderOp::Le),
+            (">", OrderOp::Gt),
+            (">=", OrderOp::Ge),
         ] {
             out.push((
-                format!("{name}.{word}.{name}"),
+                operator_name(symbol, &[name, name]),
                 symbol,
                 vec![ty.clone(), ty.clone()],
                 Ty::Bool,
@@ -382,7 +385,7 @@ fn provided_operators() -> Vec<(String, &'static str, Vec<Ty>, Ty, Intrinsic)> {
         }
     }
     out.push((
-        "not.Bool".to_string(),
+        operator_name("not", &["Bool"]),
         "not",
         vec![Ty::Bool],
         Ty::Bool,
@@ -394,7 +397,7 @@ fn provided_operators() -> Vec<(String, &'static str, Vec<Ty>, Ty, Intrinsic)> {
         ("implies", Intrinsic::Implies),
     ] {
         out.push((
-            format!("Bool.{word}.Bool"),
+            operator_name(word, &["Bool", "Bool"]),
             word,
             vec![Ty::Bool, Ty::Bool],
             Ty::Bool,
@@ -561,7 +564,7 @@ pub fn read(files: &[(&'static str, &'static str)]) -> Library {
             };
             match which {
                 None => problem("the compiler provides no such type"),
-                Some(_) if of.name.text != stem => {
+                Some(_) if format!("{}.type", of.name.text) != stem => {
                     problem("the file is not named after its declaration")
                 }
                 Some(_) if !one => {
@@ -574,11 +577,7 @@ pub fn read(files: &[(&'static str, &'static str)]) -> Library {
             matches!(operator.text.as_str(), "=" | "<>")
                 .then(|| Some((f, operator, of_values(f)?)))?
         }) {
-            let word = match operator.text.as_str() {
-                "=" => "equal",
-                _ => "notEqual",
-            };
-            let name = format!("{item}.{word}.{item}");
+            let name = operator_name(&operator.text, &[item, item]);
             if name != stem {
                 problem("the file is not named after its declaration");
             } else if !function.requires.is_empty() || function.has_broken_members {
@@ -610,7 +609,7 @@ pub fn read(files: &[(&'static str, &'static str)]) -> Library {
             }
         } else if let Some(decl) = file.decl.as_ref().filter(|d| d.kind == DeclKind::Shape) {
             let name = decl.name.as_ref().map(|n| n.text.as_str()).unwrap_or("");
-            if name != stem {
+            if format!("{name}.shape") != stem {
                 problem("the file is not named after its declaration");
             } else if decl.has_broken_members || decl.intrinsic.is_some() {
                 problem("a shape of the standard library is written as in a program");
@@ -649,7 +648,7 @@ pub fn read(files: &[(&'static str, &'static str)]) -> Library {
             let name = decl.name.as_ref().map(|n| n.text.as_str()).unwrap_or("");
             if decl.intrinsic.is_none() || decl.kind != DeclKind::Value {
                 problem("only `intrinsic value`, `intrinsic type` and operators are read so far");
-            } else if name != stem {
+            } else if format!("{name}.value") != stem {
                 problem("the file is not named after its declaration");
             } else if !decl.fields.is_empty()
                 || !decl.value_invariants.is_empty()
@@ -678,7 +677,7 @@ pub fn read(files: &[(&'static str, &'static str)]) -> Library {
                 });
                 if function.intrinsic.is_none() {
                     problem("only intrinsic functions are read so far");
-                } else if function.name.text != stem {
+                } else if function_file_name(&function.name.text, &function.params) != stem {
                     problem("the file is not named after its declaration");
                 } else if !function.requires.is_empty() || function.has_broken_members {
                     problem("an intrinsic function has nothing between its braces yet");
@@ -781,7 +780,7 @@ pub fn problems() -> Vec<String> {
         .chain(["List".to_string(), "Option".to_string()])
         .chain(provided_operators().into_iter().map(|(name, ..)| name))
         .chain(provided_functions().into_iter().map(|(name, ..)| name))
-        .chain(["Item.equal.Item".to_string()])
+        .chain([operator_name("=", &["Item", "Item"])])
         .filter(|name| library.get(name).is_none());
     for name in missing {
         problems.push(format!(
@@ -837,20 +836,20 @@ mod tests {
 
     #[test]
     fn an_operator_exists_when_its_file_does() {
-        let (codes, _) = program(load(), "twice.entia", TWICE);
+        let (codes, _) = program(load(), "twice.function.Int.entia", TWICE);
         assert!(codes.is_empty(), "{codes:?}");
-        let without = library(&[("standard/Int.times.Int.entia", None)]);
-        let (codes, _) = program(without, "twice.entia", TWICE);
+        let without = library(&[("standard/times.operator.Int.Int.entia", None)]);
+        let (codes, _) = program(without, "twice.function.Int.entia", TWICE);
         assert_eq!(codes, ["E0226"]);
     }
 
     #[test]
     fn a_type_exists_when_its_file_does() {
-        let without = library(&[("standard/Date.entia", None)]);
+        let without = library(&[("standard/Date.value.entia", None)]);
         assert!(without.get("Date").is_none());
         let (codes, _) = program(
             without,
-            "later.entia",
+            "later.function.Date.entia",
             "function later(a: Date): Date {\n    return a\n}\n",
         );
         assert_eq!(codes, ["E0201", "E0201"]);
@@ -864,7 +863,7 @@ mod tests {
             left: Box::new(Expr::Param(0)),
             right: Box::new(Expr::Param(1)),
         };
-        let (codes, functions) = program(load(), "differ.entia", DIFFER);
+        let (codes, functions) = program(load(), "differ.function.String.String.entia", DIFFER);
         assert!(codes.is_empty(), "{codes:?}");
         assert_eq!(
             functions[0].body,
@@ -872,26 +871,26 @@ mod tests {
         );
         // Another body gives another meaning.
         let changed = library(&[(
-            "standard/Item.notEqual.Item.entia",
+            "standard/notEqual.operator.Item.Item.entia",
             Some(
                 "/// Whether the two differ.\noperator \"<>\"<Item: Value>(a: Item, b: Item): \
                  Bool {\n    return a = b\n}\n",
             ),
         )]);
         assert!(changed.problems.is_empty(), "{:#?}", changed.problems);
-        let (codes, functions) = program(changed, "differ.entia", DIFFER);
+        let (codes, functions) = program(changed, "differ.function.String.String.entia", DIFFER);
         assert!(codes.is_empty(), "{codes:?}");
         assert_eq!(functions[0].body, [FnStmt::Return(equal)]);
         // No file, no operator.
-        let without = library(&[("standard/Item.notEqual.Item.entia", None)]);
-        let (codes, _) = program(without, "differ.entia", DIFFER);
+        let without = library(&[("standard/notEqual.operator.Item.Item.entia", None)]);
+        let (codes, _) = program(without, "differ.function.String.String.entia", DIFFER);
         assert_eq!(codes, ["E0255"]);
     }
 
     #[test]
     fn a_body_the_compiler_cannot_apply_is_a_problem() {
         let twice = library(&[(
-            "standard/Item.notEqual.Item.entia",
+            "standard/notEqual.operator.Item.Item.entia",
             Some(
                 "/// Whether the two differ.\noperator \"<>\"<Item: Value>(a: Item, b: Item): \
                  Bool {\n    return not (a = a)\n}\n",
@@ -900,10 +899,10 @@ mod tests {
         assert_eq!(
             twice.problems,
             [
-                "standard/Item.notEqual.Item.entia: the body of an operator names each parameter once"
+                "standard/notEqual.operator.Item.Item.entia: the body of an operator names each parameter once"
             ]
         );
-        assert!(twice.get("Item.notEqual.Item").is_none());
+        assert!(twice.get("notEqual.operator.Item.Item").is_none());
     }
 
     #[test]

@@ -8,7 +8,7 @@
   "diagnostics": [
     {
       "code": "E0300",
-      "file": "Order.entia",
+      "file": "Order.aggregate.entia",
       "line": 7,
       "column": 9,
       "path": [
@@ -36,7 +36,7 @@
     },
     {
       "code": "W0301",
-      "file": "Order.entia",
+      "file": "Order.aggregate.entia",
       "line": 3,
       "column": 33
     }

@@ -9,13 +9,13 @@
   "diagnostics": [
     {
       "code": "E0100",
-      "file": "Order.add.entia",
+      "file": "Order.add.action.entia",
       "line": 2,
       "column": 18
     },
     {
       "code": "E0226",
-      "file": "Order.add.entia",
+      "file": "Order.add.action.entia",
       "line": 3,
       "column": 13
     }

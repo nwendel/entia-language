@@ -8,73 +8,73 @@
   "diagnostics": [
     {
       "code": "E0221",
-      "file": "Order.loopName.entia",
+      "file": "Order.loopName.action.entia",
       "line": 2,
       "column": 14
     },
     {
       "code": "E0225",
-      "file": "Order.noLoop.entia",
+      "file": "Order.noLoop.action.entia",
       "line": 2,
       "column": 5
     },
     {
       "code": "E0224",
-      "file": "Order.notOwned.entia",
+      "file": "Order.notOwned.action.entia",
       "line": 2,
       "column": 21
     },
     {
       "code": "E0225",
-      "file": "Order.otherName.entia",
+      "file": "Order.otherName.action.entia",
       "line": 3,
       "column": 9
     },
     {
       "code": "E0235",
-      "file": "Order.outside.entia",
+      "file": "Order.outside.action.entia",
       "line": 3,
       "column": 9
     },
     {
       "code": "E0235",
-      "file": "Order.outside.entia",
+      "file": "Order.outside.action.entia",
       "line": 4,
       "column": 9
     },
     {
       "code": "E0235",
-      "file": "Order.outside.entia",
+      "file": "Order.outside.action.entia",
       "line": 5,
       "column": 9
     },
     {
       "code": "E0235",
-      "file": "Order.outside.entia",
+      "file": "Order.outside.action.entia",
       "line": 6,
       "column": 9
     },
     {
       "code": "E0235",
-      "file": "Order.outside.entia",
+      "file": "Order.outside.action.entia",
       "line": 9,
       "column": 9
     },
     {
       "code": "E0222",
-      "file": "Order.overlap.entia",
+      "file": "Order.overlap.action.entia",
       "line": 4,
       "column": 14
     },
     {
       "code": "E0205",
-      "file": "Order.unknownNames.entia",
+      "file": "Order.unknownNames.action.entia",
       "line": 2,
       "column": 39
     },
     {
       "code": "E0206",
-      "file": "Order.unknownNames.entia",
+      "file": "Order.unknownNames.action.entia",
       "line": 3,
       "column": 30
     }

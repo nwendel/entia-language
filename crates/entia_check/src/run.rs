@@ -357,29 +357,25 @@ pub fn declared_name(name: &str) -> &str {
     name.split('<').next().unwrap_or(name)
 }
 
-/// How a message names a function of the run form: `` `add` ``, or for an
-/// operator, whose name is that of its file (SPEC.md §7.20.2),
-/// `` `+` for `Money` and `Money` ``.
+/// How a message names a function of the run form: `` `add` ``; one of
+/// several functions of a name, whose name is that of its file, as
+/// `` `describe` for `Money` ``; an operator, likewise,
+/// `` `+` for `Money` and `Money` `` (SPEC.md §7.20.2, §7.24.5).
 pub fn function_text(name: &str) -> String {
     let name = declared_name(name);
-    let symbol = |word: &str| {
-        [
-            "+", "-", "*", "<", "<=", ">", ">=", "not", "and", "or", "implies",
-        ]
-        .into_iter()
-        .find(|s| entia_syntax::ast::operator_word(s) == Some(word))
-    };
     let parts: Vec<&str> = name.split('.').collect();
-    match parts.as_slice() {
-        [word, of] => match symbol(word) {
-            Some(symbol) => format!("`{symbol}` for `{of}`"),
-            None => format!("`{name}`"),
+    let (shown, types) = match parts.as_slice() {
+        [word, "operator", types @ ..] => match entia_syntax::ast::operator_of_word(word) {
+            Some((symbol, _)) => (symbol, types),
+            None => return format!("`{name}`"),
         },
-        [left, word, right] => match symbol(word) {
-            Some(symbol) => format!("`{symbol}` for `{left}` and `{right}`"),
-            None => format!("`{name}`"),
-        },
-        _ => format!("`{name}`"),
+        [called, "function", types @ ..] => (*called, types),
+        _ => return format!("`{name}`"),
+    };
+    let types: Vec<String> = types.iter().map(|t| format!("`{t}`")).collect();
+    match types.len() {
+        0 => format!("`{shown}`"),
+        _ => format!("`{shown}` for {}", types.join(" and ")),
     }
 }
 

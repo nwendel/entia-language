@@ -8,13 +8,13 @@
   "diagnostics": [
     {
       "code": "E0223",
-      "file": "Order.confirm.entia",
+      "file": "Order.confirm.action.entia",
       "line": 2,
       "column": 26
     },
     {
       "code": "E0223",
-      "file": "Order.skip.entia",
+      "file": "Order.skip.action.entia",
       "line": 2,
       "column": 34
     }

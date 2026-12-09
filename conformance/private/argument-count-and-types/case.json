@@ -9,25 +9,25 @@
   "diagnostics": [
     {
       "code": "E0230",
-      "file": "Order.cancel.entia",
+      "file": "Order.cancel.action.entia",
       "line": 3,
       "column": 5
     },
     {
       "code": "E0225",
-      "file": "Order.halt.entia",
+      "file": "Order.halt.action.entia",
       "line": 2,
       "column": 21
     },
     {
       "code": "E0226",
-      "file": "Order.hold.entia",
+      "file": "Order.hold.action.entia",
       "line": 2,
       "column": 21
     },
     {
       "code": "E0230",
-      "file": "Order.stall.entia",
+      "file": "Order.stall.action.entia",
       "line": 2,
       "column": 5
     }

@@ -8,91 +8,91 @@
   "diagnostics": [
     {
       "code": "E0226",
-      "file": "argument.entia",
+      "file": "argument.function.Money.entia",
       "line": 2,
       "column": 19
     },
     {
       "code": "E0226",
-      "file": "elements.entia",
+      "file": "elements.function.entia",
       "line": 2,
       "column": 18
     },
     {
       "code": "E0226",
-      "file": "elements.entia",
+      "file": "elements.function.entia",
       "line": 3,
       "column": 16
     },
     {
       "code": "E0226",
-      "file": "fields.entia",
+      "file": "fields.function.Money.entia",
       "line": 2,
       "column": 33
     },
     {
       "code": "E0226",
-      "file": "fields.entia",
+      "file": "fields.function.Money.entia",
       "line": 3,
       "column": 30
     },
     {
       "code": "E0226",
-      "file": "fields.entia",
+      "file": "fields.function.Money.entia",
       "line": 3,
       "column": 48
     },
     {
       "code": "E0226",
-      "file": "literal.entia",
+      "file": "literal.function.entia",
       "line": 2,
       "column": 12
     },
     {
       "code": "E0226",
-      "file": "operands.entia",
+      "file": "operands.function.Int.Decimal.String.entia",
       "line": 2,
       "column": 18
     },
     {
       "code": "E0226",
-      "file": "operands.entia",
+      "file": "operands.function.Int.Decimal.String.entia",
       "line": 3,
       "column": 14
     },
     {
       "code": "E0226",
-      "file": "operands.entia",
+      "file": "operands.function.Int.Decimal.String.entia",
       "line": 4,
       "column": 18
     },
     {
       "code": "E0226",
-      "file": "operands.entia",
+      "file": "operands.function.Int.Decimal.String.entia",
       "line": 5,
       "column": 14
     },
     {
       "code": "E0226",
-      "file": "operands.entia",
+      "file": "operands.function.Int.Decimal.String.entia",
       "line": 6,
       "column": 15
     },
     {
       "code": "E0226",
-      "file": "operands.entia",
+      "file": "operands.function.Int.Decimal.String.entia",
       "line": 7,
       "column": 16
     },
     {
       "code": "E0226",
-      "file": "option.entia",
+      "file": "option.function.Option.entia",
       "line": 2,
       "column": 12
     },
     {
       "code": "E0226",
-      "file": "result.entia",
+      "file": "result.function.entia",
       "line": 2,
       "column": 12
     }

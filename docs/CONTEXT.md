@@ -57,7 +57,7 @@ change; the principles above are what a change is judged against.
 - **Identity decides the kind.** Values are immutable. Anything with identity
   and a lifecycle is an aggregate, or an entity inside one.
 - **One declaration per file.** The path is the identity, for example
-  `sales/Order.confirm.entia`.
+  `sales/Order.confirm.action.entia`.
 - **A small, proven core.** The surface syntax can change. Core IR stays
   stable and is backed by Lean, with a stated trusted base.
 - **Declare facts, write sequences.** Rules are declarative, and each
@@ -260,43 +260,43 @@ only what matters gets opened".
   counterexamples name the action files on their path.
 - Action file layout (decided 2026-11-29): no per-aggregate folders. An action
   file is named with the aggregate as a dotted prefix and sits next to the
-  aggregate file: `sales/Order.entia`, `sales/Order.place.entia`,
-  `sales/Order.confirm.entia`, `sales/Order.purge.entia`. The path mirrors
+  aggregate file: `sales/Order.aggregate.entia`, `sales/Order.place.action.entia`,
+  `sales/Order.confirm.action.entia`, `sales/Order.purge.action.entia`. The path mirrors
   the declaration `Order.confirm`, and an aggregate's actions sort next to it
   in any file listing. The compiler checks that the file name equals the
   declared `Aggregate.name` (`E0213`), that the aggregate exists (`E0218`) and
   that its file is in the same directory (`E0219`), which also enforces the
   owning-group rule (SPEC §7.12.7). Rejected: a folder per aggregate
-  (`sales/Order/Order.entia` plus `sales/Order/confirm.entia`), because it
+  (`sales/Order/Order.aggregate.entia` plus `sales/Order/confirm.entia`), because it
   repeats the name; Niklas chose the dotted prefix.
 - Sketch from the design discussion (the implemented E3 syntax and rules
   are SPEC §7.12; a real `new` action must also set every field):
 
 ```
-// sales/Order.entia
+// sales/Order.aggregate.entia
 aggregate Order {
     lines: List<OrderLine>
     lifecycle: state { Draft {}, Placed { placement: Placement }, Confirmed { placement: Placement, confirmedBy: User }, Cancelled {} }
     invariant ...
 }
 
-// sales/Order.place.entia
+// sales/Order.place.action.entia
 action Order.place(customer: Customer, p: Placement) new {
     customer: customer
     lifecycle: Placed { placement: p }
 }
 
-// sales/Order.confirm.entia
+// sales/Order.confirm.action.entia
 action Order.confirm(by: User) {
     lifecycle: Placed -> Confirmed { confirmedBy: by }
 }
 
-// sales/Order.addLine.entia
+// sales/Order.addLine.action.entia
 action Order.addLine(line: OrderLine) when lifecycle is Draft {
     lines.append(line)
 }
 
-// sales/Order.purge.entia
+// sales/Order.purge.action.entia
 action Order.purge() delete when lifecycle is Cancelled
 
 command confirmOrder(id: Order.id) requires confirmOrders {
@@ -369,7 +369,7 @@ have to change in the future". Directions only; no SPEC section yet.
      and nothing is saved.
   3. Rules across deployables (the later saga work): a declared
      reconciliation check that runs afterwards and alerts on drift
-     (example: `examples/stress/inventory/reservationDrift.entia`).
+     (example: `examples/stress/inventory/reservationDrift.query.entia`).
 - **Data rules** (`reserved <= onHand`): checked locally per action, not
   by state exploration. For each action and each rule of its aggregate
   the compiler proves "rule before, and the action did not fail, implies
@@ -819,11 +819,9 @@ Niklas as a question):
   yet (`E0900`), because nothing is proved in commands yet. Open: the
   Lean statement of the guarantee, counterexamples re-run through the
   executor, caching, `W0310`.
-- Open: a function `box` and a value `Box` need the files `box.entia`
-  and `Box.entia`, which are the same file on Windows when they sit in
-  one folder. Found when a conformance case did exactly that. Not checked
-  by the compiler yet; put them in different folders or pick another
-  name.
+- Solved by the file names of 2026-12-09: a function `box` and a value
+  `Box` were `box.entia` and `Box.entia`, the same file on Windows; now
+  they are `box.function.entia` and `Box.value.entia`.
 - Lean: `proofs/Entia/Core/Expr.lean` is the reference evaluator; the
   WebAssembly output is compared with it on every conformance function
   and on random functions (`expr_differential.rs`).
@@ -890,7 +888,7 @@ settled.
 - **The standard library declares every built-in type, operator and
   function in Entia** (Niklas's idea), so everything usable is listed in
   one readable place. **It is called `standard`** (Niklas, decided): a
-  group and folder of that name, one file per declaration (`standard/Int.entia`),
+  group and folder of that name, one file per declaration (`standard/Int.value.entia`),
   always available without naming it. Not `std` (no abbreviations), not
   `core` (that is the proven Core language).
 - **The less that is intrinsic the better.** The standard library is a
@@ -1029,7 +1027,7 @@ chosen; each is cheap to change:
 - **File names.** One declaration per file, and the name is the identity, but
   `+.entia` cannot be a file name (Windows forbids `<`, `>`, `*`). So an
   operator's file is its parameter types around a word for the operator:
-  `Money.plus.Money.entia`, `Money.times.Int.entia`, `minus.Money.entia`.
+  `plus.operator.Money.Money.entia`, `times.operator.Money.Int.entia`, `negate.operator.Money.entia`.
   Words: plus, minus, times, less, atMost, greater, atLeast, not, and, or,
   implies. Error messages say `` `+` for `Money` and `Money` ``; the JSON
   `rule.of` carries the file name.
@@ -1039,8 +1037,8 @@ chosen; each is cheap to change:
   the Lean reference treat an operator as a function.
 - **Picking by types.** The operand types pick the operator; a number or
   string literal takes the type the one candidate wants, or its own type
-  when several fit (`price * 3` picks `Money.times.Int`, `price * 1.5`
-  picks `Money.times.Decimal`). Nothing fits: `E0255`.
+  when several fit (`price * 3` picks `times.operator.Money.Int`, `price * 1.5`
+  picks `times.operator.Money.Decimal`). Nothing fits: `E0255`.
 - **Every comparison is declared on its own** for now: `<` does not give
   `>`. Deriving them is the standard library's job (X7).
 - **Limits of X6:** no `List`, `Option` or shape parameters; at least one
@@ -1132,11 +1130,9 @@ functions (SPEC §7.24, `examples/ordered`). Decided by Niklas:
 - **A type may still declare its own `>`** (his point: speed). It wins
   for that type and is proved to give what the one in `standard` gives.
 - **Functions may share a name**, each for other parameter types, the
-  file named after them: `describe.Money.entia` (his pick on a card),
-  so that a shape can ask for `function describe(of: Self): String`.
-  He has since decided a new file naming for everything
-  (`describe.function.Money.entia`); a separate piece of work renames
-  the files.
+  file named after them (his pick on a card), so that a shape can ask
+  for `function describe(of: Self): String`. The files are now named
+  `describe.function.Money.entia` (see "File names" below).
 
 Claude's picks:
 
@@ -1186,7 +1182,7 @@ project chat):
 - **A refined `String` with a maximum length** (Niklas's question): a
   plain `String` given where a `ShortText` is expected is proved or
   rejected the same way. For this the standard library got `length(text:
-  String): Int` (`standard/length.entia`), written as a call, not
+  String): Int` (`standard/length.function.String.entia`), written as a call, not
   `text.length`, since only values have fields.
 
 Claude's picks (mechanics, each cheap to change):
@@ -1206,7 +1202,7 @@ Claude's picks (mechanics, each cheap to change):
   (`List<PositiveInt>` fits `List<Int>`); narrowing there works only for
   literals (`[1, 2]` as `List<PositiveInt>`).
 - An operator cannot be declared with a refinement parameter (`E0254`):
-  operators come from the base. `PositiveInt.plus.PositiveInt` would also
+  operators come from the base. `plus.operator.PositiveInt.PositiveInt` would also
   change what `+` on two `Int`s means.
 - New code `E0260 invalid-refinement` (fields, or a base that is not a
   value); refinements in a cycle are `E0208`; a command literal for a
@@ -1495,6 +1491,39 @@ future".
   (`using time = time.fixed(...)`); formatter-propagated effect annotations
   (Ronacher).
 
+## File names (decided 2026-12-09)
+
+Niklas found `Money.plus.Money.entia`, `describe.Money.entia` and
+`Order.confirm.entia` "not ideal" and decided (SPEC §1.3.1):
+
+- **One declaration per file stays**, and no parentheses in names.
+- **Every file names its concept, the same way** ("consistent", his pick
+  over marking only functions and operators): `name.concept.entia`.
+  `Money.value.entia`, `Ordered.shape.entia`, `Order.aggregate.entia`,
+  `OrderLine.entity.entia`, `Order.confirm.action.entia`,
+  `shipOrder.command.entia`, `List.type.entia`.
+- **Functions and operators add their parameter types**, so a function
+  `plus` and the operator `+` on the same types never clash (his question):
+  `plus.function.Money.Money.entia` and `plus.operator.Money.Money.entia`.
+
+Picked by us when building it (told to Niklas, not objected to):
+
+- A function **always** lists its parameter types, even when no other
+  function has its name (`total.function.Order.entia`): a file's name
+  then depends only on its own declaration. One with no parameters is
+  `name.function.entia`. Internally a function keeps its plain name
+  unless another file has the same function name; then its name, in
+  `rule.of` and the run form, is its file name (`describe.function.Money`).
+- Operator words: `plus`, `minus`, `negate` (one operand), `times`,
+  `lessThan`, `atMost`, `greaterThan`, `atLeast`, `equal`, `notEqual`,
+  `not`, `and`, `or`, `implies`. An operator's name is its file name
+  (`plus.operator.Money.Money`).
+- A type is written by its name alone (`List` for `List<Money>`).
+- Reserved concepts (§9) are not checked; the stress example names them
+  the same way (`Currency.union.entia`).
+- Side effect: `box.function.entia` and `Box.value.entia` no longer
+  clash on Windows, where file names ignore case.
+
 ## Composed views in the editor (designed 2026-11-29)
 
 Niklas chose "virtual composed documents" for VS Code: the editor shows one
@@ -1584,12 +1613,12 @@ command confirmOrder(id: Order.id) requires confirmOrders {
     ...
 }
 
-//@ sales/Order.entia  aggregate, context
+//@ sales/Order.aggregate.entia  aggregate, context
 aggregate Order {
     ...
 }
 
-//@ sales/Order.confirm.entia  called at confirmOrder line 3
+//@ sales/Order.confirm.action.entia  called at confirmOrder line 3
 action Order.confirm(by: User) when lifecycle is Placed {
     ...
 }
@@ -1630,7 +1659,7 @@ them, renamed ones move them.
   - **Create**: a declaration with no separator of its own (typed into the
     view below another section's declaration, or after a new `//@` line the
     user typed). Its path comes from the naming convention: an action goes
-    beside its aggregate (`Order.ship` -> `sales/Order.ship.entia`), any other
+    beside its aggregate (`Order.ship` -> `sales/Order.ship.action.entia`), any other
     declaration goes into the directory of the section it was typed in. A
     `//@ path` the user typed must equal the conventional path (else the
     existing `E0213`-style mismatch is reported on the separator).
@@ -1638,7 +1667,7 @@ them, renamed ones move them.
     left empty (no declaration, only whitespace and comments).
   - **Rename**: an origin section whose declaration now has a different
     name; the file moves to the new conventional path (`Order.confirm` ->
-    `Order.approve` moves `sales/Order.confirm.entia` to
+    `Order.approve` moves `sales/Order.confirm.action.entia` to
     `sales/Order.approve.entia`). Renaming an aggregate and its actions with
     find-and-replace across the view moves all their files in one save.
     References outside the view are not updated by a save; the LSP rename
@@ -1678,7 +1707,7 @@ them, renamed ones move them.
     view shows the new text after reload). Changed in both: conflict.
   - A real file that is open and dirty in another editor cannot be written
     by a view save that changes it: conflict ("unsaved changes in
-    sales/Order.confirm.entia").
+    sales/Order.confirm.action.entia").
 - VS Code's own save-conflict flow is reused: `stat` reports a version
   (`mtime`) for the view. For a clean view any change to a member file or to
   membership advances it, so VS Code reloads it. For a dirty view it advances

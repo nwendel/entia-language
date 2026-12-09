@@ -10,37 +10,37 @@
   "diagnostics": [
     {
       "code": "E0900",
-      "file": "Order.callInside.entia",
+      "file": "Order.callInside.action.entia",
       "line": 3,
       "column": 9
     },
     {
       "code": "E0222",
-      "file": "Order.nested.entia",
+      "file": "Order.nested.action.entia",
       "line": 5,
       "column": 13
     },
     {
       "code": "E0900",
-      "file": "Order.onData.entia",
+      "file": "Order.onData.action.entia",
       "line": 2,
       "column": 8
     },
     {
       "code": "E0222",
-      "file": "Order.twice.entia",
+      "file": "Order.twice.action.entia",
       "line": 4,
       "column": 9
     },
     {
       "code": "E0205",
-      "file": "Order.unknown.entia",
+      "file": "Order.unknown.action.entia",
       "line": 2,
       "column": 8
     },
     {
       "code": "E0206",
-      "file": "Order.unknown.entia",
+      "file": "Order.unknown.action.entia",
       "line": 3,
       "column": 29
     }

@@ -10,37 +10,37 @@
   "diagnostics": [
     {
       "code": "E0255",
-      "file": "above.entia",
+      "file": "above.function.Money.Money.entia",
       "line": 2,
       "column": 14
     },
     {
       "code": "E0226",
-      "file": "dearer.entia",
+      "file": "dearer.function.Money.Money.entia",
       "line": 2,
       "column": 12
     },
     {
       "code": "E0250",
-      "file": "first.entia",
+      "file": "first.function.Ordered.Ordered.entia",
       "line": 1,
       "column": 19
     },
     {
       "code": "E0250",
-      "file": "first.entia",
+      "file": "first.function.Ordered.Ordered.entia",
       "line": 1,
       "column": 31
     },
     {
       "code": "E0250",
-      "file": "show.entia",
+      "file": "show.function.Described.entia",
       "line": 1,
       "column": 21
     },
     {
       "code": "E0226",
-      "file": "text.entia",
+      "file": "text.function.String.String.entia",
       "line": 2,
       "column": 12
     }

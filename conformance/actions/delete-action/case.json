@@ -9,13 +9,13 @@
   "diagnostics": [
     {
       "code": "W0301",
-      "file": "Order.entia",
+      "file": "Order.aggregate.entia",
       "line": 2,
       "column": 33
     },
     {
       "code": "W0302",
-      "file": "Order.purgeClosed.entia",
+      "file": "Order.purgeClosed.action.entia",
       "line": 1,
       "column": 14
     }

@@ -9,19 +9,19 @@
   "diagnostics": [
     {
       "code": "W0301",
-      "file": "Order.entia",
+      "file": "Order.aggregate.entia",
       "line": 6,
       "column": 9
     },
     {
       "code": "W0301",
-      "file": "Order.entia",
+      "file": "Order.aggregate.entia",
       "line": 10,
       "column": 9
     },
     {
       "code": "E0300",
-      "file": "Order.entia",
+      "file": "Order.aggregate.entia",
       "line": 15,
       "column": 9,
       "path": [

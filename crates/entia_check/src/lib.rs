@@ -14,7 +14,9 @@ pub mod run;
 pub mod standard;
 
 use entia_diagnostics::{Code, Diagnostic, Fix, Span};
-use entia_syntax::ast::{Decl, DeclKind, Dimension, Expr, Field, Name, SourceFile, TypeRef};
+use entia_syntax::ast::{
+    Decl, DeclKind, Dimension, Expr, Field, Name, SourceFile, TypeRef, concept_word,
+};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 /// One file of the program: its path relative to the checked directory
@@ -241,6 +243,34 @@ fn file_stem(path: &str) -> &str {
     name.strip_suffix(".entia").unwrap_or(name)
 }
 
+/// The name of the declaration a file is named after: `Money` for
+/// `Money.value.entia` (SPEC.md §1.3).
+fn file_name(path: &str) -> &str {
+    let stem = file_stem(path);
+    stem.split('.').next().unwrap_or(stem)
+}
+
+/// `E0213 file-name-mismatch` (SPEC.md §1.3): `name`, at `span`, is
+/// declared in `stem.entia` and must be in `required.entia`.
+fn file_name_mismatch(
+    path: &str,
+    span: Span,
+    name: &str,
+    stem: &str,
+    required: &str,
+) -> Diagnostic {
+    Diagnostic::new(
+        Code::FileNameMismatch,
+        path,
+        span,
+        format!(
+            "`{name}` is declared in `{stem}.entia`; the file must be named `{required}.entia`"
+        ),
+    )
+    .with_expected(format!("{required}.entia"))
+    .with_found(format!("{stem}.entia"))
+}
+
 /// Optimal string alignment distance (edits plus adjacent transpositions).
 fn distance(a: &str, b: &str) -> usize {
     let a: Vec<char> = a.chars().collect();
@@ -370,12 +400,12 @@ impl<'a> Checker<'a> {
                     && file.syntax.function.is_none()
                     && !file.syntax.broken_function
                 {
-                    self.unknown_ok.insert(file_stem(file.path).to_string());
+                    self.unknown_ok.insert(file_name(file.path).to_string());
                 }
                 continue;
             };
             let Some(name) = &decl.name else {
-                self.unknown_ok.insert(file_stem(file.path).to_string());
+                self.unknown_ok.insert(file_name(file.path).to_string());
                 continue;
             };
             if self.library.is_type(&name.text)
@@ -437,21 +467,18 @@ impl<'a> Checker<'a> {
                 }
             }
             let stem = file_stem(file.path);
-            if name.text != stem {
-                self.report(
-                    Diagnostic::new(
-                        Code::FileNameMismatch,
-                        file.path,
-                        name.span,
-                        format!(
-                            "`{}` is declared in `{stem}.entia`; the file must be named `{}.entia`",
-                            name.text, name.text
-                        ),
-                    )
-                    .with_expected(stem)
-                    .with_found(name.text.clone())
-                    .with_fix(Some(Fix::replace(name.span, stem))),
-                );
+            let required = format!("{}.{}", name.text, concept_word(decl.kind));
+            if required != stem {
+                let mut diagnostic =
+                    file_name_mismatch(file.path, name.span, &name.text, stem, &required);
+                // `Money.value.entia` holding `value Mony`: the fix renames
+                // the declaration after its file.
+                if let Some(named) = stem.strip_suffix(&format!(".{}", concept_word(decl.kind)))
+                    && !named.contains('.')
+                {
+                    diagnostic = diagnostic.with_fix(Some(Fix::replace(name.span, named)));
+                }
+                self.report(diagnostic);
             }
         }
     }
@@ -1262,7 +1289,7 @@ mod tests {
     #[test]
     fn builtin_names_cannot_be_declared() {
         assert_eq!(
-            codes(&[("String.entia", "value String { a: Int }")]),
+            codes(&[("String.value.entia", "value String { a: Int }")]),
             ["E0200"]
         );
     }
@@ -1270,7 +1297,10 @@ mod tests {
     #[test]
     fn field_dimension_clash_in_either_order() {
         assert_eq!(
-            codes(&[("T.entia", "aggregate T { p: state { A {} }, p: Int }")]),
+            codes(&[(
+                "T.aggregate.entia",
+                "aggregate T { p: state { A {} }, p: Int }"
+            )]),
             ["E0204"]
         );
     }
@@ -1278,11 +1308,14 @@ mod tests {
     #[test]
     fn values_may_have_id_but_aggregate_states_may_not() {
         assert_eq!(
-            codes(&[("V.entia", "value V { id: Int }")]),
+            codes(&[("V.value.entia", "value V { id: Int }")]),
             Vec::<&str>::new()
         );
         assert_eq!(
-            codes(&[("T.entia", "aggregate T { s: state { A { id: Int } } }")]),
+            codes(&[(
+                "T.aggregate.entia",
+                "aggregate T { s: state { A { id: Int } } }"
+            )]),
             ["E0215"]
         );
     }
@@ -1291,7 +1324,7 @@ mod tests {
     fn unique_rules() {
         assert_eq!(
             codes(&[(
-                "T.entia",
+                "T.aggregate.entia",
                 "aggregate T { a: Int unique, b: Date unique, c: Option<String> unique, s: state { A { d: String unique } } }"
             )]),
             ["E0211", "E0211"]
@@ -1300,13 +1333,16 @@ mod tests {
 
     #[test]
     fn self_recursive_value_and_aggregate_cycles() {
-        assert_eq!(codes(&[("V.entia", "value V { v: V }")]), ["E0208"]);
+        assert_eq!(codes(&[("V.value.entia", "value V { v: V }")]), ["E0208"]);
         // Aggregate references break cycles; aggregates may reference themselves.
         assert_eq!(
             codes(&[
-                ("A.entia", "aggregate A { b: B }"),
-                ("B.entia", "value B { a: A }"),
-                ("N.entia", "aggregate N { parent: Option<N>, next: N }"),
+                ("A.aggregate.entia", "aggregate A { b: B }"),
+                ("B.value.entia", "value B { a: A }"),
+                (
+                    "N.aggregate.entia",
+                    "aggregate N { parent: Option<N>, next: N }"
+                ),
             ]),
             Vec::<&str>::new()
         );
@@ -1316,11 +1352,11 @@ mod tests {
     fn one_report_per_cycle_at_first_file() {
         assert_eq!(
             check_files(&[
-                ("A.entia", "value A { b: B }"),
-                ("B.entia", "value B { c: C }"),
-                ("C.entia", "value C { a: A }"),
+                ("A.value.entia", "value A { b: B }"),
+                ("B.value.entia", "value B { c: C }"),
+                ("C.value.entia", "value C { a: A }"),
             ]),
-            [("E0208", "A.entia".to_string(), 1, 7)]
+            [("E0208", "A.value.entia".to_string(), 1, 7)]
         );
     }
 
@@ -1328,7 +1364,7 @@ mod tests {
     fn invariant_atoms_are_resolved() {
         assert_eq!(
             codes(&[(
-                "T.entia",
+                "T.aggregate.entia",
                 "aggregate T { s: state { A {} }, invariants { i: s is A or t is A or s is B } }"
             )]),
             ["E0205", "E0206"]
@@ -1339,8 +1375,8 @@ mod tests {
     fn unknown_dimension_skips_its_states() {
         assert_eq!(
             codes(&[
-                ("T.entia", "aggregate T { s: state { A {} } }"),
-                ("T.go.entia", "action T.go() { x: Q -> R }"),
+                ("T.aggregate.entia", "aggregate T { s: state { A {} } }"),
+                ("T.go.action.entia", "action T.go() { x: Q -> R }"),
             ]),
             ["E0205"]
         );
@@ -1351,16 +1387,16 @@ mod tests {
         // The broken state `b {}` might have been the missing one.
         assert_eq!(
             codes(&[
-                ("T.entia", "aggregate T { s: state { b {} } }"),
-                ("T.go.entia", "action T.go() { s: A -> B }"),
+                ("T.aggregate.entia", "aggregate T { s: state { b {} } }"),
+                ("T.go.action.entia", "action T.go() { s: A -> B }"),
             ]),
             Vec::<&str>::new()
         );
         // A declaration with a broken name is not declared, and not unknown.
         assert_eq!(
             codes(&[
-                ("Money.entia", "value money { a: Int }"),
-                ("T.entia", "value T { m: Money }"),
+                ("Money.value.entia", "value money { a: Int }"),
+                ("T.value.entia", "value T { m: Money }"),
             ]),
             Vec::<&str>::new()
         );
@@ -1368,7 +1404,7 @@ mod tests {
         assert_eq!(
             codes(&[
                 ("OrderPlaced.entia", "event OrderPlaced { }"),
-                ("T.entia", "value T { e: OrderPlaced }"),
+                ("T.value.entia", "value T { e: OrderPlaced }"),
             ]),
             Vec::<&str>::new()
         );
@@ -1385,7 +1421,7 @@ mod tests {
     fn with_order(path: &str, text: &str) -> Vec<(&'static str, String, u32, u32)> {
         let path: &'static str = Box::leak(path.to_string().into_boxed_str());
         let text: &'static str = Box::leak(text.to_string().into_boxed_str());
-        check_files(&[("sales/Order.entia", ORDER), (path, text)])
+        check_files(&[("sales/Order.aggregate.entia", ORDER), (path, text)])
     }
 
     fn order_codes(path: &str, text: &str) -> Vec<&'static str> {
@@ -1395,12 +1431,12 @@ mod tests {
     #[test]
     fn transitions_block_is_removed_with_a_fix() {
         let parsed = parse_source(
-            "sales/Order.entia",
+            "sales/Order.aggregate.entia",
             b"aggregate Order {\n    lifecycle: state { Draft {}, Placed { at: Date }, Gone {} }\n    transitions {\n        lifecycle: Draft -> Placed\n        lifecycle: Draft -> Gone\n        lifecycle: Placed -> Gone when not (lifecycle is Draft or true)\n    }\n}\n",
         )
         .lower();
         let diagnostics = check(&[File {
-            path: "sales/Order.entia",
+            path: "sales/Order.aggregate.entia",
             syntax: &parsed,
         }]);
         assert_eq!(diagnostics.len(), 1);
@@ -1415,15 +1451,15 @@ mod tests {
             files,
             [
                 (
-                    "sales/Order.toPlaced.entia",
+                    "sales/Order.toPlaced.action.entia",
                     "action Order.toPlaced(at: Date) {\n    lifecycle: Draft -> Placed { at := at }\n}\n"
                 ),
                 (
-                    "sales/Order.toGoneFromDraft.entia",
+                    "sales/Order.toGoneFromDraft.action.entia",
                     "action Order.toGoneFromDraft() {\n    lifecycle: Draft -> Gone\n}\n"
                 ),
                 (
-                    "sales/Order.toGoneFromPlaced.entia",
+                    "sales/Order.toGoneFromPlaced.action.entia",
                     "action Order.toGoneFromPlaced() when not (lifecycle is Draft or true) {\n    lifecycle: Placed -> Gone\n}\n"
                 ),
             ]
@@ -1435,47 +1471,47 @@ mod tests {
     #[test]
     fn action_files_sit_beside_their_aggregate() {
         assert_eq!(
-            order_codes("sales/Order.go.entia", "action Order.go() {}"),
+            order_codes("sales/Order.go.action.entia", "action Order.go() {}"),
             Vec::<&str>::new()
         );
         assert_eq!(
-            order_codes("sales/Order.gone.entia", "action Order.go() {}"),
+            order_codes("sales/Order.gone.action.entia", "action Order.go() {}"),
             ["E0213"]
         );
         assert_eq!(
-            order_codes("sales/order.go.entia", "action Order.go() {}"),
+            order_codes("sales/order.go.action.entia", "action Order.go() {}"),
             ["E0213"]
         );
         assert_eq!(
-            order_codes("sales/Ordr.go.entia", "action Ordr.go() {}"),
+            order_codes("sales/Ordr.go.action.entia", "action Ordr.go() {}"),
             ["E0218"]
         );
         assert_eq!(
-            order_codes("other/Order.go.entia", "action Order.go() {}"),
+            order_codes("other/Order.go.action.entia", "action Order.go() {}"),
             ["E0219"]
         );
         assert_eq!(
-            order_codes("Order.go.entia", "action Order.go() {}"),
+            order_codes("Order.go.action.entia", "action Order.go() {}"),
             ["E0219"]
         );
         // A dotted file holding anything but an action.
         assert_eq!(
-            order_codes("sales/Order.go.entia", "value Go { a: Int }"),
+            order_codes("sales/Order.go.action.entia", "value Go { a: Int }"),
             ["E0213"]
         );
         // A value is not an aggregate.
         assert_eq!(
             codes(&[
-                ("V.entia", "value V { a: Int }"),
-                ("V.go.entia", "action V.go() {}")
+                ("V.value.entia", "value V { a: Int }"),
+                ("V.go.action.entia", "action V.go() {}")
             ]),
             ["E0218"]
         );
         // An aggregate whose name is broken is not unknown.
         assert_eq!(
             codes(&[
-                ("t.entia", "aggregate t { }"),
-                ("t.go.entia", "action t.go() {}")
+                ("t.aggregate.entia", "aggregate t { }"),
+                ("t.go.action.entia", "action t.go() {}")
             ]),
             ["E0100"; 0]
         );
@@ -1485,7 +1521,7 @@ mod tests {
     fn change_action_rules() {
         let c = |body: &str| {
             order_codes(
-                "sales/Order.go.entia",
+                "sales/Order.go.action.entia",
                 &format!("action Order.go(d: Date, s: String, i: Int, o: Option<String>) {body}"),
             )
         };
@@ -1551,7 +1587,7 @@ mod tests {
         // Parameters.
         assert_eq!(
             order_codes(
-                "sales/Order.go.entia",
+                "sales/Order.go.action.entia",
                 "action Order.go(a: Int, a: Strin) {}"
             ),
             ["E0201", "E0221"]
@@ -1562,7 +1598,7 @@ mod tests {
     fn new_action_rules() {
         let c = |body: &str| {
             order_codes(
-                "sales/Order.place.entia",
+                "sales/Order.place.action.entia",
                 &format!(
                     "action Order.place(d: Date, s: String, l: List<Int>, o: Option<String>) new {body}"
                 ),
@@ -1607,8 +1643,11 @@ mod tests {
         // A first state with fields must be chosen explicitly.
         assert_eq!(
             codes(&[
-                ("T.entia", "aggregate T { s: state { A { x: Int }, B {} } }"),
-                ("T.make.entia", "action T.make() new {}"),
+                (
+                    "T.aggregate.entia",
+                    "aggregate T { s: state { A { x: Int }, B {} } }"
+                ),
+                ("T.make.action.entia", "action T.make() new {}"),
             ]),
             ["E0223"]
         );
@@ -1618,14 +1657,14 @@ mod tests {
     fn delete_action_guard_is_checked() {
         assert_eq!(
             order_codes(
-                "sales/Order.purge.entia",
+                "sales/Order.purge.action.entia",
                 "action Order.purge() delete when payment is Paid"
             ),
             Vec::<&str>::new()
         );
         assert_eq!(
             order_codes(
-                "sales/Order.purge.entia",
+                "sales/Order.purge.action.entia",
                 "action Order.purge() delete when paymnt is Paid"
             ),
             ["E0205"]
@@ -1634,15 +1673,15 @@ mod tests {
 
     #[test]
     fn unknown_type_suggests_closest() {
-        let lowered = parse_source("T.entia", b"value T { c: Custmer }").lower();
-        let customer = parse_source("Customer.entia", b"aggregate Customer { }").lower();
+        let lowered = parse_source("T.value.entia", b"value T { c: Custmer }").lower();
+        let customer = parse_source("Customer.aggregate.entia", b"aggregate Customer { }").lower();
         let files = [
             File {
-                path: "Customer.entia",
+                path: "Customer.aggregate.entia",
                 syntax: &customer,
             },
             File {
-                path: "T.entia",
+                path: "T.value.entia",
                 syntax: &lowered,
             },
         ];

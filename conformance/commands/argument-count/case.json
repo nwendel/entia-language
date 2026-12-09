@@ -8,19 +8,19 @@
   "diagnostics": [
     {
       "code": "E0230",
-      "file": "sales/demo.entia",
+      "file": "sales/demo.command.entia",
       "line": 2,
       "column": 24
     },
     {
       "code": "E0230",
-      "file": "sales/demo.entia",
+      "file": "sales/demo.command.entia",
       "line": 3,
       "column": 11
     },
     {
       "code": "E0230",
-      "file": "sales/demo.entia",
+      "file": "sales/demo.command.entia",
       "line": 4,
       "column": 11
     }

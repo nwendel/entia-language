@@ -4,7 +4,7 @@ Shapes that ask for operators and functions (SPEC.md §7.24).
 
 - `Weight` declares only `<`. That makes it fit `Ordered` of the standard
   library, so it has `<=` and `>=` too.
-- `Weight.greater.Weight.entia` writes `>` out anyway. It is used for
+- `greaterThan.operator.Weight.Weight.entia` writes `>` out anyway. It is used for
   `Weight`, and it is proved to give what `standard` gives (`b < a`).
   Change its body to `a.grams >= b.grams` and `entia check` says where
   the two differ.

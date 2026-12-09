@@ -9,19 +9,19 @@
   "diagnostics": [
     {
       "code": "E0221",
-      "file": "f.entia",
+      "file": "f.function.Int.Int.entia",
       "line": 1,
       "column": 20
     },
     {
       "code": "E0241",
-      "file": "f.entia",
+      "file": "f.function.Int.Int.entia",
       "line": 3,
       "column": 9
     },
     {
       "code": "E0241",
-      "file": "f.entia",
+      "file": "f.function.Int.Int.entia",
       "line": 4,
       "column": 9
     }

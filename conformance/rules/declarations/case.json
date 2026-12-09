@@ -9,79 +9,79 @@
   "diagnostics": [
     {
       "code": "E0216",
-      "file": "Money.entia",
+      "file": "Money.value.entia",
       "line": 7,
       "column": 9
     },
     {
       "code": "E0226",
-      "file": "Money.entia",
+      "file": "Money.value.entia",
       "line": 8,
       "column": 16
     },
     {
       "code": "E0240",
-      "file": "Money.entia",
+      "file": "Money.value.entia",
       "line": 9,
       "column": 16
     },
     {
       "code": "E0100",
-      "file": "Named.entia",
+      "file": "Named.shape.entia",
       "line": 3,
       "column": 5
     },
     {
       "code": "E0100",
-      "file": "None.entia",
+      "file": "None.value.entia",
       "line": 5,
       "column": 5
     },
     {
       "code": "E0100",
-      "file": "Two.entia",
+      "file": "Two.value.entia",
       "line": 5,
       "column": 11
     },
     {
       "code": "E0251",
-      "file": "answer.entia",
+      "file": "answer.function.entia",
       "line": 3,
       "column": 9
     },
     {
       "code": "E0100",
-      "file": "empty.entia",
+      "file": "empty.function.Int.entia",
       "line": 3,
       "column": 5
     },
     {
       "code": "E0100",
-      "file": "header.entia",
+      "file": "header.function.Int.entia",
       "line": 1,
       "column": 30
     },
     {
       "code": "E0100",
-      "file": "late.entia",
+      "file": "late.function.Int.entia",
       "line": 3,
       "column": 5
     },
     {
       "code": "E0240",
-      "file": "later.entia",
+      "file": "later.function.Int.entia",
       "line": 3,
       "column": 19
     },
     {
       "code": "E0216",
-      "file": "twice.entia",
+      "file": "twice.function.Int.entia",
       "line": 4,
       "column": 9
     },
     {
       "code": "E0226",
-      "file": "typed.entia",
+      "file": "typed.function.Int.entia",
       "line": 3,
       "column": 15
     }

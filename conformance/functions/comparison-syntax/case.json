@@ -8,25 +8,25 @@
   "diagnostics": [
     {
       "code": "E0100",
-      "file": "chain.entia",
+      "file": "chain.function.Int.entia",
       "line": 2,
       "column": 18
     },
     {
       "code": "E0100",
-      "file": "chainEq.entia",
+      "file": "chainEq.function.Bool.entia",
       "line": 2,
       "column": 18
     },
     {
       "code": "E0100",
-      "file": "emptyWith.entia",
+      "file": "emptyWith.function.Money.entia",
       "line": 2,
       "column": 21
     },
     {
       "code": "E0100",
-      "file": "equals.entia",
+      "file": "equals.function.Int.entia",
       "line": 2,
       "column": 14
     }

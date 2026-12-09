@@ -9,14 +9,14 @@
   "diagnostics": [
     {
       "code": "E0300",
-      "file": "Task.entia",
+      "file": "Task.aggregate.entia",
       "line": 4,
       "column": 9,
       "path": []
     },
     {
       "code": "W0301",
-      "file": "Task.entia",
+      "file": "Task.aggregate.entia",
       "line": 2,
       "column": 33
     }

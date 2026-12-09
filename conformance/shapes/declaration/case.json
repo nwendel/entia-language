@@ -9,43 +9,43 @@
   "diagnostics": [
     {
       "code": "E0239",
-      "file": "Staged.entia",
+      "file": "Staged.shape.entia",
       "line": 4,
       "column": 5
     },
     {
       "code": "E0202",
-      "file": "Twice.entia",
+      "file": "Twice.shape.entia",
       "line": 3,
       "column": 5
     },
     {
       "code": "E0211",
-      "file": "Twice.entia",
+      "file": "Twice.shape.entia",
       "line": 4,
       "column": 18
     },
     {
       "code": "E0233",
-      "file": "Twice.entia",
+      "file": "Twice.shape.entia",
       "line": 5,
       "column": 13
     },
     {
       "code": "E0201",
-      "file": "Twice.entia",
+      "file": "Twice.shape.entia",
       "line": 6,
       "column": 12
     },
     {
       "code": "E0213",
-      "file": "Wrong.entia",
+      "file": "Wrong.shape.entia",
       "line": 1,
       "column": 7
     },
     {
       "code": "E0200",
-      "file": "b/Same.entia",
+      "file": "b/Same.value.entia",
       "line": 1,
       "column": 7
     }

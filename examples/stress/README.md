@@ -33,19 +33,19 @@ Marked by where it comes from, so nobody reads a guess as a decision.
 
 | Construct | Example | Source |
 | --- | --- | --- |
-| aggregates, dimensions, tag invariants, `new`/`delete`/change actions, `when`, moves, `private action` | `Order.entia`, `Order.cancel.entia` | SPEC §7.12, §7.13 (decided) |
-| owned entities (`entity OrderLine` with `key` and a dimension, `List<OrderLine>`), `lines[id].status: A -> B`, `for each`, `if` on tags, `all`/`any`/`no lines.status is S` | `OrderLine.entia`, `Order.place.entia` | SPEC §7.14 (decided, E5) |
-| `fails A | B` in the header, `fail Name { ... }`, built-in `NotEnabled`/`NotFound`/`DuplicateKey` | `StockItem.reserve.entia` | SPEC §7.15 (decided, E5) |
-| data conditions in `if` (`quantity <= 0`), quantifiers over line data (`all line in lines: line.quantity > 0`), `fail` payloads that are fields | `StockItem.reserve.entia` | not designed; E0900 `expression` in SPEC 7.14.6 (G6) |
+| aggregates, dimensions, tag invariants, `new`/`delete`/change actions, `when`, moves, `private action` | `Order.aggregate.entia`, `Order.cancel.action.entia` | SPEC §7.12, §7.13 (decided) |
+| owned entities (`entity OrderLine` with `key` and a dimension, `List<OrderLine>`), `lines[id].status: A -> B`, `for each`, `if` on tags, `all`/`any`/`no lines.status is S` | `OrderLine.entia`, `Order.place.action.entia` | SPEC §7.14 (decided, E5) |
+| `fails A | B` in the header, `fail Name { ... }`, built-in `NotEnabled`/`NotFound`/`DuplicateKey` | `StockItem.reserve.action.entia` | SPEC §7.15 (decided, E5) |
+| data conditions in `if` (`quantity <= 0`), quantifiers over line data (`all line in lines: line.quantity > 0`), `fail` payloads that are fields | `StockItem.reserve.action.entia` | not designed; E0900 `expression` in SPEC 7.14.6 (G6) |
 | expressions in action bodies (`reserved := reserved + quantity`) | everywhere | not designed (G6) |
-| `rule name { <bool expr>, }` data rules on aggregates | `StockItem.entia` | CONTEXT sketch (`rule totalCoversLines`); semantics not designed (G3) |
+| `rule name { <bool expr>, }` data rules on aggregates | `StockItem.aggregate.entia` | CONTEXT sketch (`rule totalCoversLines`); semantics not designed (G3) |
 | derived fields `name: Type = expr` | `StockItem.available` | guess (G15) |
 | `union` kind | `Currency`, `CancelReason`, command failure sets | guess (G8) |
-| `fail` inside a `new` action | `Shipment.prepare.entia` | reserved in SPEC 7.15.2 (G13) |
-| `command`, `query`, `event`, `job`, `permission`, `function` | `placeOrder.entia` | reserved kinds; bodies sketched from CONTEXT |
-| `job ... on <event>`, `job ... for Order on enter ... at ...` | `expireUnpaidOrder.entia` | CONTEXT "instance scheduling", syntax guessed (G10) |
-| `endpoint ... authenticated by ...` | `pspWebhook.entia` | new, no kind exists (G11) |
-| `transaction { ... }` inside a job | `onOrderPlaced.entia` | new (G11) |
+| `fail` inside a `new` action | `Shipment.prepare.action.entia` | reserved in SPEC 7.15.2 (G13) |
+| `command`, `query`, `event`, `job`, `permission`, `function` | `placeOrder.command.entia` | reserved kinds; bodies sketched from CONTEXT |
+| `job ... on <event>`, `job ... for Order on enter ... at ...` | `expireUnpaidOrder.job.entia` | CONTEXT "instance scheduling", syntax guessed (G10) |
+| `endpoint ... authenticated by ...` | `pspWebhook.endpoint.entia` | new, no kind exists (G11) |
+| `transaction { ... }` inside a job | `onOrderPlaced.job.entia` | new (G11) |
 
 ## Not modelled
 

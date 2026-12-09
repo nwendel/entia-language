@@ -1400,12 +1400,12 @@ mod tests {
         assert_eq!(
             names,
             [
-                "Decimal.atLeast.Decimal",
-                "Decimal.atMost.Decimal",
-                "Decimal.greater.Decimal",
-                "Int.atLeast.Int",
-                "Int.atMost.Int",
-                "Int.greater.Int",
+                "atLeast.operator.Decimal.Decimal",
+                "atLeast.operator.Int.Int",
+                "atMost.operator.Decimal.Decimal",
+                "atMost.operator.Int.Int",
+                "greaterThan.operator.Decimal.Decimal",
+                "greaterThan.operator.Int.Int",
             ]
         );
         let diagnostics = prove(&program);

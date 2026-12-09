@@ -8,7 +8,7 @@
   "diagnostics": [
     {
       "code": "E0205",
-      "file": "Task.finish.entia",
+      "file": "Task.finish.action.entia",
       "line": 2,
       "column": 5
     }

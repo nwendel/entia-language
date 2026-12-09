@@ -10,49 +10,49 @@
   "diagnostics": [
     {
       "code": "E0227",
-      "file": "Order.byKey.entia",
+      "file": "Order.byKey.action.entia",
       "line": 2,
       "column": 25
     },
     {
       "code": "E0226",
-      "file": "Order.byKey.entia",
+      "file": "Order.byKey.action.entia",
       "line": 3,
       "column": 19
     },
     {
       "code": "E0224",
-      "file": "Order.byKey.entia",
+      "file": "Order.byKey.action.entia",
       "line": 4,
       "column": 19
     },
     {
       "code": "E0226",
-      "file": "Order.each.entia",
+      "file": "Order.each.action.entia",
       "line": 3,
       "column": 27
     },
     {
       "code": "E0222",
-      "file": "Order.each.entia",
+      "file": "Order.each.action.entia",
       "line": 4,
       "column": 14
     },
     {
       "code": "E0224",
-      "file": "Order.each.entia",
+      "file": "Order.each.action.entia",
       "line": 5,
       "column": 14
     },
     {
       "code": "E0226",
-      "file": "Order.twice.entia",
+      "file": "Order.twice.action.entia",
       "line": 2,
       "column": 32
     },
     {
       "code": "E0222",
-      "file": "Order.twice.entia",
+      "file": "Order.twice.action.entia",
       "line": 3,
       "column": 19
     }

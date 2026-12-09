@@ -10,91 +10,91 @@
   "diagnostics": [
     {
       "code": "E0240",
-      "file": "afterLoop.entia",
+      "file": "afterLoop.function.entia",
       "line": 4,
       "column": 12
     },
     {
       "code": "E0226",
-      "file": "ends.entia",
+      "file": "ends.function.entia",
       "line": 2,
       "column": 19
     },
     {
       "code": "E0226",
-      "file": "ends.entia",
+      "file": "ends.function.entia",
       "line": 2,
       "column": 27
     },
     {
       "code": "E0100",
-      "file": "invariantOutside.entia",
+      "file": "invariantOutside.function.entia",
       "line": 2,
       "column": 5
     },
     {
       "code": "E0226",
-      "file": "invariantType.entia",
+      "file": "invariantType.function.entia",
       "line": 4,
       "column": 20
     },
     {
       "code": "E0216",
-      "file": "invariantType.entia",
+      "file": "invariantType.function.entia",
       "line": 5,
       "column": 13
     },
     {
       "code": "E0100",
-      "file": "noTo.entia",
+      "file": "noTo.function.entia",
       "line": 2,
       "column": 21
     },
     {
       "code": "E0100",
-      "file": "notEveryPath.entia",
+      "file": "notEveryPath.function.Int.entia",
       "line": 6,
       "column": 1
     },
     {
       "code": "E0100",
-      "file": "onlyInLoop.entia",
+      "file": "onlyInLoop.function.Int.entia",
       "line": 5,
       "column": 1
     },
     {
       "code": "E0226",
-      "file": "otherType.entia",
+      "file": "otherType.function.entia",
       "line": 3,
       "column": 10
     },
     {
       "code": "E0241",
-      "file": "taken.entia",
+      "file": "taken.function.entia",
       "line": 3,
       "column": 14
     },
     {
       "code": "E0252",
-      "file": "toLet.entia",
+      "file": "toLet.function.entia",
       "line": 3,
       "column": 5
     },
     {
       "code": "E0252",
-      "file": "toLoopName.entia",
+      "file": "toLoopName.function.entia",
       "line": 3,
       "column": 9
     },
     {
       "code": "E0252",
-      "file": "toParameter.entia",
+      "file": "toParameter.function.Int.entia",
       "line": 2,
       "column": 5
     },
     {
       "code": "E0240",
-      "file": "toUnknown.entia",
+      "file": "toUnknown.function.entia",
       "line": 2,
       "column": 5
     }

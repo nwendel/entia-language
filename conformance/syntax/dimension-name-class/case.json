@@ -9,7 +9,7 @@
   "diagnostics": [
     {
       "code": "E0100",
-      "file": "Task.entia",
+      "file": "Task.aggregate.entia",
       "line": 2,
       "column": 5
     }

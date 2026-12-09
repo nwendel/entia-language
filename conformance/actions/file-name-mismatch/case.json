@@ -9,13 +9,13 @@
   "diagnostics": [
     {
       "code": "E0213",
-      "file": "Order.paid.entia",
+      "file": "Order.paid.action.entia",
       "line": 1,
       "column": 8
     },
     {
       "code": "E0213",
-      "file": "Order.Refund.entia",
+      "file": "Order.Refund.action.entia",
       "line": 1,
       "column": 8
     }

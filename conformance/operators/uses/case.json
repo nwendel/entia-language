@@ -8,79 +8,79 @@
   "diagnostics": [
     {
       "code": "E0226",
-      "file": "builtIn.entia",
+      "file": "builtIn.function.Money.Weight.entia",
       "line": 2,
       "column": 14
     },
     {
       "code": "E0226",
-      "file": "builtIn.entia",
+      "file": "builtIn.function.Money.Weight.entia",
       "line": 3,
       "column": 18
     },
     {
       "code": "E0226",
-      "file": "builtIn.entia",
+      "file": "builtIn.function.Money.Weight.entia",
       "line": 4,
       "column": 14
     },
     {
       "code": "E0226",
-      "file": "builtIn.entia",
+      "file": "builtIn.function.Money.Weight.entia",
       "line": 5,
       "column": 15
     },
     {
       "code": "E0226",
-      "file": "builtIn.entia",
+      "file": "builtIn.function.Money.Weight.entia",
       "line": 6,
       "column": 12
     },
     {
       "code": "E0255",
-      "file": "chained.entia",
+      "file": "chained.function.Money.entia",
       "line": 2,
       "column": 20
     },
     {
       "code": "E0226",
-      "file": "chained.entia",
+      "file": "chained.function.Money.entia",
       "line": 3,
       "column": 12
     },
     {
       "code": "E0255",
-      "file": "noOperator.entia",
+      "file": "noOperator.function.Money.Weight.entia",
       "line": 2,
       "column": 16
     },
     {
       "code": "E0255",
-      "file": "noOperator.entia",
+      "file": "noOperator.function.Money.Weight.entia",
       "line": 3,
       "column": 16
     },
     {
       "code": "E0255",
-      "file": "noOperator.entia",
+      "file": "noOperator.function.Money.Weight.entia",
       "line": 4,
       "column": 16
     },
     {
       "code": "E0255",
-      "file": "noOperator.entia",
+      "file": "noOperator.function.Money.Weight.entia",
       "line": 5,
       "column": 16
     },
     {
       "code": "E0226",
-      "file": "noOperator.entia",
+      "file": "noOperator.function.Money.Weight.entia",
       "line": 6,
       "column": 18
     },
     {
       "code": "E0255",
-      "file": "noOperator.entia",
+      "file": "noOperator.function.Money.Weight.entia",
       "line": 7,
       "column": 16
     }

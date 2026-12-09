@@ -12,37 +12,37 @@
   "diagnostics": [
     {
       "code": "E0100",
-      "file": "Order.elseAlone.entia",
+      "file": "Order.elseAlone.action.entia",
       "line": 2,
       "column": 5
     },
     {
       "code": "E0100",
-      "file": "Order.failNoName.entia",
+      "file": "Order.failNoName.action.entia",
       "line": 3,
       "column": 14
     },
     {
       "code": "E0100",
-      "file": "Order.failsNoName.entia",
+      "file": "Order.failsNoName.action.entia",
       "line": 1,
       "column": 34
     },
     {
       "code": "E0100",
-      "file": "Order.forNoEach.entia",
+      "file": "Order.forNoEach.action.entia",
       "line": 2,
       "column": 5
     },
     {
       "code": "E0100",
-      "file": "Order.ifNoCondition.entia",
+      "file": "Order.ifNoCondition.action.entia",
       "line": 2,
       "column": 8
     },
     {
       "code": "E0100",
-      "file": "Order.noKey.entia",
+      "file": "Order.noKey.action.entia",
       "line": 2,
       "column": 11
     }

@@ -1,9 +1,9 @@
 # Orders: a program you can run
 
 An order with lines (entities with their own states), its actions, and
-three commands. `sales/shipOrder.entia` runs an order through to shipped;
-`sales/shipTooEarly.entia` tries to ship while a line is still open, so the
-action fails and the command keeps nothing; `sales/cancelConfirmed.entia`
+three commands. `sales/shipOrder.command.entia` runs an order through to shipped;
+`sales/shipTooEarly.command.entia` tries to ship while a line is still open, so the
+action fails and the command keeps nothing; `sales/cancelConfirmed.command.entia`
 cancels a confirmed order and a draft: the first keeps its `confirmedAt`,
 the second has none (SPEC.md §7.12.3.1).
 

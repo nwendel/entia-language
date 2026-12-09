@@ -10,31 +10,31 @@
   "diagnostics": [
     {
       "code": "E0100",
-      "file": "sales/demo.entia",
+      "file": "sales/demo.command.entia",
       "line": 2,
       "column": 71
     },
     {
       "code": "E0100",
-      "file": "sales/demo.entia",
+      "file": "sales/demo.command.entia",
       "line": 4,
       "column": 17
     },
     {
       "code": "E0100",
-      "file": "sales/demo.entia",
+      "file": "sales/demo.command.entia",
       "line": 5,
       "column": 11
     },
     {
       "code": "E0103",
-      "file": "sales/demo.entia",
+      "file": "sales/demo.command.entia",
       "line": 6,
       "column": 84
     },
     {
       "code": "E0103",
-      "file": "sales/demo.entia",
+      "file": "sales/demo.command.entia",
       "line": 7,
       "column": 30
     }

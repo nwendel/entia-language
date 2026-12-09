@@ -8,43 +8,43 @@
   "diagnostics": [
     {
       "code": "E0250",
-      "file": "Holder.entia",
+      "file": "Holder.value.entia",
       "line": 2,
       "column": 10
     },
     {
       "code": "E0250",
-      "file": "Pair.entia",
+      "file": "Pair.shape.entia",
       "line": 2,
       "column": 12
     },
     {
       "code": "E0250",
-      "file": "Team.entia",
+      "file": "Team.aggregate.entia",
       "line": 2,
       "column": 11
     },
     {
       "code": "E0250",
-      "file": "Team.entia",
+      "file": "Team.aggregate.entia",
       "line": 3,
       "column": 19
     },
     {
       "code": "E0250",
-      "file": "a.entia",
+      "file": "a.function.Named.entia",
       "line": 1,
       "column": 25
     },
     {
       "code": "E0250",
-      "file": "b.entia",
+      "file": "b.function.List.Option.entia",
       "line": 1,
       "column": 22
     },
     {
       "code": "E0250",
-      "file": "b.entia",
+      "file": "b.function.List.Option.entia",
       "line": 1,
       "column": 42
     }

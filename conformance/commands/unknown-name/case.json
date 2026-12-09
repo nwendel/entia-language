@@ -9,19 +9,19 @@
   "diagnostics": [
     {
       "code": "E0240",
-      "file": "sales/demo.entia",
+      "file": "sales/demo.command.entia",
       "line": 2,
       "column": 5
     },
     {
       "code": "E0240",
-      "file": "sales/demo.entia",
+      "file": "sales/demo.command.entia",
       "line": 4,
       "column": 5
     },
     {
       "code": "E0240",
-      "file": "sales/demo.entia",
+      "file": "sales/demo.command.entia",
       "line": 5,
       "column": 18
     }

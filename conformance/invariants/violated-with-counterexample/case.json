@@ -11,7 +11,7 @@
   "diagnostics": [
     {
       "code": "E0300",
-      "file": "Order.entia",
+      "file": "Order.aggregate.entia",
       "line": 6,
       "column": 9,
       "path": [

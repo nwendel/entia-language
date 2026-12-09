@@ -8,55 +8,55 @@
   "diagnostics": [
     {
       "code": "E0224",
-      "file": "a.entia",
+      "file": "a.function.Money.Int.entia",
       "line": 2,
       "column": 16
     },
     {
       "code": "E0226",
-      "file": "a.entia",
+      "file": "a.function.Money.Int.entia",
       "line": 3,
       "column": 14
     },
     {
       "code": "E0222",
-      "file": "a.entia",
+      "file": "a.function.Money.Int.entia",
       "line": 4,
       "column": 36
     },
     {
       "code": "E0224",
-      "file": "a.entia",
+      "file": "a.function.Money.Int.entia",
       "line": 5,
       "column": 23
     },
     {
       "code": "E0226",
-      "file": "a.entia",
+      "file": "a.function.Money.Int.entia",
       "line": 6,
       "column": 14
     },
     {
       "code": "E0223",
-      "file": "a.entia",
+      "file": "a.function.Money.Int.entia",
       "line": 7,
       "column": 12
     },
     {
       "code": "E0201",
-      "file": "b.entia",
+      "file": "b.function.entia",
       "line": 2,
       "column": 14
     },
     {
       "code": "E0222",
-      "file": "b.entia",
+      "file": "b.function.entia",
       "line": 3,
       "column": 33
     },
     {
       "code": "E0224",
-      "file": "b.entia",
+      "file": "b.function.entia",
       "line": 3,
       "column": 65
     }

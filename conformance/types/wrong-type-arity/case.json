@@ -8,13 +8,13 @@
   "diagnostics": [
     {
       "code": "E0209",
-      "file": "Basket.entia",
+      "file": "Basket.aggregate.entia",
       "line": 2,
       "column": 12
     },
     {
       "code": "E0209",
-      "file": "Basket.entia",
+      "file": "Basket.aggregate.entia",
       "line": 3,
       "column": 11
     }

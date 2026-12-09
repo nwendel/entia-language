@@ -9,7 +9,7 @@
   "diagnostics": [
     {
       "code": "E0300",
-      "file": "OrderLine.entia",
+      "file": "OrderLine.entity.entia",
       "line": 14,
       "column": 9,
       "path": [

@@ -8,13 +8,13 @@
   "diagnostics": [
     {
       "code": "W0301",
-      "file": "Task.entia",
+      "file": "Task.aggregate.entia",
       "line": 3,
       "column": 33
     },
     {
       "code": "W0302",
-      "file": "Task.approve.entia",
+      "file": "Task.approve.action.entia",
       "line": 1,
       "column": 13
     }

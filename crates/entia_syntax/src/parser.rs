@@ -2636,7 +2636,7 @@ mod tests {
         assert!(diagnostics.is_empty(), "{diagnostics:?}");
         assert_eq!(root.text().to_string(), text);
         let function = crate::ast::lower(&root, text).function.expect("a function");
-        assert_eq!(function.name.text, "Money.atMost.Money");
+        assert_eq!(function.name.text, "atMost.operator.Money.Money");
         assert_eq!(function.operator.expect("an operator").text, "<=");
         // Without the quotes: one syntax error, at what should be quoted.
         assert_eq!(

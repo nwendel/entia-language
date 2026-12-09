@@ -1,7 +1,7 @@
 # Operators on your own values
 
 `Money` gets `+`, `*` and `<` (SPEC.md §7.20). Each operator is a file
-named after what it is for: `Money.plus.Money.entia` holds
+named after what it is for: `plus.operator.Money.Money.entia` holds
 `operator "+"(a: Money, b: Money)`.
 
 ```

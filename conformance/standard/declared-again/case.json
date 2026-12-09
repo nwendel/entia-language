@@ -9,31 +9,31 @@
   "diagnostics": [
     {
       "code": "E0200",
-      "file": "Decimal.atMost.Decimal.entia",
+      "file": "atMost.operator.Decimal.Decimal.entia",
       "line": 1,
       "column": 10
     },
     {
       "code": "E0200",
-      "file": "Int.entia",
+      "file": "Int.value.entia",
       "line": 1,
       "column": 7
     },
     {
       "code": "E0200",
-      "file": "Int.plus.Int.entia",
+      "file": "plus.operator.Int.Int.entia",
       "line": 1,
       "column": 10
     },
     {
       "code": "E0254",
-      "file": "String.plus.String.entia",
+      "file": "plus.operator.String.String.entia",
       "line": 1,
       "column": 10
     },
     {
       "code": "E0200",
-      "file": "not.Bool.entia",
+      "file": "not.operator.Bool.entia",
       "line": 1,
       "column": 10
     }

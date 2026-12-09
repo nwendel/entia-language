@@ -9,13 +9,13 @@
   "diagnostics": [
     {
       "code": "E0001",
-      "file": "bad.entia",
+      "file": "bad.function.Int.Int.entia",
       "line": 2,
       "column": 13
     },
     {
       "code": "E0001",
-      "file": "digit.entia",
+      "file": "digit.function.Int.entia",
       "line": 2,
       "column": 13
     }

@@ -8,13 +8,13 @@
   "diagnostics": [
     {
       "code": "E0231",
-      "file": "Order.loop.entia",
+      "file": "Order.loop.action.entia",
       "line": 2,
       "column": 5
     },
     {
       "code": "E0231",
-      "file": "Order.ping.entia",
+      "file": "Order.ping.action.entia",
       "line": 2,
       "column": 5
     }

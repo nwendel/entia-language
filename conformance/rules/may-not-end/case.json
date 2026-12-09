@@ -8,19 +8,19 @@
   "diagnostics": [
     {
       "code": "E0312",
-      "file": "exact.entia",
+      "file": "exact.function.Int.entia",
       "line": 5,
       "column": 12
     },
     {
       "code": "E0312",
-      "file": "grows.entia",
+      "file": "grows.function.Int.entia",
       "line": 5,
       "column": 12
     },
     {
       "code": "E0312",
-      "file": "noInt.entia",
+      "file": "noInt.function.Bool.entia",
       "line": 5,
       "column": 12
     }

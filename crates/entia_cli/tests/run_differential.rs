@@ -530,7 +530,7 @@ fn write_command(dir: &Path, name: &str, members: &[String]) {
         let _ = writeln!(text, "    {member}");
     }
     text.push_str("}\n");
-    std::fs::write(dir.join(format!("{name}.entia")), text).expect("writes");
+    std::fs::write(dir.join(format!("{name}.command.entia")), text).expect("writes");
 }
 
 /// Writes a random program into `dir` and returns its commands: the name
@@ -555,7 +555,8 @@ fn program(rng: &mut Rng, dir: &Path) -> Vec<(String, Vec<String>)> {
         },
     };
     let write = |name: &str, text: String| {
-        std::fs::write(dir.join(format!("{name}.entia")), text).expect("writes");
+        let file = entia_syntax::file_name_for(&text).unwrap_or(format!("{name}.entia"));
+        std::fs::write(dir.join(file), text).expect("writes");
     };
     write(
         "Money",

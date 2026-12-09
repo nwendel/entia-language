@@ -8,25 +8,25 @@
   "diagnostics": [
     {
       "code": "E0238",
-      "file": "Order.own.entia",
+      "file": "Order.own.action.entia",
       "line": 3,
       "column": 14
     },
     {
       "code": "E0238",
-      "file": "Order.second.entia",
+      "file": "Order.second.action.entia",
       "line": 5,
       "column": 14
     },
     {
       "code": "W0304",
-      "file": "Order.unused.entia",
+      "file": "Order.unused.action.entia",
       "line": 1,
       "column": 29
     },
     {
       "code": "E0238",
-      "file": "Order.viaCall.entia",
+      "file": "Order.viaCall.action.entia",
       "line": 2,
       "column": 5
     }

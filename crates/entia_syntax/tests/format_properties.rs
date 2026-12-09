@@ -102,9 +102,9 @@ fn formatting_conformance_sources() {
 #[test]
 fn showcase_is_canonical() {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../conformance/aggregates/order-showcase/src/Order.entia");
+        .join("../../conformance/aggregates/order-showcase/src/Order.aggregate.entia");
     let text = std::fs::read_to_string(path).expect("readable");
-    let formatted = parse_source("Order.entia", text.as_bytes())
+    let formatted = parse_source("Order.aggregate.entia", text.as_bytes())
         .formatted()
         .expect("clean");
     assert_eq!(formatted, text);

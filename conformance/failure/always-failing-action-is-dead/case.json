@@ -9,37 +9,37 @@
   "diagnostics": [
     {
       "code": "W0302",
-      "file": "Order.confirm.entia",
+      "file": "Order.confirm.action.entia",
       "line": 1,
       "column": 14
     },
     {
       "code": "W0301",
-      "file": "Order.entia",
+      "file": "Order.aggregate.entia",
       "line": 6,
       "column": 9
     },
     {
       "code": "W0301",
-      "file": "Order.entia",
+      "file": "Order.aggregate.entia",
       "line": 10,
       "column": 9
     },
     {
       "code": "W0301",
-      "file": "OrderLine.entia",
+      "file": "OrderLine.entity.entia",
       "line": 7,
       "column": 9
     },
     {
       "code": "W0301",
-      "file": "OrderLine.entia",
+      "file": "OrderLine.entity.entia",
       "line": 8,
       "column": 9
     },
     {
       "code": "W0301",
-      "file": "OrderLine.entia",
+      "file": "OrderLine.entity.entia",
       "line": 9,
       "column": 9
     }

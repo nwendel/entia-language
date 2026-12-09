@@ -9,37 +9,37 @@
   "diagnostics": [
     {
       "code": "E0222",
-      "file": "Order.afterIf.entia",
+      "file": "Order.afterIf.action.entia",
       "line": 9,
       "column": 5
     },
     {
       "code": "E0222",
-      "file": "Order.afterIfRemove.entia",
+      "file": "Order.afterIfRemove.action.entia",
       "line": 7,
       "column": 5
     },
     {
       "code": "E0222",
-      "file": "Order.keyAndAppend.entia",
+      "file": "Order.keyAndAppend.action.entia",
       "line": 3,
       "column": 5
     },
     {
       "code": "E0222",
-      "file": "Order.removeThenKey.entia",
+      "file": "Order.removeThenKey.action.entia",
       "line": 4,
       "column": 9
     },
     {
       "code": "E0222",
-      "file": "Order.twoLoops.entia",
+      "file": "Order.twoLoops.action.entia",
       "line": 5,
       "column": 23
     },
     {
       "code": "E0222",
-      "file": "Order.viaCall.entia",
+      "file": "Order.viaCall.action.entia",
       "line": 3,
       "column": 5
     }

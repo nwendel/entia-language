@@ -9,19 +9,19 @@
   "diagnostics": [
     {
       "code": "E0224",
-      "file": "Order.edit.entia",
+      "file": "Order.edit.action.entia",
       "line": 2,
       "column": 5
     },
     {
       "code": "E0224",
-      "file": "Order.edit.entia",
+      "file": "Order.edit.action.entia",
       "line": 3,
       "column": 5
     },
     {
       "code": "E0224",
-      "file": "Order.edit.entia",
+      "file": "Order.edit.action.entia",
       "line": 4,
       "column": 50
     }

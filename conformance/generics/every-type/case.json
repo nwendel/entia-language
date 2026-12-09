@@ -8,49 +8,49 @@
   "diagnostics": [
     {
       "code": "E0226",
-      "file": "copy.entia",
+      "file": "copy.function.Item.entia",
       "line": 2,
       "column": 14
     },
     {
       "code": "E0224",
-      "file": "copy.entia",
+      "file": "copy.function.Item.entia",
       "line": 5,
       "column": 14
     },
     {
       "code": "E0226",
-      "file": "copy.entia",
+      "file": "copy.function.Item.entia",
       "line": 5,
       "column": 23
     },
     {
       "code": "E0900",
-      "file": "grow.entia",
+      "file": "grow.function.Int.Item.entia",
       "line": 5,
       "column": 12
     },
     {
       "code": "E0226",
-      "file": "less.entia",
+      "file": "less.function.Item.Item.entia",
       "line": 2,
       "column": 12
     },
     {
       "code": "E0226",
-      "file": "make.entia",
+      "file": "make.function.Item.entia",
       "line": 2,
       "column": 12
     },
     {
       "code": "E0226",
-      "file": "same.entia",
+      "file": "same.function.Item.Item.entia",
       "line": 2,
       "column": 12
     },
     {
       "code": "E0226",
-      "file": "viaType.entia",
+      "file": "viaType.function.Item.Item.entia",
       "line": 2,
       "column": 12
     }

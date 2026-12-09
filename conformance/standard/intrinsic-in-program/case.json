@@ -9,31 +9,31 @@
   "diagnostics": [
     {
       "code": "E0256",
-      "file": "Money.entia",
+      "file": "Money.value.entia",
       "line": 2,
       "column": 1
     },
     {
       "code": "E0256",
-      "file": "Weight.plus.Weight.entia",
+      "file": "plus.operator.Weight.Weight.entia",
       "line": 1,
       "column": 1
     },
     {
       "code": "E0256",
-      "file": "thrice.entia",
+      "file": "thrice.function.Int.entia",
       "line": 1,
       "column": 1
     },
     {
       "code": "E0100",
-      "file": "thrice.entia",
+      "file": "thrice.function.Int.entia",
       "line": 2,
       "column": 5
     },
     {
       "code": "E0256",
-      "file": "twice.entia",
+      "file": "twice.function.Int.entia",
       "line": 1,
       "column": 1
     }

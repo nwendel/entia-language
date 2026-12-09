@@ -8,19 +8,19 @@
   "diagnostics": [
     {
       "code": "E0248",
-      "file": "Money.less.Money.entia",
+      "file": "lessThan.operator.Money.Money.entia",
       "line": 1,
       "column": 10
     },
     {
       "code": "E0248",
-      "file": "Money.minus.Money.entia",
+      "file": "minus.operator.Money.Money.entia",
       "line": 1,
       "column": 10
     },
     {
       "code": "E0248",
-      "file": "Money.times.Int.entia",
+      "file": "scaled.function.Money.Int.entia",
       "line": 1,
       "column": 10
     }

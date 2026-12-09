@@ -8,25 +8,25 @@
   "diagnostics": [
     {
       "code": "E0223",
-      "file": "Order.addParcel.entia",
+      "file": "Order.addParcel.action.entia",
       "line": 2,
       "column": 13
     },
     {
       "code": "E0226",
-      "file": "Order.appendKey.entia",
+      "file": "Order.appendKey.action.entia",
       "line": 2,
       "column": 18
     },
     {
       "code": "E0226",
-      "file": "Order.removeWhole.entia",
+      "file": "Order.removeWhole.action.entia",
       "line": 2,
       "column": 18
     },
     {
       "code": "E0900",
-      "file": "Order.replace.entia",
+      "file": "Order.replace.action.entia",
       "line": 2,
       "column": 5
     }

@@ -1,0 +1,11 @@
+function demo(): Decimal {
+    let a := Money {
+        amount := 2
+        currency := "SEK"
+    }
+    let b := Money {
+        amount := 3
+        currency := "SEK"
+    }
+    return (a + b).amount + plus(a, b).amount
+}

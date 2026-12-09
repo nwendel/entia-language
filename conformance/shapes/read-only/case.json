@@ -9,37 +9,37 @@
   "diagnostics": [
     {
       "code": "E0226",
-      "file": "a.entia",
+      "file": "a.function.Named.Named.Customer.entia",
       "line": 2,
       "column": 17
     },
     {
       "code": "E0226",
-      "file": "a.entia",
+      "file": "a.function.Named.Named.Customer.entia",
       "line": 5,
       "column": 17
     },
     {
       "code": "E0224",
-      "file": "a.entia",
+      "file": "a.function.Named.Named.Customer.entia",
       "line": 11,
       "column": 24
     },
     {
       "code": "E0226",
-      "file": "a.entia",
+      "file": "a.function.Named.Named.Customer.entia",
       "line": 12,
       "column": 12
     },
     {
       "code": "E0226",
-      "file": "b.entia",
+      "file": "b.function.Named.Customer.entia",
       "line": 2,
       "column": 17
     },
     {
       "code": "E0226",
-      "file": "b.entia",
+      "file": "b.function.Named.Customer.entia",
       "line": 3,
       "column": 12
     }

@@ -8,19 +8,19 @@
   "diagnostics": [
     {
       "code": "E0237",
-      "file": "Order.own.entia",
+      "file": "Order.own.action.entia",
       "line": 5,
       "column": 14
     },
     {
       "code": "E0237",
-      "file": "Order.own.entia",
+      "file": "Order.own.action.entia",
       "line": 7,
       "column": 14
     },
     {
       "code": "E0237",
-      "file": "Order.viaCall.entia",
+      "file": "Order.viaCall.action.entia",
       "line": 5,
       "column": 5
     }

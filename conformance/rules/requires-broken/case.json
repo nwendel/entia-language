@@ -8,31 +8,31 @@
   "diagnostics": [
     {
       "code": "E0310",
-      "file": "inRequires.entia",
+      "file": "inRequires.function.Int.entia",
       "line": 3,
       "column": 25
     },
     {
       "code": "E0310",
-      "file": "mixed.entia",
+      "file": "mixed.function.entia",
       "line": 9,
       "column": 12
     },
     {
       "code": "E0310",
-      "file": "nested.entia",
+      "file": "nested.function.Money.Money.Money.entia",
       "line": 6,
       "column": 12
     },
     {
       "code": "E0310",
-      "file": "sum.entia",
+      "file": "sum.function.Money.Money.entia",
       "line": 2,
       "column": 12
     },
     {
       "code": "E0310",
-      "file": "wrongGuard.entia",
+      "file": "wrongGuard.function.Money.Money.entia",
       "line": 2,
       "column": 39
     }
