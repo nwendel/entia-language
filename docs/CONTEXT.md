@@ -834,14 +834,19 @@ Each point says who settled it. "Niklas" means he decided it; "Claude's
 pick" means it was shown to him and not objected to; "open" means not
 settled.
 
-**Operators are functions**
+**Operators are declared like functions**
 
-- **An operator is a function whose name is in quotes** (Niklas, decided).
-  A quoted name is used between or in front of values, a plain name is
-  called with parentheses, so `"not"` and `not(...)` can be told apart.
+- **An operator is declared with the word `operator` and its name in
+  quotes** (Niklas, decided; he first chose `function "+"` and then
+  changed the word to `operator`). Everything else is as in a function:
+  parameters, result, `requires`, body. An operator is used between or in
+  front of values; a function is called with parentheses, so the operator
+  `"not"` and a function `not(...)` can be told apart. The quotes stay
+  (Claude's pick after the change of word): they keep symbol names apart
+  from angle brackets, as in `operator "<>"<Thing: Value>(...)`.
 
   ```
-  function "+"(a: Money, b: Money): Money {
+  operator "+"(a: Money, b: Money): Money {
       requires {
           sameCurrency: a.currency = b.currency
       }
@@ -866,7 +871,7 @@ settled.
   `and` between two `Bool`s can never be changed. `and`, `or` and
   `implies` skip their right side only in the built-in `Bool` form (the
   proofs use the left side as a fact); your own `"and"` on your own type
-  is an ordinary function that works out both sides.
+  is an ordinary operator that works out both sides.
 - **`"="` and `"<>"` are fixed** (Niklas: `=` on values is built in). The
   standard library declares them once for every value, so a second `"="`
   for your value clashes. Proofs, `key` and `unique` rely on equal meaning
@@ -889,10 +894,10 @@ settled.
 - **Only the standard library may write `intrinsic`** (Niklas, decided).
 
   ```
-  intrinsic function "+"(a: Int, b: Int): Int {
+  intrinsic operator "+"(a: Int, b: Int): Int {
   }
 
-  intrinsic function "/"(a: Decimal, b: Decimal): Decimal {
+  intrinsic operator "/"(a: Decimal, b: Decimal): Decimal {
       requires {
           notZero: b <> 0
       }
@@ -940,7 +945,7 @@ settled.
   declaration:
 
   ```
-  intrinsic function "="<Thing: Value>(left: Thing, right: Thing): Bool {
+  intrinsic operator "="<Thing: Value>(left: Thing, right: Thing): Bool {
   }
   ```
 
@@ -969,7 +974,7 @@ settled.
   (Niklas's example):
 
   ```
-  intrinsic function "[]"<Item: Entity>(items: List<Item>, key: Key<Item>): Item {
+  intrinsic operator "[]"<Item: Entity>(items: List<Item>, key: Key<Item>): Item {
   }
   ```
 
