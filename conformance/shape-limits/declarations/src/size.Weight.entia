@@ -1,0 +1,3 @@
+function size(of: Weight): Int {
+    return of.grams
+}

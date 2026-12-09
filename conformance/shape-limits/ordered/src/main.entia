@@ -1,0 +1,11 @@
+function main(): Bool {
+    let light := Weight {
+        grams := 5
+    }
+    let heavy := Weight {
+        grams := 9
+    }
+    let top := largest(light, heavy)
+    let most := largest(3, 4)
+    return heavy > light and light <= heavy and heavy >= light and not (light > heavy) and top = heavy and most = 4
+}

@@ -1257,10 +1257,16 @@ fn value_member(p: &mut Parser<'_>) -> SyntaxKind {
     }
 }
 
-/// A shape's members: fields (SPEC.md §7.18.1).
+/// A shape's members: fields (SPEC.md §7.18.1) and operators (§7.23.1).
 fn shape_member(p: &mut Parser<'_>) -> SyntaxKind {
     match p.peek_kind() {
         _ if at_state_dim(p) => state_dim(p),
+        Some(TokenKind::LowerName)
+            if p.at_marker("operator") && p.nth_kind(1) == Some(TokenKind::String) =>
+        {
+            shape_signature(p)
+        }
+        Some(TokenKind::Keyword(Keyword::Function)) => shape_signature(p),
         Some(k) if is_name(k) => field(p),
         Some(k) if is_unsupported_member(k) => unsupported_member(p),
         _ => {
@@ -1268,6 +1274,25 @@ fn shape_member(p: &mut Parser<'_>) -> SyntaxKind {
             SyntaxKind::Error
         }
     }
+}
+
+/// `operator "<"(a: Self, b: Self): Bool` or `function name(of: Self):
+/// Type`: what a shape asks for, without a body (SPEC.md §7.24.1).
+fn shape_signature(p: &mut Parser<'_>) -> SyntaxKind {
+    if p.at_marker("operator") {
+        p.bump(); // operator
+        p.bump(); // "<"
+    } else {
+        p.bump(); // function
+        p.expect_name(NameClass::Lower);
+    }
+    p.params();
+    p.expect(TokenKind::Colon, "`:` and the result type");
+    type_ref(p);
+    if !p.failed() && p.at(TokenKind::LeftBrace) {
+        p.error_unexpected("the end of the line: what a shape asks for has no body");
+    }
+    SyntaxKind::ShapeSignature
 }
 
 /// `invariants { name: expression }`: the rules are tag expressions in

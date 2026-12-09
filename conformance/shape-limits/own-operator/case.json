@@ -1,0 +1,20 @@
+{
+  "milestone": "X12",
+  "spec": [
+    "7.24.4"
+  ],
+  "description": "A value may declare `>` itself: that one is used for it, and it is proved to give what the standard library writes for every `Ordered`.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "main",
+      "trace": false,
+      "output": {
+        "function": "main",
+        "result": "ok",
+        "value": true
+      }
+    }
+  ]
+}

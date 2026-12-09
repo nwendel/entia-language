@@ -1,0 +1,12 @@
+function main(): String {
+    let light := Weight {
+        grams := 5
+    }
+    let heavy := Weight {
+        grams := 9
+    }
+    if largest(light, heavy) > light and largest(3, 4) = 4 {
+        return label(heavy)
+    }
+    return label(0)
+}

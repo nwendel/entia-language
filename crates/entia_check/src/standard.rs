@@ -9,7 +9,7 @@ use crate::core::Ty;
 use crate::file_stem;
 use crate::run::{ArithOp, OrderOp};
 use entia_diagnostics::Span;
-use entia_syntax::ast::{DeclKind, SourceFile, TypeRef, ValueExpr, ValueExprKind};
+use entia_syntax::ast::{Decl, DeclKind, SourceFile, TypeRef, ValueExpr, ValueExprKind};
 use std::sync::OnceLock;
 
 macro_rules! file {
@@ -23,7 +23,7 @@ macro_rules! file {
 
 /// Every file of the standard library, in path order: its path and its
 /// text.
-pub const FILES: [(&str, &str); 31] = [
+pub const FILES: [(&str, &str); 35] = [
     file!("Bool.and.Bool.entia"),
     file!("Bool.entia"),
     file!("Bool.implies.Bool.entia"),
@@ -46,10 +46,14 @@ pub const FILES: [(&str, &str); 31] = [
     file!("Int.minus.Int.entia"),
     file!("Int.plus.Int.entia"),
     file!("Int.times.Int.entia"),
+    file!("Item.atLeast.Item.entia"),
+    file!("Item.atMost.Item.entia"),
     file!("Item.equal.Item.entia"),
+    file!("Item.greater.Item.entia"),
     file!("Item.notEqual.Item.entia"),
     file!("List.entia"),
     file!("Option.entia"),
+    file!("Ordered.entia"),
     file!("String.entia"),
     file!("length.entia"),
     file!("minus.Decimal.entia"),
@@ -96,6 +100,18 @@ pub enum Kind {
     Function {
         params: Vec<Ty>,
         result: Ty,
+    },
+    /// `shape Ordered { operator "<"(a: Self, b: Self): Bool }`: what a
+    /// type must have to fit (SPEC.md §7.24).
+    Shape(Box<Decl>),
+    /// `operator ">"<Item: Ordered>(a: Item, b: Item): Bool { ... }`: for
+    /// every type that fits the shape and has no `>` of its own, each
+    /// operand of that type (SPEC.md §7.24.4).
+    OperatorOfShape {
+        symbol: String,
+        shape: String,
+        result: Ty,
+        template: Template,
     },
 }
 
@@ -207,6 +223,34 @@ impl Library {
     pub fn is_function(&self, name: &str) -> bool {
         self.get(name)
             .is_some_and(|d| matches!(d.kind, Kind::Function { .. }))
+    }
+
+    /// The shape of this name, if the standard library declares one.
+    pub fn shape(&self, name: &str) -> Option<&Decl> {
+        self.get(name).and_then(|d| match &d.kind {
+            Kind::Shape(decl) => Some(decl.as_ref()),
+            _ => None,
+        })
+    }
+
+    /// The operators `symbol` for `count` operands of one type that fits
+    /// a shape: the shape, the result and the body (SPEC.md §7.24.4).
+    pub fn of_shape(
+        &self,
+        symbol: &str,
+        count: usize,
+    ) -> impl Iterator<Item = (&str, &Ty, &Template)> {
+        self.declarations.iter().filter_map(move |d| match &d.kind {
+            Kind::OperatorOfShape {
+                symbol: s,
+                shape,
+                result,
+                template,
+            } if s == symbol && template.params.len() == count => {
+                Some((shape.as_str(), result, template))
+            }
+            _ => None,
+        })
     }
 
     /// Whether the standard library declares a type of this name.
@@ -401,6 +445,21 @@ fn of_values(function: &entia_syntax::ast::Function) -> Option<&str> {
     .then_some(type_parameter.name.text.as_str())
 }
 
+/// `operator ">"<Item: Ordered>(a: Item, b: Item): Bool`: the header of
+/// an operator for every type that fits a shape of the standard library,
+/// each parameter of that type; the shape.
+fn of_shape<'f>(function: &'f entia_syntax::ast::Function, shapes: &[&str]) -> Option<&'f str> {
+    let [type_parameter] = function.type_parameters.as_slice() else {
+        return None;
+    };
+    let limit = type_parameter.limit.text.as_str();
+    let all = function
+        .params
+        .iter()
+        .all(|p| p.ty.args.is_none() && p.ty.name.text == type_parameter.name.text);
+    (shapes.contains(&limit) && all && !function.params.is_empty()).then_some(limit)
+}
+
 /// The body of an operator written in Entia, as a use applies it: one
 /// `return` whose expression names each parameter once, and nothing else
 /// by name (SPEC.md §7.21.4).
@@ -478,6 +537,13 @@ pub fn read(files: &[(&'static str, &'static str)]) -> Library {
                 .then(|| decl.name.as_ref().map(|n| n.text.as_str()))?
         })
         .collect();
+    let declared_shapes: Vec<&str> = parsed
+        .iter()
+        .filter_map(|(_, _, file)| {
+            let decl = file.as_ref()?.decl.as_ref()?;
+            (decl.kind == DeclKind::Shape).then(|| decl.name.as_ref().map(|n| n.text.as_str()))?
+        })
+        .collect();
     for (path, _, file) in &parsed {
         let path = *path;
         let Some(file) = file else { continue };
@@ -541,6 +607,43 @@ pub fn read(files: &[(&'static str, &'static str)]) -> Library {
                     ),
                     Err(why) => problem(why),
                 }
+            }
+        } else if let Some(decl) = file.decl.as_ref().filter(|d| d.kind == DeclKind::Shape) {
+            let name = decl.name.as_ref().map(|n| n.text.as_str()).unwrap_or("");
+            if name != stem {
+                problem("the file is not named after its declaration");
+            } else if decl.has_broken_members || decl.intrinsic.is_some() {
+                problem("a shape of the standard library is written as in a program");
+            } else {
+                declare(name.to_string(), Kind::Shape(Box::new(decl.clone())));
+            }
+        } else if let Some((function, operator, shape)) = file.function.as_ref().and_then(|f| {
+            let operator = f.operator.as_ref()?;
+            Some((f, operator, of_shape(f, &declared_shapes)?))
+        }) {
+            let result = scalar(&function.result, &declared_types);
+            if function.name.text != stem {
+                problem("the file is not named after its declaration");
+            } else if function.intrinsic.is_some()
+                || !function.requires.is_empty()
+                || function.has_broken_members
+            {
+                problem("an operator for the types of a shape has a body and no `requires`");
+            } else if let Some(result) = result {
+                match template(function) {
+                    Ok(template) => declare(
+                        function.name.text.clone(),
+                        Kind::OperatorOfShape {
+                            symbol: operator.text.clone(),
+                            shape: shape.to_string(),
+                            result,
+                            template,
+                        },
+                    ),
+                    Err(why) => problem(why),
+                }
+            } else {
+                problem("a declaration of the standard library is for the types it declares");
             }
         } else if let Some(decl) = &file.decl {
             let name = decl.name.as_ref().map(|n| n.text.as_str()).unwrap_or("");
@@ -658,6 +761,10 @@ pub fn problems() -> Vec<String> {
                 .function
                 .as_ref()
                 .is_some_and(|f| f.intrinsic.is_none())
+                || syntax
+                    .decl
+                    .as_ref()
+                    .is_some_and(|d| d.kind == DeclKind::Shape)
         })
         .map(|(path, syntax)| crate::File { path, syntax })
         .collect();

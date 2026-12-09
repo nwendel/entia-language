@@ -1,0 +1,3 @@
+function dearer(a: Money, b: Money): Money {
+    return largest(a, b)
+}

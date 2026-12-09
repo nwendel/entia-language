@@ -1,0 +1,842 @@
+//! Shapes that ask for operators and functions, and type parameters limited
+//! by them (SPEC.md §7.24): what fits a shape, what the body of a function
+//! may do with such a type parameter, the operators the standard library
+//! writes once for every type that fits a shape, and the proof that an
+//! operator of the program agrees with them.
+
+use super::{Cx, Scope, Signature, Typed, flexible, natural, operator_text, ty_text};
+use crate::Checker;
+use crate::core::Ty;
+use crate::standard::Template;
+use entia_diagnostics::{Code, Diagnostic, Span};
+use entia_syntax::ast::{
+    BinaryOp, Decl, Function, Name, ShapeSignature, TypeRef, UnaryOp, ValueExpr, ValueExprKind,
+    called_name, operator_word,
+};
+use std::collections::HashMap;
+
+/// How deep a fit may look through operators that are written once for a
+/// shape, which ask for a fit of their own.
+const DEPTH: usize = 4;
+
+/// An operator or a function found for some types.
+pub(super) struct Found {
+    pub(super) result: Option<Ty>,
+    /// It states `requires`, which a shape cannot ask for.
+    pub(super) requires: bool,
+}
+
+/// The expression of an operator: `a > b` for `>` on `a` and `b`.
+pub(super) fn operator_expr(symbol: &str, operands: Vec<ValueExpr>, span: Span) -> ValueExpr {
+    let mut operands = operands.into_iter();
+    let kind = match (symbol, operands.len()) {
+        ("not", 1) | ("-", 1) => ValueExprKind::Unary {
+            op: match symbol {
+                "not" => UnaryOp::Not,
+                _ => UnaryOp::Neg,
+            },
+            op_span: span,
+            of: Box::new(operands.next().expect("one operand")),
+        },
+        _ => {
+            let op = match symbol {
+                "+" => BinaryOp::Add,
+                "-" => BinaryOp::Sub,
+                "*" => BinaryOp::Mul,
+                "<" => BinaryOp::Less,
+                "<=" => BinaryOp::LessEqual,
+                ">" => BinaryOp::Greater,
+                ">=" => BinaryOp::GreaterEqual,
+                "and" => BinaryOp::And,
+                "or" => BinaryOp::Or,
+                "implies" => BinaryOp::Implies,
+                "=" => BinaryOp::Equal,
+                _ => BinaryOp::NotEqual,
+            };
+            ValueExprKind::Binary {
+                op,
+                op_span: span,
+                left: Box::new(operands.next().expect("two operands")),
+                right: Box::new(operands.next().expect("two operands")),
+            }
+        }
+    };
+    ValueExpr { kind, span }
+}
+
+fn name_expr(name: &str, span: Span) -> ValueExpr {
+    ValueExpr {
+        kind: ValueExprKind::Name(name.to_string()),
+        span,
+    }
+}
+
+fn is_self(ty: &TypeRef) -> bool {
+    ty.name.text == "Self" && ty.args.is_none()
+}
+
+fn mentions_self(ty: &TypeRef) -> bool {
+    ty.name.text == "Self" || ty.args.iter().flatten().any(mentions_self)
+}
+
+/// What a shape asks for, as a message names it.
+fn asked_text(signature: &ShapeSignature) -> String {
+    match signature.operator {
+        true => format!("`{}`", signature.name.text),
+        false => format!("the function `{}`", signature.name.text),
+    }
+}
+
+impl<'a> Checker<'a> {
+    /// What §7.24.1 asks of the operators and functions of a shape.
+    pub(crate) fn shape_signatures(&mut self, path: &str, decl: &Decl) {
+        for signature in &decl.signatures {
+            let count = signature.params.len();
+            if signature.operator {
+                let symbol = signature.name.text.as_str();
+                if operator_word(symbol).is_none() {
+                    self.report(
+                        Diagnostic::new(
+                            Code::UnknownOperator,
+                            path,
+                            signature.name.span,
+                            format!(
+                                "`{symbol}` is not an operator a shape can ask for; write one \
+                                 of + - * < <= > >= not and or implies"
+                            ),
+                        )
+                        .with_found(symbol.to_string()),
+                    );
+                    continue;
+                }
+                let (fits, takes) = match symbol {
+                    "not" => (count == 1, "1"),
+                    "-" => (count == 1 || count == 2, "1 or 2"),
+                    _ => (count == 2, "2"),
+                };
+                if !fits {
+                    self.report(
+                        Diagnostic::new(
+                            Code::OperatorParameters,
+                            path,
+                            signature.name.span,
+                            format!("`{symbol}` has {takes} operand(s); found {count}"),
+                        )
+                        .with_expected(takes)
+                        .with_found(count.to_string()),
+                    );
+                    continue;
+                }
+            }
+            if !signature.params.iter().any(|p| is_self(&p.ty)) {
+                self.report(
+                    Diagnostic::new(
+                        Code::WithoutSelf,
+                        path,
+                        signature.name.span,
+                        format!(
+                            "{} takes no parameter of type `Self`, so it says nothing about \
+                             the type that fits the shape",
+                            asked_text(signature)
+                        ),
+                    )
+                    .with_expected("a parameter `name: Self`")
+                    .with_found(signature.name.text.clone()),
+                );
+            }
+            for ty in signature
+                .params
+                .iter()
+                .map(|p| &p.ty)
+                .chain([&signature.result])
+            {
+                if mentions_self(ty) {
+                    if !is_self(ty) {
+                        self.report(
+                            Diagnostic::new(
+                                Code::NotYetSupported,
+                                path,
+                                ty.name.span,
+                                "`Self` inside another type is not supported yet",
+                            )
+                            .with_found("Self inside another type"),
+                        );
+                    }
+                    continue;
+                }
+                self.type_ref(path, ty);
+                self.line_type_use(path, ty, false, false);
+            }
+        }
+    }
+
+    /// The shape of this name, of the program or of the standard library;
+    /// not a type parameter.
+    pub(super) fn shape_decl(&self, name: &str) -> Option<&'a Decl> {
+        if self.limits.contains_key(name) {
+            return None;
+        }
+        match self.declared.get(name) {
+            Some(declared) if declared.kind == entia_syntax::ast::DeclKind::Shape => {
+                Some(declared.decl)
+            }
+            Some(_) => None,
+            None => self.library.shape(name),
+        }
+    }
+
+    /// Whether this shape asks for operators or functions: then it is
+    /// only a limit of a type parameter (SPEC.md §7.24.2).
+    pub(super) fn asks(&self, name: &str) -> bool {
+        self.shape_decl(name)
+            .is_some_and(|decl| !decl.signatures.is_empty())
+    }
+
+    /// A type of what a shape asks for, with `this` for `Self`.
+    fn with_self(&self, ty: &TypeRef, this: &Ty) -> Option<Ty> {
+        match is_self(ty) {
+            true => Some(this.clone()),
+            false => self.resolve(ty),
+        }
+    }
+
+    /// Why `ty` does not fit the shape: one line for each field, operator
+    /// or function it lacks (SPEC.md §7.24.3). Empty when it fits.
+    pub(super) fn misfit(
+        &self,
+        cx: &Cx<'_, 'a>,
+        ty: &Ty,
+        shape: &Decl,
+        depth: usize,
+    ) -> Vec<String> {
+        let mut problems = Vec::new();
+        if depth > DEPTH {
+            problems.push("finding what it has goes too deep".to_string());
+            return problems;
+        }
+        let fields = match ty.plain() {
+            Ty::ValueRef(name) => self.declared.get(name.as_str()).map(|d| &d.decl.fields),
+            _ => None,
+        };
+        for field in &shape.fields {
+            let own = fields.and_then(|f| f.iter().find(|f| f.name.text == field.name.text));
+            match own {
+                None => problems.push(format!(
+                    "it has no field `{}: {}`",
+                    field.name.text,
+                    crate::actions::type_text(&field.ty)
+                )),
+                Some(own) => {
+                    if let (Some(have), Some(want)) =
+                        (self.resolve(&own.ty), self.resolve(&field.ty))
+                        && have != want
+                    {
+                        problems.push(format!(
+                            "its field `{}` is `{}`, not `{}`",
+                            field.name.text,
+                            ty_text(&have),
+                            ty_text(&want)
+                        ));
+                    }
+                }
+            }
+        }
+        for signature in &shape.signatures {
+            let Some(types) = signature
+                .params
+                .iter()
+                .map(|p| self.with_self(&p.ty, ty))
+                .collect::<Option<Vec<Ty>>>()
+            else {
+                continue;
+            };
+            let wanted = self.with_self(&signature.result, ty);
+            let found = match signature.operator {
+                true => self.find_operator(cx, &signature.name.text, &types, depth),
+                false => self.find_function(cx, &signature.name.text, &types),
+            };
+            let what = match signature.operator {
+                true => operator_text(
+                    &signature.name.text,
+                    &types
+                        .iter()
+                        .map(|t| format!("`{}`", ty_text(t)))
+                        .collect::<Vec<_>>(),
+                ),
+                false => format!(
+                    "the function `{}` for {}",
+                    signature.name.text,
+                    types
+                        .iter()
+                        .map(|t| format!("`{}`", ty_text(t)))
+                        .collect::<Vec<_>>()
+                        .join(" and ")
+                ),
+            };
+            match found {
+                None => problems.push(format!("it has no {}", what.trim_start_matches("the "))),
+                Some(found) if found.result.is_some() && found.result != wanted => {
+                    problems.push(format!(
+                        "its {what} gives `{}`, not `{}`",
+                        found.result.as_ref().map(ty_text).unwrap_or_default(),
+                        wanted.as_ref().map(ty_text).unwrap_or_default()
+                    ))
+                }
+                Some(found) if found.requires => problems.push(format!(
+                    "its {what} states `requires`, and the shape does not"
+                )),
+                Some(_) => {}
+            }
+        }
+        problems
+    }
+
+    /// What a type parameter's shape says of `symbol` or of a function for
+    /// these types: `Self` is the type parameter.
+    fn asked_of_limit(&self, operator: bool, name: &str, types: &[Ty]) -> Option<Found> {
+        for ty in types {
+            let Ty::ValueRef(type_parameter) = ty.plain() else {
+                continue;
+            };
+            let Some(shape) = self.shape_limits.get(type_parameter) else {
+                continue;
+            };
+            let this = Ty::ValueRef(type_parameter.clone());
+            for signature in &shape.signatures {
+                if signature.operator != operator
+                    || signature.name.text != name
+                    || signature.params.len() != types.len()
+                {
+                    continue;
+                }
+                let params: Option<Vec<Ty>> = signature
+                    .params
+                    .iter()
+                    .map(|p| self.with_self(&p.ty, &this))
+                    .collect();
+                if params.is_some_and(|p| p.iter().zip(types).all(|(p, t)| *p == t.erased())) {
+                    return Some(Found {
+                        result: self.with_self(&signature.result, &this),
+                        requires: false,
+                    });
+                }
+            }
+        }
+        None
+    }
+
+    /// The operator `symbol` for operands of these types: of a type
+    /// parameter's shape, of the program, of the standard library for these
+    /// types, or written once for a shape they fit.
+    pub(super) fn find_operator(
+        &self,
+        cx: &Cx<'_, 'a>,
+        symbol: &str,
+        types: &[Ty],
+        depth: usize,
+    ) -> Option<Found> {
+        let types: Vec<Ty> = types.iter().map(Ty::erased).collect();
+        if let Some(found) = self.asked_of_limit(true, symbol, &types) {
+            return Some(found);
+        }
+        if let Some(operator) = cx
+            .operators
+            .iter()
+            .find(|o| o.symbol == symbol && o.params == types)
+        {
+            return Some(Found {
+                result: cx
+                    .signatures
+                    .get(operator.name)
+                    .and_then(|s| s.result.clone()),
+                requires: operator.requires,
+            });
+        }
+        if let Some((result, _)) = self.library.operator(symbol, &types) {
+            return Some(Found {
+                result: Some(result),
+                requires: false,
+            });
+        }
+        let first = types.first()?;
+        if types.iter().any(|t| t != first) {
+            return None;
+        }
+        self.library
+            .of_shape(symbol, types.len())
+            .find(|(shape, ..)| {
+                self.shape_decl(shape)
+                    .is_some_and(|decl| self.misfit(cx, first, decl, depth + 1).is_empty())
+            })
+            .map(|(_, result, _)| Found {
+                result: Some(result.clone()),
+                requires: false,
+            })
+    }
+
+    /// The function `name` for arguments of these types: of the program
+    /// (one of several of that name, SPEC.md §7.24.5), of the standard
+    /// library, or of a type parameter's shape.
+    pub(super) fn find_function(&self, cx: &Cx<'_, 'a>, name: &str, types: &[Ty]) -> Option<Found> {
+        let types: Vec<Ty> = types.iter().map(Ty::erased).collect();
+        if let Some(found) = self.asked_of_limit(false, name, &types) {
+            return Some(found);
+        }
+        let key = self.overload(cx, name, &types)?;
+        let signature = cx.signatures.get(key)?;
+        Some(Found {
+            result: signature.result.clone(),
+            requires: cx.requires.contains(key),
+        })
+    }
+
+    /// Of the functions named `name`, the one for arguments of these
+    /// types: the function of that name, when there is one, or the one
+    /// whose parameters have these types.
+    pub(super) fn overload(&self, cx: &Cx<'_, 'a>, name: &str, types: &[Ty]) -> Option<&'a str> {
+        let candidates = cx.overloads.get(name)?;
+        candidates.iter().copied().find(|key| {
+            cx.signatures.get(key).is_some_and(|s| {
+                s.type_parameters.is_empty()
+                    && s.params.len() == types.len()
+                    && s.params
+                        .iter()
+                        .zip(types)
+                        .all(|(p, t)| p.as_ref().is_some_and(|p| p.erased() == t.erased()))
+            })
+        })
+    }
+
+    /// Whether `name` names several functions, told apart by the types of
+    /// their parameters (SPEC.md §7.24.5).
+    pub(super) fn is_overloaded(cx: &Cx<'_, 'a>, name: &str) -> bool {
+        cx.overloads
+            .get(name)
+            .is_some_and(|keys| keys.iter().any(|k| *k != name))
+    }
+
+    /// The operator the standard library writes once for a shape, for
+    /// these operands: when their types are one type that fits the shape
+    /// and has no operator `symbol` of its own (SPEC.md §7.24.4).
+    pub(super) fn shape_template(
+        &self,
+        cx: &Cx<'_, 'a>,
+        scope: &Scope<'_>,
+        symbol: &str,
+        operands: &[&ValueExpr],
+    ) -> Option<&'static Template> {
+        if self.standard {
+            return None;
+        }
+        let mut written = self.library.of_shape(symbol, operands.len()).peekable();
+        written.peek()?;
+        let types: Vec<Option<Ty>> = operands
+            .iter()
+            .map(|o| self.peek(cx, scope, o).map(|t| t.erased()))
+            .collect();
+        let first = types.iter().flatten().next()?.clone();
+        if types.iter().flatten().any(|t| *t != first) {
+            return None;
+        }
+        let all = vec![first.clone(); operands.len()];
+        // A type's own operator wins (SPEC.md §7.24.4).
+        if self.asked_of_limit(true, symbol, &all).is_some()
+            || cx
+                .operators
+                .iter()
+                .any(|o| o.symbol == symbol && o.params == all)
+            || self.library.operator(symbol, &all).is_some()
+        {
+            return None;
+        }
+        written
+            .find(|(shape, ..)| {
+                self.shape_decl(shape)
+                    .is_some_and(|decl| self.misfit(cx, &first, decl, 0).is_empty())
+            })
+            .map(|(_, _, template)| template)
+    }
+
+    /// A use of an operator that is written once for a shape, on a value
+    /// of the program that does not fit the shape: `E0255`, saying what
+    /// the value lacks (SPEC.md §7.24.4). `None` for any other use.
+    pub(super) fn shape_miss(
+        &mut self,
+        cx: &Cx<'_, 'a>,
+        scope: &Scope<'_>,
+        symbol: &str,
+        span: Span,
+        operands: &[&ValueExpr],
+    ) -> Option<Typed> {
+        if self.standard {
+            return None;
+        }
+        let types: Vec<Ty> = operands
+            .iter()
+            .map(|o| self.peek(cx, scope, o).map(|t| t.erased()))
+            .collect::<Option<_>>()?;
+        let first = types.first()?;
+        if !matches!(first, Ty::ValueRef(_)) || types.iter().any(|t| t != first) {
+            return None;
+        }
+        let (shape, problems) =
+            self.library
+                .of_shape(symbol, operands.len())
+                .find_map(|(shape, ..)| {
+                    let decl = self.shape_decl(shape)?;
+                    Some((shape.to_string(), self.misfit(cx, first, decl, 0)))
+                })?;
+        if problems.is_empty() {
+            return None;
+        }
+        let before = self.out.len();
+        for operand in operands {
+            self.infer(cx, scope, operand, false);
+        }
+        if self.out.len() == before {
+            let texts: Vec<String> = types.iter().map(|t| format!("`{}`", ty_text(t))).collect();
+            let text = operator_text(symbol, &texts);
+            self.report(
+                Diagnostic::new(
+                    Code::OperatorNotDeclared,
+                    scope.path,
+                    span,
+                    format!(
+                        "the program has no operator {text}, and `{}` does not fit the shape \
+                         `{shape}`, which would give it one: {}",
+                        ty_text(first),
+                        problems.join(", ")
+                    ),
+                )
+                .with_expected(format!(
+                    "an operator of the program, or a type that fits `{shape}`"
+                ))
+                .with_found(text),
+            );
+        }
+        Some(Typed::failed())
+    }
+
+    /// A use of an operator on a type parameter that a shape limits: what
+    /// the shape says of it (SPEC.md §7.24.3). There is nothing to run:
+    /// the function is run for each list of types it is used with.
+    pub(super) fn limit_operator(
+        &mut self,
+        cx: &Cx<'_, 'a>,
+        scope: &Scope<'_>,
+        symbol: &str,
+        span: Span,
+        operands: &[&ValueExpr],
+        quiet: bool,
+    ) -> Option<Typed> {
+        let peeked: Vec<Option<Ty>> = operands
+            .iter()
+            .map(|o| self.peek(cx, scope, o).map(|t| t.erased()))
+            .collect();
+        let type_parameter = peeked.iter().flatten().find_map(|t| match t {
+            Ty::ValueRef(name) if self.shape_limits.contains_key(name) => Some(name.clone()),
+            _ => None,
+        })?;
+        let typed: Vec<Option<Typed>> = operands
+            .iter()
+            .map(|o| (!flexible(o)).then(|| self.infer(cx, scope, o, quiet)))
+            .collect();
+        if typed.iter().flatten().any(|t| t.ty.is_none()) {
+            return Some(Typed::failed());
+        }
+        let shape = self.shape_limits[&type_parameter];
+        let this = Ty::ValueRef(type_parameter.clone());
+        let found = shape.signatures.iter().find_map(|signature| {
+            if !signature.operator
+                || signature.name.text != symbol
+                || signature.params.len() != operands.len()
+            {
+                return None;
+            }
+            let params: Vec<Ty> = signature
+                .params
+                .iter()
+                .map(|p| self.with_self(&p.ty, &this))
+                .collect::<Option<_>>()?;
+            let fits = typed.iter().zip(&params).all(|(t, p)| match t {
+                Some(t) => t.ty.as_ref().map(Ty::erased).as_ref() == Some(p),
+                None => true,
+            });
+            fits.then(|| (params, self.with_self(&signature.result, &this)))
+        });
+        let Some((params, result)) = found else {
+            let types: Vec<String> = typed
+                .iter()
+                .zip(operands)
+                .map(|(t, o)| match t.as_ref().and_then(|t| t.ty.as_ref()) {
+                    Some(ty) => format!("`{}`", ty_text(ty)),
+                    None => super::describe(o).to_string(),
+                })
+                .collect();
+            let text = operator_text(symbol, &types);
+            let limit = self
+                .shape_limit_name(&type_parameter)
+                .unwrap_or_else(|| "its limit".to_string());
+            self.report(
+                Diagnostic::new(
+                    Code::OperatorNotDeclared,
+                    scope.path,
+                    span,
+                    format!(
+                        "`{type_parameter}` is limited to `{limit}`, which has no operator {text}"
+                    ),
+                )
+                .with_expected(format!("an operator that `{limit}` asks for"))
+                .with_found(text),
+            );
+            return Some(Typed::failed());
+        };
+        for ((slot, operand), param) in typed.iter().zip(operands).zip(&params) {
+            if slot.is_none() {
+                self.check(cx, scope, operand, param);
+            }
+        }
+        Some(Typed {
+            ty: result,
+            expr: None,
+        })
+    }
+
+    /// The name of the shape a type parameter is limited to.
+    fn shape_limit_name(&self, type_parameter: &str) -> Option<String> {
+        self.shape_limits
+            .get(type_parameter)
+            .and_then(|d| d.name.as_ref())
+            .map(|n| n.text.clone())
+    }
+
+    /// A call of a function that a type parameter's shape asks for (SPEC.md
+    /// §7.24.3); `None` when no argument is of such a type.
+    pub(super) fn limit_call(
+        &mut self,
+        cx: &Cx<'_, 'a>,
+        scope: &Scope<'_>,
+        name: &Name,
+        args: &[ValueExpr],
+    ) -> Option<Typed> {
+        let peeked: Vec<Option<Ty>> = args
+            .iter()
+            .map(|a| self.peek(cx, scope, a).map(|t| t.erased()))
+            .collect();
+        peeked
+            .iter()
+            .flatten()
+            .find(|t| matches!(t, Ty::ValueRef(n) if self.shape_limits.contains_key(n)))?;
+        let types: Option<Vec<Ty>> = peeked.iter().cloned().collect();
+        let found = types.and_then(|types| self.asked_of_limit(false, &name.text, &types))?;
+        for arg in args {
+            self.infer(cx, scope, arg, true);
+        }
+        Some(Typed {
+            ty: found.result,
+            expr: None,
+        })
+    }
+
+    /// The type a call of one of several functions of a name has, without
+    /// checking it.
+    pub(super) fn peek_overload(
+        &self,
+        cx: &Cx<'_, 'a>,
+        scope: &Scope<'_>,
+        name: &str,
+        args: &[ValueExpr],
+    ) -> Option<Ty> {
+        let types: Vec<Ty> = args
+            .iter()
+            .map(|a| self.peek(cx, scope, a).or_else(|| natural(a)))
+            .collect::<Option<_>>()?;
+        self.find_function(cx, name, &types)?.result
+    }
+
+    /// The operators of the program that the standard library also writes
+    /// once for a shape their types fit: each is proved to give what that
+    /// one gives (SPEC.md §7.24.4).
+    pub(super) fn agreements(&mut self, cx: &Cx<'_, 'a>, declared: &[(&'a str, &'a Function)]) {
+        if self.standard {
+            return;
+        }
+        for (path, function) in declared {
+            let Some(operator) = &function.operator else {
+                continue;
+            };
+            if !function.type_parameters.is_empty() || function.has_broken_members {
+                continue;
+            }
+            let Some(signature) = cx.signatures.get(function.name.text.as_str()) else {
+                continue;
+            };
+            let Some(params) = signature
+                .params
+                .iter()
+                .cloned()
+                .collect::<Option<Vec<Ty>>>()
+            else {
+                continue;
+            };
+            let names: Vec<&str> = function
+                .params
+                .iter()
+                .map(|p| p.name.text.as_str())
+                .collect();
+            let requires: Vec<&ValueExpr> = function.requires.iter().map(|(_, e)| e).collect();
+            self.agreement(
+                cx,
+                path,
+                &function.name.text,
+                (&operator.text, operator.span),
+                &names,
+                params,
+                &requires,
+            );
+        }
+    }
+
+    /// The rule that the operator `name`, `symbol` on parameters of the
+    /// types `params`, gives what the standard library writes once for a
+    /// shape those types fit: for all values of its parameters for which
+    /// its `requires` hold, as `(a > b) = (b < a)`. Nothing when no such
+    /// operator is written.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn agreement(
+        &mut self,
+        cx: &Cx<'_, 'a>,
+        path: &str,
+        name: &str,
+        (symbol, span): (&str, Span),
+        names: &[&str],
+        params: Vec<Ty>,
+        requires: &[&ValueExpr],
+    ) {
+        let Some(first) = params.first().cloned() else {
+            return;
+        };
+        if params.iter().any(|p| *p != first) {
+            return;
+        }
+        let template = self
+            .library
+            .of_shape(symbol, params.len())
+            .find(|(shape, ..)| {
+                self.shape_decl(shape)
+                    .is_some_and(|decl| self.misfit(cx, &first, decl, 0).is_empty())
+            })
+            .map(|(shape, _, template)| (shape.to_string(), template));
+        let Some((shape, template)) = template else {
+            return;
+        };
+        let operands: Vec<ValueExpr> = names.iter().map(|n| name_expr(n, span)).collect();
+        let own = operator_expr(symbol, operands.clone(), span);
+        let refs: Vec<&ValueExpr> = operands.iter().collect();
+        let written = template.apply(&refs, span, span);
+        let group = |e: ValueExpr| ValueExpr {
+            kind: ValueExprKind::Group(Box::new(e)),
+            span,
+        };
+        let mut rule = operator_expr("=", vec![group(own), group(written)], span);
+        let requires = requires
+            .iter()
+            .map(|e| group((*e).clone()))
+            .reduce(|a, b| operator_expr("and", vec![a, b], span));
+        if let Some(requires) = requires {
+            rule = operator_expr("implies", vec![requires, group(rule)], span);
+        }
+        let scope = Scope {
+            path,
+            names: "a parameter of the operator",
+            params: names
+                .iter()
+                .zip(&params)
+                .map(|(n, t)| (*n, Some(t.clone())))
+                .collect(),
+            lets: Vec::new(),
+            vars: Default::default(),
+        };
+        self.sites.clear();
+        self.refine_sites.clear();
+        let before = self.out.len();
+        let typed = self.check(cx, &scope, &rule, &Ty::Bool);
+        if let (Some(expr), true) = (typed.expr, self.out.len() == before) {
+            self.sites.push(span);
+            self.agreements.push(crate::run::Agreement {
+                path: path.to_string(),
+                name: name.to_string(),
+                shape,
+                names: names.iter().map(|n| n.to_string()).collect(),
+                params,
+                expr,
+                site: self.sites.len() - 1,
+                sites: std::mem::take(&mut self.sites),
+            });
+        }
+        self.sites.clear();
+        self.refine_sites.clear();
+    }
+}
+
+impl Checker<'_> {
+    /// For each operator the standard library declares for its own types
+    /// and also writes once for a shape those types fit, the rule that
+    /// the two give the same (SPEC.md §7.24.4): `>` on `Int` is `b < a`.
+    pub(crate) fn standard_agreements(&mut self) {
+        let signatures = HashMap::new();
+        let overloads = HashMap::new();
+        let requires = Default::default();
+        let broken = Default::default();
+        let cx = Cx {
+            signatures: &signatures,
+            overloads: &overloads,
+            requires: &requires,
+            broken: &broken,
+            operators: &[],
+        };
+        let library = self.library;
+        let first = entia_diagnostics::Position { line: 1, column: 1 };
+        let start = Span {
+            start: first,
+            end: first,
+        };
+        for declaration in &library.declarations {
+            let crate::standard::Kind::Operator { symbol, params, .. } = &declaration.kind else {
+                continue;
+            };
+            let names: Vec<&str> = ["a", "b"].into_iter().take(params.len()).collect();
+            self.agreement(
+                &cx,
+                declaration.path,
+                &declaration.name,
+                (symbol, start),
+                &names,
+                params.clone(),
+                &[],
+            );
+        }
+    }
+}
+
+/// The functions of the program by the name a call uses: one name for
+/// several, each in a file named after it and its parameter types
+/// (SPEC.md §7.24.5).
+pub(super) fn overloads<'a>(
+    declared: &[(&'a str, &'a Function)],
+) -> HashMap<&'a str, Vec<&'a str>> {
+    let mut out: HashMap<&'a str, Vec<&'a str>> = HashMap::new();
+    for (_, function) in declared {
+        if function.operator.is_some() {
+            continue;
+        }
+        let name = function.name.text.as_str();
+        out.entry(called_name(name)).or_default().push(name);
+    }
+    out
+}
+
+/// Whether the signature has type parameters limited by a shape.
+pub(super) fn limited(signature: &Signature) -> bool {
+    signature.shapes.iter().any(Option::is_some)
+}

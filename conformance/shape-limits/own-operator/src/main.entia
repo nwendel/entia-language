@@ -1,0 +1,9 @@
+function main(): Bool {
+    let light := Weight {
+        grams := 5
+    }
+    let heavy := Weight {
+        grams := 9
+    }
+    return heavy > light and heavy >= light
+}

@@ -53,7 +53,9 @@ and `for each` loops in functions, with loop invariants; try
 [examples/operators](examples/operators)), and X7 (the built-in types and
 operators written in Entia; read [standard](standard)), and X8 (type
 parameters, `function pick<Item: Type>(...)`; try
-[examples/generics](examples/generics)). See [PLAN.md](PLAN.md),
+[examples/generics](examples/generics)), and X12 (shapes that ask for
+operators and functions, `<Item: Ordered>`; try
+[examples/ordered](examples/ordered)). See [PLAN.md](PLAN.md),
 [SPEC.md](SPEC.md), and [docs/AUTHORING.md](docs/AUTHORING.md).
 
 ## Using the `entia` tool

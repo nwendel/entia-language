@@ -33,7 +33,9 @@ range of integers in functions, with loop invariants (§7.17.2, §7.19.7),
 written in Entia with `intrinsic` (§7.21), **X8** type parameters on
 functions: `function pick<Item: Type>(...)` (§7.22), **X11** the
 compiler reads its types, operators and functions from `standard`
-(§7.21.4).
+(§7.21.4), **X12** shapes that ask for operators and functions, shapes as
+limits of type parameters, `Ordered`, and functions that share a name
+(§7.24).
 
 Naming (Niklas, 2026-11-30): an **aggregate** is the unit that is loaded,
 saved and checked as a whole; it has its own file, its actions and its
@@ -144,7 +146,10 @@ value_decl    = "value" UpperName [ "refines" type ]           (* refines: X10, 
 value_member  = field
               | "invariants" "{" value_rule NL { value_rule NL } "}" ;  (* X3, §7.19.1 *)
 value_rule    = lowerName ":" expression ;
-shape_decl    = "shape" UpperName "{" { field NL } "}" ;
+shape_decl    = "shape" UpperName "{" { shape_member NL } "}" ;
+shape_member  = field
+              | "operator" String params ":" type                (* X12, §7.24.1 *)
+              | "function" lowerName params ":" type ;           (* X12, §7.24.1 *)
 entity_decl   = "entity" UpperName "{" { entity_member NL } "}" ;   (* E5, §7.14.1 *)
 entity_member = field | state_dim | invariants ;               (* invariants: E6, §7.14.8 *)
 aggregate_decl   = "aggregate" UpperName "{" { aggregate_member NL } "}" ;
@@ -1671,6 +1676,9 @@ As of X8, with type parameters (§7.22):
   "<>"<Item: Value>(a: Item, b: Item): Bool` with the body `return not (a
   = b)`, in `Item.notEqual.Item.entia`.
 
+As of X12 (§7.24): the shape `Ordered`, and `>`, `<=` and `>=` for every
+type that fits it, each with a body (§7.24.4).
+
 In the standard library an operator may have type parameters and may be
 `=` or `<>`; in a program neither (§7.22.2, §7.20.1).
 
@@ -1739,7 +1747,8 @@ limits are the built-in types that name the concepts:
   construct `type parameter limited to an entity`, at the limit, until
   functions take entities.
 
-Any other limit is `E0257 unknown-limit`, at the limit.
+A limit may also be a shape, of the program or of the standard library
+(§7.24.2). Any other limit is `E0257 unknown-limit`, at the limit.
 
 7.22.2 **Their names.** A type parameter is known in its function only:
 in the types of the parameters, in the result type and, through them, in
@@ -1796,7 +1805,9 @@ only when two are equal), so every generic function is also
 there with `String` for each of them, used or not: its rules, the rules
 of what it calls, and that it ends (§7.19.6) are proved for every type. A
 diagnostic of a proof names the function as declared (`pick`, also in
-`rule.of`), and one that several uses share is reported once.
+`rule.of`), and one that several uses share is reported once. A function
+with a type parameter limited by a shape is proved for each list of
+types it is used with only (§7.24.3).
 
 7.23 **Refinements (decided 2026-12-09, X10).** A **refinement** is a
 value that *is* another value with rules added: every `PositiveInt` is an
@@ -1905,6 +1916,128 @@ the length of a text that comes in.
 from a literal (`E0900`, construct `refinement in a command`, at the
 literal), as for a value with invariants (§7.19.5). Text outside the program is not checked against a
 refinement yet (PLAN.md X3 (e)).
+
+7.24 **Shapes that ask for operators and functions (decided 2026-12-09,
+X12).** A shape may list, beside fields, operators and functions that a
+type must have. Such a shape limits a type parameter, so that a generic
+function can use them on a type it does not name.
+
+```entia
+// standard/Ordered.entia
+shape Ordered {
+    operator "<"(a: Self, b: Self): Bool
+}
+
+// largest.entia
+function largest<Item: Ordered>(a: Item, b: Item): Item {
+    if a >= b {
+        return a
+    }
+    return b
+}
+```
+
+Every type with `<` fits `Ordered`: `Int`, `Decimal`, and a value of the
+program that declares `operator "<"`. Nothing is declared on the type.
+
+7.24.1 **What a shape asks for.** A member of a shape is a field
+(§7.18.1), `operator "op"(params): Type`, or `function name(params):
+Type`; the last two have no body (`E0100` at a `{`). In their types
+`Self` is the type that fits; `Self` is a word only there, and only as a
+whole type (`List<Self>` is `E0900`, construct `Self inside another
+type`). The operator is one of §7.20.1 (`E0253`), with its number of
+operands (§7.20.3, `E0254`). At least one parameter is `Self`: otherwise
+`E0261 without-self`, at the quoted operator or the name. The other
+types follow §5.2.
+
+7.24.2 **Only a limit.** A shape that asks for an operator or a
+function, and every shape of the standard library, is not the type of a
+parameter (`E0250`, at the name): the function would not know which
+operator to use. It is written as the limit of a type parameter, `<Item:
+Ordered>`, where a shape with only fields may be written too. A program
+cannot declare a shape named like one of the standard library (`E0200`).
+
+7.24.3 **What fits, and what the body may do.** A type fits a shape when
+
+- it has every field of the shape, as in §7.18.3;
+- for every operator the shape asks for, with the type in place of
+  `Self`: the operator exists for those operand types (declared by the
+  program, declared by the standard library, or written once for a shape
+  the type fits, §7.24.4), gives exactly the result type asked for, and
+  states no `requires`;
+- for every function the shape asks for, likewise: a function of that
+  name for those parameter types (§7.24.5).
+
+A use of a generic function with a type that does not fit is `E0226`, at
+the name of the function, saying what the type lacks.
+
+In the body of the function a type parameter limited by a shape has the
+fields of the shape (read-only, §7.18.4), the operators and functions
+the shape asks for, with the results it states, what is written once
+for a shape that the limit itself fits (so `>=` with `Ordered`), and `=`
+and `<>` (as with the limit `Value`). Any other operator on it is
+`E0255`, at the operator. In the run form the function exists once for
+each list of types it is used with (§7.22.5), where each operator and
+function is the one of that type. What §7.19 proves is proved for each
+of those; there is no proof for all types, since no type stands for
+every type that fits (§7.22.6).
+
+7.24.4 **Written once for a shape.** The standard library declares
+
+```entia
+operator ">"<Item: Ordered>(a: Item, b: Item): Bool {
+    return b < a
+}
+```
+
+and likewise `<=` as `not (b < a)` and `>=` as `not (a < b)`. A use of
+such an operator whose operands have one type that fits the shape, and
+for which no operator is declared for exactly those types, is checked as
+the body with the operands in place of the parameters (§7.21.4).
+
+**A type's own operator wins.** A program may declare the operator for
+its type (`operator ">"(a: Weight, b: Weight): Bool`), for instance to
+compute it faster; a use on that type is then a use of that operator
+(§7.20.4). It must mean the same: for all values of its parameters for
+which its `requires` hold, it is proved to give what the body written
+for the shape gives. When that can be false it is `E0310`, at the quoted
+operator, with example values; when it is not proved, `E0311`. The rule
+has kind `agrees`, the shape as its name, and the operator as `of`
+(§10.1). `>`, `<=` and `>=` on `Int` and on `Decimal` are such operators
+of the standard library itself: they stay `intrinsic`, and a test of the
+compiler proves them equal to the bodies above.
+
+When the type does not fit the shape and has no operator of its own, the
+use is `E0255`, at the operator, saying what the type lacks.
+
+A program cannot yet declare an operator with type parameters (`E0900`,
+§7.22.2).
+
+7.24.5 **Functions that share a name.** Several functions may have one
+name when each is for other parameter types. Each is in a file named
+after the function and the types of its parameters, as an operator is
+(§7.20.2): `function describe(of: Money): String` in
+`describe.Money.entia`, `function describe(of: Int): String` in
+`describe.Int.entia`. The name of such a function, in `rule.of` and in
+the run form, is that of its file without `.entia`.
+
+A call `describe(x)` is matched by the types of its arguments: an
+argument that is not a literal has its own type, a literal is read as on
+its own (§7.20.4). No function for those types is `E0247`, at the name,
+naming the types. A function named `describe` in `describe.entia` beside
+these is `E0200`, at its name: all of them are named after their types,
+or there is one. Such a function has at least one parameter, no type
+parameters, and no `List` or `Option` as the whole type of a parameter
+(`E0900`); it is not named like a function of the standard library
+(`E0200`). Functions that share a name must not call each other in a
+cycle (`E0248`, §7.20.5).
+
+7.24.6 **Nothing new when the program runs.** Shapes, limits, and the
+choice of operator or function are settled when the program is checked.
+Core, the code generator and the reference executor see calls of named
+functions and the built-in operators, as before. **[Lean: nothing new
+reaches Core]** The proof of §7.24.4 is the prover's (§7.19.4, trusted
+as stated there).
 
 ## 8. Formatting
 
@@ -2159,6 +2292,7 @@ report new diagnostics (for example `E0300` with a different path, §7.12.6).
 | E0257 | unknown-limit | 7.22.1 | X8 |
 | E0258 | type-parameter-not-in-parameters | 7.22.2 | X8 |
 | E0260 | invalid-refinement | 7.23.1 | X10 |
+| E0261 | without-self | 7.24.1 | X12 |
 | E0300 | invariant-violated | 7.8 | E2 |
 | E0310 | rule-broken | 7.19.3 | X3 |
 | E0311 | cannot-prove | 7.19.3 | X3 |

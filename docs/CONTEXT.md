@@ -1118,6 +1118,44 @@ taken as yes to both the step and the brackets. Claude's picks:
   what the run form and the proofs show, so it waits for the "`<` gives
   `>`" choice (a limit meaning "has `<`").
 
+**X12 as built (2026-12-09)** — shapes that ask for operators and
+functions (SPEC §7.24, `examples/ordered`). Decided by Niklas:
+
+- **A shape may list operators and functions**, like an interface:
+  `shape Ordered { operator "<"(a: Self, b: Self): Bool }`. Any type
+  with `<` fits; nothing is declared on the type. He chose this over
+  naming the operator in the limit (`<Item: Value with "<">`).
+- **A shape is a limit of a type parameter**: `<Item: Ordered>`.
+- **`Ordered` lists only `<`**; `standard` writes `>`, `<=`, `>=` once
+  for every `Ordered`. He asked "why not force all four?": that repeats
+  four near-identical operators per type and lets them disagree.
+- **A type may still declare its own `>`** (his point: speed). It wins
+  for that type and is proved to give what the one in `standard` gives.
+- **Functions may share a name**, each for other parameter types, the
+  file named after them: `describe.Money.entia` (his pick on a card),
+  so that a shape can ask for `function describe(of: Self): String`.
+  He has since decided a new file naming for everything
+  (`describe.function.Money.entia`); a separate piece of work renames
+  the files.
+
+Claude's picks:
+
+- `Self` only as a whole type; at least one parameter is `Self`.
+- A shape that asks for something is only a limit, never a parameter
+  type: there the function would have to find the operator at run time.
+- An operator with `requires` does not fit (the shape cannot state the
+  rule yet). So `Money` with `sameCurrency` on `<` is not `Ordered`; a
+  shape that carries rules is the next step if that is wanted.
+- A limit by a shape also allows `=` and `<>`.
+- `>`, `<=`, `>=` on `Int` and `Decimal` stay `intrinsic` (they are the
+  first "own operator for speed"), and a compiler test proves them equal
+  to the bodies in `standard`.
+- A generic function limited by a shape is proved for each use, not for
+  all types.
+- Not done: operators with type parameters in a program (`E0900`);
+  shapes with type parameters; `Self` inside `List<...>`; rules in
+  shapes.
+
 ### Refinements: `refines` (decided 2026-12-09, implemented in X10)
 
 Niklas asked for "type specializations" and chose the word: `value

@@ -439,6 +439,25 @@ pub struct Invariant {
     pub sites: Vec<Span>,
 }
 
+/// An operator of the program for types that fit a shape for which the
+/// standard library writes that operator once (SPEC.md §7.24.4): `expr`,
+/// over the operator's parameters, says that the two give the same, and
+/// is proved. Only the proofs read it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Agreement {
+    pub path: String,
+    /// The operator of the program, by its name.
+    pub name: String,
+    pub shape: String,
+    /// The names and types of the operator's parameters.
+    pub names: Vec<String>,
+    pub params: Vec<Ty>,
+    pub expr: Expr,
+    /// The place of the rule among `sites`: the quoted operator.
+    pub site: usize,
+    pub sites: Vec<Span>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize)]
 pub struct Program {
     pub values: Vec<ValueDecl>,
@@ -450,6 +469,8 @@ pub struct Program {
     pub invariants: Vec<Invariant>,
     /// The refinements, in path order (SPEC.md §7.23): only the proofs
     /// read them.
+    #[serde(skip)]
+    pub agreements: Vec<Agreement>,
     #[serde(skip)]
     pub refinements: Vec<core::Refinement>,
     /// The field types of the values and then the shapes, as in `values`
@@ -477,6 +498,7 @@ pub fn elaborate(files: &[File<'_>]) -> Program {
         commands: Vec::new(),
         functions: Vec::new(),
         invariants: Vec::new(),
+        agreements: Vec::new(),
         refinements: Vec::new(),
         value_fields: Vec::new(),
     };
@@ -547,6 +569,7 @@ pub fn elaborate(files: &[File<'_>]) -> Program {
     let typed = crate::typed_functions(files);
     program.functions = typed.functions;
     program.invariants = typed.invariants;
+    program.agreements = typed.agreements;
     program.refinements = typed.refinements;
     program.value_fields = typed.value_fields;
     program

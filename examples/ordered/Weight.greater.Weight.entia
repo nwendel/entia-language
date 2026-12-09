@@ -1,0 +1,4 @@
+/// Written out though `standard` would give it: proved to mean `b < a`.
+operator ">"(a: Weight, b: Weight): Bool {
+    return a.grams > b.grams
+}

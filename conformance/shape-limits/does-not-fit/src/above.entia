@@ -1,0 +1,3 @@
+function above(a: Money, b: Money): Bool {
+    return a > b
+}

@@ -1,0 +1,3 @@
+function label<Item: Described>(item: Item): String {
+    return describe(item)
+}

@@ -1,0 +1,10 @@
+function main(): Bool {
+    let weight := Weight {
+        grams := 5
+    }
+    let parcel := Parcel {
+        name := "books"
+        weight := weight
+    }
+    return label(weight) = "a weight" and label(parcel) = "books" and label(7) = describe(1) and describe(parcel.weight) = "a weight" and sameName(parcel)
+}

@@ -1,0 +1,3 @@
+function first(a: Ordered, b: Ordered): Bool {
+    return true
+}

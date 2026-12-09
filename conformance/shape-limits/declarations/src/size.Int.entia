@@ -1,0 +1,3 @@
+function size(of: Int): Int {
+    return of
+}

@@ -1,0 +1,3 @@
+function describe(of: Weight): String {
+    return "a weight"
+}

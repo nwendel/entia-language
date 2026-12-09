@@ -50,6 +50,8 @@ fn checker_with<'a>(library: &'static standard::Library) -> Checker<'a> {
         limits: HashMap::new(),
         type_parameters: HashMap::new(),
         witnessing: None,
+        agreements: Vec::new(),
+        shape_limits: HashMap::new(),
         unusable: HashSet::new(),
         instances: Vec::new(),
         instance_base: 0,
@@ -94,6 +96,7 @@ pub(crate) fn typed_functions(files: &[File<'_>]) -> TypedProgram {
     TypedProgram {
         functions,
         invariants: std::mem::take(&mut checker.invariants),
+        agreements: std::mem::take(&mut checker.agreements),
         refinements,
         value_fields,
     }
@@ -103,6 +106,7 @@ pub(crate) fn typed_functions(files: &[File<'_>]) -> TypedProgram {
 pub(crate) struct TypedProgram {
     pub(crate) functions: Vec<run::Function>,
     pub(crate) invariants: Vec<run::Invariant>,
+    pub(crate) agreements: Vec<run::Agreement>,
     pub(crate) refinements: Vec<core::Refinement>,
     pub(crate) value_fields: Vec<Vec<core::Ty>>,
 }
@@ -131,6 +135,19 @@ pub(crate) fn check_standard(
     checker.declare(files);
     let functions = checker.functions(files);
     (checker.out, functions)
+}
+
+/// A program of nothing but the rules that the operators of the standard
+/// library for its own types give what it writes once for a shape those
+/// types fit (SPEC.md §7.24.4); a test proves them.
+pub fn standard_agreements() -> run::Program {
+    let mut checker = checker();
+    checker.standard_agreements();
+    assert!(checker.out.is_empty(), "{:#?}", checker.out);
+    run::Program {
+        agreements: std::mem::take(&mut checker.agreements),
+        ..Default::default()
+    }
 }
 
 pub fn check(files: &[File<'_>]) -> Vec<Diagnostic> {
@@ -192,12 +209,18 @@ struct Checker<'a> {
     /// are declared as shapes without fields meanwhile. `true` for the
     /// limit `Value`.
     limits: HashMap<String, bool>,
+    /// The type parameters among `limits` whose limit is a shape, with the
+    /// shape (SPEC.md §7.24.3).
+    shape_limits: HashMap<String, &'a Decl>,
     /// What the type parameters stand for in the use of a function that is
     /// being typed (SPEC.md §7.22.5).
     type_parameters: HashMap<String, core::Ty>,
     /// The generic function whose body is being checked for
     /// every type.
     witnessing: Option<String>,
+    /// The operators of the program that are proved to agree with what
+    /// the standard library writes once for a shape (SPEC.md §7.24.4).
+    agreements: Vec<run::Agreement>,
     /// The generic functions that have a diagnostic: their
     /// uses are not typed.
     unusable: HashSet<String>,
@@ -355,13 +378,24 @@ impl<'a> Checker<'a> {
                 self.unknown_ok.insert(file_stem(file.path).to_string());
                 continue;
             };
-            if self.library.is_type(&name.text) {
+            if self.library.is_type(&name.text)
+                || (!self.standard && self.library.shape(&name.text).is_some())
+            {
                 self.report(
                     Diagnostic::new(
                         Code::DuplicateDeclaration,
                         file.path,
                         name.span,
-                        format!("`{}` is a built-in type and cannot be declared", name.text),
+                        match self.library.is_type(&name.text) {
+                            true => {
+                                format!("`{}` is a built-in type and cannot be declared", name.text)
+                            }
+                            false => format!(
+                                "`{}` is a shape of the standard library and cannot be \
+                                 declared again",
+                                name.text
+                            ),
+                        },
                     )
                     .with_found(name.text.clone()),
                 );
@@ -545,6 +579,7 @@ impl<'a> Checker<'a> {
         let aggregate = decl.kind == DeclKind::Aggregate;
         self.keys(path, decl);
         if decl.kind == DeclKind::Shape {
+            self.shape_signatures(path, decl);
             for dimension in &decl.dimensions {
                 self.report(Diagnostic::new(
                     Code::StateInValue,

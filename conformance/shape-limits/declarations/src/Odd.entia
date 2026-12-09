@@ -1,0 +1,5 @@
+shape Odd {
+    operator "%"(a: Self, b: Self): Self
+    operator "<"(a: Self): Bool
+    function count(n: Int): Int
+}

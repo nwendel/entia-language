@@ -61,6 +61,12 @@ enum Goal {
         name: String,
         first: bool,
     },
+    /// An operator of the program gives what the standard library writes
+    /// once for the shape its types fit (SPEC.md §7.24.4).
+    Agrees {
+        function: String,
+        shape: String,
+    },
 }
 
 struct Obligation {
@@ -1115,6 +1121,14 @@ enum Body<'p> {
     Expr(&'p Expr),
     /// The function with this index.
     Function(usize),
+    /// A rule that is itself to be proved, at this site: an operator
+    /// agrees with the one written for a shape (SPEC.md §7.24.4).
+    Agrees {
+        expr: &'p Expr,
+        site: usize,
+        function: &'p str,
+        shape: &'p str,
+    },
 }
 
 fn prove_subject(program: &Program, subject: &Subject<'_>, out: &mut Vec<Diagnostic>) {
@@ -1133,11 +1147,11 @@ fn prove_subject(program: &Program, subject: &Subject<'_>, out: &mut Vec<Diagnos
     let mut env = Env {
         params,
         lets: match subject.body {
-            Body::Expr(_) => Vec::new(),
+            Body::Expr(_) | Body::Agrees { .. } => Vec::new(),
             Body::Function(k) => vec![None; program.functions[k].let_types.len()],
         },
         function: match subject.body {
-            Body::Expr(_) => None,
+            Body::Expr(_) | Body::Agrees { .. } => None,
             Body::Function(k) => Some(&program.functions[k]),
         },
     };
@@ -1151,6 +1165,24 @@ fn prove_subject(program: &Program, subject: &Subject<'_>, out: &mut Vec<Diagnos
     match subject.body {
         Body::Expr(body) => {
             unit.eval(&env, body, Some(&[]));
+        }
+        Body::Agrees {
+            expr,
+            site,
+            function,
+            shape,
+        } => {
+            let term = unit.boolean(&env, expr, Some(&[]));
+            unit.obligations.push(Obligation {
+                site,
+                goal: Goal::Agrees {
+                    function: function.to_string(),
+                    shape: shape.to_string(),
+                },
+                path: Vec::new(),
+                term,
+                approximate: unit.approximate,
+            });
         }
         Body::Function(k) => {
             unit.stack.push(k);
@@ -1194,6 +1226,10 @@ fn prove_subject(program: &Program, subject: &Subject<'_>, out: &mut Vec<Diagnos
                 "after a round, the invariant `{name}` of the loop in {}",
                 function_text(function)
             ),
+            Goal::Agrees { function, shape } => format!(
+                "{} gives what the standard library gives for every `{shape}`",
+                function_text(function)
+            ),
         };
         let rule = match &obligation.goal {
             Goal::Invariant { value, name } => Rule {
@@ -1211,7 +1247,13 @@ fn prove_subject(program: &Program, subject: &Subject<'_>, out: &mut Vec<Diagnos
                 name: name.clone(),
                 of: declared_name(function).to_string(),
             },
+            Goal::Agrees { function, shape } => Rule {
+                kind: "agrees",
+                name: shape.clone(),
+                of: declared_name(function).to_string(),
+            },
         };
+        let agrees = matches!(obligation.goal, Goal::Agrees { .. });
         let span = subject.sites[obligation.site];
         match solve(&script) {
             Answer::Proved => {}
@@ -1222,9 +1264,14 @@ fn prove_subject(program: &Program, subject: &Subject<'_>, out: &mut Vec<Diagnos
                     .map(|v| format!("{} = {}", v.name, v.value))
                     .collect::<Vec<_>>()
                     .join(", ");
-                let message = match example.is_empty() {
-                    true => format!("{what} does not hold here"),
-                    false => format!("{what} does not hold here when {example}"),
+                let message = match (agrees, example.is_empty()) {
+                    (true, true) => what.replacen(" gives ", " does not give ", 1),
+                    (true, false) => format!(
+                        "{} when {example}",
+                        what.replacen(" gives ", " does not give ", 1)
+                    ),
+                    (false, true) => format!("{what} does not hold here"),
+                    (false, false) => format!("{what} does not hold here when {example}"),
                 };
                 let mut diagnostic = Diagnostic::new(Code::RuleBroken, subject.path, span, message);
                 if !example.is_empty() {
@@ -1232,6 +1279,18 @@ fn prove_subject(program: &Program, subject: &Subject<'_>, out: &mut Vec<Diagnos
                 }
                 out.push(diagnostic.with_rule(rule, values));
             }
+            Answer::Broken(_) | Answer::Unknown if agrees => out.push(
+                Diagnostic::new(
+                    Code::CannotProve,
+                    subject.path,
+                    span,
+                    format!(
+                        "cannot prove that {what}; an operator that is also written once \
+                         for a shape must give the same"
+                    ),
+                )
+                .with_rule(rule, Vec::new()),
+            ),
             Answer::Broken(_) | Answer::Unknown => out.push(
                 Diagnostic::new(
                     Code::CannotProve,
@@ -1290,6 +1349,29 @@ pub fn prove(program: &Program) -> Vec<Diagnostic> {
         };
         prove_subject(program, &subject, &mut out);
     }
+    for agreement in &program.agreements {
+        let names: Vec<String> = (0..agreement.params.len())
+            .map(|k| agreement.names.get(k).cloned().unwrap_or_default())
+            .collect();
+        let subject = Subject {
+            path: &agreement.path,
+            sites: &agreement.sites,
+            params: names
+                .iter()
+                .map(String::as_str)
+                .zip(&agreement.params)
+                .collect(),
+            requires: &[],
+            refine_sites: &[],
+            body: Body::Agrees {
+                expr: &agreement.expr,
+                site: agreement.site,
+                function: &agreement.name,
+                shape: &agreement.shape,
+            },
+        };
+        prove_subject(program, &subject, &mut out);
+    }
     out.sort_by(|a, b| (&a.file, a.span.start).cmp(&(&b.file, b.span.start)));
     // A generic function is proved once for each list of
     // types it is used with (SPEC.md §7.22.6): what does not hold in
@@ -1307,6 +1389,28 @@ pub fn prove(program: &Program) -> Vec<Diagnostic> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `>`, `<=` and `>=` on `Int` and on `Decimal` are the compiler's,
+    /// and give what the standard library writes once for every
+    /// `Ordered` (SPEC.md §7.24.4).
+    #[test]
+    fn the_operators_of_the_standard_library_agree() {
+        let program = entia_check::standard_agreements();
+        let names: Vec<&str> = program.agreements.iter().map(|a| a.name.as_str()).collect();
+        assert_eq!(
+            names,
+            [
+                "Decimal.atLeast.Decimal",
+                "Decimal.atMost.Decimal",
+                "Decimal.greater.Decimal",
+                "Int.atLeast.Int",
+                "Int.atMost.Int",
+                "Int.greater.Int",
+            ]
+        );
+        let diagnostics = prove(&program);
+        assert!(diagnostics.is_empty(), "{diagnostics:#?}");
+    }
 
     #[test]
     fn model_values_are_read() {

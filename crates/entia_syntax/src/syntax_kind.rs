@@ -44,6 +44,9 @@ pub enum SyntaxKind {
     ValueDecl,
     /// `shape Name { fields }` (SPEC.md §7.18).
     ShapeDecl,
+    /// `operator "<"(a: Self, b: Self): Bool` or `function name(of: Self):
+    /// Type` in a shape (SPEC.md §7.24.1).
+    ShapeSignature,
     AggregateDecl,
     EntityDecl,
     /// A declaration of a reserved kind (SPEC.md §9).
@@ -189,7 +192,7 @@ pub enum SyntaxKind {
     Error,
 }
 
-const ALL: [SyntaxKind; 116] = {
+const ALL: [SyntaxKind; 117] = {
     use SyntaxKind::*;
     [
         Whitespace,
@@ -227,6 +230,7 @@ const ALL: [SyntaxKind; 116] = {
         SourceFile,
         ValueDecl,
         ShapeDecl,
+        ShapeSignature,
         AggregateDecl,
         EntityDecl,
         UnsupportedDecl,

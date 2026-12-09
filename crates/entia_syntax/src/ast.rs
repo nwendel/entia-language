@@ -198,6 +198,8 @@ pub struct Decl {
     pub value_invariants: Vec<ValueInvariant>,
     /// `refines Base` after the name of a value (SPEC.md §7.23).
     pub refines: Option<TypeRef>,
+    /// The operators and functions a shape asks for (SPEC.md §7.24.1).
+    pub signatures: Vec<ShapeSignature>,
     /// Some member had a syntax error and was dropped.
     pub has_broken_members: bool,
 }
@@ -508,6 +510,28 @@ pub fn operator_word(symbol: &str) -> Option<&'static str> {
     })
 }
 
+/// The name of a function that shares its name with others, as its file
+/// is named: the name and the types of its parameters,
+/// `describe.Money` (SPEC.md §7.24.5). A function without parameters has
+/// no such name.
+pub fn function_file_name(name: &str, params: &[Param]) -> String {
+    if params.is_empty() {
+        return String::new();
+    }
+    let mut out = name.to_string();
+    for param in params {
+        out.push('.');
+        out.push_str(&param.ty.name.text);
+    }
+    out
+}
+
+/// The name a call uses for a function: `describe` for
+/// `describe.Money` (SPEC.md §7.24.5).
+pub fn called_name(name: &str) -> &str {
+    name.split('.').next().unwrap_or(name)
+}
+
 /// The name of an operator's file without `.entia`: `Money.plus.Money`
 /// for two operands, `minus.Money` for one (SPEC.md §7.20.2).
 pub fn operator_file_name(symbol: &str, params: &[Param]) -> String {
@@ -747,6 +771,19 @@ impl Statement {
     }
 }
 
+/// `operator "<"(a: Self, b: Self): Bool` or `function name(of: Self):
+/// Type` in a shape (SPEC.md §7.24.1). `Self` stands for the type that
+/// fits the shape.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ShapeSignature {
+    /// `true` for an operator.
+    pub operator: bool,
+    /// The operator between the quotes, or the name of the function.
+    pub name: Name,
+    pub params: Vec<Param>,
+    pub result: TypeRef,
+}
+
 /// `Item: Type`: a type parameter and its limit (SPEC.md §7.22.1).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TypeParameter {
@@ -808,8 +845,16 @@ pub struct IntrinsicType {
 }
 
 pub fn lower(root: &SyntaxNode, text: &str) -> SourceFile {
+    lower_named(root, text, "")
+}
+
+/// `lower` of a file named `stem.entia`: a function in a file named
+/// after it and the types of its parameters, `describe.Money.entia`, is
+/// one of several functions of that name (SPEC.md §7.24.5).
+pub fn lower_named(root: &SyntaxNode, text: &str, stem: &str) -> SourceFile {
     let index = LineIndex::new(text);
     let lower = Lower {
+        stem,
         index: &index,
         broken: std::cell::Cell::new(false),
     };
@@ -895,6 +940,7 @@ fn tokens(node: &SyntaxNode) -> impl Iterator<Item = SyntaxToken> {
 }
 
 struct Lower<'a> {
+    stem: &'a str,
     index: &'a LineIndex<'a>,
     /// A body member of the action being lowered was dropped.
     broken: std::cell::Cell<bool>,
@@ -944,6 +990,7 @@ impl Lower<'_> {
                 .children()
                 .find(|n| n.kind() == SyntaxKind::Type)
                 .and_then(|n| self.type_ref(&n)),
+            signatures: Vec::new(),
             has_broken_members: false,
         };
         // The rules of an `invariants` block are members like the others.
@@ -974,6 +1021,10 @@ impl Lower<'_> {
                         _ => decl.has_broken_members = true,
                     }
                 }
+                SyntaxKind::ShapeSignature => match self.shape_signature(&child) {
+                    Some(signature) => decl.signatures.push(signature),
+                    None => decl.has_broken_members = true,
+                },
                 SyntaxKind::Error => decl.has_broken_members = true,
                 _ => {}
             }
@@ -1020,23 +1071,16 @@ impl Lower<'_> {
             Some(operator) => operator.clone(),
             None => self.nth_name(node, usize::from(intrinsic.is_some()))?,
         };
-        let params = node
-            .children()
-            .find(|n| n.kind() == SyntaxKind::ParamList)?
-            .children()
-            .filter(|n| n.kind() == SyntaxKind::Param)
-            .map(|n| {
-                Some(Param {
-                    name: self.name(&n, SyntaxKind::LowerName)?,
-                    ty: self.type_ref(&n.children().find(|c| c.kind() == SyntaxKind::Type)?)?,
-                })
-            })
-            .collect::<Option<Vec<_>>>()?;
+        let params = self.params(node)?;
         let result = self.type_ref(&node.children().find(|n| n.kind() == SyntaxKind::Type)?)?;
         let name = match &operator {
             Some(operator) => Name {
                 text: operator_file_name(&operator.text, &params),
                 span: operator.span,
+            },
+            None if self.stem == function_file_name(&name.text, &params) => Name {
+                text: self.stem.to_string(),
+                span: name.span,
             },
             None => name,
         };
@@ -1053,6 +1097,39 @@ impl Lower<'_> {
             has_broken_members: false,
         };
         self.function_members(node, function)
+    }
+
+    fn shape_signature(&self, node: &SyntaxNode) -> Option<ShapeSignature> {
+        let symbol = tokens(node).find(|t| t.kind() == SyntaxKind::String);
+        let name = match &symbol {
+            Some(symbol) => Name {
+                text: unescape(symbol.text()),
+                span: self.index.span(symbol.text_range()),
+            },
+            None => self.name(node, SyntaxKind::LowerName)?,
+        };
+        let params = self.params(node)?;
+        let result = self.type_ref(&node.children().find(|n| n.kind() == SyntaxKind::Type)?)?;
+        Some(ShapeSignature {
+            operator: symbol.is_some(),
+            name,
+            params,
+            result,
+        })
+    }
+
+    fn params(&self, node: &SyntaxNode) -> Option<Vec<Param>> {
+        node.children()
+            .find(|n| n.kind() == SyntaxKind::ParamList)?
+            .children()
+            .filter(|n| n.kind() == SyntaxKind::Param)
+            .map(|n| {
+                Some(Param {
+                    name: self.name(&n, SyntaxKind::LowerName)?,
+                    ty: self.type_ref(&n.children().find(|c| c.kind() == SyntaxKind::Type)?)?,
+                })
+            })
+            .collect()
     }
 
     fn type_parameters(&self, node: &SyntaxNode) -> Option<Vec<TypeParameter>> {
@@ -1078,6 +1155,7 @@ impl Lower<'_> {
                                 invariants: Vec::new(),
                                 value_invariants: Vec::new(),
                                 refines: None,
+                                signatures: Vec::new(),
                                 has_broken_members: false,
                             },
                             name,

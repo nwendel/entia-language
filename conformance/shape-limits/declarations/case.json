@@ -1,0 +1,41 @@
+{
+  "milestone": "X12",
+  "spec": [
+    "7.24.1",
+    "7.24.5"
+  ],
+  "description": "What a shape asks for: an operator of \u00a77.20.1 with its number of operands (`E0253`, `E0254`), with a parameter of type `Self` (`E0261`). A function that shares its name is in a file named after its parameter types: one named plainly beside them is `E0200`, and a call no function fits is `E0247`.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0253",
+      "file": "Odd.entia",
+      "line": 2,
+      "column": 14
+    },
+    {
+      "code": "E0254",
+      "file": "Odd.entia",
+      "line": 3,
+      "column": 14
+    },
+    {
+      "code": "E0261",
+      "file": "Odd.entia",
+      "line": 4,
+      "column": 14
+    },
+    {
+      "code": "E0200",
+      "file": "describe.entia",
+      "line": 1,
+      "column": 10
+    },
+    {
+      "code": "E0247",
+      "file": "sizes.entia",
+      "line": 2,
+      "column": 12
+    }
+  ]
+}

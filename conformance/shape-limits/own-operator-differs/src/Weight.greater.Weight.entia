@@ -1,0 +1,3 @@
+operator ">"(a: Weight, b: Weight): Bool {
+    return a.grams >= b.grams
+}

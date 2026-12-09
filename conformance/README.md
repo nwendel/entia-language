@@ -28,7 +28,7 @@ conformance/<area>/<case-name>/
 ```
 
 - `milestone`: the first milestone whose implementation must pass the case
-  (`E0`, `E1`, `E2`, `E3`, `E4`, `E5`, `W1`, `E6`, `X1`, `X2`, `X3`, `X4`, `X5`, `X6`, `X7`, `X8`, `X10`, in order). Cases rewritten for a later milestone
+  (`E0`, `E1`, `E2`, `E3`, `E4`, `E5`, `W1`, `E6`, `X1`, `X2`, `X3`, `X4`, `X5`, `X6`, `X7`, `X8`, `X10`, `X12`, in order). Cases rewritten for a later milestone
   (the E2 transition cases became action cases in E3) carry that milestone.
 - `spec`: the SPEC.md sections the case exercises.
 - `verdict`: `accepted` or `rejected` (SPEC.md §10.1).

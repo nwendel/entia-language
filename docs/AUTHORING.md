@@ -489,7 +489,8 @@ function pick<Item: Type>(first: Bool, a: Item, b: Item): Item {
 the arguments say what `Item` stands for.
 
 - The limit is `Type` (anything) or `Value` (can be compared with `=` and
-  `<>`). There is no bare `<Item>`. `Entity` and `Aggregate` are reserved
+  `<>`), or a shape (next section). There is no bare `<Item>`. `Entity`
+  and `Aggregate` are reserved
   until functions take entities (`E0900`); anything else is `E0257`.
 - Several: `<Left: Type, Right: Value>`. Each must be in the type of a
   parameter (`E0258`), and its name must not be a type that exists
@@ -503,6 +504,39 @@ the arguments say what `Item` stands for.
   function is used or not.
 - Operators cannot have type parameters yet (`E0900`); write a function.
 - See `examples/generics`.
+
+## Shapes as limits: a function for anything with `<`
+
+A shape can also ask for operators and functions (SPEC.md §7.24), and
+then it is the limit of a type parameter:
+
+```entia
+shape Ordered {
+    operator "<"(a: Self, b: Self): Bool
+}
+
+function largest<Item: Ordered>(a: Item, b: Item): Item {
+    if a >= b {
+        return a
+    }
+    return b
+}
+```
+
+- `Ordered` is in the standard library; do not declare it. `Int`,
+  `Decimal` and every value of yours with `operator "<"` fit it.
+- A value with `<` gets `>`, `<=` and `>=` for free. Declare one of them
+  yourself only for a reason such as speed: it is then proved to give
+  the same (`E0310` when it does not).
+- `Self` is the type that fits. Each operator or function in a shape
+  takes at least one `Self` (`E0261`).
+- Such a shape is only a limit: `function f(x: Ordered)` is `E0250`.
+- An operator that has `requires` does not fit a shape.
+- A type that does not fit is `E0226` at the call, saying what it lacks.
+- Several functions may share a name, one per parameter type, each in a
+  file named after it: `describe.Money.entia`, `describe.Int.entia`. A
+  shape can then ask for `function describe(of: Self): String`.
+- See `examples/ordered`.
 
 ## Shapes: a function for anything with these fields
 

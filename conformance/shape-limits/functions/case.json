@@ -1,0 +1,22 @@
+{
+  "milestone": "X12",
+  "spec": [
+    "7.24.1",
+    "7.24.3",
+    "7.24.5"
+  ],
+  "description": "Several functions share a name, each in a file named after it and its parameter types; a call picks by the types of its arguments. A shape asks for such a function, and a function limited to the shape calls it for each type it is used with. A shape with fields and a function limits too.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "main",
+      "trace": false,
+      "output": {
+        "function": "main",
+        "result": "ok",
+        "value": true
+      }
+    }
+  ]
+}

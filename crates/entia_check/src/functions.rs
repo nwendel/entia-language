@@ -15,6 +15,8 @@ use entia_syntax::ast::{
 };
 use std::collections::{HashMap, HashSet};
 
+mod shapes;
+
 /// What is known of a function from its header.
 struct Signature {
     /// Its index among the program's functions, in path order.
@@ -24,6 +26,9 @@ struct Signature {
     /// Its type parameters (SPEC.md §7.22): in `params` and `result` each
     /// is the value type of its name. `true` for the limit `Value`.
     type_parameters: Vec<(String, bool)>,
+    /// For each type parameter, the shape that limits it, if one does
+    /// (SPEC.md §7.24.3).
+    shapes: Vec<Option<String>>,
 }
 
 /// A generic function as one use needs it (SPEC.md §7.22.5).
@@ -86,6 +91,8 @@ struct Operator<'a> {
     params: Vec<Ty>,
     /// The name of its function among the signatures.
     name: &'a str,
+    /// It states `requires`.
+    requires: bool,
 }
 
 /// The operator an expression uses and its operands, when it is one that
@@ -709,6 +716,24 @@ impl<'a> Checker<'a> {
                 .map(|p| (&p.ty, true))
                 .chain([(&function.result, false)])
             {
+                // A shape of the standard library asks for operators: it
+                // is only a limit (SPEC.md §7.24.2).
+                if entered && ty.args.is_none() && self.library.shape(&ty.name.text).is_some() {
+                    self.report(
+                        Diagnostic::new(
+                            Code::MisplacedShape,
+                            *path,
+                            ty.name.span,
+                            format!(
+                                "`{}` is a shape of the standard library and only a limit: \
+                                 write `<Item: {}>` and `Item` here",
+                                ty.name.text, ty.name.text
+                            ),
+                        )
+                        .with_found(ty.name.text.clone()),
+                    );
+                    continue;
+                }
                 // A shape is the type of a parameter, and only that
                 // (SPEC.md §7.18.2).
                 if is_param
@@ -716,6 +741,21 @@ impl<'a> Checker<'a> {
                     && self.is_shape(&ty.name.text)
                     && function.operator.is_none()
                 {
+                    if entered && self.asks(&ty.name.text) {
+                        self.report(
+                            Diagnostic::new(
+                                Code::MisplacedShape,
+                                *path,
+                                ty.name.span,
+                                format!(
+                                    "`{}` asks for operators or functions, so it is only a \
+                                     limit: write `<Item: {}>` and `Item` here",
+                                    ty.name.text, ty.name.text
+                                ),
+                            )
+                            .with_found(ty.name.text.clone()),
+                        );
+                    }
                     continue;
                 }
                 // The type parameters of this header were reported.
@@ -739,7 +779,20 @@ impl<'a> Checker<'a> {
                     type_parameters: function
                         .type_parameters
                         .iter()
-                        .map(|s| (s.name.text.clone(), s.limit.text == "Value"))
+                        .map(|s| {
+                            let value =
+                                s.limit.text == "Value" || self.shape_decl(&s.limit.text).is_some();
+                            (s.name.text.clone(), value)
+                        })
+                        .collect(),
+                    shapes: function
+                        .type_parameters
+                        .iter()
+                        .map(|s| {
+                            self.shape_decl(&s.limit.text)
+                                .is_some()
+                                .then(|| s.limit.text.clone())
+                        })
                         .collect(),
                 });
             // The first operator of each name is what a use finds.
@@ -756,6 +809,7 @@ impl<'a> Checker<'a> {
                     symbol: &operator.text,
                     params,
                     name: &function.name.text,
+                    requires: !function.requires.is_empty(),
                 });
             }
             if entered {
@@ -775,8 +829,17 @@ impl<'a> Checker<'a> {
             .collect();
 
         let cyclic = self.recursive_functions(&declared);
+        let overloads = shapes::overloads(&declared);
+        let requires: HashSet<&'a str> = declared
+            .iter()
+            .filter(|(_, f)| !f.requires.is_empty())
+            .map(|(_, f)| f.name.text.as_str())
+            .collect();
+        self.overload_rules(&declared, &overloads);
         let cx = Cx {
             signatures: &signatures,
+            overloads: &overloads,
+            requires: &requires,
             broken: &broken,
             operators: &operators,
         };
@@ -798,10 +861,12 @@ impl<'a> Checker<'a> {
             self.leave_type_parameters(function);
             if self.out.len() != before {
                 self.unusable.insert(name.clone());
-            } else {
+            } else if !shapes::limited(&signatures[name.as_str()]) {
                 // Proved for every type: a `String` is as unknown to the
                 // proofs as any type, so the use with `String` stands
-                // for them all (SPEC.md §7.22.6).
+                // for them all (SPEC.md §7.22.6). A `String` need not fit
+                // a shape: such a function is proved for each use
+                // (§7.24.3).
                 self.instance(name, vec![Ty::String; function.type_parameters.len()]);
             }
         }
@@ -867,6 +932,7 @@ impl<'a> Checker<'a> {
             }
         }
         self.operator_cycles(&declared, &signatures, &cyclic, &out);
+        self.agreements(&cx, &declared[..plain]);
         out
     }
 
@@ -912,6 +978,7 @@ impl<'a> Checker<'a> {
             }
             let limit = match type_parameter.limit.text.as_str() {
                 "Type" | "Value" => None,
+                shape if self.shape_decl(shape).is_some() => None,
                 "Entity" | "Aggregate" => Some((
                     Code::NotYetSupported,
                     type_parameter.limit.span,
@@ -926,7 +993,7 @@ impl<'a> Checker<'a> {
                     type_parameter.limit.span,
                     format!(
                         "`{other}` is not a limit of a type parameter; write `Type` (any \
-                         type), `Value`, `Entity` or `Aggregate`"
+                         type), `Value`, `Entity`, `Aggregate` or a shape"
                     ),
                 )),
             };
@@ -954,19 +1021,30 @@ impl<'a> Checker<'a> {
         if !ok {
             return false;
         }
-        for type_parameter in &function.type_parameters {
+        let shapes: Vec<Option<&'a entia_syntax::ast::Decl>> = function
+            .type_parameters
+            .iter()
+            .map(|s| self.shape_decl(&s.limit.text))
+            .collect();
+        for (type_parameter, shape) in function.type_parameters.iter().zip(shapes) {
+            // Limited by a shape, the type parameter has its fields
+            // (SPEC.md §7.24.3).
             self.declared.insert(
                 &type_parameter.name.text,
                 crate::Declared {
                     kind: DeclKind::Shape,
                     path,
-                    decl: &type_parameter.unknown,
+                    decl: shape.unwrap_or(&type_parameter.unknown),
                 },
             );
             self.limits.insert(
                 type_parameter.name.text.clone(),
-                type_parameter.limit.text == "Value",
+                type_parameter.limit.text == "Value" || shape.is_some(),
             );
+            if let Some(shape) = shape {
+                self.shape_limits
+                    .insert(type_parameter.name.text.clone(), shape);
+            }
         }
         true
     }
@@ -975,6 +1053,7 @@ impl<'a> Checker<'a> {
         for type_parameter in &function.type_parameters {
             self.declared.remove(type_parameter.name.text.as_str());
             self.limits.remove(&type_parameter.name.text);
+            self.shape_limits.remove(&type_parameter.name.text);
         }
     }
 
@@ -1105,6 +1184,37 @@ impl<'a> Checker<'a> {
             }
             return Typed::failed();
         }
+        for ((type_parameter, _), shape) in signature.type_parameters.iter().zip(&signature.shapes)
+        {
+            let Some(decl) = shape.as_deref().and_then(|s| self.shape_decl(s)) else {
+                continue;
+            };
+            let ty = &bound[type_parameter];
+            let problems = self.misfit(cx, ty, decl, 0);
+            if !problems.is_empty() {
+                let shape = shape.as_deref().unwrap_or_default();
+                self.report(
+                    Diagnostic::new(
+                        Code::TypeMismatch,
+                        scope.path,
+                        name.span,
+                        format!(
+                            "`{}` does not fit the shape `{shape}`, which limits `{type_parameter}` \
+                             of `{}`: {}",
+                            ty_text(ty),
+                            name.text,
+                            problems.join(", ")
+                        ),
+                    )
+                    .with_expected(format!("a type that fits the shape `{shape}`"))
+                    .with_found(ty_text(ty)),
+                );
+                for arg in args {
+                    self.infer(cx, scope, arg, true);
+                }
+                return Typed::failed();
+            }
+        }
         for (type_parameter, value) in &signature.type_parameters {
             let ty = &bound[type_parameter];
             let any = |ty: &Ty| {
@@ -1202,6 +1312,94 @@ impl<'a> Checker<'a> {
             expr: exprs
                 .zip(function)
                 .map(|(args, function)| self.at(name.span, Expr::Call { function, args })),
+        }
+    }
+
+    /// What §7.24.5 asks of functions that share a name.
+    fn overload_rules(
+        &mut self,
+        declared: &[(&'a str, &'a Function)],
+        overloads: &HashMap<&'a str, Vec<&'a str>>,
+    ) {
+        for (path, function) in declared {
+            if function.operator.is_some() {
+                continue;
+            }
+            let name = function.name.text.as_str();
+            let called = entia_syntax::ast::called_name(name);
+            let several = overloads
+                .get(called)
+                .is_some_and(|keys| keys.iter().any(|k| k.contains('.')));
+            if !several {
+                continue;
+            }
+            if name == called {
+                // `describe.entia` beside `describe.Money.entia`.
+                let other = overloads[called]
+                    .iter()
+                    .find(|k| k.contains('.'))
+                    .copied()
+                    .unwrap_or_default();
+                let wanted = entia_syntax::ast::function_file_name(name, &function.params);
+                self.report(
+                    Diagnostic::new(
+                        Code::DuplicateDeclaration,
+                        *path,
+                        function.name.span,
+                        match wanted.is_empty() {
+                            true => format!(
+                                "`{name}` is also declared for types (`{other}.entia`); a \
+                                 function without parameters cannot share its name"
+                            ),
+                            false => format!(
+                                "`{name}` is also declared for types (`{other}.entia`); name \
+                                 this file after its parameter types too: `{wanted}.entia`"
+                            ),
+                        },
+                    )
+                    .with_expected(format!("{wanted}.entia"))
+                    .with_found(name.to_string()),
+                );
+                continue;
+            }
+            if !self.standard && self.library.is_function(called) {
+                self.report(
+                    Diagnostic::new(
+                        Code::DuplicateDeclaration,
+                        *path,
+                        function.name.span,
+                        format!(
+                            "`{called}` is declared in the standard library and cannot be \
+                             declared again"
+                        ),
+                    )
+                    .with_found(called.to_string()),
+                );
+            }
+            if let Some(type_parameter) = function.type_parameters.first() {
+                self.report(
+                    Diagnostic::new(
+                        Code::NotYetSupported,
+                        *path,
+                        type_parameter.name.span,
+                        "a function that shares its name has no type parameters yet",
+                    )
+                    .with_found("type parameters on a function that shares its name"),
+                );
+            }
+            for param in &function.params {
+                if param.ty.args.is_some() {
+                    self.report(
+                        Diagnostic::new(
+                            Code::NotYetSupported,
+                            *path,
+                            param.ty.name.span,
+                            "a function that shares its name takes no list or option yet",
+                        )
+                        .with_found("list or option in a function that shares its name"),
+                    );
+                }
+            }
         }
     }
 
@@ -1398,7 +1596,9 @@ impl<'a> Checker<'a> {
             members.dedup();
             if !is_cycle
                 || members.iter().any(|i| cyclic.contains(i))
-                || members.iter().all(|&i| declared[i].1.operator.is_none())
+                || members.iter().all(|&i| {
+                    declared[i].1.operator.is_none() && !declared[i].1.name.text.contains('.')
+                })
             {
                 continue;
             }
@@ -2042,6 +2242,12 @@ impl<'a> Checker<'a> {
 
     /// An expression where its place says its type.
     fn check(&mut self, cx: &Cx<'_, 'a>, scope: &Scope<'_>, e: &ValueExpr, expected: &Ty) -> Typed {
+        if let Some((symbol, span, operands)) = operator_use(e)
+            && let Some(template) = self.shape_template(cx, scope, symbol, &operands)
+        {
+            let body = template.apply(&operands, e.span, span);
+            return self.check(cx, scope, &body, expected);
+        }
         if let Some(body) = self.written_in_entia(cx, scope, e) {
             return self.check(cx, scope, &body, expected);
         }
@@ -2223,6 +2429,15 @@ impl<'a> Checker<'a> {
             {
                 Some(Ty::Int)
             }
+            ValueExprKind::Call { name, args, .. }
+                if !cx.signatures.contains_key(name.text.as_str())
+                    || args.iter().any(|a| {
+                        matches!(self.peek(cx, scope, a), Some(Ty::ValueRef(n))
+                            if self.shape_limits.contains_key(&n))
+                    }) =>
+            {
+                self.peek_overload(cx, scope, &name.text, args)
+            }
             ValueExprKind::Call { name, args, .. } => {
                 let signature = cx.signatures.get(name.text.as_str())?;
                 if signature.type_parameters.is_empty() || args.len() != signature.params.len() {
@@ -2263,6 +2478,14 @@ impl<'a> Checker<'a> {
                     .iter()
                     .map(|o| self.peek(cx, scope, o).map(|t| t.erased()))
                     .collect();
+                // An operator of a type parameter's shape, or one written
+                // once for a shape (SPEC.md §7.24).
+                if types.iter().flatten().any(|t| matches!(t, Ty::ValueRef(_)))
+                    && let Some(all) = types.iter().cloned().collect::<Option<Vec<Ty>>>()
+                    && let Some(found) = self.find_operator(cx, symbol, &all, 0)
+                {
+                    return found.result;
+                }
                 if types.iter().flatten().any(|t| self.own_value(t)) {
                     let fits = |types: &[Option<Ty>]| {
                         cx.operators
@@ -2551,6 +2774,17 @@ impl<'a> Checker<'a> {
     /// would have said it, but that was reported already, so a literal that
     /// needs it is not reported.
     fn infer(&mut self, cx: &Cx<'_, 'a>, scope: &Scope<'_>, e: &ValueExpr, quiet: bool) -> Typed {
+        if let Some((symbol, span, operands)) = operator_use(e) {
+            // What is written once for a shape, then what a type
+            // parameter's shape asks for (SPEC.md §7.24.3, §7.24.4).
+            if let Some(template) = self.shape_template(cx, scope, symbol, &operands) {
+                let body = template.apply(&operands, e.span, span);
+                return self.infer(cx, scope, &body, quiet);
+            }
+            if let Some(typed) = self.limit_operator(cx, scope, symbol, span, &operands, quiet) {
+                return typed;
+            }
+        }
         if let Some((symbol, span, operands)) = operator_use(e)
             && let Some(typed) = self.user_operator(cx, scope, symbol, span, &operands, quiet)
         {
@@ -2558,6 +2792,11 @@ impl<'a> Checker<'a> {
         }
         if let Some(body) = self.written_in_entia(cx, scope, e) {
             return self.infer(cx, scope, &body, quiet);
+        }
+        if let Some((symbol, span, operands)) = operator_use(e)
+            && let Some(typed) = self.shape_miss(cx, scope, symbol, span, &operands)
+        {
+            return typed;
         }
         match &e.kind {
             ValueExprKind::Group(inner) => self.infer(cx, scope, inner, quiet),
@@ -2677,7 +2916,61 @@ impl<'a> Checker<'a> {
                 Typed::of(Ty::Int, typed.expr.map(|e| Expr::Length(Box::new(e))))
             }
             ValueExprKind::Call { name, args, close } => {
-                let Some(signature) = cx.signatures.get(name.text.as_str()) else {
+                if let Some(typed) = self.limit_call(cx, scope, name, args) {
+                    return typed;
+                }
+                // One of several functions of this name: the types of the
+                // arguments say which (SPEC.md §7.24.5).
+                let mut key = name.text.as_str();
+                if Self::is_overloaded(cx, key) {
+                    let types: Vec<Option<Ty>> = args
+                        .iter()
+                        .map(|a| self.peek(cx, scope, a).or_else(|| natural(a)))
+                        .collect();
+                    let found = types
+                        .iter()
+                        .cloned()
+                        .collect::<Option<Vec<Ty>>>()
+                        .and_then(|types| self.overload(cx, key, &types));
+                    match found {
+                        Some(found) => key = found,
+                        None => {
+                            let before = self.out.len();
+                            let typed: Vec<Typed> = args
+                                .iter()
+                                .map(|a| self.infer(cx, scope, a, false))
+                                .collect();
+                            if self.out.len() == before {
+                                let types: Vec<String> = typed
+                                    .iter()
+                                    .map(|t| match &t.ty {
+                                        Some(ty) => format!("`{}`", ty_text(ty)),
+                                        None => "an expression".to_string(),
+                                    })
+                                    .collect();
+                                let found = match types.is_empty() {
+                                    true => "no arguments".to_string(),
+                                    false => types.join(" and "),
+                                };
+                                self.report(
+                                    Diagnostic::new(
+                                        Code::UnknownFunction,
+                                        scope.path,
+                                        name.span,
+                                        format!(
+                                            "the program has no function `{}` for {found}",
+                                            name.text
+                                        ),
+                                    )
+                                    .with_expected(format!("a function `{}`", name.text))
+                                    .with_found(found),
+                                );
+                            }
+                            return Typed::failed();
+                        }
+                    }
+                }
+                let Some(signature) = cx.signatures.get(key) else {
                     if !cx.broken.contains(name.text.as_str()) {
                         self.report(
                             Diagnostic::new(
@@ -3275,6 +3568,10 @@ impl<'a> Checker<'a> {
 
 struct Cx<'c, 'a> {
     signatures: &'c HashMap<&'a str, Signature>,
+    /// The functions by the name a call uses (SPEC.md §7.24.5).
+    overloads: &'c HashMap<&'a str, Vec<&'a str>>,
+    /// The functions that state `requires`.
+    requires: &'c HashSet<&'a str>,
     broken: &'c HashSet<&'c str>,
     /// The operators of the program (SPEC.md §7.20).
     operators: &'c [Operator<'a>],

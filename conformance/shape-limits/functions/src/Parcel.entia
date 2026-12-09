@@ -1,0 +1,4 @@
+value Parcel {
+    name: String
+    weight: Weight
+}

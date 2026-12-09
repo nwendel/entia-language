@@ -7,9 +7,10 @@ A declaration that starts with `intrinsic` is provided by the compiler:
 its braces are empty because there is nothing to write there. Only this
 folder may use the word.
 
-A declaration without `intrinsic` is plain Entia built on the others. So
-far there is one: `<>` (`Item.notEqual.Item.entia`), which is `not (a =
-b)`.
+A declaration without `intrinsic` is plain Entia built on the others:
+`<>` (`Item.notEqual.Item.entia`), which is `not (a = b)`, the shape
+`Ordered`, and `>`, `<=` and `>=` for every type that fits it
+(`Item.greater.Item.entia`: `b < a`).
 
 What is here:
 
@@ -18,6 +19,9 @@ What is here:
 - the operators on `Int`, `Decimal` and `Bool`, one file each, named as
   in a program (`Int.plus.Int.entia`);
 - `=` and `<>` for every value, written with a type parameter (`Item`);
+- the shape `Ordered` (anything with `<`), and `>`, `<=`, `>=` written
+  once for it (SPEC.md §7.24.4). `Int` and `Decimal` keep their own
+  intrinsic ones, which the compiler's tests prove equal to these;
 - the function `length(text: String): Int`, the number of characters
   (SPEC.md §7.23.7).
 

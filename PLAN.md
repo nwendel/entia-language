@@ -405,6 +405,24 @@ yet; one milestone each:
       type parameter limited to "has `<`" is still Niklas's choice); (c)
       `entia check standard` still treats the folder as a program; (d)
       numbered X11 because a parallel thread took X10 (refinements).
+- [x] X12 Shapes that ask for operators and functions (2026-12-09; SPEC
+      §7.24): `shape Ordered { operator "<"(a: Self, b: Self): Bool }`;
+      a shape is a limit of a type parameter (`<Item: Ordered>`), any
+      type with what it asks for fits; `standard` has `Ordered` and
+      writes `>`, `<=`, `>=` once for it; a type's own operator wins and
+      is proved to agree (rule kind `agrees`, `E0310`/`E0311`), also for
+      the intrinsic ones on `Int` and `Decimal` (a prover test);
+      functions that share a name by parameter types
+      (`describe.Money.entia`). All in the checker and the prover:
+      nothing new reaches Core, no new Lean obligation. `E0261
+      without-self`. 6 conformance cases (`shape-limits`),
+      `examples/ordered`. Open: (a) an operator with `requires` does not
+      fit a shape (shapes cannot state rules); (b) operators with type
+      parameters in a program; (c) a generic function limited by a shape
+      is proved for each use only; (d) `Self` inside another type,
+      shapes with type parameters; (e) file names move to
+      `name.concept.types.entia` in a separate piece of work; (f)
+      numbered X12 because X9 is parked and X10, X11 are taken.
 - [ ] X9 `Identity<Item>` as its own type, with the entity work (parked by
       Niklas 2026-12-09).
 - [ ] X11 (future, not scheduled) Choices: `value PaymentMethod is Card

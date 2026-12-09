@@ -1,0 +1,21 @@
+{
+  "milestone": "X12",
+  "spec": [
+    "7.24.3",
+    "7.24.4"
+  ],
+  "description": "A value with `<` fits `Ordered` of the standard library, so it has `>`, `<=` and `>=` without declaring them, and a function limited to `Ordered` takes it, an `Int` and a `Decimal`.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "main",
+      "trace": false,
+      "output": {
+        "function": "main",
+        "result": "ok",
+        "value": true
+      }
+    }
+  ]
+}

@@ -1,0 +1,3 @@
+shape Described {
+    function describe(of: Self): String
+}

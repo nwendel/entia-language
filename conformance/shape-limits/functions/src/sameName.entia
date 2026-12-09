@@ -1,0 +1,3 @@
+function sameName<Item: NamedThing>(item: Item): Bool {
+    return item.name = describe(item)
+}

@@ -1,0 +1,3 @@
+function describe(of: Parcel): String {
+    return of.name
+}

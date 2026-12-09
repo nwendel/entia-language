@@ -16,6 +16,8 @@ pub use syntax_kind::{SyntaxKind, SyntaxNode};
 /// One source file after lexing and parsing.
 #[derive(Debug, Clone)]
 pub struct ParsedFile {
+    /// The path the file was parsed under.
+    pub file: String,
     /// The text that was parsed: the whole file, or its valid UTF-8 prefix.
     pub text: String,
     pub parse: parser::Parse,
@@ -29,7 +31,9 @@ impl ParsedFile {
     }
 
     pub fn lower(&self) -> ast::SourceFile {
-        ast::lower(&self.syntax(), &self.text)
+        let name = self.file.rsplit(['/', '\\']).next().unwrap_or(&self.file);
+        let stem = name.strip_suffix(".entia").unwrap_or(name);
+        ast::lower_named(&self.syntax(), &self.text, stem)
     }
 
     /// The canonical text of the file (SPEC.md §8), or `None` when it has a
@@ -61,6 +65,7 @@ pub fn parse_source(file: &str, bytes: &[u8]) -> ParsedFile {
     let parse = parser::parse(file, &tokens, truncated);
     diagnostics.extend(parse.diagnostics.iter().cloned());
     ParsedFile {
+        file: file.to_string(),
         text: text.to_string(),
         parse,
         diagnostics,
