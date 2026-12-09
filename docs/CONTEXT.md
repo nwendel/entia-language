@@ -1163,6 +1163,77 @@ Claude's picks (mechanics, each cheap to change):
   of the text that is at least 0 and known for texts written in the
   program.
 
+### Choices and combinations (future, not built; discussed 2026-12-09)
+
+Niklas asked in the project chat about `value A is B or C` and `value A is
+B and C`. Recorded for later; no milestone is started.
+
+The docs call them **choices** (`or`) and **combinations** (`and`). Other
+languages call them union types (or sum types, discriminated unions in F#)
+and intersection types (TypeScript's `A & B`).
+
+**Choice: one of several values** (high value, the first of the two to build):
+
+```
+value PaymentMethod is Card or Invoice or Swish
+```
+
+- A `PaymentMethod` holds exactly one of `Card`, `Invoice` or `Swish`.
+- Code branches on which one it has, and the prover checks that every
+  case is handled:
+
+```
+when payment is Card {
+    ...
+} else when payment is Invoice {
+    ...
+} else when payment is Swish {
+    ...
+}
+```
+
+- A choice is itself a value, so it can be the type of a field anywhere,
+  aggregates included: `owner: Identity<Person> or Identity<Company>`.
+
+**Combination: all the fields of both** (useful, below choice in value):
+
+```
+value Person {
+    name: UserName
+}
+
+value Contact {
+    email: Email
+}
+
+value Employee is Person and Contact {
+    employeeNo: Int
+}
+```
+
+- `Employee` has `name`, `email` and `employeeNo`.
+- It fits anywhere a `Person` shape or a `Contact` shape is asked for,
+  since shapes fit by fields.
+- The invariants of both apply (and its own).
+- The same field name with different types is a build error.
+- The alternative is nesting (`person: Person`), clearer about where a
+  field comes from but wordier to use; both stay possible.
+
+**Scope for now:**
+
+- Both are for values only.
+- A choice of entities in an owned list (`lines: List<ProductLine or
+  ServiceLine>`) is useful but touches the state checker and the proofs;
+  it waits for the entity parity work. States already cover many of these
+  cases.
+- A combination of entities or aggregates is not planned: merging
+  identities, states and actions gets messy, and shapes already give
+  reuse.
+
+**Open:** whether `is` should replace `refines`, so a refinement reads
+`value PositiveInt is Int { invariants { ... } }`, in line with `is ... or`
+and `is ... and`. Not answered by Niklas.
+
 ## Permissions and identity
 
 - Permission-based, never role-based in code. Permissions are declarations

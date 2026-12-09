@@ -390,6 +390,16 @@ yet; one milestone each:
       already planned.
 - [ ] X9 `Identity<Item>` as its own type, with the entity work (parked by
       Niklas 2026-12-09).
+- [ ] X11 (future, not scheduled) Choices: `value PaymentMethod is Card
+      or Invoice or Swish`, branched with `when payment is Card { } else
+      when ...`, every case proved handled; a choice can be a field type
+      anywhere (`owner: Identity<Person> or Identity<Company>`). Values
+      only; a choice of entities in owned lists waits for entity parity.
+      See CONTEXT "Choices and combinations".
+- [ ] X12 (future, not scheduled) Combinations: `value Employee is Person
+      and Contact { employeeNo: Int }`, all fields of both, both
+      invariant sets apply, the same field name with different types is
+      a build error. Values only. Open: `is` replacing `refines`.
 - [ ] V1 Data invariants on an aggregate's own fields: VC generator per
       action, Z3 statically linked, reachable tags from the model checker
       as a fact, counterexamples re-run through the executor, `E0310`,
