@@ -188,7 +188,7 @@ function_decl = "function" lowerName params ":" type
 block         = { statement "," } ;                          (* X4, §7.17.2 *)
 statement     = let | "return" expression | if
               | "var" lowerName ":=" expression              (* X5 *)
-              | lowerName ":=" expression
+              | lowerName { "," lowerName } ":=" expression { "," expression }
               | "for" "each" lowerName "in" expression "to" expression
                 "{" [ "invariants" "{" value_rule "," { value_rule "," } "}" "," ] block "}" ;
 if            = "if" expression "{" block "}"
@@ -1110,6 +1110,13 @@ statement is
 - `name := expression` (X5), which gives the `var` `name` in scope a new
   value of its type (`E0252 not-a-var`, at the name, for a let, a loop's
   name or a parameter; `E0240` for another name);
+- `a, b := x, y` (X5; decided by Niklas, 2026-12-09), which gives several
+  `var`s new values at once: there are as many expressions as names
+  (`E0100`), each name follows the rules of `name := expression` and is
+  named once (`E0241`, at the second), and every expression is evaluated,
+  left to right, before any name gets its value, so `a, b := b, a + b`
+  reads the old `a`. In the run form it is one `Let` per expression into
+  a slot of its own, then one `Let` per name from that slot (§11.3);
 - `for each name in first to last { block }` (X5): `first` and `last` are
   expressions of type `Int`; `name` is a let of type `Int` in the block.
   The block may start with invariants (§7.19.7). `for`, `each`, `to` and
@@ -1154,9 +1161,7 @@ function fibonacciLoop(n: Int): Int {
     var a := 0,
     var b := 1,
     for each step in 1 to n {
-        let next := a + b,
-        a := b,
-        b := next,
+        a, b := b, a + b,
     },
     return a,
 }

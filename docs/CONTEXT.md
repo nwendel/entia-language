@@ -757,6 +757,11 @@ Niklas as a question):
   first in the loop (Claude's recommendation, and what is built), or a
   `keeps { name: expression, },` block. The rule holds after every round
   with the loop's name being the round just done.
+- **Several vars get new values at once** (Niklas, 2026-12-09: "i liked
+  this syntax: a, b := b, a + b,"): `a, b := x, y,` in functions. Claude's
+  mechanics: all right sides are computed first, left to right; as many
+  values as names; each name a `var`, named once. Not for `var` or `let`
+  declarations (not asked).
 - **Invariants are one block with the names inside, everywhere**
   (Niklas, 2026-12-09: "maybe invariants syntax should be more similar
   to requires? so the name comes in the block?", then chose

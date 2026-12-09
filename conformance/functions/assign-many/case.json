@@ -1,0 +1,30 @@
+{
+  "milestone": "X5",
+  "spec": [
+    "7.17.2",
+    "7.19.7"
+  ],
+  "description": "`a, b := x, y` gives several `var`s new values at once: every expression is evaluated, left to right, before a name gets its value, so `a, b := b, a + b` reads the old `a`. A loop invariant is proved over it.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "swap",
+      "trace": false,
+      "output": {
+        "function": "swap",
+        "result": "ok",
+        "value": 231
+      }
+    },
+    {
+      "command": "twelfth",
+      "trace": false,
+      "output": {
+        "function": "twelfth",
+        "result": "ok",
+        "value": 144
+      }
+    }
+  ]
+}

@@ -6,9 +6,7 @@ function fibonacciLoop(n: Int): Int {
     var a := 0,
     var b := 1,
     for each step in 1 to n {
-        let next := a + b,
-        a := b,
-        b := next,
+        a, b := b, a + b,
     },
     return a,
 }

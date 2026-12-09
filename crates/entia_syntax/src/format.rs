@@ -872,6 +872,14 @@ function f(n: Int): Int {
     }
 
     #[test]
+    fn several_names_get_values() {
+        assert_eq!(
+            fmt("function f():Int{var a:=1,var b:=2,a,b:=b,a+b,return a,}"),
+            "function f(): Int {\n    var a := 1,\n    var b := 2,\n    a, b := b, a + b,\n    return a,\n}\n"
+        );
+    }
+
+    #[test]
     fn loops_in_functions() {
         let expected = "\
 function f(n: Int): Int {

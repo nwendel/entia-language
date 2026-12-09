@@ -1864,12 +1864,34 @@ fn function_member(p: &mut Parser<'_>) -> SyntaxKind {
         value_expr(p);
         return SyntaxKind::FunctionVar;
     }
-    // `name := expression`: a new value for a `var`.
-    if p.peek_kind() == Some(TokenKind::LowerName) && p.nth_kind(1) == Some(TokenKind::ColonEquals)
+    // `name := expression`: a new value for a `var`. Several at once are
+    // `a, b := x, y`: as many expressions as names (SPEC.md §7.17.2).
+    if p.peek_kind() == Some(TokenKind::LowerName)
+        && matches!(
+            p.nth_kind(1),
+            Some(TokenKind::ColonEquals | TokenKind::Comma)
+        )
     {
         p.expect_name(NameClass::Lower);
+        let mut names = 1;
+        while p.peek_kind() == Some(TokenKind::Comma) {
+            p.bump();
+            p.expect_name(NameClass::Lower);
+            names += 1;
+        }
         p.expect_fill();
         value_expr(p);
+        for _ in 1..names {
+            if p.failed()
+                || !p.expect(
+                    TokenKind::Comma,
+                    "`,` and one more value (every name gets one)",
+                )
+            {
+                break;
+            }
+            value_expr(p);
+        }
         return SyntaxKind::FunctionAssign;
     }
     if p.at_keyword(Keyword::Let) {

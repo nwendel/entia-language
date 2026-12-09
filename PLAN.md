@@ -300,6 +300,7 @@ yet; one milestone each:
       `Flow`, `iterate`, `Block.loop` with `if_falls_through`,
       `loop_empty`, `loop_round`, `loop_returns`; 4 new cases;
       examples/fibonacci (loop form), examples/stock. Open obligations:
+      also `a, b := x, y` (several vars at once, 2026-12-09);
       (a) done 2026-12-09: Niklas chose one `invariants { name:
       expression, },` block everywhere (loops, values, aggregates,
       entities); the old form is `E0102`, rewritten by `entia format`;

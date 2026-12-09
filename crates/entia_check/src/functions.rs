@@ -561,6 +561,48 @@ impl<'a> Checker<'a> {
         })
     }
 
+    /// The slot of the `var` that `name` assigns; anything else is
+    /// reported (SPEC.md §7.17.2).
+    fn assigned(&mut self, scope: &Scope<'a>, name: &'a Name) -> Option<usize> {
+        let slot = scope.lets.iter().rposition(|(n, _)| *n == name.text);
+        let Some(slot) = slot else {
+            let is_param = scope.params.iter().any(|(n, _)| *n == name.text);
+            self.report(match is_param {
+                true => Diagnostic::new(
+                    Code::NotAVar,
+                    scope.path,
+                    name.span,
+                    format!(
+                        "`{}` is a parameter; only a `var` gets a new value",
+                        name.text
+                    ),
+                ),
+                false => Diagnostic::new(
+                    Code::UnknownName,
+                    scope.path,
+                    name.span,
+                    format!("`{}` is not a `var` of this function", name.text),
+                )
+                .with_expected("a `var` in scope")
+                .with_found(name.text.clone()),
+            });
+            return None;
+        };
+        if !scope.vars.contains(&slot) {
+            self.report(Diagnostic::new(
+                Code::NotAVar,
+                scope.path,
+                name.span,
+                format!(
+                    "`{}` is not a `var`; only a `var` gets a new value (declare \
+                     it with `var {} := ...`)",
+                    name.text, name.text
+                ),
+            ));
+        }
+        Some(slot)
+    }
+
     /// A new let, var or loop name is distinct from the parameters and the
     /// names in scope (SPEC.md §7.17.2).
     fn fresh_name(
@@ -608,44 +650,11 @@ impl<'a> Checker<'a> {
         for statement in block {
             match statement {
                 Statement::Assign { name, value } => {
-                    let slot = scope.lets.iter().rposition(|(n, _)| *n == name.text);
-                    let Some(slot) = slot else {
-                        let is_param = scope.params.iter().any(|(n, _)| *n == name.text);
-                        self.report(match is_param {
-                            true => Diagnostic::new(
-                                Code::NotAVar,
-                                scope.path,
-                                name.span,
-                                format!(
-                                    "`{}` is a parameter; only a `var` gets a new value",
-                                    name.text
-                                ),
-                            ),
-                            false => Diagnostic::new(
-                                Code::UnknownName,
-                                scope.path,
-                                name.span,
-                                format!("`{}` is not a `var` of this function", name.text),
-                            )
-                            .with_expected("a `var` in scope")
-                            .with_found(name.text.clone()),
-                        });
+                    let Some(slot) = self.assigned(scope, name) else {
                         self.expr(cx, scope, value, Expect::Unknown);
                         out = None;
                         continue;
                     };
-                    if !scope.vars.contains(&slot) {
-                        self.report(Diagnostic::new(
-                            Code::NotAVar,
-                            scope.path,
-                            name.span,
-                            format!(
-                                "`{}` is not a `var`; only a `var` gets a new value (declare \
-                                 it with `var {} := ...`)",
-                                name.text, name.text
-                            ),
-                        ));
-                    }
                     let ty = scope.lets[slot].1.clone();
                     let expect = match &ty {
                         Some(ty) => Expect::Type(ty),
@@ -653,6 +662,69 @@ impl<'a> Checker<'a> {
                     };
                     let typed = self.expr(cx, scope, value, expect);
                     push(&mut out, typed.expr.map(|value| Stmt::Let { slot, value }));
+                }
+                Statement::AssignMany { names, values } => {
+                    // Every value is computed before a name gets one
+                    // (SPEC.md §7.17.2): each goes to a slot of its own
+                    // first.
+                    let mut seen: HashMap<&str, Span> = HashMap::new();
+                    let mut moves = Vec::new();
+                    for (name, value) in names.iter().zip(values) {
+                        if let Some(span) = seen.get(name.text.as_str()) {
+                            self.report(
+                                Diagnostic::new(
+                                    Code::DuplicateLet,
+                                    scope.path,
+                                    name.span,
+                                    format!("`{}` gets two values here", name.text),
+                                )
+                                .with_found(name.text.clone())
+                                .with_related(
+                                    scope.path,
+                                    *span,
+                                    "first named here",
+                                ),
+                            );
+                            out = None;
+                        } else {
+                            seen.insert(&name.text, name.span);
+                        }
+                        let Some(slot) = self.assigned(scope, name) else {
+                            self.expr(cx, scope, value, Expect::Unknown);
+                            out = None;
+                            continue;
+                        };
+                        let ty = scope.lets[slot].1.clone();
+                        let expect = match &ty {
+                            Some(ty) => Expect::Type(ty),
+                            None => Expect::Unknown,
+                        };
+                        let typed = self.expr(cx, scope, value, expect);
+                        moves.push((slot, ty, typed.expr));
+                    }
+                    let mut held = Vec::new();
+                    for (slot, ty, value) in moves {
+                        let holder = scope.lets.len();
+                        scope.lets.push(("", ty.clone()));
+                        let_types.push(ty);
+                        push(
+                            &mut out,
+                            value.map(|value| Stmt::Let {
+                                slot: holder,
+                                value,
+                            }),
+                        );
+                        held.push((slot, holder));
+                    }
+                    for (slot, holder) in held {
+                        push(
+                            &mut out,
+                            Some(Stmt::Let {
+                                slot,
+                                value: Expr::Let(holder),
+                            }),
+                        );
+                    }
                 }
                 Statement::For {
                     name,

@@ -600,6 +600,11 @@ pub enum Statement {
         name: Name,
         value: ValueExpr,
     },
+    /// `a, b := x, y`: every value is computed before a name gets one.
+    AssignMany {
+        names: Vec<Name>,
+        values: Vec<ValueExpr>,
+    },
     /// `for each name in from to to { body }`.
     For {
         name: Name,
@@ -627,6 +632,7 @@ impl Statement {
                 | Statement::Var { value, .. }
                 | Statement::Assign { value, .. }
                 | Statement::Return(value) => out.push(value),
+                Statement::AssignMany { values, .. } => out.extend(values),
                 Statement::For {
                     from,
                     to,
@@ -964,10 +970,26 @@ impl Lower<'_> {
                     name: self.nth_name(&child, 1)?,
                     value: self.value_expr(&child.children().next()?)?,
                 }),
-                SyntaxKind::FunctionAssign => out.push(Statement::Assign {
-                    name: self.name(&child, SyntaxKind::LowerName)?,
-                    value: self.value_expr(&child.children().next()?)?,
-                }),
+                SyntaxKind::FunctionAssign => {
+                    let mut names: Vec<Name> = tokens(&child)
+                        .filter(|t| t.kind() == SyntaxKind::LowerName)
+                        .map(|t| self.token_name(&t))
+                        .collect();
+                    let mut values = child
+                        .children()
+                        .map(|n| self.value_expr(&n))
+                        .collect::<Option<Vec<_>>>()?;
+                    if names.len() != values.len() {
+                        return None;
+                    }
+                    out.push(match names.len() {
+                        1 => Statement::Assign {
+                            name: names.pop()?,
+                            value: values.pop()?,
+                        },
+                        _ => Statement::AssignMany { names, values },
+                    })
+                }
                 SyntaxKind::FunctionFor => {
                     let mut bounds = child
                         .children()

@@ -1,0 +1,46 @@
+{
+  "milestone": "X5",
+  "spec": [
+    "7.17.2"
+  ],
+  "description": "In `a, b := x, y` there are as many expressions as names; every name is a `var` in scope, named once, and gets a value of its type.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0100",
+      "file": "few.entia",
+      "line": 5,
+      "column": 5
+    },
+    {
+      "code": "E0241",
+      "file": "twice.entia",
+      "line": 3,
+      "column": 8
+    },
+    {
+      "code": "E0252",
+      "file": "typed.entia",
+      "line": 4,
+      "column": 8
+    },
+    {
+      "code": "E0226",
+      "file": "typed.entia",
+      "line": 4,
+      "column": 13
+    },
+    {
+      "code": "E0252",
+      "file": "typed.entia",
+      "line": 5,
+      "column": 8
+    },
+    {
+      "code": "E0240",
+      "file": "typed.entia",
+      "line": 6,
+      "column": 8
+    }
+  ]
+}
