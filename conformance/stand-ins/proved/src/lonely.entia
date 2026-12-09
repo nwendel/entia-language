@@ -1,0 +1,3 @@
+function lonely<Item: Type>(a: Item): Item {
+    return keep(0, a)
+}

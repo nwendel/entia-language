@@ -1,0 +1,3 @@
+function viaType<Item: Type>(a: Item, b: Item): Bool {
+    return equal(a, b)
+}

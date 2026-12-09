@@ -1,0 +1,3 @@
+function taken<Money: Type, Int: Value>(a: Money, b: Int): Money {
+    return a
+}

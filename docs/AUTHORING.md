@@ -471,6 +471,39 @@ proved at every `+`, as for a call.
   `add(a, b)`.
 - See `examples/operators`.
 
+## Stand-in types: one function for many types
+
+A function can leave a type open (SPEC.md §7.22). The stand-in type is
+declared between `<` and `>` after the name, always with its limit:
+
+```entia
+function pick<Item: Type>(first: Bool, a: Item, b: Item): Item {
+    if first {
+        return a
+    }
+    return b
+}
+```
+
+`pick(true, price, fee)` gives a `Money`, `pick(false, 1, 2)` an `Int`:
+the arguments say what `Item` stands for.
+
+- The limit is `Type` (anything) or `Value` (can be compared with `=` and
+  `<>`). There is no bare `<Item>`. `Entity` and `Aggregate` are reserved
+  until functions take entities (`E0900`); anything else is `E0257`.
+- Several: `<Left: Type, Right: Value>`. Each must be in the type of a
+  parameter (`E0258`), and its name must not be a type that exists
+  (`E0200`).
+- In the body nothing is known of `Item`: no fields, no `Item { ... }`, no
+  `with`, no `+` or `<`. You can pass it on, put it in a list, return it,
+  and compare it when the limit is `Value`.
+- Two arguments that disagree (`pick(true, 1, "x")`) are `E0226`. `none`
+  and `[]` do not say what `Item` is; give one argument with a known type.
+- `requires` works as always and is proved for every type, whether the
+  function is used or not.
+- Operators cannot have stand-in types yet (`E0900`); write a function.
+- See `examples/stand-ins`.
+
 ## Shapes: a function for anything with these fields
 
 Types match by name. A shape is the exception: it lists fields, and a

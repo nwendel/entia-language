@@ -216,6 +216,8 @@ fn join(tokens: &[Tok]) -> String {
             Some(LowerName | UpperName) if kind == LeftParen => false,
             // `operator "+"(a: Money, b: Money)` (SPEC.md §7.20.2).
             Some(SyntaxKind::String) if kind == LeftParen => false,
+            // `function pick<Item: Type>(...)` (SPEC.md §7.22.1).
+            Some(RightAngle) if kind == LeftParen => false,
             Some(Comma | ColonEquals | SyntaxKind::Keyword) if kind == LeftBracket => true,
             Some(_) => !matches!(
                 kind,
@@ -261,6 +263,7 @@ fn is_multi_line(kind: SyntaxKind) -> bool {
         kind,
         SyntaxKind::ValueDecl
             | SyntaxKind::ShapeDecl
+            | SyntaxKind::TypeDecl
             | SyntaxKind::AggregateDecl
             | SyntaxKind::EntityDecl
             | SyntaxKind::ActionDecl

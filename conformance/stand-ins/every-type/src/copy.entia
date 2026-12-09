@@ -1,0 +1,6 @@
+function copy<Item: Value>(a: Item): Int {
+    let b := a with {
+        amount := 1
+    }
+    return a.amount + a
+}

@@ -1,0 +1,3 @@
+function bare<Item>(a: Item): Item {
+    return a
+}

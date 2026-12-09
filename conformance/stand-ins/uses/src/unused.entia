@@ -1,0 +1,3 @@
+function unused<Item: Type, Other: Type>(a: Item): Item {
+    return a
+}

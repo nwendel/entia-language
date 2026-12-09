@@ -1,0 +1,6 @@
+function pick<Item: Type>(first: Bool, a: Item, b: Item): Item {
+    if first {
+        return a
+    }
+    return b
+}

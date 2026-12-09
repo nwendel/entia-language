@@ -1,0 +1,7 @@
+function keep<Item: Type>(times: Int, a: Item): Item {
+    requires {
+        positive: times > 0
+    }
+
+    return a
+}

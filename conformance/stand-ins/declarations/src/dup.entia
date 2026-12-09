@@ -1,0 +1,3 @@
+function dup<Item: Type, Item: Type>(a: Item): Item {
+    return a
+}

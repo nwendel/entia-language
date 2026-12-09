@@ -30,7 +30,8 @@ proved when the program is checked (§7.19), **X4** `if` with early
 range of integers in functions, with loop invariants (§7.17.2, §7.19.7),
 **X6** operators of the program: `operator "+"(a: Money, b: Money)`
 (§7.20), **X7** the standard library: the built-in types and operators
-written in Entia with `intrinsic` (§7.21).
+written in Entia with `intrinsic` (§7.21), **X8** stand-in types on
+functions: `function pick<Item: Type>(...)` (§7.22).
 
 Naming (Niklas, 2026-11-30): an **aggregate** is the unit that is loaded,
 saved and checked as a whole; it has its own file, its actions and its
@@ -133,7 +134,8 @@ declaration   = value_decl | entity_decl | aggregate_decl | action_decl
               | operator_decl ;                                 (* X6, §7.20 *)
 (* X7, §7.21: in the standard library a value_decl, an operator_decl or a
    function_decl may begin with "intrinsic"; an intrinsic operator_decl
-   or function_decl has an empty block. *)
+   or function_decl has an empty block. X8: there also
+   "intrinsic" "type" UpperName stand_ins "{" "}". *)
 
 value_decl    = "value" UpperName "{" { value_member NL } "}" ;
 value_member  = field
@@ -200,8 +202,10 @@ literal       = Integer | Decimal | String | "true" | "false"
               | "[" [ literal { "," literal } [ "," ] ] "]"
               | UpperName "{" { lowerName ":=" literal NL } "}" ;
 
-function_decl = "function" lowerName params ":" type
+function_decl = "function" lowerName [ stand_ins ] params ":" type
                 "{" [ requires NL ] block "}" ;
+stand_ins     = "<" stand_in { "," stand_in } ">" ;         (* X8, §7.22.1 *)
+stand_in      = UpperName ":" UpperName ;
 operator_decl = "operator" String params ":" type            (* X6, §7.20.2 *)
                 "{" [ requires NL ] block "}" ;
 block         = { statement NL } ;                          (* X4, §7.17.2 *)
@@ -1653,10 +1657,19 @@ not checked further.
   right operand is skipped as §7.17.3 says; an operator of a program is
   different (§7.20.4).
 
-`=` and `<>` (the same for every value, §7.20.1), `List` and `Option`
-need a declaration that stands for any type and are declared with
-stand-in types (X8); until then the compiler provides them without a
-file.
+As of X8, with stand-in types (§7.22):
+
+- `List` and `Option`, each an `intrinsic type` with one stand-in type:
+  `intrinsic type List<Item: Type> {` `}`. `type` is a word only after
+  `intrinsic`;
+- `=` for every value: `intrinsic operator "="<Item: Value>(a: Item, b:
+  Item): Bool`, in `Item.equal.Item.entia`;
+- `<>` for every value, the first declaration with a body: `operator
+  "<>"<Item: Value>(a: Item, b: Item): Bool` with the body `return not (a
+  = b)`, in `Item.notEqual.Item.entia`.
+
+In the standard library an operator may have stand-in types and may be
+`=` or `<>`; in a program neither (§7.22.2, §7.20.1).
 
 A program cannot declare what the standard library declares: an operator
 whose name (§7.20.2) is that of a file of the standard library is `E0200`,
@@ -1668,10 +1681,103 @@ meaning of each intrinsic declaration; the file holds its name, its types
 and its description. The two are kept the same by a test of the compiler:
 every file parses without a diagnostic, is in the canonical layout (§8),
 declares something the compiler provides with exactly those types, and
-everything the compiler provides under §7.21.3 has its file. As of X7 the
-compiler does not yet read the types of the built-in operators from the
-files when it checks a program; it does so once the standard library also
-holds declarations with a body (X8).
+everything the compiler provides under §7.21.3 has its file. A
+declaration with a body is checked as one of a program is (§7.22.3), and
+its typed body must be what the compiler makes of the operator: for `<>`,
+not `=`. The compiler does not read the files when it checks or runs a
+program: it types and runs the built-in operators from its own table,
+which the test holds equal to the files.
+
+7.22 **Stand-in types (decided 2026-12-09, X8).** A function can be
+written for types it does not name: a stand-in type stands for the type
+each use gives it.
+
+```entia
+function pick<Item: Type>(first: Bool, a: Item, b: Item): Item {
+    if first {
+        return a
+    }
+    return b
+}
+```
+
+`pick(true, price, fee)` is a `Money` when both are; `pick(false, "a",
+"b")` is a `String`.
+
+7.22.1 **Declaring them.** The stand-in types stand between `<` and `>`
+after the name of the function, each as `Name: Limit`, with `,` between
+them. The name is an UpperName. The limit is always written (Niklas,
+decided 2026-12-09): a stand-in type without `: Limit` is `E0100`. The
+limits are the built-in kinds:
+
+- `Type`: any type;
+- `Value`: a type whose values are compared with `=` (§7.17.5). As of X8
+  every type a function can name is one (a function has no entities,
+  §7.17.1), so the two limits differ only in what the body may do
+  (§7.22.3);
+- `Entity` and `Aggregate` (every aggregate is also an entity): `E0900`,
+  construct `stand-in type limited to an entity`, at the limit, until
+  functions take entities.
+
+Any other limit is `E0257 unknown-limit`, at the limit.
+
+7.22.2 **Their names.** A stand-in type is known in its function only:
+in the types of the parameters, in the result type and, through them, in
+the body. Its name must not be that of a built-in type, of a limit, or of
+a declaration of the program, and is declared once in its function:
+otherwise `E0200`, at the name. Each stand-in type must be in the type of
+at least one parameter, so that a use says what it stands for: otherwise
+`E0258 stand-in-not-in-parameters`, at the name. An operator of a program
+has no stand-in types yet: `E0900`, construct `operator with stand-in
+types`, at the first one.
+
+7.22.3 **The body is checked for every type.** In the body nothing is
+known of a stand-in type but its limit. An expression of a stand-in type
+can be named, given as an argument, put in a list, returned, and, with
+the limit `Value`, compared with `=` and `<>`. It has no fields, is not
+written `Name { ... }`, has no copy `with { ... }`, and no arithmetic or
+ordering: each is `E0226` (`E0224` for a field). Comparing with the limit
+`Type` is `E0226`, and so is giving a stand-in type limited to `Type`
+where a call needs a `Value`. What is checked this way holds for every
+use, so a use reports nothing about the body.
+
+A function may call itself (§7.19.6) with its own stand-in types
+unchanged; with other types it is `E0900`, construct `call of itself with
+other types`, at the call.
+
+7.22.4 **A use.** A call of a function with stand-in types is written
+like any call. The types of its arguments say what each stand-in type
+stands for: an argument whose type is known without help (a parameter, a
+`let`, a field, a call, a `Name { ... }`) first, then a number, a string
+or a list read as on its own (§7.17.6). Then every argument is checked
+against its parameter with those types, as in any call (§7.17.4), and the
+result has the result type with those types. So:
+
+- two arguments that give one stand-in type two types: `E0226`, at the
+  later argument;
+- `none` or `[]` where nothing else says what the stand-in type stands
+  for: `E0249`, as anywhere (§7.17.6);
+- a shape (§7.18): `E0226`, at the name of the function; a stand-in type
+  does not stand for a shape.
+
+A use of a function whose declaration has a diagnostic reports nothing
+more.
+
+7.22.5 **In the run form.** A function with stand-in types is not in the
+run form itself. For each list of types it is used with there is one
+function, named with them (`pick<Int>`, `pick<Money>`), typed as if it
+had been written for those types; a call names that function. They follow
+the functions without stand-in types, in the order they are first needed.
+Core, the code generator and the reference executor see no stand-in
+types. **[Lean: nothing new reaches Core]**
+
+7.22.6 **Proofs.** What §7.19 proves is proved for each function of
+§7.22.5. To the proofs a `String` is as unknown as any type (they know
+only when two are equal), so every function with stand-in types is also
+there with `String` for each of them, used or not: its rules, the rules
+of what it calls, and that it ends (§7.19.6) are proved for every type. A
+diagnostic of a proof names the function as declared (`pick`, also in
+`rule.of`), and one that several uses share is reported once.
 
 ## 8. Formatting
 
@@ -1779,7 +1885,8 @@ E5 reserves, with these construct names: `assign key` and `assign owned list` (�
 and `fail in new` (§7.15.2). W1 reserves `command parameters` (§7.16.1).
 X3 reserves `value with invariants in a command` (§7.19.5). X1 reserves `ordering` (`<`, `<=`, `>`, `>=` on `String`, `Date` and
 `Instant`, §7.17.5). X6 reserves `operator on a list or an option`
-(§7.20.3).
+(§7.20.3). X8 reserves `stand-in type limited to an entity`, `operator
+with stand-in types` and `call of itself with other types` (§7.22).
 Inside a
 `transitions` block (E0220) the same clauses are skipped silently. Names
 declared by reserved kinds are not reported as unknown when used.
@@ -1921,6 +2028,8 @@ report new diagnostics (for example `E0300` with a different path, §7.12.6).
 | E0254 | operator-parameters | 7.20.3 | X6 |
 | E0255 | operator-not-declared | 7.20.4 | X6 |
 | E0256 | intrinsic-outside-standard | 7.21.2 | X7 |
+| E0257 | unknown-limit | 7.22.1 | X8 |
+| E0258 | stand-in-not-in-parameters | 7.22.2 | X8 |
 | E0300 | invariant-violated | 7.8 | E2 |
 | E0310 | rule-broken | 7.19.3 | X3 |
 | E0311 | cannot-prove | 7.19.3 | X3 |

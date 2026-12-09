@@ -1,0 +1,23 @@
+{
+  "milestone": "X8",
+  "spec": [
+    "7.22.1",
+    "7.22.3",
+    "7.22.4",
+    "7.22.5"
+  ],
+  "description": "Functions with stand-in types are used with values, strings, integers and lists; each use is typed and run with the types its arguments give; a function calls itself with its own stand-in types.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "main",
+      "trace": false,
+      "output": {
+        "function": "main",
+        "result": "ok",
+        "value": 27
+      }
+    }
+  ]
+}

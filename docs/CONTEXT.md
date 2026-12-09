@@ -835,7 +835,7 @@ overloading" from 2026-12-08. **Implemented so far: X6**, operators on
 your own values (SPEC §7.20, `examples/operators`); see "X6 as built" at
 the end of this section. The standard library and `intrinsic` are
 implemented in a first part (SPEC §7.21; "X7 as built"). Everything else
-here is design only: the kind shapes, stand-in types, `Key`.
+here is design only: the kind shapes, stand-in types, `Identity`.
 Each point says who settled it. "Niklas" means he decided it; "Claude's
 pick" means it was shown to him and not objected to; "open" means not
 settled.
@@ -988,17 +988,22 @@ settled.
   (Niklas's example):
 
   ```
-  intrinsic operator "[]"<Item: Entity>(items: List<Item>, key: Key<Item>): Item {
+  intrinsic operator "[]"<Item: Entity>(items: List<Item>, key: Identity<Item>): Item {
   }
   ```
 
 **Keys**
 
-- **`Key<Item>` is the type of an entity's key** (Niklas's form, over
+- **The name is `Identity`, not `Key`** (Niklas, decided 2026-12-09:
+  "Key<> is a technical name"). The field marker follows: `identity id:
+  String` instead of `key id: String` (Niklas, decided 2026-12-09). Not
+  implemented: the compiler still reads `key`; the rename is its own
+  piece of work (keyword, formatter migration, every example and test).
+- **`Identity<Item>` is the type of an entity's key** (Niklas's form, over
   `key of Item`), allowed only for entities and aggregates.
-- **`Key<OrderLine>` is its own type** (Niklas, decided on a card): a
-  plain `String` or a `Key<Customer>` does not fit where a
-  `Key<OrderLine>` is expected, so ids of different entities cannot be mixed
+- **`Identity<OrderLine>` is its own type** (Niklas, decided on a card): a
+  plain `String` or a `Identity<Customer>` does not fit where a
+  `Identity<OrderLine>` is expected, so ids of different entities cannot be mixed
   up. **Open** (mechanics, with the entity work): how key fields and
   references are typed, and how a literal or outside text becomes a key.
 - **What may be a key** (Niklas, confirmed): `String`, `Int`, `Date`, or a
@@ -1015,8 +1020,8 @@ settled.
 - `List` for both values and entities, or a second name.
 - Values with stand-ins (`value Pair<Left: Value, Right: Value>`): follows
   naturally, not asked for yet. A value can hold only values; to pair a
-  value with an entity, hold the entity's `Key<...>`.
-- The `Key` mechanics above, and the name `Plain`.
+  value with an entity, hold the entity's `Identity<...>`.
+- The `Identity` mechanics above, and the name `Plain`.
 
 **X6 as built (2026-12-09)** — Claude's picks where Niklas had not
 chosen; each is cheap to change:
@@ -1043,8 +1048,8 @@ chosen; each is cheap to change:
   `requires` and value invariants (actions and commands have no
   expressions yet).
 - **Steps agreed with Niklas** (PLAN X6 to X9): operators on own values
-  (done), the `standard` files with `intrinsic`, stand-in types, `Key`.
-  He parked `Key` (2026-12-09): "right now I am focusing on functions and
+  (done), the `standard` files with `intrinsic`, stand-in types, `Identity`.
+  He parked `Identity` (2026-12-09): "right now I am focusing on functions and
   values".
 
 **X7 as built (2026-12-09)** — the first part of the standard library
@@ -1067,6 +1072,36 @@ chosen; each is cheap to change:
   in a program is `E0200` and names the standard file.
 - **A `requires` block is allowed in an intrinsic** by the grammar (for a
   later division or indexing); none of today's files has one.
+
+**X8 as built (2026-12-09)** — stand-in types on functions (SPEC §7.22).
+Niklas said "3" to the question whether angle brackets are the spelling,
+taken as yes to both the step and the brackets. Claude's picks:
+
+- **Limits `Type` and `Value` only for now.** `Entity` and `Aggregate`
+  are recognised and reserved, since a function cannot take an entity
+  yet. Inside functions every type is a value today, so the visible
+  difference is that only `Value` allows `=` and `<>`.
+- **The body is checked once, for every type**, not once per use: an
+  error is reported in the function, never at a call. Nothing is known of
+  `Item` there (no fields, no `Item { }`, no `with`, no `+`).
+- **A use is a function of its own** (`pick<Int>`), made by the checker,
+  so nothing below the checker changed, as with operators in X6.
+- **Proved for every type by proving it for `String`**: the proofs know
+  nothing of a `String` but when two are equal, which is all a stand-in
+  type allows. Proof messages name the function as written (`pick`).
+- **What a stand-in stands for comes from the arguments.** `none` and
+  `[]` alone do not say; there is no way to write the type at the call
+  (`pick<Int>(...)` is not syntax). Add it if it is missed.
+- **Not for operators in a program yet**, so "`<` gives `>`" is still
+  open: it needs a limit that says "has `<`", which no built-in kind
+  does. Candidates: a shape of the program as a limit, or a limit that
+  names an operator. Niklas's choice when it comes up.
+- **`standard` now has its first plain Entia**: `<>` is `not (a = b)`,
+  checked like a program and compared with what the compiler does. `=`,
+  `List` and `Option` are intrinsic there (`intrinsic type List<Item:
+  Type>`). The compiler still does not read the folder at run time.
+- **Decided by Niklas the same day:** the type is `Identity<Item>` and
+  the field word `identity` (see Keys above); not implemented.
 
 ## Permissions and identity
 

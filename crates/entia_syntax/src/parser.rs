@@ -674,6 +674,14 @@ impl Parser<'_> {
                     self.intrinsic = true;
                     return self.function_decl();
                 }
+                // `type` is a word with this meaning only after
+                // `intrinsic`: a type that takes types (SPEC.md §7.21.1).
+                Some(TokenKind::LowerName)
+                    if self.nth_marker(1, "type")
+                        && self.nth_kind(2) == Some(TokenKind::UpperName) =>
+                {
+                    return self.type_decl();
+                }
                 _ => {}
             }
         }
@@ -940,6 +948,58 @@ impl Parser<'_> {
     }
 
     /// `(name: Type, ...)`; a trailing comma is allowed (SPEC.md §3.2.1).
+    /// `intrinsic type List<Item: Type> { }`.
+    fn type_decl(&mut self) {
+        self.start_node(SyntaxKind::TypeDecl);
+        self.begin();
+        self.bump(); // intrinsic
+        self.bump(); // type
+        self.expect_name(NameClass::Upper);
+        if !self.at(TokenKind::LeftAngle) {
+            self.error_unexpected("`<` and the stand-in types, as in `<Item: Type>`");
+        }
+        self.stand_ins();
+        self.expect(TokenKind::LeftBrace, "`{`");
+        self.expect(
+            TokenKind::RightBrace,
+            "`}`: an intrinsic type has nothing between its braces",
+        );
+        if self.failed() {
+            while self.peek().is_some() {
+                self.bump();
+            }
+        }
+        self.end();
+        self.finish_node();
+    }
+
+    /// `<Item: Type, Other: Value>`: the stand-in types of a function or
+    /// an operator, each with its limit (SPEC.md §7.22.1).
+    fn stand_ins(&mut self) {
+        if self.failed() || !self.at(TokenKind::LeftAngle) {
+            return;
+        }
+        self.start_node(SyntaxKind::StandIns);
+        self.bump();
+        loop {
+            self.start_node(SyntaxKind::StandIn);
+            self.expect_name(NameClass::Upper);
+            self.expect(
+                TokenKind::Colon,
+                "`:` and what the stand-in type stands for, as in `<Item: Type>`",
+            );
+            self.expect_name(NameClass::Upper);
+            self.finish_node();
+            if self.at(TokenKind::Comma) {
+                self.bump();
+            } else {
+                break;
+            }
+        }
+        self.expect(TokenKind::RightAngle, "`,` or `>`");
+        self.finish_node();
+    }
+
     fn params(&mut self) {
         if self.failed() {
             return;
@@ -1056,6 +1116,7 @@ impl Parser<'_> {
             self.bump(); // function
             self.expect_name(NameClass::Lower);
         }
+        self.stand_ins();
         self.params();
         self.expect(TokenKind::Colon, "`:` and the result type");
         type_ref(self);

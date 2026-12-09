@@ -1,0 +1,3 @@
+function inner<Item: Type>(a: Item): Item {
+    return keep(0, a)
+}

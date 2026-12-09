@@ -52,6 +52,13 @@ fn checker<'a>() -> Checker<'a> {
         shape_order: Vec::new(),
         sites: Vec::new(),
         invariants: Vec::new(),
+        limits: HashMap::new(),
+        stand_ins: HashMap::new(),
+        witnessing: None,
+        unusable: HashSet::new(),
+        instances: Vec::new(),
+        instance_base: 0,
+        standard: false,
         out: Vec::new(),
     }
 }
@@ -63,6 +70,16 @@ pub(crate) fn typed_functions(files: &[File<'_>]) -> (Vec<run::Function>, Vec<ru
     checker.declare(files);
     let functions = checker.functions(files);
     (functions, std::mem::take(&mut checker.invariants))
+}
+
+/// The declarations with a body of the standard library, checked as a
+/// program is, and their functions in their typed form.
+pub(crate) fn check_standard(files: &[File<'_>]) -> (Vec<Diagnostic>, Vec<run::Function>) {
+    let mut checker = checker();
+    checker.standard = true;
+    checker.declare(files);
+    let functions = checker.functions(files);
+    (checker.out, functions)
 }
 
 pub fn check(files: &[File<'_>]) -> Vec<Diagnostic> {
@@ -102,6 +119,29 @@ struct Checker<'a> {
     sites: Vec<Span>,
     /// The typed invariants of the values (SPEC.md §7.19.1).
     invariants: Vec<run::Invariant>,
+    /// The stand-in types of the function whose header or body is being
+    /// checked for every type they can stand for (SPEC.md §7.22.3): they
+    /// are declared as shapes without fields meanwhile. `true` for the
+    /// limit `Value`.
+    limits: HashMap<String, bool>,
+    /// What the stand-in types stand for in the use of a function that is
+    /// being typed (SPEC.md §7.22.5).
+    stand_ins: HashMap<String, core::Ty>,
+    /// The function with stand-in types whose body is being checked for
+    /// every type.
+    witnessing: Option<String>,
+    /// The functions with stand-in types that have a diagnostic: their
+    /// uses are not typed.
+    unusable: HashSet<String>,
+    /// The uses of functions with stand-in types, each with one list of
+    /// types: in the run form they follow the other functions, from
+    /// `instance_base`.
+    instances: Vec<functions::Instance>,
+    instance_base: usize,
+    /// The files are those of the standard library (SPEC.md §7.21):
+    /// `intrinsic`, `=` and `<>`, and operators with stand-in types are
+    /// theirs to declare.
+    standard: bool,
     out: Vec<Diagnostic>,
 }
 
@@ -208,7 +248,7 @@ impl<'a> Checker<'a> {
             let span = match (&file.syntax.decl, &file.syntax.function) {
                 (Some(decl), _) => decl.intrinsic,
                 (None, Some(function)) => function.intrinsic,
-                _ => None,
+                _ => file.syntax.intrinsic_type.as_ref().map(|t| t.intrinsic),
             };
             if let Some(span) = span {
                 self.report(
@@ -651,7 +691,7 @@ impl<'a> Checker<'a> {
                 );
             }
             Some(expected) => {
-                if self.is_shape(&name.text) {
+                if self.is_shape(&name.text) && !self.limits.contains_key(&name.text) {
                     self.report(
                         Diagnostic::new(
                             Code::MisplacedShape,

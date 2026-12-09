@@ -13,7 +13,8 @@
 
 use entia_check::core::Ty;
 use entia_check::run::{
-    ArithOp, Expr, FnStmt, Function, LoopInvariant, OrderOp, Program, Requires, function_text,
+    ArithOp, Expr, FnStmt, Function, LoopInvariant, OrderOp, Program, Requires, declared_name,
+    function_text,
 };
 use entia_diagnostics::{Code, Diagnostic, ExampleValue, Rule, Span};
 use std::collections::BTreeMap;
@@ -1115,12 +1116,12 @@ fn prove_subject(program: &Program, subject: &Subject<'_>, out: &mut Vec<Diagnos
             Goal::Requires { function, name } => Rule {
                 kind: "requires",
                 name: name.clone(),
-                of: function.clone(),
+                of: declared_name(function).to_string(),
             },
             Goal::Loop { function, name, .. } => Rule {
                 kind: "loop-invariant",
                 name: name.clone(),
-                of: function.clone(),
+                of: declared_name(function).to_string(),
             },
         };
         let span = subject.sites[obligation.site];
@@ -1194,6 +1195,16 @@ pub fn prove(program: &Program) -> Vec<Diagnostic> {
         prove_subject(program, &subject, &mut out);
     }
     out.sort_by(|a, b| (&a.file, a.span.start).cmp(&(&b.file, b.span.start)));
+    // A function with stand-in types is proved once for each list of
+    // types it is used with (SPEC.md §7.22.6): what does not hold in
+    // several of them is reported once.
+    out.dedup_by(|b, a| {
+        a.code == b.code
+            && a.file == b.file
+            && a.span == b.span
+            && a.rule.as_ref().map(|r| (&r.name, &r.of))
+                == b.rule.as_ref().map(|r| (&r.name, &r.of))
+    });
     out
 }
 

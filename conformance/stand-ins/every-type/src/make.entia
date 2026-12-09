@@ -1,0 +1,4 @@
+function make<Item: Value>(a: Item): Item {
+    return Item {
+    }
+}

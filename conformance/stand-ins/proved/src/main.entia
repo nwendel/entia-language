@@ -1,0 +1,4 @@
+function main(): Int {
+    let a := keep(0, "x")
+    return inner(3)
+}

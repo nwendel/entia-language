@@ -1,0 +1,12 @@
+function uses(who: Named): Int {
+    let a := pick(true, 1, "x")
+    let b := pick(true, none, none)
+    let c := pick(true, [], [])
+    let d := pick(true, who, who)
+    let e := pick(true, 1, 2.5)
+    let f := pick(true, 1)
+    let g := unused(1)
+    let h := pick(true, [1], [2, 3])
+    let i := pick(true, none, 4)
+    return pick(false, "a", "b")
+}

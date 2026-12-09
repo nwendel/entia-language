@@ -1,0 +1,16 @@
+function main(): Int {
+    let price := Money {
+        amount := 5
+        currency := "SEK"
+    }
+    let other := pick(false, price, price with {
+        amount := 7
+    })
+    if same(price, other) {
+        return 0
+    }
+    if same("a", "a") and same(pair(1, 2), [1, 1]) {
+        return pick(true, other.amount, 2) + repeat(3, 10, 20)
+    }
+    return 1
+}

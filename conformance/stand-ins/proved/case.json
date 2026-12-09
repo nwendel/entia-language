@@ -1,0 +1,28 @@
+{
+  "milestone": "X8",
+  "spec": [
+    "7.22.6"
+  ],
+  "description": "A function with stand-in types is proved for every type, used or not: a rule that does not hold in it is reported once, with the declared name of the function.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "inner.entia",
+      "line": 2,
+      "column": 12
+    },
+    {
+      "code": "E0310",
+      "file": "lonely.entia",
+      "line": 2,
+      "column": 12
+    },
+    {
+      "code": "E0310",
+      "file": "main.entia",
+      "line": 2,
+      "column": 14
+    }
+  ]
+}

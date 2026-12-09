@@ -51,7 +51,9 @@ and `for each` loops in functions, with loop invariants; try
 [examples/stock](examples/stock)), and X6 (operators for your own values,
 `operator "+"(a: Money, b: Money)`; try
 [examples/operators](examples/operators)), and X7 (the built-in types and
-operators written in Entia; read [standard](standard)). See [PLAN.md](PLAN.md),
+operators written in Entia; read [standard](standard)), and X8 (stand-in
+types, `function pick<Item: Type>(...)`; try
+[examples/stand-ins](examples/stand-ins)). See [PLAN.md](PLAN.md),
 [SPEC.md](SPEC.md), and [docs/AUTHORING.md](docs/AUTHORING.md).
 
 ## Using the `entia` tool

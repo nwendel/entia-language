@@ -1,0 +1,6 @@
+function grow<Item: Type>(n: Int, a: Item): Int {
+    if n <= 0 {
+        return 0
+    }
+    return grow(n - 1, [a])
+}

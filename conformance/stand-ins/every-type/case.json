@@ -1,0 +1,58 @@
+{
+  "milestone": "X8",
+  "spec": [
+    "7.22.3"
+  ],
+  "description": "The body knows nothing of a stand-in type: no fields, no new value, no copy, no arithmetic; it is compared only with the limit Value, and given on only where that limit holds; a function calls itself with its own stand-in types only.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0226",
+      "file": "copy.entia",
+      "line": 2,
+      "column": 14
+    },
+    {
+      "code": "E0224",
+      "file": "copy.entia",
+      "line": 5,
+      "column": 14
+    },
+    {
+      "code": "E0226",
+      "file": "copy.entia",
+      "line": 5,
+      "column": 23
+    },
+    {
+      "code": "E0900",
+      "file": "grow.entia",
+      "line": 5,
+      "column": 12
+    },
+    {
+      "code": "E0226",
+      "file": "less.entia",
+      "line": 2,
+      "column": 12
+    },
+    {
+      "code": "E0226",
+      "file": "make.entia",
+      "line": 2,
+      "column": 12
+    },
+    {
+      "code": "E0226",
+      "file": "same.entia",
+      "line": 2,
+      "column": 12
+    },
+    {
+      "code": "E0226",
+      "file": "viaType.entia",
+      "line": 2,
+      "column": 12
+    }
+  ]
+}

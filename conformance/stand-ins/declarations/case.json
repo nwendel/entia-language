@@ -1,0 +1,66 @@
+{
+  "milestone": "X8",
+  "spec": [
+    "7.22.1",
+    "7.22.2",
+    "7.21.2"
+  ],
+  "description": "A stand-in type states its limit, has a name of its own, is declared once and is in the type of a parameter; the limit is Type or Value; an operator has none yet; an intrinsic type is for the standard library.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0256",
+      "file": "Box.entia",
+      "line": 1,
+      "column": 1
+    },
+    {
+      "code": "E0900",
+      "file": "Money.plus.Item.entia",
+      "line": 1,
+      "column": 14
+    },
+    {
+      "code": "E0100",
+      "file": "bare.entia",
+      "line": 1,
+      "column": 19
+    },
+    {
+      "code": "E0200",
+      "file": "dup.entia",
+      "line": 1,
+      "column": 26
+    },
+    {
+      "code": "E0257",
+      "file": "limit.entia",
+      "line": 1,
+      "column": 22
+    },
+    {
+      "code": "E0900",
+      "file": "limit.entia",
+      "line": 1,
+      "column": 35
+    },
+    {
+      "code": "E0200",
+      "file": "taken.entia",
+      "line": 1,
+      "column": 16
+    },
+    {
+      "code": "E0200",
+      "file": "taken.entia",
+      "line": 1,
+      "column": 29
+    },
+    {
+      "code": "E0258",
+      "file": "unused.entia",
+      "line": 1,
+      "column": 29
+    }
+  ]
+}

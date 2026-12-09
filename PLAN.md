@@ -345,14 +345,30 @@ yet; one milestone each:
       needs stand-in types to be worth writing once); (c) `=`, `<>`,
       `List`, `Option` have no file; (d) `entia check standard` reports
       `E0256` for every file, since the tool treats it as a program.
-- [ ] X8 Stand-in types on functions and operators (`<Item: Entity>`,
-      always with a limit), the built-in shapes `Type`, `Value`, `Entity`,
-      `Aggregate`, and `intrinsic type List<Item: Type>`. Touches the
-      checker, the prover and the Lean reference. Needs Niklas's
-      confirmation of the angle brackets. Then: `=`, `<>`, `List` and
-      `Option` in `standard`, declarations with a body there, and the
-      checker reading the built-in operators from the files.
-- [ ] X9 `Key<Item>` as its own type, with the entity work (parked by
+- [x] X8 Stand-in types on functions (2026-12-09; SPEC §7.22):
+      `function pick<Item: Type>(first: Bool, a: Item, b: Item): Item`,
+      limits `Type` and `Value`, always written. The body is checked
+      once for every type (the stand-in is a shape without fields
+      meanwhile); each use gets its own function in the run form
+      (`pick<Int>`), made in the checker, so Core, the code generator,
+      the prover and the Lean executor see no stand-in types. Every such
+      function is also there with `String`, which proves it for every
+      type, used or not. `E0257 unknown-limit`, `E0258
+      stand-in-not-in-parameters`. In `standard`: `intrinsic type` for
+      `List` and `Option`, `=` intrinsic and `<>` with a body, checked
+      against what the compiler makes of `<>`. 5 new cases
+      (conformance/stand-ins); examples/stand-ins. No new Lean
+      obligation: nothing new reaches Core. Not done: (a) limits
+      `Entity`/`Aggregate` (`E0900`; functions take no entities yet);
+      (b) operators with stand-in types in a program (`E0900`), so `>`
+      is still not derived from `<`; (c) a shape of the program as a
+      limit (`<Who: Named>`), not asked for; (d) values with stand-in
+      types (`value Pair<Left: Value, Right: Value>`); (e) a function
+      calling itself with other types (`E0900`); (f) the compiler still
+      types and runs built-in operators from its own table, held equal
+      to `standard` by a test; (g) `entia check standard` treats the
+      folder as a program.
+- [ ] X9 `Identity<Item>` as its own type, with the entity work (parked by
       Niklas 2026-12-09).
 - [ ] V1 Data invariants on an aggregate's own fields: VC generator per
       action, Z3 statically linked, reachable tags from the model checker

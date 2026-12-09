@@ -7,10 +7,19 @@ A declaration that starts with `intrinsic` is provided by the compiler:
 its braces are empty because there is nothing to write there. Only this
 folder may use the word.
 
-So far it holds the built-in types that take no type argument and the
-operators on them. `=` and `<>`, `List` and `Option` need stand-in types
-and come later (PLAN.md X8).
+A declaration without `intrinsic` is plain Entia built on the others. So
+far there is one: `<>` (`Item.notEqual.Item.entia`), which is `not (a =
+b)`.
+
+What is here:
+
+- the types `Bool`, `Int`, `Decimal`, `String`, `Date`, `Instant`;
+- `List` and `Option`, which take a type (`intrinsic type`);
+- the operators on `Int`, `Decimal` and `Bool`, one file each, named as
+  in a program (`Int.plus.Int.entia`);
+- `=` and `<>` for every value, written with a stand-in type (`Item`).
 
 The compiler has a test that these files and what it provides are the
-same, in both directions. It does not yet read the files to check a
-program; that also comes with X8.
+same, in both directions, and that the body of `<>` is what it makes of
+`a <> b`. It does not read the files when it checks or runs your
+program: it uses its own table, which that test keeps equal to them.

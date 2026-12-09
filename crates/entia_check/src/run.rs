@@ -349,10 +349,17 @@ pub enum FnStmt {
     Return(Expr),
 }
 
+/// The name a function of the run form was declared with: a use of a
+/// function with stand-in types is `pick<Int>` there (SPEC.md §7.22.5).
+pub fn declared_name(name: &str) -> &str {
+    name.split('<').next().unwrap_or(name)
+}
+
 /// How a message names a function of the run form: `` `add` ``, or for an
 /// operator, whose name is that of its file (SPEC.md §7.20.2),
 /// `` `+` for `Money` and `Money` ``.
 pub fn function_text(name: &str) -> String {
+    let name = declared_name(name);
     let symbol = |word: &str| {
         [
             "+", "-", "*", "<", "<=", ">", ">=", "not", "and", "or", "implies",

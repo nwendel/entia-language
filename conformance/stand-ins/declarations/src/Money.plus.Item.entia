@@ -1,0 +1,3 @@
+operator "+"<Item: Value>(a: Money, b: Item): Money {
+    return a
+}

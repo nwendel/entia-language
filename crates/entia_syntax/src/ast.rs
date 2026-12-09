@@ -745,6 +745,16 @@ impl Statement {
     }
 }
 
+/// `Item: Type`: a stand-in type and its limit (SPEC.md §7.22.1).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StandIn {
+    pub name: Name,
+    pub limit: Name,
+    /// What the body knows of the type: a shape named after the stand-in,
+    /// without fields.
+    pub unknown: Decl,
+}
+
 /// `function name(params): Type { requires, statements }` (SPEC.md §7.17).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Function {
@@ -756,6 +766,8 @@ pub struct Function {
     pub operator: Option<Name>,
     /// The word `intrinsic` before the declaration (SPEC.md §7.21).
     pub intrinsic: Option<Span>,
+    /// The stand-in types between `<` and `>` (SPEC.md §7.22).
+    pub stand_ins: Vec<StandIn>,
     pub params: Vec<Param>,
     pub result: TypeRef,
     /// The `requires name: expression` lines (SPEC.md §7.19.2).
@@ -780,6 +792,17 @@ pub struct SourceFile {
     pub broken_function: bool,
     /// The name of a reserved-kind declaration (SPEC.md §9), if any.
     pub unsupported_name: Option<String>,
+    /// `intrinsic type List<Item: Type> { }` (SPEC.md §7.21.1).
+    pub intrinsic_type: Option<IntrinsicType>,
+}
+
+/// A type that takes types, which the compiler provides.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IntrinsicType {
+    /// The word `intrinsic`.
+    pub intrinsic: Span,
+    pub name: Name,
+    pub stand_ins: Vec<StandIn>,
 }
 
 pub fn lower(root: &SyntaxNode, text: &str) -> SourceFile {
@@ -819,6 +842,15 @@ pub fn lower(root: &SyntaxNode, text: &str) -> SourceFile {
             {
                 file.function = lower.function(&node);
                 file.broken_function = file.function.is_none();
+            }
+            SyntaxKind::TypeDecl => {
+                file.intrinsic_type = lower.intrinsic(&node).and_then(|intrinsic| {
+                    Some(IntrinsicType {
+                        intrinsic,
+                        name: lower.name(&node, SyntaxKind::UpperName)?,
+                        stand_ins: lower.stand_ins(&node)?,
+                    })
+                });
             }
             SyntaxKind::UnsupportedDecl => {
                 file.unsupported_name = tokens(&node)
@@ -1002,16 +1034,55 @@ impl Lower<'_> {
             },
             None => name,
         };
-        let mut function = Function {
+        let stand_ins = self.stand_ins(node)?;
+        let function = Function {
             name,
             operator,
             intrinsic,
+            stand_ins,
             params,
             result,
             requires: Vec::new(),
             body: Vec::new(),
             has_broken_members: false,
         };
+        self.function_members(node, function)
+    }
+
+    fn stand_ins(&self, node: &SyntaxNode) -> Option<Vec<StandIn>> {
+        node.children()
+            .find(|n| n.kind() == SyntaxKind::StandIns)
+            .map(|list| {
+                list.children()
+                    .filter(|n| n.kind() == SyntaxKind::StandIn)
+                    .map(|n| {
+                        let mut names = tokens(&n)
+                            .filter(|t| t.kind() == SyntaxKind::UpperName)
+                            .map(|t| self.token_name(&t));
+                        let name = names.next()?;
+                        let limit = names.next()?;
+                        Some(StandIn {
+                            unknown: Decl {
+                                kind: DeclKind::Shape,
+                                intrinsic: None,
+                                name: Some(name.clone()),
+                                fields: Vec::new(),
+                                dimensions: Vec::new(),
+                                transitions: Vec::new(),
+                                invariants: Vec::new(),
+                                value_invariants: Vec::new(),
+                                has_broken_members: false,
+                            },
+                            name,
+                            limit,
+                        })
+                    })
+                    .collect::<Option<Vec<_>>>()
+            })
+            .unwrap_or_else(|| Some(Vec::new()))
+    }
+
+    fn function_members(&self, node: &SyntaxNode, mut function: Function) -> Option<Function> {
         for child in node.children() {
             match child.kind() {
                 SyntaxKind::Requires => {

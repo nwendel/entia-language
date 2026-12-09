@@ -1,0 +1,10 @@
+function repeat<Item: Type>(times: Int, a: Item, b: Item): Item {
+    requires {
+        notNegative: times >= 0
+    }
+
+    if times = 0 {
+        return a
+    }
+    return repeat(times - 1, b, a)
+}

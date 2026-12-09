@@ -1,0 +1,3 @@
+function pair<Item: Type>(a: Item, b: Item): List<Item> {
+    return [a, pick(true, a, b)]
+}
