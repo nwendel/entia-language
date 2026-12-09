@@ -47,8 +47,10 @@ What the principles have led to so far. These describe the design and can
 change; the principles above are what a change is judged against.
 
 - **Change only through actions.** Aggregates change only through declared
-  actions, including `new` and `delete`. Commands coordinate actions and
-  never set fields directly.
+  actions, including `new`. Commands coordinate actions and never set
+  fields directly. Deleting is not an action: a command deletes an
+  aggregate from the database (`Db.delete`, decided 2026-12-09, see
+  "Deleting is a database effect").
 - **Actions are atomic.** An action makes all its changes or none (it can
   `fail`), and invariants hold after every step.
 - **Commands are all-or-nothing.** One transaction, even across groups: a
@@ -85,7 +87,7 @@ each concept has compiler-enforced rules:
 | aggregate | Identity, mutable, tracked, persistable; equality by id; referenced (never embedded) |
 | function | Pure, no effects, usable in shared code |
 | query | Reads aggregates/external systems, changes nothing |
-| action | The only way an aggregate is created, changed or deleted: a named, declared action (`action Order.confirm(...)`, `action Order.place(...) new`, `action Order.purge() delete`), one per file, in the aggregate's owning group; edits fields and/or moves state tags |
+| action | The only way an aggregate is created or changed: a named, declared action (`action Order.confirm(...)`, `action Order.place(...) new`), one per file; deleting is a command's database effect (`Db.delete`, 2026-12-09), not an action; in the aggregate's owning group; edits fields and/or moves state tags |
 | command | Coordinates writes: loads aggregates, calls declared actions on one or many; never sets fields directly; one transaction; permissions/validation/audit apply here |
 | job | Command triggered by schedule, event, or instance-scheduled action |
 | event | Immutable record of something that happened |
@@ -297,8 +299,9 @@ only what matters gets opened".
   or both. A transition is no longer a separate declaration; it is the
   tag-moving part of an action. The aggregate's `transitions` block is
   replaced by actions (SPEC §7.12, implemented in E3).
-- Creation is an action marked `new`, deletion an action marked `delete`;
-  the marker sits after the parameter list. Niklas chose one keyword with
+- Creation is an action marked `new`, deletion an action marked `delete`
+  (the `delete` marker is superseded 2026-12-09: deleting is a command's
+  `Db.delete`); the marker sits after the parameter list. Niklas chose one keyword with
   markers over three keywords so that "how can an Order be touched" is one
   list (`action Order.*`), one file kind, one rule set.
 - Every mutation goes through a declared action. Commands never set a field
@@ -349,7 +352,7 @@ action Order.addLine(line: OrderLine) when lifecycle is Draft {
     lines.append(line)
 }
 
-// sales/Order.purge.action.entia
+// sales/Order.purge.action.entia  (superseded 2026-12-09: see "Deleting is a database effect")
 action Order.purge() delete when lifecycle is Cancelled
 
 command confirmOrder(id: Order.id) requires confirmOrders {
@@ -370,7 +373,9 @@ command confirmOrder(id: Order.id) requires confirmOrders {
   Commands never build aggregates ad hoc; they call a `new` action. The model
   checker's initial states are the start states of all `new` actions, which
   settles "creating an aggregate in a later state".
-- Deletion (decided 2026-11-29, was open): a `delete` action, optionally
+- Deletion (decided 2026-11-29, **superseded 2026-12-09**: deleting moved
+  to commands as `Db.delete`, see "Deleting is a database effect"; the
+  `delete` action form is planned for removal): a `delete` action, optionally
   guarded by `when`, with no body. In the checker it is a step to "gone", so
   it cannot break a tag invariant, but it gets dead-action warnings like
   any other action. What happens to references to a deleted aggregate is
@@ -406,6 +411,60 @@ something else, with some kind of saga support".
   as its own construct with saga support (steps with compensations)
   built into the language (Niklas, 2026-11-30), not a single command.
   Not designed.
+
+### Deleting is a database effect (decided 2026-12-09)
+
+Niklas: "isn't that a db effect which a command uses rather than an
+action?" Agreed. Actions describe what happens to an aggregate's data: its
+fields and states. Loading, saving and removing are what a command does
+with the database. Deleting is about storage, not about the domain.
+
+- There are no deleting actions. The `delete` marker on actions
+  (`action Order.purge() delete when ...`, SPEC §7.12.7) is superseded and
+  planned for removal, together with its file kind, its model-checker step
+  and the run form's `deleted` result.
+- A command deletes an aggregate through the database capability it
+  `needs`:
+
+```
+command purgeOrder(id: Identity<Order>) needs Db {
+    let order := Db.load(id)
+    Db.delete(order)
+}
+```
+
+- The domain rule for when deleting is allowed stays with the aggregate, as
+  one optional line in its declaration:
+
+```
+aggregate Order {
+    deletable when lifecycle is Cancelled
+    ...
+}
+```
+
+  The compiler proves at every `Db.delete` of that aggregate that the
+  condition holds there, as it proves invariants (a build error when it
+  cannot, no run-time check). The condition is a tag expression like an
+  action's `when`.
+- Not changed: creation. `new` actions stay as they are for now; how
+  creation works is still being discussed (Niklas, 2026-12-09: "we are not
+  done with the new since i am unhappy with all we have so far").
+- Open, to settle when this is built:
+  - An aggregate with no `deletable` line: deletable in any state, or not
+    deletable at all? (My recommendation: any state, so the line only
+    adds a rule.)
+  - How a command shows the condition holds after `Db.load` (a check
+    such as `if order.lifecycle is Cancelled`, or a failure), decided
+    with the rest of the command and `Db` design.
+  - Who may delete: today only the owning group could declare a delete
+    action; with `Db.delete` the rule follows who may load and change the
+    aggregate (`may use`, groups still open).
+  - What happens to references to a deleted aggregate (still decided with
+    references). A use of `order` after `Db.delete(order)` stays an error
+    (today `E0244 used-after-delete`).
+  - Whether the model checker keeps a "gone" step from states that satisfy
+    `deletable`, and a warning when `deletable` can never hold.
 
 ### Guarantee levels and data rules (decided 2026-11-30)
 

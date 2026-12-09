@@ -610,8 +610,15 @@ declaration, one per file, in one of three forms:
 ```
 action Aggregate.name(params) [when tag_expr] { member }   // change
 action Aggregate.name(params) new { member }               // creation
-action Aggregate.name(params) delete [when tag_expr]        // deletion
+action Aggregate.name(params) delete [when tag_expr]        // deletion (superseded)
 ```
+
+*Superseded 2026-12-09 (planned removal, not yet built):* deleting is not an
+action. A command deletes an aggregate with `Db.delete(x)`, and an aggregate
+may declare `deletable when tag_expr`, proved at every `Db.delete`. The
+`delete` form and everything below that exists only for it (§7.12.7, the
+`deleted` run result, `E0244` as a call of a delete action) stay until
+that work lands. See CONTEXT "Deleting is a database effect".
 
 Commands (a later milestone) create, mutate and delete aggregates only by
 calling actions; they never assign fields. Loading a stored aggregate is
@@ -699,7 +706,8 @@ applies these fixes (§10.4). The migrated aggregate keeps its default start
 states, and with actions tried in file order a counterexample may differ
 from the E2 one in which shortest path it shows.
 
-7.12.7 **Deletion.** A `delete` action removes the aggregate and has no body.
+7.12.7 **Deletion** (superseded 2026-12-09, planned removal: deleting
+moves to commands as `Db.delete`, see §7.12). A `delete` action removes the aggregate and has no body.
 It is enabled in σ when its `when` guard holds (always, without one) and
 has no successor state, so it cannot break a tag invariant; it is still
 subject to §7.9 (`W0302`). Its guard is checked like any (§7.3). What

@@ -440,6 +440,16 @@ yet; one milestone each:
       imported from; (d) groups (`may use`) are still to be designed.
 - [ ] X9 `Identity<Item>` as its own type, with the entity work (parked by
       Niklas 2026-12-09).
+- [ ] D1 Deleting moves from actions to commands (decided 2026-12-09;
+      CONTEXT "Deleting is a database effect"; not started, docs only):
+      remove the `delete` action form (parser marker, Core delete flag,
+      model-checker "gone" step, run form `deleted`, Lean `delete` flag
+      and its proofs, cases and examples such as `Order.purge`); add
+      `Db.delete(x)` in commands that `needs Db`; add `deletable when
+      tag_expr` on aggregates, proved at every `Db.delete` (build error
+      when not provable); keep "used after delete" as an error. Do with
+      the command and `Db` work; creation (`new`) is untouched, it is
+      still being redesigned. Open points listed in CONTEXT.
 - [ ] X11 (future, not scheduled) Choices: `value PaymentMethod is Card
       or Invoice or Swish`, branched with `when payment is Card { } else
       when ...`, every case proved handled; a choice can be a field type
