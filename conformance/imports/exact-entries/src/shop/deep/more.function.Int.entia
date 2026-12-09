@@ -1,0 +1,3 @@
+function more(a: Int): Int {
+    return a + 1
+}

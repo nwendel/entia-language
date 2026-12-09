@@ -1,7 +1,7 @@
 use standard {
-    "+"
-    "="
-    ">="
-    Decimal
-    String
+    value Decimal
+    value String
+    operator "+"(Decimal, Decimal)
+    operator "="(Item, Item)
+    operator ">="(Decimal, Decimal)
 }

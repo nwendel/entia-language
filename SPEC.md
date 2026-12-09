@@ -83,7 +83,8 @@ plus.operator.Money.Money.entia    operator "+"(a: Money, b: Money): Money { ...
 negate.operator.Money.entia        operator "-"(a: Money): Money { ... }
 ```
 
-A folder's `uses.entia` (§1.5.2) is the one file not named this way.
+A folder's `uses.entia` and `uses.shared.entia` (§1.5.2) are the two
+files not named this way.
 
 A file whose name is not the one its declaration asks for is `E0213
 file-name-mismatch`, at the declared name (the quoted operator for an
@@ -96,88 +97,113 @@ declaration keeps any name.
 1.4 Line endings are `\n` or `\r\n`. Columns count Unicode scalar values,
 starting at 1; lines start at 1.
 
-1.5 **Imports (decided 2026-12-09, X13).** Nothing is in scope by itself:
-a file sees the declarations of its own folder and the names it imports,
-and nothing else, not even the standard library (§7.21).
+1.5 **Imports (decided 2026-12-09, X13; entries name one declaration
+since X14).** Nothing is in scope by itself: a file sees the declarations
+of its own folder and the declarations it imports, and nothing else, not
+even the standard library (§7.21).
 
-1.5.1 **`use`.** An import names a folder and a declared name in it. The
+1.5.1 **`use`.** An import names a folder and one declaration in it. The
 folder is written from the program's root folder, its names joined by
-`.`: `use sales.pricing.Discount` imports `Discount` from the folder
-`sales/pricing`. The first name of a folder is a top folder of the program
-or the name of a library (§1.5.5); there is no relative form. Several names
-of one folder are one block, one name per line:
+`.`: `use sales.pricing value Discount` imports the value `Discount` from
+the folder `sales/pricing`. The first name of a folder is a top folder of
+the program or the name of a library (§1.5.5); there is no relative form.
+Several declarations of one folder are one block, one entry per line:
 
 ```entia
 use standard {
-    "+"
-    Int
-    List
-    String
-    length
+    type List
+    value Int
+    value String
+    function length(String)
+    operator "+"(Int, Int)
+    operator "<="(Int, Int)
 }
 
-use inventory.StockItem
+use inventory aggregate StockItem
 ```
 
-A name is an `UpperName` (a value, shape, aggregate, entity or type), a
-`lowerName` (a function), or an operator in quotes (`"+"`, `"and"`). An
-aggregate is imported by its name, and its actions come with it
-(`Order.confirm(...)` in a command needs `Order`). A command is not
-imported. The folders of a path are `lowerName`s: a folder with any other
-name, and the root folder itself, cannot be imported from.
+An entry is written as the declaration starts: its concept (`value`,
+`shape`, `entity`, `aggregate`, `type` for an `intrinsic type`,
+`function`, `operator`) and its name (an operator in quotes), and for a
+function or an operator the types of its parameters in parentheses, each
+by its name alone (`List` for `List<Money>`, a stand-in by its name:
+`operator ">"(Item, Item)`), `()` for none. So an entry names exactly one
+declaration, the one whose file is `name.concept.Type1.Type2.entia`
+(§1.3.1): `operator "+"(Int, Int)` is `plus.operator.Int.Int.entia`. The
+types of an entry pick the declaration; they are not imports themselves.
+An aggregate's actions come with it (`Order.confirm(...)` in a command
+needs `aggregate Order`). A command is not imported. The folders of a path
+are `lowerName`s: a folder with any other name, and the root folder
+itself, cannot be imported from.
 
-1.5.2 **Where.** `use` lines go in a folder's `uses.entia` (they count for
-every file of that folder) or at the top of a file, before its declaration
-(they count for that file only). A file sees its folder's declarations,
-its folder's `uses.entia` and its own `use` lines. A subfolder is a folder
-of its own: it does not see its parent's declarations or `uses.entia`.
-`uses.entia` holds nothing but `use` lines: a declaration in it is `E0212`.
-It is the one file not named after a declaration (§1.3.1).
+1.5.2 **Where.** `use` lines go in three places:
+- a folder's `uses.entia`: they count for every file of that folder;
+- a folder's `uses.shared.entia`: they count for every file of that
+  folder and of every folder below it, at any depth (typically the root
+  folder's holds the basics: `value Int`, `operator "+"(Int, Int)`);
+- the top of a file, before its declaration: they count for that file.
 
-1.5.3 **What a name brings.** `use folder.name` brings every declaration of
-that name in the folder: all the functions `describe` of different
-parameter types, all the operators `"+"`. Declarations of one name from
-different folders are all seen; a use picks among them by its types as it
-does within one folder (§7.20.4, §7.24.5). Literals (`1`, `2.50`, `"text"`,
+A file sees its folder's declarations, its own `use` lines, its folder's
+`uses.entia`, and the `uses.shared.entia` of its folder and of every
+folder above it. A subfolder is a folder of its own: it does not see its
+parent's declarations or `uses.entia`. `uses.entia` and
+`uses.shared.entia` hold nothing but `use` lines: a declaration in them
+is `E0212`. They are the two files not named after a declaration
+(§1.3.1).
+
+1.5.3 **What an entry brings.** An entry brings the one declaration it
+names. A use of an operator or a function needs the entry of the very
+declaration the use picks by its types (§7.20.4, §7.24.5): `a + b` on
+`Int`s needs `operator "+"(Int, Int)`, on `Decimal`s `operator
+"+"(Decimal, Decimal)`. A use picks among all declarations of the program
+and of its libraries, imported or not, and then needs the import of the
+one it picked; one of the standard library that is written once for a
+shape (`operator ">"(Item, Item)`, §7.24.4) is the one picked where a
+type has no operator of its own. An operator that a type parameter's
+limit asks for needs no import (§7.24.3). Literals (`1`, `2.50`, `"text"`,
 `true`, `none`, `[...]`, and `-` before a number) and the words of the
 language (`if`, `for each`, `is`, the limits `Type` and `Value`, `Self`)
-need no import. There is no renaming: two imports that bring one name
-with the same parameter types (or one type name twice) are `E0265
-duplicate-import`.
+need no import. There is no renaming.
 
 1.5.4 **Checks.**
 - A use of a declaration of another folder or of a library that its file
   does not import is `E0262 not-imported`, at the name (at the operator
-  for an operator), once per name and file. The `fix` adds the `use` line
-  at the top of the file.
-- A `use` of a name that nothing in its scope uses is `E0263
-  unused-import`, at the name; the `fix` removes it. Checked only in a
-  program with no other error.
-- A `use` of a folder that does not exist, or of a name the folder does
-  not declare, is `E0264 unknown-import`, at the folder or the name, with
-  a `fix` to the closest name as in §5.2.
-- One name imported twice in one place, or in a file and in its folder's
-  `uses.entia`, is `E0265 duplicate-import`, at the second.
+  for an operator), once per declaration and file. Its `expected` is the
+  exact line to add, `use standard operator "+"(Int, Int)`, and its `fix`
+  adds that line at the top of the file.
+- An import that nothing in its scope uses is `E0263 unused-import`, at
+  the entry; the `fix` removes it. For a `uses.shared.entia` its scope is
+  its folder and every folder below it. Checked only in a program with no
+  other error.
+- A `use` of a folder that does not exist, or an entry its folder does
+  not declare (no such name, another concept, other parameter types), is
+  `E0264 unknown-import`, at the folder or the entry. The `fix` replaces
+  the entry with the declaration of that name when the folder has exactly
+  one, else with the closest name of the same concept as in §5.2; when
+  the folder has several of that name, `expected` lists them.
+- One declaration imported twice where one file sees both (in one place,
+  or in a file and its folder's `uses.entia`, or in either and a
+  `uses.shared.entia` above, or in two `uses.shared.entia` one above the
+  other) is `E0265 duplicate-import`, at the second.
 
 1.5.5 **Libraries.** A program's libraries are the folders of
 `.entia/libraries/` in its root folder; each library's folder name is the
-first name of its imports (`use standard.Int`). Files under `.entia/` are
-not files of the program. A library name and a top folder of the program
-never meet, since a program's folder names cannot start with `.`. Today
-the one library is `standard` (§7.21): the `entia` tool carries the copy
-that fits its compiler and writes it with `entia new` and `entia library
-add standard`, and `entia library update standard` replaces it.
-`use standard...` in a program without `.entia/libraries/standard` is
-`E0266 library-problem`, at `standard`, and so is any other library
-(not yet supported) and a `standard` that is not the one of the tool
-(its files differ from the tool's copy, line endings aside), once, at
-`.entia/libraries/standard`.
+first name of its imports (`use standard value Int`). Files under
+`.entia/` are not files of the program. A library name and a top folder
+of the program never meet, since a program's folder names cannot start
+with `.`. Today the one library is `standard` (§7.21): the `entia` tool
+carries the copy that fits its compiler and writes it with `entia new`
+and `entia library add standard`, and `entia library update standard`
+replaces it. `use standard ...` in a program without
+`.entia/libraries/standard` is `E0266 library-problem`, at `standard`,
+and so is any other library (not yet supported) and a `standard` that is
+not the one of the tool (its files differ from the tool's copy, line
+endings aside), once, at `.entia/libraries/standard`.
 
 1.5.6 **Not yet.** Declarations keep one name across the whole program
-(§6.1): two folders cannot declare the same name yet, so `use` lines never
-meet two declarations of one name from different folders, except for
-functions and operators of different parameter types. Loops between
-folders (`a` uses `b`, `b` uses `a`) are allowed.
+(§6.1): two folders cannot declare the same name yet, except functions
+and operators of different parameter types. Loops between folders (`a`
+uses `b`, `b` uses `a`) are allowed.
 
 ## 2. Lexical structure
 
@@ -245,10 +271,13 @@ spaces never matter.
 
 ```ebnf
 file          = { use_line } declaration
-              | { use_line } ;                                  (* uses.entia, X13, §1.5 *)
-use_line      = "use" lowerName { "." lowerName } "." import_name
-              | "use" lowerName { "." lowerName } "{" { import_name NL } "}" ;
-import_name   = UpperName | lowerName | String ;                (* String: an operator *)
+              | { use_line } ;          (* uses.entia, uses.shared.entia, X13, §1.5 *)
+use_line      = "use" folder use_entry
+              | "use" folder "{" { use_entry NL } "}" ;
+folder        = lowerName { "." lowerName } ;
+use_entry     = ( "value" | "shape" | "entity" | "aggregate" | "type" ) UpperName
+              | "function" lowerName "(" [ UpperName { "," UpperName } ] ")"
+              | "operator" String "(" [ UpperName { "," UpperName } ] ")" ;  (* X14, §1.5.1 *)
 declaration   = value_decl | entity_decl | aggregate_decl | action_decl
               | command_decl                                    (* W1, §7.16 *)
               | function_decl                                   (* X1, §7.17 *)
@@ -1740,7 +1769,7 @@ program (§1.3.1, §7.20.2): `Int.value.entia`, `List.type.entia`,
 `plus.operator.Int.Int.entia`, `length.function.String.entia`. The files are part of the `entia` tool,
 which writes them into a program's `.entia/libraries/standard` (§1.5.5).
 Like any other declaration, a program sees what it imports: `use
-standard.Int`, `use standard."+"` (§1.5, X13).
+standard value Int`, `use standard operator "+"(Int, Int)` (§1.5).
 
 7.21.1 **`intrinsic`.** A declaration that begins with the word
 `intrinsic` is provided by the compiler. It states the name and, for an
@@ -2249,12 +2278,14 @@ errors.
 8.2 Layout rules:
 
 - `use` lines come first, one blank line before the declaration. The
-  names of one folder are merged: one name is written `use folder.Name`,
-  several are a block `use folder {` with one name per line and `}`. Folders
-  and names are sorted (by their characters: operators in quotes, then
-  `UpperName`s, then `lowerName`s), each name once, and a block has a blank
-  line before and after it. Comments between `use` lines move before the
-  declaration (X13, §1.5).
+  entries of one folder are merged: one entry is written on the line
+  `use folder value Money`, several are a block `use folder {` with one
+  entry per line and `}`. Folders are sorted by their characters; entries
+  by concept (`type`, `value`, `shape`, `entity`, `aggregate`, `function`,
+  `operator`), then by name and parameter types; each entry once, its
+  parameter types written `(A, B)`. A block has a blank line before and
+  after it. Comments between `use` lines move before the declaration
+  (X13, §1.5).
 - Four-space indentation per brace level; `\n` line endings; no trailing
   whitespace; the file ends with exactly one newline.
 - Multi-line constructs: a declaration with a body (an action's header

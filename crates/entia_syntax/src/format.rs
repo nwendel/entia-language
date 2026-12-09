@@ -109,63 +109,83 @@ impl Writer {
     }
 }
 
-/// The `use` lines of a file: one line for a single name of a folder, a
-/// block for several; folders and names sorted, each name once.
+/// The `use` lines of a file: one line for a single entry of a folder,
+/// a block for several; folders and entries sorted, each entry once
+/// (SPEC.md §8.2).
 fn write_uses(out: &mut Writer, uses: &[SyntaxNode]) {
     use std::collections::{BTreeMap, BTreeSet};
-    let mut groups: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    let mut groups: BTreeMap<String, BTreeSet<(usize, String, String)>> = BTreeMap::new();
     for node in uses {
-        let tokens: Vec<SyntaxToken> = node
-            .descendants_with_tokens()
+        let folder: Vec<String> = node
+            .children_with_tokens()
             .filter_map(|e| e.into_token())
-            .filter(|t| {
-                matches!(
-                    t.kind(),
-                    SyntaxKind::UpperName
-                        | SyntaxKind::LowerName
-                        | SyntaxKind::String
-                        | SyntaxKind::LeftBrace
-                )
-            })
+            .filter(|t| t.kind() == SyntaxKind::LowerName)
+            .map(|t| t.text().to_string())
             .collect();
-        let (folder, names): (Vec<&SyntaxToken>, Vec<&SyntaxToken>) = match tokens
-            .iter()
-            .position(|t| t.kind() == SyntaxKind::LeftBrace)
-        {
-            Some(open) => (
-                tokens[..open].iter().collect(),
-                tokens[open + 1..].iter().collect(),
-            ),
-            None => match tokens.split_last() {
-                Some((last, folder)) => (folder.iter().collect(), vec![last]),
-                None => continue,
-            },
-        };
-        let folder: Vec<&str> = folder.iter().map(|t| t.text()).collect();
         let entry = groups.entry(folder.join(".")).or_default();
-        entry.extend(names.iter().map(|t| t.text().to_string()));
+        for item in node.children().filter(|n| n.kind() == SyntaxKind::UseEntry) {
+            let tokens: Vec<SyntaxToken> = item
+                .children_with_tokens()
+                .filter_map(|e| e.into_token())
+                .filter(|t| !t.kind().is_trivia())
+                .collect();
+            let Some((concept, rest)) = tokens.split_first() else {
+                continue;
+            };
+            let Some((name, params)) = rest.split_first() else {
+                continue;
+            };
+            let params: Vec<&str> = params
+                .iter()
+                .filter(|t| t.kind() == SyntaxKind::UpperName)
+                .map(|t| t.text())
+                .collect();
+            let text = if rest.len() > 1 {
+                format!("{} {}({})", concept.text(), name.text(), params.join(", "))
+            } else {
+                format!("{} {}", concept.text(), name.text())
+            };
+            entry.insert((concept_rank(concept.text()), name.text().to_string(), text));
+        }
     }
     let mut previous_block: Option<bool> = None;
-    for (folder, names) in groups {
-        if names.is_empty() {
+    for (folder, entries) in groups {
+        if entries.is_empty() {
             continue;
         }
-        let block = names.len() > 1;
+        let block = entries.len() > 1;
         if previous_block.is_some_and(|p| p || block) {
             out.blank();
         }
         if block {
             out.line(0, format!("use {folder} {{"));
-            for name in names {
-                out.line(1, name);
+            for (_, _, text) in entries {
+                out.line(1, text);
             }
             out.line(0, "}");
         } else {
-            let name = names.into_iter().next().expect("one name");
-            out.line(0, format!("use {folder}.{name}"));
+            let (_, _, text) = entries.into_iter().next().expect("one entry");
+            out.line(0, format!("use {folder} {text}"));
         }
         previous_block = Some(block);
     }
+}
+
+/// The order of the concepts in a `use` block: the types, from the most
+/// general, then functions and operators.
+fn concept_rank(concept: &str) -> usize {
+    [
+        "type",
+        "value",
+        "shape",
+        "entity",
+        "aggregate",
+        "function",
+        "operator",
+    ]
+    .iter()
+    .position(|c| *c == concept)
+    .unwrap_or(usize::MAX)
 }
 
 fn comment_text(token: &SyntaxToken) -> String {

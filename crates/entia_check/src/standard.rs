@@ -293,6 +293,42 @@ impl Library {
         })
     }
 
+    /// The name of the declaration of the operator `symbol` for operands
+    /// of these types: `plus.operator.Int.Int` (SPEC.md §1.5.3).
+    pub fn operator_name(&self, symbol: &str, operands: &[Ty]) -> Option<&str> {
+        self.declarations
+            .iter()
+            .find(|d| match &d.kind {
+                Kind::Operator {
+                    symbol: s, params, ..
+                } => s == symbol && params == operands,
+                Kind::OperatorOfValues { symbol: s, .. } => {
+                    s == symbol && matches!(operands, [a, b] if a == b)
+                }
+                _ => false,
+            })
+            .map(|d| d.name.as_str())
+    }
+
+    /// The name of the declaration whose body `template` is.
+    pub fn template_name(&self, template: &Template) -> Option<&str> {
+        self.declarations
+            .iter()
+            .find(|d| match &d.kind {
+                Kind::Operator {
+                    meaning: Meaning::Body(t),
+                    ..
+                }
+                | Kind::OperatorOfValues {
+                    meaning: Meaning::Body(t),
+                    ..
+                } => std::ptr::eq(t, template),
+                Kind::OperatorOfShape { template: t, .. } => std::ptr::eq(t, template),
+                _ => false,
+            })
+            .map(|d| d.name.as_str())
+    }
+
     /// What the compiler provides for `symbol` on operands of these types.
     pub fn intrinsic(&self, symbol: &str, operands: &[Ty]) -> Option<Intrinsic> {
         match self.operator(symbol, operands)? {

@@ -1,10 +1,15 @@
 use standard {
-    "<"
-    "="
-    ">"
-    ">="
-    Bool
-    Decimal
-    Ordered
-    String
+    value Bool
+    value Decimal
+    value String
+    shape Ordered
+    operator "<"(Decimal, Decimal)
+    operator "<"(Int, Int)
+    operator "="(Item, Item)
+    operator ">"(Decimal, Decimal)
+    operator ">"(Int, Int)
+    operator ">"(Item, Item)
+    operator ">="(Decimal, Decimal)
+    operator ">="(Int, Int)
+    operator ">="(Item, Item)
 }

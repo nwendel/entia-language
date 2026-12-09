@@ -1,8 +1,11 @@
 use standard {
-    "<"
-    ">="
-    "or"
-    Bool
-    Date
-    String
+    value Bool
+    value Date
+    value String
+    operator "<"(Decimal, Decimal)
+    operator "<"(Int, Int)
+    operator ">="(Decimal, Decimal)
+    operator ">="(Int, Int)
+    operator ">="(Item, Item)
+    operator "or"(Bool, Bool)
 }

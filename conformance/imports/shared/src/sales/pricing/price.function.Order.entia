@@ -1,0 +1,3 @@
+function price(of: Order): Int {
+    return of.total.cents + 1
+}

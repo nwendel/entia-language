@@ -1,12 +1,18 @@
 {
-  "milestone": "X13",
+  "milestone": "X14",
   "spec": [
     "1.5.1",
     "1.5.4"
   ],
-  "description": "A use of a folder the program does not have, of a name the folder does not declare, and a name imported twice, in one place or in a file and its folder's uses.entia, are reported; the unknown ones get a fix to the closest name.",
+  "description": "A use of a folder the program does not have, an entry the folder does not declare (no such name, other parameter types, another concept), and one declaration imported twice, in one place or in a file and its folder's uses.entia, are reported; an unknown entry gets a fix to the declaration it means.",
   "verdict": "rejected",
   "diagnostics": [
+    {
+      "code": "E0265",
+      "file": "shop/one.function.entia",
+      "line": 1,
+      "column": 14
+    },
     {
       "code": "E0264",
       "file": "shop/uses.entia",
@@ -26,10 +32,16 @@
       "column": 5
     },
     {
-      "code": "E0265",
-      "file": "shop/one.function.entia",
-      "line": 1,
-      "column": 14
+      "code": "E0264",
+      "file": "shop/uses.entia",
+      "line": 7,
+      "column": 5
+    },
+    {
+      "code": "E0264",
+      "file": "shop/uses.entia",
+      "line": 8,
+      "column": 5
     }
   ]
 }

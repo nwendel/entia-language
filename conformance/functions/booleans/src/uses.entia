@@ -1,11 +1,11 @@
 use standard {
-    "+"
-    "<"
-    "="
-    "and"
-    "implies"
-    "not"
-    "or"
-    Bool
-    List
+    type List
+    value Bool
+    operator "+"(Int, Int)
+    operator "<"(Int, Int)
+    operator "="(Item, Item)
+    operator "and"(Bool, Bool)
+    operator "implies"(Bool, Bool)
+    operator "not"(Bool)
+    operator "or"(Bool, Bool)
 }

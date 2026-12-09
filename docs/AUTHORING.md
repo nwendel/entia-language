@@ -19,25 +19,34 @@ with the milestone that implements it.
   (groups arrive later).
 - **Nothing is in scope by itself, not even the standard library**
   (SPEC.md §1.5). A file sees its own folder's declarations and what is
-  imported: in the folder's `uses.entia` (for every file there) or in
-  `use` lines at the top of the file (for that file only). Import by name,
-  with the folder written from the program's root; operators in quotes:
+  imported: in the folder's `uses.entia` (for every file there), in a
+  `uses.shared.entia` (for that folder and every folder below it; the
+  root's is the place for the basics), or in `use` lines at the top of the
+  file (for that file only). Each entry names one declaration as it is
+  declared: its concept, its name, and for a function or an operator the
+  types of its parameters (exactly its file name), with the folder
+  written from the program's root:
 
   ```entia
   use standard {
-      "+"
-      "="
-      Int
-      String
+      value Int
+      value String
+      function length(String)
+      operator "+"(Int, Int)
+      operator "="(Item, Item)
   }
 
-  use inventory.StockItem
+  use inventory aggregate StockItem
   ```
 
-  `use standard."+"` brings every `+` of `standard`; an aggregate brings its
-  actions. Literals (`1`, `"a"`, `true`, `none`, `[...]`) and words such as
-  `if` and `is` need nothing. A missing import is `E0262` with a `fix` that
-  adds the line; prefer putting the line in the folder's `uses.entia`. An unused import is `E0263` (its `fix` removes
+  `operator "+"(Int, Int)` does not bring `+` for `Decimal`; `=` and `<>`
+  are written once for every value (`operator "="(Item, Item)`). An
+  aggregate brings its actions. Literals (`1`, `"a"`, `true`, `none`,
+  `[...]`) and words such as `if` and `is` need nothing. A missing import
+  is `E0262`; its `expected` is the exact line to add (`use standard
+  operator "+"(Int, Int)`); put it in the folder's `uses.entia`, or the
+  root's `uses.shared.entia` for something every folder uses. An unused
+  import is `E0263` (its `fix` removes
   it); an unknown one `E0264`, a repeated one `E0265`. The root folder's
   declarations cannot be imported from other folders. A program keeps its
   libraries in `.entia/libraries/`: `entia new <folder>` starts a program

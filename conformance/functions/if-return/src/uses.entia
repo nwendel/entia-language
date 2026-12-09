@@ -1,12 +1,12 @@
 use standard {
-    "+"
-    "-"
-    "<"
-    "="
-    ">"
-    Bool
-    Decimal
-    Int
-    List
-    String
+    type List
+    value Bool
+    value Decimal
+    value Int
+    value String
+    operator "+"(Int, Int)
+    operator "-"(Int, Int)
+    operator "<"(Int, Int)
+    operator "="(Item, Item)
+    operator ">"(Int, Int)
 }

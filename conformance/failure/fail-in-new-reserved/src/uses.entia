@@ -1,5 +1,5 @@
 use standard {
-    Int
-    List
-    String
+    type List
+    value Int
+    value String
 }

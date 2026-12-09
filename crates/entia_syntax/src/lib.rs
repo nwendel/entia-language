@@ -114,7 +114,7 @@ mod use_tests {
             lowered
                 .uses
                 .iter()
-                .map(|u| format!("{}:{}", u.folder_text(), u.name_text()))
+                .map(|u| format!("{}:{}", u.folder_text(), u.entry_text()))
                 .collect(),
             codes,
         )
@@ -124,60 +124,84 @@ mod use_tests {
     fn use_lines_before_a_declaration() {
         let (names, codes) = uses(
             "sales/f.function.entia",
-            "use standard.Int\nuse sales.pricing.discount\nuse standard {\n    \"+\"\n    String\n}\n\nfunction f(): Int {\n    return 1\n}\n",
+            "use standard value Int\nuse sales.pricing function discount(Int, Money)\nuse standard {\n    operator \"+\"(Int, Int)\n    value String\n    function total()\n    type List\n}\n\nfunction f(): Int {\n    return 1\n}\n",
         );
         assert!(codes.is_empty(), "{codes:?}");
         assert_eq!(
             names,
             [
-                "standard:Int",
-                "sales.pricing:discount",
-                "standard:\"+\"",
-                "standard:String"
+                "standard:value Int",
+                "sales.pricing:function discount(Int, Money)",
+                "standard:operator \"+\"(Int, Int)",
+                "standard:value String",
+                "standard:function total()",
+                "standard:type List"
             ]
         );
     }
 
     #[test]
-    fn uses_file_holds_only_use_lines() {
-        let (names, codes) = uses("sales/uses.entia", "use standard.Int\n");
+    fn uses_files_hold_only_use_lines() {
+        let (names, codes) = uses("sales/uses.entia", "use standard value Int\n");
         assert!(codes.is_empty(), "{codes:?}");
-        assert_eq!(names, ["standard:Int"]);
+        assert_eq!(names, ["standard:value Int"]);
         let (_, codes) = uses("uses.entia", "");
         assert!(codes.is_empty(), "{codes:?}");
-        let (_, codes) = uses("uses.entia", "use standard.Int\nvalue A {\n}\n");
+        let (_, codes) = uses("uses.entia", "use standard value Int\nvalue A {\n}\n");
+        assert_eq!(codes, ["E0212"]);
+        let (names, codes) = uses("uses.shared.entia", "use standard value Int\n");
+        assert!(codes.is_empty(), "{codes:?}");
+        assert_eq!(names, ["standard:value Int"]);
+        let (_, codes) = uses(
+            "a/uses.shared.entia",
+            "use standard value Int\nvalue A {\n}\n",
+        );
         assert_eq!(codes, ["E0212"]);
     }
 
     #[test]
     fn broken_use_lines() {
+        for broken in [
+            // No entry.
+            "use standard\n",
+            // The old form: a name without its concept.
+            "use standard.Int\n",
+            "use standard {\n    Int\n}\n",
+            // A function or an operator without its parameter types.
+            "use standard function length\n",
+            "use standard {\n    operator \"+\"\n}\n",
+            // Types after a value; a name of the wrong class.
+            "use standard value Int(Int)\n",
+            "use standard value int\n",
+            "use standard operator plus(Int, Int)\n",
+        ] {
+            let text = format!("{broken}function a(): Int {{\n    return 1\n}}\n");
+            let (names, codes) = uses("a.function.entia", &text);
+            assert_eq!(codes, ["E0100"], "{broken}");
+            assert!(names.is_empty(), "{broken}");
+        }
+        // A broken line is dropped; the next one still counts.
         let (names, codes) = uses(
             "a.function.entia",
-            "use standard\nfunction a(): Int {\n    return 1\n}\n",
+            "use standard {\n    value Int,\n    value String\n}\nuse standard value Bool\nfunction a(): Int {\n    return 1\n}\n",
         );
         assert_eq!(codes, ["E0100"]);
-        assert!(names.is_empty());
-        let (names, codes) = uses(
-            "a.function.entia",
-            "use standard {\n    Int,\n    String\n}\nuse standard.Bool\nfunction a(): Int {\n    return 1\n}\n",
-        );
-        assert_eq!(codes, ["E0100"]);
-        assert_eq!(names, ["standard:Bool"]);
+        assert_eq!(names, ["standard:value Bool"]);
     }
 
     #[test]
     fn format_merges_and_sorts() {
         let parsed = parse_source(
             "f.function.entia",
-            "use standard.String\nuse money.Money\n// numbers\nuse standard { Int \"+\" }\nfunction f(): Int {\n    return 1\n}\n"
+            "use standard value String\nuse money value Money\n// numbers\nuse standard { operator \"+\"(Int,Int) value Int function length( String ) type List }\nfunction f(): Int {\n    return 1\n}\n"
                 .as_bytes(),
         );
         assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
         assert_eq!(
             parsed.formatted().unwrap(),
-            "use money.Money\n\nuse standard {\n    \"+\"\n    Int\n    String\n}\n\n// numbers\nfunction f(): Int {\n    return 1\n}\n"
+            "use money value Money\n\nuse standard {\n    type List\n    value Int\n    value String\n    function length(String)\n    operator \"+\"(Int, Int)\n}\n\n// numbers\nfunction f(): Int {\n    return 1\n}\n"
         );
-        let parsed = parse_source("uses.entia", "use standard.Int\n".as_bytes());
-        assert_eq!(parsed.formatted().unwrap(), "use standard.Int\n");
+        let parsed = parse_source("uses.entia", "use standard value Int\n".as_bytes());
+        assert_eq!(parsed.formatted().unwrap(), "use standard value Int\n");
     }
 }

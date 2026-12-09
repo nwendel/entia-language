@@ -1,10 +1,29 @@
 {
-  "milestone": "X13",
-  "spec": ["1.5.4"],
-  "description": "An import that nothing in its scope uses is reported, in a folder's uses.entia and in a file, once the program has no other error; the fix removes it.",
+  "milestone": "X14",
+  "spec": [
+    "1.5.2",
+    "1.5.4"
+  ],
+  "description": "An import that nothing in its scope uses is reported, in a folder's uses.entia, in a file, and in a uses.shared.entia when nothing in its folder or below uses it, once the program has no other error; the fix removes it.",
   "verdict": "rejected",
   "diagnostics": [
-    { "code": "E0263", "file": "shop/uses.entia", "line": 3, "column": 5 },
-    { "code": "E0263", "file": "shop/one.function.entia", "line": 1, "column": 14 }
+    {
+      "code": "E0263",
+      "file": "shop/one.function.entia",
+      "line": 1,
+      "column": 14
+    },
+    {
+      "code": "E0263",
+      "file": "shop/uses.entia",
+      "line": 1,
+      "column": 14
+    },
+    {
+      "code": "E0263",
+      "file": "uses.shared.entia",
+      "line": 2,
+      "column": 5
+    }
   ]
 }

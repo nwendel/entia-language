@@ -1,4 +1,4 @@
-use standard.Int
+use standard value Int
 
 function one(): Int {
     return 1

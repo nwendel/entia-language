@@ -1,5 +1,5 @@
 use standard {
-    List
-    Option
-    String
+    type List
+    type Option
+    value String
 }

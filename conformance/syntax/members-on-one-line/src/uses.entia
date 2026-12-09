@@ -1,4 +1,4 @@
 use standard {
-    Decimal
-    String
+    value Decimal
+    value String
 }

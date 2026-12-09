@@ -1,0 +1,29 @@
+{
+  "milestone": "X14",
+  "spec": [
+    "1.5.3",
+    "1.5.4"
+  ],
+  "description": "An entry brings one declaration: importing + for Int does not bring + for Decimal, and the error names the exact line to add. One declaration imported in a uses.shared.entia and again in one below it or in a folder's uses.entia below it is reported at the second.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0262",
+      "file": "shop/add.function.Decimal.Decimal.entia",
+      "line": 2,
+      "column": 14
+    },
+    {
+      "code": "E0265",
+      "file": "shop/deep/uses.entia",
+      "line": 1,
+      "column": 14
+    },
+    {
+      "code": "E0265",
+      "file": "shop/uses.shared.entia",
+      "line": 1,
+      "column": 14
+    }
+  ]
+}

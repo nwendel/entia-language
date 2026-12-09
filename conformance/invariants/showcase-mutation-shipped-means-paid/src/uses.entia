@@ -1,1 +1,1 @@
-use standard."implies"
+use standard operator "implies"(Bool, Bool)

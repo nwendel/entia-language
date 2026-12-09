@@ -1,7 +1,7 @@
-use sales.Order
+use sales value Order
 
 use standard {
-    "*"
-    "+"
-    Int
+    value Int
+    operator "*"(Int, Int)
+    operator "+"(Int, Int)
 }

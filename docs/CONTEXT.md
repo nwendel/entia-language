@@ -147,11 +147,50 @@ Decided by Niklas:
   later). `entia new`, `entia library add standard`, `entia library update
   standard` write the tool's copy. No versioning yet.
 
-Our mechanics picks (shown to Niklas, no objection):
-- Import by name from a folder: `use standard."+"` brings every `+` of that
-  folder (all overloads); overloads from several folders combine. An
-  aggregate brings its actions. Several names of one folder: a block,
-  one name per line; the formatter merges and sorts.
+Changed by Niklas later on 2026-12-09 (X14), replacing "import by name":
+- **Each entry names one declaration, as it is declared:** its concept,
+  its name and, for a function or an operator, the types of its
+  parameters, so an entry maps one-to-one to a file name:
+
+  ```entia
+  use standard {
+      value Int
+      value String
+      function length(String)
+      operator "+"(Int, Int)
+  }
+  ```
+
+  No more "a name brings all its overloads". `E0262` names the exact line
+  to add (`use standard operator "+"(Int, Int)`).
+- **`uses.shared.entia`** (Niklas picked the name so it sorts next to
+  `uses.entia`): its imports count for its folder and every folder below
+  it; `uses.entia` stays "this folder only". Typically the root folder's
+  holds the basics. A shared import nothing below uses is `E0263`; one
+  declaration imported in two places one file sees is `E0265`.
+
+Our mechanics picks for X14:
+- One entry on its own line is `use inventory aggregate StockItem`
+  (folder, then the entry as in a block); several are a block.
+- Concept words: `value`, `shape`, `entity`, `aggregate`, `type` (an
+  `intrinsic type`: `List`, `Option`), `function`, `operator`. Parameter
+  types by name alone, as in file names (`List`, a stand-in like `Item`);
+  `()` for none. The types in an entry only pick the declaration; they are
+  not imports themselves.
+- A use picks its declaration among all of them (imported or not) and
+  then needs that one's import, so the error can name it exactly.
+  Standard operators written once for a shape (`operator ">"(Item,
+  Item)`) are what `a > b` on a type with only `<` needs; an operator a
+  stand-in's limit asks for needs nothing.
+- An aggregate's actions come with `aggregate X` (and, when they are
+  built, its constructors and deletions too).
+- The formatter sorts entries by concept (type, value, shape, entity,
+  aggregate, function, operator), then name and types.
+
+Earlier mechanics picks (X13, shown to Niklas, no objection):
+- Import by name from a folder (REPLACED by X14 above). An aggregate
+  brings its actions. Several names of one folder: a block, one per line;
+  the formatter merges and sorts.
 - A folder sees its own declarations without imports; a subfolder is a
   folder of its own and inherits nothing. Loops between folders are allowed
   (decide with groups).

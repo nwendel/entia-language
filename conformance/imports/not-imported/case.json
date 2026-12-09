@@ -4,7 +4,7 @@
     "1.5",
     "1.5.4"
   ],
-  "description": "Nothing is in scope by itself: a type, an operator and a function of the standard library or of another folder that a file uses without importing it are reported once per name and file, at the first use.",
+  "description": "Nothing is in scope by itself: a type, an operator and a function of the standard library or of another folder that a file uses without importing it are reported once per declaration and file, at the first use.",
   "verdict": "rejected",
   "diagnostics": [
     {

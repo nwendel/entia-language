@@ -1,5 +1,5 @@
 use standard {
-    "implies"
-    List
-    String
+    type List
+    value String
+    operator "implies"(Bool, Bool)
 }

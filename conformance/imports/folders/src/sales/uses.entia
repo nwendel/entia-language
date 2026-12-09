@@ -1,7 +1,7 @@
 use pricing {
-    "+"
-    Price
-    total
+    value Price
+    function total(Order)
+    operator "+"(Price, Price)
 }
 
-use standard.Int
+use standard value Int

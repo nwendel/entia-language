@@ -1,10 +1,10 @@
 use standard {
-    "and"
-    Bool
-    Date
-    Decimal
-    Int
-    List
-    Option
-    String
+    type List
+    type Option
+    value Bool
+    value Date
+    value Decimal
+    value Int
+    value String
+    operator "and"(Bool, Bool)
 }

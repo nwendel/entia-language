@@ -1,5 +1,5 @@
 use standard {
-    "="
-    Bool
-    Date
+    value Bool
+    value Date
+    operator "="(Item, Item)
 }

@@ -1,0 +1,10 @@
+use sales.pricing function price(Order)
+
+function main(): Int {
+    let order := Order {
+        total := Money {
+            cents := 41
+        }
+    }
+    return price(order)
+}

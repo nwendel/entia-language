@@ -1,7 +1,8 @@
 use standard {
-    "*"
-    "+"
-    "-"
-    Int
-    List
+    type List
+    value Int
+    operator "*"(Int, Int)
+    operator "+"(Int, Int)
+    operator "-"(Int)
+    operator "-"(Int, Int)
 }

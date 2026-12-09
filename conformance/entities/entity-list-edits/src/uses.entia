@@ -1,4 +1,4 @@
 use standard {
-    List
-    String
+    type List
+    value String
 }

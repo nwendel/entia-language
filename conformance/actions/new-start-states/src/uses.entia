@@ -1,1 +1,1 @@
-use standard."not"
+use standard operator "not"(Bool)

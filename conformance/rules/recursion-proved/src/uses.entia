@@ -1,10 +1,12 @@
 use standard {
-    "+"
-    "-"
-    "<"
-    "="
-    ">="
-    Decimal
-    Int
-    String
+    value Decimal
+    value Int
+    value String
+    operator "+"(Decimal, Decimal)
+    operator "+"(Int, Int)
+    operator "-"(Int, Int)
+    operator "<"(Int, Int)
+    operator "="(Item, Item)
+    operator ">="(Decimal, Decimal)
+    operator ">="(Int, Int)
 }

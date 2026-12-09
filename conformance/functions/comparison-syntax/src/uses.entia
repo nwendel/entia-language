@@ -1,8 +1,9 @@
 use standard {
-    "<"
-    "="
-    Bool
-    Decimal
-    Int
-    String
+    value Bool
+    value Decimal
+    value Int
+    value String
+    operator "<"(Decimal, Decimal)
+    operator "<"(Int, Int)
+    operator "="(Item, Item)
 }

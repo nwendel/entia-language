@@ -5,7 +5,7 @@
 
 use crate::{Choices, File, distance};
 use entia_diagnostics::{Code, Diagnostic, Edit, Fix, Position, Span};
-use entia_syntax::ast::{LineIndex, Use};
+use entia_syntax::ast::{DeclKind, LineIndex, Use, entry_text};
 use entia_syntax::syntax_kind::SyntaxToken;
 use entia_syntax::{SyntaxKind, SyntaxNode};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -15,6 +15,10 @@ pub const STANDARD: &str = "standard";
 
 /// The file of a folder whose `use` lines count for all its files.
 pub const USES_FILE: &str = "uses.entia";
+
+/// The file of a folder whose `use` lines count for all its files and
+/// for those of every folder below it.
+pub const SHARED_USES_FILE: &str = "uses.shared.entia";
 
 /// What a program's `.entia/libraries/` holds (SPEC.md §1.5.5).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -126,112 +130,198 @@ fn dotted(folder: &str) -> String {
     folder.replace('/', ".")
 }
 
-fn is_lower_name(text: &str) -> bool {
-    let mut chars = text.chars();
-    chars.next().is_some_and(|c| c.is_ascii_lowercase()) && chars.all(|c| c.is_ascii_alphanumeric())
-}
-
 /// Where a declaration comes from: a folder of the program, in its dotted
 /// form, or `standard`.
 type Origin = String;
 
-/// A use, in a file, of a name declared elsewhere.
-struct Reference {
-    /// The name as it is imported: an operator without quotes.
-    name: String,
-    /// It is an operator.
-    operator: bool,
-    span: Span,
+/// One declaration as an import names it: where it is, its concept, its
+/// name, and for a function or an operator the types of its parameters
+/// by their names (SPEC.md §1.5.1).
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+struct Target {
     origin: Origin,
+    concept: String,
+    /// An operator without its quotes.
+    name: String,
+    params: Option<Vec<String>>,
 }
 
-/// The names the program declares, per folder, and where each comes from.
+impl Target {
+    /// `operator "+"(Int, Int)`.
+    fn entry(&self) -> String {
+        let params: Option<Vec<&str>> = self
+            .params
+            .as_ref()
+            .map(|p| p.iter().map(String::as_str).collect());
+        entry_text(&self.concept, &self.name, params.as_deref())
+    }
+
+    /// `use standard operator "+"(Int, Int)`.
+    fn line(&self) -> String {
+        format!("use {} {}", self.origin, self.entry())
+    }
+
+    fn of_use(entry: &Use) -> Target {
+        Target {
+            origin: entry.folder_text(),
+            concept: entry.concept.text.clone(),
+            name: entry.name.text.clone(),
+            params: entry
+                .params
+                .as_ref()
+                .map(|p| p.iter().map(|n| n.text.clone()).collect()),
+        }
+    }
+}
+
+/// A use, in a file, of a declaration of somewhere.
+struct Reference {
+    span: Span,
+    target: Target,
+}
+
+/// The declarations of the program and of the standard library, as
+/// imports name them.
 struct Declared {
-    /// The import names of each folder, by its dotted form; the root
-    /// folder is `""`.
-    folders: BTreeMap<String, BTreeSet<String>>,
-    /// The folder of each type name (value, shape, aggregate, entity).
-    types: HashMap<String, String>,
-    /// The folders that declare a function of each name.
-    functions: HashMap<String, BTreeSet<String>>,
-    /// The folder of each function or operator by its key.
-    keys: HashMap<String, String>,
-    /// The import names of the standard library.
-    standard: BTreeSet<String>,
+    /// The folders of the program, by their dotted form; the root folder
+    /// is `""`.
+    folders: BTreeSet<String>,
+    /// Every declaration an import can name.
+    all: BTreeSet<Target>,
+    /// The declaration of each type name (value, shape, aggregate,
+    /// entity, type): the program's first, then the standard library's.
+    types: HashMap<String, Target>,
+    /// The function or operator of each key the checker picks
+    /// ([`crate::Choices`]).
+    keys: HashMap<String, Target>,
+    /// The functions (`false`) and operators (`true`) of each name.
+    named: HashMap<(bool, String), Vec<Target>>,
+}
+
+/// What one file declares, as imports name it, with the keys the checker
+/// knows it by.
+fn declared_in(
+    origin: &str,
+    path: &str,
+    syntax: &entia_syntax::ast::SourceFile,
+) -> Option<(Target, Vec<String>)> {
+    let target = |concept: &str, name: &str, params: Option<Vec<String>>| Target {
+        origin: origin.to_string(),
+        concept: concept.to_string(),
+        name: name.to_string(),
+        params,
+    };
+    if let Some(decl) = &syntax.decl
+        && let Some(name) = &decl.name
+    {
+        let concept = match decl.kind {
+            DeclKind::Value => "value",
+            DeclKind::Shape => "shape",
+            DeclKind::Aggregate => "aggregate",
+            DeclKind::Entity => "entity",
+        };
+        return Some((target(concept, &name.text, None), Vec::new()));
+    }
+    if let Some(of) = &syntax.intrinsic_type {
+        return Some((target("type", &of.name.text, None), Vec::new()));
+    }
+    if let Some(function) = &syntax.function {
+        let params: Vec<String> = function
+            .params
+            .iter()
+            .map(|p| p.ty.name.text.clone())
+            .collect();
+        let stem = crate::file_stem(path);
+        let (concept, name) = match &function.operator {
+            Some(operator) => ("operator", operator.text.clone()),
+            None => ("function", function.name.text.clone()),
+        };
+        let keys = vec![function.name.text.clone(), stem.to_string()];
+        return Some((target(concept, &name, Some(params)), keys));
+    }
+    None
 }
 
 impl Declared {
     fn new(sources: &[Source<'_>]) -> Declared {
         let mut declared = Declared {
-            folders: BTreeMap::new(),
+            folders: BTreeSet::new(),
+            all: BTreeSet::new(),
             types: HashMap::new(),
-            functions: HashMap::new(),
             keys: HashMap::new(),
-            standard: standard_names(),
+            named: HashMap::new(),
         };
         for source in sources {
             let folder = dotted(folder_of(source.file.path));
-            let names = declared.folders.entry(folder.clone()).or_default();
-            let syntax = source.file.syntax;
-            if let Some(name) = syntax.decl.as_ref().and_then(|d| d.name.as_ref()) {
-                names.insert(name.text.clone());
-                declared.types.insert(name.text.clone(), folder.clone());
+            declared.folders.insert(folder.clone());
+            if let Some((target, keys)) = declared_in(&folder, source.file.path, source.file.syntax)
+            {
+                declared.add(target, keys);
             }
-            if let Some(function) = &syntax.function {
-                let stem = crate::file_stem(source.file.path);
-                let plain = stem.split('.').next().unwrap_or(stem).to_string();
-                let name = match &function.operator {
-                    Some(operator) => operator.text.clone(),
-                    None => plain.clone(),
-                };
-                names.insert(name.clone());
-                declared
-                    .keys
-                    .insert(function.name.text.clone(), folder.clone());
-                if function.operator.is_none() {
-                    declared
-                        .functions
-                        .entry(name)
-                        .or_default()
-                        .insert(folder.clone());
-                }
+        }
+        for (path, text) in crate::standard::FILES {
+            let parsed = entia_syntax::parse_source(path, text.as_bytes());
+            let file = parsed.lower();
+            if let Some((target, keys)) = declared_in(STANDARD, path, &file) {
+                declared.add(target, keys);
             }
         }
         declared
     }
 
-    /// Whether `origin` declares `name`.
-    fn declares(&self, origin: &str, name: &str) -> bool {
-        if origin == STANDARD {
-            return self.standard.contains(name);
+    fn add(&mut self, target: Target, keys: Vec<String>) {
+        match target.params {
+            Some(_) => {
+                for key in keys {
+                    self.keys.entry(key).or_insert_with(|| target.clone());
+                }
+                self.named
+                    .entry((target.concept == "operator", target.name.clone()))
+                    .or_default()
+                    .push(target.clone());
+            }
+            None => {
+                self.types
+                    .entry(target.name.clone())
+                    .or_insert_with(|| target.clone());
+            }
         }
-        self.folders.get(origin).is_some_and(|n| n.contains(name))
+        self.all.insert(target);
     }
-}
 
-/// The names the standard library declares, as they are imported: types,
-/// shapes and functions by name, operators by their symbol.
-fn standard_names() -> BTreeSet<String> {
-    let mut names = BTreeSet::new();
-    for (path, text) in crate::standard::FILES {
-        let parsed = entia_syntax::parse_source(path, text.as_bytes());
-        let file = parsed.lower();
-        if let Some(decl) = &file.decl
-            && let Some(name) = &decl.name
-        {
-            names.insert(name.text.clone());
-        }
-        if let Some(of) = &file.intrinsic_type {
-            names.insert(of.name.text.clone());
-        }
-        if let Some(function) = &file.function {
-            match &function.operator {
-                Some(operator) => names.insert(operator.text.clone()),
-                None => names.insert(function.name.text.clone()),
-            };
+    /// The function or operator a use without a recorded choice names:
+    /// the one of that name with `arity` parameters, when there is one.
+    fn only(&self, operator: bool, name: &str, arity: Option<usize>) -> Option<Target> {
+        let found: Vec<&Target> = self
+            .named
+            .get(&(operator, name.to_string()))?
+            .iter()
+            .filter(|t| arity.is_none_or(|n| t.params.as_ref().is_some_and(|p| p.len() == n)))
+            .collect();
+        match found.as_slice() {
+            [one] => Some((*one).clone()),
+            _ => None,
         }
     }
-    names
+
+    /// The declaration a picked key names: `None` for a key of nothing
+    /// to import.
+    fn picked(
+        &self,
+        choices: &Choices,
+        path: &str,
+        span: Span,
+        used: &str,
+    ) -> Option<Option<Target>> {
+        let (_, key) = choices
+            .get(&(path.to_string(), span))?
+            .iter()
+            .find(|(u, _)| u == used)?;
+        if key.is_empty() {
+            return Some(None);
+        }
+        Some(self.keys.get(key).cloned())
+    }
 }
 
 /// The token's span.
@@ -252,8 +342,8 @@ fn operator_token(node: &SyntaxNode) -> Option<SyntaxToken> {
         .find(|t| !t.kind().is_trivia())
 }
 
-/// The names a file's syntax uses that are declared somewhere, each with
-/// where it comes from (SPEC.md §1.5.3).
+/// The declarations a file's syntax uses, each with where it comes from
+/// (SPEC.md §1.5.3).
 fn references(source: &Source<'_>, declared: &Declared, choices: &Choices) -> Vec<Reference> {
     let index = LineIndex::new(source.text);
     let path = source.file.path;
@@ -277,38 +367,23 @@ fn references(source: &Source<'_>, declared: &Declared, choices: &Choices) -> Ve
         if own.contains(name) || own_name.as_deref() == Some(name) {
             return;
         }
-        let origin = match declared.types.get(name) {
-            Some(folder) => folder.clone(),
-            None if declared.standard.contains(name) => STANDARD.to_string(),
-            None => return,
-        };
-        out.push(Reference {
-            name: name.to_string(),
-            operator: false,
-            span: span_of(&index, token),
-            origin,
-        });
+        if let Some(target) = declared.types.get(name) {
+            out.push(Reference {
+                span: span_of(&index, token),
+                target: target.clone(),
+            });
+        }
     };
-    let operator = |symbol: &str, token: &SyntaxToken, out: &mut Vec<Reference>| {
+    let operator = |token: &SyntaxToken, arity: usize, out: &mut Vec<Reference>| {
+        let symbol = token.text();
         let span = span_of(&index, token);
-        let picked = choices
-            .get(&(path.to_string(), span))
-            .and_then(|list| list.iter().find(|(used, _)| used == symbol));
-        let origin = match picked {
-            Some((_, key)) if key.is_empty() => return,
-            Some((_, key)) => match declared.keys.get(key) {
-                Some(folder) => folder.clone(),
-                None => return,
-            },
-            None if declared.standard.contains(symbol) => STANDARD.to_string(),
-            None => return,
+        let target = match declared.picked(choices, path, span, symbol) {
+            Some(picked) => picked,
+            None => declared.only(true, symbol, Some(arity)),
         };
-        out.push(Reference {
-            name: symbol.to_string(),
-            operator: true,
-            span,
-            origin,
-        });
+        if let Some(target) = target {
+            out.push(Reference { span, target });
+        }
     };
     for node in source.tree.descendants() {
         match node.kind() {
@@ -337,38 +412,17 @@ fn references(source: &Source<'_>, declared: &Declared, choices: &Choices) -> Ve
                 };
                 let name = token.text();
                 let span = span_of(&index, &token);
-                let picked = choices
-                    .get(&(path.to_string(), span))
-                    .and_then(|list| list.iter().find(|(used, _)| used == name));
-                let origin = match picked {
-                    Some((_, key)) if key.is_empty() => continue,
-                    Some((_, key)) => match declared.keys.get(key) {
-                        Some(folder) => folder.clone(),
-                        None => continue,
-                    },
-                    None => match declared.functions.get(name) {
-                        Some(folders) if folders.len() == 1 => {
-                            folders.iter().next().expect("one").clone()
-                        }
-                        Some(_) => continue,
-                        None if declared.standard.contains(name) => STANDARD.to_string(),
-                        None => continue,
-                    },
+                let target = match declared.picked(choices, path, span, name) {
+                    Some(picked) => picked,
+                    None => declared.only(false, name, None),
                 };
-                out.push(Reference {
-                    name: name.to_string(),
-                    operator: false,
-                    span,
-                    origin,
-                });
+                if let Some(target) = target {
+                    out.push(Reference { span, target });
+                }
             }
             SyntaxKind::BinaryExpr => {
-                if let Some(token) = node
-                    .children_with_tokens()
-                    .filter_map(|e| e.into_token())
-                    .find(|t| !t.kind().is_trivia())
-                {
-                    operator(token.text(), &token, &mut out);
+                if let Some(token) = operator_token(&node) {
+                    operator(&token, 2, &mut out);
                 }
             }
             SyntaxKind::UnaryExpr => {
@@ -381,19 +435,24 @@ fn references(source: &Source<'_>, declared: &Declared, choices: &Choices) -> Ve
                     if token.kind() == SyntaxKind::Minus && literal {
                         continue;
                     }
-                    operator(token.text(), &token, &mut out);
+                    operator(&token, 1, &mut out);
                 }
             }
             SyntaxKind::AndExpr
             | SyntaxKind::OrExpr
             | SyntaxKind::ImpliesExpr
             | SyntaxKind::NotExpr => {
+                let arity = if node.kind() == SyntaxKind::NotExpr {
+                    1
+                } else {
+                    2
+                };
                 for token in node
                     .children_with_tokens()
                     .filter_map(|e| e.into_token())
                     .filter(|t| t.kind() == SyntaxKind::Keyword)
                 {
-                    operator(token.text(), &token, &mut out);
+                    operator(&token, arity, &mut out);
                 }
             }
             _ => {}
@@ -402,11 +461,44 @@ fn references(source: &Source<'_>, declared: &Declared, choices: &Choices) -> Ve
     out
 }
 
+/// Where a `use` line is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Place {
+    /// A folder's `uses.shared.entia`: for it and every folder below.
+    Shared,
+    /// A folder's `uses.entia`: for its files.
+    Folder,
+    /// The top of a file: for that file.
+    File,
+}
+
 /// One import with the file that has it.
 struct Import<'a> {
     path: &'a str,
     entry: &'a Use,
+    place: Place,
     used: std::cell::Cell<bool>,
+}
+
+/// The folders from `folder` up to the root folder, `folder` first.
+fn ancestors(folder: &str) -> Vec<&str> {
+    let mut out = vec![folder];
+    let mut at = folder;
+    while !at.is_empty() {
+        at = at.rsplit_once('/').map(|(up, _)| up).unwrap_or("");
+        out.push(at);
+    }
+    out
+}
+
+fn remove_fix(entry: &Use) -> Option<Fix> {
+    Some(Fix {
+        title: "remove this import".to_string(),
+        edits: vec![Edit {
+            span: entry.removal,
+            text: String::new(),
+        }],
+    })
 }
 
 /// The import checks of SPEC.md §1.5.4 and §1.5.5. `unused`: also report
@@ -450,11 +542,18 @@ pub fn check(
             .with_found(other.clone()),
         );
     }
-    // The imports of each folder's `uses.entia`, and of each file.
+    // The imports of each folder's `uses.shared.entia` and `uses.entia`,
+    // and of each file.
+    let mut shared: BTreeMap<&str, Vec<Import<'_>>> = BTreeMap::new();
     let mut folder_imports: BTreeMap<&str, Vec<Import<'_>>> = BTreeMap::new();
     let mut file_imports: BTreeMap<&str, Vec<Import<'_>>> = BTreeMap::new();
     for source in sources {
         let path = source.file.path;
+        let place = match path.rsplit('/').next() {
+            Some(SHARED_USES_FILE) => Place::Shared,
+            Some(USES_FILE) => Place::Folder,
+            _ => Place::File,
+        };
         let imports: Vec<Import<'_>> = source
             .file
             .syntax
@@ -463,55 +562,65 @@ pub fn check(
             .map(|entry| Import {
                 path,
                 entry,
+                place,
                 used: std::cell::Cell::new(false),
             })
             .collect();
-        if path.rsplit('/').next() == Some(USES_FILE) {
-            folder_imports.insert(folder_of(path), imports);
-        } else {
-            file_imports.insert(path, imports);
-        }
+        match place {
+            Place::Shared => shared.insert(folder_of(path), imports),
+            Place::Folder => folder_imports.insert(folder_of(path), imports),
+            Place::File => file_imports.insert(path, imports),
+        };
     }
+    // What each place sees above it: a file its folder's `uses.entia`,
+    // and every place the `uses.shared.entia` of its folder and of the
+    // folders above (a `uses.shared.entia` only those above it).
+    let above = |path: &str, place: Place| -> Vec<&Import<'_>> {
+        let folder = folder_of(path);
+        let mut seen: Vec<&Import<'_>> = Vec::new();
+        if place == Place::File {
+            seen.extend(folder_imports.get(folder).into_iter().flatten());
+        }
+        for (i, up) in ancestors(folder).into_iter().enumerate() {
+            if place == Place::Shared && i == 0 {
+                continue;
+            }
+            seen.extend(shared.get(up).into_iter().flatten());
+        }
+        seen
+    };
     // Unknown and repeated imports.
     let mut missing_standard: BTreeSet<&str> = BTreeSet::new();
-    let all = folder_imports.values().chain(file_imports.values());
+    let all = shared
+        .values()
+        .chain(folder_imports.values())
+        .chain(file_imports.values());
     for list in all {
-        let mut seen: BTreeMap<(String, String), Span> = BTreeMap::new();
-        if let Some(first) = list.first()
-            && first.path.rsplit('/').next() != Some(USES_FILE)
-            && let Some(folder) = folder_imports.get(folder_of(first.path))
-        {
-            for import in folder {
-                seen.entry((import.entry.folder_text(), import.entry.name.text.clone()))
-                    .or_insert(import.entry.name.span);
+        let mut seen: BTreeSet<Target> = BTreeSet::new();
+        if let Some(first) = list.first() {
+            for import in above(first.path, first.place) {
+                seen.insert(Target::of_use(import.entry));
             }
         }
         for import in list {
             let entry = import.entry;
             let folder = entry.folder_text();
-            let key = (folder.clone(), entry.name.text.clone());
-            if seen.contains_key(&key) {
+            let target = Target::of_use(entry);
+            if !seen.insert(target.clone()) {
                 out.push(
                     Diagnostic::new(
                         Code::DuplicateImport,
                         import.path,
-                        entry.name.span,
-                        format!("`{}` of `{folder}` is imported already", entry.name_text()),
+                        entry.span,
+                        format!("`{}` of `{folder}` is imported already", target.entry()),
                     )
-                    .with_expected("each name imported once")
-                    .with_found(format!("{folder}.{}", entry.name_text()))
-                    .with_fix(Some(Fix {
-                        title: "remove this import".to_string(),
-                        edits: vec![Edit {
-                            span: entry.removal,
-                            text: String::new(),
-                        }],
-                    })),
+                    .with_expected("each declaration imported once")
+                    .with_found(target.line())
+                    .with_fix(remove_fix(entry)),
                 );
                 import.used.set(true);
                 continue;
             }
-            seen.insert(key, entry.name.span);
             let folder_span = Span {
                 start: entry.folder[0].span.start,
                 end: entry.folder[entry.folder.len() - 1].span.end,
@@ -536,10 +645,10 @@ pub fn check(
                     import.used.set(true);
                     continue;
                 }
-            } else if !declared.folders.contains_key(&folder) || folder.is_empty() {
+            } else if !declared.folders.contains(&folder) || folder.is_empty() {
                 let candidates = declared
                     .folders
-                    .keys()
+                    .iter()
                     .filter(|f| !f.is_empty())
                     .map(String::as_str)
                     .chain([STANDARD]);
@@ -557,33 +666,8 @@ pub fn check(
                 import.used.set(true);
                 continue;
             }
-            if !declared.declares(&folder, &entry.name.text) {
-                let names: Vec<String> = if folder == STANDARD {
-                    declared.standard.iter().cloned().collect()
-                } else {
-                    declared.folders[&folder].iter().cloned().collect()
-                };
-                let quoted = |n: &str| {
-                    if is_lower_name(n) || n.chars().next().is_some_and(|c| c.is_ascii_uppercase())
-                    {
-                        n.to_string()
-                    } else {
-                        format!("\"{n}\"")
-                    }
-                };
-                let fix = closest(&entry.name.text, names.iter().map(String::as_str))
-                    .map(|c| Fix::replace(entry.name.span, quoted(c)));
-                out.push(
-                    Diagnostic::new(
-                        Code::UnknownImport,
-                        import.path,
-                        entry.name.span,
-                        format!("`{folder}` declares no `{}`", entry.name_text()),
-                    )
-                    .with_expected(format!("a name `{folder}` declares"))
-                    .with_found(entry.name_text())
-                    .with_fix(fix),
-                );
+            if !declared.all.contains(&target) {
+                out.push(unknown_entry(import.path, entry, &target, &declared));
                 import.used.set(true);
             }
         }
@@ -591,60 +675,55 @@ pub fn check(
     // The uses.
     for source in sources {
         let path = source.file.path;
-        if path.rsplit('/').next() == Some(USES_FILE) {
+        if matches!(path.rsplit('/').next(), Some(USES_FILE | SHARED_USES_FILE)) {
             continue;
         }
         let folder = dotted(folder_of(path));
-        let own = file_imports.get(path);
-        let shared = folder_imports.get(folder_of(path));
-        let mut reported: BTreeSet<(String, String)> = BTreeSet::new();
+        let mut visible: Vec<&Import<'_>> = file_imports.get(path).into_iter().flatten().collect();
+        visible.extend(above(path, Place::File));
+        let mut reported: BTreeSet<Target> = BTreeSet::new();
         let mut found = references(source, &declared, choices);
-        // Each name is reported at its first use.
+        // Each declaration is reported at its first use.
         found.sort_by_key(|r| r.span.start);
         for reference in found {
-            if reference.origin == folder {
+            let target = reference.target;
+            if target.origin == folder {
                 continue;
             }
-            let import = own.into_iter().chain(shared).flatten().find(|i| {
-                i.entry.folder_text() == reference.origin && i.entry.name.text == reference.name
-            });
-            if let Some(import) = import {
+            if let Some(import) = visible.iter().find(|i| Target::of_use(i.entry) == target) {
                 import.used.set(true);
                 continue;
             }
-            if !reported.insert((reference.origin.clone(), reference.name.clone())) {
+            if !reported.insert(target.clone()) {
                 continue;
             }
-            let written = if reference.operator {
-                format!("\"{}\"", reference.name)
-            } else {
-                reference.name.clone()
-            };
+            let entry = target.entry();
+            let line = target.line();
             let mut diagnostic = Diagnostic::new(
                 Code::NotImported,
                 path,
                 reference.span,
-                if reference.origin.is_empty() {
+                if target.origin.is_empty() {
                     format!(
-                        "`{written}` is declared in the program's root folder, which cannot be \
+                        "`{entry}` is declared in the program's root folder, which cannot be \
                          imported from; move it into a folder"
                     )
                 } else {
                     format!(
-                        "`{written}` of `{}` is not imported; add `use {}.{written}`",
-                        reference.origin, reference.origin
+                        "`{entry}` of `{}` is not imported; add `{line}`",
+                        target.origin
                     )
                 },
             )
-            .with_expected(format!("use {}.{written}", reference.origin))
-            .with_found(written.clone());
-            if !reference.origin.is_empty() {
+            .with_expected(line.clone())
+            .with_found(entry.clone());
+            if !target.origin.is_empty() {
                 let start = Position { line: 1, column: 1 };
                 diagnostic = diagnostic.with_fix(Some(Fix {
-                    title: format!("add `use {}.{written}`", reference.origin),
+                    title: format!("add `{line}`"),
                     edits: vec![Edit {
                         span: Span { start, end: start },
-                        text: format!("use {}.{written}\n", reference.origin),
+                        text: format!("{line}\n"),
                     }],
                 }));
             }
@@ -653,8 +732,9 @@ pub fn check(
     }
     // Unused imports only in a program without any other error.
     if unused && out.is_empty() {
-        for import in folder_imports
+        for import in shared
             .values()
+            .chain(folder_imports.values())
             .chain(file_imports.values())
             .flatten()
         {
@@ -662,30 +742,85 @@ pub fn check(
                 continue;
             }
             let entry = import.entry;
+            let target = Target::of_use(entry);
+            let scope = match import.place {
+                Place::Shared => "this folder or a folder below it",
+                Place::Folder => "this folder",
+                Place::File => "this file",
+            };
             out.push(
                 Diagnostic::new(
                     Code::UnusedImport,
                     import.path,
-                    entry.name.span,
+                    entry.span,
                     format!(
-                        "nothing uses `{}` of `{}`; remove this import",
-                        entry.name_text(),
-                        entry.folder_text()
+                        "nothing in {scope} uses `{}` of `{}`; remove this import",
+                        target.entry(),
+                        target.origin
                     ),
                 )
                 .with_expected("an import that is used")
-                .with_found(format!("{}.{}", entry.folder_text(), entry.name_text()))
-                .with_fix(Some(Fix {
-                    title: "remove this import".to_string(),
-                    edits: vec![Edit {
-                        span: entry.removal,
-                        text: String::new(),
-                    }],
-                })),
+                .with_found(target.line())
+                .with_fix(remove_fix(entry)),
             );
         }
     }
     out
+}
+
+/// `E0264` for an entry its folder does not declare, with a fix to the
+/// declaration it most likely means: the one of the same name (another
+/// concept, other parameter types), else the closest name of its concept.
+fn unknown_entry(path: &str, entry: &Use, target: &Target, declared: &Declared) -> Diagnostic {
+    let of_folder: Vec<&Target> = declared
+        .all
+        .iter()
+        .filter(|t| t.origin == target.origin)
+        .collect();
+    let same_name: Vec<&Target> = of_folder
+        .iter()
+        .copied()
+        .filter(|t| t.name == target.name)
+        .collect();
+    let suggestion: Option<String> = match same_name.as_slice() {
+        [one] => Some(one.entry()),
+        [] => {
+            let names = of_folder
+                .iter()
+                .filter(|t| t.concept == target.concept)
+                .map(|t| t.name.as_str());
+            closest(&target.name, names).and_then(|name| {
+                let found: Vec<&Target> = of_folder
+                    .iter()
+                    .copied()
+                    .filter(|t| t.concept == target.concept && t.name == name)
+                    .collect();
+                match found.as_slice() {
+                    [one] => Some(one.entry()),
+                    _ => None,
+                }
+            })
+        }
+        _ => None,
+    };
+    let expected = if same_name.len() > 1 {
+        let list: Vec<String> = same_name
+            .iter()
+            .map(|t| format!("`{}`", t.entry()))
+            .collect();
+        list.join(" or ")
+    } else {
+        format!("a declaration of `{}`", target.origin)
+    };
+    Diagnostic::new(
+        Code::UnknownImport,
+        path,
+        entry.span,
+        format!("`{}` declares no `{}`", target.origin, target.entry()),
+    )
+    .with_expected(expected)
+    .with_found(target.entry())
+    .with_fix(suggestion.map(|text| Fix::replace(entry.span, text)))
 }
 
 fn file_start() -> Span {

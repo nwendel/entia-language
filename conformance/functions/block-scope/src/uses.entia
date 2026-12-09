@@ -1,5 +1,8 @@
 use standard {
-    "+"
-    ">"
-    Int
+    value Int
+    operator "+"(Decimal, Decimal)
+    operator "+"(Int, Int)
+    operator ">"(Decimal, Decimal)
+    operator ">"(Int, Int)
+    operator ">"(Item, Item)
 }

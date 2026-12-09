@@ -599,7 +599,8 @@ impl Parser<'_> {
         while self.peek_kind() == Some(TokenKind::Keyword(Keyword::Use)) {
             self.use_decl();
         }
-        let uses_file = self.file.rsplit('/').next() == Some("uses.entia");
+        let file_name = self.file.rsplit('/').next();
+        let uses_file = matches!(file_name, Some("uses.entia" | "uses.shared.entia"));
         match self.peek_kind() {
             // `uses.entia` holds nothing but `use` lines.
             None if uses_file => {}
@@ -609,7 +610,10 @@ impl Parser<'_> {
                     Code::OneDeclarationPerFile,
                     self.file,
                     span,
-                    "`uses.entia` holds only `use` lines; move this declaration to its own file",
+                    format!(
+                        "`{}` holds only `use` lines; move this declaration to its own file",
+                        file_name.unwrap_or_default()
+                    ),
                 ));
                 self.start_node(SyntaxKind::Error);
                 while self.peek().is_some() {
@@ -661,64 +665,39 @@ impl Parser<'_> {
         self.finish_node();
     }
 
-    /// `use folder.name` or `use folder { names }`, one name per line
-    /// (SPEC.md §1.5.1). The folder's names are `lowerName`s; a name is an
-    /// `UpperName`, a `lowerName` or an operator in quotes.
+    /// `use folder entry` or `use folder { entries }`, one entry per line
+    /// (SPEC.md §1.5.1). The folder's names are `lowerName`s joined by
+    /// `.`; an entry is a concept and a name, and for a function or an
+    /// operator the types of its parameters: `operator "+"(Int, Int)`.
     fn use_decl(&mut self) {
         let checkpoint = self.checkpoint();
         self.begin();
         let line = self.peek().map(|t| t.span.start.line).unwrap_or(0);
         self.bump(); // use
-        let mut segments = 0;
         let mut open = false;
         if self.expect_name(NameClass::Lower) {
-            segments += 1;
-            loop {
-                if self.at(TokenKind::Dot) {
-                    self.bump();
-                    match self.peek_kind() {
-                        Some(TokenKind::LowerName) => {
-                            self.bump();
-                            segments += 1;
-                        }
-                        Some(TokenKind::UpperName | TokenKind::String) => {
-                            self.bump();
-                            break;
-                        }
-                        _ => {
-                            self.error_unexpected(
-                                "a folder or a name: an UpperName, a lowerName or an operator in quotes",
-                            );
-                            break;
-                        }
-                    }
-                } else if self.at(TokenKind::LeftBrace) {
-                    self.bump();
-                    open = true;
-                    while let Some(kind) = self.peek_kind() {
-                        match kind {
-                            TokenKind::RightBrace => break,
-                            TokenKind::UpperName | TokenKind::LowerName | TokenKind::String => {
-                                self.bump()
-                            }
-                            _ => {
-                                self.error_unexpected("a name to import, one per line, or `}`");
-                                break;
-                            }
-                        }
-                    }
-                    if self.expect(TokenKind::RightBrace, "`}`") {
-                        open = false;
-                    }
-                    break;
-                } else {
-                    if segments < 2 {
-                        self.error_unexpected(
-                            "`.` and a name, as in `use standard.Int`, or `{` and names",
-                        );
-                    }
+            while self.at(TokenKind::Dot) {
+                self.bump();
+                if !self.expect_name(NameClass::Lower) {
                     break;
                 }
+            }
+            if self.failed() {
+            } else if self.at(TokenKind::LeftBrace) {
+                self.bump();
+                open = true;
+                while !self.failed() && self.peek().is_some() && !self.at(TokenKind::RightBrace) {
+                    self.use_entry();
+                }
+                if self.expect(TokenKind::RightBrace, "`}`") {
+                    open = false;
+                }
+            } else if self.peek().is_some_and(|t| t.span.start.line == line) {
+                self.use_entry();
+            } else {
+                self.error_unexpected(
+                    "what to import on the same line, as in `use standard value Int`, or `{`",
+                );
             }
         }
         if self.failed() {
@@ -752,6 +731,61 @@ impl Parser<'_> {
                 SyntaxKind::UseDecl
             },
         );
+    }
+
+    /// One entry of a `use` line: `value Int`, `function length(String)`,
+    /// `operator "+"(Int, Int)`, `function total()` (SPEC.md §1.5.1).
+    fn use_entry(&mut self) {
+        let checkpoint = self.checkpoint();
+        const EXPECTED: &str = "what to import: a concept (`value`, `shape`, `entity`, `aggregate`, \
+                                `type`, `function` or `operator`) and a name, as in `value Int`";
+        let concept = match self.peek() {
+            Some(t) => match t.kind {
+                TokenKind::Keyword(Keyword::Value) => Some("value"),
+                TokenKind::Keyword(Keyword::Aggregate) => Some("aggregate"),
+                TokenKind::Keyword(Keyword::Entity) => Some("entity"),
+                TokenKind::Keyword(Keyword::Function) => Some("function"),
+                TokenKind::LowerName if t.text == "shape" => Some("shape"),
+                TokenKind::LowerName if t.text == "type" => Some("type"),
+                TokenKind::LowerName if t.text == "operator" => Some("operator"),
+                _ => None,
+            },
+            None => None,
+        };
+        let Some(concept) = concept else {
+            self.error_unexpected(EXPECTED);
+            return;
+        };
+        self.bump();
+        let named = match concept {
+            "function" => self.expect_name(NameClass::Lower),
+            "operator" => self.expect(TokenKind::String, "an operator in quotes, as in `\"+\"`"),
+            _ => self.expect_name(NameClass::Upper),
+        };
+        if named && !matches!(concept, "function" | "operator") && self.at(TokenKind::LeftParen) {
+            self.error_unexpected(
+                "the end of the entry: only a function or an operator lists the types of its parameters",
+            );
+        }
+        if named
+            && matches!(concept, "function" | "operator")
+            && self.expect(
+                TokenKind::LeftParen,
+                "`(` and the types of the parameters, as in `(Int, Int)`",
+            )
+        {
+            if !self.at(TokenKind::RightParen) {
+                while self.expect_name(NameClass::Upper) {
+                    if self.at(TokenKind::Comma) {
+                        self.bump();
+                    } else {
+                        break;
+                    }
+                }
+            }
+            self.expect(TokenKind::RightParen, "`,` and a type, or `)`");
+        }
+        self.wrap(checkpoint, SyntaxKind::UseEntry);
     }
 
     /// Whether the `n`th significant token from here is the word `text`.

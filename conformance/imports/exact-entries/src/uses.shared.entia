@@ -1,0 +1,5 @@
+use standard {
+    value Decimal
+    value Int
+    operator "+"(Int, Int)
+}

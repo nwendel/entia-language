@@ -1,6 +1,6 @@
 use standard {
-    "<>"
-    "="
-    Bool
-    String
+    value Bool
+    value String
+    operator "<>"(Item, Item)
+    operator "="(Item, Item)
 }

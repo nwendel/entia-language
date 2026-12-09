@@ -1,6 +1,6 @@
 use standard {
-    "implies"
-    Int
-    Option
-    String
+    type Option
+    value Int
+    value String
+    operator "implies"(Bool, Bool)
 }

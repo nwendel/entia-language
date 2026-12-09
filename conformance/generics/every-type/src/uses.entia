@@ -1,9 +1,16 @@
 use standard {
-    "+"
-    "-"
-    "<"
-    "<="
-    "="
-    Bool
-    Int
+    value Bool
+    value Int
+    operator "+"(Decimal, Decimal)
+    operator "+"(Int, Int)
+    operator "-"(Decimal)
+    operator "-"(Decimal, Decimal)
+    operator "-"(Int)
+    operator "-"(Int, Int)
+    operator "<"(Decimal, Decimal)
+    operator "<"(Int, Int)
+    operator "<="(Decimal, Decimal)
+    operator "<="(Int, Int)
+    operator "<="(Item, Item)
+    operator "="(Item, Item)
 }

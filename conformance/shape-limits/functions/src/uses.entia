@@ -1,7 +1,7 @@
 use standard {
-    "="
-    "and"
-    Bool
-    Int
-    String
+    value Bool
+    value Int
+    value String
+    operator "="(Item, Item)
+    operator "and"(Bool, Bool)
 }

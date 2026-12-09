@@ -1,4 +1,4 @@
 use standard {
-    Date
-    String
+    value Date
+    value String
 }

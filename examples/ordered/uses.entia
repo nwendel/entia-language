@@ -1,11 +1,11 @@
 use standard {
-    "<"
-    "="
-    ">"
-    ">="
-    "and"
-    Bool
-    Int
-    Ordered
-    String
+    value Bool
+    value Int
+    value String
+    shape Ordered
+    operator "<"(Int, Int)
+    operator "="(Item, Item)
+    operator ">"(Int, Int)
+    operator ">="(Item, Item)
+    operator "and"(Bool, Bool)
 }

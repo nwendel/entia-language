@@ -1,7 +1,7 @@
 use standard {
-    Bool
-    Date
-    Int
-    List
-    String
+    type List
+    value Bool
+    value Date
+    value Int
+    value String
 }

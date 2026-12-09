@@ -2239,6 +2239,7 @@ impl<'a> Checker<'a> {
         if let Some((symbol, span, operands)) = operator_use(e)
             && let Some(template) = self.shape_template(cx, scope, symbol, &operands)
         {
+            self.chose_template(scope.path, span, symbol, template);
             let body = template.apply(&operands, e.span, span);
             return self.check(cx, scope, &body, expected);
         }
@@ -2347,13 +2348,14 @@ impl<'a> Checker<'a> {
                 ValueExprKind::Unary {
                     op: UnaryOp::Neg,
                     of,
-                    ..
+                    op_span,
                 },
                 _,
             ) if !self.uses_operator(cx, scope, e)
                 && let Some(Intrinsic::Neg { dec }) =
                     self.library.intrinsic("-", std::slice::from_ref(expected)) =>
             {
+                self.chose_standard(scope.path, *op_span, "-", std::slice::from_ref(expected));
                 let of = self.check(cx, scope, of, expected);
                 Typed::of(
                     expected.clone(),
@@ -2368,14 +2370,17 @@ impl<'a> Checker<'a> {
                     op: op @ (BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul),
                     left,
                     right,
-                    ..
+                    op_span,
                 },
                 _,
             ) if !self.uses_operator(cx, scope, e)
-                && let Some(Intrinsic::Arith { op, dec }) = self
+                && let Some(Intrinsic::Arith { op: arith_op, dec }) = self
                     .library
                     .intrinsic(op.text(), &[expected.clone(), expected.clone()]) =>
             {
+                let both = [expected.clone(), expected.clone()];
+                self.chose_standard(scope.path, *op_span, op.text(), &both);
+                let op = arith_op;
                 let left = self.check(cx, scope, left, expected);
                 let right = self.check(cx, scope, right, expected);
                 Typed::of(expected.clone(), arith(op, dec, left.expr, right.expr))
@@ -2661,7 +2666,7 @@ impl<'a> Checker<'a> {
     /// expression. In the standard library itself the operators keep the
     /// meaning the compiler gives them, so that no body uses itself.
     fn written_in_entia(
-        &self,
+        &mut self,
         cx: &Cx<'_, 'a>,
         scope: &Scope<'_>,
         e: &ValueExpr,
@@ -2692,16 +2697,20 @@ impl<'a> Checker<'a> {
             return None;
         }
         let types: Vec<Option<Ty>> = operands.iter().map(|o| self.peek(cx, scope, o)).collect();
-        let (_, template) = bodies.find(|(params, _)| match params {
-            None => true,
-            Some(params) => {
-                types.iter().any(Option::is_some)
-                    && types
-                        .iter()
-                        .zip(params.iter())
-                        .all(|(t, p)| t.as_ref().is_none_or(|t| t == p))
-            }
-        })?;
+        let (_, template) = self
+            .library
+            .bodies(symbol, operands.len())
+            .find(|(params, _)| match params {
+                None => true,
+                Some(params) => {
+                    types.iter().any(Option::is_some)
+                        && types
+                            .iter()
+                            .zip(params.iter())
+                            .all(|(t, p)| t.as_ref().is_none_or(|t| t == p))
+                }
+            })?;
+        self.chose_template(scope.path, op_span, symbol, template);
         Some(template.apply(&operands, e.span, op_span))
     }
 
@@ -2773,6 +2782,7 @@ impl<'a> Checker<'a> {
             // What is written once for a shape, then what a type
             // parameter's shape asks for (SPEC.md §7.24.3, §7.24.4).
             if let Some(template) = self.shape_template(cx, scope, symbol, &operands) {
+                self.chose_template(scope.path, span, symbol, template);
                 let body = template.apply(&operands, e.span, span);
                 return self.infer(cx, scope, &body, quiet);
             }
@@ -3232,6 +3242,7 @@ impl<'a> Checker<'a> {
                 op_span,
             } => {
                 let of = self.check(cx, scope, of, &Ty::Bool);
+                self.chose_standard(scope.path, *op_span, "not", &[Ty::Bool]);
                 if self.library.intrinsic("not", &[Ty::Bool]) != Some(Intrinsic::Not) {
                     self.not_in_standard(scope, *op_span, "not", &[&Ty::Bool]);
                     return Typed::of(Ty::Bool, None);
@@ -3241,9 +3252,13 @@ impl<'a> Checker<'a> {
             ValueExprKind::Unary {
                 op: UnaryOp::Neg,
                 of,
-                ..
+                op_span,
             } => {
                 let typed = self.infer(cx, scope, of, quiet);
+                if let Some(ty) = typed.ty.as_ref().map(Ty::plain) {
+                    let ty = ty.clone();
+                    self.chose_standard(scope.path, *op_span, "-", &[ty]);
+                }
                 let neg = |ty: &Ty| match self.library.intrinsic("-", std::slice::from_ref(ty)) {
                     Some(Intrinsic::Neg { dec }) => Some(dec),
                     _ => None,
@@ -3273,6 +3288,7 @@ impl<'a> Checker<'a> {
             } => {
                 let left = self.check(cx, scope, left, &Ty::Bool);
                 let right = self.check(cx, scope, right, &Ty::Bool);
+                self.chose_standard(scope.path, *op_span, op.text(), &[Ty::Bool, Ty::Bool]);
                 let intrinsic = self.library.intrinsic(op.text(), &[Ty::Bool, Ty::Bool]);
                 let expr = match (intrinsic, left.expr, right.expr) {
                     (None, ..) => {
@@ -3296,10 +3312,13 @@ impl<'a> Checker<'a> {
                 op: op @ (BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul),
                 left: left_expr,
                 right: right_expr,
-                ..
+                op_span,
             } => {
                 let (left, right) = self.operands(cx, scope, left_expr, right_expr, quiet);
                 let ty = left.ty.clone().or(right.ty.clone()).map(|t| t.erased());
+                if let Some(ty) = &ty {
+                    self.chose_standard(scope.path, *op_span, op.text(), &[ty.clone(), ty.clone()]);
+                }
                 let intrinsic = ty
                     .as_ref()
                     .and_then(|ty| self.library.intrinsic(op.text(), &[ty.clone(), ty.clone()]));
@@ -3333,6 +3352,9 @@ impl<'a> Checker<'a> {
             } => {
                 let (left, right) = self.operands(cx, scope, left_expr, right_expr, quiet);
                 let ty = left.ty.clone().or(right.ty.clone()).map(|t| t.erased());
+                if let Some(ty) = &ty {
+                    self.chose_standard(scope.path, *op_span, op.text(), &[ty.clone(), ty.clone()]);
+                }
                 let intrinsic = ty
                     .as_ref()
                     .and_then(|ty| self.library.intrinsic(op.text(), &[ty.clone(), ty.clone()]));
@@ -3402,6 +3424,9 @@ impl<'a> Checker<'a> {
                 // `<>` is written in Entia, and was applied before; a
                 // standard library without it has no `<>`.
                 let ty = left.ty.or(right.ty).map(|t| t.erased());
+                if let Some(ty) = &ty {
+                    self.chose_standard(scope.path, *op_span, op.text(), &[ty.clone(), ty.clone()]);
+                }
                 if let Some(ty) = &ty
                     && self.library.intrinsic(op.text(), &[ty.clone(), ty.clone()])
                         != Some(Intrinsic::Equal)

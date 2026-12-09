@@ -1,6 +1,6 @@
 use standard {
-    "and"
-    "or"
-    List
-    String
+    type List
+    value String
+    operator "and"(Bool, Bool)
+    operator "or"(Bool, Bool)
 }

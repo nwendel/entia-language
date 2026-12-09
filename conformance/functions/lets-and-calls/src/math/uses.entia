@@ -1,4 +1,4 @@
 use standard {
-    "*"
-    Int
+    value Int
+    operator "*"(Int, Int)
 }

@@ -1,7 +1,7 @@
 use standard {
-    Date
-    Int
-    List
-    Option
-    String
+    type List
+    type Option
+    value Date
+    value Int
+    value String
 }

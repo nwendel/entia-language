@@ -1,5 +1,5 @@
 use standard {
-    Bool
-    Decimal
-    String
+    value Bool
+    value Decimal
+    value String
 }

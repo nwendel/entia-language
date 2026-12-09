@@ -733,7 +733,8 @@ fn run_new(args: &[String]) -> Result<bool, String> {
     write_standard(dir)?;
     println!(
         "created {name} with the standard library in {name}/.entia/libraries/standard; \
-         write `use standard.Int` (and the other names you need) in a folder's uses.entia"
+         import what you use, as in `use standard value Int`, in a folder's uses.entia (or in \
+         uses.shared.entia for it and every folder below)"
     );
     Ok(true)
 }

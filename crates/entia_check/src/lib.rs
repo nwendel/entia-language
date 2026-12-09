@@ -385,6 +385,34 @@ impl<'a> Checker<'a> {
         }
     }
 
+    /// A use at `span` of `path` of the standard library's operator
+    /// `symbol` for operands of these types (SPEC.md §1.5.3).
+    fn chose_standard(&mut self, path: &str, span: Span, symbol: &str, operands: &[core::Ty]) {
+        if self.standard {
+            return;
+        }
+        if let Some(name) = self.library.operator_name(symbol, operands) {
+            self.chose(path, span, symbol, name);
+        }
+    }
+
+    /// A use at `span` of `path` of the operator `symbol` whose body the
+    /// standard library writes: `template`.
+    fn chose_template(
+        &mut self,
+        path: &str,
+        span: Span,
+        symbol: &str,
+        template: &standard::Template,
+    ) {
+        if self.standard {
+            return;
+        }
+        if let Some(name) = self.library.template_name(template) {
+            self.chose(path, span, symbol, name);
+        }
+    }
+
     fn duplicate(&mut self, code: Code, path: &str, name: &Name, first: Span, what: &str) {
         self.report(
             Diagnostic::new(

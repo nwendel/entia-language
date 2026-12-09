@@ -447,6 +447,16 @@ yet; one milestone each:
       remove it entirely rather than keep it for the import fixes; the
       `fix` stays in the JSON as a suggestion). The differential tests add
       the imports their generated programs need from those fixes.
+- [x] X14 Imports name one declaration (2026-12-09; SPEC §1.5, CONTEXT
+      "Imports"): an entry is the concept, the name and for functions and
+      operators the parameter types (`operator "+"(Int, Int)`), mapping
+      one-to-one to a file name; `use folder entry` or a block;
+      `uses.shared.entia` counts for its folder and every folder below;
+      `E0262` names the exact line to add; `E0264` suggests the declaration
+      of that name. The checker now records which standard operator each
+      use picked (intrinsic, written in Entia, or written once for a
+      shape). Front end only, no new Lean obligation. Every case, example
+      and test got exact entries.
 - [ ] X9 `Identity<Item>` as its own type, with the entity work (parked by
       Niklas 2026-12-09).
 - [ ] D1 Creating and deleting move out of actions (decided 2026-12-09;

@@ -1,4 +1,1 @@
-use standard {
-    Int
-    String
-}
+use standard value String

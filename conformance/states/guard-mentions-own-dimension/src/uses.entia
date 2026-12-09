@@ -1,1 +1,1 @@
-use standard."and"
+use standard operator "and"(Bool, Bool)

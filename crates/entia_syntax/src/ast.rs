@@ -924,18 +924,25 @@ pub struct SourceFile {
     pub uses: Vec<Use>,
 }
 
-/// One imported name: `Int` of `use standard.Int` or of `use standard {
-/// Int }` (SPEC.md §1.5.1).
+/// One import: `value Int` of `use standard value Int`, or
+/// `operator "+"(Int, Int)` of `use standard { operator "+"(Int, Int) }`
+/// (SPEC.md §1.5.1). It names one declaration, as its file name does.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Use {
     /// The folder's names: `sales`, `pricing` of `sales.pricing`.
     pub folder: Vec<Name>,
+    /// The concept: `value`, `shape`, `entity`, `aggregate`, `type`,
+    /// `function` or `operator`.
+    pub concept: Name,
     /// The name, an operator without its quotes.
     pub name: Name,
-    /// The name is an operator in quotes.
-    pub quoted: bool,
+    /// The types of the parameters of a function or an operator, by
+    /// their names alone; `None` for the other concepts.
+    pub params: Option<Vec<Name>>,
+    /// The whole entry, from its concept to its end.
+    pub span: Span,
     /// What removing this import removes: the whole `use` line for a
-    /// single name, else the name's line in its block.
+    /// single entry, else the entry's line in its block.
     pub removal: Span,
 }
 
@@ -949,13 +956,27 @@ impl Use {
             .join(".")
     }
 
-    /// The name as written: an operator in quotes.
-    pub fn name_text(&self) -> String {
-        if self.quoted {
-            format!("\"{}\"", self.name.text)
-        } else {
-            self.name.text.clone()
-        }
+    /// The entry as it is written: `operator "+"(Int, Int)`.
+    pub fn entry_text(&self) -> String {
+        let params = self
+            .params
+            .as_ref()
+            .map(|p| p.iter().map(|n| n.text.as_str()).collect::<Vec<_>>());
+        entry_text(&self.concept.text, &self.name.text, params.as_deref())
+    }
+}
+
+/// An entry of a `use` line as it is written: `value Int`,
+/// `function length(String)`, `operator "+"(Int, Int)`.
+pub fn entry_text(concept: &str, name: &str, params: Option<&[&str]>) -> String {
+    let name = if concept == "operator" {
+        format!("\"{name}\"")
+    } else {
+        name.to_string()
+    };
+    match params {
+        Some(params) => format!("{concept} {name}({})", params.join(", ")),
+        None => format!("{concept} {name}"),
     }
 }
 
@@ -1074,21 +1095,23 @@ struct Lower<'a> {
 }
 
 impl Lower<'_> {
-    /// The names of a `use` line (SPEC.md §1.5.1); none when the line
+    /// The entries of a `use` line (SPEC.md §1.5.1); none when the line
     /// has a syntax error.
     fn uses(&self, node: &SyntaxNode) -> Vec<Use> {
-        let significant: Vec<SyntaxToken> = node
-            .descendants_with_tokens()
-            .filter_map(|e| e.into_token())
-            .filter(|t| !t.kind().is_trivia())
-            .collect();
-        if significant
-            .iter()
-            .any(|t| t.kind() == SyntaxKind::ErrorToken)
-            || node.descendants().any(|n| n.kind() == SyntaxKind::Error)
+        if node.descendants().any(|n| n.kind() == SyntaxKind::Error)
+            || node
+                .descendants_with_tokens()
+                .filter_map(|e| e.into_token())
+                .any(|t| t.kind() == SyntaxKind::ErrorToken)
         {
             return Vec::new();
         }
+        let significant = |n: &SyntaxNode| -> Vec<SyntaxToken> {
+            n.children_with_tokens()
+                .filter_map(|e| e.into_token())
+                .filter(|t| !t.kind().is_trivia())
+                .collect()
+        };
         let name_of = |t: &SyntaxToken| Name {
             text: if t.kind() == SyntaxKind::String {
                 unescape(t.text())
@@ -1097,58 +1120,76 @@ impl Lower<'_> {
             },
             span: self.index.span(t.text_range()),
         };
-        let line_of = |t: &SyntaxToken| {
-            let span = self.index.span(t.text_range());
-            Span {
-                start: entia_diagnostics::Position {
-                    line: span.start.line,
-                    column: 1,
-                },
-                end: entia_diagnostics::Position {
-                    line: span.start.line + 1,
-                    column: 1,
-                },
-            }
+        let line = |first: Span, last: Span| Span {
+            start: entia_diagnostics::Position {
+                line: first.start.line,
+                column: 1,
+            },
+            end: entia_diagnostics::Position {
+                line: last.end.line + 1,
+                column: 1,
+            },
         };
-        let names: Vec<&SyntaxToken> = significant
+        let folder: Vec<Name> = significant(node)
             .iter()
-            .filter(|t| {
-                matches!(
-                    t.kind(),
-                    SyntaxKind::UpperName | SyntaxKind::LowerName | SyntaxKind::String
-                )
-            })
+            .filter(|t| t.kind() == SyntaxKind::LowerName)
+            .map(name_of)
             .collect();
-        let block = significant
+        let entries: Vec<SyntaxNode> = node
+            .children()
+            .filter(|n| n.kind() == SyntaxKind::UseEntry)
+            .collect();
+        let block = significant(node)
             .iter()
             .any(|t| t.kind() == SyntaxKind::LeftBrace);
-        let entry = |t: &SyntaxToken, folder: Vec<Name>, removal: Span| Use {
-            folder,
-            name: name_of(t),
-            quoted: t.kind() == SyntaxKind::String,
-            removal,
+        let token_span = |t: &SyntaxToken| self.index.span(t.text_range());
+        let whole = match (
+            node.descendants_with_tokens()
+                .filter_map(|e| e.into_token())
+                .find(|t| !t.kind().is_trivia()),
+            node.descendants_with_tokens()
+                .filter_map(|e| e.into_token())
+                .filter(|t| !t.kind().is_trivia())
+                .last(),
+        ) {
+            (Some(first), Some(last)) => Span {
+                start: token_span(&first).start,
+                end: token_span(&last).end,
+            },
+            _ => return Vec::new(),
         };
-        if block {
-            let folder_len = significant
-                .iter()
-                .take_while(|t| t.kind() != SyntaxKind::LeftBrace)
-                .filter(|t| t.kind() == SyntaxKind::LowerName)
-                .count();
-            let folder: Vec<Name> = names[..folder_len].iter().map(|t| name_of(t)).collect();
-            names[folder_len..]
-                .iter()
-                .map(|t| entry(t, folder.clone(), line_of(t)))
-                .collect()
-        } else {
-            let Some((last, folder)) = names.split_last() else {
-                return Vec::new();
-            };
-            let first = &significant[0];
-            let start = line_of(first).start;
-            let end = line_of(last).end;
-            let folder = folder.iter().map(|t| name_of(t)).collect();
-            vec![entry(last, folder, Span { start, end })]
-        }
+
+        entries
+            .iter()
+            .filter_map(|entry| {
+                let tokens = significant(entry);
+                let (concept, rest) = tokens.split_first()?;
+                let (name, rest) = rest.split_first()?;
+                let params =
+                    (rest.first().map(|t| t.kind()) == Some(SyntaxKind::LeftParen)).then(|| {
+                        rest.iter()
+                            .filter(|t| t.kind() == SyntaxKind::UpperName)
+                            .map(name_of)
+                            .collect()
+                    });
+                let span = Span {
+                    start: token_span(concept).start,
+                    end: token_span(tokens.last()?).end,
+                };
+                Some(Use {
+                    folder: folder.clone(),
+                    concept: name_of(concept),
+                    name: name_of(name),
+                    params,
+                    span,
+                    removal: if block {
+                        line(span, span)
+                    } else {
+                        line(whole, whole)
+                    },
+                })
+            })
+            .collect()
     }
 
     fn name(&self, node: &SyntaxNode, kind: SyntaxKind) -> Option<Name> {

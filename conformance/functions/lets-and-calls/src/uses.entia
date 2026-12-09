@@ -1,7 +1,7 @@
-use math.square
+use math function square(Int)
 
 use standard {
-    "+"
-    "-"
-    Int
+    value Int
+    operator "+"(Int, Int)
+    operator "-"(Int, Int)
 }

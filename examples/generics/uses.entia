@@ -1,11 +1,11 @@
 use standard {
-    "+"
-    "-"
-    "="
-    ">="
-    "and"
-    Bool
-    Int
-    List
-    String
+    type List
+    value Bool
+    value Int
+    value String
+    operator "+"(Int, Int)
+    operator "-"(Int, Int)
+    operator "="(Item, Item)
+    operator ">="(Int, Int)
+    operator "and"(Bool, Bool)
 }

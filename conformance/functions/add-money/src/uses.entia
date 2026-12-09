@@ -1,5 +1,5 @@
 use standard {
-    "+"
-    Decimal
-    String
+    value Decimal
+    value String
+    operator "+"(Decimal, Decimal)
 }
