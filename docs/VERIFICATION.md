@@ -77,7 +77,7 @@ The compiler proves an **inductive** statement per public action `A`:
 > in `s`, `A`'s `when` guard holds in `s`, and running `A(p)` on `s`
 > succeeds with state `s'`, then every invariant holds in `s'`.
 
-And per `new` action: for all parameters, if it succeeds, the invariants
+And per constructor: for all parameters, if it succeeds, the invariants
 hold in the state it creates.
 
 Together that proves the invariants hold in every state any sequence of

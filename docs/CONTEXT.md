@@ -48,10 +48,11 @@ change; the principles above are what a change is judged against.
 
 - **Change only through actions.** Aggregates change only through declared
   actions. Commands coordinate actions and never set fields directly.
-  Since 2026-12-09 (planned, not built) creating is done by named
-  `constructor`s, and deleting is not an action at all: a command saves a
-  new aggregate with `Db.insert` and removes one with `Db.delete` (see
-  "Constructors" and "Deleting is a database effect").
+  Since 2026-12-09 (built in D1) creating is done by named `constructor`s
+  and deleting by `deletion`s, both their own concepts beside actions.
+  Later a command saves a new aggregate with `Db.insert` and removes one
+  with `Db.delete(Deleted<T>)` (see "Constructors" and "Deleting is a
+  database effect").
 - **Actions are atomic.** An action makes all its changes or none (it can
   `fail`), and invariants hold after every step.
 - **Commands are all-or-nothing.** One transaction, even across groups: a
@@ -403,8 +404,12 @@ action Order.addLine(line: OrderLine) when lifecycle is Draft {
     lines.append(line)
 }
 
-// sales/Order.purge.action.entia  (superseded 2026-12-09: see "Deleting is a database effect")
-action Order.purge() delete when lifecycle is Cancelled
+// sales/Order.purge.deletion.entia  (2026-12-09: see "Deleting is a database effect")
+deletion Order.purge() {
+    requires {
+        isCancelled: lifecycle is Cancelled
+    }
+}
 
 command confirmOrder(id: Order.id) requires confirmOrders {
     let order = load(id)?
@@ -419,20 +424,9 @@ command confirmOrder(id: Order.id) requires confirmOrders {
   invariant. The checker collects every `action Order.*` in the program;
   editing an action body without touching its `when` or moves does not
   rerun the model check.
-- Creation (**superseded 2026-12-09** by named constructors, see
-  "Constructors"; the `new` action form is planned for removal): a `new`
-  action sets every top-level field and chooses the start
-  state of each dimension (default: the first listed); it has no `when`.
-  Commands never build aggregates ad hoc; they call a `new` action. The model
-  checker's initial states are the start states of all `new` actions, which
-  settles "creating an aggregate in a later state".
-- Deletion (decided 2026-11-29, **superseded 2026-12-09**: deleting moved
-  to commands as `Db.delete`, see "Deleting is a database effect"; the
-  `delete` action form is planned for removal): a `delete` action, optionally
-  guarded by `when`, with no body. In the checker it is a step to "gone", so
-  it cannot break a tag invariant, but it gets dead-action warnings like
-  any other action. What happens to references to a deleted aggregate is
-  decided with references.
+- Creation and deletion: since 2026-12-09 (D1) they are not actions. See
+  "Constructors" and "Deleting is a database effect". The `new` and
+  `delete` action forms of 2026-11-29 are gone.
 - `where` (data preconditions) sit on actions, over-approximated in the
   model checker, and give the client per-aggregate can-checks. Data rules are
   checked after each action / at command commit; rules spanning aggregates
@@ -474,52 +468,70 @@ action?" Agreed. Actions describe what happens to an aggregate's data: its
 fields and states. Loading, saving and removing are what a command does
 with the database. Deleting is about storage, not about the domain.
 
-- There are no deleting actions. The `delete` marker on actions
-  (`action Order.purge() delete when ...`, SPEC §7.12.7) is superseded and
-  planned for removal, together with its file kind, its model-checker step
-  and the run form's `deleted` result.
-- A command deletes an aggregate through the database capability it
-  `needs`:
+- There are no deleting actions. The `delete` marker on actions is gone
+  (D1, 2026-12-09).
+- A command will delete an aggregate through the database capability it
+  `needs` (effects come later):
 
 ```
 command purgeOrder(id: Identity<Order>) needs Db {
     let order := Db.load(id)
-    Db.delete(order)
+    let gone := order.purge()
+    Db.delete(gone)
 }
 ```
 
-- The domain rule for when deleting is allowed stays with the aggregate, as
-  one optional line in its declaration:
+- `deletable when` on the aggregate was proposed and then dropped
+  (Niklas was unsure; a rule on the aggregate "becomes a bit weird").
+  Replaced by Niklas's own idea, the **deletion** (decided 2026-12-09,
+  "perfect"): a declaration of its own whose body is only a `requires`
+  block, one per file, several per type, one per purpose:
 
 ```
-aggregate Order {
-    deletable when lifecycle is Cancelled
-    ...
+// sales/Order.purge.deletion.entia
+deletion Order.purge() {
+    requires {
+        isCancelled: lifecycle is Cancelled
+    }
 }
 ```
 
-  The compiler proves at every `Db.delete` of that aggregate that the
-  condition holds there, as it proves invariants (a build error when it
-  cannot, no run-time check). The condition is a tag expression like an
-  action's `when`.
-- Creation is decided in the same discussion: named constructors, see
-  "Constructors" below. Saving a new aggregate is the command's
-  `Db.insert`, as deleting is its `Db.delete`.
-- Open, to settle when this is built:
-  - An aggregate with no `deletable` line: deletable in any state, or not
-    deletable at all? (My recommendation: any state, so the line only
-    adds a rule.)
-  - How a command shows the condition holds after `Db.load` (a check
-    such as `if order.lifecycle is Cancelled`, or a failure), decided
-    with the rest of the command and `Db` design.
-  - Who may delete: today only the owning group could declare a delete
-    action; with `Db.delete` the rule follows who may load and change the
-    aggregate (`may use`, groups still open).
-  - What happens to references to a deleted aggregate (still decided with
-    references). A use of `order` after `Db.delete(order)` stays an error
-    (today `E0244 used-after-delete`).
-  - Whether the model checker keeps a "gone" step from states that satisfy
-    `deletable`, and a warning when `deletable` can never hold.
+  A deletion returns a `Deleted<Order>`, and `Db.delete` takes a
+  `Deleted<T>`, so the only way to delete is through a deletion whose
+  rules held. A type without a deletion cannot be deleted. Mirrors
+  constructor -> `T` -> `Db.insert`.
+- Entities too ("lets do it like that for now"): `lines.remove(...)` takes
+  a deletion of the entity, `lines.remove(lines[lineId].drop())` with
+  `deletion OrderLine.drop() { requires { ... } }`. You cannot append a
+  `Deleted<>`.
+- **Built in D1** (2026-12-09): `deletion` declarations, aggregate
+  deletions called from commands as `order.purge()` (standing in for
+  `Db.delete` until effects), and entity removal through a deletion. The
+  rules are checked when the deletion runs (`NotEnabled`), not yet proved
+  at each use. `Deleted<T>` as a type and `Db.delete` wait for effects.
+- Open: how a command shows a deletion's condition after `Db.load`; who
+  may delete an aggregate of another group (`may use`, groups still
+  open); references to a deleted aggregate (a use of `order` after its
+  deletion stays `E0244 used-after-delete`); proving the rules at each use.
+
+### Moving entities (parked 2026-12-09)
+
+Can a line move from one aggregate to another, keeping its fields, states
+and identity? Niklas parked it ("yes go with that"). Settled so far: no
+`release` concept, and you cannot append a `Deleted<>`. Moves between two
+lists inside one aggregate are just an action of that aggregate (it sees
+both lists, invariants proved). Options for moves between aggregates:
+
+1. Appending a `let` snapshot is a copy, and `from.lines.remove(moving.move())`
+   (a named deletion) is the move: `let moving := from.lines[lineId]`,
+   remove, then `to.lines.append(moving)`.
+2. A named copy constructor makes the new entity from the old one.
+3. A rule that appending an existing entity needs it removed through a
+   deletion earlier in the same command (Niklas: "i am not sure about
+   that").
+
+Niklas also floated that an entity bound to an aggregate can never attach
+to another, and "maybe" to identity unique across the whole aggregate.
 
 ### Constructors (decided 2026-12-09)
 
@@ -586,10 +598,22 @@ constructor Order.place(customer: Identity<Customer>, lines: List<LineInput>) {
   states the constructors can return.
 - **It returns the new aggregate**; it does not save it. Saving stays with
   the command: `Db.insert(user)`, the same as `Db.delete`.
-- Open, to settle when this is built: private constructors (helpers, like
-  `private action`); constructors for entities inside an aggregate (today a
-  `new` action starts owned lists, and nested creation is "not yet");
-  whether values get named constructors too.
+- **Every field explicit** (Niklas, 2026-12-09): the `return` sets every
+  field, Option fields included (`nickname := none`), with no defaults, so
+  adding a field makes each constructor choose.
+- **Entities too** (2026-12-09): constructors are the only way to make
+  entities and aggregates (`OrderLine.create("L1", 2)`); entity record
+  literals are gone. Values keep their literals.
+- **Built in D1** (2026-12-09): `constructor` declarations whose body is
+  one `return Type { ... }` with parameters as field values; `let x :=
+  Order.create(...)` in commands; entity constructors called in commands
+  and passed to an action's `append`. Not yet: statements before
+  `return` (`requires`, `let`, `if`, `fail`, loops) and expressions as field
+  values (so `nickname := none` needs a parameter today); invariants proved
+  on the returned value; `Db.insert`; `lines.append(OrderLine.create(...))`
+  inside an action (needs expressions in actions); entity start states.
+- Open: private constructors (helpers, like `private action`); whether
+  values get named constructors too.
 
 ### Guarantee levels and data rules (decided 2026-11-30)
 
@@ -662,7 +686,7 @@ alternatives".
   moves; that creates hidden in-between states, chains moves (A to B to C),
   and gains nothing a declarative body can use.
 - Call cycles are an error (E0231), so expansion is finite (proved).
-- Private `new` and `delete` actions, and calls from `new` actions, are
+- Private constructors and deletions, and calls from constructors, are
   reserved for later.
 - Checker: steps are the expansions of public actions; counterexample paths
   list only public actions, with `via` on moves a helper wrote; an unused
@@ -1805,7 +1829,7 @@ names the module `<folder>.wasm` (SPEC §1.2, §12.1).
 | --- | --- |
 | command | the command; then per aggregate it touches, in order of first call: the aggregate, then the actions the command calls on it, in call order; then permissions it requires |
 | action | the aggregate, then the action |
-| aggregate | the aggregate, then its `new` actions, plain actions, `delete` actions (alphabetical inside each) |
+| aggregate | the aggregate, then its constructors, actions, deletions (alphabetical inside each) |
 | state (`Order@lifecycle.Placed`) | the aggregate, then actions that enter the state, then actions enabled in it |
 | invariant counterexample (`Order!noShippingCancelled`) | the aggregate, then the actions on the shortest counterexample path, in step order |
 | value | the value, then the aggregates and values that use it, depth 1 |

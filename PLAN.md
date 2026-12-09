@@ -460,24 +460,33 @@ yet; one milestone each:
       and test got exact entries.
 - [ ] X9 `Identity<Item>` as its own type, with the entity work (parked by
       Niklas 2026-12-09).
-- [ ] D1 Creating and deleting move out of actions (decided 2026-12-09;
-      CONTEXT "Constructors" and "Deleting is a database effect"; not
-      started, docs only). Creating: replace `action X.y(...) new { }`
-      with `constructor X.y(...) { ... }` in `X.y.constructor.entia`,
-      several per type, body like a function (`requires`, `let`, `if`,
-      `fail`, loops) ending in `return X { fields, start states }`, every
-      field and start state set, invariants proved on what is returned,
-      initial states for the model checker
-      come from constructors, the constructor returns the new aggregate and
-      the command saves it with `Db.insert(x)`; migrate `new` actions in
-      cases and examples (no migration tooling). Deleting:
-      remove the `delete` action form (parser marker, Core delete flag,
-      model-checker "gone" step, run form `deleted`, Lean `delete` flag
-      and its proofs, cases and examples such as `Order.purge`); add
-      `Db.delete(x)` in commands that `needs Db`; add `deletable when
-      tag_expr` on aggregates, proved at every `Db.delete` (build error
-      when not provable); keep "used after delete" as an error. Do with
-      the command and `Db` work. Open points listed in CONTEXT.
+- [x] D1 Creating and deleting move out of actions (decided and built
+      2026-12-09; SPEC §7.25, CONTEXT "Constructors", "Deleting is a
+      database effect", "Moving entities"). Built: `constructor X.y(...)
+      { return X { ... } }` in `X.y.constructor.entia` and `deletion
+      X.y() { requires { ... } }` in `X.y.deletion.entia`, for aggregates
+      and entities; the `new` and `delete` action forms are gone (plain
+      `E0100`); constructors, actions and deletions share one name space;
+      commands create with `let x := X.y(...)`, delete an aggregate with
+      `x.purge()` and make entities with `Line.create(...)` (entity
+      record literals are `E0268`); an owned list's remove takes a
+      deletion, `lines.remove(lines[k].drop())` (`E0269` otherwise),
+      checked when it runs (`NotEnabled`; run form `drop.guard`, Rust and
+      Lean, proofs updated, no `sorry`). New codes `E0267
+      constructor-return`, `E0268 entity-literal`, `E0269
+      remove-needs-deletion`. All cases and examples converted (no
+      migration tooling). Remaining:
+  - [ ] Statements in constructors (`requires`, `let`, `if`, `fail`,
+        loops) and expressions as field values (`nickname := none`),
+        with invariants proved on what is returned.
+  - [ ] Effects: `Db.insert(x)`, `Db.delete(Deleted<T>)`, `needs Db`;
+        a deletion returns `Deleted<T>`.
+  - [ ] Prove a deletion's rules at each use instead of at run time.
+  - [ ] `lines.append(OrderLine.create(...))` inside an action (needs
+        expressions in actions); entity constructors picking start
+        states.
+  - [ ] Moving or copying entities between aggregates (parked, options
+        in CONTEXT "Moving entities").
 - [ ] X11 (future, not scheduled) Choices: `value PaymentMethod is Card
       or Invoice or Swish`, branched with `when payment is Card { } else
       when ...`, every case proved handled; a choice can be a field type

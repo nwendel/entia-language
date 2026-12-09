@@ -323,9 +323,12 @@ action_decl   = [ "private" ] "action" UpperName "." lowerName params
                 (* `private`: E4, §7.13 *)
 params        = "(" [ param { "," param } [ "," ] ] ")" ;
 param         = lowerName ":" type ;
-action_body   = [ "when" tag_expr ] "{" { change_member NL } "}"   (* change *)
-              | "new" "{" { new_member NL } "}"                  (* creation *)
-              | "delete" [ "when" tag_expr ] ;                    (* deletion *)
+action_body   = [ "when" tag_expr ] "{" { change_member NL } "}" ;
+constructor_decl = [ "private" ] "constructor" UpperName "." lowerName params
+                "{" "return" UpperName "{" { new_member NL } "}" NL "}" ;  (* D1, §7.25.1 *)
+deletion_decl = [ "private" ] "deletion" UpperName "." lowerName params
+                "{" [ "requires" "{" { tag_rule NL } "}" NL ] "}" ;          (* D1, §7.25.2 *)
+                (* `private` on both: E0900; any other statement in a constructor: E0900 *)
                 (* `requires` / `where` after the parameters parse as E0900, §9 *)
 change_member = move | assign | list_edit | call
               | line_member | for_each | if_member | fail ;   (* E5, §7.14–§7.15 *)
@@ -345,7 +348,9 @@ value_ref     = lowerName [ "." lowerName ] ;          (* param, or x.field *)
 call          = lowerName "(" [ lowerName { "," lowerName } [ "," ] ] ")" ; (* E4, §7.13.2 *)
 move          = lowerName ":" state_set "->" UpperName [ supplies ] ;
 assign        = lowerName ":=" lowerName ;                 (* field := param *)
-list_edit     = lowerName "." lowerName "(" lowerName ")" ; (* field.append(param) *)
+list_edit     = lowerName "." lowerName "(" lowerName ")"   (* field.append(param) *)
+              | lowerName ".remove(" lowerName "[" lowerName "]" "." lowerName "()" ")" ;
+                (* owned list: lines.remove(lines[key].deletion()), §7.14.3 *)
 new_member    = lowerName ":=" lowerName                   (* field := param *)
               | lowerName ":" UpperName [ supplies ] ;     (* dimension: State *)
 supplies      = "{" { lowerName ":=" lowerName NL } "}" ; (* stateField := param *)
@@ -357,7 +362,8 @@ args          = "(" [ literal { "," literal } [ "," ] ] ")" ;
 literal       = Integer | Decimal | String | "true" | "false"
               | lowerName                         (* a let name, or `none` *)
               | "[" [ literal { "," literal } [ "," ] ] "]"
-              | UpperName "{" { lowerName ":=" literal NL } "}" ;
+              | UpperName "{" { lowerName ":=" literal NL } "}"   (* a value *)
+              | UpperName "." lowerName args ;    (* an entity's constructor, D1 *)
 
 function_decl = "function" lowerName [ type_parameters ] params ":" type
                 "{" [ requires NL ] block "}" ;
@@ -404,8 +410,8 @@ atom          = lowerName "is" state_set | "true" | "false"
               | "(" tag_expr ")" ;
 ```
 
-`new` and `delete` are not keywords: they are lowerNames that act as markers
-only in the position right after an action's parameter list. From E5,
+`constructor` and `deletion` are not keywords: they are lowerNames that act
+as markers only at the start of a declaration, before `Type.name`. From E5,
 `if`, `for` (before `each`) and `fail` (before a name) start a body member
 of that kind unless the member is a change of a field or dimension with
 that name (the next token is `:`, `:=`, `=`, `.`, `(` or `[`); `else`, `each`,
@@ -440,12 +446,12 @@ nesting depth and continues. A token that is missing at the end of a line is
 reported there (`found` is "the end of the line"), not at the start of the
 next line. One syntax error is reported per member; a member (field,
 state dimension, state, transition, invariant, move, field edit, field or
-start state of a `new` action, supplied field, command member, field of a
+start state of a constructor, supplied field, command member, field of a
 `Name { }` literal) that contains a syntax error
 is dropped from all later checks; a `)` or `]` that belongs to the broken member
 is skipped with it. A command member with a broken literal field is dropped
 as a whole. An action header (everything before the
-body's `{`, or the whole of a `delete` action) is one unit: a syntax error in
+body's `{`) is one unit: a syntax error in
 it drops the action from all later checks. Tokens that the lexer already reported (§2.7)
 are skipped by the parser without further diagnostics (cascade collapsing,
 §10.1).
@@ -466,15 +472,15 @@ are skipped by the parser without further diagnostics (cascade collapsing,
   declared, and uses of the file's name are not reported as unknown.
 
 3.5 **Setting a value.** `:=` sets a value; `:` gives a type or names a
-dimension. Every place that sets a value uses `:=`: a field set by a `new`
-action (`number := number`), a field edit (`note := note`, also
+dimension. Every place that sets a value uses `:=`: a field set by a
+constructor (`number := number`), a field edit (`note := note`, also
 `lines[key].field := param` and `line.field := param`), a field supplied
 to a state (`Placed { placedOn := placedOn }`), a field of a `fail`
 payload (`fail NotPicked { lineId := line.lineId }`), a `let` in a command
 (`let order := Order.create(...)`), and a field of a `Name { }` literal
 (`OrderLine { lineId := "L1" }`). Declarations keep `:` (`placedOn:
 Date`, `lifecycle: state { ... }`, parameters), and so do a move
-(`lifecycle: Draft -> Placed`) and a start state in a `new` action
+(`lifecycle: Draft -> Placed`) and a start state in a constructor
 (`lifecycle: Draft`): they name a dimension and its states, they do not
 set a field. `=` is left free for comparison. Where only a value can be
 set, a `:` or `=` in place of `:=` is `E0100` with a `fix` that replaces
@@ -571,11 +577,11 @@ start state (§7.12).
 one state tag per dimension. Field data is not part of it. **[Lean]**
 
 7.5 **Step relation.** One step fires one enabled change action (§7.12.5);
-`new` actions start an aggregate (§7.6) and `delete` actions end it (§7.12.7),
+constructors start an aggregate (§7.6) and deletions end it (§7.12.7),
 so neither is a step. **[Lean]**
 
 7.6 **Reachability.** The **initial abstract states** are the start states of
-the aggregate's `new` actions (§7.12.4), or, when it declares none, the one
+the aggregate's constructors (§7.12.4), or, when it declares none, the one
 state that maps every dimension to its first listed state. The reachable
 states are the closure of the initial states under the step relation.
 **[Lean]**
@@ -587,12 +593,12 @@ when σ(d) ∈ S; `not`, `and`, `or`, `implies` have their classical meaning.
 7.8 **Invariants.** Every invariant must hold in every reachable abstract
 state. If one does not, the program is rejected with `E0300
 invariant-violated`, reported at the invariant's name, which carries a
-**counterexample**: the `new` action the aggregate starts with (when it has
-`new` actions), then a shortest sequence of change actions from that start
+**counterexample**: the constructor the aggregate starts with (when it has
+constructors), then a shortest sequence of change actions from that start
 to a violating state, plus the violating state. **[Lean]** The
 counterexample is deterministic: it is the first violating path found by
 breadth-first search that starts from the initial states in the order of
-their `new` actions (a start state equal to an earlier `new` action's
+their constructors (a start state equal to an earlier constructor's
 start state is not visited again) and tries the change actions in action order
 (§7.12.8). "Shortest" counts change actions. Each violated invariant is
 reported once, in declaration order (this determinism is differentially
@@ -609,15 +615,15 @@ dimensions), and `expected` "holds in every reachable state". Each element
 of `path` is a step `{ "action", "moves" }`: `action` is the dotted action
 name (`Order.confirm`), `moves` lists `{ "dimension", "from", "to" }` for
 each dimension the action moves, in the order the action writes them. The
-first step is the creating `new` action when the aggregate has any; its moves
+first step is the constructor when the aggregate has any; its moves
 list every dimension with its start state, in dimension order, and have no
-`from`. A path is empty when the aggregate has no `new` action and the default
+`from`. A path is empty when the aggregate has no constructor and the default
 start state violates the invariant.
 
 7.9 Warnings (do not reject): a state that occurs in no reachable abstract
 state (`W0301 unreachable-state`, at the state's name); a change or delete
 action that is enabled in no reachable abstract state (`W0302 dead-action`,
-at the action's name after the dot, in the action's file). `new` actions
+at the action's name after the dot, in the action's file). constructors
 have no `W0302`.
 
 7.10 Data guards (`where`, preconditions) belong to actions and arrive in a
@@ -629,33 +635,24 @@ never a missed violation).
 (`E0900`). Lines with their own dimensions inside an owned list are
 specified in §7.14 (E5).
 
-7.12 **Actions (decided 2026-11-29, E3).** Every mutation of an aggregate, its
-construction and its deletion included, is an **action**: a top-level
-declaration, one per file, in one of three forms:
+7.12 **Actions (decided 2026-11-29, E3; reshaped 2026-12-09, D1).** An
+**action** changes an existing aggregate. Creating and deleting are not
+actions: they are their own concepts, **constructors** and **deletions**
+(§7.12.4, §7.12.7, §7.25). Each is a top-level declaration, one per file:
 
 ```
-action Aggregate.name(params) [when tag_expr] { member }   // change
-action Aggregate.name(params) new { member }               // creation (superseded)
-action Aggregate.name(params) delete [when tag_expr]        // deletion (superseded)
+action Aggregate.name(params) [when tag_expr] { member }     // change
+constructor Aggregate.name(params) { return Aggregate { } }  // creation
+deletion Aggregate.name() { requires { rule } }              // deletion
 ```
 
-*Superseded 2026-12-09 (planned removal, not yet built):* creating is done by
-named constructors, `constructor Aggregate.name(params) { ... }` in
-`Aggregate.name.constructor.entia`, with a function's body (`requires`,
-`let`, `if`, `fail`, loops) ending in `return Aggregate { fields, start
-states }`, invariants proved on what is returned. They return the new
-aggregate for the command to save with `Db.insert(x)`; the `new` form
-(§7.12.4) stays until that lands. See §7.25 and CONTEXT "Constructors". Deleting is not an
-action. A command deletes an aggregate with `Db.delete(x)`, and an aggregate
-may declare `deletable when tag_expr`, proved at every `Db.delete`. The
-`delete` form and everything below that exists only for it (§7.12.7, the
-`deleted` run result, `E0244` as a call of a delete action) stay until
-that work lands. See §7.25 and CONTEXT "Deleting is a database effect".
+The `new` and `delete` action forms of E3 are gone (2026-12-09): writing
+them is a plain syntax error (`E0100`).
 
-Commands (a later milestone) create, mutate and delete aggregates only by
-calling actions; they never assign fields. Loading a stored aggregate is
-runtime hydration: it writes the stored properties directly and is not an
-action.
+Commands create aggregates only through constructors, change them only
+through actions, and delete them only through deletions; they never assign
+fields. Loading a stored aggregate is runtime hydration: it writes the
+stored properties directly and is not an action.
 
 7.12.1 **Names and parameters.** An action's **dotted name** is
 `Aggregate.name`. Its file sits next to its aggregate's file (§7.12.9), so an
@@ -704,18 +701,19 @@ draft. When no source has `f`, or one has it with another type, the field is
 `E0223` as before: an option is never left empty only because nothing was
 said. An `Option<T>` never carries into a `T`.
 
-7.12.4 **Creation** (superseded 2026-12-09, planned removal: named
-constructors replace `new` actions, see §7.25). A `new` action constructs an aggregate. Its body sets
-every top-level field exactly once (`f := p`, typed as in §7.12.2; a missing
-field is `E0223` at the action's name; a repeated one `E0222`) and may
-choose the start state of each dimension at most once
-(`d: State { field := param }`, `E0222` when repeated). A start state's fields must all be
-supplied, since nothing carries into a new aggregate (`E0223` at the state's
-name); a dimension the body does not mention starts in its first listed
-state, whose fields must then be empty (`E0223` at the action's name). A
-`new` action has no `when` guard (there is no prior state). The **start
-state** of a `new` action is the abstract state it creates. A dimension
-name given a lowerName value, or a field given an UpperName, is `E0224`.
+7.12.4 **Creation** (D1, 2026-12-09). A constructor (§7.25.1) constructs
+an aggregate. Its `return Aggregate { ... }` sets every top-level field
+exactly once (`f := p`, typed as in §7.12.2; a missing field is `E0223` at
+the constructor's name, so an `Option` field is set too, with no default;
+a repeated one `E0222`) and may choose the start state of each dimension at
+most once (`d: State { field := param }`, `E0222` when repeated). A start
+state's fields must all be supplied, since nothing carries into a new
+aggregate (`E0223` at the state's name); a dimension the return does not
+mention starts in its first listed state, whose fields must then be empty
+(`E0223` at the constructor's name). A constructor has no `when` guard
+(there is no prior state). The **start state** of a constructor is the
+abstract state it creates. A dimension name given a lowerName value, or a
+field given an UpperName, is `E0224`.
 
 7.12.5 **Step relation** (refines §7.5). A change action is **enabled** in σ
 when σ(d) is one of the move's sources for every dimension d it moves and
@@ -726,19 +724,22 @@ affect the abstract state. **[Lean]**
 
 7.12.6 Retired: the `transitions` block of E2 (§10.3).
 
-7.12.7 **Deletion** (superseded 2026-12-09, planned removal: deleting
-moves to commands as `Db.delete`, see §7.25). A `delete` action removes the aggregate and has no body.
-It is enabled in σ when its `when` guard holds (always, without one) and
-has no successor state, so it cannot break a tag invariant; it is still
-subject to §7.9 (`W0302`). Its guard is checked like any (§7.3). What
-happens to references to a deleted aggregate is decided when references are
-specified.
+7.12.7 **Deletion** (D1, 2026-12-09). A deletion (§7.25.2) removes the
+aggregate. Its body holds only a `requires` block of named tag rules; their
+conjunction is its guard (§7.3), and without a block it is enabled in every
+state. It has no successor state, so it cannot break a tag invariant; it is
+still subject to §7.9 (`W0302`). An aggregate without a deletion cannot be
+deleted. What happens to references to a deleted aggregate is decided when
+references are specified.
 
 7.12.8 **Action order.** An aggregate's actions are ordered by the path of
 their files (§10.1). Since they share a directory and the prefix `Aggregate.`,
 this is the order of their names in byte order. The model checker tries
-change actions in this order, and `new` actions define the initial states in
-this order.
+change actions and deletions in this order, and constructors define the
+initial states in this order. Actions, constructors and deletions of one
+aggregate share one name space (`E0200 duplicate-declaration`, at the
+second, with the first in `related`): `Order.create.constructor.entia` and
+`Order.create.action.entia` cannot both exist.
 
 7.12.9 **Action files (decided 2026-11-29).** An action's file is named
 after its dotted name and sits in the same directory as its aggregate's file.
@@ -746,14 +747,15 @@ There are no per-aggregate folders. The path mirrors the declaration:
 
 ```
 sales/Order.aggregate.entia            aggregate Order { ... }
-sales/Order.place.action.entia      action Order.place(...) new { ... }
+sales/Order.place.constructor.entia constructor Order.place(...) { ... }
 sales/Order.confirm.action.entia    action Order.confirm(...) { ... }
-sales/Order.purge.action.entia      action Order.purge() delete when ...
+sales/Order.purge.deletion.entia    deletion Order.purge() { ... }
 ```
 
 The checks, in this order (a file that fails one is not checked further):
 
-- The file is named `Aggregate.name.action.entia` (`E0213
+- The file is named `Aggregate.name.action.entia` (for a constructor
+  `.constructor.entia`, for a deletion `.deletion.entia`; `E0213
   file-name-mismatch`, §1.3.1, at the declared name, with the file name in
   `found` and the required file name in `expected`). Names are compared
   exactly, including letter case. A file named like an action that holds
@@ -804,12 +806,12 @@ An action without `private` is **public**. Only public actions are steps
 and invariants (§7.8) and, later, data rules are checked only in the states
 between public actions. The marker `private` is not a keyword: it is a
 lowerName that acts as a marker only in front of `action` at the start of a
-file, as `new` and `delete` do after a parameter list.
+file, as `constructor` and `deletion` do before a dotted name.
 
 7.13.1 **Forms.** A private action is a change action (§7.12.2–§7.12.3):
-it has an optional `when`, moves and field edits. `private` together with
-`new` or `delete` is reserved (`E0900 not-yet-supported`, construct
-`private new` / `private delete`, at the marker). Private actions follow
+it has an optional `when`, moves and field edits. `private` in front of
+`constructor` or `deletion` is reserved (`E0900 not-yet-supported`,
+construct `private constructor` / `private deletion`, at the marker). Private actions follow
 every rule of §7.12 for their own body, file name and place (§7.12.9).
 
 7.13.2 **Calls.** A change action's body (public or private) may contain
@@ -821,8 +823,8 @@ the name: a public action is a step, and steps do not nest. Arguments are
 the caller's parameters (§7.12.1, `E0225`) and match the callee's
 parameters by position: the count must be equal (`E0230
 argument-count`, at the call, with the callee's count in `expected`), and
-each argument's type must be the parameter's type (`E0226`). A `new` body
-cannot contain calls yet (`E0900`, construct `call in new action`).
+each argument's type must be the parameter's type (`E0226`). A constructor
+cannot contain calls yet (`E0900`, construct `call in constructor`).
 
 7.13.3 **Expansion: a call is pasted in, not run in sequence.** The
 **expansion** of a change action is its own moves and field edits plus the
@@ -979,9 +981,19 @@ sources (otherwise `NotEnabled`).
 starts in the first listed state of every dimension, and if one of those
 states carries fields, the append is `E0223`, at `append` (supplying them at
 an append is a later step). An existing key makes the action fail with
-`DuplicateKey`. On an owned list, `lines.remove(p)` takes a parameter of the
-key's type and removes the entity with that key in whatever state it is
-(`NotFound` when there is none). Replacing an owned list in a change action
+`DuplicateKey`. Entities are only ever made by their constructors (§7.25.4),
+so the argument comes from a command that wrote `Line.name(args)`.
+
+On an owned list, `remove` takes a deletion of the entity (D1, 2026-12-09):
+`lines.remove(lines[p].drop())`, where `p` is a parameter of the key's type
+and `drop` names a deletion `deletion Line.drop() { requires { ... } }`
+beside the entity's file. It removes the entity with that key (`NotFound`
+when there is none) when the deletion's rules hold for that entity's states
+(`NotEnabled` otherwise; the rules are tag rules over the entity's own
+dimensions). A plain `lines.remove(p)` on an owned list, a deletion given
+to a list that is not owned, or brackets naming another list is `E0269
+remove-needs-deletion`; an unknown deletion is `E0228`, with a `fix` to the
+closest one. An entity without deletions cannot be removed. Replacing an owned list in a change action
 (`lines := p`) is reserved (`E0900`, construct `assign owned list`).
 
 Along one branch path (§7.14.6), and together with what the action calls
@@ -1040,8 +1052,8 @@ state. **[Lean]**
 
 7.14.7 **Checking.** The abstract state (§7.4) gets, per owned list, a
 **capped count** per entity tag: none, one, or many (two or more). An
-aggregate without `new` actions starts with every owned list empty. A `new`
-action sets every owned list from a parameter (§7.12.4), so it starts the
+aggregate without constructors starts with every owned list empty. A
+constructor sets every owned list from a parameter (§7.12.4), so it starts the
 list with none, one or many entities, all in the start tag (the first state
 of every dimension). A member by key moves one entity of any tag that its
 move sources allow (so many can become one or stay many); `append` adds one
@@ -1110,7 +1122,7 @@ making all its changes as one step, or **fails**, making no change at all
 and returning one failure to its caller (a command, a later milestone, gets
 it as a typed result). A failed action is not a step.
 
-7.15.1 **Built-in failures.** Every change and delete action can fail with
+7.15.1 **Built-in failures.** Every change and deletion can fail with
 `NotEnabled` (its `when` is false, or a moved dimension is in none of its
 move's sources), and an action with members by key, `append` or `remove`
 with `NotFound { key }` or `DuplicateKey { key }` (§7.14.3). Built-in
@@ -1131,7 +1143,7 @@ the same name in one action, its callees included, has the same payload
 field names and types (`E0237 failure-shape-mismatch`, at the second `fail`
 or at the call that brings it in, with the first in `related`). A `fail` in
 a private action makes the public action that calls it fail. `fail` in a
-`new` action is reserved (`E0900`, construct `fail in new`).
+constructor is reserved (`E0900`, construct `statement in a constructor`).
 
 7.15.3 **Declared failures.** An action lists the failures it can raise
 after its parameters: `action Order.ship() fails LineNotReady | NoLines
@@ -1140,7 +1152,7 @@ failures included, is `E0238 undeclared-failure` (at the `fail`, or at the
 call that brings it in, with a `fix` that adds the name to the header); a
 listed failure that nothing raises is `W0304 unused-failure`, at the name.
 A private action lists its own failures the same way. `fails` is a marker,
-not a keyword, like `new` (§3). (Niklas, 2026-11-30: failures are listed in
+not a keyword, like `constructor` (§3). (Niklas, 2026-11-30: failures are listed in
 the header rather than inferred from the body, so a new failure is a
 visible change to the action's contract.)
 
@@ -1180,22 +1192,22 @@ syntax error reports no `E0240` (cascade, §3.4).
 
 7.16.2 **Members** run in the order written (§12.2). There are two forms:
 
-- `let x := Aggregate.name(args)` creates an aggregate with a `new` action
+- `let x := Aggregate.name(args)` creates an aggregate with a constructor
   and names it `x`. `Aggregate` must be an aggregate of the program
-  (`E0218`) and `name` one of its `new` actions (`E0228`, at the name, with
-  a `fix` to the closest `new` action). Let names are unique within the
+  (`E0218`) and `name` one of its constructors (`E0228`, at the name, with
+  a `fix` to the closest constructor). Let names are unique within the
   command (`E0241 duplicate-let`, at the second, with the first in
   `related`).
-- `x.name(args)` calls a public change or delete action of the aggregate
-  that `x` names (`E0228`, with a `fix` to the closest public change or
-  delete action). `x` must be a let of an earlier member (`E0240
+- `x.name(args)` calls a public action or a deletion of the aggregate
+  that `x` names (`E0228`, with a `fix` to the closest one). Calling a
+  deletion here stands in for `Db.delete` until effects exist (§7.25.2). `x` must be a let of an earlier member (`E0240
   unknown-name`, at the name, with a `fix` to the closest earlier let).
 
-Naming an action of the wrong form (a change or delete action after `let x
-=`, a `new` action after `x.`) is `E0243 action-form-mismatch`, at the
+Naming the wrong concept (an action or deletion after `let x :=`, a
+constructor after `x.`) is `E0243 action-form-mismatch`, at the
 name; calling a private action is `E0242 calls-private-action`, at the
 name: only public actions are steps (§7.13). After a member that calls a
-delete action on `x`, the aggregate is gone: any later use of `x`, as a
+deletion on `x`, the aggregate is gone: any later use of `x`, as a
 receiver or as an argument, is `E0244 used-after-delete`, at the name, with
 the deleting call in `related`. The action is looked up beside its
 aggregate (§7.12.9); an action whose file exists but has a syntax error in
@@ -1217,7 +1229,8 @@ type in `expected`):
 | `none` | `Option<T>` |
 | a literal that fits `T` | `Option<T>` (the option then holds it) |
 | `[a, b]` | `List<T>` when every element fits `T` |
-| `Name { field := literal }` | the value or entity `Name` |
+| `Name { field := literal }` | the value `Name` (an entity here is `E0268 entity-literal`) |
+| `Line.name(literal, ...)` | the entity `Line`, made by its constructor `name` (D1) |
 | a let name `x` | the aggregate that `x` names: a reference to it (§4.2) |
 
 A let name is looked up whatever the parameter's type (`E0240`, `E0244`).
@@ -1228,15 +1241,22 @@ Negative numbers have no literal yet. In argument position the lowerName
 argument list or of a `[ ]` list is optional and the formatter drops it; a
 `Name { }` literal follows the trailing-comma rule (§3).
 
-A `Name { }` literal gives every field of the value or entity exactly once
+A `Name { }` literal gives every field of the value exactly once
 (`E0224` for an unknown field, at its name; `E0222` for a repeated one;
-`E0223` for missing ones, at `Name`, listing them in `expected`). An entity
-literal gives the entity's fields; the entity starts in the first state of
-each of its dimensions, as at `append` (§7.14.3), and those states must
-carry no fields (`E0223`, at `Name`). In a list of entity literals the keys
-must be distinct (`E0246 duplicate-key`, at the second key's literal, with
-the first in `related`), since a `new` action takes its owned lists from
-such a list (§7.12.4) and keys are unique within a list.
+`E0223` for missing ones, at `Name`, listing them in `expected`). It is only
+for values: an entity is made by a constructor, so `Line { ... }` for an
+entity is `E0268 entity-literal`, at `Line`.
+
+`Line.name(args)` calls the entity's constructor `name` (`E0228` when it has
+none of that name, with a `fix`; `E0230` for the count; each argument fits
+its parameter, `E0226`). The result is the record the constructor returns;
+a `String` argument given for an `Option<String>` field becomes an option
+holding it. The entity starts in the first state of each of its dimensions,
+as at `append` (§7.14.3), and those states must carry no fields (`E0223`,
+at the constructor). In a list of constructor calls the keys must be
+distinct (`E0246 duplicate-key`, at the second key's argument, with the
+first in `related`), since a constructor takes its owned lists from such a
+list (§7.12.4) and keys are unique within a list.
 
 7.16.4 **What a command means** is §12.2: its members run in order, and a
 failing action ends it with nothing kept (CONTEXT "Commands coordinate
@@ -2188,86 +2208,105 @@ functions and the built-in operators, as before. **[Lean: nothing new
 reaches Core]** The proof of §7.24.4 is the prover's (§7.19.4, trusted
 as stated there).
 
-7.25 **Constructors and deleting (decided 2026-12-09, planned, not
-built).** This section states the decided design; nothing in it is
-implemented yet, and until it is, §7.12.4 (`new` actions) and §7.12.7
-(`delete` actions) describe what the compiler accepts. When it lands it
-replaces those two forms: actions then only change an existing aggregate.
-Design notes: CONTEXT "Constructors" and "Deleting is a database effect";
-build plan: PLAN D1.
+7.25 **Constructors and deletions (decided 2026-12-09, D1).** Creating
+and deleting are their own concepts beside actions. Design notes: CONTEXT
+"Constructors" and "Deleting is a database effect"; plan: PLAN D1. What is
+built today is the subset below; the full design (function bodies,
+`Db.insert` / `Db.delete`) waits for statements in constructors and for
+effects (§7.25.5).
 
-7.25.1 **Constructors.** A **constructor** makes a new aggregate. It is a
-top-level declaration, one per file:
+7.25.1 **Constructors.** A **constructor** makes a new aggregate or
+entity. It is a top-level declaration, one per file:
 
 ```
-constructor Aggregate.name(params) {
-    [requires { name: expr ... }]
-    statements
-    return Aggregate { field := expr ... dimension: State ... }
+// sales/Order.create.constructor.entia
+constructor Order.create(number: String, customer: Customer) {
+    return Order {
+        number := number
+        customer := customer
+        lines := []
+        lifecycle: Draft
+    }
 }
 ```
 
-- An aggregate may have any number of constructors, each with its own
-  name. The dotted name `Aggregate.name` follows the action rules of
-  §7.12.1 (unique per aggregate, parameters unique, types per §5.2).
-- The file is `Aggregate.name.constructor.entia`, in the same directory as
-  the aggregate's file (the file-naming rule, §1.3.1, with the concept
-  `constructor`; the checks of §7.12.9 apply as for actions).
-- The body is a function body (§7.17 to §7.19): a `requires` block first,
-  then `let`, `var`, `if`, `fail`, `for each` as in functions.
-- Every path ends with `return` of a record literal of the aggregate
-  (§3.5): every field set with `:=` exactly once, and a start state for
-  each dimension with `:` (with its state's fields). The rules for missing
-  and repeated fields are those of §7.12.4 today (`E0223`, `E0222`).
-- The aggregate's invariants are proved for every value a constructor can
-  return, under its `requires` (§7.19); an unprovable invariant is a build
-  error.
+- A type may have any number of constructors, each with its own name. The
+  dotted name `Type.name` follows §7.12.1 (parameters unique, types per
+  §5.2) and shares one name space with the type's actions and deletions
+  (§7.12.8).
+- The file is `Type.name.constructor.entia`, beside the type's file (the
+  checks of §7.12.9 with the concept `constructor`).
+- The body is exactly one `return Type { ... }` (`E0267
+  constructor-return` when it is missing or names another type, with a
+  `fix` for the type name). Its members follow §7.12.4: every field set
+  with `:=` exactly once, Option fields included, and at most one start
+  state per dimension.
+- **Reserved today** (`E0900`): any other statement in a constructor
+  (`requires`, `let`, `if`, `fail`, loops; construct `statement in a
+  constructor`), a call (`call in constructor`), and `private
+  constructor`. A field value is a parameter (`E0225` otherwise), so
+  `nickname := none` waits for expressions in constructors; until then an
+  Option field takes a parameter and the command passes `none`. When statements land, the body becomes a function body
+  (§7.17 to §7.19) and the type's invariants are proved on every value it
+  can return.
 - The model checker's initial states are the start states the
-  constructors can return, in constructor file order (as §7.12.8).
-- A constructor returns the new aggregate and does not save it. A command
-  saves it:
+  constructors return, in constructor file order.
+- A command calls an aggregate's constructor with `let x :=
+  Order.create(args)` (§7.16.2). Later the constructor only returns the
+  aggregate and the command saves it with `Db.insert(x)`.
+
+7.25.2 **Deletions.** A **deletion** says when an aggregate or entity may
+be removed. It is a top-level declaration, one per file, whose body holds
+only a `requires` block of named tag rules:
 
 ```
-command registerUser(externalId: String, name: UserName) needs Db {
-    let user := User.register(externalId, name)
-    Db.insert(user)
+// sales/Order.purge.deletion.entia
+deletion Order.purge() {
+    requires {
+        isCancelled: lifecycle is Cancelled
+    }
 }
 ```
 
-7.25.2 **Deleting.** Deleting is not an action. A command removes an
-aggregate through the database capability it `needs`:
+- The file is `Type.name.deletion.entia`, beside the type's file; the name
+  space is shared with actions and constructors.
+- A type may have several deletions, one per purpose. A type without a
+  deletion cannot be deleted.
+- The conjunction of the rules is the deletion's guard (§7.12.7). Any
+  member but a `requires` block is a syntax error (`E0100`); `private
+  deletion` is reserved (`E0900`). A deletion used in `remove` is called
+  without arguments.
+- In the design, a deletion returns a `Deleted<Order>`, and `Db.delete`
+  takes a `Deleted<T>` (the only way to get one). Until effects exist, a
+  command calls an aggregate's deletion directly, `order.purge()`
+  (§7.16.2), with `deleted` as its run result (§12.2) and `E0244` for a
+  later use.
 
-```
-command purgeOrder(id: Identity<Order>) needs Db {
-    let order := Db.load(id)
-    Db.delete(order)
-}
-```
+7.25.3 **Entities.** Constructors are the only way to make an entity (no
+entity record literals, `E0268`), and `remove` on an owned list takes a
+deletion of the entity (`E0269`, §7.14.3). Today an entity constructor is
+called in a command (`OrderLine.create("L1", 3)`) and reaches the action
+as an `append` parameter; `lines.append(OrderLine.create(sku, 2))` inside
+an action waits for expressions in actions. An entity constructor's start
+states are reserved (`E0900`, construct `start state of an entity`): the
+entity starts in its first states. A deletion's rules are checked when it
+runs (`NotEnabled`), not proved at each `remove`; the model checker treats
+`remove` as "may remove", which is sound.
 
-An aggregate may restrict when it can be deleted with one line in its
-declaration:
+7.25.4 **Run form.** Constructors become the `creates` of the run form, as
+constructors did, and an aggregate's deletions become actions with
+`delete` true and their guard. Entity constructors are evaluated when the
+run form is made, into record literals. `Drop` carries the guard of the
+entity's deletion (§11.3).
 
-```
-aggregate Order {
-    deletable when lifecycle is Cancelled
-    ...
-}
-```
-
-The condition is a tag expression (§7.3). The compiler proves at every
-`Db.delete` of the aggregate that the condition holds there; when it
-cannot, it is a build error (no run-time check). Using a let after
-`Db.delete` of it is an error, as `E0244 used-after-delete` is today.
-
-7.25.3 **Open.** To settle when this is built: whether an aggregate with
-no `deletable` line can be deleted in any state or not at all; how a
-command shows the `deletable` condition after `Db.load`; who may call
-`Db.insert` and `Db.delete` for an aggregate of another group (with
-groups); references to a deleted aggregate; whether the model checker
-keeps a "gone" step and warns when `deletable` can never hold; private
-constructors; constructors for entities inside an aggregate; whether a
-dimension may be left out of the returned literal and get its first
-listed state; whether values get named constructors.
+7.25.5 **Open.** Statements in constructors and proving invariants on what
+they return; `Db.insert` / `Db.delete` with `needs Db` and `Deleted<T>`;
+proving a deletion's rules at each use instead of at run time; moving or
+copying an entity to another aggregate (parked, CONTEXT "Moving
+entities"); how a command shows a deletion's condition after `Db.load`;
+who may insert or delete an aggregate of another group; references to a
+deleted aggregate; private constructors and deletions; entity start
+states; whether values get named constructors.
 
 ## 8. Formatting
 
@@ -2302,7 +2341,7 @@ errors.
   `}`) open `{` at the end of their header line, put each member on its own
   line with nothing after it, and close with `}` on its own line. An empty body is written open, the
   same way with no members (`Draft {` then `}`), so that adding the first
-  member only inserts lines. A `delete` action has no body and is one line.
+  member only inserts lines.
   (Every member on its own line, and every `{ }` open, keep diffs to the
   lines that changed: all code is AI-written, and diffs are what people
   read.)
@@ -2369,13 +2408,15 @@ after the parameter list), is reported as `E0900 not-yet-supported` with the
 construct's name, at its keyword. The parser skips the construct and
 continues: a reserved-concept declaration up to its closing `}`; an aggregate
 clause up to the next `,` or `}` at the same depth; an action clause up to
-the next `{`, `when`, `requires`, or `where`, or a `new` or `delete` marker,
-at the same depth (the action itself is still checked). `private` together
-with `new` or `delete` (at that marker) and a call in a `new` body (at its
-name) are `E0900` as well (§7.13.1, §7.13.2); such a call is not checked.
+the next `{`, `when`, `requires`, or `where` at the same depth (the
+action itself is still checked). `private constructor` and `private
+deletion` (at the marker), a call in a constructor (at its name), and any
+other statement in a constructor are `E0900` as well (§7.13.1, §7.13.2,
+§7.25.1); they are not checked. D1 reserves `start state of an entity`
+(§7.25.3).
 E5 reserves, with these construct names: `assign key` and `assign owned list` (§7.14.3), `more than 8 entity tags`
 (§7.14.7), `call in if` and `expression` (a condition on data, §7.14.6),
-and `fail in new` (§7.15.2). W1 reserves `command parameters` (§7.16.1).
+and `statement in a constructor` (§7.15.2). W1 reserves `command parameters` (§7.16.1).
 X3 reserves `value with invariants in a command` (§7.19.5). X10 reserves
 `refinement in a command` (§7.23.8). X1 reserves `ordering` (`<`, `<=`, `>`, `>=` on `String`, `Date` and
 `Instant`, §7.17.5). X6 reserves `operator on a list or an option`
@@ -2416,7 +2457,7 @@ declared by reserved concepts are not reported as unknown when used.
   optional. `path` is the
   counterexample for `E0300`: a list of steps `{ "action", "moves": [ {
   "dimension", "from", "to", "via" } ] }` (§7.8.1; `from` is absent in the
-  moves of a creating `new` action; `via` is present only on a move a
+  moves of a constructor; `via` is present only on a move a
   private action wrote, §7.13.5). A change of an owned list has `list` and
   `entities` as well, and an `E0300` through owned lists has
   `"approximate": true` (§7.14.7).
@@ -2521,6 +2562,9 @@ usage or I/O errors.
 | E0264 | unknown-import | 1.5.4 | X13 |
 | E0265 | duplicate-import | 1.5.3, 1.5.4 | X13 |
 | E0266 | library-problem | 1.5.5 | X13 |
+| E0267 | constructor-return | 7.25.1 | D1 |
+| E0268 | entity-literal | 7.16.3 | D1 |
+| E0269 | remove-needs-deletion | 7.14.3 | D1 |
 | E0300 | invariant-violated | 7.8 | E2 |
 | E0310 | rule-broken | 7.19.3 | X3 |
 | E0311 | cannot-prove | 7.19.3 | X3 |
@@ -2598,8 +2642,8 @@ a missing `when` becomes `Lit true`; `where c` becomes an `If` around the
 body of its `ForEach`; `else if` is an `else` that holds one `If`; names in
 tag expressions, moves and start states are resolved to indices; a
 `List<E>` of an aggregate type `E` becomes `List (AggregateRef E)`.
-`creates` holds the aggregate's `new` actions and `actions` its change and
-delete actions (`delete` true), each in action order (§7.12.8), named
+`creates` holds the aggregate's constructors and `actions` its actions and
+deletions (`delete` true), each in action order (§7.12.8), named
 without the aggregate prefix. A `Create`'s `start` gives every dimension its
 start state (§7.12.4). `lists` holds the owned lists in field order, each
 with a copy of its entity's dimensions. A body keeps source order; a `Call`
@@ -2663,12 +2707,12 @@ disjunction, over the tags whose state is in `S`, of "this count is 1 or
 2"; `Each l e` the conjunction, over the tags on which `e` is false, of
 "this count is 0"; `Line` outside a `ForEach` reads as false.
 
-*Initial states.* Per `new` action, in order, one initial state for every
+*Initial states.* Per constructor, in order, one initial state for every
 combination of counts of the lists' start tags (none, one, many; the last
-list varies fastest), every other count 0. Without `new` actions, the one
+list varies fastest), every other count 0. Without constructors, the one
 all-zero state.
 
-*Steps.* A private action has no step; a delete action has one, with its
+*Steps.* A private action has no step; a deletion has one, with its
 lowered guard. A public change action has, in order:
 
 1. Its **branch paths**. A top-level `Call` is replaced by the callee's
@@ -2711,7 +2755,7 @@ well-formed. Proved for whole actions in
 `proofs/Entia/Core/Lowering.lean` (W1b): the lowered aggregate is
 well-formed (`lower_wf`), and it simulates whole actions on real lists of
 entity tags, the semantics `TStep` of `proofs/Entia/Core/Tags.lean`: every
-`new` action gives a lowered initial state (`lower_init`), a lowered
+constructor gives a lowered initial state (`lower_init`), a lowered
 expression reads the counts as the expression reads the lists
 (`lower_expr`), and a successful action is a lowered step (`lower_steps`).
 The lowering is also tested: against an independent executor of §7.14.7 on
@@ -2760,7 +2804,7 @@ Payload  ::= Param ParamIndex | Entity FieldIndex       -- a field of the loop's
 RStmt    ::= Move (dim, sources, target, fill : [Fill]) -- inside ForEach: of the loop's entity, a filter
            | Set (field, value : Val)                   -- inside ForEach / At: a field of the entity
            | Append (field, param) | Remove (field, param)      -- a list that is not owned
-           | Add (list, param) | Drop (list, key : ParamIndex)  -- an owned list
+           | Add (list, param) | Drop (list, key : ParamIndex, guard : TagExpr)  -- an owned list; guard: the entity's deletion
            | At (list, key : ParamIndex, change : RStmt)        -- change is a Move or a Set
            | ForEach (list, body : [RStmt])
            | If (cond : TagExpr, then : [RStmt], else : [RStmt])
@@ -2802,7 +2846,7 @@ names are indices, `<>` is `Not (Equal ...)`, and `dec` says that an
 operator works on `Decimal`. `Let k` is the value of the function's let
 `k`; `lets[k]` may use the parameters and the lets before it.
 
-`actions` holds only the public change and delete actions, each as its
+`actions` holds only the public actions and deletions, each as its
 **expansion** (§7.13.3): calls are replaced by their callees' bodies with
 the callee's parameters replaced by the caller's, and `guards` lists the
 `when` of the action and of every callee, in expansion order. A `Lit` is
@@ -2831,13 +2875,13 @@ files exit with 2.
 12.2 **A command run.** A run starts with no aggregates. The members of
 the command run in order (§7.16.2):
 
-- `let x := Aggregate.name(args)` runs the `new` action: the new aggregate
+- `let x := Aggregate.name(args)` runs the constructor: the new aggregate
   gets the next id of its aggregate, `Aggregate/1`, `Aggregate/2`, ...,
   counted per aggregate and per run; every field is set from the
   arguments, and every dimension is in the action's start state
-  (§7.12.4). A `new` action cannot fail.
+  (§7.12.4). A constructor cannot fail.
 - `x.name(args)` runs the action on the aggregate `x` names (§12.3). When
-  it succeeds, its result replaces the aggregate, or, for a delete action,
+  it succeeds, its result replaces the aggregate, or, for a deletion,
   the aggregate is gone. When it fails, the command ends at once, its
   result is `failed`, and **nothing is kept**: a command is all or
   nothing.
@@ -2867,8 +2911,9 @@ followed in order, and the first thing that fails decides the failure:
      with `append` or `remove`, like a field of the aggregate.
    - `list.append(e)`: when `a`'s list has an entity with `e`'s key,
      `DuplicateKey { key }`; otherwise `e` is added at the end.
-     `list.remove(k)`: `NotFound { key }`, or the entity is removed; the
-     others keep their order.
+     `list.remove(list[k].d())`: `NotFound { key }`; `NotEnabled` when
+     the deletion `d`'s rules do not hold for that entity; otherwise the
+     entity is removed and the others keep their order.
    - `for each x in list`: the entities of `a`'s list in list order, each
      with the loop's members in order. A move is a filter (§7.14.4): an
      entity whose state is not in the sources is left alone. A list edit
@@ -2879,7 +2924,7 @@ followed in order, and the first thing that fails decides the failure:
    - `if`: the branch of the first condition that holds on `a` (and on the
      loop's entity), or the `else`.
    - `fail Name { ... }`: the failure `Name` with its payload values.
-3. When nothing failed, the result replaces `a`. A delete action has only
+3. When nothing failed, the result replaces `a`. A deletion has only
    step 1.
 
 A failed action changes nothing (§7.15). Which failure is reported when
@@ -2900,7 +2945,7 @@ executor (§12.7). What is stated about it, in
   without data); data decides only which entity a key names.
 - `exec_abstracts` (proved): a successful action is a step of the checked
   state graph (§7.5, §11.2). `run_safe` (proved): when the checker accepts
-  an aggregate, no aggregate made by a `new` action and changed by
+  an aggregate, no aggregate made by a constructor and changed by
   successful actions breaks an invariant. Both follow from `exec_tags` and
   the theorems of §11.2 (`Lowering.lean`); the audit of §12.7 tests them
   again on every run of the conformance suite and of the differential
@@ -2948,7 +2993,7 @@ here.
   failure has none; `NotFound` and `DuplicateKey` have `key`).
 - `trace`, only with `--trace`: one object per member that ran, `{ "step",
   "action", "aggregate" }` with the aggregate as it is after the member,
-  or `{ "step", "action", "deleted": id }` for a delete action. A failed
+  or `{ "step", "action", "deleted": id }` for a deletion. A failed
   command keeps the trace up to the failing member.
 - `aggregates`: the aggregates that exist at the end, in the order their
   lets were written; empty when the command failed.
@@ -2989,9 +3034,9 @@ the JSON):
 | `List<T>` | an array of `T` (never changed after it is built) |
 | `Option<T>` | a nullable reference to `T`; for `Bool`, `Int` and a nested option, a nullable reference to a box |
 
-A change or delete action is a function from the aggregate and the
-arguments to the new aggregate or null (a delete action: to 1 or 0); a
-`new` action a function from the arguments to the aggregate. Nothing is
+A action or deletion is a function from the aggregate and the
+arguments to the new aggregate or null (a deletion: to 1 or 0); a
+constructor a function from the arguments to the aggregate. Nothing is
 changed in place: an action builds new structs and arrays, so a failed
 action leaves no trace. The failure is left in a global. The JSON text is
 written by generated code. `entia run` executes the module in Wasmtime
@@ -3020,7 +3065,7 @@ definitions.
 With `entia --audit --executor ...` the executor is started with `--audit`
 before `run` and also checks the run against the model checker's state
 graph (§12.3): the Lean checker accepts every aggregate as the run form has
-it; every aggregate a `new` action makes is an initial state of the lowered
+it; every aggregate a constructor makes is an initial state of the lowered
 aggregate (§11.2); every successful change action is a step of it, taken
 by one of that action's own flat actions; every invariant holds on every
 aggregate produced, and its lowered form reads the counts the same. A run

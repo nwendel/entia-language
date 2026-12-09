@@ -133,9 +133,11 @@ aggregate Order {
   reachable combination of states and rejects the program if the rule can
   break, showing the shortest sequence of actions that breaks it.
 
-## Actions: the only way to create, change and delete
+## Constructors, actions and deletions
 
-Every mutation is an `action`, one per file, named `Aggregate.name` and stored
+A `constructor` creates, an `action` changes, a `deletion` says when one may
+be removed. Each is one per file, named `Aggregate.name` (file
+`Aggregate.name.constructor.entia`, `.action.entia`, `.deletion.entia`) and stored
 next to the aggregate's file (no per-aggregate folder). A value is set
 with `:=` (`number := number`, `{ placement := placement }`,
 `let order := ...`); `:` gives a type or names a dimension
@@ -143,9 +145,11 @@ with `:=` (`number := number`, `{ placement := placement }`,
 comparisons:
 
 ```
-// sales/Order.open.action.entia
-action Order.open(number: String) new {
-    number := number
+// sales/Order.open.constructor.entia
+constructor Order.open(number: String) {
+    return Order {
+        number := number
+    }
 }
 
 // sales/Order.place.action.entia
@@ -169,8 +173,12 @@ action Order.capture(at: Instant) when lifecycle is Placed {
     }
 }
 
-// sales/Order.purge.action.entia
-action Order.purge() delete when lifecycle is Cancelled
+// sales/Order.purge.deletion.entia
+deletion Order.purge() {
+    requires {
+        isCancelled: lifecycle is Cancelled
+    }
+}
 ```
 
 - The file name is the dotted name: `Order.cancel.action.entia` holds
@@ -186,11 +194,18 @@ action Order.purge() delete when lifecycle is Cancelled
   `To { field := param }` (`E0223` names the missing ones).
 - Values in a body are parameters only, of a fitting type (`E0225`,
   `E0226`); expressions come later.
-- A `new` action sets every top-level field and may pick a start state per
-  dimension (`lifecycle: Placed { placement := p }`); unmentioned dimensions
-  start in their first state. The model checker starts from the start states
-  of all `new` actions (or the first states if there are none).
-- A `delete` action has no body and only an optional `when`.
+- A constructor's body is one `return Aggregate { ... }` (`E0267`
+  otherwise) that sets every top-level field, Option fields too, and may
+  pick a start state per dimension (`lifecycle: Placed { placement := p }`);
+  unmentioned dimensions start in their first state. Field values are
+  parameters. Anything else in a constructor (`requires`, `let`, `if`,
+  `fail`, calls) is not available yet (`E0900`). The model checker starts
+  from the start states of all constructors (or the first states if there
+  are none).
+- A deletion's body is only a `requires { name: condition }` block (or
+  empty). Several per aggregate are fine; without one an aggregate cannot be
+  deleted. Constructors, actions and deletions of one aggregate cannot share
+  a name (`E0200`).
 - Several actions share changes through a **private action**: a change
   action with `private` in front (`private action Order.stopFulfillment(note:
   String) { ... }`, in its own file like any action). Call it from a change
@@ -203,8 +218,8 @@ action Order.purge() delete when lifecycle is Cancelled
   calls must not form a cycle (`E0231`), and a private action nobody calls
   is `W0303`. A move a helper wrote shows `via` in a counterexample.
 - Reading an `E0300`: `path` lists the steps, each an `action` with its
-  `moves` (`dimension`, `from`, `to`); the first step is the creating `new`
-  action when there is one (its moves have no `from`). `found` is the state
+  `moves` (`dimension`, `from`, `to`); the first step is the constructor
+  when there is one (its moves have no `from`). `found` is the state
   that breaks the rule. Pick the step that should not have been allowed and
   guard its action with `when` (or split the action), rather than weakening
   the invariant.
@@ -265,8 +280,14 @@ action Order.ship(clerk: String) fails LineNotReady when lifecycle is Confirmed 
   `lines[key].field := param`, and on a list field of the entity
   `lines[key].field.append(param)` / `.remove(param)`. One key per list per
   action (`E0234`).
-  `lines.append(entity)` adds one in its first states, `lines.remove(key)`
-  removes one. An owned list gets one kind of change per action (`E0222`).
+  `lines.append(entity)` adds one in its first states.
+  `lines.remove(lines[key].drop())` removes one through the entity's
+  deletion `deletion OrderLine.drop() { requires { ... } }` (a plain
+  `lines.remove(key)` is `E0269`); the run fails with `NotEnabled` when its
+  rules do not hold. Entities are made only by constructors
+  (`constructor OrderLine.create(lineId: String, quantity: Int) { return
+  OrderLine { ... } }`), never by `OrderLine { ... }` literals (`E0268`).
+  An owned list gets one kind of change per action (`E0222`).
 - Every entity: `for each x in lines [where condition] { ... }`. Inside,
   only `x` changes (`E0235`): `x.dimension: From -> To` is a filter (other
   entities are left alone), several moves of one dimension need disjoint
@@ -306,10 +327,7 @@ and look at the result (SPEC.md §7.16, §12).
 ```
 // sales/shipOrder.command.entia
 command shipOrder() {
-    let order := Order.create("A-1001", [OrderLine {
-        lineId := "L1"
-        quantity := 3
-    }], ["web"], none)
+    let order := Order.create("A-1001", [OrderLine.create("L1", 3)], ["web"], none)
     order.confirm("2026-11-30T10:00:00Z")
     order.pickLine("L1")
     order.ship()
@@ -317,13 +335,13 @@ command shipOrder() {
 ```
 
 - One command per file, named after it (`shipOrder.command.entia`), in any folder.
-- `let x := Aggregate.newAction(args)` creates; `x.action(args)` calls a
-  public change or delete action. Nothing else is allowed in the body.
-  After a delete action, `x` cannot be used again.
+- `let x := Aggregate.constructor(args)` creates; `x.action(args)` calls a
+  public action or a deletion. Nothing else is allowed in the body.
+  After a deletion, `x` cannot be used again.
 - Arguments match the action's parameters by position. Literals: `3`,
   `12.50`, `"text"`, `true`, `false`, `none` (an empty `Option`), `[a, b]`
-  (a `List`), `Name { field := literal }` (a value or an entity, every field
-  given), and a let name where the parameter is an aggregate (a reference).
+  (a `List`), `Name { field := literal }` (a value, every field given),
+  `Line.create(literal, ...)` (an entity, through its constructor), and a let name where the parameter is an aggregate (a reference).
   A `Date` is written `"2026-11-30"`, an `Instant` `"2026-11-30T10:00:00Z"`.
   A plain literal is fine for an `Option` parameter. There are no negative
   numbers yet.
@@ -610,8 +628,8 @@ function greeting(who: Named): String {
 
 Command parameters, `load`, `requires` and results of commands, queries, `key` and `unique` on values, screens, permissions, `requires`/`where` on
 actions, `in`, `rule`, `scope`, `audit`, nested state machines, expressions
-in action bodies, `private new` / `private delete` actions, calls in `new`
-actions, an entity that owns a list of entities, calls inside `if`, `fail` in a `new`
-action, replacing an owned list or an entity's key in a change action. Using them gives `E0900 not-yet-supported` (or a syntax
+in action bodies, `private constructor` / `private deletion`, statements
+other than `return` and calls in constructors, an entity that owns a list of
+entities, calls inside `if`, replacing an owned list or an entity's key in a change action. Using them gives `E0900 not-yet-supported` (or a syntax
 error). Do not work around it; leave the construct out. Commands call
 actions; they never set fields.
