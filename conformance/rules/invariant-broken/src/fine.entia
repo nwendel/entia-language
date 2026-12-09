@@ -1,5 +1,5 @@
 function fine(m: Money): Money {
     return m with {
-        currency := "EUR",
-    },
+        currency := "EUR"
+    }
 }

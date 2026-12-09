@@ -1,14 +1,14 @@
 entity Note {
-    noteId: Int key,
+    noteId: Int key
 
     status: state {
         Draft {
-        },
+        }
         Kept {
-        },
-    },
+        }
+    }
 
     invariant known {
-        status is Draft | Kept,
-    },
+        status is Draft | Kept
+    }
 }

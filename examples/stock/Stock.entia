@@ -1,7 +1,7 @@
 value Stock {
-    count: Int,
+    count: Int
 
     invariants {
-        notNegative: count >= 0,
-    },
+        notNegative: count >= 0
+    }
 }

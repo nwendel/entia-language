@@ -1,7 +1,7 @@
 shape Twice {
-    name: String,
-    name: Int,
-    code: String unique,
-    id: Int key,
-    other: Missing,
+    name: String
+    name: Int
+    code: String unique
+    id: Int key
+    other: Missing
 }

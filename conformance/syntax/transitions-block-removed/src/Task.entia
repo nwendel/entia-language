@@ -1,5 +1,5 @@
 aggregate Task {
-    lifecycle: state { Open {}, Done {}, },
-    transitions { lifecycle: Open -> Done, },
-    transitions { lifecycle: Done -> Open, },
+    lifecycle: state { Open {}, Done {} }
+    transitions { lifecycle: Open -> Done }
+    transitions { lifecycle: Done -> Open }
 }

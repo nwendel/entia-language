@@ -1,6 +1,6 @@
 aggregate Task {
-    lifecycle: state { Open {}, Done {}, },
+    lifecycle: state { Open {}, Done {} }
     invariants {
-        sane: lifecycel is Closed or lifecycle is Open | Closd,
-    },
+        sane: lifecycel is Closed or lifecycle is Open | Closd
+    }
 }

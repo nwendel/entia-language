@@ -3,7 +3,7 @@
 // `onHand + quantity` is an expression in an edit.
 action StockItem.receive(quantity: Int) fails InvalidQuantity {
     if quantity <= 0 {
-        fail InvalidQuantity { quantity := quantity, },
-    },
-    onHand := onHand + quantity,
+        fail InvalidQuantity { quantity := quantity }
+    }
+    onHand := onHand + quantity
 }

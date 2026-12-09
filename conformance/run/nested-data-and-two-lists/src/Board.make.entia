@@ -1,13 +1,13 @@
 action Board.make(tree: Tree, maybe: List<Option<Int>>, words: List<Option<String>>, trees: List<Tree>, matrix: List<List<Int>>, switch: Option<Bool>, owner: Option<Empty>, friends: List<Empty>, tasks: List<Task>, notes: List<Note>) new {
-    tree := tree,
-    maybe := maybe,
-    words := words,
-    trees := trees,
-    matrix := matrix,
-    switch := switch,
-    owner := owner,
-    friends := friends,
-    tasks := tasks,
-    notes := notes,
-    mode: Busy,
+    tree := tree
+    maybe := maybe
+    words := words
+    trees := trees
+    matrix := matrix
+    switch := switch
+    owner := owner
+    friends := friends
+    tasks := tasks
+    notes := notes
+    mode: Busy
 }

@@ -1,4 +1,4 @@
 value Node {
-    next: Node,
-    previous: Option<Node>,
+    next: Node
+    previous: Option<Node>
 }

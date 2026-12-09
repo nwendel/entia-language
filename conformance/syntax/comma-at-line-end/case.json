@@ -4,11 +4,11 @@
     "3",
     "3.4"
   ],
-  "description": "A missing comma before a member on the next line is E0101, and parsing continues as if it were there.",
+  "description": "A `,` at the end of a line is E0103 (a member ends at the end of its line), and parsing continues as if it were not there.",
   "verdict": "rejected",
   "diagnostics": [
     {
-      "code": "E0101",
+      "code": "E0103",
       "file": "Money.entia",
       "line": 2,
       "column": 20

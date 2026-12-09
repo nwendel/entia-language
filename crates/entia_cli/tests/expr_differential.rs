@@ -112,16 +112,16 @@ fn money(rng: &mut Rng, scope: &Scope, depth: usize) -> String {
     if depth > 0 && rng.below(3) == 0 {
         let base = money(rng, scope, d);
         return match rng.below(3) {
-            0 => format!("{base} with {{ amount := {}, }}", dec(rng, scope, d)),
-            1 => format!("{base} with {{ currency := \"{currency}\", }}"),
+            0 => format!("{base} with {{ amount := {} }}", dec(rng, scope, d)),
+            1 => format!("{base} with {{ currency := \"{currency}\" }}"),
             _ => format!(
-                "{base} with {{ currency := \"{currency}\", amount := {}, }}",
+                "{base} with {{ currency := \"{currency}\", amount := {} }}",
                 dec(rng, scope, d)
             ),
         };
     }
     format!(
-        "Money {{ amount := {}, currency := \"{currency}\", }}",
+        "Money {{ amount := {}, currency := \"{currency}\" }}",
         dec(rng, scope, d)
     )
 }
@@ -200,19 +200,19 @@ fn function(rng: &mut Rng, name: &str) -> String {
             }
             _ => {
                 let v = format!(
-                    "Money {{ amount := {}, currency := \"SEK\", }}",
+                    "Money {{ amount := {}, currency := \"SEK\" }}",
                     dec(rng, &scope, depth)
                 );
                 scope.moneys.push(format!("m{k}"));
                 (format!("m{k}"), v)
             }
         };
-        let _ = writeln!(text, "    let {var} := {value},");
+        let _ = writeln!(text, "    let {var} := {value}");
     }
     let depth = 1 + rng.below(3);
     let _ = writeln!(
         text,
-        "    return Out {{ i := {}, d := {}, b := {}, m := {}, same := {}, }},\n}}",
+        "    return Out {{ i := {}, d := {}, b := {}, m := {}, same := {} }}\n}}",
         int(rng, &scope, depth),
         dec(rng, &scope, depth),
         boolean(rng, &scope, depth),
@@ -257,15 +257,15 @@ fn webassembly_and_reference_evaluator_agree() {
     };
     write(
         "Money",
-        "value Money {\n    amount: Decimal,\n    currency: String,\n}\n",
+        "value Money {\n    amount: Decimal\n    currency: String\n}\n",
     );
     write(
         "Out",
-        "value Out {\n    i: Int,\n    d: Decimal,\n    b: Bool,\n    m: Money,\n    same: Bool,\n}\n",
+        "value Out {\n    i: Int\n    d: Decimal\n    b: Bool\n    m: Money\n    same: Bool\n}\n",
     );
     write(
         "twice",
-        "function twice(n: Int): Int {\n    return n + n,\n}\n",
+        "function twice(n: Int): Int {\n    return n + n\n}\n",
     );
     let mut rng = Rng(0x2545_F491_4F6C_DD1D);
     let names: Vec<String> = (0..functions).map(|k| format!("f{k}")).collect();

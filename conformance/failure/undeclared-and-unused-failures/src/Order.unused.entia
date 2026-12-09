@@ -1,4 +1,4 @@
 action Order.unused() fails Never | Blocked {
-    guard(),
-    lifecycle: Draft -> Confirmed,
+    guard()
+    lifecycle: Draft -> Confirmed
 }

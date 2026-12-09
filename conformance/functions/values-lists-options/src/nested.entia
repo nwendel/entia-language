@@ -1,8 +1,8 @@
 function nested(): List<Option<Int>> {
-    let b := makeBox(),
+    let b := makeBox()
     let c := b with {
-        limit := none,
-        note := none,
-    },
-    return [b.limit, c.limit, b.count, none],
+        limit := none
+        note := none
+    }
+    return [b.limit, c.limit, b.count, none]
 }

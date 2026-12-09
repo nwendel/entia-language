@@ -105,11 +105,21 @@ diagnostics.
 
 ## 3. Grammar (EBNF, aggregates track)
 
-Trailing commas are mandatory: every member of a brace-delimited or
-comma-separated multi-line list ends with `,` (`E0101 missing-trailing-comma`,
-reported at the position right after the member).
-A list written on one line also ends with `,` before the closing brace; the
-formatter decides layout.
+**A member ends at the end of its line** (decided 2026-12-09). The members
+of a `{ }` (fields, states, rules, statements, moves, supplied fields, the
+fields of a `Name { }` literal) are not followed by any separator: each starts
+on a new line, and the last one is followed by `}`. Two members written on one
+line are separated by `,` (`Shipped { a: Int, b: Int }`); the formatter writes
+each member on its own line anyway (§8.2). A `,` at the end of a line or
+before `}` is `E0103 comma-after-member`, and two members on one line without
+a `,` between them are `E0100`. Below, `NL` stands for this end of a member:
+a line break, or `,` before another member on the same line.
+
+Only the line break after a complete member matters. A member goes on over
+a line break wherever it is not complete yet, for example after an operator
+or a `,` of a list, inside `( )` and `[ ]`, and before `else` or a binary
+operator (`a +` / `b` and `a` / `+ b` are both one expression). Indentation and
+spaces never matter.
 
 ```ebnf
 file          = declaration ;
@@ -118,25 +128,25 @@ declaration   = value_decl | entity_decl | aggregate_decl | action_decl
               | function_decl                                   (* X1, §7.17 *)
               | shape_decl ;                                    (* X2, §7.18 *)
 
-value_decl    = "value" UpperName "{" { value_member "," } "}" ;
+value_decl    = "value" UpperName "{" { value_member NL } "}" ;
 value_member  = field
-              | "invariants" "{" value_rule "," { value_rule "," } "}" ;  (* X3, §7.19.1 *)
+              | "invariants" "{" value_rule NL { value_rule NL } "}" ;  (* X3, §7.19.1 *)
 value_rule    = lowerName ":" expression ;
-shape_decl    = "shape" UpperName "{" { field "," } "}" ;
-entity_decl   = "entity" UpperName "{" { entity_member "," } "}" ;   (* E5, §7.14.1 *)
+shape_decl    = "shape" UpperName "{" { field NL } "}" ;
+entity_decl   = "entity" UpperName "{" { entity_member NL } "}" ;   (* E5, §7.14.1 *)
 entity_member = field | state_dim | invariants ;               (* invariants: E6, §7.14.8 *)
-aggregate_decl   = "aggregate" UpperName "{" { aggregate_member "," } "}" ;
+aggregate_decl   = "aggregate" UpperName "{" { aggregate_member NL } "}" ;
 aggregate_member = field | state_dim | invariants
               | transitions ;           (* removed in E3: always E0220, §7.12.6 *)
 
 field         = lowerName ":" type [ "unique" | "key" ] ;   (* `key`: E5, §7.14.1 *)
 type          = UpperName [ "<" type { "," type } ">" ] ;
 
-state_dim     = lowerName ":" "state" "{" { state_case "," } "}" ;
-state_case    = UpperName "{" { field "," } "}" ;
+state_dim     = lowerName ":" "state" "{" { state_case NL } "}" ;
+state_case    = UpperName "{" { field NL } "}" ;
 state_set     = UpperName { "|" UpperName } ;
 
-invariants    = "invariants" "{" tag_rule "," { tag_rule "," } "}" ;
+invariants    = "invariants" "{" tag_rule NL { tag_rule NL } "}" ;
 tag_rule      = lowerName ":" tag_expr ;
 (* The form of earlier versions, `"invariant" lowerName "{" expr "," "}"`,
    is read and reported as E0102 wherever `invariants` may stand (§8.1). *)
@@ -147,8 +157,8 @@ action_decl   = [ "private" ] "action" UpperName "." lowerName params
                 (* `private`: E4, §7.13 *)
 params        = "(" [ param { "," param } [ "," ] ] ")" ;
 param         = lowerName ":" type ;
-action_body   = [ "when" tag_expr ] "{" { change_member "," } "}"   (* change *)
-              | "new" "{" { new_member "," } "}"                  (* creation *)
+action_body   = [ "when" tag_expr ] "{" { change_member NL } "}"   (* change *)
+              | "new" "{" { new_member NL } "}"                  (* creation *)
               | "delete" [ "when" tag_expr ] ;                    (* deletion *)
                 (* `requires` / `where` after the parameters parse as E0900, §9 *)
 change_member = move | assign | list_edit | call
@@ -158,13 +168,13 @@ line_change   = lowerName ":" state_set "->" UpperName [ supplies ]
               | lowerName ":=" lowerName
               | list_edit ;                 (* E6: a list field of the entity *)
 for_each      = "for" "each" lowerName "in" lowerName [ "where" tag_expr ]
-                "{" { each_member "," } "}" ;
+                "{" { each_member NL } "}" ;
 each_member   = lowerName "." line_change | each_if | fail ;
-each_if       = "if" tag_expr "{" { each_member "," } "}"
-                [ "else" ( each_if | "{" { each_member "," } "}" ) ] ;
-if_member     = "if" tag_expr "{" { change_member "," } "}"
-                [ "else" ( if_member | "{" { change_member "," } "}" ) ] ;
-fail          = "fail" UpperName [ "{" { lowerName ":=" value_ref "," } "}" ] ;
+each_if       = "if" tag_expr "{" { each_member NL } "}"
+                [ "else" ( each_if | "{" { each_member NL } "}" ) ] ;
+if_member     = "if" tag_expr "{" { change_member NL } "}"
+                [ "else" ( if_member | "{" { change_member NL } "}" ) ] ;
+fail          = "fail" UpperName [ "{" { lowerName ":=" value_ref NL } "}" ] ;
 value_ref     = lowerName [ "." lowerName ] ;          (* param, or x.field *)
 call          = lowerName "(" [ lowerName { "," lowerName } [ "," ] ] ")" ; (* E4, §7.13.2 *)
 move          = lowerName ":" state_set "->" UpperName [ supplies ] ;
@@ -172,28 +182,28 @@ assign        = lowerName ":=" lowerName ;                 (* field := param *)
 list_edit     = lowerName "." lowerName "(" lowerName ")" ; (* field.append(param) *)
 new_member    = lowerName ":=" lowerName                   (* field := param *)
               | lowerName ":" UpperName [ supplies ] ;     (* dimension: State *)
-supplies      = "{" { lowerName ":=" lowerName "," } "}" ; (* stateField := param *)
+supplies      = "{" { lowerName ":=" lowerName NL } "}" ; (* stateField := param *)
 
-command_decl  = "command" lowerName "(" ")" "{" { command_member "," } "}" ;
+command_decl  = "command" lowerName "(" ")" "{" { command_member NL } "}" ;
 command_member = "let" lowerName ":=" UpperName "." lowerName args  (* create *)
               | lowerName "." lowerName args ;                      (* call *)
 args          = "(" [ literal { "," literal } [ "," ] ] ")" ;
 literal       = Integer | Decimal | String | "true" | "false"
               | lowerName                         (* a let name, or `none` *)
               | "[" [ literal { "," literal } [ "," ] ] "]"
-              | UpperName "{" { lowerName ":=" literal "," } "}" ;
+              | UpperName "{" { lowerName ":=" literal NL } "}" ;
 
 function_decl = "function" lowerName params ":" type
-                "{" [ requires "," ] block "}" ;
-block         = { statement "," } ;                          (* X4, §7.17.2 *)
+                "{" [ requires NL ] block "}" ;
+block         = { statement NL } ;                          (* X4, §7.17.2 *)
 statement     = let | "return" expression | if
               | "var" lowerName { "," lowerName } ":=" expression { "," expression }   (* X5 *)
               | lowerName { "," lowerName } ":=" expression { "," expression }
               | "for" "each" lowerName "in" expression "to" expression
-                "{" [ "invariants" "{" value_rule "," { value_rule "," } "}" "," ] block "}" ;
+                "{" [ "invariants" "{" value_rule NL { value_rule NL } "}" NL ] block "}" ;
 if            = "if" expression "{" block "}"
                 [ "else" ( if | "{" block "}" ) ] ;
-requires      = "requires" "{" rule "," { rule "," } "}" ;   (* X3, §7.19.2 *)
+requires      = "requires" "{" rule NL { rule NL } "}" ;   (* X3, §7.19.2 *)
 rule          = lowerName ":" expression ;
 let           = "let" lowerName ":=" expression ;
 (* in a function also: "let" lowerName { "," lowerName } ":=" expression { "," expression } *)
@@ -206,14 +216,14 @@ sum           = product { ( "+" | "-" ) product } ;
 product       = negation { "*" negation } ;
 negation      = "-" negation | postfix ;
 postfix       = primary { "." lowerName
-                        | "with" "{" { lowerName ":=" expression "," } "}" } ;
+                        | "with" "{" { lowerName ":=" expression NL } "}" } ;
 primary       = Integer | Decimal | String | "true" | "false"
               | lowerName [ "(" [ expression { "," expression } [ "," ] ] ")" ]
-              | UpperName "{" { lowerName ":=" expression "," } "}"
+              | UpperName "{" { lowerName ":=" expression NL } "}"
               | "[" [ expression { "," expression } [ "," ] ] "]"
               | "(" expression ")" ;
 
-transitions   = "transitions" "{" { transition "," } "}" ;
+transitions   = "transitions" "{" { transition NL } "}" ;
 transition    = lowerName ":" state_set "->" UpperName [ "when" tag_expr ] ;
 
 tag_expr      = implies_expr ;
@@ -240,7 +250,7 @@ written with `:=` sets a field; one written with `:` and an UpperName
 chooses a dimension's start state.
 
 3.0 A state dimension is written like a field whose type is a `state { ... }`
-block (`lifecycle: state { Draft {}, Placed {}, }`): a dimension is a property
+block (`lifecycle: state { Draft {}, Placed {} }`): a dimension is a property
 of the aggregate whose value is one of its states. A member that starts with
 `name :` is a state dimension when the next token is `state`, otherwise a
 field.
@@ -253,13 +263,16 @@ reported, since every `transitions` block is `E0220` (§7.12.6). The code is
 never reused.
 
 3.2.1 Parameters are written on one line; a trailing comma after the last
-parameter is allowed and the formatter drops it. Every other list follows
-the trailing-comma rule above.
+parameter is allowed and the formatter drops it. So is one after the last
+argument of a call and the last item of a `[ ]` list; these lists keep their
+`,` between items.
 
 3.3 A syntax error is `E0100 unexpected-token` with `expected` and `found`,
 reported at the unexpected token (or at the end of the file). The parser is
-error-tolerant: it recovers at the next `,` or `}` at the same nesting depth
-and continues. One syntax error is reported per member; a member (field,
+error-tolerant: it recovers at the next line (or `,`) or `}` at the same
+nesting depth and continues. A token that is missing at the end of a line is
+reported there (`found` is "the end of the line"), not at the start of the
+next line. One syntax error is reported per member; a member (field,
 state dimension, state, transition, invariant, move, field edit, field or
 start state of a `new` action, supplied field, command member, field of a
 `Name { }` literal) that contains a syntax error
@@ -276,9 +289,12 @@ are skipped by the parser without further diagnostics (cascade collapsing,
   first `{`, the declaration header) contains a token the lexer reported, nor
   anywhere in a file that is not valid UTF-8. The lexical diagnostic is the
   root cause.
-- A missing trailing comma is `E0101`, not `E0100`, when the next token is
-  the closing `}` or starts on a later line; parsing then continues as if the
-  comma were there.
+- A `,` after a member at the end of a line or before `}` is `E0103`, not
+  `E0100`, with a `fix` that removes it; parsing then continues as if it
+  were not there. (Until 2026-12-09 every member ended with `,` and
+  `E0101 missing-trailing-comma` was a missing one; that code is retired and
+  never reused. `entia format` and `entia fix` remove these commas from older
+  files, §8.1, §10.4.)
 - A name of the wrong lexical class (§6.2) is `E0100` with a `fix` that
   rewrites the name into the expected class (`money` -> `Money`,
   `AlwaysHolds` -> `alwaysHolds`). A declaration whose name is wrong is not
@@ -288,10 +304,10 @@ are skipped by the parser without further diagnostics (cascade collapsing,
 dimension. Every place that sets a value uses `:=`: a field set by a `new`
 action (`number := number`), a field edit (`note := note`, also
 `lines[key].field := param` and `line.field := param`), a field supplied
-to a state (`Placed { placedOn := placedOn, }`), a field of a `fail`
-payload (`fail NotPicked { lineId := line.lineId, }`), a `let` in a command
+to a state (`Placed { placedOn := placedOn }`), a field of a `fail`
+payload (`fail NotPicked { lineId := line.lineId }`), a `let` in a command
 (`let order := Order.create(...)`), and a field of a `Name { }` literal
-(`OrderLine { lineId := "L1", }`). Declarations keep `:` (`placedOn:
+(`OrderLine { lineId := "L1" }`). Declarations keep `:` (`placedOn:
 Date`, `lifecycle: state { ... }`, parameters), and so do a move
 (`lifecycle: Draft -> Placed`) and a start state in a `new` action
 (`lifecycle: Draft`): they name a dimension and its states, they do not
@@ -453,8 +469,8 @@ construction and its deletion included, is an **action**: a top-level
 declaration, one per file, in one of three forms:
 
 ```
-action Aggregate.name(params) [when tag_expr] { member, }   // change
-action Aggregate.name(params) new { member, }               // creation
+action Aggregate.name(params) [when tag_expr] { member }   // change
+action Aggregate.name(params) new { member }               // creation
 action Aggregate.name(params) delete [when tag_expr]        // deletion
 ```
 
@@ -483,7 +499,7 @@ be the element type `T` (`E0226 type-mismatch`, at the parameter, with the
 required type in `expected` and the parameter's type in `found`). Types are
 compared by name and arguments.
 
-7.12.3 **Moves** (change actions). A move `d: A | B -> C [{ field := param, }]`
+7.12.3 **Moves** (change actions). A move `d: A | B -> C [{ field := param }]`
 moves dimension `d` from one of the source states to the target state. An
 action has at most one move per dimension and edits each field at most once
 (`E0222 conflicting-change`, at the second one). The target state's fields
@@ -504,7 +520,7 @@ source state has a field `f`, and every source state that has a field `f`
 has it with type `T` or `Option<T>`. Its value comes from the source state
 the dimension is in: a `T` becomes an option holding it, an `Option<T>` is
 kept as it is, and a state without `f` gives an empty option. So `Cancelled
-{ confirmedAt: Option<Instant>, }` reached by `Draft | Confirmed ->
+{ confirmedAt: Option<Instant> }` reached by `Draft | Confirmed ->
 Cancelled` keeps the `confirmedAt` of a confirmed order and has none for a
 draft. When no source has `f`, or one has it with another type, the field is
 `E0223` as before: an option is never left empty only because nothing was
@@ -513,8 +529,8 @@ said. An `Option<T>` never carries into a `T`.
 7.12.4 **Creation.** A `new` action constructs an aggregate. Its body sets
 every top-level field exactly once (`f := p`, typed as in §7.12.2; a missing
 field is `E0223` at the action's name; a repeated one `E0222`) and may
-choose the start state of each dimension at most once (`d: State { field:
-param, }`, `E0222` when repeated). A start state's fields must all be
+choose the start state of each dimension at most once
+(`d: State { field := param }`, `E0222` when repeated). A start state's fields must all be
 supplied, since nothing carries into a new aggregate (`E0223` at the state's
 name); a dimension the body does not mention starts in its first listed
 state, whose fields must then be empty (`E0223` at the action's name). A
@@ -534,7 +550,7 @@ block. Each one is `E0220 transitions-removed`, at the `transitions`
 keyword, and is not checked further. Its `fix` removes the block from the
 aggregate file and creates one change action file per transition (`fix.files`,
 §10.1): `d: S -> T when g` becomes `action Aggregate.name(...) when g { d: S ->
-T, }`, with one parameter per target-state field that does not carry
+T }`, with one parameter per target-state field that does not carry
 (§7.12.3), named after the field and supplied in the move. The action is
 named `to` + target (`toPlaced`); when several transitions of the aggregate
 would get the same name, each of them gets `From` + its source states joined
@@ -604,16 +620,16 @@ It uses the action syntax with the marker `private` in front:
 // sales/Order.stopFulfillment.entia
 private action Order.stopFulfillment(note: String) {
     fulfillment: Picking | Packed -> Stopped {
-        note := note,
-    },
+        note := note
+    }
 }
 
 // sales/Order.cancel.entia
 action Order.cancel(reason: String) when lifecycle is Placed {
     lifecycle: Placed -> Cancelled {
-        reason := reason,
-    },
-    stopFulfillment(reason),
+        reason := reason
+    }
+    stopFulfillment(reason)
 }
 ```
 
@@ -698,46 +714,46 @@ over an owned list.
 ```
 // sales/OrderLine.entia
 entity OrderLine {
-    lineId: String key,
-    quantity: Int,
+    lineId: String key
+    quantity: Int
 
     status: state {
-        Open {},
-        Picked {},
-        Shipped {},
-        Cancelled {},
-    },
+        Open {}
+        Picked {}
+        Shipped {}
+        Cancelled {}
+    }
 }
 
 // sales/Order.entia
 aggregate Order {
-    lines: List<OrderLine>,
+    lines: List<OrderLine>
 
     lifecycle: state {
-        Draft {},
-        Confirmed {},
-    },
+        Draft {}
+        Confirmed {}
+    }
     fulfillment: state {
-        Pending {},
-        Shipped {},
-    },
+        Pending {}
+        Shipped {}
+    }
 
     invariants {
-        shippedMeansLinesDone: fulfillment is Shipped implies all lines.status is Shipped | Cancelled,
-    },
+        shippedMeansLinesDone: fulfillment is Shipped implies all lines.status is Shipped | Cancelled
+    }
 }
 
 // sales/Order.pickLine.entia
 action Order.pickLine(lineId: String) when lifecycle is Confirmed {
-    lines[lineId].status: Open -> Picked,
+    lines[lineId].status: Open -> Picked
 }
 
 // sales/Order.ship.entia
 action Order.ship() when lifecycle is Confirmed and no lines.status is Open {
     for each line in lines {
-        line.status: Picked -> Shipped,
-    },
-    fulfillment: Pending -> Shipped,
+        line.status: Picked -> Shipped
+    }
+    fulfillment: Pending -> Shipped
 }
 ```
 
@@ -817,7 +833,7 @@ parameter). Its members are:
   `for each` a move is a filter, not a requirement: an entity whose tag for
   `d` is not in `S` is left as it is. A dimension may have several moves
   when their source sets are disjoint (`E0222` when they overlap), so
-  `x.status: Picked -> Shipped, x.status: Open -> Cancelled,` is one
+  `x.status: Picked -> Shipped, x.status: Open -> Cancelled` is one
   mapping. Every move reads the tag before the step.
 - `x.f := p`: sets a field of the entity.
 - `x.f.append(p)`, `x.f.remove(p)`: edit a list field of the entity
@@ -899,14 +915,14 @@ declare invariants, written like an aggregate's (§7.7, `E0216`):
 
 ```
 entity OrderLine {
-    lineId: String key,
+    lineId: String key
 
-    status: state { Open {}, Shipped {}, },
-    payment: state { Unpaid {}, Paid {}, },
+    status: state { Open {}, Shipped {} }
+    payment: state { Unpaid {}, Paid {} }
 
     invariants {
-        shippedMeansPaid: status is Shipped implies payment is Paid,
-    },
+        shippedMeansPaid: status is Shipped implies payment is Paid
+    }
 }
 ```
 
@@ -937,7 +953,7 @@ failures are never declared or raised by hand; naming one after `fails` or
 a client can show before trying (a disabled button with its reason);
 explicit failures are known only by trying.
 
-7.15.2 **`fail`.** The body member `fail Name [{ field := value, }]` makes the
+7.15.2 **`fail`.** The body member `fail Name [{ field := value }]` makes the
 action fail with the failure `Name` (an UpperName). It is meant inside `if`
 and `for each`; an action whose every run reaches a `fail` is dead
 (`W0302`). Inside `for each`, the action fails if any entity reaches a
@@ -978,12 +994,12 @@ seen (§12). Loading, parameters, `requires`, results and events come later.
 // sales/demoOrder.entia
 command demoOrder() {
     let order := Order.create("A-1001", [OrderLine {
-        lineId := "L1",
-        quantity := 3,
-    }]),
-    order.confirm(),
-    order.pickLine("L1"),
-    order.ship(),
+        lineId := "L1"
+        quantity := 3
+    }])
+    order.confirm()
+    order.pickLine("L1")
+    order.ship()
 }
 ```
 
@@ -1035,7 +1051,7 @@ type in `expected`):
 | `none` | `Option<T>` |
 | a literal that fits `T` | `Option<T>` (the option then holds it) |
 | `[a, b]` | `List<T>` when every element fits `T` |
-| `Name { field := literal, }` | the value or entity `Name` |
+| `Name { field := literal }` | the value or entity `Name` |
 | a let name `x` | the aggregate that `x` names: a reference to it (§4.2) |
 
 A let name is looked up whatever the parameter's type (`E0240`, `E0244`).
@@ -1072,25 +1088,25 @@ action bodies come later (§9).
 // shared/add.entia
 function add(a: Money, b: Money): Money {
     return Money {
-        amount := a.amount + b.amount,
-        currency := a.currency,
-    },
+        amount := a.amount + b.amount
+        currency := a.currency
+    }
 }
 
 // shared/demoMoney.entia
 function demoMoney(): Money {
     let price := Money {
-        amount := 100,
-        currency := "SEK",
-    },
+        amount := 100
+        currency := "SEK"
+    }
     let fee := price with {
-        amount := 12.50,
-    },
-    return add(price, fee),
+        amount := 12.50
+    }
+    return add(price, fee)
 }
 ```
 
-7.17.1 **Declaration.** `function name(params): Type { lets, return result, }` is
+7.17.1 **Declaration.** `function name(params): Type { lets, return result }` is
 a top-level declaration, one per file (§1.3); `name` is a lowerName and
 must equal the file name without `.entia` (`E0213`). Function and command
 names are unique in the program, together (`E0200`). A function may sit in
@@ -1102,7 +1118,7 @@ syntax error: such a function is not checked further and uses of it are
 not reported (§3.4).
 
 7.17.2 **Body.** After an optional `requires` block (§7.19.2), the body
-is a **block**: a list of **statements**, each ending with `,` (§3). A
+is a **block**: a list of **statements**, one per line (§3). A
 statement is
 
 - `let name := expression`, which names the value of its expression for
@@ -1148,25 +1164,25 @@ a `var` and for the name of a loop.
 ```
 function fibonacci(n: Int): Int {
     requires {
-        notNegative: n >= 0,
-    },
+        notNegative: n >= 0
+    }
 
     if n < 2 {
-        return n,
-    },
-    return fibonacci(n - 1) + fibonacci(n - 2),
+        return n
+    }
+    return fibonacci(n - 1) + fibonacci(n - 2)
 }
 
 function fibonacciLoop(n: Int): Int {
     requires {
-        notNegative: n >= 0,
-    },
+        notNegative: n >= 0
+    }
 
-    var a, b := 0, 1,
+    var a, b := 0, 1
     for each step in 1 to n {
-        a, b := b, a + b,
-    },
-    return a,
+        a, b := b, a + b
+    }
+    return a
 }
 ```
 
@@ -1184,9 +1200,9 @@ function fibonacciLoop(n: Int): Int {
 | `a * b` | left-associative |
 | `-a` | negation |
 | `a.field` | the field of a value |
-| `a with { field := b, }` | a copy of the value `a` with the named fields replaced |
+| `a with { field := b }` | a copy of the value `a` with the named fields replaced |
 | `name(a, b)` | a function call |
-| `Name { field := a, }` | a new value |
+| `Name { field := a }` | a new value |
 | `[a, b]` | a list |
 | `name`, a literal, `(a)` | a parameter or let; `none`, `true`, `false`, numbers and strings as in §7.16.3 |
 
@@ -1268,12 +1284,12 @@ these fields":
 ```
 // shared/Named.entia
 shape Named {
-    name: String,
+    name: String
 }
 
 // shared/greeting.entia
 function greeting(who: Named): String {
-    return who.name,
+    return who.name
 }
 ```
 
@@ -1327,28 +1343,28 @@ nothing is checked when the program runs.
 ```
 // shared/Money.entia
 value Money {
-    amount: Decimal,
-    currency: String,
+    amount: Decimal
+    currency: String
 
     invariants {
-        notNegative: amount >= 0,
-    },
+        notNegative: amount >= 0
+    }
 }
 
 // shared/add.entia
 function add(a: Money, b: Money): Money {
     requires {
-        sameCurrency: a.currency = b.currency,
-    },
+        sameCurrency: a.currency = b.currency
+    }
 
     return Money {
-        amount := a.amount + b.amount,
-        currency := a.currency,
-    },
+        amount := a.amount + b.amount
+        currency := a.currency
+    }
 }
 ```
 
-7.19.1 **Invariants of a value.** `invariants { name: expression, }` is a
+7.19.1 **Invariants of a value.** `invariants { name: expression }` is a
 member of a `value`, after its fields (§8.2), with one rule per
 invariant and at least one rule (`E0100`). The expression of a rule follows
 §7.17.3 to §7.17.5 with the value's fields as its names (`E0240` for
@@ -1357,7 +1373,7 @@ the value (`E0216`). A value is **valid** when all its invariants are true
 of its fields and every value inside it is valid. A shape has no
 invariants (`E0100`).
 
-7.19.2 **`requires`.** `requires { name: expression, }` is a member of a
+7.19.2 **`requires`.** `requires { name: expression }` is a member of a
 function's body and states what every call must make true: each line is
 a named **rule**. A function has at most one `requires` block, it is the
 first member of the body, and it holds at least one rule (`E0100`
@@ -1450,7 +1466,7 @@ name is at least `first` and at most `last`; every `var` declared before
 the loop that the body assigns holds some valid value of its type; and
 every invariant of the loop held after the round before.
 
-`invariants { name: expression, }` at the start of a loop's block states
+`invariants { name: expression }` at the start of a loop's block states
 what every round keeps true, one rule per invariant. The expression of a
 rule has type `Bool` and reads
 what is in scope at the loop and the loop's name; names are unique within
@@ -1476,11 +1492,11 @@ always ends: `last` is evaluated once.
 walked; no path is the current folder) into the single canonical layout;
 `--check` changes nothing and lists the files that are not canonical. A file
 with lexical or syntax diagnostics is not formatted: its diagnostics are
-printed instead. The exception is `E0101 missing-trailing-comma` (§3.4): the
-parser reads such a member as if the comma were there, and the formatter
-writes it, so a file whose only diagnostics are `E0101` is formatted and
-comes out without diagnostics. So is `E0102 old-invariant-form`: the form
-of earlier versions, `invariant name { expression, }`, is read as one rule
+printed instead. The exception is `E0103 comma-after-member` (§3.4): the
+parser reads such a member as if the comma were not there, and the formatter
+drops it, so a file of the earlier syntax, where every member ended with `,`,
+is formatted and comes out without diagnostics. So is `E0102 old-invariant-form`: the form
+of earlier versions, `invariant name { expression }`, is read as one rule
 of the `invariants` block of its body (decided by Niklas, 2026-12-09: one
 block with the names inside, like `requires`, everywhere), reported at the
 word `invariant`, and written by the formatter as that block. There are no layout options: the layout is the
@@ -1493,14 +1509,13 @@ errors.
   whitespace; the file ends with exactly one newline.
 - Multi-line constructs: a declaration with a body (an action's header
   includes its parameters, marker and `when` guard), a state dimension, a
-  state (`Placed {`, its fields, `},`), a `transitions` block, an `invariants` block
-  (`invariants {`, one rule `name: expression,` per line, `},`),
+  state (`Placed {`, its fields, `}`), a `transitions` block, an `invariants` block
+  (`invariants {`, one rule `name: expression` per line, `}`),
   an `if` or `for each` block, and a move, start state or `fail` that
-  supplies fields (`lifecycle: Placed -> Confirmed {`, `confirmedBy := by,`,
-  `},`) open `{` at the end of their header line, put each member on its own
-  line ending with `,`, and close with `}` on its own line (followed by `,`
-  when the construct is itself a member). An empty body is written open, the
-  same way with no members (`Draft {` then `},`), so that adding the first
+  supplies fields (`lifecycle: Placed -> Confirmed {`, `confirmedBy := by`,
+  `}`) open `{` at the end of their header line, put each member on its own
+  line with nothing after it, and close with `}` on its own line. An empty body is written open, the
+  same way with no members (`Draft {` then `}`), so that adding the first
   member only inserts lines. A `delete` action has no body and is one line.
   (Every member on its own line, and every `{ }` open, keep diffs to the
   lines that changed: all code is AI-written, and diffs are what people
@@ -1512,7 +1527,7 @@ errors.
   one line, except for the `Name { }` and `with { }` in them (next rule). A
   function's header, with its parameters and result type, is one line
   ending with `{`. A `requires` block is a multi-line construct
-  (`requires {`, one rule `name: expression,` per line, `},`) and one
+  (`requires {`, one rule `name: expression` per line, `}`) and one
   blank line follows it. An `if` and a `for each` in a function are
   multi-line constructs like those of an action; the `invariants` block
   of a loop comes first in its block and one blank line follows it. The
@@ -1521,18 +1536,18 @@ errors.
   the formatter joins several, in source order.
 - A `Name { }` literal and a `with { }`, in a command member or in a
   function, are written open: `{` ends the line, each field is on its own
-  line ending with `,`, one level deeper than the line the `{` is on, and
+  line, one level deeper than the line the `{` is on, and
   `}` starts the next line at the level of the line the `{` is on; what
   follows the `}` continues on that line:
 
   ```
   let fee := price with {
-      amount := 12.50,
-  },
+      amount := 12.50
+  }
   order.addLine(OrderLine {
-      lineId := "L3",
-      quantity := 2,
-  }),
+      lineId := "L3"
+      quantity := 2
+  })
   ```
 - Spacing inside a line: one space between tokens, except none before `,`
   `:` `)` `<` `>` `.`, none after `(` `<` `.`, none before a `(` that follows
@@ -1641,8 +1656,9 @@ declared by reserved kinds are not reported as unknown when used.
 usage or I/O errors.
 
 10.4 `entia fix <dir>` applies the fixes of the `E0220` diagnostics of the
-program under `<dir>` (the migration of §7.12.6; other fixes are guesses
-and stay manual). It writes nothing and exits 2 when a file it would create
+program under `<dir>` (the migration of §7.12.6) and of the `E0103`
+diagnostics (the commas of the syntax before 2026-12-09, §3), and formats
+each file it changed (§8); other fixes are guesses and stay manual. It writes nothing and exits 2 when a file it would create
 already exists; otherwise it applies every such fix, prints each file it
 changed or created, and exits 0. Running `entia check` afterwards may
 report new diagnostics (for example `E0300` with a different path, §7.12.6).
@@ -1657,8 +1673,9 @@ report new diagnostics (for example `E0300` with a different path, §7.12.6).
 | E0004 | invalid-encoding | 1.1 | E0 |
 | E0005 | invalid-escape | 2.5 | E0 |
 | E0100 | unexpected-token | 3.3 | E1 |
-| E0101 | missing-trailing-comma | 3 | E1 |
+| E0101 | missing-trailing-comma | 3 | retired 2026-12-09 |
 | E0102 | old-invariant-form | 8.1 | X5 |
+| E0103 | comma-after-member | 3, 3.4 | X5 |
 | E0200 | duplicate-declaration | 6.1 | E1 |
 | E0201 | unknown-type | 5.2 | E1 |
 | E0202 | duplicate-field | 6.1 | E1 |
@@ -1724,7 +1741,9 @@ report new diagnostics (for example `E0300` with a different path, §7.12.6).
 
 `E0999` was a placeholder emitted by the E0 implementation after lexing
 succeeded. It was retired in E1 and is never reused. `E0214` was retired in
-E3 with the `transitions` block. `E0207` and `W0302` kept their meaning
+E3 with the `transitions` block. `E0101 missing-trailing-comma` was retired
+on 2026-12-09, when a member started to end at the end of its line (§3); a
+`,` there is now `E0103`. `E0207` and `W0302` kept their meaning
 (a guard may not constrain what the step moves; a step that can never fire)
 and were renamed when actions replaced transitions.
 
@@ -1766,14 +1785,14 @@ Stmt      ::= Move Move                                -- inside ForEach: of the
             | ForEach (list : ListIndex, body : [Stmt])
             | If (cond : TagExpr, then : [Stmt], else : [Stmt])
             | Fail Name
-Action    ::= (name : Name, delete : Bool, private : Bool, guard : TagExpr,
+Action    ::= (name : Name, delete : Bool, private : Bool, guard : TagExpr
                body : [Stmt])                          -- as written
 Create    ::= (name : Name, start : [StateIndex])      -- one start state per dimension
 OwnedList ::= (name : Name, entity : Name, dims : [Dimension])
-AggregateDecl::= (name : Name, fields : [Field], dims : [Dimension],
-               lists : [OwnedList], creates : [Create], actions : [Action],
+AggregateDecl::= (name : Name, fields : [Field], dims : [Dimension]
+               lists : [OwnedList], creates : [Create], actions : [Action]
                invariants : [(Name, TagExpr)])
-Program   ::= (values : [ValueDecl], entities : [EntityDecl],
+Program   ::= (values : [ValueDecl], entities : [EntityDecl]
                aggregates : [AggregateDecl])
 ```
 

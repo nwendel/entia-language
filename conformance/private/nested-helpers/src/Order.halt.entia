@@ -1,4 +1,4 @@
 private action Order.halt(why: String) when lifecycle is Placed {
-    stopFulfillment(why),
-    note := why,
+    stopFulfillment(why)
+    note := why
 }

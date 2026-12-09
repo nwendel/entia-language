@@ -1,3 +1,3 @@
 value String {
-    text: Int,
+    text: Int
 }

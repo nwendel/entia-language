@@ -1,8 +1,8 @@
 action Customer.register(email: String, name: String, address: Address) new {
-    email := email,
-    name := name,
+    email := email
+    name := name
     // GAP G20: a `new` action must set every field from a parameter (SPEC
     // 7.12.4); list and Bool literals are needed here.
-    addresses := [address],
-    marketingConsent := false,
+    addresses := [address]
+    marketingConsent := false
 }

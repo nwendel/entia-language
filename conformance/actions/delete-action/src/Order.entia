@@ -1,7 +1,7 @@
 aggregate Order {
-    lifecycle: state { Open {}, Closed {}, },
+    lifecycle: state { Open {}, Closed {} }
 
     invariants {
-        neverClosed: lifecycle is Open,
-    },
+        neverClosed: lifecycle is Open
+    }
 }

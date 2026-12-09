@@ -1,5 +1,5 @@
 value DriftRow {
-    sku: Sku,
-    counter: Int,
-    held: Int,
+    sku: Sku
+    counter: Int
+    held: Int
 }

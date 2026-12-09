@@ -7,20 +7,20 @@ command cancelOrder(order: Order.id, note: String) -> Result<Order, CancelFailur
     requires Customer with placeOrders or Staff with cancelOrders
     uses Db, Time
 {
-    let order := load(order)?,
+    let order := load(order)?
     match order.payment {
-        Unpaid | Voided => {},
+        Unpaid | Voided => {}
         Authorized { payment } => {
-            emit VoidRequested { order := order, payment := payment, },
-            return order,
-        },
-        _ => fail AlreadyPaid {},
+            emit VoidRequested { order := order, payment := payment }
+            return order
+        }
+        _ => fail AlreadyPaid {}
     }
     // GAP G1/G5: give the stock back. Same ownership question as placeOrder.
     for each line in order.lines where line.status is Reserved {
-        let item := inventory.stockItemBySku(line.sku, defaultWarehouse())?,
-        item.release(line.quantity)?,
+        let item := inventory.stockItemBySku(line.sku, defaultWarehouse())?
+        item.release(line.quantity)?
     }
-    order.cancel(CustomerRequest { note := note, }, now())?,
+    order.cancel(CustomerRequest { note := note }, now())?
     order
 }

@@ -1,3 +1,3 @@
 action Payment.refundFailed(refundId: String, error: String, at: Instant) {
-    refunds[refundId].status: Requested -> Failed { error := error, at := at, },
+    refunds[refundId].status: Requested -> Failed { error := error, at := at }
 }

@@ -1,17 +1,17 @@
 function demo(): List<String> {
     let customer := Customer {
-        email := "a@b.se",
-        name := "Ada",
-    },
+        email := "a@b.se"
+        name := "Ada"
+    }
     let product := Product {
         price := Money {
-            amount := 9.50,
-            currency := "SEK",
-        },
-        sku := "P1",
-        name := "Lamp",
-    },
+            amount := 9.50
+            currency := "SEK"
+        }
+        sku := "P1"
+        name := "Lamp"
+    }
     return [greeting(customer), greeting(product), label(product), greeting(product with {
-        name := "Desk",
-    })],
+        name := "Desk"
+    })]
 }

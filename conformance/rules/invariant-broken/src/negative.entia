@@ -1,6 +1,6 @@
 function negative(): Money {
     return Money {
-        amount := 0 - 1,
-        currency := "SEK",
-    },
+        amount := 0 - 1
+        currency := "SEK"
+    }
 }

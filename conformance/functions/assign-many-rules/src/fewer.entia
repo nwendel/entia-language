@@ -1,4 +1,4 @@
 function fewer(): Int {
-    let d, e := 1,
-    return d,
+    let d, e := 1
+    return d
 }

@@ -9,12 +9,12 @@ action Payment.requestRefund(refund: Refund)
     when status is Captured
 {
     if refund.amount.currency != captured.currency {
-        fail CurrencyMismatch { left := captured.currency, right := refund.amount.currency, },
+        fail CurrencyMismatch { left := captured.currency, right := refund.amount.currency }
     } else if refund.amount.amount <= 0 {
-        fail InvalidAmount { amount := refund.amount, },
+        fail InvalidAmount { amount := refund.amount }
     } else if sum(line in refunds where line.status is Requested | Succeeded: line.amount.amount) + refund.amount.amount
               > captured.amount {
-        fail RefundExceedsCapture { requested := refund.amount, refundable := refundable(this), },
-    },
-    refunds.append(refund),
+        fail RefundExceedsCapture { requested := refund.amount, refundable := refundable(this) }
+    }
+    refunds.append(refund)
 }

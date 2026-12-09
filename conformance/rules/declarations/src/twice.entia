@@ -1,8 +1,8 @@
 function twice(n: Int): Int {
     requires {
-        positive: n > 0,
-        positive: n > 1,
-    },
+        positive: n > 0
+        positive: n > 1
+    }
 
-    return n,
+    return n
 }

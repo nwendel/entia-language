@@ -1,10 +1,10 @@
 action Order.afterIf(lineId: String, quantity: Int) {
     if lifecycle is Draft {
-        lines[lineId].quantity := quantity,
+        lines[lineId].quantity := quantity
     } else {
         for each line in lines {
-            line.status: Open -> Shipped,
-        },
-    },
-    lines[lineId].status: Open -> Picked,
+            line.status: Open -> Shipped
+        }
+    }
+    lines[lineId].status: Open -> Picked
 }

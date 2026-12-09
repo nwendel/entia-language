@@ -122,9 +122,9 @@ shared/server/client placement.
   syntax is valid code with silently changed meaning — the one failure the
   compile-fix loop never catches). Formatter owns all layout.
 - `entia format` has zero configuration: the language decides all layout,
-  so AI authors need not care about it. It also adds missing trailing commas
-  (`E0101`, the only syntax error it repairs; SPEC §8.1), decided
-  2026-12-03. Niklas plans to tune the layout later for readable GitHub
+  so AI authors need not care about it. It also repairs the commas of the
+  old syntax (`E0103`, and `E0102` for old invariants; SPEC §8.1), decided
+  2026-12-03 (then: adding missing trailing commas, `E0101`, now retired). Niklas plans to tune the layout later for readable GitHub
   diffs (all code is AI-written, so diffs are what people read).
 - Grouping related fields is done with a `value` (`shipping: ShippingInfo,`),
   not with a layout or `group` construct; the formatter keeps its fixed
@@ -145,7 +145,25 @@ shared/server/client placement.
   dimension and its states rather than set a field. The old `:` / `=` in a
   value position is `E0100` with a fix to `:=` (SPEC §3.5). Older entries
   below keep the syntax of their time.
-- Mandatory trailing commas; diff-stable constructs; prefix multi-line strings
+- **A member ends at the end of its line; no commas after members or `}`**
+  (Niklas, 2026-12-09, replacing mandatory trailing commas). He found `},`
+  odd, and with `a, b := b, a + b` a trailing `,` no longer read as a line
+  end, which he never meant it to be. Options put to him on a card: A line
+  end ends a member (picked: "lets try A for now, but i am not sure"), B
+  drop only the comma after `}`, C `;` after statements and `,` after
+  fields. He asked whether A makes whitespace significant: only the line
+  break after a complete member matters; indentation and spaces never do,
+  so the 2026-11-29 reason for braces still holds. Claude's mechanics: a
+  member goes on over a line break while it is not complete (after an
+  operator, inside `( )`, before `else` or a binary operator); `,` still
+  separates two members on one line (`Money { amount := 1, currency := "EUR" }`,
+  formatter opens it anyway); a `,` at a line end or before `}` is `E0103
+  comma-after-member` with a fix, and `entia format` / `entia fix` remove
+  old commas, so files of the old syntax migrate automatically. `E0101
+  missing-trailing-comma` is retired (codes never change meaning). Commas
+  stay inside a line: parameters, arguments, `[ ]` items, several names and
+  values. Examples elsewhere in this file keep the syntax of their time.
+- Diff-stable constructs; prefix multi-line strings
   (Zig-style); parentheses for calls; pipeline `|>`; keywords over symbols.
 - No null, no exceptions: Result/Option, exhaustive match, `?` propagation,
   declared closed error sets.
@@ -179,32 +197,32 @@ Example:
 
 ```
 aggregate Order {
-  in commerce,
-  number: String unique,
-  customer: Customer,
-  lines: List<OrderLine>,
-  rule totalCoversLines,
+  in commerce
+  number: String unique
+  customer: Customer
+  lines: List<OrderLine>
+  rule totalCoversLines
   lifecycle: state {
-    Draft {},
-    Placed    { placement: Placement },
-    Confirmed { placement: Placement, confirmedBy: User },
-    Cancelled { placement: Placement, reason: String },
+    Draft {}
+    Placed    { placement: Placement }
+    Confirmed { placement: Placement, confirmedBy: User }
+    Cancelled { placement: Placement, reason: String }
   }
-  payment: state { Unpaid {}, Authorized { authorization: PaymentReference },
+  payment: state { Unpaid {}, Authorized { authorization: PaymentReference }
     Captured { authorization: PaymentReference, capturedAt: Instant }, ... }
   fulfillment: state { NotShipped {}, Shipped { shipment: Shipment }, ... }
   transitions {
-    lifecycle: Placed -> Confirmed requires confirmOrder,
+    lifecycle: Placed -> Confirmed requires confirmOrder
     payment: Captured -> Refunded requires refundPayment(limit)
-      where order.total <= limit,
+      where order.total <= limit
     fulfillment: NotShipped -> Shipped requires shipOrder
-      when lifecycle is Confirmed and payment is Captured,
+      when lifecycle is Confirmed and payment is Captured
   }
   invariants {
-    noShippingCancelled: not (fulfillment is Shipped | Delivered and lifecycle is Cancelled),
-  },
-  scope customerVisibility { customer.owner == user.id unless seeAllOrders, }
-  audit full,
+    noShippingCancelled: not (fulfillment is Shipped | Delivered and lifecycle is Cancelled)
+  }
+  scope customerVisibility { customer.owner == user.id unless seeAllOrders }
+  audit full
 }
 ```
 
@@ -254,33 +272,33 @@ only what matters gets opened".
 ```
 // sales/Order.entia
 aggregate Order {
-    lines: List<OrderLine>,
-    lifecycle: state { Draft {}, Placed { placement: Placement, }, Confirmed { placement: Placement, confirmedBy: User, }, Cancelled {}, },
-    invariant ...,
+    lines: List<OrderLine>
+    lifecycle: state { Draft {}, Placed { placement: Placement }, Confirmed { placement: Placement, confirmedBy: User }, Cancelled {} }
+    invariant ...
 }
 
 // sales/Order.place.entia
 action Order.place(customer: Customer, p: Placement) new {
-    customer: customer,
-    lifecycle: Placed { placement: p, },
+    customer: customer
+    lifecycle: Placed { placement: p }
 }
 
 // sales/Order.confirm.entia
 action Order.confirm(by: User) {
-    lifecycle: Placed -> Confirmed { confirmedBy: by, },
+    lifecycle: Placed -> Confirmed { confirmedBy: by }
 }
 
 // sales/Order.addLine.entia
 action Order.addLine(line: OrderLine) when lifecycle is Draft {
-    lines.append(line),
+    lines.append(line)
 }
 
 // sales/Order.purge.entia
 action Order.purge() delete when lifecycle is Cancelled
 
 command confirmOrder(id: Order.id) requires confirmOrders {
-    let order = load(id)?,
-    order.confirm(user)?,
+    let order = load(id)?
+    order.confirm(user)?
 }
 ```
 
@@ -774,12 +792,9 @@ Niklas as a question):
   block; it comes last in a value, aggregate or entity and first in a
   loop. The old `invariant name { expression, }` is `E0102
   old-invariant-form`, and `entia format` rewrites it (SPEC §8.1).
-- **Open idea: no comma after a closing brace** (Niklas, 2026-12-08: "i
-  am thinking about dropping them after braces"). It would turn `},` into
-  `}` for every member that ends with a block (states, invariants,
-  `requires`, `Name { }` results, `if`, `for each`), in the whole
-  language at once, with the formatter rewriting existing files. Not
-  decided; bring it up as its own piece of work.
+- **No comma after a closing brace** (Niklas, 2026-12-08, an open idea
+  then): decided 2026-12-09 as part of a wider change, see "A member ends
+  at the end of its line" under Syntax.
 - Proofs (X3), Claude's mechanics: an invariant in a
   value reads the value's fields; what a function requires is a block of
   named rules, first in its body (see the next point). Obligations arise where a value is built

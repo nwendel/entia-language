@@ -1,13 +1,13 @@
 // An entity (SPEC 7.14.1): a keyed part of Order with its own states.
 entity OrderLine {
-    lineId: String key,
-    sku: Sku,
-    quantity: Int,
-    unitPrice: Money,
+    lineId: String key
+    sku: Sku
+    quantity: Int
+    unitPrice: Money
     status: state {
-        Open {},
-        Reserved {},
-        Shipped { shipment: Shipment, },
-        Cancelled {},
-    },
+        Open {}
+        Reserved {}
+        Shipped { shipment: Shipment }
+        Cancelled {}
+    }
 }

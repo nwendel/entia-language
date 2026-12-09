@@ -1,4 +1,4 @@
 value Money {
     amount: Decimal,
-    currency: String
+    currency: Strin
 }

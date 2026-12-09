@@ -1,7 +1,7 @@
 value Money {
-    amount: Int,
+    amount: Int
 
     invariant notNegative {
-        amount >= 0,
-    },
+        amount >= 0
+    }
 }

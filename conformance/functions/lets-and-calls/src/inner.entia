@@ -1,3 +1,3 @@
 function inner(): Int {
-    return double(double(double(square(-2)))),
+    return double(double(double(square(-2))))
 }

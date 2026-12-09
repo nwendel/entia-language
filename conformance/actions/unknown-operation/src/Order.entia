@@ -1,15 +1,15 @@
 aggregate Order {
-    number: String,
-    note: Option<String>,
-    lines: List<Int>,
+    number: String
+    note: Option<String>
+    lines: List<Int>
 
     lifecycle: state {
-        Draft {},
-        Placed { placedOn: Date, },
-        Confirmed { placedOn: Date, confirmedBy: String, },
-    },
+        Draft {}
+        Placed { placedOn: Date }
+        Confirmed { placedOn: Date, confirmedBy: String }
+    }
     payment: state {
-        Unpaid {},
-        Paid {},
-    },
+        Unpaid {}
+        Paid {}
+    }
 }

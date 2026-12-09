@@ -1,4 +1,4 @@
 function elements(): List<Int> {
-    let a := [1, true],
-    return [1, "two"],
+    let a := [1, true]
+    return [1, "two"]
 }

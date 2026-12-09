@@ -1,3 +1,3 @@
 action Ticket.triage() {
-    stage: New -> Triaged,
+    stage: New -> Triaged
 }

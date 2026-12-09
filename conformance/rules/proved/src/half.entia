@@ -1,13 +1,13 @@
 function half(r: Range): Range {
     requires {
-        startsAtZero: r.low = 0,
-    },
+        startsAtZero: r.low = 0
+    }
 
     return Range {
-        low := r.low,
-        high := r.high,
+        low := r.low
+        high := r.high
         step := Percent {
-            points := 50,
-        },
-    },
+            points := 50
+        }
+    }
 }

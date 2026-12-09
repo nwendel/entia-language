@@ -1,8 +1,8 @@
 function typed(n: Int): Int {
-    var a := 0,
-    let c := 1,
-    a, c := true, 2,
-    a, n := 1, 2,
-    a, zz := 1, 2,
-    return a,
+    var a := 0
+    let c := 1
+    a, c := true, 2
+    a, n := 1, 2
+    a, zz := 1, 2
+    return a
 }

@@ -1,8 +1,8 @@
 action Board.swap(task: Task, due: Date, note: Note) {
     if mode is Calm {
-        tasks.append(task),
-        notes.append(note),
+        tasks.append(task)
+        notes.append(note)
     } else {
-        tasks.remove(due),
-    },
+        tasks.remove(due)
+    }
 }

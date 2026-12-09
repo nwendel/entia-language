@@ -1,6 +1,6 @@
 union ShipFailure {
-    NotFound {},
-    EmptyShipment {},
-    LineFromOtherOrder {},
-    NotEnabled { action: String, },
+    NotFound {}
+    EmptyShipment {}
+    LineFromOtherOrder {}
+    NotEnabled { action: String }
 }

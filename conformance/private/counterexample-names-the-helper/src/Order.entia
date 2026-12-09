@@ -1,17 +1,17 @@
 aggregate Order {
-    note: Option<String>,
+    note: Option<String>
 
     lifecycle: state {
-        Placed {},
-        Cancelled { reason: String, },
-    },
+        Placed {}
+        Cancelled { reason: String }
+    }
     fulfillment: state {
-        Picking {},
-        Packed {},
-        Stopped { note: String, },
-    },
+        Picking {}
+        Packed {}
+        Stopped { note: String }
+    }
 
     invariants {
-        cancelledStops: fulfillment is Stopped implies lifecycle is Cancelled,
-    },
+        cancelledStops: fulfillment is Stopped implies lifecycle is Cancelled
+    }
 }

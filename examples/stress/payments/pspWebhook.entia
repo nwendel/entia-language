@@ -6,13 +6,13 @@ endpoint pspWebhook POST "/webhooks/psp"
     authenticated by pspSignature
     uses Db, Time
 {
-    let notice := decode<PspNotice>(request.body)?,
-    let payment := payments.paymentByKey(notice.idempotencyKey)?,
+    let notice := decode<PspNotice>(request.body)?
+    let payment := payments.paymentByKey(notice.idempotencyKey)?
     match notice.kind {
-        Captured => if payment.status is Authorized { payment.capture(now())? },
+        Captured => if payment.status is Authorized { payment.capture(now())? }
         RefundSucceeded { refundId, reference } =>
-            if payment.refunds[refundId].status is Requested { payment.refundSucceeded(refundId, reference, now())? },
-        _ => {},
+            if payment.refunds[refundId].status is Requested { payment.refundSucceeded(refundId, reference, now())? }
+        _ => {}
     }
     // GAP G11: the `if ... is ...` re-checks above are hand-written
     // idempotency. Calling capture twice would otherwise fail with

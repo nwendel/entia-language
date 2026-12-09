@@ -1,6 +1,6 @@
 value Money {
-    amount: Decimal,
+    amount: Decimal
 }
 value Currency {
-    code: String,
+    code: String
 }

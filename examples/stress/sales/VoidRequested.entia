@@ -1,4 +1,4 @@
 event VoidRequested {
-    order: Order,
-    payment: Payment,
+    order: Order
+    payment: Payment
 }

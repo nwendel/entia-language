@@ -1,5 +1,5 @@
 command demo() {
-    let order := Ordr.create("A", none, []),
-    order.place("2026-11-30"),
-    let line := OrderLine.create(),
+    let order := Ordr.create("A", none, [])
+    order.place("2026-11-30")
+    let line := OrderLine.create()
 }

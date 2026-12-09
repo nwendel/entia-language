@@ -1,8 +1,8 @@
 function argumentIsEvaluated(): String {
     return greeting(Customer {
-        email := "x",
-        name := "y",
+        email := "x"
+        name := "y"
     } with {
-        email := "z",
-    }),
+        email := "z"
+    })
 }

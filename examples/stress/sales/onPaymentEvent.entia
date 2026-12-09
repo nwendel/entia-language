@@ -2,15 +2,15 @@
 // dimension needs one of these, and every one is a place where the two can
 // disagree (handler lag, handler bug, redelivery).
 job onPaymentEvent on payments.PaymentChanged runs as system uses Db, Time {
-    let order := load(event.order)?,
+    let order := load(event.order)?
     match event.change {
         Authorized => {
-            order.recordAuthorization(event.payment)?,
-            order.confirm(now())?, // GAP G12: second action on the same aggregate in one command
-        },
-        Captured => order.recordCapture()?,
-        Voided => order.recordVoid()?,
-        Refunded { full } => if full { order.recordFullRefund()? } else { order.recordPartialRefund()? },
-        Declined => order.expire(now())?, // GAP: stock release missing here; easy to forget, nothing checks it
+            order.recordAuthorization(event.payment)?
+            order.confirm(now())? // GAP G12: second action on the same aggregate in one command
+        }
+        Captured => order.recordCapture()?
+        Voided => order.recordVoid()?
+        Refunded { full } => if full { order.recordFullRefund()? } else { order.recordPartialRefund()? }
+        Declined => order.expire(now())? // GAP: stock release missing here; easy to forget, nothing checks it
     }
 }

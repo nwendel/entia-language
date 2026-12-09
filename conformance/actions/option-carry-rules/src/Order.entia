@@ -1,11 +1,11 @@
 aggregate Order {
-    number: String,
+    number: String
 
     lifecycle: state {
-        Draft {},
-        Placed { placedOn: Date, by: Int, },
-        Confirmed { placedOn: Option<Date>, by: String, },
-        Cancelled { placedOn: Option<Date>, by: Option<String>, closedOn: Option<Date>, },
-        Reopened { placedOn: Date, },
-    },
+        Draft {}
+        Placed { placedOn: Date, by: Int }
+        Confirmed { placedOn: Option<Date>, by: String }
+        Cancelled { placedOn: Option<Date>, by: Option<String>, closedOn: Option<Date> }
+        Reopened { placedOn: Date }
+    }
 }

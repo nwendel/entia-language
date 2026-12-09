@@ -1,11 +1,11 @@
 function demoGreeting(): List<String> {
     let customer := Customer {
-        email := "ada@example.com",
-        name := "Ada",
-    },
+        email := "ada@example.com"
+        name := "Ada"
+    }
     let product := Product {
-        sku := "P1",
-        name := "Lamp",
-    },
-    return [greeting(customer), greeting(product)],
+        sku := "P1"
+        name := "Lamp"
+    }
+    return [greeting(customer), greeting(product)]
 }

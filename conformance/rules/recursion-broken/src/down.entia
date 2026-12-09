@@ -1,10 +1,10 @@
 function down(n: Int): Int {
     requires {
-        notNegative: n >= 0,
-    },
+        notNegative: n >= 0
+    }
 
     if n = 5 {
-        return 0,
-    },
-    return down(n - 1),
+        return 0
+    }
+    return down(n - 1)
 }

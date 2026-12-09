@@ -1,34 +1,34 @@
 aggregate Payment {
-    order: Order,
-    amount: Money,
-    method: PaymentMethod,
-    idempotencyKey: String unique, // GAP G11: the PSP retries; so do we
-    captured: Money,
-    refunded: Money,
+    order: Order
+    amount: Money
+    method: PaymentMethod
+    idempotencyKey: String unique // GAP G11: the PSP retries; so do we
+    captured: Money
+    refunded: Money
 
-    refunds: List<Refund>, // owned lines (SPEC 7.14)
+    refunds: List<Refund> // owned lines (SPEC 7.14)
 
     status: state {
-        Pending {},
-        Authorized { pspReference: String, expiresAt: Instant, },
-        Declined { code: String, },
-        Captured { pspReference: String, capturedAt: Instant, },
-        Voided { at: Instant, },
-        Expired {},
-    },
+        Pending {}
+        Authorized { pspReference: String, expiresAt: Instant }
+        Declined { code: String }
+        Captured { pspReference: String, capturedAt: Instant }
+        Voided { at: Instant }
+        Expired {}
+    }
 
     invariants {
-        refundsOnlyWhenCaptured: any refunds.status is Requested | Succeeded | Failed implies status is Captured,
-    },
+        refundsOnlyWhenCaptured: any refunds.status is Requested | Succeeded | Failed implies status is Captured
+    }
 
     // GAP G3 + G9 + G14: the money rules. Comparisons of Money need a
     // currency check; the sums range over owned items filtered by state.
-    rule captureWithinAuthorized { captured.amount <= amount.amount, },
+    rule captureWithinAuthorized { captured.amount <= amount.amount }
     rule refundsWithinCapture {
         sum(refund in refunds where refund.status is Requested | Succeeded: refund.amount.amount)
-            <= captured.amount,
-    },
+            <= captured.amount
+    }
     rule refundedIsSucceededSum {
-        refunded.amount == sum(refund in refunds where refund.status is Succeeded: refund.amount.amount),
-    },
+        refunded.amount == sum(refund in refunds where refund.status is Succeeded: refund.amount.amount)
+    }
 }

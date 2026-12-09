@@ -1,0 +1,16 @@
+{
+  "milestone": "E1",
+  "spec": [
+    "3"
+  ],
+  "description": "A member ends at the end of its line; two members on one line are separated by `,`, and without one the second is E0100.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0100",
+      "file": "Money.entia",
+      "line": 3,
+      "column": 18
+    }
+  ]
+}

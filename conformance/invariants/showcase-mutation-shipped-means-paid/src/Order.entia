@@ -1,9 +1,9 @@
 aggregate Order {
-    lifecycle: state { Draft {}, Confirmed {}, },
-    payment: state { Unpaid {}, Captured {}, },
-    fulfillment: state { NotShipped {}, Shipped {}, },
+    lifecycle: state { Draft {}, Confirmed {} }
+    payment: state { Unpaid {}, Captured {} }
+    fulfillment: state { NotShipped {}, Shipped {} }
 
     invariants {
-        shippedMeansPaid: fulfillment is Shipped implies payment is Captured,
-    },
+        shippedMeansPaid: fulfillment is Shipped implies payment is Captured
+    }
 }

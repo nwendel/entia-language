@@ -5,9 +5,9 @@
 // a failure. Written here the naive way, which is wrong:
 action StockItem.adjust(counted: Int, reason: String) fails InvalidQuantity | StockBelowReserved {
     if counted < 0 {
-        fail InvalidQuantity { quantity := counted, },
+        fail InvalidQuantity { quantity := counted }
     } else if counted < reserved {
-        fail StockBelowReserved { counted := counted, reserved := reserved, },
-    },
-    onHand := counted,
+        fail StockBelowReserved { counted := counted, reserved := reserved }
+    }
+    onHand := counted
 }

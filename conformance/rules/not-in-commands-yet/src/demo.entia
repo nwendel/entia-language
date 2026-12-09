@@ -1,6 +1,6 @@
 command demo() {
     let wallet := Wallet.open(Money {
-        amount := 5,
-        currency := "SEK",
-    }),
+        amount := 5
+        currency := "SEK"
+    })
 }

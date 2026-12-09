@@ -1,11 +1,11 @@
 aggregate Order {
-    lifecycle: state { Draft {}, Confirmed {}, Cancelled {}, },
-    payment: state { Unpaid {}, Captured {}, Refunded {}, },
+    lifecycle: state { Draft {}, Confirmed {}, Cancelled {} }
+    payment: state { Unpaid {}, Captured {}, Refunded {} }
 
     invariants {
-        refundedMeansCancelled: payment is Refunded implies lifecycle is Cancelled,
-        capturedMeansConfirmed: payment is Captured implies lifecycle is Confirmed,
-        draftIsUnpaid: lifecycle is Draft implies payment is Unpaid,
-        cancelledIsUnpaid: lifecycle is Cancelled implies payment is Unpaid or payment is Refunded,
-    },
+        refundedMeansCancelled: payment is Refunded implies lifecycle is Cancelled
+        capturedMeansConfirmed: payment is Captured implies lifecycle is Confirmed
+        draftIsUnpaid: lifecycle is Draft implies payment is Unpaid
+        cancelledIsUnpaid: lifecycle is Cancelled implies payment is Unpaid or payment is Refunded
+    }
 }

@@ -1,3 +1,3 @@
 function double(m: Money): Money {
-    return add(m, m),
+    return add(m, m)
 }

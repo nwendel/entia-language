@@ -1,4 +1,4 @@
 command lockOnce() {
-    let door := Door.build("front"),
-    door.lock("1234"),
+    let door := Door.build("front")
+    door.lock("1234")
 }

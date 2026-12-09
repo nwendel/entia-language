@@ -1,8 +1,8 @@
 action Order.twoLoops() {
     for each line in lines {
-        line.status: Open -> Picked,
-    },
+        line.status: Open -> Picked
+    }
     for each other in lines {
-        other.status: Picked -> Shipped,
-    },
+        other.status: Picked -> Shipped
+    }
 }

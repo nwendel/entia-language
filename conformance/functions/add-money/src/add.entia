@@ -1,6 +1,6 @@
 function add(a: Money, b: Money): Money {
     return Money {
-        amount := a.amount + b.amount,
-        currency := a.currency,
-    },
+        amount := a.amount + b.amount
+        currency := a.currency
+    }
 }

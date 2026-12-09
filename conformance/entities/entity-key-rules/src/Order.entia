@@ -1,10 +1,10 @@
 aggregate Order {
-    number: String key,
-    blanks: List<NoKey>,
-    lines: List<OrderLine>,
+    number: String key
+    blanks: List<NoKey>
+    lines: List<OrderLine>
 
     lifecycle: state {
-        Draft {},
-        Confirmed {},
-    },
+        Draft {}
+        Confirmed {}
+    }
 }

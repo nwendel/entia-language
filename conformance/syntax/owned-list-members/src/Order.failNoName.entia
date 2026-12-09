@@ -1,5 +1,5 @@
 action Order.failNoName() {
     if lifecycle is Confirmed {
-        fail late,
-    },
+        fail late
+    }
 }

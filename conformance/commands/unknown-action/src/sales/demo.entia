@@ -1,4 +1,4 @@
 command demo() {
-    let order := Order.creat("A", none, []),
-    order.plce("2026-11-30"),
+    let order := Order.creat("A", none, [])
+    order.plce("2026-11-30")
 }

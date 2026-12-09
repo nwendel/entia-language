@@ -1,4 +1,4 @@
 aggregate Basket {
-    items: List,
-    name: String<Int>,
+    items: List
+    name: String<Int>
 }

@@ -1,17 +1,17 @@
 aggregate Board {
-    tree: Tree,
-    maybe: List<Option<Int>>,
-    words: List<Option<String>>,
-    trees: List<Tree>,
-    matrix: List<List<Int>>,
-    switch: Option<Bool>,
-    owner: Option<Empty>,
-    friends: List<Empty>,
-    tasks: List<Task>,
-    notes: List<Note>,
+    tree: Tree
+    maybe: List<Option<Int>>
+    words: List<Option<String>>
+    trees: List<Tree>
+    matrix: List<List<Int>>
+    switch: Option<Bool>
+    owner: Option<Empty>
+    friends: List<Empty>
+    tasks: List<Task>
+    notes: List<Note>
 
     mode: state {
-        Calm {},
-        Busy {},
-    },
+        Calm {}
+        Busy {}
+    }
 }

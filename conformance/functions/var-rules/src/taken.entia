@@ -1,6 +1,6 @@
 function taken(): Int {
-    var k := 0,
+    var k := 0
     for each k in 1 to 3 {
-    },
-    return k,
+    }
+    return k
 }

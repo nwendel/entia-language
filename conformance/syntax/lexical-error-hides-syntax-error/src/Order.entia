@@ -1,4 +1,4 @@
 aggregate Order {
-    customer: Cust#omer,
-    total: Mony,
+    customer: Cust#omer
+    total: Mony
 }

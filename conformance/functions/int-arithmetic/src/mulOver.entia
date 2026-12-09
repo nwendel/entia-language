@@ -1,3 +1,3 @@
 function mulOver(): Int {
-    return 3037000500 * 3037000500,
+    return 3037000500 * 3037000500
 }

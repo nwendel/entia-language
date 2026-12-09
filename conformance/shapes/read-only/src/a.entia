@@ -1,13 +1,13 @@
 function a(who: Named, other: Named, c: Customer): Bool {
     let copy := who with {
-        name := "x",
-    },
+        name := "x"
+    }
     let made := Named {
-        name := "x",
-    },
+        name := "x"
+    }
     let back := c with {
-        name := who.name,
-    },
-    let unknown := who.email,
-    return who = other,
+        name := who.name
+    }
+    let unknown := who.email
+    return who = other
 }

@@ -1,4 +1,4 @@
 value Note {
-    text: String,
+    text: String
 }
 "not closed

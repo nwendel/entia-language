@@ -1,11 +1,11 @@
 function demoCost(): Decimal {
     let product := Product {
         price := Money {
-            amount := 9.50,
-            currency := "SEK",
-        },
-        sku := "P1",
-        name := "Lamp",
-    },
-    return cost(product, product, product.price),
+            amount := 9.50
+            currency := "SEK"
+        }
+        sku := "P1"
+        name := "Lamp"
+    }
+    return cost(product, product, product.price)
 }

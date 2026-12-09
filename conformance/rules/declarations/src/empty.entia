@@ -1,6 +1,6 @@
 function empty(n: Int): Int {
     requires {
-    },
+    }
 
-    return n,
+    return n
 }

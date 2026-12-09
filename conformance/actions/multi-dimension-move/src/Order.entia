@@ -1,8 +1,8 @@
 aggregate Order {
-    lifecycle: state { Open {}, Cancelled {}, },
-    fulfillment: state { NotShipped {}, Shipped {}, },
+    lifecycle: state { Open {}, Cancelled {} }
+    fulfillment: state { NotShipped {}, Shipped {} }
 
     invariants {
-        cancelledIsNotShipped: not (lifecycle is Cancelled and fulfillment is Shipped),
-    },
+        cancelledIsNotShipped: not (lifecycle is Cancelled and fulfillment is Shipped)
+    }
 }

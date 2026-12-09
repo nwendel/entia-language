@@ -20,26 +20,26 @@ the aggregate or entity it sits in:
 
 ```entia
 aggregate Order {
-    total: Int,
-    lines: List<OrderLine>,
-    lifecycle: state { Draft {}, Placed {}, Cancelled {}, },
+    total: Int
+    lines: List<OrderLine>
+    lifecycle: state { Draft {}, Placed {}, Cancelled {} }
 
     invariants {
-        totalMatchesLines: total = sum line in lines: line.price * line.quantity,
-        placedIsNotEmpty: lifecycle is Placed implies count of lines >= 1,
-    },
+        totalMatchesLines: total = sum line in lines: line.price * line.quantity
+        placedIsNotEmpty: lifecycle is Placed implies count of lines >= 1
+    }
 }
 
 entity OrderLine {
-    lineId: String key,
-    price: Int,
-    quantity: Int,
-    status: state { Open {}, Shipped {}, },
+    lineId: String key
+    price: Int
+    quantity: Int
+    status: state { Open {}, Shipped {} }
 
     invariants {
-        positiveQuantity: quantity > 0,
-        noNegativePrice: price >= 0,
-    },
+        positiveQuantity: quantity > 0
+        noNegativePrice: price >= 0
+    }
 }
 ```
 
@@ -167,7 +167,7 @@ Values carry their own invariants and are always valid (CONTEXT "Values
   its invariants are **assumed**. Nobody re-checks `amount >= 0` on a
   `Money` that was passed in.
 - Wherever a value is **built** (a literal `Money { ... }` in an action or
-  function, or a copy `price with { amount := x, }`), its invariants are
+  function, or a copy `price with { amount := x }`), its invariants are
   an obligation, proved like an aggregate invariant: broken is `E0310`,
   can't prove is `E0311`. A copy is proved again in full.
 - A function's `requires` is proved at every call (a currency mismatch in
@@ -201,12 +201,12 @@ All examples use the `Order` and `OrderLine` above.
 ```entia
 action Order.addLine(line: OrderLine) fails InvalidQuantity | NegativePrice when lifecycle is Draft {
     if line.quantity <= 0 {
-        fail InvalidQuantity { quantity := line.quantity, },
+        fail InvalidQuantity { quantity := line.quantity }
     } else if line.price < 0 {
-        fail NegativePrice { price := line.price, },
-    },
-    lines.append(line),
-    total := total + line.price * line.quantity,
+        fail NegativePrice { price := line.price }
+    }
+    lines.append(line)
+    total := total + line.price * line.quantity
 }
 ```
 
@@ -249,12 +249,12 @@ A real bug that tests rarely catch, rounding:
 ```entia
 action Order.discount(percent: Int) fails InvalidPercent when lifecycle is Draft {
     if percent < 0 or percent > 100 {
-        fail InvalidPercent { percent := percent, },
-    },
+        fail InvalidPercent { percent := percent }
+    }
     for each line in lines {
-        line.price := line.price * (100 - percent) / 100,
-    },
-    total := total * (100 - percent) / 100,
+        line.price := line.price * (100 - percent) / 100
+    }
+    total := total * (100 - percent) / 100
 }
 ```
 
@@ -273,12 +273,12 @@ Raise every price by a whole factor:
 ```entia
 action Order.raisePrices(factor: Int) fails InvalidFactor when lifecycle is Draft {
     if factor < 1 {
-        fail InvalidFactor { factor := factor, },
-    },
+        fail InvalidFactor { factor := factor }
+    }
     for each line in lines {
-        line.price := line.price * factor,
-    },
-    total := total * factor,
+        line.price := line.price * factor
+    }
+    total := total * factor
 }
 ```
 
@@ -317,7 +317,7 @@ The fix, in two files:
 /// Multiplying every price by `factor` multiplies the total by `factor`.
 lemma sumTimes(lines: List<OrderLine>, factor: Int) by induction on lines {
     (sum line in lines: line.price * factor * line.quantity)
-        = factor * (sum line in lines: line.price * line.quantity),
+        = factor * (sum line in lines: line.price * line.quantity)
 }
 ```
 
@@ -325,13 +325,13 @@ lemma sumTimes(lines: List<OrderLine>, factor: Int) by induction on lines {
 // sales/Order.raisePrices.entia
 action Order.raisePrices(factor: Int) fails InvalidFactor when lifecycle is Draft {
     if factor < 1 {
-        fail InvalidFactor { factor := factor, },
-    },
+        fail InvalidFactor { factor := factor }
+    }
     for each line in lines {
-        line.price := line.price * factor,
-    },
-    total := total * factor,
-    using sumTimes(lines, factor),
+        line.price := line.price * factor
+    }
+    total := total * factor
+    using sumTimes(lines, factor)
 }
 ```
 
@@ -356,15 +356,15 @@ For an AI author the loop stays edit, check, fix.
 Three forms, all word-based, no symbols beyond the expression language
 (`=` compares, `:=` assigns, `and or not implies`):
 
-- **`fact <expr>,`** in an action body: an intermediate step. The solver
+- **`fact <expr>`** in an action body: an intermediate step. The solver
   proves it at that point (from what is known before it), then uses it.
   Like Dafny's `assert`. A false `fact` is `E0312` with a counterexample.
-- **`lemma name(params) { <expr>, }`**, one per file, in a group: a
+- **`lemma name(params) { <expr> }`**, one per file, in a group: a
   statement proved for all values of its parameters. Optional
   `by induction on <list parameter>`. A lemma that can't be proved is
   `E0313`. Lemmas are pure statements; they cannot read an aggregate
   except through their parameters.
-- **`using name(args),`** in an action body (or in another lemma): bring a
+- **`using name(args)`** in an action body (or in another lemma): bring a
   lemma in at these arguments.
 
 Deliberately not included: triggers, `decreases` clauses, loop

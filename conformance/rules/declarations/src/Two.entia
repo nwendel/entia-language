@@ -1,7 +1,7 @@
 value Two {
-    a: Int,
+    a: Int
 
     invariants {
-        a > 0,
-    },
+        a > 0
+    }
 }

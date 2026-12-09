@@ -1,4 +1,4 @@
 action Order.hold(why: String) {
-    stopFulfillment(why),
-    note := why,
+    stopFulfillment(why)
+    note := why
 }

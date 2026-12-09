@@ -1,3 +1,3 @@
 action Order.pack() {
-    fulfillment: Picking -> Packed,
+    fulfillment: Picking -> Packed
 }

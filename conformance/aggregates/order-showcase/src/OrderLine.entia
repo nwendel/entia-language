@@ -1,5 +1,5 @@
 value OrderLine {
-    description: String,
-    quantity: Int,
-    price: Money,
+    description: String
+    quantity: Int
+    price: Money
 }

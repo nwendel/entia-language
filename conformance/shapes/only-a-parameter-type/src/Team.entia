@@ -1,4 +1,4 @@
 aggregate Team {
-    lead: Named,
-    members: List<Named>,
+    lead: Named
+    members: List<Named>
 }

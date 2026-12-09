@@ -1018,7 +1018,7 @@ mod tests {
     #[test]
     fn builtin_names_cannot_be_declared() {
         assert_eq!(
-            codes(&[("String.entia", "value String { a: Int, }")]),
+            codes(&[("String.entia", "value String { a: Int }")]),
             ["E0200"]
         );
     }
@@ -1026,7 +1026,7 @@ mod tests {
     #[test]
     fn field_dimension_clash_in_either_order() {
         assert_eq!(
-            codes(&[("T.entia", "aggregate T { p: state { A {}, }, p: Int, }")]),
+            codes(&[("T.entia", "aggregate T { p: state { A {} }, p: Int }")]),
             ["E0204"]
         );
     }
@@ -1034,11 +1034,11 @@ mod tests {
     #[test]
     fn values_may_have_id_but_aggregate_states_may_not() {
         assert_eq!(
-            codes(&[("V.entia", "value V { id: Int, }")]),
+            codes(&[("V.entia", "value V { id: Int }")]),
             Vec::<&str>::new()
         );
         assert_eq!(
-            codes(&[("T.entia", "aggregate T { s: state { A { id: Int, }, }, }")]),
+            codes(&[("T.entia", "aggregate T { s: state { A { id: Int } } }")]),
             ["E0215"]
         );
     }
@@ -1048,7 +1048,7 @@ mod tests {
         assert_eq!(
             codes(&[(
                 "T.entia",
-                "aggregate T { a: Int unique, b: Date unique, c: Option<String> unique, s: state { A { d: String unique, }, }, }"
+                "aggregate T { a: Int unique, b: Date unique, c: Option<String> unique, s: state { A { d: String unique } } }"
             )]),
             ["E0211", "E0211"]
         );
@@ -1056,13 +1056,13 @@ mod tests {
 
     #[test]
     fn self_recursive_value_and_aggregate_cycles() {
-        assert_eq!(codes(&[("V.entia", "value V { v: V, }")]), ["E0208"]);
+        assert_eq!(codes(&[("V.entia", "value V { v: V }")]), ["E0208"]);
         // Aggregate references break cycles; aggregates may reference themselves.
         assert_eq!(
             codes(&[
-                ("A.entia", "aggregate A { b: B, }"),
-                ("B.entia", "value B { a: A, }"),
-                ("N.entia", "aggregate N { parent: Option<N>, next: N, }"),
+                ("A.entia", "aggregate A { b: B }"),
+                ("B.entia", "value B { a: A }"),
+                ("N.entia", "aggregate N { parent: Option<N>, next: N }"),
             ]),
             Vec::<&str>::new()
         );
@@ -1072,9 +1072,9 @@ mod tests {
     fn one_report_per_cycle_at_first_file() {
         assert_eq!(
             check_files(&[
-                ("A.entia", "value A { b: B, }"),
-                ("B.entia", "value B { c: C, }"),
-                ("C.entia", "value C { a: A, }"),
+                ("A.entia", "value A { b: B }"),
+                ("B.entia", "value B { c: C }"),
+                ("C.entia", "value C { a: A }"),
             ]),
             [("E0208", "A.entia".to_string(), 1, 7)]
         );
@@ -1085,7 +1085,7 @@ mod tests {
         assert_eq!(
             codes(&[(
                 "T.entia",
-                "aggregate T { s: state { A {}, }, invariants { i: s is A or t is A or s is B, }, }"
+                "aggregate T { s: state { A {} }, invariants { i: s is A or t is A or s is B } }"
             )]),
             ["E0205", "E0206"]
         );
@@ -1095,8 +1095,8 @@ mod tests {
     fn unknown_dimension_skips_its_states() {
         assert_eq!(
             codes(&[
-                ("T.entia", "aggregate T { s: state { A {}, }, }"),
-                ("T.go.entia", "action T.go() { x: Q -> R, }"),
+                ("T.entia", "aggregate T { s: state { A {} } }"),
+                ("T.go.entia", "action T.go() { x: Q -> R }"),
             ]),
             ["E0205"]
         );
@@ -1107,16 +1107,16 @@ mod tests {
         // The broken state `b {}` might have been the missing one.
         assert_eq!(
             codes(&[
-                ("T.entia", "aggregate T { s: state { b {}, }, }"),
-                ("T.go.entia", "action T.go() { s: A -> B, }"),
+                ("T.entia", "aggregate T { s: state { b {} } }"),
+                ("T.go.entia", "action T.go() { s: A -> B }"),
             ]),
             Vec::<&str>::new()
         );
         // A declaration with a broken name is not declared, and not unknown.
         assert_eq!(
             codes(&[
-                ("Money.entia", "value money { a: Int, }"),
-                ("T.entia", "value T { m: Money, }"),
+                ("Money.entia", "value money { a: Int }"),
+                ("T.entia", "value T { m: Money }"),
             ]),
             Vec::<&str>::new()
         );
@@ -1124,18 +1124,18 @@ mod tests {
         assert_eq!(
             codes(&[
                 ("OrderPlaced.entia", "event OrderPlaced { }"),
-                ("T.entia", "value T { e: OrderPlaced, }"),
+                ("T.entia", "value T { e: OrderPlaced }"),
             ]),
             Vec::<&str>::new()
         );
     }
 
     const ORDER: &str = "aggregate Order {
-        number: String,
-        note: Option<String>,
-        lines: List<Int>,
-        lifecycle: state { Draft {}, Placed { at: Date, }, Confirmed { at: Date, by: String, }, },
-        payment: state { Unpaid {}, Paid {}, },
+        number: String
+        note: Option<String>
+        lines: List<Int>
+        lifecycle: state { Draft {}, Placed { at: Date }, Confirmed { at: Date, by: String } }
+        payment: state { Unpaid {}, Paid {} }
     }";
 
     fn with_order(path: &str, text: &str) -> Vec<(&'static str, String, u32, u32)> {
@@ -1152,7 +1152,7 @@ mod tests {
     fn transitions_block_is_removed_with_a_fix() {
         let parsed = parse_source(
             "sales/Order.entia",
-            b"aggregate Order {\n    lifecycle: state { Draft {}, Placed { at: Date, }, Gone {}, },\n    transitions {\n        lifecycle: Draft -> Placed,\n        lifecycle: Draft -> Gone,\n        lifecycle: Placed -> Gone when not (lifecycle is Draft or true),\n    },\n}\n",
+            b"aggregate Order {\n    lifecycle: state { Draft {}, Placed { at: Date }, Gone {} }\n    transitions {\n        lifecycle: Draft -> Placed\n        lifecycle: Draft -> Gone\n        lifecycle: Placed -> Gone when not (lifecycle is Draft or true)\n    }\n}\n",
         )
         .lower();
         let diagnostics = check(&[File {
@@ -1172,15 +1172,15 @@ mod tests {
             [
                 (
                     "sales/Order.toPlaced.entia",
-                    "action Order.toPlaced(at: Date) {\n    lifecycle: Draft -> Placed { at := at, },\n}\n"
+                    "action Order.toPlaced(at: Date) {\n    lifecycle: Draft -> Placed { at := at }\n}\n"
                 ),
                 (
                     "sales/Order.toGoneFromDraft.entia",
-                    "action Order.toGoneFromDraft() {\n    lifecycle: Draft -> Gone,\n}\n"
+                    "action Order.toGoneFromDraft() {\n    lifecycle: Draft -> Gone\n}\n"
                 ),
                 (
                     "sales/Order.toGoneFromPlaced.entia",
-                    "action Order.toGoneFromPlaced() when not (lifecycle is Draft or true) {\n    lifecycle: Placed -> Gone,\n}\n"
+                    "action Order.toGoneFromPlaced() when not (lifecycle is Draft or true) {\n    lifecycle: Placed -> Gone\n}\n"
                 ),
             ]
         );
@@ -1216,13 +1216,13 @@ mod tests {
         );
         // A dotted file holding anything but an action.
         assert_eq!(
-            order_codes("sales/Order.go.entia", "value Go { a: Int, }"),
+            order_codes("sales/Order.go.entia", "value Go { a: Int }"),
             ["E0213"]
         );
         // A value is not an aggregate.
         assert_eq!(
             codes(&[
-                ("V.entia", "value V { a: Int, }"),
+                ("V.entia", "value V { a: Int }"),
                 ("V.go.entia", "action V.go() {}")
             ]),
             ["E0218"]
@@ -1246,64 +1246,64 @@ mod tests {
             )
         };
         assert_eq!(
-            c("{ lifecycle: Draft -> Placed { at := d, }, }"),
+            c("{ lifecycle: Draft -> Placed { at := d } }"),
             Vec::<&str>::new()
         );
         // Placed -> Confirmed carries `at`; `by` must be supplied.
-        assert_eq!(c("{ lifecycle: Placed -> Confirmed, }"), ["E0223"]);
+        assert_eq!(c("{ lifecycle: Placed -> Confirmed }"), ["E0223"]);
         assert_eq!(
-            c("{ lifecycle: Placed -> Confirmed { by := s, }, }"),
+            c("{ lifecycle: Placed -> Confirmed { by := s } }"),
             Vec::<&str>::new()
         );
         // Draft | Placed -> Confirmed: `at` does not carry from Draft.
         assert_eq!(
-            c("{ lifecycle: Draft | Placed -> Confirmed { by := s, }, }"),
+            c("{ lifecycle: Draft | Placed -> Confirmed { by := s } }"),
             ["E0223"]
         );
-        assert_eq!(c("{ lifecycle: Draft -> Placed { at := s, }, }"), ["E0226"]);
-        assert_eq!(c("{ lifecycle: Draft -> Placed { at := x, }, }"), ["E0225"]);
+        assert_eq!(c("{ lifecycle: Draft -> Placed { at := s } }"), ["E0226"]);
+        assert_eq!(c("{ lifecycle: Draft -> Placed { at := x } }"), ["E0225"]);
         assert_eq!(
-            c("{ lifecycle: Draft -> Placed { at := d, by := s, }, }"),
+            c("{ lifecycle: Draft -> Placed { at := d, by := s } }"),
             ["E0224"]
         );
         assert_eq!(
-            c("{ lifecycle: Draft -> Placed { at := d, at := d, }, }"),
+            c("{ lifecycle: Draft -> Placed { at := d, at := d } }"),
             ["E0222"]
         );
         assert_eq!(
-            c("{ lifecycle: Draft -> Placed { at := d, }, lifecycle: Placed -> Draft, }"),
+            c("{ lifecycle: Draft -> Placed { at := d }, lifecycle: Placed -> Draft }"),
             ["E0222"]
         );
         assert_eq!(
-            c("{ lifecycle: Draft -> Placed { at := d, }, payment: Unpaid -> Paid, }"),
+            c("{ lifecycle: Draft -> Placed { at := d }, payment: Unpaid -> Paid }"),
             Vec::<&str>::new()
         );
         assert_eq!(
-            c("when payment is Paid { lifecycle: Draft -> Placed { at := d, }, }"),
+            c("when payment is Paid { lifecycle: Draft -> Placed { at := d } }"),
             Vec::<&str>::new()
         );
         assert_eq!(
-            c("when lifecycle is Draft { lifecycle: Draft -> Placed { at := d, }, }"),
+            c("when lifecycle is Draft { lifecycle: Draft -> Placed { at := d } }"),
             ["E0207"]
         );
-        assert_eq!(c("{ lifecycl: Draft -> Placed, }"), ["E0205"]);
-        assert_eq!(c("{ lifecycle: Draft -> Plced, }"), ["E0206"]);
+        assert_eq!(c("{ lifecycl: Draft -> Placed }"), ["E0205"]);
+        assert_eq!(c("{ lifecycle: Draft -> Plced }"), ["E0206"]);
         // Field edits.
         assert_eq!(
-            c("{ number := s, note := s, lines.append(i), lines.remove(i), }"),
+            c("{ number := s, note := s, lines.append(i), lines.remove(i) }"),
             ["E0222"]
         );
         assert_eq!(
-            c("{ number := s, note := o, lines.append(i), }"),
+            c("{ number := s, note := o, lines.append(i) }"),
             Vec::<&str>::new()
         );
-        assert_eq!(c("{ number := i, }"), ["E0226"]);
-        assert_eq!(c("{ numbr := s, }"), ["E0224"]);
-        assert_eq!(c("{ lifecycle := s, }"), ["E0224"]);
-        assert_eq!(c("{ lines.push(i), }"), ["E0227"]);
-        assert_eq!(c("{ number.append(s), }"), ["E0226"]);
-        assert_eq!(c("{ lines.append(s), }"), ["E0226"]);
-        assert_eq!(c("{ note := o, number := q, }"), ["E0225"]);
+        assert_eq!(c("{ number := i }"), ["E0226"]);
+        assert_eq!(c("{ numbr := s }"), ["E0224"]);
+        assert_eq!(c("{ lifecycle := s }"), ["E0224"]);
+        assert_eq!(c("{ lines.push(i) }"), ["E0227"]);
+        assert_eq!(c("{ number.append(s) }"), ["E0226"]);
+        assert_eq!(c("{ lines.append(s) }"), ["E0226"]);
+        assert_eq!(c("{ note := o, number := q }"), ["E0225"]);
         // Parameters.
         assert_eq!(
             order_codes(
@@ -1325,48 +1325,45 @@ mod tests {
             )
         };
         assert_eq!(
-            c("{ number := s, note := o, lines := l, }"),
+            c("{ number := s, note := o, lines := l }"),
             Vec::<&str>::new()
         );
         assert_eq!(
             c(
-                "{ number := s, note := s, lines := l, lifecycle: Placed { at := d, }, payment: Paid, }"
+                "{ number := s, note := s, lines := l, lifecycle: Placed { at := d }, payment: Paid }"
             ),
             Vec::<&str>::new()
         );
-        assert_eq!(c("{ number := s, lines := l, }"), ["E0223"]);
+        assert_eq!(c("{ number := s, lines := l }"), ["E0223"]);
         assert_eq!(
-            c("{ number := s, note := o, lines := l, lifecycle: Placed, }"),
+            c("{ number := s, note := o, lines := l, lifecycle: Placed }"),
             ["E0223"]
         );
         assert_eq!(
-            c("{ number := s, number := s, note := o, lines := l, }"),
+            c("{ number := s, number := s, note := o, lines := l }"),
             ["E0222"]
         );
         assert_eq!(
-            c("{ number := s, note := o, lines := l, payment: Paid, payment: Unpaid, }"),
+            c("{ number := s, note := o, lines := l, payment: Paid, payment: Unpaid }"),
             ["E0222"]
         );
         assert_eq!(
-            c("{ number := s, note := o, lines := l, lifecycle := s, }"),
+            c("{ number := s, note := o, lines := l, lifecycle := s }"),
             ["E0224"]
         );
         assert_eq!(
-            c("{ number: Draft, note := o, lines := l, }"),
+            c("{ number: Draft, note := o, lines := l }"),
             ["E0223", "E0224"]
         );
-        assert_eq!(c("{ number := d, note := o, lines := l, }"), ["E0226"]);
+        assert_eq!(c("{ number := d, note := o, lines := l }"), ["E0226"]);
         assert_eq!(
-            c("{ number := s, note := o, lines := l, payment: Pending, }"),
+            c("{ number := s, note := o, lines := l, payment: Pending }"),
             ["E0206"]
         );
         // A first state with fields must be chosen explicitly.
         assert_eq!(
             codes(&[
-                (
-                    "T.entia",
-                    "aggregate T { s: state { A { x: Int, }, B {}, }, }"
-                ),
+                ("T.entia", "aggregate T { s: state { A { x: Int }, B {} } }"),
                 ("T.make.entia", "action T.make() new {}"),
             ]),
             ["E0223"]
@@ -1393,7 +1390,7 @@ mod tests {
 
     #[test]
     fn unknown_type_suggests_closest() {
-        let lowered = parse_source("T.entia", b"value T { c: Custmer, }").lower();
+        let lowered = parse_source("T.entia", b"value T { c: Custmer }").lower();
         let customer = parse_source("Customer.entia", b"aggregate Customer { }").lower();
         let files = [
             File {

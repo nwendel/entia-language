@@ -1,4 +1,4 @@
 aggregate Order {
-    lines: List<Int>,
-    note: Option<String>,
+    lines: List<Int>
+    note: Option<String>
 }

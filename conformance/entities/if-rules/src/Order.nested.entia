@@ -1,8 +1,8 @@
 action Order.nested() {
     if fulfillment is Pending {
-        fulfillment: Pending -> Shipped,
+        fulfillment: Pending -> Shipped
         if lifecycle is Draft {
-            fulfillment: Pending -> Shipped,
-        },
-    },
+            fulfillment: Pending -> Shipped
+        }
+    }
 }

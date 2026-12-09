@@ -1,16 +1,16 @@
 entity OrderLine {
-    lineId: String key,
+    lineId: String key
 
     status: state {
-        Open {},
-        Shipped {},
-    },
+        Open {}
+        Shipped {}
+    }
     payment: state {
-        Unpaid {},
-        Paid {},
-    },
+        Unpaid {}
+        Paid {}
+    }
 
     invariants {
-        shippedMeansPaid: status is Shipped implies payment is Paid,
-    },
+        shippedMeansPaid: status is Shipped implies payment is Paid
+    }
 }

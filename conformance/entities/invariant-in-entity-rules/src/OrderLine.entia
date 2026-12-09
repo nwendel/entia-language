@@ -1,16 +1,16 @@
 entity OrderLine {
-    lineId: String key,
-    parts: List<Part>,
+    lineId: String key
+    parts: List<Part>
 
     status: state {
-        Open {},
-        Shipped {},
-    },
+        Open {}
+        Shipped {}
+    }
 
     invariants {
-        known: status is Open | Shipped,
-        known: status is Gone,
-        outside: lifecycle is Draft or status is Open,
-        reaching: all lines.status is Open and any parts.kind is Big,
-    },
+        known: status is Open | Shipped
+        known: status is Gone
+        outside: lifecycle is Draft or status is Open
+        reaching: all lines.status is Open and any parts.kind is Big
+    }
 }

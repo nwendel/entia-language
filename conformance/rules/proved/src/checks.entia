@@ -1,9 +1,9 @@
 function checks(): List<Bool> {
     let m := Money {
-        amount := 1,
-        currency := "SEK",
-    },
+        amount := 1
+        currency := "SEK"
+    }
     return [guarded(m, m), unlessDifferent(m, m with {
-        currency := "EUR",
-    }), whenSame(m, m)],
+        currency := "EUR"
+    }), whenSame(m, m)]
 }

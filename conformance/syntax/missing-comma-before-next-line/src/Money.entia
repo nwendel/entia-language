@@ -1,4 +1,0 @@
-value Money {
-    amount: Decimal
-    currency: Strin,
-}

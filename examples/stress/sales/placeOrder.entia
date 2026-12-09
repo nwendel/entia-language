@@ -15,19 +15,19 @@ command placeOrder(order: Order.id) -> Result<Order, PlaceOrderFailure>
     requires Customer with placeOrders
     uses Db, Time
 {
-    let order := load(order)?,
+    let order := load(order)?
     if order.customer != user.customer {
         fail NotYourOrder {}
     }
     for each line in order.lines where line.status is Open {
-        let item := inventory.stockItemBySku(line.sku, defaultWarehouse())?,
+        let item := inventory.stockItemBySku(line.sku, defaultWarehouse())?
         // GAP G12: if two lines have the same SKU, the second call must see
         // the first one's `reserved`. So commands are SEQUENTIAL over
         // aggregate state, while action bodies are PASTED IN (read the
         // pre-state). Two semantics in one language; both are needed.
-        item.reserve(line.quantity)?,
+        item.reserve(line.quantity)?
     }
-    order.place(now())?,
-    emit OrderPlaced { order := order, total := order.total, },
+    order.place(now())?
+    emit OrderPlaced { order := order, total := order.total }
     order
 }

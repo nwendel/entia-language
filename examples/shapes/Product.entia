@@ -1,4 +1,4 @@
 value Product {
-    sku: String,
-    name: String,
+    sku: String
+    name: String
 }

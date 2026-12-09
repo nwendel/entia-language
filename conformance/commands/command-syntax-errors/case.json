@@ -5,7 +5,7 @@
     "3.4",
     "7.16.2"
   ],
-  "description": "One syntax error per member; a broken member is dropped and its let is not reported as unknown later; a missing trailing comma in a `Name { }` literal is E0101.",
+  "description": "One syntax error per member; a broken member is dropped and its let is not reported as unknown later; a `,` before `}` or at the end of a line is E0103.",
   "verdict": "rejected",
   "diagnostics": [
     {
@@ -27,13 +27,13 @@
       "column": 11
     },
     {
-      "code": "E0101",
+      "code": "E0103",
       "file": "sales/demo.entia",
       "line": 6,
       "column": 84
     },
     {
-      "code": "E0101",
+      "code": "E0103",
       "file": "sales/demo.entia",
       "line": 7,
       "column": 30

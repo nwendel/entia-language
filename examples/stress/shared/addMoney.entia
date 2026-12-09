@@ -2,7 +2,7 @@
 // `fail` (SPEC 7.15) also works in functions is open (G13).
 function addMoney(a: Money, b: Money) -> Result<Money, CurrencyMismatch> {
     return if a.currency != b.currency {
-        fail CurrencyMismatch { left := a.currency, right := b.currency, }
+        fail CurrencyMismatch { left := a.currency, right := b.currency }
     }
-    return Money { amount := a.amount + b.amount, currency := a.currency, }
+    return Money { amount := a.amount + b.amount, currency := a.currency }
 }

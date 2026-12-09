@@ -1,7 +1,7 @@
 function nested(a: Money, b: Money, c: Money): Money {
     requires {
-        sameCurrency: a.currency = b.currency,
-    },
+        sameCurrency: a.currency = b.currency
+    }
 
-    return add(add(a, b), c),
+    return add(add(a, b), c)
 }

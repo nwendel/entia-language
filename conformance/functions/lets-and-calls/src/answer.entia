@@ -1,6 +1,6 @@
 function answer(): Int {
-    let three := 3,
-    let nine := square(three),
-    let total := sumOfSquares(three, double(2)),
-    return double(total) - nine + 1,
+    let three := 3
+    let nine := square(three)
+    let total := sumOfSquares(three, double(2))
+    return double(total) - nine + 1
 }

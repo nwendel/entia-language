@@ -22,13 +22,13 @@
       "code": "E0222",
       "file": "sales/demo.entia",
       "line": 2,
-      "column": 116
+      "column": 115
     },
     {
       "code": "E0223",
       "file": "sales/demo.entia",
       "line": 2,
-      "column": 150
+      "column": 148
     }
   ]
 }

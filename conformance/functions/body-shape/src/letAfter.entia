@@ -1,4 +1,4 @@
 function letAfter(): Int {
-    return 1,
-    let a := 2,
+    return 1
+    let a := 2
 }

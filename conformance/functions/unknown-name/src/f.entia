@@ -1,6 +1,6 @@
 function f(count: Int): Int {
-    let a := b,
-    let b := cuont + 1,
-    let c := c,
-    return a,
+    let a := b
+    let b := cuont + 1
+    let c := c
+    return a
 }

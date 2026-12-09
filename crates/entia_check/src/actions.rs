@@ -332,15 +332,15 @@ impl<'a> Checker<'a> {
                 } else {
                     let fields: Vec<String> = params
                         .iter()
-                        .map(|f| format!("{} := {}, ", f.name.text, f.name.text))
+                        .map(|f| format!("{} := {}", f.name.text, f.name.text))
                         .collect();
-                    format!(" {{ {}}}", fields.concat())
+                    format!(" {{ {} }}", fields.join(", "))
                 };
                 let sources: Vec<&str> = t.sources.iter().map(|s| s.text.as_str()).collect();
                 files.push(NewFile {
                     file: in_directory(dir, &format!("{aggregate}.{name}.entia")),
                     text: format!(
-                        "action {aggregate}.{name}({}){guard} {{\n    {}: {} -> {}{supplies},\n}}\n",
+                        "action {aggregate}.{name}({}){guard} {{\n    {}: {} -> {}{supplies}\n}}\n",
                         param_list.join(", "),
                         t.dimension.text,
                         sources.join(" | "),
@@ -1094,7 +1094,7 @@ impl<'b> Body<'b> {
         self.assign(checker, declared, param);
     }
 
-    /// `fail Name { field: value, }` (SPEC.md §7.15.2). `line` is the loop
+    /// `fail Name { field: value }` (SPEC.md §7.15.2). `line` is the loop
     /// line of the enclosing `for each` and its entity.
     fn fail(&self, checker: &mut Checker<'_>, fail: &Fail, line: Option<(&Name, &Decl)>) {
         if BUILT_IN_FAILURES.contains(&fail.name.text.as_str()) {
@@ -1547,7 +1547,7 @@ impl<'b> Body<'b> {
                     self.path,
                     at.span,
                     format!(
-                        "state `{}` needs {} supplied: `{} {{ field := param, }}`",
+                        "state `{}` needs {} supplied: `{} {{ field := param }}`",
                         state.name.text,
                         missing.join(", "),
                         state.name.text

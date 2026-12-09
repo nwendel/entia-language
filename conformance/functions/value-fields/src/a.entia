@@ -1,8 +1,8 @@
 function a(m: Money, n: Int): Money {
-    let x := m.amuont,
-    let y := n.amount,
-    let z := m with { amount := 1, amount := 2, },
-    let w := m with { curency := "SEK", },
-    let v := n with { amount := 1, },
-    return Money { amount := 1, },
+    let x := m.amuont
+    let y := n.amount
+    let z := m with { amount := 1, amount := 2 }
+    let w := m with { curency := "SEK" }
+    let v := n with { amount := 1 }
+    return Money { amount := 1 }
 }

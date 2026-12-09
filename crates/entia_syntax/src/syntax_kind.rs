@@ -70,9 +70,9 @@ pub enum SyntaxKind {
     PrivateMarker,
     /// `name(arg, ...)`: a call of a private action (SPEC.md §7.13.2).
     Call,
-    /// `d: A | B -> C { field := param, }` in a change action.
+    /// `d: A | B -> C { field := param }` in a change action.
     Move,
-    /// `{ field := param, }` after a move or a start state.
+    /// `{ field := param }` after a move or a start state.
     Supplies,
     /// `field := param` inside supplies, or a field set by a `new` action.
     FieldInit,
@@ -98,7 +98,7 @@ pub enum SyntaxKind {
     IfCond,
     /// `else { ... }` or `else if ...`.
     ElseClause,
-    /// `fail Name [{ field: value, }]` (SPEC.md §7.15.2).
+    /// `fail Name [{ field: value }]` (SPEC.md §7.15.2).
     Fail,
     /// `field: value` in a `fail` payload; the value is `param` or `line.field`.
     PayloadField,
@@ -127,11 +127,11 @@ pub enum SyntaxKind {
     Literal,
     /// `[literal, ...]`.
     ListLiteral,
-    /// `Name { field := literal, }`.
+    /// `Name { field := literal }`.
     RecordLiteral,
     /// `field := literal` in a record literal.
     RecordField,
-    /// `invariant name { expression, }` in a value (SPEC.md §7.19.1).
+    /// `invariant name { expression }` in a value (SPEC.md §7.19.1).
     ValueInvariant,
     /// The expression (with its comma) in a value invariant.
     ValueCondition,
@@ -139,7 +139,7 @@ pub enum SyntaxKind {
     Requires,
     /// `name: expression` in a `requires` block.
     RequiresRule,
-    /// `invariants { name: expression, }`: its members are `Invariant`
+    /// `invariants { name: expression }`: its members are `Invariant`
     /// or `ValueInvariant` nodes (SPEC.md §7.8, §7.19.1, §7.19.7).
     Invariants,
     /// `var name := expression` in a function (SPEC.md §7.17.2).
@@ -162,9 +162,9 @@ pub enum SyntaxKind {
     UnaryExpr,
     /// `a.field`.
     FieldExpr,
-    /// `a with { field := b, }`.
+    /// `a with { field := b }`.
     WithExpr,
-    /// `Name { field := a, }`.
+    /// `Name { field := a }`.
     RecordExpr,
     /// `field := expression` in a `RecordExpr` or a `WithExpr`.
     FieldValue,

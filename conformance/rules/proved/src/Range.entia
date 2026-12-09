@@ -1,10 +1,10 @@
 value Range {
-    low: Int,
-    high: Int,
-    step: Option<Percent>,
+    low: Int
+    high: Int
+    step: Option<Percent>
 
     invariants {
-        ordered: low <= high,
-        positive: low >= 0 or low = high,
-    },
+        ordered: low <= high
+        positive: low >= 0 or low = high
+    }
 }

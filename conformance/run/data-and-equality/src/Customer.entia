@@ -1,4 +1,4 @@
 aggregate Customer {
-    name: String,
-    vip: Bool,
+    name: String
+    vip: Bool
 }

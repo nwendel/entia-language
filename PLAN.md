@@ -308,6 +308,11 @@ yet; one milestone each:
       generate loops; (d) a Lean statement of the loop rule (an invariant
       proved before the first round and kept by a round holds after
       `iterate`).
+- [x] Syntax change, not a milestone (2026-12-09; SPEC §3, §3.4, §8):
+      a member ends at the end of its line; no `,` after members or `}`.
+      `E0103 comma-after-member` (with a fix) replaces the retired
+      `E0101`; `entia format` and `entia fix` migrate old files. Every
+      `.entia` file, test and doc example converted.
 - [ ] V1 Data invariants on an aggregate's own fields: VC generator per
       action, Z3 statically linked, reachable tags from the model checker
       as a fact, counterexamples re-run through the executor, `E0310`,

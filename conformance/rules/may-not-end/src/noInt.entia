@@ -1,6 +1,6 @@
 function noInt(flag: Bool): Bool {
     if flag {
-        return true,
-    },
-    return noInt(true),
+        return true
+    }
+    return noInt(true)
 }

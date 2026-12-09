@@ -1,11 +1,11 @@
 function sign(n: Int): Int {
     if n < 0 {
-        let below := 0 - 1,
-        return below,
+        let below := 0 - 1
+        return below
     } else if n = 0 {
-        return 0,
+        return 0
     } else {
-        let above := 1,
-        return above,
-    },
+        let above := 1
+        return above
+    }
 }

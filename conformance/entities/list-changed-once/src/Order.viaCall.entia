@@ -1,4 +1,4 @@
 action Order.viaCall(line: OrderLine) {
-    lines.append(line),
-    pickAll(),
+    lines.append(line)
+    pickAll()
 }

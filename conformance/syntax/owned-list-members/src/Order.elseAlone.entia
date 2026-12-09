@@ -1,5 +1,5 @@
 action Order.elseAlone() {
     else {
-        lifecycle: Draft -> Confirmed,
-    },
+        lifecycle: Draft -> Confirmed
+    }
 }

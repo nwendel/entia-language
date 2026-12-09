@@ -1,5 +1,5 @@
 function onlyInLoop(n: Int): Int {
     for each k in 1 to n {
-        return k,
-    },
+        return k
+    }
 }

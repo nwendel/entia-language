@@ -10,8 +10,9 @@
 //!   drops from all later checks.
 //! - Syntax errors in a scope that also contains a lexer-reported token are
 //!   dropped: the lexical diagnostic is the root cause.
-//! - `E0101` is reported instead of `E0100` when a comma is missing before `}`
-//!   or before a token on a later line; parsing continues as if it were there.
+//! - A member ends at the end of its line (SPEC.md §3); `,` separates two
+//!   members on one line. A `,` at the end of a line or before `}` is
+//!   `E0103`; parsing continues as if it were not there.
 
 use crate::lexer::{Keyword, Token, TokenKind};
 use crate::syntax_kind::{SyntaxKind, SyntaxNode};
@@ -52,12 +53,13 @@ pub fn parse(file: &str, tokens: &[Token], truncated: bool) -> Parse {
         member_failed: false,
         statement_returns: false,
         block_broken: false,
+        member_start: 0,
     };
     p.source_file();
     let mut diagnostics = p.out;
     if truncated {
         diagnostics.retain(|d| {
-            d.code != Code::UnexpectedToken.id() && d.code != Code::MissingTrailingComma.id()
+            d.code != Code::UnexpectedToken.id() && d.code != Code::CommaAfterMember.id()
         });
     }
     Parse {
@@ -190,6 +192,8 @@ struct Parser<'a> {
     statement_returns: bool,
     /// A statement of the function being parsed had a syntax error.
     block_broken: bool,
+    /// The index of the first token of the member being parsed.
+    member_start: usize,
 }
 
 type Item = fn(&mut Parser<'_>) -> SyntaxKind;
@@ -322,11 +326,25 @@ impl Parser<'_> {
         if self.failed() {
             return;
         }
-        let found = self.found();
+        // A member ends at the end of its line (SPEC.md §3): what is missing
+        // is missing there, not at the start of the next line.
+        let line_ended = self.nesting == 0
+            && expected != "`}`"
+            && self.pos > self.member_start
+            && self.on_new_line();
+        let (found, span) = if line_ended {
+            let at = Span {
+                start: self.last_end,
+                end: self.last_end,
+            };
+            ("the end of the line".to_string(), at)
+        } else {
+            (self.found(), self.current_span())
+        };
         let diagnostic = Diagnostic::new(
             Code::UnexpectedToken,
             self.file,
-            self.current_span(),
+            span,
             format!("expected {expected}, found {found}"),
         )
         .with_expected(expected)
@@ -338,23 +356,21 @@ impl Parser<'_> {
         }
     }
 
-    fn missing_comma(&mut self) {
-        let at = Span {
-            start: self.last_end,
-            end: self.last_end,
-        };
+    /// `E0103`: a `,` after a member (SPEC.md §3.4). The comma is dropped
+    /// and parsing goes on as if the line ended there.
+    fn comma_after_member(&mut self, span: Span) {
         let diagnostic = Diagnostic::new(
-            Code::MissingTrailingComma,
+            Code::CommaAfterMember,
             self.file,
-            at,
-            "every member ends with `,`, the last one too",
+            span,
+            "a member ends at the end of its line; remove the `,`",
         )
-        .with_expected("`,`")
+        .with_found("`,`")
         .with_fix(Some(Fix {
-            title: "insert `,`".to_string(),
+            title: "remove `,`".to_string(),
             edits: vec![entia_diagnostics::Edit {
-                span: at,
-                text: ",".to_string(),
+                span,
+                text: String::new(),
             }],
             files: Vec::new(),
         }));
@@ -464,7 +480,8 @@ impl Parser<'_> {
         }
     }
 
-    /// Skips to the next `,` (consumed) or `}` (not consumed) at depth 0.
+    /// Skips the rest of a broken member: up to the next line at depth 0 or
+    /// a `}` (not consumed). A `,` at depth 0 is consumed and ends it too.
     fn recover(&mut self, open: usize) {
         let mut depth = open;
         while let Some(kind) = self.nth_kind(0) {
@@ -474,6 +491,7 @@ impl Parser<'_> {
                     return;
                 }
                 TokenKind::RightBrace if depth == 0 => return,
+                _ if depth == 0 && self.pos > self.member_start && self.on_new_line() => return,
                 TokenKind::LeftBrace | TokenKind::LeftParen | TokenKind::LeftBracket => depth += 1,
                 // A `)` whose `(` was consumed before the error (a broken
                 // call or list edit) belongs to the broken member.
@@ -489,10 +507,16 @@ impl Parser<'_> {
     /// Skips tokens up to (not including) one of `stops` at depth 0.
     fn skip_until(&mut self, stops: &[TokenKind]) {
         let mut depth = 0usize;
+        let mut moved = false;
         while let Some(kind) = self.nth_kind(0) {
-            if depth == 0 && (stops.contains(&kind) || kind == TokenKind::RightBrace) {
+            if depth == 0
+                && (stops.contains(&kind)
+                    || kind == TokenKind::RightBrace
+                    || moved && self.on_new_line())
+            {
                 return;
             }
+            moved = true;
             match kind {
                 TokenKind::LeftBrace | TokenKind::LeftParen => depth += 1,
                 TokenKind::RightBrace | TokenKind::RightParen => depth = depth.saturating_sub(1),
@@ -519,25 +543,48 @@ impl Parser<'_> {
         }
     }
 
-    /// One member and its trailing comma, in its own scope (module docs).
+    /// Whether the next significant token starts on a later line than the
+    /// last consumed one.
+    fn on_new_line(&self) -> bool {
+        self.peek()
+            .is_some_and(|t| t.span.start.line > self.last_end.line)
+    }
+
+    /// One member, in its own scope (module docs). A member ends at the end
+    /// of its line: the next member starts on a new line, or the list ends
+    /// with `}` (SPEC.md §3). Two members on one line are separated by `,`;
+    /// a `,` at the end of a line or before `}` is `E0103`.
     fn member(&mut self, item: Item) {
         let checkpoint = self.checkpoint();
         self.begin();
         let base = self.nesting;
+        let outer_start = std::mem::replace(&mut self.member_start, self.pos);
         let kind = item(self);
         if !self.failed() {
             match self.peek() {
-                Some(t) if t.kind == TokenKind::Comma => self.bump(),
-                Some(t) if t.kind == TokenKind::RightBrace => self.missing_comma(),
                 None => {}
-                Some(t) if t.span.start.line > self.last_end.line => self.missing_comma(),
-                Some(_) => self.error_unexpected("`,`"),
+                Some(t) if t.kind == TokenKind::RightBrace => {}
+                // `,` separates two members written on one line; at the end of
+                // a line or before `}` it is `E0103`.
+                Some(t) if t.kind == TokenKind::Comma => {
+                    let span = t.span;
+                    self.bump();
+                    let separates = self.peek().is_some_and(|next| {
+                        next.kind != TokenKind::RightBrace && next.span.start.line == span.end.line
+                    });
+                    if !separates {
+                        self.comma_after_member(span);
+                    }
+                }
+                Some(_) if self.on_new_line() => {}
+                Some(_) => self.error_unexpected("`,` or the end of the line"),
             }
         }
         if self.failed() {
             self.recover(self.nesting - base);
         }
         self.nesting = base;
+        self.member_start = outer_start;
         let failed = self.end();
         self.member_failed = failed;
         self.wrap(checkpoint, if failed { SyntaxKind::Error } else { kind });
@@ -916,7 +963,7 @@ impl Parser<'_> {
         self.finish_node();
     }
 
-    /// `function name(params): Type { lets, result, }` (SPEC.md §7.17). The
+    /// `function name(params): Type { lets, result }` (SPEC.md §7.17). The
     /// header is one error unit, like an action's: a syntax error in it
     /// wraps it in an `Error` node, which drops the function.
     fn function_decl(&mut self) {
@@ -956,7 +1003,7 @@ impl Parser<'_> {
                     self.file,
                     self.current_span(),
                     format!(
-                        "expected `return expression,` at the end of the function, found {found}"
+                        "expected `return expression` at the end of the function, found {found}"
                     ),
                 )
                 .with_expected("`return`")
@@ -1050,7 +1097,7 @@ fn shape_member(p: &mut Parser<'_>) -> SyntaxKind {
     }
 }
 
-/// `invariants { name: expression, }`: the rules are tag expressions in
+/// `invariants { name: expression }`: the rules are tag expressions in
 /// an aggregate or an entity (SPEC.md §7.8) and expressions in a value or
 /// a loop (§7.19.1, §7.19.7).
 fn invariants(p: &mut Parser<'_>, rule: Item) -> SyntaxKind {
@@ -1063,7 +1110,7 @@ fn invariants(p: &mut Parser<'_>, rule: Item) -> SyntaxKind {
                 Code::UnexpectedToken,
                 p.file,
                 p.current_span(),
-                format!("expected an invariant `name: expression,`, found {found}"),
+                format!("expected an invariant `name: expression`, found {found}"),
             )
             .with_expected("an invariant")
             .with_found(found);
@@ -1105,7 +1152,7 @@ fn old_invariant_form(p: &mut Parser<'_>) {
         Code::OldInvariantForm,
         p.file,
         p.current_span(),
-        "invariants are written in one block, `invariants { name: expression, },`; \
+        "invariants are written in one block, `invariants { name: expression }`; \
          `entia format` rewrites this",
     )
     .with_expected("`invariants`")
@@ -1113,7 +1160,7 @@ fn old_invariant_form(p: &mut Parser<'_>) {
     p.push(diagnostic);
 }
 
-/// `invariant name { expression, }` in a value: the old form.
+/// `invariant name { expression }` in a value: the old form.
 fn value_invariant(p: &mut Parser<'_>) -> SyntaxKind {
     old_invariant_form(p);
     p.bump(); // invariant
@@ -1206,7 +1253,7 @@ fn field(p: &mut Parser<'_>) -> SyntaxKind {
     p.expect(TokenKind::Colon, "`:`");
     type_ref(p);
     // `key` is a marker, not a keyword (SPEC.md §7.14.1).
-    if p.at_keyword(Keyword::Unique) || p.at_marker("key") {
+    if (p.at_keyword(Keyword::Unique) || p.at_marker("key")) && !p.on_new_line() {
         p.bump();
     }
     SyntaxKind::Field
@@ -1526,7 +1573,7 @@ fn for_each(p: &mut Parser<'_>) -> SyntaxKind {
     SyntaxKind::ForEach
 }
 
-/// `fail Name [{ field := value, }]` (SPEC.md §7.15.2).
+/// `fail Name [{ field := value }]` (SPEC.md §7.15.2).
 fn fail_member(p: &mut Parser<'_>) -> SyntaxKind {
     p.bump(); // fail
     p.expect_name(NameClass::Upper);
@@ -1752,7 +1799,7 @@ fn record_field(p: &mut Parser<'_>) -> SyntaxKind {
 
 // ---- functions and expressions (SPEC.md §7.17) -------------------------------
 
-/// `requires { name: expression, }` (SPEC.md §7.19.2).
+/// `requires { name: expression }` (SPEC.md §7.19.2).
 fn function_requires(p: &mut Parser<'_>) -> SyntaxKind {
     p.bump(); // requires
     if p.expect(TokenKind::LeftBrace, "`{`") {
@@ -1770,7 +1817,7 @@ fn function_requires(p: &mut Parser<'_>) -> SyntaxKind {
                 Code::UnexpectedToken,
                 p.file,
                 p.current_span(),
-                format!("expected a rule `name: expression,`, found {found}"),
+                format!("expected a rule `name: expression`, found {found}"),
             )
             .with_expected("a rule")
             .with_found(found);
@@ -1912,7 +1959,7 @@ fn function_member(p: &mut Parser<'_>) -> SyntaxKind {
             Code::UnexpectedToken,
             p.file,
             p.current_span(),
-            "the result of a function is written `return expression,`; name other values \
+            "the result of a function is written `return expression`; name other values \
              with `let`",
         )
         .with_expected("a statement: `let`, `var`, `if`, `for each` or `return`")
@@ -2188,7 +2235,7 @@ fn primary(p: &mut Parser<'_>) {
             p.bump();
             if p.expect(
                 TokenKind::LeftBrace,
-                "`{` (a value is written `Name { field := ..., }`)",
+                "`{` (a value is written `Name { field := ... }`)",
             ) {
                 p.list(field_value);
                 p.close_brace();
@@ -2215,7 +2262,7 @@ fn primary(p: &mut Parser<'_>) {
     }
 }
 
-/// `invariant name { tag expression, }`: the old form.
+/// `invariant name { tag expression }`: the old form.
 fn invariant(p: &mut Parser<'_>) -> SyntaxKind {
     old_invariant_form(p);
     p.bump(); // invariant
@@ -2375,7 +2422,7 @@ mod tests {
 
     #[test]
     fn lossless() {
-        let text = "/// doc\naggregate T { // c\n  a: List<Int> unique,\n  s: state { A {}, B { x: Int, }, },\n  transitions { s: A | B -> B when not (s is A), },\n  invariants { ij: true implies false or true, },\n}\n";
+        let text = "/// doc\naggregate T { // c\n  a: List<Int> unique\n  s: state {\n    A {}\n    B { x: Int }\n  }\n  transitions { s: A | B -> B when not (s is A) }\n  invariants {\n    ij: true implies false\n      or true\n  }\n}\n";
         let (root, diagnostics) = parse_text(text);
         assert!(diagnostics.is_empty(), "{diagnostics:?}");
         assert_eq!(root.text().to_string(), text);
@@ -2384,7 +2431,7 @@ mod tests {
     #[test]
     fn expression_shapes() {
         let (root, _) = parse_text(
-            "aggregate T { invariants { ij: a is A and b is B or not c is C implies true implies false, }, }",
+            "aggregate T { invariants { ij: a is A and b is B or not c is C implies true implies false } }",
         );
         let kinds: Vec<SyntaxKind> = root
             .descendants()
@@ -2412,26 +2459,45 @@ mod tests {
     #[test]
     fn recovers_per_member() {
         assert_eq!(
-            codes("value T {\n    a Int,\n    b: ,\n    c: Int,\n}"),
-            [("E0100", 2, 7), ("E0100", 3, 8)]
+            codes("value T {\n    a Int\n    b:\n    c: Int\n}"),
+            [("E0100", 2, 7), ("E0100", 3, 7)]
         );
     }
 
     #[test]
-    fn missing_comma_before_brace_and_newline() {
+    fn a_member_ends_at_the_end_of_its_line() {
+        assert_eq!(codes("value T {\n    a: Int\n    b: Int\n}"), []);
+        // An expression goes on after a line break when it is not done.
         assert_eq!(
-            codes("value T {\n    a: Int\n    b: Int\n}"),
-            [("E0101", 2, 11), ("E0101", 3, 11)]
+            codes("function f(a: Int): Int {\n    return a +\n        a\n        - 1\n}"),
+            []
         );
-        assert_eq!(codes("value T { a: Int b: Int, }"), [("E0100", 1, 18)]);
+        // Two members on one line.
+        assert_eq!(codes("value T { a: Int b: Int }"), [("E0100", 1, 18)]);
+        // `key` on the next line is the next member, not a marker.
+        assert_eq!(codes("value T {\n    a: Int\n    key: Int\n}"), []);
+    }
+
+    #[test]
+    fn comma_after_member() {
+        assert_eq!(
+            codes("value T {\n    a: Int,\n    b: Int, // note\n}"),
+            [("E0103", 2, 11), ("E0103", 3, 11)]
+        );
+        // On one line a `,` separates members; before `}` it is E0103.
+        assert_eq!(codes("value T { a: Int, b: Int }"), []);
+        assert_eq!(codes("value T { a: Int, b: Int, }"), [("E0103", 1, 25)]);
+        let (_, diagnostics) = parse_text("value T {\n    a: Int,\n}");
+        let fix = diagnostics[0].fix.as_ref().expect("fix");
+        assert_eq!(fix.edits[0].text, "");
     }
 
     #[test]
     fn wrong_name_class_has_fix() {
-        let (_, diagnostics) = parse_text("aggregate T { invariants { AlwaysHolds: true, }, }");
+        let (_, diagnostics) = parse_text("aggregate T { invariants { AlwaysHolds: true } }");
         let fix = diagnostics[0].fix.as_ref().expect("fix");
         assert_eq!(fix.edits[0].text, "alwaysHolds");
-        let (_, diagnostics) = parse_text("value T { Amount: Int, }");
+        let (_, diagnostics) = parse_text("value T { Amount: Int }");
         assert_eq!(diagnostics[0].fix.as_ref().unwrap().edits[0].text, "amount");
         assert_eq!(
             convert_name("money", NameClass::Upper).as_deref(),
@@ -2445,10 +2511,10 @@ mod tests {
 
     #[test]
     fn lexical_errors_suppress_syntax_errors_in_their_member() {
-        assert_eq!(codes("value T {\n    a_b: Int,\n}"), [("E0001", 2, 6)]);
+        assert_eq!(codes("value T {\n    a_b: Int\n}"), [("E0001", 2, 6)]);
         // A lexical error elsewhere does not hide a syntax error in another member.
         assert_eq!(
-            codes("value T {\n    a: Int#,\n    b Int,\n}"),
+            codes("value T {\n    a: Int#\n    b Int\n}"),
             [("E0001", 2, 11), ("E0100", 3, 7)]
         );
     }
@@ -2467,9 +2533,9 @@ mod tests {
         assert_eq!(codes("query listOrders { a b { c } }"), [("E0900", 1, 1)]);
         assert_eq!(
             codes(
-                "aggregate T { scope s { x == y, }, transitions { s: A -> B where x requires y when s is A, }, }"
+                "aggregate T {\n    scope s { x == y }\n    transitions { s: A -> B where x requires y when s is A }\n}"
             ),
-            [("E0900", 1, 15)]
+            [("E0900", 2, 5)]
         );
         assert_eq!(
             codes("action T.a() where x and y requires z when s is A { }"),
@@ -2479,30 +2545,30 @@ mod tests {
 
     #[test]
     fn invariants_block() {
-        assert_eq!(codes("aggregate T { invariants {}, }"), [("E0100", 1, 27)]);
+        assert_eq!(codes("aggregate T { invariants {} }"), [("E0100", 1, 27)]);
         assert_eq!(
-            codes("aggregate T { invariants { true, }, }"),
+            codes("aggregate T { invariants { true } }"),
             [("E0100", 1, 28)]
         );
-        assert_eq!(codes("value T { invariants { ab: 1 > 0, }, }"), []);
+        assert_eq!(codes("value T { invariants { ab: 1 > 0 } }"), []);
         // The form before the block is an error of its own (§8.1).
         assert_eq!(
-            codes("aggregate T { invariant ab { true, }, }"),
+            codes("aggregate T { invariant ab { true } }"),
             [("E0102", 1, 15)]
         );
         assert_eq!(
-            codes("value T { invariant ab { 1 > 0, }, }"),
+            codes("value T { invariant ab { 1 > 0 } }"),
             [("E0102", 1, 11)]
         );
         assert_eq!(
-            codes("aggregate T { invariant ab { true, false, }, }"),
-            [("E0102", 1, 15), ("E0100", 1, 36)]
+            codes("aggregate T {\n    invariant ab {\n        true\n        false\n    }\n}"),
+            [("E0102", 2, 5), ("E0100", 4, 9)]
         );
     }
 
     #[test]
     fn actions() {
-        let text = "action Order.confirm(by: User, n: List<Int>,) when s is A {\n    s: A | B -> C { f := by, },\n    t: X -> Y,\n    n := m,\n    lines.append(line),\n}\n";
+        let text = "action Order.confirm(by: User, n: List<Int>,) when s is A {\n    s: A | B -> C { f := by }\n    t: X -> Y\n    n := m\n    lines.append(line)\n}\n";
         let (root, diagnostics) = parse_text(text);
         assert!(diagnostics.is_empty(), "{diagnostics:?}");
         assert_eq!(root.text().to_string(), text);
@@ -2514,7 +2580,7 @@ mod tests {
             assert!(kinds.contains(&kind), "{kind:?}");
         }
         assert_eq!(
-            codes("action O.p(c: C) new { c := c, s: A { x := y, }, t: B, }"),
+            codes("action O.p(c: C) new {\n    c := c\n    s: A { x := y }\n    t: B\n}"),
             []
         );
         assert_eq!(codes("action O.d() delete when s is A"), []);
@@ -2524,14 +2590,14 @@ mod tests {
         assert_eq!(codes("action O.p() new when s is A {}"), [("E0100", 1, 18)]);
         assert_eq!(codes("action O.d() delete {}"), [("E0100", 1, 21)]);
         assert_eq!(
-            codes("action O.d() { s: A -> , t := u, }"),
-            [("E0100", 1, 24)]
+            codes("action O.d() {\n    s: A ->\n    t := u\n}"),
+            [("E0100", 2, 12)]
         );
     }
 
     #[test]
     fn action_header_error_drops_action() {
-        let (root, _) = parse_text("action O.D() { s: A -> B, }");
+        let (root, _) = parse_text("action O.D() { s: A -> B }");
         let decl = root.children().next().unwrap();
         assert_eq!(decl.kind(), SyntaxKind::ActionDecl);
         assert!(decl.children().any(|n| n.kind() == SyntaxKind::Error));
@@ -2540,6 +2606,6 @@ mod tests {
 
     #[test]
     fn eof_inside_declaration() {
-        assert_eq!(codes("value T {\n    a: Int,\n"), [("E0100", 3, 1)]);
+        assert_eq!(codes("value T {\n    a: Int\n"), [("E0100", 3, 1)]);
     }
 }

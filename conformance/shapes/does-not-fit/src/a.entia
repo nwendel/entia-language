@@ -1,8 +1,8 @@
 function a(m: Money, c: Customer, n: Int, t: Thing): String {
-    let x := greeting(m),
-    let y := greeting(n),
-    let z := greeting("Ada"),
-    let w := tag(t),
-    let v := tag(c),
-    return greeting(c),
+    let x := greeting(m)
+    let y := greeting(n)
+    let z := greeting("Ada")
+    let w := tag(t)
+    let v := tag(c)
+    return greeting(c)
 }

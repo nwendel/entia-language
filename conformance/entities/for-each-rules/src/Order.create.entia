@@ -1,4 +1,4 @@
 action Order.create(lines: List<OrderLine>, tags: List<String>) new {
-    lines := lines,
-    tags := tags,
+    lines := lines
+    tags := tags
 }

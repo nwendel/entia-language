@@ -1,16 +1,16 @@
 action Order.bad(clerk: String) fails Late | Stuck {
     if lifecycle is Confirmed {
-        fail Late { by := nobody, },
+        fail Late { by := nobody }
     } else if fulfillment is Shipped {
-        fail Late { id := line.lineId, },
-    },
+        fail Late { id := line.lineId }
+    }
     for each line in lines {
         if line.status is Open {
-            fail Stuck { weight := line.weight, },
+            fail Stuck { weight := line.weight }
         } else if line.status is Picked {
-            fail Stuck { id := row.lineId, },
+            fail Stuck { id := row.lineId }
         } else if line.status is Shipped {
-            fail Stuck { by := clerk, by := clerk, },
-        },
-    },
+            fail Stuck { by := clerk, by := clerk }
+        }
+    }
 }

@@ -1,6 +1,6 @@
 action Order.twice(lineId: String, quantity: Int) {
-    lines[lineId].status: Open -> Picked,
-    lines[lineId].status: Picked -> Shipped,
-    lines[lineId].quantity := quantity,
-    lines[lineId].quantity := quantity,
+    lines[lineId].status: Open -> Picked
+    lines[lineId].status: Picked -> Shipped
+    lines[lineId].quantity := quantity
+    lines[lineId].quantity := quantity
 }

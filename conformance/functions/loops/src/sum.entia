@@ -1,7 +1,7 @@
 function sum(first: Int, last: Int): Int {
-    var total := 0,
+    var total := 0
     for each k in first to last {
-        total := total + k,
-    },
-    return total,
+        total := total + k
+    }
+    return total
 }

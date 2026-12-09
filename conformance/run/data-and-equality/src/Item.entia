@@ -1,11 +1,11 @@
 entity Item {
-    sku: Int key,
-    price: Money,
-    note: Option<String>,
+    sku: Int key
+    price: Money
+    note: Option<String>
 
     status: state {
-        Open {},
-        Held { reason: String, },
-        Done { reason: String, },
-    },
+        Open {}
+        Held { reason: String }
+        Done { reason: String }
+    }
 }

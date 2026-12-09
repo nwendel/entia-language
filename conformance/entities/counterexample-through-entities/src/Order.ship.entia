@@ -1,6 +1,6 @@
 action Order.ship() when lifecycle is Confirmed {
     for each line in lines {
-        line.status: Picked -> Shipped,
-    },
-    fulfillment: Pending -> Shipped,
+        line.status: Picked -> Shipped
+    }
+    fulfillment: Pending -> Shipped
 }

@@ -1,3 +1,3 @@
 function midOver(): Int {
-    return 9223372036854775807 + 1 - 5,
+    return 9223372036854775807 + 1 - 5
 }

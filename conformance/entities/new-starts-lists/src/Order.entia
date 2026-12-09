@@ -1,17 +1,17 @@
 aggregate Order {
-    lines: List<OrderLine>,
+    lines: List<OrderLine>
 
     lifecycle: state {
-        Draft {},
-        Confirmed {},
-    },
+        Draft {}
+        Confirmed {}
+    }
     fulfillment: state {
-        Pending {},
-        Shipped {},
-    },
+        Pending {}
+        Shipped {}
+    }
 
     invariants {
-        startsOpen: all lines.status is Open,
-        neverEmpty: any lines.status is Open,
-    },
+        startsOpen: all lines.status is Open
+        neverEmpty: any lines.status is Open
+    }
 }

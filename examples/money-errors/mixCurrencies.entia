@@ -1,11 +1,11 @@
 function mixCurrencies(): Money {
     let price := Money {
-        amount := 100,
-        currency := "SEK",
-    },
+        amount := 100
+        currency := "SEK"
+    }
     let fee := Money {
-        amount := 5,
-        currency := "EUR",
-    },
-    return add(price, fee),
+        amount := 5
+        currency := "EUR"
+    }
+    return add(price, fee)
 }

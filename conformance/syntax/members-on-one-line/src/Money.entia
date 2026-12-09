@@ -1,0 +1,4 @@
+value Money {
+    amount: Decimal, currency: String
+    note: String code: String
+}

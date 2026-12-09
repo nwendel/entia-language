@@ -1,5 +1,5 @@
 union Carrier {
-    PostNord {},
-    Dhl { account: String, },
-    Pickup {},
+    PostNord {}
+    Dhl { account: String }
+    Pickup {}
 }

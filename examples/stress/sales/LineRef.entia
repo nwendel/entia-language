@@ -4,8 +4,8 @@
 // bring back G1. So the reference is a plain (order, lineId) pair, untyped
 // as far as the checker knows.
 value LineRef {
-    order: Order,
-    lineId: String,
-    sku: Sku,
-    quantity: Int,
+    order: Order
+    lineId: String
+    sku: Sku
+    quantity: Int
 }

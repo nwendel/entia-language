@@ -218,7 +218,7 @@ pub struct FieldInit {
     pub param: Name,
 }
 
-/// `d: A | B -> C { field: param, }` (SPEC.md §7.12.3).
+/// `d: A | B -> C { field: param }` (SPEC.md §7.12.3).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Move {
     pub dimension: Name,
@@ -286,7 +286,7 @@ pub struct Payload {
     pub of: Option<Name>,
 }
 
-/// `fail Name { field: value, }`.
+/// `fail Name { field: value }`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Fail {
     pub name: Name,
@@ -341,7 +341,7 @@ pub struct Stmt {
     pub span: Span,
 }
 
-/// `d: State { field: param, }` in a `new` action (SPEC.md §7.12.4).
+/// `d: State { field: param }` in a `new` action (SPEC.md §7.12.4).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StartState {
     pub dimension: Name,
@@ -1769,7 +1769,7 @@ mod tests {
     #[test]
     fn lowers_an_aggregate() {
         let file = lower_text(
-            "aggregate Order {\n    n: List<Int> unique,\n    s: state { A {}, B { x: Int, }, },\n    transitions { s: A | B -> B when not (t is C) and true, },\n    invariants { ij: s is A implies false, },\n}\n",
+            "aggregate Order {\n    n: List<Int> unique\n    s: state { A {}, B { x: Int } }\n    transitions { s: A | B -> B when not (t is C) and true }\n    invariants { ij: s is A implies false }\n}\n",
         );
         let decl = file.decl.unwrap();
         assert_eq!(decl.kind, DeclKind::Aggregate);
@@ -1790,7 +1790,7 @@ mod tests {
     #[test]
     fn broken_members_are_dropped_and_recorded() {
         let file =
-            lower_text("aggregate T {\n    a Int,\n    s: state { A {}, b {}, },\n    c: Int,\n}");
+            lower_text("aggregate T {\n    a Int\n    s: state { A {}, b {} }\n    c: Int\n}");
         let decl = file.decl.unwrap();
         assert!(decl.has_broken_members);
         assert_eq!(decl.fields.len(), 1);
@@ -1801,7 +1801,7 @@ mod tests {
     #[test]
     fn wrong_class_name_is_not_declared() {
         assert_eq!(
-            lower_text("value money { a: Int, }").decl.unwrap().name,
+            lower_text("value money { a: Int }").decl.unwrap().name,
             None
         );
     }
@@ -1809,7 +1809,7 @@ mod tests {
     #[test]
     fn lowers_actions() {
         let file = lower_text(
-            "action Order.confirm(by: User) when p is A {\n    s: A | B -> C { f := by, },\n    n := by,\n    lines.append(by),\n}\n",
+            "action Order.confirm(by: User) when p is A {\n    s: A | B -> C { f := by }\n    n := by\n    lines.append(by)\n}\n",
         );
         let a = file.action.unwrap();
         assert_eq!(a.dotted_name(), "Order.confirm");
@@ -1824,7 +1824,7 @@ mod tests {
             &a.body[2].kind,
             StmtKind::Edit(FieldEdit::List { operation, .. }) if operation.text == "append"
         ));
-        let file = lower_text("action Order.place(c: C) new { c := c, s: A { x := c, }, }");
+        let file = lower_text("action Order.place(c: C) new { c := c, s: A { x := c } }");
         let a = file.action.unwrap();
         assert_eq!(a.kind, ActionKind::New);
         assert_eq!(a.inits[0].field.text, "c");
@@ -1839,7 +1839,7 @@ mod tests {
     #[test]
     fn lowers_lines_logic_and_failure() {
         let file = lower_text(
-            "action Order.ship(id: String) fails NotReady | Empty when no lines.status is Open {\n    lines[id].status: Open -> Picked,\n    lines[id].quantity := id,\n    for each line in lines where line.status is Picked {\n        line.status: Picked -> Shipped,\n        if line.status is Open { fail NotReady { lineId := line.lineId, by := id, }, },\n    },\n    if all lines.status is Shipped { s: A -> B, } else if s is C { fail Empty, } else { t: A -> B, },\n}\n",
+            "action Order.ship(id: String) fails NotReady | Empty when no lines.status is Open {\n    lines[id].status: Open -> Picked\n    lines[id].quantity := id\n    for each line in lines where line.status is Picked {\n        line.status: Picked -> Shipped\n        if line.status is Open { fail NotReady { lineId := line.lineId, by := id } }\n    }\n    if all lines.status is Shipped { s: A -> B } else if s is C { fail Empty } else { t: A -> B }\n}\n",
         );
         let a = file.action.unwrap();
         assert!(!a.has_broken_members);
@@ -1894,7 +1894,7 @@ mod tests {
         assert_eq!(a.body[0].span.start.column, 5);
         assert_eq!(a.body[0].span.end.column, 37);
 
-        let file = lower_text("value Line { id: String key, n: Int, s: state { A {}, }, }");
+        let file = lower_text("value Line { id: String key, n: Int, s: state { A {} } }");
         let decl = file.decl.unwrap();
         assert!(decl.fields[0].key.is_some() && decl.fields[1].key.is_none());
         assert_eq!(decl.dimensions.len(), 1);
@@ -1904,9 +1904,9 @@ mod tests {
     fn lowers_a_function() {
         let file = lower_text(
             "function demo(a: Int, b: Money): Money {\n\
-             let x := a + 2 * -3 - 1,\n\
-             let ok := not x = 1 and a <= 3 or b.amount <> 2 implies true,\n\
-             return add(b, Money { amount := 1, currency := \"SEK\", }) with { amount := 12.50, },\n}\n",
+             let x := a + 2 * -3 - 1\n\
+             let ok := not x = 1 and a <= 3 or b.amount <> 2 implies true\n\
+             return add(b, Money { amount := 1, currency := \"SEK\" }) with { amount := 12.50 }\n}\n",
         );
         let function = file.function.expect("a function");
         assert!(!function.has_broken_members);
@@ -1947,15 +1947,15 @@ mod tests {
 
     #[test]
     fn function_body_needs_one_result() {
-        let file = lower_text("function f(): Int {\n    let x := 1,\n}\n");
+        let file = lower_text("function f(): Int {\n    let x := 1\n}\n");
         assert!(file.function.expect("a function").has_broken_members);
         let file = lower_text(
-            "function f(n: Int): Int {\n    if n > 0 {\n        return 1,\n    } else {\n    },\n}\n",
+            "function f(n: Int): Int {\n    if n > 0 {\n        return 1\n    } else {\n    }\n}\n",
         );
         assert!(file.function.expect("a function").has_broken_members);
         let file = lower_text(
-            "function f(n: Int): Int {\n    var x := 0,\n    for each k in 1 to n {\n        \
-             invariants {\n            fine: x >= 0,\n        },\n        x := x + k,\n    },\n    return x,\n}\n",
+            "function f(n: Int): Int {\n    var x := 0\n    for each k in 1 to n {\n        \
+             invariants {\n            fine: x >= 0\n        }\n        x := x + k\n    }\n    return x\n}\n",
         );
         let function = file.function.expect("a function");
         assert!(!function.has_broken_members);
@@ -1965,7 +1965,7 @@ mod tests {
                 if invariants.len() == 1 && matches!(&body[..], [Statement::Assign { .. }])
         ));
         let file = lower_text(
-            "function f(n: Int): Int {\n    if n > 0 {\n        return 1,\n    } else if n < 0 {\n        return 2,\n    } else {\n        return 3,\n    },\n}\n",
+            "function f(n: Int): Int {\n    if n > 0 {\n        return 1\n    } else if n < 0 {\n        return 2\n    } else {\n        return 3\n    }\n}\n",
         );
         let function = file.function.expect("a function");
         assert!(!function.has_broken_members);
@@ -1974,7 +1974,7 @@ mod tests {
             [Statement::If { otherwise: Some(other), .. }]
                 if matches!(&other[..], [Statement::If { otherwise: Some(_), .. }])
         ));
-        let file = lower_text("function f(: Int {\n    return 1,\n}\n");
+        let file = lower_text("function f(: Int {\n    return 1\n}\n");
         assert!(file.function.is_none() && file.broken_function);
     }
 

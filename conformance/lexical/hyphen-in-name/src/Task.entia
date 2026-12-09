@@ -1,4 +1,4 @@
 aggregate Task {
-    lifecycle: state { Open {}, Done {}, },
-    invariants { always-true: true, },
+    lifecycle: state { Open {}, Done {} }
+    invariants { always-true: true }
 }

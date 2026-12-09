@@ -5,12 +5,12 @@ action Shipment.prepare(order: Order, warehouse: Warehouse, lines: List<LineRef>
     fails EmptyShipment | LineFromOtherOrder
 new {
     if lines.size() == 0 {
-        fail EmptyShipment {},
+        fail EmptyShipment {}
     } else if any line in lines: line.order != order { // GAP G6
-        fail LineFromOtherOrder {},
-    },
-    order := order,
-    warehouse := warehouse,
-    lines := lines,
-    carrier := carrier,
+        fail LineFromOtherOrder {}
+    }
+    order := order
+    warehouse := warehouse
+    lines := lines
+    carrier := carrier
 }

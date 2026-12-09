@@ -1,6 +1,6 @@
 function inList(m: Money): List<Money> {
     return [m, Money {
-        amount := m.amount - 1,
-        currency := m.currency,
-    }],
+        amount := m.amount - 1
+        currency := m.currency
+    }]
 }

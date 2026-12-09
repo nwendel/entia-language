@@ -1,59 +1,59 @@
 aggregate Order {
-    number: OrderNumber unique, // GAP G19: generated sequence; G22: unique on a value
-    customer: Customer,
-    currency: Currency,
-    shippingAddress: Address,
-    vatRate: Decimal,
+    number: OrderNumber unique // GAP G19: generated sequence; G22: unique on a value
+    customer: Customer
+    currency: Currency
+    shippingAddress: Address
+    vatRate: Decimal
 
     // Owned lines with their own state (SPEC 7.14, decided, E5).
-    lines: List<OrderLine>,
+    lines: List<OrderLine>
     // GAP G15: derived, recomputed on read.
-    total: Money := sumMoney(lines.map(line -> lineTotal(line.quantity, line.unitPrice, vatRate)), currency),
+    total: Money := sumMoney(lines.map(line -> lineTotal(line.quantity, line.unitPrice, vatRate)), currency)
 
     lifecycle: state {
-        Draft {},
-        Placed { placedAt: Instant, },
-        Confirmed { placedAt: Instant, confirmedAt: Instant, },
-        Completed { placedAt: Instant, completedAt: Instant, },
-        Cancelled { reason: CancelReason, cancelledAt: Instant, },
-    },
+        Draft {}
+        Placed { placedAt: Instant }
+        Confirmed { placedAt: Instant, confirmedAt: Instant }
+        Completed { placedAt: Instant, completedAt: Instant }
+        Cancelled { reason: CancelReason, cancelledAt: Instant }
+    }
     // GAP G1: this dimension MIRRORS payments.Payment.status. The two are
     // kept in step by events (G5); nothing relates them in a proof.
     payment: state {
-        Unpaid {},
-        Authorized { payment: Payment, },
-        Captured { payment: Payment, },
-        PartiallyRefunded { payment: Payment, },
-        Refunded { payment: Payment, },
-        Voided { payment: Payment, },
-    },
+        Unpaid {}
+        Authorized { payment: Payment }
+        Captured { payment: Payment }
+        PartiallyRefunded { payment: Payment }
+        Refunded { payment: Payment }
+        Voided { payment: Payment }
+    }
     // GAP G4: this dimension is a SUMMARY of the line states. Keeping it as
     // an independent dimension invites drift and spurious counterexamples;
     // see Order.shipLines.
     fulfillment: state {
-        NotStarted {},
-        Reserved {},
-        PartiallyShipped {},
-        Shipped {},
-        Delivered { deliveredAt: Instant, },
-    },
+        NotStarted {}
+        Reserved {}
+        PartiallyShipped {}
+        Shipped {}
+        Delivered { deliveredAt: Instant }
+    }
 
     // Tag invariants: what E2/E3 prove today.
     invariants {
-        draftIsUntouched: lifecycle is Draft implies payment is Unpaid and fulfillment is NotStarted,
-        noShippingUnpaid: fulfillment is PartiallyShipped | Shipped | Delivered implies payment is Captured | PartiallyRefunded | Refunded,
-        cancelledShipsNothing: lifecycle is Cancelled implies fulfillment is NotStarted,
-        cancelledHoldsNoMoney: lifecycle is Cancelled implies payment is Unpaid | Voided | Refunded,
-        completedIsDelivered: lifecycle is Completed implies fulfillment is Delivered,
+        draftIsUntouched: lifecycle is Draft implies payment is Unpaid and fulfillment is NotStarted
+        noShippingUnpaid: fulfillment is PartiallyShipped | Shipped | Delivered implies payment is Captured | PartiallyRefunded | Refunded
+        cancelledShipsNothing: lifecycle is Cancelled implies fulfillment is NotStarted
+        cancelledHoldsNoMoney: lifecycle is Cancelled implies payment is Unpaid | Voided | Refunded
+        completedIsDelivered: lifecycle is Completed implies fulfillment is Delivered
         // Quantifiers over line states (SPEC 7.14.5, capped counts).
-        shippedMeansNoOpenLines: fulfillment is Shipped | Delivered implies no lines.status is Open | Reserved,
-        cancelledReleasesLines: lifecycle is Cancelled implies no lines.status is Reserved,
-        placedHasLines: lifecycle is Placed | Confirmed implies any lines.status is Reserved | Shipped,
-    },
+        shippedMeansNoOpenLines: fulfillment is Shipped | Delivered implies no lines.status is Open | Reserved
+        cancelledReleasesLines: lifecycle is Cancelled implies no lines.status is Reserved
+        placedHasLines: lifecycle is Placed | Confirmed implies any lines.status is Reserved | Shipped
+    }
 
     // GAP G3: data rules over fields of lines. 7.14.5 quantifiers read tags
     // only; these need expressions (G6) and are not provable by the tag
     // checker.
-    rule positiveQuantities { all line in lines: line.quantity > 0, },
-    rule oneCurrency { all line in lines: line.unitPrice.currency == currency, },
+    rule positiveQuantities { all line in lines: line.quantity > 0 }
+    rule oneCurrency { all line in lines: line.unitPrice.currency == currency }
 }

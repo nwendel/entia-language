@@ -1,4 +1,4 @@
 action Order.ship() {
-    payment: Unpaid ->,
-    note := ,
+    payment: Unpaid ->
+    note :=
 }

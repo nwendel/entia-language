@@ -1,7 +1,7 @@
 function inRequires(n: Int): Int {
     requires {
-        positiveResult: positive(n) > 0,
-    },
+        positiveResult: positive(n) > 0
+    }
 
-    return n,
+    return n
 }

@@ -1,6 +1,6 @@
 function squareOf(n: Int): Square {
     return Square {
-        side := n,
-        area := n * n,
-    },
+        side := n
+        area := n * n
+    }
 }

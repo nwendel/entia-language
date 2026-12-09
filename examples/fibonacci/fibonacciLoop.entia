@@ -1,11 +1,11 @@
 function fibonacciLoop(n: Int): Int {
     requires {
-        notNegative: n >= 0,
-    },
+        notNegative: n >= 0
+    }
 
-    var a, b := 0, 1,
+    var a, b := 0, 1
     for each step in 1 to n {
-        a, b := b, a + b,
-    },
-    return a,
+        a, b := b, a + b
+    }
+    return a
 }

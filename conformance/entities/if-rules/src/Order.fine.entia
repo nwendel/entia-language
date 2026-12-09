@@ -1,9 +1,9 @@
 action Order.fine() {
     if lifecycle is Draft and no lines.status is Open {
-        lifecycle: Draft -> Confirmed,
+        lifecycle: Draft -> Confirmed
     } else if fulfillment is Pending {
-        fulfillment: Pending -> Shipped,
+        fulfillment: Pending -> Shipped
     } else {
-        lifecycle: Confirmed -> Draft,
-    },
+        lifecycle: Confirmed -> Draft
+    }
 }

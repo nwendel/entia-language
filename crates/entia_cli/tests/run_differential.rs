@@ -122,10 +122,10 @@ struct Gen<'g> {
 fn dim_decl(d: &Dim) -> String {
     let mut out = format!("    {}: state {{\n", d.name);
     for (name, why) in &d.states {
-        let fields = if *why { " why: String, " } else { "" };
-        let _ = writeln!(out, "        {name} {{{fields}}},");
+        let fields = if *why { " why: String " } else { "" };
+        let _ = writeln!(out, "        {name} {{{fields}}}");
     }
-    out.push_str("    },\n");
+    out.push_str("    }\n");
     out
 }
 
@@ -152,14 +152,14 @@ impl Gen<'_> {
             .collect()
     }
 
-    /// `d: A | B -> C { why: s, }`: the target's field is supplied, or
+    /// `d: A | B -> C { why: s }`: the target's field is supplied, or
     /// carried when every source has it (SPEC.md §7.12.3).
     fn mv(&mut self, prefix: &str, d: &Dim) -> String {
         let sources = self.rng.subset(d.states.len());
         let target = self.rng.below(d.states.len());
         let carries = sources.iter().all(|s| d.states[*s].1);
         let supply = if d.states[target].1 && !(carries && self.rng.chance(50)) {
-            " { why := s, }"
+            " { why := s }"
         } else {
             ""
         };
@@ -217,10 +217,10 @@ impl Gen<'_> {
         self.fail_count += 1;
         used.fails.push(name.clone());
         match (entity, self.rng.below(3)) {
-            (true, 0) => format!("fail {name} {{ id := x.id, qty := x.qty, }}"),
-            (true, 1) => format!("fail {name} {{ price := x.price, note := x.note, s := s, }}"),
+            (true, 0) => format!("fail {name} {{ id := x.id, qty := x.qty }}"),
+            (true, 1) => format!("fail {name} {{ price := x.price, note := x.note, s := s }}"),
             (_, 0) => format!("fail {name}"),
-            _ => format!("fail {name} {{ s := s, m := m, o := o, }}"),
+            _ => format!("fail {name} {{ s := s, m := m, o := o }}"),
         }
     }
 
@@ -242,13 +242,13 @@ impl Gen<'_> {
                     let d = self.rng.below(shape.entity_dims.len());
                     if dims.insert(d) {
                         let mv = self.mv("x.", &shape.entity_dims[d]);
-                        let _ = writeln!(out, "{indent}{mv},");
+                        let _ = writeln!(out, "{indent}{mv}");
                     }
                 }
                 2 => {
                     let (field, value) = self.entity_edit();
                     if fields.insert(field) {
-                        let _ = writeln!(out, "{indent}x.{field} := {value},");
+                        let _ = writeln!(out, "{indent}x.{field} := {value}");
                     }
                 }
                 3 | 4 if depth > 0 => {
@@ -261,13 +261,13 @@ impl Gen<'_> {
                         let _ = writeln!(out, "{indent}}} else {{");
                         out.push_str(&self.each_body(used, &mut d2, &mut f2, depth - 1, &inner));
                     }
-                    let _ = writeln!(out, "{indent}}},");
+                    let _ = writeln!(out, "{indent}}}");
                     dims.extend(d1.iter().chain(&d2));
                     fields.extend(f1.iter().chain(&f2));
                 }
                 5 if depth < 2 && self.rng.chance(40) => {
                     let fail = self.fail(used, true);
-                    let _ = writeln!(out, "{indent}{fail},");
+                    let _ = writeln!(out, "{indent}{fail}");
                     return out;
                 }
                 _ => {}
@@ -295,7 +295,7 @@ impl Gen<'_> {
                     if used.dims.insert(d) {
                         used.moved.insert(d);
                         let mv = self.mv("", &shape.dims[d]);
-                        let _ = writeln!(out, "{indent}{mv},");
+                        let _ = writeln!(out, "{indent}{mv}");
                     }
                 }
                 2 => {
@@ -307,7 +307,7 @@ impl Gen<'_> {
                         _ => ("price", "m"),
                     };
                     if used.fields.insert(field) {
-                        let _ = writeln!(out, "{indent}{field} := {value},");
+                        let _ = writeln!(out, "{indent}{field} := {value}");
                     }
                 }
                 3 => {
@@ -318,7 +318,7 @@ impl Gen<'_> {
                     };
                     let operation = self.rng.pick(&["append", "remove"]);
                     if used.fields.insert(field) {
-                        let _ = writeln!(out, "{indent}{field}.{operation}({value}),");
+                        let _ = writeln!(out, "{indent}{field}.{operation}({value})");
                     }
                 }
                 4 | 5 => {
@@ -335,12 +335,12 @@ impl Gen<'_> {
                                 let d = self.rng.below(shape.entity_dims.len());
                                 if used.keyed[at].1.insert(d) {
                                     let mv = self.mv(&format!("{list}[k]."), &shape.entity_dims[d]);
-                                    let _ = writeln!(out, "{indent}{mv},");
+                                    let _ = writeln!(out, "{indent}{mv}");
                                 }
                             } else {
                                 let (field, value) = self.entity_edit();
                                 if used.keyed[at].2.insert(field) {
-                                    let _ = writeln!(out, "{indent}{list}[k].{field} := {value},");
+                                    let _ = writeln!(out, "{indent}{list}[k].{field} := {value}");
                                 }
                             }
                         }
@@ -352,9 +352,9 @@ impl Gen<'_> {
                         used.lists.insert(l);
                         let list = shape.lists[l];
                         if self.rng.chance(50) {
-                            let _ = writeln!(out, "{indent}{list}.append(line),");
+                            let _ = writeln!(out, "{indent}{list}.append(line)");
                         } else {
-                            let _ = writeln!(out, "{indent}{list}.remove(k),");
+                            let _ = writeln!(out, "{indent}{list}.remove(k)");
                         }
                     }
                 }
@@ -377,7 +377,7 @@ impl Gen<'_> {
                             2,
                             &inner,
                         ));
-                        let _ = writeln!(out, "{indent}}},");
+                        let _ = writeln!(out, "{indent}}}");
                     }
                 }
                 9 | 10 if depth > 0 => {
@@ -398,13 +398,13 @@ impl Gen<'_> {
                         let mut branch = used.clone();
                         if self.rng.chance(25) {
                             let fail = self.fail(&mut branch, false);
-                            let _ = writeln!(out, "{inner}{fail},");
+                            let _ = writeln!(out, "{inner}{fail}");
                         } else {
                             out.push_str(&self.body(&mut branch, depth - 1, &inner, &[]));
                         }
                         branches.push(branch);
                     }
-                    let _ = writeln!(out, "{indent}}},");
+                    let _ = writeln!(out, "{indent}}}");
                     for branch in &branches {
                         used.merge(branch);
                     }
@@ -421,7 +421,7 @@ impl Gen<'_> {
                             .any(|l| !used.list_free(*l));
                     if !clash {
                         used.merge(&h.used);
-                        let _ = writeln!(out, "{indent}{}(s, n, d, m, line, o, k),", h.name);
+                        let _ = writeln!(out, "{indent}{}(s, n, d, m, line, o, k)", h.name);
                     }
                 }
                 _ => {}
@@ -483,7 +483,7 @@ const INTS: [&str; 5] = ["0", "1", "2", "1_000", "9223372036854775807"];
 
 fn money(rng: &mut Rng) -> String {
     format!(
-        "Money {{ amount := {}, currency := {}, }}",
+        "Money {{ amount := {}, currency := {} }}",
         rng.pick(&DECIMALS),
         rng.pick(&["\"EUR\"", "\"SEK\""])
     )
@@ -504,7 +504,7 @@ fn line(rng: &mut Rng, key: Key, k: usize) -> String {
         rng.pick(&TEXTS)
     };
     format!(
-        "Line {{ id := {}, qty := {}, note := {note}, price := {}, limit := {}, }}",
+        "Line {{ id := {}, qty := {}, note := {note}, price := {}, limit := {} }}",
         key_literal(rng, key, k),
         rng.pick(&INTS),
         rng.pick(&DECIMALS),
@@ -527,7 +527,7 @@ fn list_of(rng: &mut Rng, from: &[&str]) -> String {
 fn write_command(dir: &Path, name: &str, members: &[String]) {
     let mut text = format!("command {name}() {{\n");
     for member in members {
-        let _ = writeln!(text, "    {member},");
+        let _ = writeln!(text, "    {member}");
     }
     text.push_str("}\n");
     std::fs::write(dir.join(format!("{name}.entia")), text).expect("writes");
@@ -559,11 +559,11 @@ fn program(rng: &mut Rng, dir: &Path) -> Vec<(String, Vec<String>)> {
     };
     write(
         "Money",
-        "value Money {\n    amount: Decimal,\n    currency: String,\n}\n".to_string(),
+        "value Money {\n    amount: Decimal\n    currency: String\n}\n".to_string(),
     );
     let key = key_type(shape.key);
     let mut entity = format!(
-        "entity Line {{\n    id: {key} key,\n    qty: Int,\n    note: Option<String>,\n    price: Decimal,\n    limit: Option<Int>,\n"
+        "entity Line {{\n    id: {key} key\n    qty: Int\n    note: Option<String>\n    price: Decimal\n    limit: Option<Int>\n"
     );
     for d in &shape.entity_dims {
         entity.push('\n');
@@ -571,9 +571,9 @@ fn program(rng: &mut Rng, dir: &Path) -> Vec<(String, Vec<String>)> {
     }
     entity.push_str("}\n");
     write("Line", entity);
-    let mut aggregate = "aggregate Agg {\n    title: String,\n    total: Decimal,\n    limit: Option<Int>,\n    tags: List<String>,\n    amounts: List<Decimal>,\n    price: Money,\n    friend: Option<Agg>,\n".to_string();
+    let mut aggregate = "aggregate Agg {\n    title: String\n    total: Decimal\n    limit: Option<Int>\n    tags: List<String>\n    amounts: List<Decimal>\n    price: Money\n    friend: Option<Agg>\n".to_string();
     for list in &shape.lists {
-        let _ = writeln!(aggregate, "    {list}: List<Line>,");
+        let _ = writeln!(aggregate, "    {list}: List<Line>");
     }
     for d in &shape.dims {
         aggregate.push('\n');
@@ -587,15 +587,15 @@ fn program(rng: &mut Rng, dir: &Path) -> Vec<(String, Vec<String>)> {
     for list in &shape.lists {
         let _ = write!(create, ", {list}: List<Line>");
     }
-    create.push_str(") new {\n    title := title,\n    total := total,\n    limit := limit,\n    tags := tags,\n    amounts := amounts,\n    price := price,\n    friend := friend,\n");
+    create.push_str(") new {\n    title := title\n    total := total\n    limit := limit\n    tags := tags\n    amounts := amounts\n    price := price\n    friend := friend\n");
     for list in &shape.lists {
-        let _ = writeln!(create, "    {list} := {list},");
+        let _ = writeln!(create, "    {list} := {list}");
     }
     for d in &shape.dims {
         if rng.chance(40) {
             let (state, why) = &d.states[rng.below(d.states.len())];
-            let supply = if *why { " { why := title, }" } else { "" };
-            let _ = writeln!(create, "    {}: {state}{supply},", d.name);
+            let supply = if *why { " { why := title }" } else { "" };
+            let _ = writeln!(create, "    {}: {state}{supply}", d.name);
         }
     }
     create.push_str("}\n");

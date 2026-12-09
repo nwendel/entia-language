@@ -1,7 +1,7 @@
 function answer(): Int {
     requires {
-        always: true,
-    },
+        always: true
+    }
 
-    return 42,
+    return 42
 }

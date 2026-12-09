@@ -1,13 +1,13 @@
 aggregate Task {
     lifecycle: state {
         Open {
-        },
+        }
         Done {
-        },
-    },
-    notes: List<Note>,
+        }
+    }
+    notes: List<Note>
 
     invariant known {
-        lifecycle is Open | Done,
-    },
+        lifecycle is Open | Done
+    }
 }

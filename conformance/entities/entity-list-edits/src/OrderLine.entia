@@ -1,11 +1,11 @@
 entity OrderLine {
-    lineId: String key,
-    notes: List<String>,
+    lineId: String key
+    notes: List<String>
 
     status: state {
         Open {
-        },
+        }
         Picked {
-        },
-    },
+        }
+    }
 }

@@ -1,7 +1,7 @@
 function loop(n: Int): Int {
     requires {
-        again: loop(n) > 0,
-    },
+        again: loop(n) > 0
+    }
 
-    return n,
+    return n
 }

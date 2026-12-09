@@ -1,4 +1,4 @@
 event RefundRequested {
-    payment: Payment,
-    refundId: String,
+    payment: Payment
+    refundId: String
 }

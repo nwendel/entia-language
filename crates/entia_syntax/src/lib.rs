@@ -33,12 +33,12 @@ impl ParsedFile {
     }
 
     /// The canonical text of the file (SPEC.md §8), or `None` when it has a
-    /// lexical or syntax diagnostic other than `E0101 missing-trailing-comma`,
-    /// whose commas the formatter adds, and `E0102 old-invariant-form`,
+    /// lexical or syntax diagnostic other than `E0103 comma-after-member`,
+    /// whose commas the formatter drops, and `E0102 old-invariant-form`,
     /// which the formatter rewrites (§8.1).
     pub fn formatted(&self) -> Option<String> {
         let rewritten = [
-            entia_diagnostics::Code::MissingTrailingComma.id(),
+            entia_diagnostics::Code::CommaAfterMember.id(),
             entia_diagnostics::Code::OldInvariantForm.id(),
         ];
         self.diagnostics

@@ -1,9 +1,9 @@
 function invariantType(): Int {
     for each k in 1 to 3 {
         invariants {
-            count: k + 1,
-            count: true,
-        },
-    },
-    return 1,
+            count: k + 1
+            count: true
+        }
+    }
+    return 1
 }

@@ -1,5 +1,5 @@
 private action Order.pickAll() {
     for each line in lines {
-        line.status: Open -> Picked,
-    },
+        line.status: Open -> Picked
+    }
 }

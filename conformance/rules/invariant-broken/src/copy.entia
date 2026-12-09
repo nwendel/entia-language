@@ -1,5 +1,5 @@
 function copy(m: Money, by: Decimal): Money {
     return m with {
-        amount := m.amount - by,
-    },
+        amount := m.amount - by
+    }
 }

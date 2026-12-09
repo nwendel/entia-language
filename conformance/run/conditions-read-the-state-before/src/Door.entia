@@ -1,16 +1,16 @@
 aggregate Door {
-    name: String,
+    name: String
 
     lock: state {
-        Open {},
-        Locked {},
-    },
+        Open {}
+        Locked {}
+    }
     alarm: state {
-        Off {},
-        On { code: String, },
-    },
+        Off {}
+        On { code: String }
+    }
     power: state {
-        Mains {},
-        Battery {},
-    },
+        Mains {}
+        Battery {}
+    }
 }

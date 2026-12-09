@@ -1,12 +1,12 @@
 action Order.settle() when lifecycle is Confirmed {
     if no lines.status is Open {
         for each line in lines {
-            line.status: Picked -> Shipped,
-        },
-        fulfillment: Pending -> Shipped,
+            line.status: Picked -> Shipped
+        }
+        fulfillment: Pending -> Shipped
     } else {
         for each line in lines {
-            line.status: Open -> Cancelled,
-        },
-    },
+            line.status: Open -> Cancelled
+        }
+    }
 }

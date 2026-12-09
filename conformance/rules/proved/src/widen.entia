@@ -1,10 +1,10 @@
 function widen(r: Range, by: Int): Range {
     requires {
-        grows: by >= 0,
-        lowNotNegative: r.low >= 0,
-    },
+        grows: by >= 0
+        lowNotNegative: r.low >= 0
+    }
 
     return r with {
-        high := r.high + by,
-    },
+        high := r.high + by
+    }
 }

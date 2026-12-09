@@ -1,8 +1,8 @@
 aggregate Person {
-    name: String,
-    name: String,
+    name: String
+    name: String
     membership: state {
-        Guest {},
-        Member { since: Date, since: Date, },
-    },
+        Guest {}
+        Member { since: Date, since: Date }
+    }
 }

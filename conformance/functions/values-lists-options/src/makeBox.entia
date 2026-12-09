@@ -1,19 +1,19 @@
 function makeBox(): Box {
     let m := Money {
-        amount := 2,
-        currency := "SEK",
-    },
+        amount := 2
+        currency := "SEK"
+    }
     return Box {
         items := [m, m with {
-            amount := m.amount * 2,
-        }],
-        note := "hi",
-        count := 3,
-        open := 1 < 2,
-        limit := none,
-        on := "2026-12-08",
+            amount := m.amount * 2
+        }]
+        note := "hi"
+        count := 3
+        open := 1 < 2
+        limit := none
+        on := "2026-12-08"
     } with {
-        limit := 5,
-        count := 4,
-    },
+        limit := 5
+        count := 4
+    }
 }

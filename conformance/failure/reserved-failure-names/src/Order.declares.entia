@@ -1,6 +1,6 @@
 action Order.declares() fails NotFound | Late {
     if lifecycle is Confirmed {
-        fail Late,
-    },
-    lifecycle: Draft -> Confirmed,
+        fail Late
+    }
+    lifecycle: Draft -> Confirmed
 }

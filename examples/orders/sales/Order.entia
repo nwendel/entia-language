@@ -1,28 +1,28 @@
 aggregate Order {
-    number: String,
-    note: Option<String>,
-    tags: List<String>,
-    lines: List<OrderLine>,
+    number: String
+    note: Option<String>
+    tags: List<String>
+    lines: List<OrderLine>
 
     lifecycle: state {
         Draft {
-        },
+        }
         Confirmed {
-            confirmedAt: Instant,
-        },
+            confirmedAt: Instant
+        }
         Cancelled {
-            reason: String,
-            confirmedAt: Option<Instant>,
-        },
-    },
+            reason: String
+            confirmedAt: Option<Instant>
+        }
+    }
     fulfillment: state {
         Pending {
-        },
+        }
         Shipped {
-        },
-    },
+        }
+    }
 
     invariants {
-        shippedMeansLinesDone: fulfillment is Shipped implies all lines.status is Shipped | Cancelled,
-    },
+        shippedMeansLinesDone: fulfillment is Shipped implies all lines.status is Shipped | Cancelled
+    }
 }

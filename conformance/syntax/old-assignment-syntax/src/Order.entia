@@ -1,13 +1,13 @@
 aggregate Order {
-    number: String,
-    note: String,
-    lines: List<Line>,
+    number: String
+    note: String
+    lines: List<Line>
 
     lifecycle: state {
         Draft {
-        },
+        }
         Placed {
-            at: String,
-        },
-    },
+            at: String
+        }
+    }
 }

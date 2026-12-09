@@ -1,9 +1,9 @@
 entity Parcel {
-    parcelId: String key,
+    parcelId: String key
 
     status: state {
-        Packed {},
-        Sent {},
-        Lost {},
-    },
+        Packed {}
+        Sent {}
+        Lost {}
+    }
 }

@@ -1,7 +1,7 @@
 aggregate Order {
-    private: Bool,
+    private: Bool
     lifecycle: state {
-        Open {},
-        Closed {},
-    },
+        Open {}
+        Closed {}
+    }
 }

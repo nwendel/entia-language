@@ -1,3 +1,3 @@
 function f(): Int {
-    return duble(1) + missing(),
+    return duble(1) + missing()
 }

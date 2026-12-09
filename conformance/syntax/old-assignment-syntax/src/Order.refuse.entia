@@ -1,5 +1,5 @@
 action Order.refuse(at: String) fails Refused {
     fail Refused {
-        at: at,
-    },
+        at: at
+    }
 }

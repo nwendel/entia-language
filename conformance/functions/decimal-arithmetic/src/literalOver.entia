@@ -1,4 +1,4 @@
 function literalOver(): Decimal {
-    let big := 12345678901234567890.5,
-    return big + 1,
+    let big := 12345678901234567890.5
+    return big + 1
 }

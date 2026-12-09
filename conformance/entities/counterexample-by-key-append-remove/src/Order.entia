@@ -1,17 +1,17 @@
 aggregate Order {
-    lines: List<OrderLine>,
+    lines: List<OrderLine>
 
     lifecycle: state {
-        Draft {},
-        Confirmed {},
-    },
+        Draft {}
+        Confirmed {}
+    }
     fulfillment: state {
-        Pending {},
-        Shipped {},
-    },
+        Pending {}
+        Shipped {}
+    }
 
     invariants {
-        neverPickedInDraft: lifecycle is Draft implies no lines.status is Picked,
-        neverEmptyAgain: lifecycle is Confirmed implies any lines.status is Open | Picked,
-    },
+        neverPickedInDraft: lifecycle is Draft implies no lines.status is Picked
+        neverEmptyAgain: lifecycle is Confirmed implies any lines.status is Open | Picked
+    }
 }

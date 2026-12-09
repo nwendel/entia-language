@@ -1,3 +1,3 @@
 action Customer.register(name: String) new {
-    name := name,
+    name := name
 }

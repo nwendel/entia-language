@@ -1,5 +1,5 @@
 action Order.onData(quantity: Int) {
     if quantity > 0 {
-        lifecycle: Draft -> Confirmed,
-    },
+        lifecycle: Draft -> Confirmed
+    }
 }

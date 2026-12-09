@@ -1,5 +1,5 @@
 function sumOfSquares(a: Int, b: Int): Int {
-    let x := square(a),
-    let y := square(b),
-    return x + y,
+    let x := square(a)
+    let y := square(b)
+    return x + y
 }

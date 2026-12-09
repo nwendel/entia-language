@@ -1,6 +1,6 @@
 command itemHeld() {
-    let ann := Customer.register("Ann", true),
-    let cart := Cart.open(ann, none, none, none, [], [], [], [], [Item { sku := 1, price := Money { amount := 1, currency := "EUR", }, note := none, }, Item { sku := 2, price := Money { amount := 2.5, currency := "EUR", }, note := none, }]),
-    cart.hold(2, "why"),
-    cart.checkAll(),
+    let ann := Customer.register("Ann", true)
+    let cart := Cart.open(ann, none, none, none, [], [], [], [], [Item { sku := 1, price := Money { amount := 1, currency := "EUR" }, note := none }, Item { sku := 2, price := Money { amount := 2.5, currency := "EUR" }, note := none }])
+    cart.hold(2, "why")
+    cart.checkAll()
 }

@@ -1,3 +1,3 @@
 shape Right {
-    name: String,
+    name: String
 }

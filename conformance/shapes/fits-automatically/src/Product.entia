@@ -1,5 +1,5 @@
 value Product {
-    price: Money,
-    sku: String,
-    name: String,
+    price: Money
+    sku: String
+    name: String
 }

@@ -1,3 +1,3 @@
 function bigLiteral(): Decimal {
-    return 12345678901234567890.5,
+    return 12345678901234567890.5
 }

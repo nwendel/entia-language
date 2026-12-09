@@ -1,6 +1,6 @@
 function upTo(from: Int, to: Int): Int {
     if from >= to {
-        return 0,
-    },
-    return from + upTo(from + 1, to),
+        return 0
+    }
+    return from + upTo(from + 1, to)
 }

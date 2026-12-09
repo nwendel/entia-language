@@ -3,10 +3,10 @@
 // hand (as SPEC 7.15.3 does for actions) is explicit but drifts; inferring
 // it makes the wire contract implicit.
 union PlaceOrderFailure {
-    NotFound {},
-    NotYourOrder {},
-    NotEnabled {}, // built-in (7.15.1): e.g. Order.place on an order with no Open line
-    OutOfStock { sku: Sku, requested: Int, available: Int, },
-    InvalidQuantity { quantity: Int, },
-    ConcurrencyConflict {}, // GAP G18: two customers took the last unit
+    NotFound {}
+    NotYourOrder {}
+    NotEnabled {} // built-in (7.15.1): e.g. Order.place on an order with no Open line
+    OutOfStock { sku: Sku, requested: Int, available: Int }
+    InvalidQuantity { quantity: Int }
+    ConcurrencyConflict {} // GAP G18: two customers took the last unit
 }

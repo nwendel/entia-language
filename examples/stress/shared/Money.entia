@@ -2,6 +2,6 @@
 // GAP G9: no arithmetic on values (no operator overloading), so every sum is
 // a call like `addMoney(a, b)?` that can fail on a currency mismatch.
 value Money {
-    amount: Decimal,
-    currency: Currency,
+    amount: Decimal
+    currency: Currency
 }

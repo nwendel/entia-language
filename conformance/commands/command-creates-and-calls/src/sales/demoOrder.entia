@@ -1,7 +1,7 @@
 command demoOrder() {
-    let ann := Customer.register("Ann"),
-    let order := Order.create("A-1001", none, [OrderLine { lineId := "L1", quantity := 3, }, OrderLine { lineId := "L2", quantity := 1, }]),
-    order.assign(ann),
-    order.place("2026-11-30"),
-    order.pickLine("L1"),
+    let ann := Customer.register("Ann")
+    let order := Order.create("A-1001", none, [OrderLine { lineId := "L1", quantity := 3 }, OrderLine { lineId := "L2", quantity := 1 }])
+    order.assign(ann)
+    order.place("2026-11-30")
+    order.pickLine("L1")
 }

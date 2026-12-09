@@ -299,14 +299,14 @@ pub enum Expr {
     Implies(Box<Expr>, Box<Expr>),
 }
 
-/// `requires name: expression,` (SPEC.md §7.19.2).
+/// `requires name: expression` (SPEC.md §7.19.2).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Requires {
     pub name: String,
     pub expr: Expr,
 }
 
-/// `invariant name { expression, }` of a loop (SPEC.md §7.19.7).
+/// `invariant name { expression }` of a loop (SPEC.md §7.19.7).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct LoopInvariant {
     pub name: String,

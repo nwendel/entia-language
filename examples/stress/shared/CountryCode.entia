@@ -1,6 +1,6 @@
 // GAP G22: a value whose only content is a constrained String. There is no
 // way to say "two upper-case letters" so that construction is checked once.
 value CountryCode {
-    code: String,
-    rule twoLetters { matches(code, "[A-Z]{2}"), },
+    code: String
+    rule twoLetters { matches(code, "[A-Z]{2}") }
 }

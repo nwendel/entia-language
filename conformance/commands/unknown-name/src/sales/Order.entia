@@ -1,11 +1,11 @@
 aggregate Order {
-    number: String,
-    customer: Option<Customer>,
-    lines: List<OrderLine>,
+    number: String
+    customer: Option<Customer>
+    lines: List<OrderLine>
 
     lifecycle: state {
-        Draft {},
-        Placed { placedOn: Date, },
-        Cancelled {},
-    },
+        Draft {}
+        Placed { placedOn: Date }
+        Cancelled {}
+    }
 }

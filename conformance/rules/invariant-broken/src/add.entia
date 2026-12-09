@@ -1,10 +1,10 @@
 function add(a: Money, b: Money): Money {
     requires {
-        sameCurrency: a.currency = b.currency,
-    },
+        sameCurrency: a.currency = b.currency
+    }
 
     return Money {
-        amount := a.amount + b.amount,
-        currency := a.currency,
-    },
+        amount := a.amount + b.amount
+        currency := a.currency
+    }
 }

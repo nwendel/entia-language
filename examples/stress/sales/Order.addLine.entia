@@ -3,9 +3,9 @@
 // GAP G6: both checks are data conditions.
 action Order.addLine(line: OrderLine) fails InvalidQuantity | CurrencyMismatch when lifecycle is Draft {
     if line.quantity <= 0 {
-        fail InvalidQuantity { quantity := line.quantity, },
+        fail InvalidQuantity { quantity := line.quantity }
     } else if line.unitPrice.currency != currency {
-        fail CurrencyMismatch { left := currency, right := line.unitPrice.currency, },
-    },
-    lines.append(line),
+        fail CurrencyMismatch { left := currency, right := line.unitPrice.currency }
+    }
+    lines.append(line)
 }

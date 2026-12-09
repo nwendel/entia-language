@@ -707,7 +707,10 @@ fn run_fix(args: &[String]) -> Result<bool, String> {
     let fixes: Vec<(&str, &entia_diagnostics::Fix)> = front
         .diagnostics
         .iter()
-        .filter(|d| d.code == entia_diagnostics::Code::TransitionsRemoved.id())
+        .filter(|d| {
+            d.code == entia_diagnostics::Code::TransitionsRemoved.id()
+                || d.code == entia_diagnostics::Code::CommaAfterMember.id()
+        })
         .filter_map(|d| Some((d.file.as_str(), d.fix.as_ref()?)))
         .collect();
     for (_, fix) in &fixes {

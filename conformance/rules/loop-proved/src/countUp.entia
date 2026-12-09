@@ -1,14 +1,14 @@
 function countUp(n: Int): Stock {
-    var seen := 0,
+    var seen := 0
     for each k in 1 to n {
         invariants {
-            counted: seen = k,
-            positive: seen >= 0,
-        },
+            counted: seen = k
+            positive: seen >= 0
+        }
 
-        seen := seen + 1,
-    },
+        seen := seen + 1
+    }
     return Stock {
-        count := seen,
-    },
+        count := seen
+    }
 }

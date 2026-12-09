@@ -1,3 +1,3 @@
 aggregate Wallet {
-    balance: Money,
+    balance: Money
 }

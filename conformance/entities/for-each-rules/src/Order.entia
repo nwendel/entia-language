@@ -1,9 +1,9 @@
 aggregate Order {
-    lines: List<OrderLine>,
-    tags: List<String>,
+    lines: List<OrderLine>
+    tags: List<String>
 
     lifecycle: state {
-        Draft {},
-        Confirmed {},
-    },
+        Draft {}
+        Confirmed {}
+    }
 }

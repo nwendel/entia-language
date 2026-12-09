@@ -1,8 +1,8 @@
 function late(n: Int): Int {
-    let m := n,
+    let m := n
     requires {
-        positive: n > 0,
-    },
+        positive: n > 0
+    }
 
-    return m,
+    return m
 }

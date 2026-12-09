@@ -1,8 +1,8 @@
 value Money {
-    amount: Decimal,
-    currency: String,
+    amount: Decimal
+    currency: String
 
     invariants {
-        notNegative: amount >= 0,
-    },
+        notNegative: amount >= 0
+    }
 }

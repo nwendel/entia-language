@@ -1,6 +1,6 @@
 command pickedTwice() {
-    let order := Order.create("A-1001", [OrderLine { lineId := "L1", quantity := 3, }, OrderLine { lineId := "L2", quantity := 1, }], ["web"], none),
-    order.confirm("2026-11-30T10:00:00Z"),
-    order.pickLine("L1"),
-    order.pickLine("L1"),
+    let order := Order.create("A-1001", [OrderLine { lineId := "L1", quantity := 3 }, OrderLine { lineId := "L2", quantity := 1 }], ["web"], none)
+    order.confirm("2026-11-30T10:00:00Z")
+    order.pickLine("L1")
+    order.pickLine("L1")
 }

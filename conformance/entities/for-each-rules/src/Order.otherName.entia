@@ -1,5 +1,5 @@
 action Order.otherName() {
     for each line in lines {
-        row.status: Open -> Picked,
-    },
+        row.status: Open -> Picked
+    }
 }

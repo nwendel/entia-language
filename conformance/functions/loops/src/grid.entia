@@ -1,9 +1,9 @@
 function grid(rows: Int): Int {
-    var cells := 0,
+    var cells := 0
     for each row in 1 to rows {
         for each column in 1 to row {
-            cells := cells + 1,
-        },
-    },
-    return cells,
+            cells := cells + 1
+        }
+    }
+    return cells
 }

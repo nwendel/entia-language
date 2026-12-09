@@ -1,7 +1,7 @@
 shape Staged {
-    name: String,
+    name: String
 
     phase: state {
-        On {},
-    },
+        On {}
+    }
 }

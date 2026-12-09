@@ -1,48 +1,48 @@
 /// The showcase aggregate: three state dimensions and a cross-dimension invariant.
 aggregate Order {
-    number: String unique,
-    customer: Customer,
-    lines: List<OrderLine>,
-    note: Option<String>,
+    number: String unique
+    customer: Customer
+    lines: List<OrderLine>
+    note: Option<String>
 
     lifecycle: state {
         Draft {
-        },
+        }
         Placed {
-            placement: Placement,
-        },
+            placement: Placement
+        }
         Confirmed {
-            placement: Placement,
-            confirmedAt: Instant,
-        },
+            placement: Placement
+            confirmedAt: Instant
+        }
         Cancelled {
-            placement: Placement,
-            reason: String,
-        },
-    },
+            placement: Placement
+            reason: String
+        }
+    }
     payment: state {
         Unpaid {
-        },
+        }
         Captured {
-            capturedAt: Instant,
-        },
+            capturedAt: Instant
+        }
         Refunded {
-            refundedAt: Instant,
-        },
-    },
+            refundedAt: Instant
+        }
+    }
     fulfillment: state {
         NotShipped {
-        },
+        }
         Shipped {
-            shippedAt: Date,
-        },
+            shippedAt: Date
+        }
         Delivered {
-            deliveredAt: Date,
-        },
-    },
+            deliveredAt: Date
+        }
+    }
 
     invariants {
-        noShippingCancelled: not (fulfillment is Shipped | Delivered and lifecycle is Cancelled),
-        shippedMeansPaid: fulfillment is Shipped | Delivered implies payment is Captured,
-    },
+        noShippingCancelled: not (fulfillment is Shipped | Delivered and lifecycle is Cancelled)
+        shippedMeansPaid: fulfillment is Shipped | Delivered implies payment is Captured
+    }
 }

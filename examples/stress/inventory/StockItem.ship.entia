@@ -1,8 +1,8 @@
 // Goods leave the building: both counters go down together.
 action StockItem.ship(quantity: Int) fails InvalidQuantity {
     if quantity <= 0 or quantity > reserved {
-        fail InvalidQuantity { quantity := quantity, },
-    },
-    onHand := onHand - quantity,
-    reserved := reserved - quantity,
+        fail InvalidQuantity { quantity := quantity }
+    }
+    onHand := onHand - quantity
+    reserved := reserved - quantity
 }

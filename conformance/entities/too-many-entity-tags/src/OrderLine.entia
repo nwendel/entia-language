@@ -1,13 +1,13 @@
 entity OrderLine {
-    lineId: String key,
+    lineId: String key
 
     status: state {
-        Open {},
-        Picked {},
-        Shipped {},
-    },
+        Open {}
+        Picked {}
+        Shipped {}
+    }
     payment: state {
-        Unpaid {},
-        Paid {},
-    },
+        Unpaid {}
+        Paid {}
+    }
 }

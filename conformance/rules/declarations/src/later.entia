@@ -1,8 +1,8 @@
 function later(n: Int): Int {
     requires {
-        positive: m > 0,
-    },
+        positive: m > 0
+    }
 
-    let m := n,
-    return m,
+    let m := n
+    return m
 }

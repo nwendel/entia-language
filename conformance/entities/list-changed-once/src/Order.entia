@@ -1,12 +1,12 @@
 aggregate Order {
-    lines: List<OrderLine>,
+    lines: List<OrderLine>
 
     lifecycle: state {
-        Draft {},
-        Confirmed {},
-    },
+        Draft {}
+        Confirmed {}
+    }
     fulfillment: state {
-        Pending {},
-        Shipped {},
-    },
+        Pending {}
+        Shipped {}
+    }
 }

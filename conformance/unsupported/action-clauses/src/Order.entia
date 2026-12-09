@@ -1,4 +1,4 @@
 aggregate Order {
-    lifecycle: state { Draft {}, Placed {}, },
-    payment: state { Unpaid {}, Paid {}, },
+    lifecycle: state { Draft {}, Placed {} }
+    payment: state { Unpaid {}, Paid {} }
 }

@@ -1,7 +1,7 @@
 union RefundFailure {
-    NotFound {},
-    CurrencyMismatch { left: Currency, right: Currency, },
-    InvalidAmount { amount: Money, },
-    RefundExceedsCapture { requested: Money, refundable: Money, },
-    NotEnabled {}, // built-in (7.15.1)
+    NotFound {}
+    CurrencyMismatch { left: Currency, right: Currency }
+    InvalidAmount { amount: Money }
+    RefundExceedsCapture { requested: Money, refundable: Money }
+    NotEnabled {} // built-in (7.15.1)
 }

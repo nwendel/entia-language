@@ -1,6 +1,6 @@
 action Order.cancel(reason: String) {
-    lifecycle: Placed -> Cancelled { reason := reason, },
-    fulfillment: Picking -> Stopped { note := reason, },
-    stopFulfillment(reason),
-    remark(reason),
+    lifecycle: Placed -> Cancelled { reason := reason }
+    fulfillment: Picking -> Stopped { note := reason }
+    stopFulfillment(reason)
+    remark(reason)
 }

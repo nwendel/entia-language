@@ -1,6 +1,6 @@
 function grows(n: Int): Int {
     if n > 100 {
-        return n,
-    },
-    return grows(n - 1),
+        return n
+    }
+    return grows(n - 1)
 }

@@ -1,6 +1,6 @@
 aggregate Order {
-    in commerce,
-    lifecycle: state { Draft {}, Placed {}, },
-    audit full,
-    total: Mony,
+    in commerce
+    lifecycle: state { Draft {}, Placed {} }
+    audit full
+    total: Mony
 }

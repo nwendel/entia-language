@@ -1,11 +1,11 @@
 function wrongStart(n: Int): Int {
-    var seen := 1,
+    var seen := 1
     for each k in 1 to n {
         invariants {
-            counted: seen = k,
-        },
+            counted: seen = k
+        }
 
-        seen := seen + 1,
-    },
-    return seen,
+        seen := seen + 1
+    }
+    return seen
 }

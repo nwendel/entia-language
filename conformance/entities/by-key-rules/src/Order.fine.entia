@@ -1,4 +1,4 @@
 action Order.fine(lineId: String, quantity: Int) {
-    lines[lineId].status: Open -> Picked,
-    lines[lineId].quantity := quantity,
+    lines[lineId].status: Open -> Picked
+    lines[lineId].quantity := quantity
 }

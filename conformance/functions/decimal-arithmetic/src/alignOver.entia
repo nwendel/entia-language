@@ -1,4 +1,4 @@
 function alignOver(): Decimal {
-    let big := 1000000000000000000.5,
-    return big + 0.01,
+    let big := 1000000000000000000.5
+    return big + 0.01
 }

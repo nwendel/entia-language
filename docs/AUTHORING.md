@@ -15,7 +15,7 @@ with the milestone that implements it.
 - Run `entia check <dir> --format json` after every edit. Fix the first
   error first; later ones are often caused by it. Many diagnostics carry a
   `fix` with exact replacement edits (misspelled type, wrong name casing,
-  missing comma): apply it rather than guessing.
+  a `,` left at the end of a line): apply it rather than guessing.
 - Run `entia format <dir>` after editing; never hand-tune layout. It refuses
   files that have syntax errors, so check first. `entia format --check <dir>`
   lists files that are not in the canonical layout.
@@ -24,13 +24,13 @@ with the milestone that implements it.
 
 ```
 value Money {
-    amount: Decimal,
-    currency: String,
+    amount: Decimal
+    currency: String
 }
 
 aggregate Customer {
-    name: String,
-    email: String unique,
+    name: String
+    email: String unique
 }
 ```
 
@@ -46,7 +46,11 @@ aggregate Customer {
   values, entities (only where they are allowed) and aggregates. There is
   no null: use `Option<T>`.
 - `unique` only on top-level aggregate fields of type `String`, `Int`, `Date`.
-- Every member ends with a comma, the last one too.
+- A member ends at the end of its line: no `,` or `;` after fields, rules,
+  statements or `}` (`E0103` if there is one). Commas only separate things
+  on one line: arguments `f(a, b)`, list items `[1, 2]`, names and values
+  in `a, b := b, a + b`. A long expression may go on over a line break
+  where it is not complete yet (after an operator or `,`, inside `( )`).
 - Names: types and states `UpperCamel`, fields and dimensions `lowerCamel`,
   invariants `lowerCamel` too
   (`noShippingCancelled`). No hyphens, no underscores, no abbreviations.
@@ -59,21 +63,21 @@ only exists in some states inside those states.
 ```
 // sales/Order.entia
 aggregate Order {
-    number: String unique,
+    number: String unique
 
     lifecycle: state {
-        Draft {},
-        Placed { placement: Placement, },
-        Cancelled { placement: Placement, reason: String, },
-    },
+        Draft {}
+        Placed { placement: Placement }
+        Cancelled { placement: Placement, reason: String }
+    }
     payment: state {
-        Unpaid {},
-        Captured { capturedAt: Instant, },
-    },
+        Unpaid {}
+        Captured { capturedAt: Instant }
+    }
 
     invariants {
-        cancelledIsUnpaid: lifecycle is Cancelled implies payment is Unpaid,
-    },
+        cancelledIsUnpaid: lifecycle is Cancelled implies payment is Unpaid
+    }
 }
 ```
 
@@ -82,7 +86,7 @@ aggregate Order {
 - A dimension is written like a field: `lifecycle: state { ... }`. The old
   keyword-first form `state lifecycle { ... }` is a syntax error.
 - Write the business rule in the `invariants` block, one
-  `name: expression,` per rule (the old `invariant name { }` is an error
+  `name: expression` per rule (the old `invariant name { }` is an error
   that `entia format` rewrites). The compiler explores every
   reachable combination of states and rejects the program if the rule can
   break, showing the shortest sequence of actions that breaks it.
@@ -91,7 +95,7 @@ aggregate Order {
 
 Every mutation is an `action`, one per file, named `Aggregate.name` and stored
 next to the aggregate's file (no per-aggregate folder). A value is set
-with `:=` (`number := number`, `{ placement := placement, }`,
+with `:=` (`number := number`, `{ placement := placement }`,
 `let order := ...`); `:` gives a type or names a dimension
 (`number: String`, `lifecycle: Draft -> Placed`), and `=` is kept for
 comparisons:
@@ -99,28 +103,28 @@ comparisons:
 ```
 // sales/Order.open.entia
 action Order.open(number: String) new {
-    number := number,
+    number := number
 }
 
 // sales/Order.place.entia
 action Order.place(placement: Placement) {
     lifecycle: Draft -> Placed {
-        placement := placement,
-    },
+        placement := placement
+    }
 }
 
 // sales/Order.cancel.entia
 action Order.cancel(reason: String) when payment is Unpaid {
     lifecycle: Placed -> Cancelled {
-        reason := reason,
-    },
+        reason := reason
+    }
 }
 
 // sales/Order.capture.entia
 action Order.capture(at: Instant) when lifecycle is Placed {
     payment: Unpaid -> Captured {
-        capturedAt := at,
-    },
+        capturedAt := at
+    }
 }
 
 // sales/Order.purge.entia
@@ -137,18 +141,18 @@ action Order.purge() delete when lifecycle is Cancelled
 - Fields of the target state that exist with the same name and type in
   every source state carry over (`Cancelled` keeps `placement` above). Every
   other target field must be supplied from a parameter:
-  `To { field := param, }` (`E0223` names the missing ones).
+  `To { field := param }` (`E0223` names the missing ones).
 - Values in a body are parameters only, of a fitting type (`E0225`,
   `E0226`); expressions come later.
 - A `new` action sets every top-level field and may pick a start state per
-  dimension (`lifecycle: Placed { placement := p, }`); unmentioned dimensions
+  dimension (`lifecycle: Placed { placement := p }`); unmentioned dimensions
   start in their first state. The model checker starts from the start states
   of all `new` actions (or the first states if there are none).
 - A `delete` action has no body and only an optional `when`.
 - Several actions share changes through a **private action**: a change
   action with `private` in front (`private action Order.stopFulfillment(note:
   String) { ... }`, in its own file like any action). Call it from a change
-  action's body with `stopFulfillment(reason),`: arguments are your own
+  action's body with `stopFulfillment(reason)`: arguments are your own
   parameters, by position. A call is pasted in, not run: the caller and
   everything it calls are one step, every guard and source state is read
   before that step, so a dimension may move only once and a field be edited
@@ -173,28 +177,28 @@ action Order.purge() delete when lifecycle is Cancelled
 ```
 // sales/OrderLine.entia
 entity OrderLine {
-    lineId: String key,
-    quantity: Int,
+    lineId: String key
+    quantity: Int
 
     status: state {
-        Open {},
-        Picked {},
-        Shipped {},
-    },
+        Open {}
+        Picked {}
+        Shipped {}
+    }
 }
 
 // sales/Order.entia
 aggregate Order {
-    lines: List<OrderLine>,
+    lines: List<OrderLine>
     ...
     invariants {
-        shippedMeansLinesDone: fulfillment is Shipped implies all lines.status is Shipped,
-    },
+        shippedMeansLinesDone: fulfillment is Shipped implies all lines.status is Shipped
+    }
 }
 
 // sales/Order.pickLine.entia
 action Order.pickLine(lineId: String) when lifecycle is Confirmed {
-    lines[lineId].status: Open -> Picked,
+    lines[lineId].status: Open -> Picked
 }
 
 // sales/Order.ship.entia
@@ -202,13 +206,13 @@ action Order.ship(clerk: String) fails LineNotReady when lifecycle is Confirmed 
     for each line in lines {
         if line.status is Open {
             fail LineNotReady {
-                lineId := line.lineId,
-                by := clerk,
-            },
-        },
-        line.status: Picked -> Shipped,
-    },
-    fulfillment: Pending -> Shipped,
+                lineId := line.lineId
+                by := clerk
+            }
+        }
+        line.status: Picked -> Shipped
+    }
+    fulfillment: Pending -> Shipped
 }
 ```
 
@@ -230,7 +234,7 @@ action Order.ship(clerk: String) fails LineNotReady when lifecycle is Confirmed 
   sources, plus `x.field := param`, `x.field.append(param)` /
   `.remove(param)`, `if` and `fail`.
 - An entity may have invariants over its own dimensions (`invariants {
-  name: status is Shipped implies payment is Paid, },`). They hold for every entity
+  name: status is Shipped implies payment is Paid }`). They hold for every entity
   of every list that owns it and are checked with the aggregate; they cannot
   read the aggregate or other entities.
 - Read entity states with `all lines.d is S`, `any lines.d is S`,
@@ -242,7 +246,7 @@ action Order.ship(clerk: String) fails LineNotReady when lifecycle is Confirmed 
   the step, and may mention dimensions the action moves. A dimension changes
   once along each branch (`E0222`). No calls inside `if`, no conditions on
   data yet (`E0900`).
-- Failure: `fail Name { field := param, }` makes the whole action do nothing
+- Failure: `fail Name { field := param }` makes the whole action do nothing
   and return that failure. List every failure in the header: `fails A | B`
   before `when` (`E0238` with a fix when one is missing, `W0304` for one
   nothing raises). The same name always has the same payload (`E0237`).
@@ -264,12 +268,12 @@ and look at the result (SPEC.md §7.16, §12).
 // sales/shipOrder.entia
 command shipOrder() {
     let order := Order.create("A-1001", [OrderLine {
-        lineId := "L1",
-        quantity := 3,
-    }], ["web"], none),
-    order.confirm("2026-11-30T10:00:00Z"),
-    order.pickLine("L1"),
-    order.ship(),
+        lineId := "L1"
+        quantity := 3
+    }], ["web"], none)
+    order.confirm("2026-11-30T10:00:00Z")
+    order.pickLine("L1")
+    order.ship()
 }
 ```
 
@@ -279,7 +283,7 @@ command shipOrder() {
   After a delete action, `x` cannot be used again.
 - Arguments match the action's parameters by position. Literals: `3`,
   `12.50`, `"text"`, `true`, `false`, `none` (an empty `Option`), `[a, b]`
-  (a `List`), `Name { field := literal, }` (a value or an entity, every field
+  (a `List`), `Name { field := literal }` (a value or an entity, every field
   given), and a let name where the parameter is an aggregate (a reference).
   A `Date` is written `"2026-11-30"`, an `Instant` `"2026-11-30T10:00:00Z"`.
   A plain literal is fine for an `Option` parameter. There are no negative
@@ -307,56 +311,56 @@ the file, anywhere in the program (SPEC.md §7.17, §12.8).
 // add.entia
 function add(a: Money, b: Money): Money {
     return Money {
-        amount := a.amount + b.amount,
-        currency := a.currency,
-    },
+        amount := a.amount + b.amount
+        currency := a.currency
+    }
 }
 
 // demoMoney.entia
 function demoMoney(): Money {
     let price := Money {
-        amount := 100,
-        currency := "SEK",
-    },
+        amount := 100
+        currency := "SEK"
+    }
     let fee := price with {
-        amount := 12.50,
-    },
-    return add(price, fee),
+        amount := 12.50
+    }
+    return add(price, fee)
 }
 ```
 
-- The body is statements: `let name := expression,`, `if`, and
-  `return expression,`. Every block ends with a `return` (or an `if`
+- The body is statements: `let name := expression`, `if`, and
+  `return expression`. Every block ends with a `return` (or an `if`
   that has a final `else`); a result without the word `return` is an
   error.
-- `if condition { ... },` with a `return` inside is an early return: what
+- `if condition { ... }` with a `return` inside is an early return: what
   follows it runs only when the condition is false. `else if` and `else`
   work as usual. A let lives until the end of its block.
-- `var name := expression,` is a name that can change; `name :=
-  expression,` gives it a new value (only a `var`: `E0252`). A `let`
-  never changes. `a, b := b, a + b,` gives several at once: all the
+- `var name := expression` is a name that can change; `name :=
+  expression` gives it a new value (only a `var`: `E0252`). A `let`
+  never changes. `a, b := b, a + b` gives several at once: all the
   right sides are computed first, so no helper `let` is needed to swap
-  or shift values. `var a, b := 0, 1,` and `let a, b := x, y,` declare
+  or shift values. `var a, b := 0, 1` and `let a, b := x, y` declare
   several names the same way.
-- `for each step in 1 to n { ... },` runs its block for 1, 2, ... n (not
+- `for each step in 1 to n { ... }` runs its block for 1, 2, ... n (not
   at all when n is below 1). Both ends are computed once. A `return`
   inside ends the function.
 - The proofs do not run a loop. After it, they know nothing about the
   `var`s it assigns except what its invariants say. So when a value built
   after a loop must satisfy a rule, state what every round keeps true,
   first in the loop:
-  `invariants { tracks: left = stock.count - each * step, },`. It must hold
+  `invariants { tracks: left = stock.count - each * step }`. It must hold
   before the first round (with `step` one below the first number) and
   after every round; after the loop it is known with `step` being the
   last number. See `examples/stock`.
 - A function may call itself. The compiler must then prove that it ends
   (`E0312` otherwise): some `Int` parameter, or the difference of two,
   must be at least 0 and get smaller at every call to itself, so guard
-  the call (`if n <= 0 { return ... },` first, not `if n = 0`). Calls
+  the call (`if n <= 0 { return ... }` first, not `if n = 0`). Calls
   nest at most 1000 deep at run time (failure `TooDeep`). What the
   result of such a function is, beyond being a valid value, is not known
   to the proofs of its callers. See `examples/fibonacci`.
-- `Name { field := x, }` makes a value; `x with { field := y, }` is a copy
+- `Name { field := x }` makes a value; `x with { field := y }` is a copy
   with those fields changed; `x.field` reads a field; `[a, b]` is a list.
 - Operators, loosest first: `implies`, `or`, `and`, `not`, then `=` `<>`
   `<` `<=` `>` `>=`, then `+` `-`, then `*`, then `-x`. Use parentheses
@@ -379,30 +383,30 @@ from its arguments. The compiler proves both for every possible input
 
 ```
 value Money {
-    amount: Decimal,
-    currency: String,
+    amount: Decimal
+    currency: String
 
     invariants {
-        notNegative: amount >= 0,
-    },
+        notNegative: amount >= 0
+    }
 }
 
 function add(a: Money, b: Money): Money {
     requires {
-        sameCurrency: a.currency = b.currency,
-    },
+        sameCurrency: a.currency = b.currency
+    }
 
     return Money {
-        amount := a.amount + b.amount,
-        currency := a.currency,
-    },
+        amount := a.amount + b.amount
+        currency := a.currency
+    }
 }
 ```
 
 - Where a value is built (`Money { ... }`) or copied (`m with { ... }`),
   its invariants must follow from what is known there. Where a function
   is called, every rule in its `requires` block must. The block is the
-  first thing in the body, one `name: expression,` per line; errors name
+  first thing in the body, one `name: expression` per line; errors name
   the rule that fails.
 - Known: every parameter is a valid value, the function's own `requires`,
   and the left side of `and` / `implies` (`a.currency = b.currency and
@@ -425,12 +429,12 @@ function parameter of that shape takes any value that has them (SPEC.md
 ```
 // Named.entia
 shape Named {
-    name: String,
+    name: String
 }
 
 // greeting.entia
 function greeting(who: Named): String {
-    return who.name,
+    return who.name
 }
 ```
 

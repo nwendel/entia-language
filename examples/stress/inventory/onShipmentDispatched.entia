@@ -6,9 +6,9 @@ job onShipmentDispatched on shipping.ShipmentDispatched runs as system
     uses Db
 {
     for each line in event.lines {
-        let item := query stockItemBySku(line.sku, event.warehouse)?,
+        let item := query stockItemBySku(line.sku, event.warehouse)?
         // GAP G11: handlers are at-least-once. A redelivered event ships the
         // stock twice. Needs an idempotency key per (event, line).
-        item.ship(line.quantity)?,
+        item.ship(line.quantity)?
     }
 }

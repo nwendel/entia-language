@@ -1,7 +1,7 @@
 action Order.each(note: String, notes: List<String>) {
     for each line in lines {
-        line.notes.append(notes),
-        line.notes := notes,
-        line.status.append(note),
-    },
+        line.notes.append(notes)
+        line.notes := notes
+        line.status.append(note)
+    }
 }

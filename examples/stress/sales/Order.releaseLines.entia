@@ -1,8 +1,8 @@
 // E4 private action with an E5 `for each` in it (moves inside for each filter,
 // 7.14.4, so lines already Shipped or Cancelled are left alone).
 private action Order.releaseLines() {
-    fulfillment: NotStarted | Reserved -> NotStarted,
+    fulfillment: NotStarted | Reserved -> NotStarted
     for each line in lines {
-        line.status: Open | Reserved -> Cancelled,
-    },
+        line.status: Open | Reserved -> Cancelled
+    }
 }

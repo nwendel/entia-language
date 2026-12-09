@@ -1,8 +1,8 @@
 action Order.second() fails Late {
     if lifecycle is Confirmed {
-        fail Late,
+        fail Late
     } else if fulfillment is Shipped {
-        fail Gone,
-    },
-    lifecycle: Draft -> Confirmed,
+        fail Gone
+    }
+    lifecycle: Draft -> Confirmed
 }

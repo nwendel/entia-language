@@ -1,7 +1,7 @@
 function outOfScope(n: Int): Int {
     if n > 0 {
-        let inner := 1,
-        return inner,
-    },
-    return inner,
+        let inner := 1
+        return inner
+    }
+    return inner
 }
