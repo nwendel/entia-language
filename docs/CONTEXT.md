@@ -47,10 +47,11 @@ What the principles have led to so far. These describe the design and can
 change; the principles above are what a change is judged against.
 
 - **Change only through actions.** Aggregates change only through declared
-  actions, including `new`. Commands coordinate actions and never set
-  fields directly. Deleting is not an action: a command deletes an
-  aggregate from the database (`Db.delete`, decided 2026-12-09, see
-  "Deleting is a database effect").
+  actions. Commands coordinate actions and never set fields directly.
+  Since 2026-12-09 (planned, not built) creating is done by named
+  `constructor`s, and deleting is not an action at all: a command saves a
+  new aggregate with `Db.insert` and removes one with `Db.delete` (see
+  "Constructors" and "Deleting is a database effect").
 - **Actions are atomic.** An action makes all its changes or none (it can
   `fail`), and invariants hold after every step.
 - **Commands are all-or-nothing.** One transaction, even across groups: a
@@ -87,7 +88,7 @@ each concept has compiler-enforced rules:
 | aggregate | Identity, mutable, tracked, persistable; equality by id; referenced (never embedded) |
 | function | Pure, no effects, usable in shared code |
 | query | Reads aggregates/external systems, changes nothing |
-| action | The only way an aggregate is created or changed: a named, declared action (`action Order.confirm(...)`, `action Order.place(...) new`), one per file; deleting is a command's database effect (`Db.delete`, 2026-12-09), not an action; in the aggregate's owning group; edits fields and/or moves state tags |
+| action | The only way an existing aggregate is changed: a named, declared action (`action Order.confirm(...)`), one per file; creating is a `constructor` and deleting a command's `Db.delete` (both decided 2026-12-09, replacing the `new` and `delete` action forms); in the aggregate's owning group; edits fields and/or moves state tags |
 | command | Coordinates writes: loads aggregates, calls declared actions on one or many; never sets fields directly; one transaction; permissions/validation/audit apply here |
 | job | Command triggered by schedule, event, or instance-scheduled action |
 | event | Immutable record of something that happened |
@@ -300,8 +301,8 @@ only what matters gets opened".
   tag-moving part of an action. The aggregate's `transitions` block is
   replaced by actions (SPEC §7.12, implemented in E3).
 - Creation is an action marked `new`, deletion an action marked `delete`
-  (the `delete` marker is superseded 2026-12-09: deleting is a command's
-  `Db.delete`); the marker sits after the parameter list. Niklas chose one keyword with
+  (both markers superseded 2026-12-09: creating is a `constructor`,
+  deleting a command's `Db.delete`); the marker sits after the parameter list. Niklas chose one keyword with
   markers over three keywords so that "how can an Order be touched" is one
   list (`action Order.*`), one file kind, one rule set.
 - Every mutation goes through a declared action. Commands never set a field
@@ -368,7 +369,9 @@ command confirmOrder(id: Order.id) requires confirmOrders {
   invariant. The checker collects every `action Order.*` in the program;
   editing an action body without touching its `when` or moves does not
   rerun the model check.
-- Creation: a `new` action sets every top-level field and chooses the start
+- Creation (**superseded 2026-12-09** by named constructors, see
+  "Constructors"; the `new` action form is planned for removal): a `new`
+  action sets every top-level field and chooses the start
   state of each dimension (default: the first listed); it has no `when`.
   Commands never build aggregates ad hoc; they call a `new` action. The model
   checker's initial states are the start states of all `new` actions, which
@@ -414,6 +417,8 @@ something else, with some kind of saga support".
 
 ### Deleting is a database effect (decided 2026-12-09)
 
+(Creating moved out of actions in the same discussion: see "Constructors".)
+
 Niklas: "isn't that a db effect which a command uses rather than an
 action?" Agreed. Actions describe what happens to an aggregate's data: its
 fields and states. Loading, saving and removing are what a command does
@@ -447,9 +452,9 @@ aggregate Order {
   condition holds there, as it proves invariants (a build error when it
   cannot, no run-time check). The condition is a tag expression like an
   action's `when`.
-- Not changed: creation. `new` actions stay as they are for now; how
-  creation works is still being discussed (Niklas, 2026-12-09: "we are not
-  done with the new since i am unhappy with all we have so far").
+- Creation is decided in the same discussion: named constructors, see
+  "Constructors" below. Saving a new aggregate is the command's
+  `Db.insert`, as deleting is its `Db.delete`.
 - Open, to settle when this is built:
   - An aggregate with no `deletable` line: deletable in any state, or not
     deletable at all? (My recommendation: any state, so the line only
@@ -465,6 +470,76 @@ aggregate Order {
     (today `E0244 used-after-delete`).
   - Whether the model checker keeps a "gone" step from states that satisfy
     `deletable`, and a warning when `deletable` can never hold.
+
+### Constructors (decided 2026-12-09)
+
+Niklas: "i do like the action for creating stuff since i probably want
+named constructors". Creating actions (`action Order.place(...) new { }`)
+are replaced by their own concept, the **constructor**:
+
+```
+// users/User.register.constructor.entia
+constructor User.register(externalId: String, name: UserName) {
+    return User {
+        externalId := externalId
+        name := name
+    }
+}
+
+// users/User.importFromHr.constructor.entia
+constructor User.importFromHr(record: HrRecord) {
+    ...
+}
+
+// in a command
+let user := User.register(id, name)
+Db.insert(user)
+```
+
+- **Named:** a type has as many constructors as it needs, each with its
+  own name. One per file, beside the type's file, named
+  `<Type>.<name>.constructor.entia` (the file-naming rule with the concept
+  `constructor`).
+- **Clear split:** a constructor makes a new one, an action changes an
+  existing one. There is no `new` marker any more.
+- **The body works like a function's** (decided 2026-12-09, Niklas:
+  "sounds good"): a `requires` block first, then `let`, `if`, `fail` and
+  loops as needed, ending with `return Type { ... }`, the same literal
+  values use, which sets every field and a start state for each state
+  machine (`status: Draft`). A simple constructor is just that `return`.
+
+```
+constructor Order.place(customer: Identity<Customer>, lines: List<LineInput>) {
+    requires {
+        hasLines: count(lines) > 0
+    }
+
+    let total := sum(lines)
+
+    if total > 10000 {
+        fail NeedsApproval
+    }
+
+    return Order {
+        customer := customer
+        total := total
+        status: Draft
+        payment: Unpaid
+    }
+}
+```
+
+- **Proved:** the returned literal must set every field and pick a start
+  state for every dimension (whether a dimension may be left out and get
+  its first listed state is open), and the invariants are proved on what
+  is returned. The model checker's initial states come from the start
+  states the constructors can return.
+- **It returns the new aggregate**; it does not save it. Saving stays with
+  the command: `Db.insert(user)`, the same as `Db.delete`.
+- Open, to settle when this is built: private constructors (helpers, like
+  `private action`); constructors for entities inside an aggregate (today a
+  `new` action starts owned lists, and nested creation is "not yet");
+  whether values get named constructors too.
 
 ### Guarantee levels and data rules (decided 2026-11-30)
 

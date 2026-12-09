@@ -609,11 +609,17 @@ declaration, one per file, in one of three forms:
 
 ```
 action Aggregate.name(params) [when tag_expr] { member }   // change
-action Aggregate.name(params) new { member }               // creation
+action Aggregate.name(params) new { member }               // creation (superseded)
 action Aggregate.name(params) delete [when tag_expr]        // deletion (superseded)
 ```
 
-*Superseded 2026-12-09 (planned removal, not yet built):* deleting is not an
+*Superseded 2026-12-09 (planned removal, not yet built):* creating is done by
+named constructors, `constructor Aggregate.name(params) { ... }` in
+`Aggregate.name.constructor.entia`, with a function's body (`requires`,
+`let`, `if`, `fail`, loops) ending in `return Aggregate { fields, start
+states }`, invariants proved on what is returned. They return the new
+aggregate for the command to save with `Db.insert(x)`; the `new` form
+(§7.12.4) stays until that lands. See CONTEXT "Constructors". Deleting is not an
 action. A command deletes an aggregate with `Db.delete(x)`, and an aggregate
 may declare `deletable when tag_expr`, proved at every `Db.delete`. The
 `delete` form and everything below that exists only for it (§7.12.7, the
@@ -672,7 +678,8 @@ draft. When no source has `f`, or one has it with another type, the field is
 `E0223` as before: an option is never left empty only because nothing was
 said. An `Option<T>` never carries into a `T`.
 
-7.12.4 **Creation.** A `new` action constructs an aggregate. Its body sets
+7.12.4 **Creation** (superseded 2026-12-09, planned removal: named
+constructors replace `new` actions, see §7.12). A `new` action constructs an aggregate. Its body sets
 every top-level field exactly once (`f := p`, typed as in §7.12.2; a missing
 field is `E0223` at the action's name; a repeated one `E0222`) and may
 choose the start state of each dimension at most once
