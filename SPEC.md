@@ -619,12 +619,12 @@ named constructors, `constructor Aggregate.name(params) { ... }` in
 `let`, `if`, `fail`, loops) ending in `return Aggregate { fields, start
 states }`, invariants proved on what is returned. They return the new
 aggregate for the command to save with `Db.insert(x)`; the `new` form
-(§7.12.4) stays until that lands. See CONTEXT "Constructors". Deleting is not an
+(§7.12.4) stays until that lands. See §7.25 and CONTEXT "Constructors". Deleting is not an
 action. A command deletes an aggregate with `Db.delete(x)`, and an aggregate
 may declare `deletable when tag_expr`, proved at every `Db.delete`. The
 `delete` form and everything below that exists only for it (§7.12.7, the
 `deleted` run result, `E0244` as a call of a delete action) stay until
-that work lands. See CONTEXT "Deleting is a database effect".
+that work lands. See §7.25 and CONTEXT "Deleting is a database effect".
 
 Commands (a later milestone) create, mutate and delete aggregates only by
 calling actions; they never assign fields. Loading a stored aggregate is
@@ -679,7 +679,7 @@ draft. When no source has `f`, or one has it with another type, the field is
 said. An `Option<T>` never carries into a `T`.
 
 7.12.4 **Creation** (superseded 2026-12-09, planned removal: named
-constructors replace `new` actions, see §7.12). A `new` action constructs an aggregate. Its body sets
+constructors replace `new` actions, see §7.25). A `new` action constructs an aggregate. Its body sets
 every top-level field exactly once (`f := p`, typed as in §7.12.2; a missing
 field is `E0223` at the action's name; a repeated one `E0222`) and may
 choose the start state of each dimension at most once
@@ -714,7 +714,7 @@ states, and with actions tried in file order a counterexample may differ
 from the E2 one in which shortest path it shows.
 
 7.12.7 **Deletion** (superseded 2026-12-09, planned removal: deleting
-moves to commands as `Db.delete`, see §7.12). A `delete` action removes the aggregate and has no body.
+moves to commands as `Db.delete`, see §7.25). A `delete` action removes the aggregate and has no body.
 It is enabled in σ when its `when` guard holds (always, without one) and
 has no successor state, so it cannot break a tag invariant; it is still
 subject to §7.9 (`W0302`). Its guard is checked like any (§7.3). What
@@ -2174,6 +2174,87 @@ Core, the code generator and the reference executor see calls of named
 functions and the built-in operators, as before. **[Lean: nothing new
 reaches Core]** The proof of §7.24.4 is the prover's (§7.19.4, trusted
 as stated there).
+
+7.25 **Constructors and deleting (decided 2026-12-09, planned, not
+built).** This section states the decided design; nothing in it is
+implemented yet, and until it is, §7.12.4 (`new` actions) and §7.12.7
+(`delete` actions) describe what the compiler accepts. When it lands it
+replaces those two forms: actions then only change an existing aggregate.
+Design notes: CONTEXT "Constructors" and "Deleting is a database effect";
+build plan: PLAN D1.
+
+7.25.1 **Constructors.** A **constructor** makes a new aggregate. It is a
+top-level declaration, one per file:
+
+```
+constructor Aggregate.name(params) {
+    [requires { name: expr ... }]
+    statements
+    return Aggregate { field := expr ... dimension: State ... }
+}
+```
+
+- An aggregate may have any number of constructors, each with its own
+  name. The dotted name `Aggregate.name` follows the action rules of
+  §7.12.1 (unique per aggregate, parameters unique, types per §5.2).
+- The file is `Aggregate.name.constructor.entia`, in the same directory as
+  the aggregate's file (the file-naming rule, §1.3.1, with the concept
+  `constructor`; the checks of §7.12.9 apply as for actions).
+- The body is a function body (§7.17 to §7.19): a `requires` block first,
+  then `let`, `var`, `if`, `fail`, `for each` as in functions.
+- Every path ends with `return` of a record literal of the aggregate
+  (§3.5): every field set with `:=` exactly once, and a start state for
+  each dimension with `:` (with its state's fields). The rules for missing
+  and repeated fields are those of §7.12.4 today (`E0223`, `E0222`).
+- The aggregate's invariants are proved for every value a constructor can
+  return, under its `requires` (§7.19); an unprovable invariant is a build
+  error.
+- The model checker's initial states are the start states the
+  constructors can return, in constructor file order (as §7.12.8).
+- A constructor returns the new aggregate and does not save it. A command
+  saves it:
+
+```
+command registerUser(externalId: String, name: UserName) needs Db {
+    let user := User.register(externalId, name)
+    Db.insert(user)
+}
+```
+
+7.25.2 **Deleting.** Deleting is not an action. A command removes an
+aggregate through the database capability it `needs`:
+
+```
+command purgeOrder(id: Identity<Order>) needs Db {
+    let order := Db.load(id)
+    Db.delete(order)
+}
+```
+
+An aggregate may restrict when it can be deleted with one line in its
+declaration:
+
+```
+aggregate Order {
+    deletable when lifecycle is Cancelled
+    ...
+}
+```
+
+The condition is a tag expression (§7.3). The compiler proves at every
+`Db.delete` of the aggregate that the condition holds there; when it
+cannot, it is a build error (no run-time check). Using a let after
+`Db.delete` of it is an error, as `E0244 used-after-delete` is today.
+
+7.25.3 **Open.** To settle when this is built: whether an aggregate with
+no `deletable` line can be deleted in any state or not at all; how a
+command shows the `deletable` condition after `Db.load`; who may call
+`Db.insert` and `Db.delete` for an aggregate of another group (with
+groups); references to a deleted aggregate; whether the model checker
+keeps a "gone" step and warns when `deletable` can never hold; private
+constructors; constructors for entities inside an aggregate; whether a
+dimension may be left out of the returned literal and get its first
+listed state; whether values get named constructors.
 
 ## 8. Formatting
 
