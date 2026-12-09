@@ -10,8 +10,8 @@
     {
       "code": "E0300",
       "file": "Order.entia",
-      "line": 8,
-      "column": 15,
+      "line": 7,
+      "column": 9,
       "path": [
         {
           "action": "Order.confirm",
@@ -48,8 +48,8 @@
     {
       "code": "E0300",
       "file": "Order.entia",
-      "line": 14,
-      "column": 15,
+      "line": 9,
+      "column": 9,
       "path": [
         {
           "action": "Order.confirm",

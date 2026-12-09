@@ -9,32 +9,32 @@
     {
       "code": "E0216",
       "file": "OrderLine.entia",
-      "line": 13,
-      "column": 15
+      "line": 12,
+      "column": 9
     },
     {
       "code": "E0206",
       "file": "OrderLine.entia",
-      "line": 14,
-      "column": 19
+      "line": 12,
+      "column": 26
     },
     {
       "code": "E0205",
       "file": "OrderLine.entia",
-      "line": 17,
-      "column": 9
+      "line": 13,
+      "column": 18
     },
     {
       "code": "E0224",
       "file": "OrderLine.entia",
-      "line": 20,
-      "column": 13
+      "line": 14,
+      "column": 23
     },
     {
       "code": "E0224",
       "file": "OrderLine.entia",
-      "line": 20,
-      "column": 42
+      "line": 14,
+      "column": 52
     }
   ]
 }

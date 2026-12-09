@@ -1143,8 +1143,8 @@ fn prove_subject(program: &Program, subject: &Subject<'_>, out: &mut Vec<Diagnos
                     span,
                     format!(
                         "cannot prove that {what} holds here; state what makes it true in a \
-                         `requires`, in an invariant of a value it reads, or in an \
-                         `invariant` of a loop before it"
+                         `requires`, in an invariant of a value it reads, or in the \
+                         `invariants` of a loop before it"
                     ),
                 )
                 .with_rule(rule, Vec::new()),

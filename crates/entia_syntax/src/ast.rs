@@ -838,7 +838,15 @@ impl Lower<'_> {
             value_invariants: Vec::new(),
             has_broken_members: false,
         };
-        for child in node.children() {
+        // The rules of an `invariants` block are members like the others.
+        let members = node.children().flat_map(|child| {
+            if child.kind() == SyntaxKind::Invariants {
+                child.children().collect::<Vec<_>>()
+            } else {
+                vec![child]
+            }
+        });
+        for child in members {
             match child.kind() {
                 SyntaxKind::Field => decl.fields.extend(self.field(&child)),
                 SyntaxKind::StateDim => decl.dimensions.extend(self.dimension(&child)),
@@ -971,6 +979,13 @@ impl Lower<'_> {
                         to: self.value_expr(&bounds.next()?.children().next()?)?,
                         invariants: child
                             .children()
+                            .flat_map(|n| {
+                                if n.kind() == SyntaxKind::Invariants {
+                                    n.children().collect::<Vec<_>>()
+                                } else {
+                                    vec![n]
+                                }
+                            })
                             .filter(|n| n.kind() == SyntaxKind::ValueInvariant)
                             .map(|n| {
                                 let condition = n
@@ -1705,7 +1720,7 @@ mod tests {
     #[test]
     fn lowers_an_aggregate() {
         let file = lower_text(
-            "aggregate Order {\n    n: List<Int> unique,\n    s: state { A {}, B { x: Int, }, },\n    transitions { s: A | B -> B when not (t is C) and true, },\n    invariant ij { s is A implies false, },\n}\n",
+            "aggregate Order {\n    n: List<Int> unique,\n    s: state { A {}, B { x: Int, }, },\n    transitions { s: A | B -> B when not (t is C) and true, },\n    invariants { ij: s is A implies false, },\n}\n",
         );
         let decl = file.decl.unwrap();
         assert_eq!(decl.kind, DeclKind::Aggregate);
@@ -1891,7 +1906,7 @@ mod tests {
         assert!(file.function.expect("a function").has_broken_members);
         let file = lower_text(
             "function f(n: Int): Int {\n    var x := 0,\n    for each k in 1 to n {\n        \
-             invariant fine {\n            x >= 0,\n        },\n        x := x + k,\n    },\n    return x,\n}\n",
+             invariants {\n            fine: x >= 0,\n        },\n        x := x + k,\n    },\n    return x,\n}\n",
         );
         let function = file.function.expect("a function");
         assert!(!function.has_broken_members);

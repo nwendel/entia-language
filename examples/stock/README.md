@@ -4,8 +4,8 @@
 `Stock` must have a count of at least 0 (`notNegative`). The proofs do not
 run the loop, so the loop says what every round keeps true:
 
-    invariant tracks {
-        left = stock.count - each * step,
+    invariants {
+        tracks: left = stock.count - each * step,
     },
 
 Remove those lines and `entia check` rejects the function: it cannot prove

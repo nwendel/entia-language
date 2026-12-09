@@ -200,9 +200,9 @@ aggregate Order {
     fulfillment: NotShipped -> Shipped requires shipOrder
       when lifecycle is Confirmed and payment is Captured,
   }
-  invariant noShippingCancelled {
-    not (fulfillment is Shipped | Delivered and lifecycle is Cancelled),
-  }
+  invariants {
+    noShippingCancelled: not (fulfillment is Shipped | Delivered and lifecycle is Cancelled),
+  },
   scope customerVisibility { customer.owner == user.id unless seeAllOrders, }
   audit full,
 }
@@ -755,16 +755,25 @@ Niklas as a question):
   (shown to Niklas with `takeMany`, examples/stock). Its syntax was put
   to Niklas on a card (2026-12-09): `invariant name { expression },`
   first in the loop (Claude's recommendation, and what is built), or a
-  `keeps { name: expression, },` block. No answer yet when X5 was
-  committed: follow it when it comes. The rule holds after every round
+  `keeps { name: expression, },` block. The rule holds after every round
   with the loop's name being the round just done.
+- **Invariants are one block with the names inside, everywhere**
+  (Niklas, 2026-12-09: "maybe invariants syntax should be more similar
+  to requires? so the name comes in the block?", then chose
+  "Everywhere" on a card): `invariants { name: expression, },` in loops,
+  values, aggregates and entities, like `requires`. The word is the
+  plural `invariants` (Claude's recommendation, like `transitions`; he
+  asked "invariant or invariants?" and did not object). A body has one
+  block; it comes last in a value, aggregate or entity and first in a
+  loop. The old `invariant name { expression, }` is `E0102
+  old-invariant-form`, and `entia format` rewrites it (SPEC §8.1).
 - **Open idea: no comma after a closing brace** (Niklas, 2026-12-08: "i
   am thinking about dropping them after braces"). It would turn `},` into
   `}` for every member that ends with a block (states, invariants,
   `requires`, `Name { }` results, `if`, `for each`), in the whole
   language at once, with the formatter rewriting existing files. Not
   decided; bring it up as its own piece of work.
-- Proofs (X3), Claude's mechanics: `invariant name { expression, }` in a
+- Proofs (X3), Claude's mechanics: an invariant in a
   value reads the value's fields; what a function requires is a block of
   named rules, first in its body (see the next point). Obligations arise where a value is built
   (`Name { }`), copied (`with`) and where a function with `requires` is
@@ -1588,9 +1597,8 @@ Reusable aggregate parts (proposed 2026-11-29, not confirmed): a standalone
 add `when` guards to its actions (restriction preserves invariants); a
 `part` bundling fields, rules, machines and its own actions, pulled in with
 `use`.
-Invariant syntax: keep `invariant name { ... }` or write it like a member,
-`name: invariant { ... }`, to match the dimension syntax (Niklas, 2026-11-29:
-leave as is for now, revisit later). State-space size: the checker explores
+Invariant syntax: settled 2026-12-09, one `invariants { name: expression, },`
+block (see "Functions and expressions"). State-space size: the checker explores
 the product of all dimensions explicitly; no limit or budget yet (measure
 against the perf budget when aggregates grow).
 Composed views (2026-11-29): on hold (Niklas, 2026-11-30), built with the

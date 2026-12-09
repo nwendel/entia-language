@@ -15,8 +15,8 @@
     {
       "code": "E0311",
       "file": "notKept.entia",
-      "line": 4,
-      "column": 19
+      "line": 5,
+      "column": 13
     },
     {
       "code": "E0311",
@@ -27,8 +27,8 @@
     {
       "code": "E0310",
       "file": "wrongStart.entia",
-      "line": 4,
-      "column": 19
+      "line": 5,
+      "column": 13
     }
   ]
 }

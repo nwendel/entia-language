@@ -3,7 +3,7 @@ aggregate Order {
     payment: state { Unpaid {}, Captured {}, },
     fulfillment: state { NotShipped {}, Shipped {}, },
 
-    invariant shippedMeansPaid {
-        fulfillment is Shipped implies payment is Captured,
+    invariants {
+        shippedMeansPaid: fulfillment is Shipped implies payment is Captured,
     },
 }

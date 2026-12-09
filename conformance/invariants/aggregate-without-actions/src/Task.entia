@@ -1,5 +1,7 @@
 aggregate Task {
     title: String,
     lifecycle: state { Open {}, },
-    invariant alwaysOpen { lifecycle is Open, },
+    invariants {
+        alwaysOpen: lifecycle is Open,
+    },
 }

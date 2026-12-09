@@ -265,8 +265,6 @@ fn is_multi_line(kind: SyntaxKind) -> bool {
             | SyntaxKind::StateDim
             | SyntaxKind::StateCase
             | SyntaxKind::Transitions
-            | SyntaxKind::Invariant
-            | SyntaxKind::ValueInvariant
             | SyntaxKind::Requires
             | SyntaxKind::FunctionFor
             | SyntaxKind::ForEach
@@ -337,26 +335,128 @@ fn members(
     if reorder {
         items.sort_by_key(|item| group(item.node.kind()));
     }
-    let mut previous_group = None;
-    let mut after_requires = false;
+    // Every invariant of a body is written in its one `invariants` block,
+    // also those in the old form `invariant name { }` (SPEC.md §8.1).
+    let mut rules = Vec::new();
+    let mut rules_at = None;
+    let mut rest = Vec::new();
     for item in items {
+        match item.node.kind() {
+            SyntaxKind::Invariants => {
+                rules_at.get_or_insert(rest.len());
+                let children: Vec<SyntaxElement> = item.node.children_with_tokens().collect();
+                let (open, close) = braces(&children);
+                let Body {
+                    items: inner,
+                    pending: inner_pending,
+                    open_comment,
+                } = body(&children[open + 1..close]);
+                let mut leading = item.leading;
+                leading.extend(open_comment);
+                for mut rule in inner {
+                    leading.append(&mut rule.leading);
+                    leading.extend(comments_in(&rule.node));
+                    rule.leading = std::mem::take(&mut leading);
+                    rules.push(rule);
+                }
+                leading.extend(inner_pending);
+                leading.extend(item.trailing);
+                if let Some(last) = rules.last_mut().filter(|_| !leading.is_empty()) {
+                    // Comments after the last rule stay with it.
+                    let node = last.node.clone();
+                    rules.push(Item {
+                        node,
+                        leading,
+                        trailing: Some(String::new()),
+                    });
+                }
+            }
+            SyntaxKind::Invariant | SyntaxKind::ValueInvariant => {
+                rules_at.get_or_insert(rest.len());
+                let mut item = item;
+                item.leading.extend(comments_in(&item.node));
+                rules.push(item);
+            }
+            _ => rest.push(item),
+        }
+    }
+    let rules_at = match rules_at {
+        Some(_) if reorder => Some(rest.len()),
+        at => at,
+    };
+    let mut rules = Some(rules);
+    let mut previous_group = None;
+    let mut after_block = false;
+    for (i, item) in rest.into_iter().enumerate() {
+        if rules_at == Some(i) {
+            invariants_block(out, rules.take().unwrap_or_default(), indent);
+            // A blank line follows the invariants of a loop (SPEC.md §8.2).
+            after_block = true;
+        }
         let g = group(item.node.kind());
         let kind = item.node.kind();
-        // A blank line follows a `requires` block and the invariants of a
-        // loop (SPEC.md §8.2).
-        if after_requires && kind != SyntaxKind::ValueInvariant
-            || reorder && previous_group.is_some_and(|p| p != g)
-        {
+        // A blank line follows a `requires` block (SPEC.md §8.2).
+        if after_block || reorder && previous_group.is_some_and(|p| p != g) {
             out.blank();
         }
-        after_requires =
-            kind == SyntaxKind::Requires || !reorder && kind == SyntaxKind::ValueInvariant;
+        after_block = kind == SyntaxKind::Requires;
         previous_group = Some(g);
         member(out, item, indent);
+    }
+    if let Some(rules) = rules.filter(|_| rules_at.is_some()) {
+        if after_block || previous_group.is_some() && reorder {
+            out.blank();
+        }
+        invariants_block(out, rules, indent);
     }
     for comment in pending {
         out.line(indent, comment);
     }
+}
+
+/// Writes `invariants {`, one `name: expression,` per line, `},`.
+fn invariants_block(out: &mut Writer, rules: Vec<Item>, indent: usize) {
+    out.line(indent, "invariants {");
+    for rule in rules {
+        for comment in &rule.leading {
+            out.line(indent + 1, comment);
+        }
+        if rule.trailing.as_deref() == Some("") {
+            // Only comments: see `members`.
+            continue;
+        }
+        let mut tokens: Vec<Tok> = rule
+            .node
+            .children_with_tokens()
+            .filter(|e| e.kind() == SyntaxKind::LowerName)
+            .take(1)
+            .flat_map(|e| significant(&e))
+            .collect();
+        tokens.push(Tok {
+            kind: SyntaxKind::Colon,
+            text: ":".to_string(),
+            operator: false,
+            negation: false,
+        });
+        if let Some(condition) = rule
+            .node
+            .children()
+            .find(|n| matches!(n.kind(), SyntaxKind::Condition | SyntaxKind::ValueCondition))
+        {
+            tokens.extend(significant(&SyntaxElement::Node(condition)));
+        }
+        while ends_with_comma(&tokens) {
+            tokens.pop();
+        }
+        tokens.push(Tok::comma());
+        let mut line = join(&tokens);
+        if let Some(comment) = rule.trailing {
+            line.push(' ');
+            line.push_str(&comment);
+        }
+        out.line(indent + 1, line);
+    }
+    out.line(indent, "},");
 }
 
 /// The positions of a node's own `{` and `}` among its children.
@@ -696,7 +796,7 @@ mod tests {
 
     #[test]
     fn canonical_layout() {
-        let input = "aggregate  Order{invariant ab{not(s is A|B),},transitions{s:A->B when t is C,},\ns :state{A{},B{x:List< Int >,y:Int,},},n:String unique,\nt: state {C{},},}";
+        let input = "aggregate  Order{invariants{ab:not(s is A|B),},transitions{s:A->B when t is C,},\ns :state{A{},B{x:List< Int >,y:Int,},},n:String unique,\nt: state {C{},},}";
         let expected = "\
 aggregate Order {
     n: String unique,
@@ -718,8 +818,8 @@ aggregate Order {
         s: A -> B when t is C,
     },
 
-    invariant ab {
-        not (s is A | B),
+    invariants {
+        ab: not (s is A | B),
     },
 }
 ";
@@ -777,11 +877,9 @@ function f(n: Int): Int {
 function f(n: Int): Int {
     var x := 0,
     for each k in 1 to n {
-        invariant fine {
-            x >= 0,
-        },
-        invariant more {
-            true,
+        invariants {
+            fine: x >= 0,
+            more: true,
         },
 
         x := x + k,
@@ -791,8 +889,7 @@ function f(n: Int): Int {
     return x,
 }
 ";
-        let input = "function f(n:Int):Int{var x:=0,for each k in 1 to n{invariant fine{x>=0,},\
-            invariant more{true,},x:=x+k,},for each k in 1 to 2{},return x,}";
+        let input = "function f(n:Int):Int{var x:=0,for each k in 1 to n{invariants{fine:x>=0,more:true,},x:=x+k,},for each k in 1 to 2{},return x,}";
         assert_eq!(fmt(input), expected);
         assert_eq!(fmt(expected), expected);
     }
@@ -803,14 +900,36 @@ function f(n: Int): Int {
 value Money {
     amount: Decimal,
 
-    invariant notNegative {
-        amount >= 0,
+    invariants {
+        notNegative: amount >= 0,
     },
 }
 ";
         assert_eq!(
-            fmt("value Money{invariant notNegative{amount>=0,},amount:Decimal,}"),
+            fmt("value Money{invariants{notNegative:amount>=0,},amount:Decimal,}"),
             expected
+        );
+        // The old form is rewritten, and the rules of a body share one
+        // block (SPEC.md §8.1).
+        assert_eq!(
+            fmt_rewritten("value Money{invariant notNegative{amount>=0,},amount:Decimal,}"),
+            expected
+        );
+        assert_eq!(
+            fmt_rewritten(
+                "aggregate T {\n    invariant one { s is A, }, // why\n    s: state { A {}, },\n    \
+                 // two\n    invariants {\n        two: s is A,\n    },\n}\n"
+            ),
+            "aggregate T {\n    s: state {\n        A {\n        },\n    },\n\n    invariants {\n        \
+             one: s is A, // why\n        // two\n        two: s is A,\n    },\n}\n"
+        );
+        assert_eq!(
+            fmt_rewritten(
+                "function f(n: Int): Int {\n    for each k in 1 to n {\n        invariant fine { true, },\n    \
+                 },\n    return n,\n}\n"
+            ),
+            "function f(n: Int): Int {\n    for each k in 1 to n {\n        invariants {\n            \
+             fine: true,\n        },\n    },\n    return n,\n}\n"
         );
         let function = "function f(a: Int): Int {\n    requires {\n        low: a > 0,\n        high: a < 9,\n    },\n\n    return a,\n}\n";
         assert_eq!(
@@ -970,6 +1089,22 @@ action Order.ship(id: String) fails A | B when no lines.status is Open {
         }
     }
 
+    /// Formats a text whose only errors are old invariant forms.
+    fn fmt_rewritten(text: &str) -> String {
+        let parsed = parse_source("T.entia", text.as_bytes());
+        assert!(
+            parsed.diagnostics.iter().any(|d| d.code == "E0102")
+                && parsed.diagnostics.iter().all(|d| d.code == "E0102"),
+            "{:?}",
+            parsed.diagnostics
+        );
+        let once = parsed.formatted().expect("E0102 only");
+        let reparsed = parse_source("T.entia", once.as_bytes());
+        assert!(reparsed.diagnostics.is_empty(), "{once}");
+        assert_eq!(fmt(&once), once);
+        once
+    }
+
     fn fmt_missing_commas(text: &str) -> String {
         let parsed = parse_source("T.entia", text.as_bytes());
         assert!(!parsed.diagnostics.is_empty(), "expected E0101");
@@ -998,9 +1133,9 @@ action Order.ship(id: String) fails A | B when no lines.status is Open {
         );
         assert_eq!(
             fmt_missing_commas(
-                "aggregate Order {\n    s: state { A {}, B { x: Int } },\n    invariant i { s is A }\n}\n"
+                "aggregate Order {\n    s: state { A {}, B { x: Int } },\n    invariants { i: s is A }\n}\n"
             ),
-            "aggregate Order {\n    s: state {\n        A {\n        },\n        B {\n            x: Int,\n        },\n    },\n\n    invariant i {\n        s is A,\n    },\n}\n"
+            "aggregate Order {\n    s: state {\n        A {\n        },\n        B {\n            x: Int,\n        },\n    },\n\n    invariants {\n        i: s is A,\n    },\n}\n"
         );
         assert_eq!(
             fmt_missing_commas(

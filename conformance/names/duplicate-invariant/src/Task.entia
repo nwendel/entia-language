@@ -1,5 +1,7 @@
 aggregate Task {
     lifecycle: state { Open {}, },
-    invariant alwaysHolds { true, },
-    invariant alwaysHolds { true, },
+    invariants {
+        alwaysHolds: true,
+        alwaysHolds: true,
+    },
 }

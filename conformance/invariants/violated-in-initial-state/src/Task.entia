@@ -1,4 +1,6 @@
 aggregate Task {
     lifecycle: state { Open {}, Done {}, },
-    invariant startsDone { lifecycle is Done, },
+    invariants {
+        startsDone: lifecycle is Done,
+    },
 }

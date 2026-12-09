@@ -10,10 +10,8 @@ aggregate Order {
         Shipped {},
     },
 
-    invariant neverPickedInDraft {
-        lifecycle is Draft implies no lines.status is Picked,
-    },
-    invariant neverEmptyAgain {
-        lifecycle is Confirmed implies any lines.status is Open | Picked,
+    invariants {
+        neverPickedInDraft: lifecycle is Draft implies no lines.status is Picked,
+        neverEmptyAgain: lifecycle is Confirmed implies any lines.status is Open | Picked,
     },
 }

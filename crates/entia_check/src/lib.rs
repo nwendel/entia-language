@@ -1085,7 +1085,7 @@ mod tests {
         assert_eq!(
             codes(&[(
                 "T.entia",
-                "aggregate T { s: state { A {}, }, invariant i { s is A or t is A or s is B, }, }"
+                "aggregate T { s: state { A {}, }, invariants { i: s is A or t is A or s is B, }, }"
             )]),
             ["E0205", "E0206"]
         );

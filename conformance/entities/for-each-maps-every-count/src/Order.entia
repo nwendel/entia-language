@@ -10,10 +10,8 @@ aggregate Order {
         Shipped {},
     },
 
-    invariant closedOut {
-        fulfillment is Shipped implies no lines.status is Open | Picked,
-    },
-    invariant cancelledStays {
-        lifecycle is Draft implies no lines.status is Shipped,
+    invariants {
+        closedOut: fulfillment is Shipped implies no lines.status is Open | Picked,
+        cancelledStays: lifecycle is Draft implies no lines.status is Shipped,
     },
 }

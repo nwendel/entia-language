@@ -139,6 +139,9 @@ pub enum SyntaxKind {
     Requires,
     /// `name: expression` in a `requires` block.
     RequiresRule,
+    /// `invariants { name: expression, }`: its members are `Invariant`
+    /// or `ValueInvariant` nodes (SPEC.md §7.8, §7.19.1, §7.19.7).
+    Invariants,
     /// `var name := expression` in a function (SPEC.md §7.17.2).
     FunctionVar,
     /// `name := expression` in a function.
@@ -179,7 +182,7 @@ pub enum SyntaxKind {
     Error,
 }
 
-const ALL: [SyntaxKind; 112] = {
+const ALL: [SyntaxKind; 113] = {
     use SyntaxKind::*;
     [
         Whitespace,
@@ -275,6 +278,7 @@ const ALL: [SyntaxKind; 112] = {
         ValueCondition,
         Requires,
         RequiresRule,
+        Invariants,
         FunctionVar,
         FunctionAssign,
         FunctionFor,

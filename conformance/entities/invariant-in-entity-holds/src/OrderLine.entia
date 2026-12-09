@@ -10,7 +10,7 @@ entity OrderLine {
         Paid {},
     },
 
-    invariant shippedMeansPaid {
-        status is Shipped implies payment is Paid,
+    invariants {
+        shippedMeansPaid: status is Shipped implies payment is Paid,
     },
 }

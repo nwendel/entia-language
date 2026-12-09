@@ -267,7 +267,7 @@ yet; one milestone each:
       "Values"): put off by Niklas on 2026-12-08, to be done with entity
       work.
 - [x] X3 Value invariants and `requires` on functions (2026-12-08; SPEC
-      §7.19): `invariant` in a value, a `requires` block of named rules in a function body,
+      §7.19): `invariants` in a value, a `requires` block of named rules in a function body,
       proved for all inputs by Z3 (`crates/entia_prove`, SMT-LIB text,
       fixed resource limit); `E0310` with example values, `E0311`,
       `E0251`; 6 conformance cases; examples/money. This is the first
@@ -294,14 +294,15 @@ yet; one milestone each:
 - [x] X5 `var`, assignment and `for each name in first to last` in
       functions (2026-12-09; SPEC §7.17.2, §7.19.7, §12.8): blocks need
       not return any more (only the body must), `E0252 not-a-var`, run
-      form `For`, loop invariants (`invariant name { }` first in the
+      form `For`, loop invariants (an `invariants` block first in the
       loop; proved before the first round and after a round, known after
       the loop), unknown valid values for what a loop assigns; Lean
       `Flow`, `iterate`, `Block.loop` with `if_falls_through`,
       `loop_empty`, `loop_round`, `loop_returns`; 4 new cases;
       examples/fibonacci (loop form), examples/stock. Open obligations:
-      (a) the invariant syntax was built as `invariant` while Niklas's
-      card (`invariant` or a `keeps` block) was open: follow his answer;
+      (a) done 2026-12-09: Niklas chose one `invariants { name:
+      expression, },` block everywhere (loops, values, aggregates,
+      entities); the old form is `E0102`, rewritten by `entia format`;
       (b) loops over lists; (c) the random differential test does not
       generate loops; (d) a Lean statement of the loop rule (an invariant
       proved before the first round and kept by a round holds after

@@ -36,13 +36,13 @@
       "code": "E0226",
       "file": "invariantType.entia",
       "line": 4,
-      "column": 13
+      "column": 20
     },
     {
       "code": "E0216",
       "file": "invariantType.entia",
-      "line": 6,
-      "column": 19
+      "line": 5,
+      "column": 13
     },
     {
       "code": "E0100",

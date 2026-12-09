@@ -24,11 +24,9 @@ aggregate Order {
     lines: List<OrderLine>,
     lifecycle: state { Draft {}, Placed {}, Cancelled {}, },
 
-    invariant totalMatchesLines {
-        total = sum line in lines: line.price * line.quantity,
-    },
-    invariant placedIsNotEmpty {
-        lifecycle is Placed implies count of lines >= 1,
+    invariants {
+        totalMatchesLines: total = sum line in lines: line.price * line.quantity,
+        placedIsNotEmpty: lifecycle is Placed implies count of lines >= 1,
     },
 }
 
@@ -38,8 +36,10 @@ entity OrderLine {
     quantity: Int,
     status: state { Open {}, Shipped {}, },
 
-    invariant positiveQuantity { quantity > 0, },
-    invariant noNegativePrice { price >= 0, },
+    invariants {
+        positiveQuantity: quantity > 0,
+        noNegativePrice: price >= 0,
+    },
 }
 ```
 

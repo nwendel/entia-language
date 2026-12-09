@@ -148,7 +148,7 @@ fn check_reports_counterexample_and_core_exports_ir() {
     let dir = scratch("states");
     std::fs::write(
         dir.join("Task.entia"),
-        "aggregate Task {\n    lifecycle: state { Open {}, Done {}, },\n    invariant staysOpen { lifecycle is Open, },\n}\n",
+        "aggregate Task {\n    lifecycle: state { Open {}, Done {}, },\n    invariants { staysOpen: lifecycle is Open, },\n}\n",
     )
     .unwrap();
     std::fs::write(
@@ -185,7 +185,7 @@ fn fix_migrates_transitions_into_action_files() {
     std::fs::create_dir_all(dir.join("work")).unwrap();
     std::fs::write(
         dir.join("work/Task.entia"),
-        "aggregate Task {\n    lifecycle: state { Open {}, Done { note: String, }, },\n\n    transitions {\n        lifecycle: Open -> Done,\n    },\n\n    invariant open { lifecycle is Open | Done, },\n}\n",
+        "aggregate Task {\n    lifecycle: state { Open {}, Done { note: String, }, },\n\n    transitions {\n        lifecycle: Open -> Done,\n    },\n\n    invariants { open: lifecycle is Open | Done, },\n}\n",
     )
     .unwrap();
     let path = dir.to_str().unwrap();
@@ -197,7 +197,7 @@ fn fix_migrates_transitions_into_action_files() {
     assert!(out.contains("migrated: work/Task.toDone.entia"), "{out}");
     assert_eq!(
         std::fs::read_to_string(dir.join("work/Task.entia")).unwrap(),
-        "aggregate Task {\n    lifecycle: state {\n        Open {\n        },\n        Done {\n            note: String,\n        },\n    },\n\n    invariant open {\n        lifecycle is Open | Done,\n    },\n}\n"
+        "aggregate Task {\n    lifecycle: state {\n        Open {\n        },\n        Done {\n            note: String,\n        },\n    },\n\n    invariants {\n        open: lifecycle is Open | Done,\n    },\n}\n"
     );
     assert_eq!(
         std::fs::read_to_string(dir.join("work/Task.toDone.entia")).unwrap(),

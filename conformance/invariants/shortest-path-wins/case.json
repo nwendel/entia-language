@@ -9,8 +9,8 @@
     {
       "code": "E0300",
       "file": "Ticket.entia",
-      "line": 4,
-      "column": 15,
+      "line": 5,
+      "column": 9,
       "path": [
         {
           "action": "Ticket.triage",

@@ -3,10 +3,8 @@ value Range {
     high: Int,
     step: Option<Percent>,
 
-    invariant ordered {
-        low <= high,
-    },
-    invariant positive {
-        low >= 0 or low = high,
+    invariants {
+        ordered: low <= high,
+        positive: low >= 0 or low = high,
     },
 }

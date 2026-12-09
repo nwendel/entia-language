@@ -39,31 +39,16 @@ aggregate Order {
     },
 
     // Tag invariants: what E2/E3 prove today.
-    invariant draftIsUntouched {
-        lifecycle is Draft implies payment is Unpaid and fulfillment is NotStarted,
-    },
-    invariant noShippingUnpaid {
-        fulfillment is PartiallyShipped | Shipped | Delivered implies payment is Captured | PartiallyRefunded | Refunded,
-    },
-    invariant cancelledShipsNothing {
-        lifecycle is Cancelled implies fulfillment is NotStarted,
-    },
-    invariant cancelledHoldsNoMoney {
-        lifecycle is Cancelled implies payment is Unpaid | Voided | Refunded,
-    },
-    invariant completedIsDelivered {
-        lifecycle is Completed implies fulfillment is Delivered,
-    },
-
-    // Quantifiers over line states (SPEC 7.14.5, capped counts).
-    invariant shippedMeansNoOpenLines {
-        fulfillment is Shipped | Delivered implies no lines.status is Open | Reserved,
-    },
-    invariant cancelledReleasesLines {
-        lifecycle is Cancelled implies no lines.status is Reserved,
-    },
-    invariant placedHasLines {
-        lifecycle is Placed | Confirmed implies any lines.status is Reserved | Shipped,
+    invariants {
+        draftIsUntouched: lifecycle is Draft implies payment is Unpaid and fulfillment is NotStarted,
+        noShippingUnpaid: fulfillment is PartiallyShipped | Shipped | Delivered implies payment is Captured | PartiallyRefunded | Refunded,
+        cancelledShipsNothing: lifecycle is Cancelled implies fulfillment is NotStarted,
+        cancelledHoldsNoMoney: lifecycle is Cancelled implies payment is Unpaid | Voided | Refunded,
+        completedIsDelivered: lifecycle is Completed implies fulfillment is Delivered,
+        // Quantifiers over line states (SPEC 7.14.5, capped counts).
+        shippedMeansNoOpenLines: fulfillment is Shipped | Delivered implies no lines.status is Open | Reserved,
+        cancelledReleasesLines: lifecycle is Cancelled implies no lines.status is Reserved,
+        placedHasLines: lifecycle is Placed | Confirmed implies any lines.status is Reserved | Shipped,
     },
 
     // GAP G3: data rules over fields of lines. 7.14.5 quantifiers read tags

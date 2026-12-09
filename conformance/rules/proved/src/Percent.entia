@@ -1,7 +1,7 @@
 value Percent {
     points: Int,
 
-    invariant inRange {
-        points >= 0 and points <= 100,
+    invariants {
+        inRange: points >= 0 and points <= 100,
     },
 }

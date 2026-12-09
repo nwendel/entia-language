@@ -1,8 +1,8 @@
 function notKept(n: Int): Int {
     var seen := 0,
     for each k in 1 to n {
-        invariant counted {
-            seen = k,
+        invariants {
+            counted: seen = k,
         },
 
         seen := seen + 2,

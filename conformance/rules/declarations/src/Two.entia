@@ -1,8 +1,7 @@
 value Two {
     a: Int,
 
-    invariant both {
+    invariants {
         a > 0,
-        a < 9,
     },
 }

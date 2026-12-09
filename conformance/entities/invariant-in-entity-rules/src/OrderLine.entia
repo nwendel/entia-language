@@ -7,16 +7,10 @@ entity OrderLine {
         Shipped {},
     },
 
-    invariant known {
-        status is Open | Shipped,
-    },
-    invariant known {
-        status is Gone,
-    },
-    invariant outside {
-        lifecycle is Draft or status is Open,
-    },
-    invariant reaching {
-        all lines.status is Open and any parts.kind is Big,
+    invariants {
+        known: status is Open | Shipped,
+        known: status is Gone,
+        outside: lifecycle is Draft or status is Open,
+        reaching: all lines.status is Open and any parts.kind is Big,
     },
 }

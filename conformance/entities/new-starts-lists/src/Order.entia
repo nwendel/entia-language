@@ -10,10 +10,8 @@ aggregate Order {
         Shipped {},
     },
 
-    invariant startsOpen {
-        all lines.status is Open,
-    },
-    invariant neverEmpty {
-        any lines.status is Open,
+    invariants {
+        startsOpen: all lines.status is Open,
+        neverEmpty: any lines.status is Open,
     },
 }

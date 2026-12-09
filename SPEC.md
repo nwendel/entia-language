@@ -79,8 +79,8 @@ member.
 - Underscores are not allowed in identifiers (`E0001 unexpected-character`).
 
 2.4 **Keywords** (reserved, cannot be used as identifiers):
-`value entity aggregate action function command state transitions invariant
-when is not and or implies let unique true false` and, reserved for later
+`value entity aggregate action function command state transitions invariants
+invariant when is not and or implies let unique true false` and, reserved for later
 kinds and clauses: `query job event screen component permission in rule
 scope audit requires where match return using may use`.
 
@@ -120,12 +120,13 @@ declaration   = value_decl | entity_decl | aggregate_decl | action_decl
 
 value_decl    = "value" UpperName "{" { value_member "," } "}" ;
 value_member  = field
-              | "invariant" lowerName "{" expression "," "}" ;  (* X3, §7.19.1 *)
+              | "invariants" "{" value_rule "," { value_rule "," } "}" ;  (* X3, §7.19.1 *)
+value_rule    = lowerName ":" expression ;
 shape_decl    = "shape" UpperName "{" { field "," } "}" ;
 entity_decl   = "entity" UpperName "{" { entity_member "," } "}" ;   (* E5, §7.14.1 *)
-entity_member = field | state_dim | invariant ;                 (* invariant: E6, §7.14.8 *)
+entity_member = field | state_dim | invariants ;               (* invariants: E6, §7.14.8 *)
 aggregate_decl   = "aggregate" UpperName "{" { aggregate_member "," } "}" ;
-aggregate_member = field | state_dim | invariant
+aggregate_member = field | state_dim | invariants
               | transitions ;           (* removed in E3: always E0220, §7.12.6 *)
 
 field         = lowerName ":" type [ "unique" | "key" ] ;   (* `key`: E5, §7.14.1 *)
@@ -135,7 +136,10 @@ state_dim     = lowerName ":" "state" "{" { state_case "," } "}" ;
 state_case    = UpperName "{" { field "," } "}" ;
 state_set     = UpperName { "|" UpperName } ;
 
-invariant     = "invariant" lowerName "{" tag_expr "," "}" ;
+invariants    = "invariants" "{" tag_rule "," { tag_rule "," } "}" ;
+tag_rule      = lowerName ":" tag_expr ;
+(* The form of earlier versions, `"invariant" lowerName "{" expr "," "}"`,
+   is read and reported as E0102 wherever `invariants` may stand (§8.1). *)
 
 action_decl   = [ "private" ] "action" UpperName "." lowerName params
                 [ "fails" UpperName { "|" UpperName } ] action_body ;
@@ -186,7 +190,7 @@ statement     = let | "return" expression | if
               | "var" lowerName ":=" expression              (* X5 *)
               | lowerName ":=" expression
               | "for" "each" lowerName "in" expression "to" expression
-                "{" { "invariant" lowerName "{" expression "," "}" "," } block "}" ;
+                "{" [ "invariants" "{" value_rule "," { value_rule "," } "}" "," ] block "}" ;
 if            = "if" expression "{" block "}"
                 [ "else" ( if | "{" block "}" ) ] ;
 requires      = "requires" "{" rule "," { rule "," } "}" ;   (* X3, §7.19.2 *)
@@ -717,8 +721,8 @@ aggregate Order {
         Shipped {},
     },
 
-    invariant shippedMeansLinesDone {
-        fulfillment is Shipped implies all lines.status is Shipped | Cancelled,
+    invariants {
+        shippedMeansLinesDone: fulfillment is Shipped implies all lines.status is Shipped | Cancelled,
     },
 }
 
@@ -899,8 +903,8 @@ entity OrderLine {
     status: state { Open {}, Shipped {}, },
     payment: state { Unpaid {}, Paid {}, },
 
-    invariant shippedMeansPaid {
-        status is Shipped implies payment is Paid,
+    invariants {
+        shippedMeansPaid: status is Shipped implies payment is Paid,
     },
 }
 ```
@@ -1318,8 +1322,8 @@ value Money {
     amount: Decimal,
     currency: String,
 
-    invariant notNegative {
-        amount >= 0,
+    invariants {
+        notNegative: amount >= 0,
     },
 }
 
@@ -1336,8 +1340,9 @@ function add(a: Money, b: Money): Money {
 }
 ```
 
-7.19.1 **Invariants of a value.** `invariant name { expression, }` is a
-member of a `value`, after its fields (§8.2). The expression follows
+7.19.1 **Invariants of a value.** `invariants { name: expression, }` is a
+member of a `value`, after its fields (§8.2), with one rule per
+invariant and at least one rule (`E0100`). The expression of a rule follows
 §7.17.3 to §7.17.5 with the value's fields as its names (`E0240` for
 another name), and its type is `Bool`. Invariant names are unique within
 the value (`E0216`). A value is **valid** when all its invariants are true
@@ -1437,11 +1442,12 @@ name is at least `first` and at most `last`; every `var` declared before
 the loop that the body assigns holds some valid value of its type; and
 every invariant of the loop held after the round before.
 
-`invariant name { expression, }` at the start of a loop's block states
-what every round keeps true. The expression has type `Bool` and reads
+`invariants { name: expression, }` at the start of a loop's block states
+what every round keeps true, one rule per invariant. The expression of a
+rule has type `Bool` and reads
 what is in scope at the loop and the loop's name; names are unique within
-the loop (`E0216`); an `invariant` elsewhere in a function is `E0100`. It
-gives two obligations, at its name: it is true **before the first
+the loop (`E0216`); an `invariants` block elsewhere in a function is
+`E0100`. Each rule gives two obligations, at its name: it is true **before the first
 round**, with the loop's name being `first - 1`; and it is true **after a
 round** that did not return, given that it was true after the round
 before (with the loop's name one lower). After the loop, when `first <=
@@ -1465,7 +1471,11 @@ with lexical or syntax diagnostics is not formatted: its diagnostics are
 printed instead. The exception is `E0101 missing-trailing-comma` (§3.4): the
 parser reads such a member as if the comma were there, and the formatter
 writes it, so a file whose only diagnostics are `E0101` is formatted and
-comes out without diagnostics. There are no layout options: the layout is the
+comes out without diagnostics. So is `E0102 old-invariant-form`: the form
+of earlier versions, `invariant name { expression, }`, is read as one rule
+of the `invariants` block of its body (decided by Niklas, 2026-12-09: one
+block with the names inside, like `requires`, everywhere), reported at the
+word `invariant`, and written by the formatter as that block. There are no layout options: the layout is the
 language's (§8.2). Exit code 0 when every file is (now) canonical, 1 when
 `--check` found a file to change or a file has errors, 2 on usage or I/O
 errors.
@@ -1475,7 +1485,8 @@ errors.
   whitespace; the file ends with exactly one newline.
 - Multi-line constructs: a declaration with a body (an action's header
   includes its parameters, marker and `when` guard), a state dimension, a
-  state (`Placed {`, its fields, `},`), a `transitions` block, an invariant,
+  state (`Placed {`, its fields, `},`), a `transitions` block, an `invariants` block
+  (`invariants {`, one rule `name: expression,` per line, `},`),
   an `if` or `for each` block, and a move, start state or `fail` that
   supplies fields (`lifecycle: Placed -> Confirmed {`, `confirmedBy := by,`,
   `},`) open `{` at the end of their header line, put each member on its own
@@ -1495,11 +1506,11 @@ errors.
   ending with `{`. A `requires` block is a multi-line construct
   (`requires {`, one rule `name: expression,` per line, `},`) and one
   blank line follows it. An `if` and a `for each` in a function are
-  multi-line constructs like those of an action; the invariants of a loop
-  come first in its block, each a multi-line construct, and one blank
-  line follows the last. An invariant of a value is a multi-line
-  construct (`invariant name {`, its expression, `},`) and comes after the
-  fields, with one blank line between, as in an aggregate.
+  multi-line constructs like those of an action; the `invariants` block
+  of a loop comes first in its block and one blank line follows it. The
+  `invariants` block of a value comes after the fields, with one blank
+  line between, as in an aggregate. A body has one `invariants` block:
+  the formatter joins several, in source order.
 - A `Name { }` literal and a `with { }`, in a command member or in a
   function, are written open: `{` ends the line, each field is on its own
   line ending with `,`, one level deeper than the line the `{` is on, and
@@ -1639,6 +1650,7 @@ report new diagnostics (for example `E0300` with a different path, §7.12.6).
 | E0005 | invalid-escape | 2.5 | E0 |
 | E0100 | unexpected-token | 3.3 | E1 |
 | E0101 | missing-trailing-comma | 3 | E1 |
+| E0102 | old-invariant-form | 8.1 | X5 |
 | E0200 | duplicate-declaration | 6.1 | E1 |
 | E0201 | unknown-type | 5.2 | E1 |
 | E0202 | duplicate-field | 6.1 | E1 |

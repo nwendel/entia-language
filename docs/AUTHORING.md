@@ -71,8 +71,8 @@ aggregate Order {
         Captured { capturedAt: Instant, },
     },
 
-    invariant cancelledIsUnpaid {
-        lifecycle is Cancelled implies payment is Unpaid,
+    invariants {
+        cancelledIsUnpaid: lifecycle is Cancelled implies payment is Unpaid,
     },
 }
 ```
@@ -81,7 +81,9 @@ aggregate Order {
   fulfillment), not one dimension with combined states.
 - A dimension is written like a field: `lifecycle: state { ... }`. The old
   keyword-first form `state lifecycle { ... }` is a syntax error.
-- Write the business rule as an `invariant`. The compiler explores every
+- Write the business rule in the `invariants` block, one
+  `name: expression,` per rule (the old `invariant name { }` is an error
+  that `entia format` rewrites). The compiler explores every
   reachable combination of states and rejects the program if the rule can
   break, showing the shortest sequence of actions that breaks it.
 
@@ -185,8 +187,8 @@ entity OrderLine {
 aggregate Order {
     lines: List<OrderLine>,
     ...
-    invariant shippedMeansLinesDone {
-        fulfillment is Shipped implies all lines.status is Shipped,
+    invariants {
+        shippedMeansLinesDone: fulfillment is Shipped implies all lines.status is Shipped,
     },
 }
 
@@ -227,8 +229,8 @@ action Order.ship(clerk: String) fails LineNotReady when lifecycle is Confirmed 
   entities are left alone), several moves of one dimension need disjoint
   sources, plus `x.field := param`, `x.field.append(param)` /
   `.remove(param)`, `if` and `fail`.
-- An entity may have invariants over its own dimensions (`invariant name {
-  status is Shipped implies payment is Paid, }`). They hold for every entity
+- An entity may have invariants over its own dimensions (`invariants {
+  name: status is Shipped implies payment is Paid, },`). They hold for every entity
   of every list that owns it and are checked with the aggregate; they cannot
   read the aggregate or other entities.
 - Read entity states with `all lines.d is S`, `any lines.d is S`,
@@ -340,7 +342,7 @@ function demoMoney(): Money {
   `var`s it assigns except what its invariants say. So when a value built
   after a loop must satisfy a rule, state what every round keeps true,
   first in the loop:
-  `invariant tracks { left = stock.count - each * step, },`. It must hold
+  `invariants { tracks: left = stock.count - each * step, },`. It must hold
   before the first round (with `step` one below the first number) and
   after every round; after the loop it is known with `step` being the
   last number. See `examples/stock`.
@@ -377,8 +379,8 @@ value Money {
     amount: Decimal,
     currency: String,
 
-    invariant notNegative {
-        amount >= 0,
+    invariants {
+        notNegative: amount >= 0,
     },
 }
 

@@ -1,7 +1,7 @@
 aggregate Task {
     lifecycle: state { Draft {}, Open {}, Done {}, },
 
-    invariant neverDone {
-        not (lifecycle is Done),
+    invariants {
+        neverDone: not (lifecycle is Done),
     },
 }

@@ -16,8 +16,8 @@
     {
       "code": "E0300",
       "file": "Order.entia",
-      "line": 16,
-      "column": 15,
+      "line": 15,
+      "column": 9,
       "path": [
         {
           "action": "Order.create",

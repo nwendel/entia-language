@@ -2,7 +2,7 @@ value Square {
     side: Int,
     area: Int,
 
-    invariant isSquare {
-        area = side * side,
+    invariants {
+        isSquare: area = side * side,
     },
 }

@@ -1,7 +1,7 @@
 aggregate Ticket {
     stage: state { New {}, Triaged {}, Planned {}, Started {}, Closed {}, },
 
-    invariant neverClosed {
-        not (stage is Closed),
+    invariants {
+        neverClosed: not (stage is Closed),
     },
 }

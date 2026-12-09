@@ -1,6 +1,6 @@
 shape Named {
     name: String,
-    invariant x {
-        true,
+    invariants {
+        x: true,
     },
 }

@@ -1027,6 +1027,7 @@ fn value_member(p: &mut Parser<'_>) -> SyntaxKind {
     match p.peek_kind() {
         _ if at_state_dim(p) => state_dim(p),
         Some(TokenKind::Keyword(Keyword::Invariant)) => value_invariant(p),
+        Some(TokenKind::Keyword(Keyword::Invariants)) => invariants(p, value_rule),
         Some(k) if is_name(k) => field(p),
         Some(k) if is_unsupported_member(k) => unsupported_member(p),
         _ => {
@@ -1049,8 +1050,72 @@ fn shape_member(p: &mut Parser<'_>) -> SyntaxKind {
     }
 }
 
-/// `invariant name { expression, }` in a value (SPEC.md §7.19.1).
+/// `invariants { name: expression, }`: the rules are tag expressions in
+/// an aggregate or an entity (SPEC.md §7.8) and expressions in a value or
+/// a loop (§7.19.1, §7.19.7).
+fn invariants(p: &mut Parser<'_>, rule: Item) -> SyntaxKind {
+    p.bump(); // invariants
+    if p.expect(TokenKind::LeftBrace, "`{`") {
+        let starts = p.list(rule);
+        if starts.is_empty() {
+            let found = p.found();
+            let diagnostic = Diagnostic::new(
+                Code::UnexpectedToken,
+                p.file,
+                p.current_span(),
+                format!("expected an invariant `name: expression,`, found {found}"),
+            )
+            .with_expected("an invariant")
+            .with_found(found);
+            p.push(diagnostic);
+        }
+        p.close_brace();
+    }
+    SyntaxKind::Invariants
+}
+
+/// `name: expression` in the `invariants` of a value or a loop.
+fn value_rule(p: &mut Parser<'_>) -> SyntaxKind {
+    p.expect_name(NameClass::Lower);
+    p.expect(TokenKind::Colon, "`:` after the name of the invariant");
+    if !p.failed() {
+        p.start_node(SyntaxKind::ValueCondition);
+        value_expr(p);
+        p.finish_node();
+    }
+    SyntaxKind::ValueInvariant
+}
+
+/// `name: tag expression` in the `invariants` of an aggregate or entity.
+fn tag_rule(p: &mut Parser<'_>) -> SyntaxKind {
+    p.expect_name(NameClass::Lower);
+    p.expect(TokenKind::Colon, "`:` after the name of the invariant");
+    if !p.failed() {
+        p.start_node(SyntaxKind::Condition);
+        expr(p);
+        p.finish_node();
+    }
+    SyntaxKind::Invariant
+}
+
+/// The form before `invariants { }`: it parses, so that `entia format`
+/// can rewrite it, and is `E0102` (SPEC.md §8.1).
+fn old_invariant_form(p: &mut Parser<'_>) {
+    let diagnostic = Diagnostic::new(
+        Code::OldInvariantForm,
+        p.file,
+        p.current_span(),
+        "invariants are written in one block, `invariants { name: expression, },`; \
+         `entia format` rewrites this",
+    )
+    .with_expected("`invariants`")
+    .with_found("keyword `invariant`");
+    p.push(diagnostic);
+}
+
+/// `invariant name { expression, }` in a value: the old form.
 fn value_invariant(p: &mut Parser<'_>) -> SyntaxKind {
+    old_invariant_form(p);
     p.bump(); // invariant
     p.expect_name(NameClass::Lower);
     if p.expect(TokenKind::LeftBrace, "`{`") {
@@ -1090,10 +1155,11 @@ fn entity_member(p: &mut Parser<'_>) -> SyntaxKind {
     match p.peek_kind() {
         _ if at_state_dim(p) => state_dim(p),
         Some(TokenKind::Keyword(Keyword::Invariant)) => invariant(p),
+        Some(TokenKind::Keyword(Keyword::Invariants)) => invariants(p, tag_rule),
         Some(k) if is_name(k) => field(p),
         Some(k) if is_unsupported_member(k) => unsupported_member(p),
         _ => {
-            p.error_unexpected("a field `name: Type`, a state dimension, or `invariant`");
+            p.error_unexpected("a field `name: Type`, a state dimension, or `invariants`");
             SyntaxKind::Error
         }
     }
@@ -1111,9 +1177,10 @@ fn aggregate_member(p: &mut Parser<'_>) -> SyntaxKind {
         _ if at_field(p) => field(p),
         Some(TokenKind::Keyword(Keyword::Transitions)) => transitions(p),
         Some(TokenKind::Keyword(Keyword::Invariant)) => invariant(p),
+        Some(TokenKind::Keyword(Keyword::Invariants)) => invariants(p, tag_rule),
         Some(k) if is_unsupported_member(k) => unsupported_member(p),
         _ => {
-            p.error_unexpected("a field, a state dimension, `transitions`, or `invariant`");
+            p.error_unexpected("a field, a state dimension, `transitions`, or `invariants`");
             SyntaxKind::Error
         }
     }
@@ -1736,18 +1803,26 @@ fn function_block(p: &mut Parser<'_>) -> bool {
             p.block_broken = true;
             continue;
         }
-        if p.peek_kind() == Some(TokenKind::Keyword(Keyword::Invariant)) {
+        if matches!(
+            p.peek_kind(),
+            Some(TokenKind::Keyword(Keyword::Invariant | Keyword::Invariants))
+        ) {
             p.push(
                 Diagnostic::new(
                     Code::UnexpectedToken,
                     p.file,
                     span,
-                    "an `invariant` belongs to a `for each` loop and comes first in its body",
+                    "an `invariants` block belongs to a `for each` loop and comes first in \
+                     its body",
                 )
                 .with_expected("a statement"),
             );
-            p.member(value_invariant);
             p.block_broken = true;
+            if p.peek_kind() == Some(TokenKind::Keyword(Keyword::Invariants)) {
+                p.member(|p| invariants(p, value_rule));
+            } else {
+                p.member(value_invariant);
+            }
             continue;
         }
         if returned && !reported {
@@ -1847,8 +1922,14 @@ fn function_for(p: &mut Parser<'_>) -> SyntaxKind {
     }
     if p.expect(TokenKind::LeftBrace, "`{`") {
         // What every round keeps true comes first (SPEC.md §7.19.7).
-        while p.peek_kind() == Some(TokenKind::Keyword(Keyword::Invariant)) {
-            p.member(value_invariant);
+        loop {
+            match p.peek_kind() {
+                Some(TokenKind::Keyword(Keyword::Invariant)) => p.member(value_invariant),
+                Some(TokenKind::Keyword(Keyword::Invariants)) => {
+                    p.member(|p| invariants(p, value_rule))
+                }
+                _ => break,
+            }
             p.block_broken |= p.member_failed;
         }
         function_block(p);
@@ -2110,7 +2191,9 @@ fn primary(p: &mut Parser<'_>) {
     }
 }
 
+/// `invariant name { tag expression, }`: the old form.
 fn invariant(p: &mut Parser<'_>) -> SyntaxKind {
+    old_invariant_form(p);
     p.bump(); // invariant
     p.expect_name(NameClass::Lower);
     if p.expect(TokenKind::LeftBrace, "`{`") {
@@ -2268,7 +2351,7 @@ mod tests {
 
     #[test]
     fn lossless() {
-        let text = "/// doc\naggregate T { // c\n  a: List<Int> unique,\n  s: state { A {}, B { x: Int, }, },\n  transitions { s: A | B -> B when not (s is A), },\n  invariant ij { true implies false or true, },\n}\n";
+        let text = "/// doc\naggregate T { // c\n  a: List<Int> unique,\n  s: state { A {}, B { x: Int, }, },\n  transitions { s: A | B -> B when not (s is A), },\n  invariants { ij: true implies false or true, },\n}\n";
         let (root, diagnostics) = parse_text(text);
         assert!(diagnostics.is_empty(), "{diagnostics:?}");
         assert_eq!(root.text().to_string(), text);
@@ -2277,7 +2360,7 @@ mod tests {
     #[test]
     fn expression_shapes() {
         let (root, _) = parse_text(
-            "aggregate T { invariant ij { a is A and b is B or not c is C implies true implies false, }, }",
+            "aggregate T { invariants { ij: a is A and b is B or not c is C implies true implies false, }, }",
         );
         let kinds: Vec<SyntaxKind> = root
             .descendants()
@@ -2321,7 +2404,7 @@ mod tests {
 
     #[test]
     fn wrong_name_class_has_fix() {
-        let (_, diagnostics) = parse_text("aggregate T { invariant AlwaysHolds { true, }, }");
+        let (_, diagnostics) = parse_text("aggregate T { invariants { AlwaysHolds: true, }, }");
         let fix = diagnostics[0].fix.as_ref().expect("fix");
         assert_eq!(fix.edits[0].text, "alwaysHolds");
         let (_, diagnostics) = parse_text("value T { Amount: Int, }");
@@ -2371,14 +2454,25 @@ mod tests {
     }
 
     #[test]
-    fn invariant_holds_one_expression() {
+    fn invariants_block() {
+        assert_eq!(codes("aggregate T { invariants {}, }"), [("E0100", 1, 27)]);
         assert_eq!(
-            codes("aggregate T { invariant ab {}, }"),
-            [("E0100", 1, 29)]
+            codes("aggregate T { invariants { true, }, }"),
+            [("E0100", 1, 28)]
+        );
+        assert_eq!(codes("value T { invariants { ab: 1 > 0, }, }"), []);
+        // The form before the block is an error of its own (§8.1).
+        assert_eq!(
+            codes("aggregate T { invariant ab { true, }, }"),
+            [("E0102", 1, 15)]
+        );
+        assert_eq!(
+            codes("value T { invariant ab { 1 > 0, }, }"),
+            [("E0102", 1, 11)]
         );
         assert_eq!(
             codes("aggregate T { invariant ab { true, false, }, }"),
-            [("E0100", 1, 36)]
+            [("E0102", 1, 15), ("E0100", 1, 36)]
         );
     }
 

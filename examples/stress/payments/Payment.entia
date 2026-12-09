@@ -17,8 +17,8 @@ aggregate Payment {
         Expired {},
     },
 
-    invariant refundsOnlyWhenCaptured {
-        any refunds.status is Requested | Succeeded | Failed implies status is Captured,
+    invariants {
+        refundsOnlyWhenCaptured: any refunds.status is Requested | Succeeded | Failed implies status is Captured,
     },
 
     // GAP G3 + G9 + G14: the money rules. Comparisons of Money need a

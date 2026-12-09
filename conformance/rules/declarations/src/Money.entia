@@ -2,16 +2,10 @@ value Money {
     amount: Decimal,
     currency: String,
 
-    invariant notNegative {
-        amount >= 0,
-    },
-    invariant notNegative {
-        amount >= 0,
-    },
-    invariant typed {
-        amount + 1,
-    },
-    invariant names {
-        total >= 0,
+    invariants {
+        notNegative: amount >= 0,
+        notNegative: amount >= 0,
+        typed: amount + 1,
+        names: total >= 0,
     },
 }

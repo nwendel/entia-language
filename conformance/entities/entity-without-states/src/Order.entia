@@ -10,7 +10,7 @@ aggregate Order {
         Shipped {},
     },
 
-    invariant confirmedHasLines {
-        lifecycle is Confirmed implies true,
+    invariants {
+        confirmedHasLines: lifecycle is Confirmed implies true,
     },
 }

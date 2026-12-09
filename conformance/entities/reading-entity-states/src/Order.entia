@@ -7,22 +7,12 @@ aggregate Order {
         Confirmed {},
     },
 
-    invariant plain {
-        status is Open,
-    },
-    invariant notOwned {
-        all tags.status is Open,
-    },
-    invariant unknownList {
-        any rows.status is Open,
-    },
-    invariant unknownDimension {
-        no lines.phase is Open,
-    },
-    invariant unknownState {
-        all lines.status is Open | Lost,
-    },
-    invariant fine {
-        no lines.status is Open or any lines.status is Open,
+    invariants {
+        plain: status is Open,
+        notOwned: all tags.status is Open,
+        unknownList: any rows.status is Open,
+        unknownDimension: no lines.phase is Open,
+        unknownState: all lines.status is Open | Lost,
+        fine: no lines.status is Open or any lines.status is Open,
     },
 }

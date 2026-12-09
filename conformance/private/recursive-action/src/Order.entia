@@ -11,7 +11,7 @@ aggregate Order {
         Stopped { note: String, },
     },
 
-    invariant cancelledStops {
-        lifecycle is Cancelled implies fulfillment is Stopped,
+    invariants {
+        cancelledStops: lifecycle is Cancelled implies fulfillment is Stopped,
     },
 }
