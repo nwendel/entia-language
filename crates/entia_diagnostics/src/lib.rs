@@ -31,8 +31,6 @@ pub enum Code {
     InvalidEncoding,
     InvalidEscape,
     UnexpectedToken,
-    CommaAfterMember,
-    OldInvariantForm,
     DuplicateDeclaration,
     UnknownType,
     DuplicateField,
@@ -51,7 +49,6 @@ pub enum Code {
     EmptyDimension,
     UnknownAggregate,
     ActionNotBesideAggregate,
-    TransitionsRemoved,
     DuplicateParameter,
     ConflictingChange,
     MissingField,
@@ -126,8 +123,6 @@ impl Code {
             InvalidEncoding => ("E0004", "invalid-encoding"),
             InvalidEscape => ("E0005", "invalid-escape"),
             UnexpectedToken => ("E0100", "unexpected-token"),
-            CommaAfterMember => ("E0103", "comma-after-member"),
-            OldInvariantForm => ("E0102", "old-invariant-form"),
             DuplicateDeclaration => ("E0200", "duplicate-declaration"),
             UnknownType => ("E0201", "unknown-type"),
             DuplicateField => ("E0202", "duplicate-field"),
@@ -146,7 +141,6 @@ impl Code {
             EmptyDimension => ("E0217", "empty-dimension"),
             UnknownAggregate => ("E0218", "unknown-aggregate"),
             ActionNotBesideAggregate => ("E0219", "action-not-beside-aggregate"),
-            TransitionsRemoved => ("E0220", "transitions-removed"),
             DuplicateParameter => ("E0221", "duplicate-parameter"),
             ConflictingChange => ("E0222", "conflicting-change"),
             MissingField => ("E0223", "missing-field"),
@@ -222,19 +216,10 @@ pub struct Edit {
     pub text: String,
 }
 
-/// A file a fix creates; `file` is relative to the checked directory.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct NewFile {
-    pub file: String,
-    pub text: String,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Fix {
     pub title: String,
     pub edits: Vec<Edit>,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub files: Vec<NewFile>,
 }
 
 impl Fix {
@@ -244,7 +229,6 @@ impl Fix {
         Fix {
             title: format!("replace with `{text}`"),
             edits: vec![Edit { span, text }],
-            files: Vec::new(),
         }
     }
 }
@@ -471,7 +455,6 @@ mod tests {
         assert_eq!(Code::EmptyDimension.id(), "E0217");
         assert_eq!(Code::InvariantViolated.id(), "E0300");
         assert_eq!(Code::DeadAction.name(), "dead-action");
-        assert_eq!(Code::TransitionsRemoved.id(), "E0220");
         assert_eq!(Code::UnknownOperation.id(), "E0227");
     }
 

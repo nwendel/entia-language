@@ -5,8 +5,6 @@
 //!   parses and checks every `.entia` file under `<dir>`.
 //! - `entia format [--check] <path>...` (SPEC.md §8.1): rewrites files into
 //!   the canonical layout, or lists the files that are not canonical.
-//! - `entia fix <dir>` (SPEC.md §10.4): applies the `E0220` migration fixes
-//!   that turn `transitions` blocks into action files.
 //! - `entia core <dir>` (SPEC.md §11.1): prints the Core IR of an accepted
 //!   program as JSON.
 //! - `entia --model-checker "<command>" check ...` (SPEC.md §11.1): runs the
@@ -24,7 +22,7 @@ use entia_syntax::{ParsedFile, parse_source};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-const USAGE: &str = "usage: entia check [<dir>] [--format json|text]\n       entia run [<dir>] [<command>] [--trace] [--compact]\n       entia build [<dir>] [-o <file.wasm>]\n       entia format [--check] [<path>...]\n       entia fix [<dir>]\n       entia new <folder>\n       entia library add|update standard [<dir>]\n       entia core [<dir>] [--run]\n       entia help | --version\n<dir> defaults to the current folder. Before the command: [--audit] [--model-checker \"<cmd>\"] [--executor \"<cmd>\"]";
+const USAGE: &str = "usage: entia check [<dir>] [--format json|text]\n       entia run [<dir>] [<command>] [--trace] [--compact]\n       entia build [<dir>] [-o <file.wasm>]\n       entia format [--check] [<path>...]\n       entia new <folder>\n       entia library add|update standard [<dir>]\n       entia core [<dir>] [--run]\n       entia help | --version\n<dir> defaults to the current folder. Before the command: [--audit] [--model-checker \"<cmd>\"] [--executor \"<cmd>\"]";
 
 const HELP: &str = "entia: the Entia developer tool\n\n  entia check            check the program in the current folder\n  entia run              list the commands you can run\n  entia run <command>    run a command and print the result as JSON\n  entia build            write <folder>.wasm, the WebAssembly module\n  entia format           put every .entia file in the canonical layout\n  entia new <folder>     start a program, with the standard library\n  entia library update standard   replace the standard library with this entia's\n\nEvery command also takes a folder: `entia run examples/orders shipOrder`.\n";
 
@@ -85,7 +83,6 @@ fn main() -> ExitCode {
         Some((command, rest)) if command == "check" => run_check(rest, &model_checker),
         Some((command, rest)) if command == "format" => run_format(rest),
         Some((command, rest)) if command == "core" => run_core(rest),
-        Some((command, rest)) if command == "fix" => run_fix(rest),
         Some((command, rest)) if command == "new" => run_new(rest),
         Some((command, rest)) if command == "library" => run_library(rest),
         Some((command, rest)) if command == "build" => run_build(rest, &model_checker),
@@ -700,94 +697,6 @@ fn print_text(report: &Report) {
         Verdict::Rejected => "rejected",
     };
     println!("{verdict}: {} diagnostic(s)", report.diagnostics.len());
-}
-
-// ---- fix ---------------------------------------------------------------
-
-/// Byte offset of a line/column position (columns count scalar values).
-fn offset(text: &str, p: entia_diagnostics::Position) -> usize {
-    let mut line = 1;
-    let mut column = 1;
-    for (i, c) in text.char_indices() {
-        if line == p.line && column == p.column {
-            return i;
-        }
-        if c == '\n' {
-            line += 1;
-            column = 1;
-        } else {
-            column += 1;
-        }
-    }
-    text.len()
-}
-
-/// Applies the `E0220` fixes (SPEC.md §10.4): edits the aggregate files, creates
-/// the action files, and formats every file it touched.
-fn run_fix(args: &[String]) -> Result<bool, String> {
-    let dir = match args {
-        [] => Path::new("."),
-        [dir] => Path::new(dir),
-        _ => return Err(USAGE.to_string()),
-    };
-    let front = front_end(dir)?;
-    let fixes: Vec<(&str, &entia_diagnostics::Fix)> = front
-        .diagnostics
-        .iter()
-        .filter(|d| {
-            d.code == entia_diagnostics::Code::TransitionsRemoved.id()
-                || d.code == entia_diagnostics::Code::CommaAfterMember.id()
-                || d.code == entia_diagnostics::Code::NotImported.id()
-                || d.code == entia_diagnostics::Code::UnusedImport.id()
-        })
-        .filter_map(|d| Some((d.file.as_str(), d.fix.as_ref()?)))
-        .collect();
-    for (_, fix) in &fixes {
-        for file in &fix.files {
-            if dir.join(&file.file).exists() {
-                return Err(format!(
-                    "{} already exists; nothing was changed. Rename or move it, then run `entia fix` again",
-                    file.file
-                ));
-            }
-        }
-    }
-    let mut edits: std::collections::BTreeMap<&str, Vec<&entia_diagnostics::Edit>> =
-        std::collections::BTreeMap::new();
-    for (file, fix) in &fixes {
-        edits.entry(file).or_default().extend(&fix.edits);
-    }
-    let mut touched = Vec::new();
-    for (file, mut list) in edits {
-        let path = dir.join(file);
-        let mut text =
-            std::fs::read_to_string(&path).map_err(|e| format!("cannot read {file}: {e}"))?;
-        // Later edits first, so earlier offsets stay valid.
-        list.sort_by_key(|e| std::cmp::Reverse(e.span.start));
-        for edit in list {
-            let start = offset(&text, edit.span.start);
-            let end = offset(&text, edit.span.end);
-            text.replace_range(start..end, &edit.text);
-        }
-        std::fs::write(&path, text).map_err(|e| format!("cannot write {file}: {e}"))?;
-        touched.push((file.to_string(), path));
-    }
-    for (_, fix) in &fixes {
-        for file in &fix.files {
-            let path = dir.join(&file.file);
-            std::fs::write(&path, &file.text)
-                .map_err(|e| format!("cannot write {}: {e}", file.file))?;
-            touched.push((file.file.clone(), path));
-        }
-    }
-    for (shown, path) in touched {
-        let bytes = std::fs::read(&path).map_err(|e| format!("cannot read {shown}: {e}"))?;
-        if let Some(formatted) = parse_source(&shown, &bytes).formatted() {
-            std::fs::write(&path, formatted).map_err(|e| format!("cannot write {shown}: {e}"))?;
-        }
-        println!("migrated: {shown}");
-    }
-    Ok(true)
 }
 
 // ---- new and library (SPEC.md §1.5.5) -----------------------------------

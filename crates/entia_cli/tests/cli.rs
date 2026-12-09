@@ -183,50 +183,6 @@ fn check_reports_counterexample_and_core_exports_ir() {
     assert_eq!(code, 2);
 }
 
-#[test]
-fn fix_migrates_transitions_into_action_files() {
-    let dir = scratch("fix");
-    std::fs::create_dir_all(dir.join("work")).unwrap();
-    std::fs::write(dir.join("work/uses.entia"), "use standard.String\n").unwrap();
-    std::fs::write(
-        dir.join("work/Task.aggregate.entia"),
-        "aggregate Task {\n    lifecycle: state { Open {}, Done { note: String } }\n\n    transitions {\n        lifecycle: Open -> Done\n    }\n\n    invariants { open: lifecycle is Open | Done }\n}\n",
-    )
-    .unwrap();
-    let path = dir.to_str().unwrap();
-    let (code, out) = entia(&["check", path]);
-    assert_eq!(code, 1);
-    assert!(out.contains("error[E0220]"), "{out}");
-    let (code, out) = entia(&["fix", path]);
-    assert_eq!(code, 0, "{out}");
-    assert!(
-        out.contains("migrated: work/Task.toDone.action.entia"),
-        "{out}"
-    );
-    assert_eq!(
-        std::fs::read_to_string(dir.join("work/Task.aggregate.entia")).unwrap(),
-        "aggregate Task {\n    lifecycle: state {\n        Open {\n        }\n        Done {\n            note: String\n        }\n    }\n\n    invariants {\n        open: lifecycle is Open | Done\n    }\n}\n"
-    );
-    assert_eq!(
-        std::fs::read_to_string(dir.join("work/Task.toDone.action.entia")).unwrap(),
-        "action Task.toDone(note: String) {\n    lifecycle: Open -> Done {\n        note := note\n    }\n}\n"
-    );
-    assert_eq!(entia(&["check", path]).0, 0);
-    // An existing file stops the migration before anything is written.
-    std::fs::write(
-        dir.join("work/Task.aggregate.entia"),
-        "aggregate Task {\n    lifecycle: state { Open {}, Done {} }\n    transitions { lifecycle: Open -> Done }\n}\n",
-    )
-    .unwrap();
-    let (code, _) = entia(&["fix", path]);
-    assert_eq!(code, 2);
-    assert!(
-        std::fs::read_to_string(dir.join("work/Task.aggregate.entia"))
-            .unwrap()
-            .contains("transitions")
-    );
-}
-
 fn example(name: &str) -> String {
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples");
     dir.join(name).to_str().unwrap().to_string()
@@ -414,41 +370,5 @@ fn new_and_library_write_the_standard_library() {
     assert_eq!(code, 1);
     assert!(out.contains("error[E0266]"), "{out}");
     assert_eq!(entia(&["library", "update", "standard", path]).0, 0);
-    assert_eq!(entia(&["check", path]).0, 0);
-}
-
-/// SPEC.md §1.5.4: `entia fix` adds the missing imports and removes the
-/// unused ones.
-#[test]
-fn fix_adds_and_removes_imports() {
-    let dir = scratch("fix-imports");
-    std::fs::write(
-        dir.join("one.function.entia"),
-        "function one(): Int {\n    return 1 + 0\n}\n",
-    )
-    .unwrap();
-    let path = dir.to_str().unwrap();
-    let (code, out) = entia(&["check", path]);
-    assert_eq!(code, 1);
-    assert!(out.contains("error[E0262]"), "{out}");
-    assert_eq!(entia(&["fix", path]).0, 0);
-    assert_eq!(
-        std::fs::read_to_string(dir.join("one.function.entia")).unwrap(),
-        "use standard {\n    \"+\"\n    Int\n}\n\nfunction one(): Int {\n    return 1 + 0\n}\n"
-    );
-    assert_eq!(entia(&["check", path]).0, 0);
-    std::fs::write(
-        dir.join("one.function.entia"),
-        "use standard {\n    \"+\"\n    Int\n}\n\nfunction one(): Int {\n    return 1\n}\n",
-    )
-    .unwrap();
-    let (code, out) = entia(&["check", path]);
-    assert_eq!(code, 1);
-    assert!(out.contains("error[E0263]"), "{out}");
-    assert_eq!(entia(&["fix", path]).0, 0);
-    assert_eq!(
-        std::fs::read_to_string(dir.join("one.function.entia")).unwrap(),
-        "use standard.Int\n\nfunction one(): Int {\n    return 1\n}\n"
-    );
     assert_eq!(entia(&["check", path]).0, 0);
 }

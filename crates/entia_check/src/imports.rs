@@ -506,7 +506,6 @@ pub fn check(
                             span: entry.removal,
                             text: String::new(),
                         }],
-                        files: Vec::new(),
                     })),
                 );
                 import.used.set(true);
@@ -647,7 +646,6 @@ pub fn check(
                         span: Span { start, end: start },
                         text: format!("use {}.{written}\n", reference.origin),
                     }],
-                    files: Vec::new(),
                 }));
             }
             out.push(diagnostic);
@@ -683,7 +681,6 @@ pub fn check(
                         span: entry.removal,
                         text: String::new(),
                     }],
-                    files: Vec::new(),
                 })),
             );
         }

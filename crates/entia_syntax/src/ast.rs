@@ -154,22 +154,6 @@ impl Expr {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Transition {
-    pub dimension: Name,
-    pub sources: Vec<Name>,
-    pub target: Name,
-    pub guard: Option<Expr>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct TransitionsBlock {
-    pub keyword: Span,
-    /// The whole member, its trailing comma included.
-    pub span: Span,
-    pub transitions: Vec<Transition>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Invariant {
     pub name: Name,
     pub expr: Expr,
@@ -191,7 +175,6 @@ pub struct Decl {
     pub name: Option<Name>,
     pub fields: Vec<Field>,
     pub dimensions: Vec<Dimension>,
-    pub transitions: Vec<TransitionsBlock>,
     pub invariants: Vec<Invariant>,
     /// The invariants of a value: expressions over its fields (SPEC.md
     /// §7.19.1), or over `value` in a refinement (SPEC.md §7.23).
@@ -1204,7 +1187,6 @@ impl Lower<'_> {
             name: self.name(node, SyntaxKind::UpperName),
             fields: Vec::new(),
             dimensions: Vec::new(),
-            transitions: Vec::new(),
             invariants: Vec::new(),
             value_invariants: Vec::new(),
             refines: node
@@ -1226,7 +1208,6 @@ impl Lower<'_> {
             match child.kind() {
                 SyntaxKind::Field => decl.fields.extend(self.field(&child)),
                 SyntaxKind::StateDim => decl.dimensions.extend(self.dimension(&child)),
-                SyntaxKind::Transitions => decl.transitions.push(self.transitions(&child)),
                 SyntaxKind::Invariant => decl.invariants.extend(self.invariant(&child)),
                 SyntaxKind::ValueInvariant => {
                     let name = self.name(&child, SyntaxKind::LowerName);
@@ -1376,7 +1357,6 @@ impl Lower<'_> {
                                 name: Some(name.clone()),
                                 fields: Vec::new(),
                                 dimensions: Vec::new(),
-                                transitions: Vec::new(),
                                 invariants: Vec::new(),
                                 value_invariants: Vec::new(),
                                 refines: None,
@@ -2109,41 +2089,11 @@ impl Lower<'_> {
         Some(dimension)
     }
 
-    fn transitions(&self, node: &SyntaxNode) -> TransitionsBlock {
-        let keyword = tokens(node)
-            .find(|t| t.kind() == SyntaxKind::Keyword)
-            .map(|t| self.index.span(t.text_range()))
-            .unwrap_or_else(|| self.index.span(node.text_range()));
-        TransitionsBlock {
-            keyword,
-            span: self.index.span(node.text_range()),
-            transitions: node
-                .children()
-                .filter(|n| n.kind() == SyntaxKind::Transition)
-                .filter_map(|n| self.transition(&n))
-                .collect(),
-        }
-    }
-
     fn state_set(&self, node: &SyntaxNode) -> Vec<Name> {
         tokens(node)
             .filter(|t| t.kind() == SyntaxKind::UpperName)
             .map(|t| self.token_name(&t))
             .collect()
-    }
-
-    fn transition(&self, node: &SyntaxNode) -> Option<Transition> {
-        let sources = self.state_set(&node.children().find(|n| n.kind() == SyntaxKind::StateSet)?);
-        let guard = match node.children().find(|n| n.kind() == SyntaxKind::Guard) {
-            Some(guard) => Some(self.expr(&guard.children().find(|n| n.kind().is_expr())?)?),
-            None => None,
-        };
-        Some(Transition {
-            dimension: self.name(node, SyntaxKind::LowerName)?,
-            sources,
-            target: self.name(node, SyntaxKind::UpperName)?,
-            guard,
-        })
     }
 
     fn invariant(&self, node: &SyntaxNode) -> Option<Invariant> {
@@ -2229,7 +2179,7 @@ mod tests {
     #[test]
     fn lowers_an_aggregate() {
         let file = lower_text(
-            "aggregate Order {\n    n: List<Int> unique\n    s: state { A {}, B { x: Int } }\n    transitions { s: A | B -> B when not (t is C) and true }\n    invariants { ij: s is A implies false }\n}\n",
+            "aggregate Order {\n    n: List<Int> unique\n    s: state { A {}, B { x: Int } }\n    invariants { g: not (t is C) and true, ij: s is A implies false }\n}\n",
         );
         let decl = file.decl.unwrap();
         assert_eq!(decl.kind, DeclKind::Aggregate);
@@ -2237,13 +2187,10 @@ mod tests {
         assert_eq!(decl.fields[0].ty.args.as_ref().unwrap()[0].name.text, "Int");
         assert!(decl.fields[0].unique.is_some());
         assert_eq!(decl.dimensions[0].states[1].fields[0].name.text, "x");
-        let t = &decl.transitions[0].transitions[0];
-        assert_eq!(t.sources.len(), 2);
-        assert_eq!(t.target.text, "B");
-        let guard = t.guard.as_ref().unwrap();
+        let guard = &decl.invariants[0].expr;
         assert!(matches!(guard, Expr::And(a, _) if matches!(**a, Expr::Not(_))));
         assert_eq!(guard.atoms()[0].0.text, "t");
-        assert!(matches!(decl.invariants[0].expr, Expr::Implies(_, _)));
+        assert!(matches!(decl.invariants[1].expr, Expr::Implies(_, _)));
         assert!(!decl.has_broken_members);
     }
 

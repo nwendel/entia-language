@@ -1,13 +1,12 @@
 //! Canonical formatter (SPEC.md §8). Works on the lossless tree of a file
-//! without lexical or syntax diagnostics other than `E0103` (it drops the
-//! commas after members); comments are kept (§8.3).
+//! without lexical or syntax diagnostics; comments are kept (§8.3).
 
 use crate::syntax_kind::{SyntaxElement, SyntaxKind, SyntaxNode, SyntaxToken};
 
 const INDENT: &str = "    ";
 
-/// Formats a file. The caller guarantees the tree has no errors other than
-/// `E0103 comma-after-member` and `E0102 old-invariant-form`.
+/// Formats a file. The caller guarantees the tree has no lexical or syntax
+/// errors.
 pub fn format(root: &SyntaxNode) -> String {
     let mut out = Writer::default();
     let mut leading = Vec::new();
@@ -332,8 +331,7 @@ fn group(kind: SyntaxKind) -> usize {
     match kind {
         SyntaxKind::Field => 0,
         SyntaxKind::StateDim => 1,
-        SyntaxKind::Transitions => 2,
-        _ => 3,
+        _ => 2,
     }
 }
 
@@ -349,7 +347,6 @@ fn is_multi_line(kind: SyntaxKind) -> bool {
             | SyntaxKind::FunctionDecl
             | SyntaxKind::StateDim
             | SyntaxKind::StateCase
-            | SyntaxKind::Transitions
             | SyntaxKind::Requires
             | SyntaxKind::FunctionFor
             | SyntaxKind::ForEach
@@ -420,8 +417,8 @@ fn members(
     if reorder {
         items.sort_by_key(|item| group(item.node.kind()));
     }
-    // Every invariant of a body is written in its one `invariants` block,
-    // also those in the old form `invariant name { }` (SPEC.md §8.1).
+    // Every invariant of a body is written in its one `invariants` block
+    // (SPEC.md §8.1).
     let mut rules = Vec::new();
     let mut rules_at = None;
     let mut rest = Vec::new();
@@ -455,12 +452,6 @@ fn members(
                         trailing: Some(String::new()),
                     });
                 }
-            }
-            SyntaxKind::Invariant | SyntaxKind::ValueInvariant => {
-                rules_at.get_or_insert(rest.len());
-                let mut item = item;
-                item.leading.extend(comments_in(&item.node));
-                rules.push(item);
             }
             _ => rest.push(item),
         }
@@ -873,21 +864,10 @@ mod tests {
     use super::*;
     use crate::parse_source;
 
-    fn fmt_dropping_commas(text: &str) -> String {
-        parse_source("T.entia", text.as_bytes())
-            .formatted()
-            .expect("only commas after members")
-    }
-
-    /// Formats `text`; commas after members (`E0103`, the old syntax) are
-    /// the only diagnostics allowed in it, and the result has none.
+    /// Formats `text`, which has no diagnostics, and so has the result.
     fn fmt(text: &str) -> String {
         let parsed = parse_source("T.entia", text.as_bytes());
-        assert!(
-            parsed.diagnostics.iter().all(|d| d.code == "E0103"),
-            "{:?}",
-            parsed.diagnostics
-        );
+        assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
         let out = format(&parsed.syntax());
         let reparsed = parse_source("T.entia", out.as_bytes());
         assert!(
@@ -900,7 +880,7 @@ mod tests {
 
     #[test]
     fn canonical_layout() {
-        let input = "aggregate  Order{invariants{ab:not(s is A|B),},transitions{s:A->B when t is C,}\ns :state{A{},B{x:List< Int >,y:Int,},},n:String unique\nt: state {C{},},}";
+        let input = "aggregate  Order{invariants{ab:not(s is A|B)}\ns :state{A{},B{x:List< Int >,y:Int}},n:String unique\nt: state {C{}}}";
         let expected = "\
 aggregate Order {
     n: String unique
@@ -916,10 +896,6 @@ aggregate Order {
     t: state {
         C {
         }
-    }
-
-    transitions {
-        s: A -> B when t is C
     }
 
     invariants {
@@ -949,7 +925,7 @@ function demo(a: Int, b: Money): Money {
     }
 }
 ";
-        assert_eq!(fmt_dropping_commas(input), expected);
+        assert_eq!(fmt(input), expected);
         assert_eq!(fmt(expected), expected);
     }
 
@@ -969,8 +945,8 @@ function f(n: Int): Int {
     }
 }
 ";
-        let input = "function f(n:Int):Int{if n<0{return 0,}else if n=0{let one:=1,return one,}\
-            else{return Money{amount:=1,}.amount,},}";
+        let input = "function f(n:Int):Int{if n<0{return 0}else if n=0{let one:=1,return one}\
+            else{return Money{amount:=1}.amount}}";
         assert_eq!(fmt(input), expected);
         assert_eq!(fmt(expected), expected);
     }
@@ -978,7 +954,7 @@ function f(n: Int): Int {
     #[test]
     fn several_names_get_values() {
         assert_eq!(
-            fmt("function f():Int{var a,b:=1,2,let c,d:=a,b,a,b:=b,a+b,return a,}"),
+            fmt("function f():Int{var a,b:=1,2,let c,d:=a,b,a,b:=b,a+b,return a}"),
             "function f(): Int {\n    var a, b := 1, 2\n    let c, d := a, b\n    a, b := b, a + b\n    return a\n}\n"
         );
     }
@@ -1001,7 +977,7 @@ function f(n: Int): Int {
     return x
 }
 ";
-        let input = "function f(n:Int):Int{var x:=0,for each k in 1 to n{invariants{fine:x>=0,more:true,},x:=x+k,},for each k in 1 to 2{},return x,}";
+        let input = "function f(n:Int):Int{var x:=0,for each k in 1 to n{invariants{fine:x>=0,more:true},x:=x+k},for each k in 1 to 2{},return x}";
         assert_eq!(fmt(input), expected);
         assert_eq!(fmt(expected), expected);
     }
@@ -1018,38 +994,16 @@ value Money {
 }
 ";
         assert_eq!(
-            fmt("value Money{invariants{notNegative:amount>=0,},amount:Decimal,}"),
+            fmt("value Money{invariants{notNegative:amount>=0},amount:Decimal}"),
             expected
-        );
-        // The old form is rewritten, and the rules of a body share one
-        // block (SPEC.md §8.1).
-        assert_eq!(
-            fmt_rewritten("value Money{invariant notNegative{amount>=0,},amount:Decimal,}"),
-            expected
-        );
-        assert_eq!(
-            fmt_rewritten(
-                "aggregate T {\n    invariant one { s is A, } // why\n    s: state { A {}, }\n    \
-                 // two\n    invariants {\n        two: s is A\n    }\n}\n"
-            ),
-            "aggregate T {\n    s: state {\n        A {\n        }\n    }\n\n    invariants {\n        \
-             one: s is A // why\n        // two\n        two: s is A\n    }\n}\n"
-        );
-        assert_eq!(
-            fmt_rewritten(
-                "function f(n: Int): Int {\n    for each k in 1 to n {\n        invariant fine { true, }\n    \
-                 }\n    return n\n}\n"
-            ),
-            "function f(n: Int): Int {\n    for each k in 1 to n {\n        invariants {\n            \
-             fine: true\n        }\n    }\n    return n\n}\n"
         );
         let function = "function f(a: Int): Int {\n    requires {\n        low: a > 0\n        high: a < 9\n    }\n\n    return a\n}\n";
         assert_eq!(
-            fmt("function f(a:Int):Int{requires{low:a>0,high:a<9,},return a,}"),
+            fmt("function f(a:Int):Int{requires{low:a>0,high:a<9},return a}"),
             function
         );
         assert_eq!(
-            fmt_dropping_commas("function f(a:Int):Int{requires{low:a>0\nhigh:a<9\n}\nreturn a,}"),
+            fmt("function f(a:Int):Int{requires{low:a>0\nhigh:a<9\n}\nreturn a}"),
             function
         );
     }
@@ -1057,17 +1011,14 @@ value Money {
     #[test]
     fn shapes() {
         let expected = "shape Named {\n    name: String\n}\n";
-        assert_eq!(fmt("shape  Named{name:String,}"), expected);
+        assert_eq!(fmt("shape  Named{name:String}"), expected);
         assert_eq!(fmt("shape Nothing {}"), "shape Nothing {\n}\n");
     }
 
     #[test]
     fn empty_bodies() {
         assert_eq!(fmt("value A{}"), "value A {\n}\n");
-        assert_eq!(
-            fmt("aggregate A{transitions{},}"),
-            "aggregate A {\n    transitions {\n    }\n}\n"
-        );
+        assert_eq!(fmt("aggregate A{}"), "aggregate A {\n}\n");
     }
 
     #[test]
@@ -1102,14 +1053,15 @@ value Tag { // open
 
     #[test]
     fn comments_move_with_reordered_members() {
-        let input = "aggregate T {\n    // about s\n    s: state { A {}, }\n    // about n\n    n: Int\n}\n";
+        let input =
+            "aggregate T {\n    // about s\n    s: state { A {} }\n    // about n\n    n: Int\n}\n";
         let expected = "aggregate T {\n    // about n\n    n: Int\n\n    // about s\n    s: state {\n        A {\n        }\n    }\n}\n";
         assert_eq!(fmt(input), expected);
     }
 
     #[test]
     fn header_comments_are_hoisted() {
-        let input = "aggregate T {\n    s: // why\n    state { A {}, } // after s\n}\n";
+        let input = "aggregate T {\n    s: // why\n    state { A {} } // after s\n}\n";
         let expected = "aggregate T {\n    // why\n    s: state {\n        A {\n        }\n    } // after s\n}\n";
         assert_eq!(fmt(input), expected);
         assert_eq!(fmt(expected), expected);
@@ -1117,7 +1069,7 @@ value Tag { // open
 
     #[test]
     fn actions() {
-        let input = "action  Order.confirm ( by :User , n:List< Int >, ) when s is A|B{s:A->C{f:=by,},n:=m,lines . append ( line ),}";
+        let input = "action  Order.confirm ( by :User , n:List< Int >, ) when s is A|B{s:A->C{f:=by},n:=m,lines . append ( line )}";
         let expected = "\
 action Order.confirm(by: User, n: List<Int>) when s is A | B {
     s: A -> C {
@@ -1134,7 +1086,7 @@ action Order.confirm(by: User, n: List<Int>) when s is A | B {
             "action O.purge() delete when not (s is A)\n"
         );
         assert_eq!(
-            fmt("action O.place(c:C)new{c:=c,s:A{x:=c,},t:B,}"),
+            fmt("action O.place(c:C)new{c:=c,s:A{x:=c},t:B}"),
             "action O.place(c: C) new {\n    c := c\n    s: A {\n        x := c\n    }\n    t: B\n}\n"
         );
         assert_eq!(fmt("action O.touch() {}"), "action O.touch() {\n}\n");
@@ -1146,7 +1098,7 @@ action Order.confirm(by: User, n: List<Int>) when s is A | B {
 
     #[test]
     fn lines_logic_and_failure() {
-        let input = "action  Order.ship( id:String )fails A|B when no lines . status is Open{lines [ id ] . status:Open->Picked{by:=id,},lines[id].n:=id,for each line in lines where line.status is Picked{line.status:Picked->Shipped,if line.status is Open{fail A{lineId:=line . lineId,by:=id,},},},if all lines.status is Shipped{s:A->B,}else if s is C{fail B,}else{},if s is A{},lines.remove(id),}";
+        let input = "action  Order.ship( id:String )fails A|B when no lines . status is Open{lines [ id ] . status:Open->Picked{by:=id},lines[id].n:=id,for each line in lines where line.status is Picked{line.status:Picked->Shipped,if line.status is Open{fail A{lineId:=line . lineId,by:=id}}},if all lines.status is Shipped{s:A->B}else if s is C{fail B}else{},if s is A{},lines.remove(id)}";
         let expected = "\
 action Order.ship(id: String) fails A | B when no lines.status is Open {
     lines[id].status: Open -> Picked {
@@ -1176,7 +1128,7 @@ action Order.ship(id: String) fails A | B when no lines.status is Open {
         assert_eq!(fmt(input), expected);
         assert_eq!(fmt(expected), expected);
         assert_eq!(
-            fmt("value L{s:state{A{},},id:String key,}"),
+            fmt("value L{s:state{A{}},id:String key}"),
             "value L {\n    id: String key\n\n    s: state {\n        A {\n        }\n    }\n}\n"
         );
     }
@@ -1201,65 +1153,6 @@ action Order.ship(id: String) fails A | B when no lines.status is Open {
         }
     }
 
-    /// Formats a text whose only errors are old invariant forms.
-    fn fmt_rewritten(text: &str) -> String {
-        let parsed = parse_source("T.entia", text.as_bytes());
-        assert!(
-            parsed.diagnostics.iter().any(|d| d.code == "E0102")
-                && parsed
-                    .diagnostics
-                    .iter()
-                    .all(|d| d.code == "E0102" || d.code == "E0103"),
-            "{:?}",
-            parsed.diagnostics
-        );
-        let once = parsed.formatted().expect("E0102 only");
-        let reparsed = parse_source("T.entia", once.as_bytes());
-        assert!(reparsed.diagnostics.is_empty(), "{once}");
-        assert_eq!(fmt(&once), once);
-        once
-    }
-
-    fn fmt_missing_commas(text: &str) -> String {
-        let parsed = parse_source("T.entia", text.as_bytes());
-        assert!(!parsed.diagnostics.is_empty(), "expected E0103");
-        assert!(
-            parsed.diagnostics.iter().all(|d| d.code == "E0103"),
-            "{:?}",
-            parsed.diagnostics
-        );
-        let once = parsed.formatted().expect("E0103 only");
-        let reparsed = parse_source("T.entia", once.as_bytes());
-        assert!(reparsed.diagnostics.is_empty(), "{once}");
-        once
-    }
-
-    #[test]
-    fn commas_after_members_are_dropped() {
-        assert_eq!(
-            fmt_missing_commas("value Money { amount: Int, currency: String, }\n"),
-            "value Money {\n    amount: Int\n    currency: String\n}\n"
-        );
-        assert_eq!(
-            fmt_missing_commas(
-                "entity Parcel {\n    parcelId: Int key,\n    status: state {\n        Packed {\n            weight: Int,\n            size: Int,\n        },\n        Sent {},\n    },\n}\n"
-            ),
-            "entity Parcel {\n    parcelId: Int key\n\n    status: state {\n        Packed {\n            weight: Int\n            size: Int\n        }\n        Sent {\n        }\n    }\n}\n"
-        );
-        assert_eq!(
-            fmt_missing_commas(
-                "aggregate Order {\n    s: state { A {}, B { x: Int } },\n    invariants { i: s is A }\n}\n"
-            ),
-            "aggregate Order {\n    s: state {\n        A {\n        }\n        B {\n            x: Int\n        }\n    }\n\n    invariants {\n        i: s is A\n    }\n}\n"
-        );
-        assert_eq!(
-            fmt_missing_commas(
-                "action Order.ship(at: String) {\n    if all lines.status is Picked { s: A -> B { at := at } },\n    for each l in lines { l.status: Picked -> Shipped },\n}\n"
-            ),
-            "action Order.ship(at: String) {\n    if all lines.status is Picked {\n        s: A -> B {\n            at := at\n        }\n    }\n    for each l in lines {\n        l.status: Picked -> Shipped\n    }\n}\n"
-        );
-    }
-
     #[test]
     fn list_literal_after_assignment_keeps_its_space() {
         let text = "command demo() {\n    let o := O.create([L {\n        id := \"a\"\n        notes := [\"x\"]\n    }, L {\n        id := \"b\"\n        notes := []\n    }])\n}\n";
@@ -1279,7 +1172,7 @@ action Order.ship(id: String) fails A | B when no lines.status is Open {
     #[test]
     fn crlf_input_gives_lf_output() {
         assert_eq!(
-            fmt("value A {\r\n    a: Int,\r\n}\r\n"),
+            fmt("value A {\r\n    a: Int\r\n}\r\n"),
             "value A {\n    a: Int\n}\n"
         );
     }

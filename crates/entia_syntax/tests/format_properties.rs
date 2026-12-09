@@ -1,5 +1,5 @@
 //! Formatter properties over every conformance source that has no lexical or
-//! syntax diagnostics other than `E0103` (SPEC.md §8.1, §8.4): formatting is idempotent, keeps the
+//! syntax diagnostics (SPEC.md §8.1, §8.4): formatting is idempotent, keeps the
 //! declaration and its members (up to group reordering), and keeps comments.
 
 use entia_syntax::{SyntaxKind, parse_source};

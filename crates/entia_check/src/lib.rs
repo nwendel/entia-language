@@ -763,8 +763,6 @@ impl<'a> Checker<'a> {
             lists: &lists,
         };
 
-        self.transitions_removed(path, decl);
-
         let mut seen = Seen::new();
         for invariant in &decl.invariants {
             if let Some(first) = seen.add(&invariant.name) {
@@ -1464,46 +1462,6 @@ mod tests {
 
     fn order_codes(path: &str, text: &str) -> Vec<&'static str> {
         with_order(path, text).into_iter().map(|d| d.0).collect()
-    }
-
-    #[test]
-    fn transitions_block_is_removed_with_a_fix() {
-        let parsed = parse_source(
-            "sales/Order.aggregate.entia",
-            b"aggregate Order {\n    lifecycle: state { Draft {}, Placed { at: Date }, Gone {} }\n    transitions {\n        lifecycle: Draft -> Placed\n        lifecycle: Draft -> Gone\n        lifecycle: Placed -> Gone when not (lifecycle is Draft or true)\n    }\n}\n",
-        )
-        .lower();
-        let diagnostics = check(&[File {
-            path: "sales/Order.aggregate.entia",
-            syntax: &parsed,
-        }]);
-        assert_eq!(diagnostics.len(), 1);
-        assert_eq!(diagnostics[0].code, "E0220");
-        let fix = diagnostics[0].fix.as_ref().unwrap();
-        let files: Vec<(&str, &str)> = fix
-            .files
-            .iter()
-            .map(|f| (f.file.as_str(), f.text.as_str()))
-            .collect();
-        assert_eq!(
-            files,
-            [
-                (
-                    "sales/Order.toPlaced.action.entia",
-                    "action Order.toPlaced(at: Date) {\n    lifecycle: Draft -> Placed { at := at }\n}\n"
-                ),
-                (
-                    "sales/Order.toGoneFromDraft.action.entia",
-                    "action Order.toGoneFromDraft() {\n    lifecycle: Draft -> Gone\n}\n"
-                ),
-                (
-                    "sales/Order.toGoneFromPlaced.action.entia",
-                    "action Order.toGoneFromPlaced() when not (lifecycle is Draft or true) {\n    lifecycle: Placed -> Gone\n}\n"
-                ),
-            ]
-        );
-        assert_eq!(fix.edits[0].text, "");
-        assert_eq!(fix.edits[0].span.start.line, 3);
     }
 
     #[test]

@@ -181,10 +181,21 @@ Our mechanics picks (shown to Niklas, no objection):
   syntax is valid code with silently changed meaning — the one failure the
   compile-fix loop never catches). Formatter owns all layout.
 - `entia format` has zero configuration: the language decides all layout,
-  so AI authors need not care about it. It also repairs the commas of the
-  old syntax (`E0103`, and `E0102` for old invariants; SPEC §8.1), decided
-  2026-12-03 (then: adding missing trailing commas, `E0101`, now retired). Niklas plans to tune the layout later for readable GitHub
+  so AI authors need not care about it (decided 2026-12-03). It only formats
+  files without syntax errors; it does not repair old syntax. Niklas plans to tune the layout later for readable GitHub
   diffs (all code is AI-written, so diffs are what people read).
+- **No migrations from old syntax** (Niklas, 2026-12-09: "the language is
+  evolving heavily now and i am the only one using it so no need for
+  migrations from old syntax"). The compiler does not recognize forms of
+  earlier versions: they are ordinary syntax errors (`E0100`), and the
+  examples and tests are simply rewritten when the language changes. So
+  `E0102 old-invariant-form`, `E0103 comma-after-member` and `E0220
+  transitions-removed` are retired (SPEC §10.3), the words `transitions`
+  and `invariant` are no longer keywords, and `entia fix` was removed
+  entirely (Niklas picked removing it over keeping it for the import fixes):
+  diagnostics still carry a `fix` that describes the edit, and the author
+  (in practice the AI) applies it. No new old-form diagnostics or migration
+  tooling unless Niklas asks.
 - Grouping related fields is done with a `value` (`shipping: ShippingInfo,`),
   not with a layout or `group` construct; the formatter keeps its fixed
   order (fields, states, invariants). Decided by Niklas 2026-12-03.
@@ -216,10 +227,9 @@ Our mechanics picks (shown to Niklas, no objection):
   member goes on over a line break while it is not complete (after an
   operator, inside `( )`, before `else` or a binary operator); `,` still
   separates two members on one line (`Money { amount := 1, currency := "EUR" }`,
-  formatter opens it anyway); a `,` at a line end or before `}` is `E0103
-  comma-after-member` with a fix, and `entia format` / `entia fix` remove
-  old commas, so files of the old syntax migrate automatically. `E0101
-  missing-trailing-comma` is retired (codes never change meaning). Commas
+  formatter opens it anyway); a `,` at a line end or before `}` is an
+  ordinary syntax error, `E0100` (see "No migrations from old syntax").
+  `E0101 missing-trailing-comma` is retired (codes never change meaning). Commas
   stay inside a line: parameters, arguments, `[ ]` items, several names and
   values. Examples elsewhere in this file keep the syntax of their time.
 - Diff-stable constructs; prefix multi-line strings
@@ -982,8 +992,8 @@ Niklas as a question):
   plural `invariants` (Claude's recommendation, like `transitions`; he
   asked "invariant or invariants?" and did not object). A body has one
   block; it comes last in a value, aggregate or entity and first in a
-  loop. The old `invariant name { expression, }` is `E0102
-  old-invariant-form`, and `entia format` rewrites it (SPEC §8.1).
+  loop. The old `invariant name { expression }` is no longer recognized:
+  an ordinary syntax error (see "No migrations from old syntax").
 - **No comma after a closing brace** (Niklas, 2026-12-08, an open idea
   then): decided 2026-12-09 as part of a wider change, see "A member ends
   at the end of its line" under Syntax.

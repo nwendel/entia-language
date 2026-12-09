@@ -37,8 +37,7 @@ with the milestone that implements it.
   `use standard."+"` brings every `+` of `standard`; an aggregate brings its
   actions. Literals (`1`, `"a"`, `true`, `none`, `[...]`) and words such as
   `if` and `is` need nothing. A missing import is `E0262` with a `fix` that
-  adds the line; `entia fix` applies it, but prefer moving the line into
-  the folder's `uses.entia`. An unused import is `E0263` (its `fix` removes
+  adds the line; prefer putting the line in the folder's `uses.entia`. An unused import is `E0263` (its `fix` removes
   it); an unknown one `E0264`, a repeated one `E0265`. The root folder's
   declarations cannot be imported from other folders. A program keeps its
   libraries in `.entia/libraries/`: `entia new <folder>` starts a program
@@ -79,7 +78,7 @@ aggregate Customer {
   no null: use `Option<T>`.
 - `unique` only on top-level aggregate fields of type `String`, `Int`, `Date`.
 - A member ends at the end of its line: no `,` or `;` after fields, rules,
-  statements or `}` (`E0103` if there is one). Commas only separate items
+  statements or `}` (a syntax error, `E0100`, if there is one). Commas only separate items
   on one line: arguments `f(a, b)`, list items `[1, 2]`, names and values
   in `a, b := b, a + b`. A long expression may go on over a line break
   where it is not complete yet (after an operator or `,`, inside `( )`).
@@ -200,9 +199,6 @@ action Order.purge() delete when lifecycle is Cancelled
   the invariant.
 - Warnings for unreachable states (`W0301`) and actions that can never fire
   (`W0302`) usually mean a missing action or a contradictory guard.
-- An old `transitions` block is `E0220`. Run `entia fix <dir>` to move each
-  transition into its own action file (named `toTarget`, with parameters for
-  the target fields that do not carry), then rename the actions to verbs.
 
 ## Entities: the parts of an aggregate that have states
 

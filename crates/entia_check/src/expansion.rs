@@ -341,7 +341,6 @@ impl<'a> Checker<'a> {
                                     },
                                     text,
                                 }],
-                                files: Vec::new(),
                             })),
                     );
                 }

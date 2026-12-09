@@ -4,11 +4,11 @@
     "3",
     "3.4"
   ],
-  "description": "A `,` at the end of a line is E0103 (a member ends at the end of its line), and parsing continues as if it were not there.",
+  "description": "A member ends at the end of its line: a `,` at the end of a line is an ordinary syntax error, E0100, and parsing continues as if it were not there.",
   "verdict": "rejected",
   "diagnostics": [
     {
-      "code": "E0103",
+      "code": "E0100",
       "file": "Money.value.entia",
       "line": 2,
       "column": 20

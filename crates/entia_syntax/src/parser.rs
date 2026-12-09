@@ -12,7 +12,7 @@
 //!   dropped: the lexical diagnostic is the root cause.
 //! - A member ends at the end of its line (SPEC.md §3); `,` separates two
 //!   members on one line. A `,` at the end of a line or before `}` is
-//!   `E0103`; parsing continues as if it were not there.
+//!   `E0100`; parsing continues as if it were not there.
 
 use crate::lexer::{Keyword, Token, TokenKind};
 use crate::syntax_kind::{SyntaxKind, SyntaxNode};
@@ -59,9 +59,7 @@ pub fn parse(file: &str, tokens: &[Token], truncated: bool) -> Parse {
     p.source_file();
     let mut diagnostics = p.out;
     if truncated {
-        diagnostics.retain(|d| {
-            d.code != Code::UnexpectedToken.id() && d.code != Code::CommaAfterMember.id()
-        });
+        diagnostics.retain(|d| d.code != Code::UnexpectedToken.id());
     }
     Parse {
         green: p.builder.finish(),
@@ -359,24 +357,18 @@ impl Parser<'_> {
         }
     }
 
-    /// `E0103`: a `,` after a member (SPEC.md §3.4). The comma is dropped
-    /// and parsing goes on as if the line ended there.
+    /// A `,` at the end of a line or before `}` (SPEC.md §3): an ordinary
+    /// `E0100`. The comma is skipped and parsing goes on as if the line
+    /// ended there.
     fn comma_after_member(&mut self, span: Span) {
         let diagnostic = Diagnostic::new(
-            Code::CommaAfterMember,
+            Code::UnexpectedToken,
             self.file,
             span,
-            "a member ends at the end of its line; remove the `,`",
+            "expected the end of the line, found `,`",
         )
-        .with_found("`,`")
-        .with_fix(Some(Fix {
-            title: "remove `,`".to_string(),
-            edits: vec![entia_diagnostics::Edit {
-                span,
-                text: String::new(),
-            }],
-            files: Vec::new(),
-        }));
+        .with_expected("the end of the line")
+        .with_found("`,`");
         self.push(diagnostic);
     }
 
@@ -556,7 +548,7 @@ impl Parser<'_> {
     /// One member, in its own scope (module docs). A member ends at the end
     /// of its line: the next member starts on a new line, or the list ends
     /// with `}` (SPEC.md §3). Two members on one line are separated by `,`;
-    /// a `,` at the end of a line or before `}` is `E0103`.
+    /// a `,` at the end of a line or before `}` is `E0100`.
     fn member(&mut self, item: Item) {
         let checkpoint = self.checkpoint();
         self.begin();
@@ -568,7 +560,7 @@ impl Parser<'_> {
                 None => {}
                 Some(t) if t.kind == TokenKind::RightBrace => {}
                 // `,` separates two members written on one line; at the end of
-                // a line or before `}` it is `E0103`.
+                // a line or before `}` it is `E0100`.
                 Some(t) if t.kind == TokenKind::Comma => {
                     let span = t.span;
                     self.bump();
@@ -1360,7 +1352,6 @@ fn at_fill(p: &Parser<'_>) -> bool {
 fn value_member(p: &mut Parser<'_>) -> SyntaxKind {
     match p.peek_kind() {
         _ if at_state_dim(p) => state_dim(p),
-        Some(TokenKind::Keyword(Keyword::Invariant)) => value_invariant(p),
         Some(TokenKind::Keyword(Keyword::Invariants)) => invariants(p, value_rule),
         Some(k) if is_name(k) => field(p),
         Some(k) if is_unsupported_member(k) => unsupported_member(p),
@@ -1457,63 +1448,11 @@ fn tag_rule(p: &mut Parser<'_>) -> SyntaxKind {
     SyntaxKind::Invariant
 }
 
-/// The form before `invariants { }`: it parses, so that `entia format`
-/// can rewrite it, and is `E0102` (SPEC.md §8.1).
-fn old_invariant_form(p: &mut Parser<'_>) {
-    let diagnostic = Diagnostic::new(
-        Code::OldInvariantForm,
-        p.file,
-        p.current_span(),
-        "invariants are written in one block, `invariants { name: expression }`; \
-         `entia format` rewrites this",
-    )
-    .with_expected("`invariants`")
-    .with_found("keyword `invariant`");
-    p.push(diagnostic);
-}
-
-/// `invariant name { expression }` in a value: the old form.
-fn value_invariant(p: &mut Parser<'_>) -> SyntaxKind {
-    old_invariant_form(p);
-    p.bump(); // invariant
-    p.expect_name(NameClass::Lower);
-    if p.expect(TokenKind::LeftBrace, "`{`") {
-        let starts = p.list(|p| {
-            value_expr(p);
-            SyntaxKind::ValueCondition
-        });
-        if starts.is_empty() {
-            let found = p.found();
-            let diagnostic = Diagnostic::new(
-                Code::UnexpectedToken,
-                p.file,
-                p.current_span(),
-                format!("expected an expression, found {found}"),
-            )
-            .with_expected("an expression")
-            .with_found(found);
-            p.push(diagnostic);
-        } else if let Some(second) = starts.get(1) {
-            let diagnostic = Diagnostic::new(
-                Code::UnexpectedToken,
-                p.file,
-                *second,
-                "an invariant holds exactly one expression; combine them with `and`",
-            )
-            .with_expected("`}`");
-            p.push(diagnostic);
-        }
-        p.close_brace();
-    }
-    SyntaxKind::ValueInvariant
-}
-
 /// An entity's members: fields (one marked `key`), state dimensions
 /// (SPEC.md §7.14.1) and invariants (SPEC.md §7.14.8).
 fn entity_member(p: &mut Parser<'_>) -> SyntaxKind {
     match p.peek_kind() {
         _ if at_state_dim(p) => state_dim(p),
-        Some(TokenKind::Keyword(Keyword::Invariant)) => invariant(p),
         Some(TokenKind::Keyword(Keyword::Invariants)) => invariants(p, tag_rule),
         Some(k) if is_name(k) => field(p),
         Some(k) if is_unsupported_member(k) => unsupported_member(p),
@@ -1534,12 +1473,10 @@ fn aggregate_member(p: &mut Parser<'_>) -> SyntaxKind {
         _ if at_state_dim(p) => state_dim(p),
         Some(TokenKind::LowerName) => field(p),
         _ if at_field(p) => field(p),
-        Some(TokenKind::Keyword(Keyword::Transitions)) => transitions(p),
-        Some(TokenKind::Keyword(Keyword::Invariant)) => invariant(p),
         Some(TokenKind::Keyword(Keyword::Invariants)) => invariants(p, tag_rule),
         Some(k) if is_unsupported_member(k) => unsupported_member(p),
         _ => {
-            p.error_unexpected("a field, a state dimension, `transitions`, or `invariants`");
+            p.error_unexpected("a field, a state dimension, or `invariants`");
             SyntaxKind::Error
         }
     }
@@ -1609,49 +1546,6 @@ fn state_case(p: &mut Parser<'_>) -> SyntaxKind {
         p.close_brace();
     }
     SyntaxKind::StateCase
-}
-
-fn transitions(p: &mut Parser<'_>) -> SyntaxKind {
-    p.bump(); // transitions
-    if p.expect(TokenKind::LeftBrace, "`{`") {
-        p.list(transition);
-        p.close_brace();
-    }
-    SyntaxKind::Transitions
-}
-
-fn transition(p: &mut Parser<'_>) -> SyntaxKind {
-    if !at_field(p) {
-        p.error_unexpected("a transition `dimension: From -> To`");
-        return SyntaxKind::Error;
-    }
-    p.expect_name(NameClass::Lower);
-    p.expect(TokenKind::Colon, "`:`");
-    state_set(p);
-    p.expect(TokenKind::Arrow, "`->`");
-    p.expect_name(NameClass::Upper);
-    loop {
-        if p.at_keyword(Keyword::When) {
-            p.start_node(SyntaxKind::Guard);
-            p.bump();
-            expr(p);
-            p.finish_node();
-        } else if p.at_keyword(Keyword::Requires) || p.at_keyword(Keyword::Where) {
-            // The whole block is E0220 (SPEC.md §9, §7.12.6); no E0900 here.
-            p.start_node(SyntaxKind::UnsupportedClause);
-            p.bump();
-            p.skip_until(&[
-                TokenKind::Comma,
-                TokenKind::Keyword(Keyword::When),
-                TokenKind::Keyword(Keyword::Requires),
-                TokenKind::Keyword(Keyword::Where),
-            ]);
-            p.finish_node();
-        } else {
-            break;
-        }
-    }
-    SyntaxKind::Transition
 }
 
 fn state_set(p: &mut Parser<'_>) {
@@ -2162,10 +2056,7 @@ fn function_block(p: &mut Parser<'_>) -> bool {
             p.block_broken = true;
             continue;
         }
-        if matches!(
-            p.peek_kind(),
-            Some(TokenKind::Keyword(Keyword::Invariant | Keyword::Invariants))
-        ) {
+        if p.peek_kind() == Some(TokenKind::Keyword(Keyword::Invariants)) {
             p.push(
                 Diagnostic::new(
                     Code::UnexpectedToken,
@@ -2177,11 +2068,7 @@ fn function_block(p: &mut Parser<'_>) -> bool {
                 .with_expected("a statement"),
             );
             p.block_broken = true;
-            if p.peek_kind() == Some(TokenKind::Keyword(Keyword::Invariants)) {
-                p.member(|p| invariants(p, value_rule));
-            } else {
-                p.member(value_invariant);
-            }
+            p.member(|p| invariants(p, value_rule));
             continue;
         }
         if returned && !reported {
@@ -2305,14 +2192,8 @@ fn function_for(p: &mut Parser<'_>) -> SyntaxKind {
     }
     if p.expect(TokenKind::LeftBrace, "`{`") {
         // What every round keeps true comes first (SPEC.md §7.19.7).
-        loop {
-            match p.peek_kind() {
-                Some(TokenKind::Keyword(Keyword::Invariant)) => p.member(value_invariant),
-                Some(TokenKind::Keyword(Keyword::Invariants)) => {
-                    p.member(|p| invariants(p, value_rule))
-                }
-                _ => break,
-            }
+        while p.peek_kind() == Some(TokenKind::Keyword(Keyword::Invariants)) {
+            p.member(|p| invariants(p, value_rule));
             p.block_broken |= p.member_failed;
         }
         function_block(p);
@@ -2576,44 +2457,6 @@ fn primary(p: &mut Parser<'_>) {
     }
 }
 
-/// `invariant name { tag expression }`: the old form.
-fn invariant(p: &mut Parser<'_>) -> SyntaxKind {
-    old_invariant_form(p);
-    p.bump(); // invariant
-    p.expect_name(NameClass::Lower);
-    if p.expect(TokenKind::LeftBrace, "`{`") {
-        let starts = p.list(condition);
-        if starts.is_empty() {
-            let found = p.found();
-            let diagnostic = Diagnostic::new(
-                Code::UnexpectedToken,
-                p.file,
-                p.current_span(),
-                format!("expected a tag expression, found {found}"),
-            )
-            .with_expected("a tag expression")
-            .with_found(found);
-            p.push(diagnostic);
-        } else if let Some(second) = starts.get(1) {
-            let diagnostic = Diagnostic::new(
-                Code::UnexpectedToken,
-                p.file,
-                *second,
-                "an invariant holds exactly one tag expression; combine them with `and`",
-            )
-            .with_expected("`}`");
-            p.push(diagnostic);
-        }
-        p.close_brace();
-    }
-    SyntaxKind::Invariant
-}
-
-fn condition(p: &mut Parser<'_>) -> SyntaxKind {
-    expr(p);
-    SyntaxKind::Condition
-}
-
 // ---- tag expressions (SPEC.md §3, `tag_expr`) ------------------------------
 
 fn expr(p: &mut Parser<'_>) {
@@ -2736,7 +2579,7 @@ mod tests {
 
     #[test]
     fn lossless() {
-        let text = "/// doc\naggregate T { // c\n  a: List<Int> unique\n  s: state {\n    A {}\n    B { x: Int }\n  }\n  transitions { s: A | B -> B when not (s is A) }\n  invariants {\n    ij: true implies false\n      or true\n  }\n}\n";
+        let text = "/// doc\naggregate T { // c\n  a: List<Int> unique\n  s: state {\n    A {}\n    B { x: Int }\n  }\n  invariants {\n    ij: true implies false\n      or true\n  }\n}\n";
         let (root, diagnostics) = parse_text(text);
         assert!(diagnostics.is_empty(), "{diagnostics:?}");
         assert_eq!(root.text().to_string(), text);
@@ -2815,14 +2658,11 @@ mod tests {
     fn comma_after_member() {
         assert_eq!(
             codes("value T {\n    a: Int,\n    b: Int, // note\n}"),
-            [("E0103", 2, 11), ("E0103", 3, 11)]
+            [("E0100", 2, 11), ("E0100", 3, 11)]
         );
-        // On one line a `,` separates members; before `}` it is E0103.
+        // On one line a `,` separates members; before `}` it is E0100.
         assert_eq!(codes("value T { a: Int, b: Int }"), []);
-        assert_eq!(codes("value T { a: Int, b: Int, }"), [("E0103", 1, 25)]);
-        let (_, diagnostics) = parse_text("value T {\n    a: Int,\n}");
-        let fix = diagnostics[0].fix.as_ref().expect("fix");
-        assert_eq!(fix.edits[0].text, "");
+        assert_eq!(codes("value T { a: Int, b: Int, }"), [("E0100", 1, 25)]);
     }
 
     #[test]
@@ -2865,9 +2705,7 @@ mod tests {
     fn unsupported_constructs() {
         assert_eq!(codes("query listOrders { a b { c } }"), [("E0900", 1, 1)]);
         assert_eq!(
-            codes(
-                "aggregate T {\n    scope s { x == y }\n    transitions { s: A -> B where x requires y when s is A }\n}"
-            ),
+            codes("aggregate T {\n    scope s { x == y }\n}"),
             [("E0900", 2, 5)]
         );
         assert_eq!(
@@ -2884,19 +2722,17 @@ mod tests {
             [("E0100", 1, 28)]
         );
         assert_eq!(codes("value T { invariants { ab: 1 > 0 } }"), []);
-        // The form before the block is an error of its own (§8.1).
-        assert_eq!(
-            codes("aggregate T { invariant ab { true } }"),
-            [("E0102", 1, 15)]
-        );
-        assert_eq!(
-            codes("value T { invariant ab { 1 > 0 } }"),
-            [("E0102", 1, 11)]
-        );
-        assert_eq!(
-            codes("aggregate T {\n    invariant ab {\n        true\n        false\n    }\n}"),
-            [("E0102", 2, 5), ("E0100", 4, 9)]
-        );
+        // `invariant name { }` is no form at all: an ordinary syntax error.
+        for text in [
+            "aggregate T { invariant ab { true } }",
+            "value T { invariant ab { 1 > 0 } }",
+        ] {
+            let found = codes(text);
+            assert!(
+                !found.is_empty() && found.iter().all(|c| c.0 == "E0100"),
+                "{found:?}"
+            );
+        }
     }
 
     #[test]

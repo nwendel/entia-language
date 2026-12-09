@@ -1,10 +1,10 @@
 //! Actions (SPEC.md §7.12): the file checks of §7.12.9, the body checks of
-//! §7.12.1–§7.12.4, and the `transitions` block migration of §7.12.6.
+//! §7.12.1–§7.12.4.
 
 use crate::{Checker, File, Resolver, Seen, not_a_loop_line, suggestion};
-use entia_diagnostics::{Code, Diagnostic, Edit, Fix, NewFile, Position};
+use entia_diagnostics::{Code, Diagnostic, Position};
 use entia_syntax::ast::{
-    Action, ActionKind, Call, Decl, DeclKind, Dimension, Expr, Fail, Field, FieldEdit, FieldInit,
+    Action, ActionKind, Call, Decl, DeclKind, Dimension, Fail, Field, FieldEdit, FieldInit,
     LineChange, Move, Name, Param, StateCase, Stmt, StmtKind, TypeRef,
 };
 use std::cell::RefCell;
@@ -138,89 +138,6 @@ fn argument<'t>(t: &'t TypeRef, name: &str) -> Option<&'t TypeRef> {
     }
 }
 
-/// A tag expression as source text, with the parentheses precedence needs.
-pub(crate) fn expr_text(e: &Expr) -> String {
-    fn level(e: &Expr) -> u8 {
-        match e {
-            Expr::Implies(..) => 1,
-            Expr::Or(..) => 2,
-            Expr::And(..) => 3,
-            Expr::Not(_) => 4,
-            Expr::Is { .. } | Expr::Quant { .. } | Expr::LineIs { .. } | Expr::Literal(_) => 5,
-        }
-    }
-    fn wrap(e: &Expr, min: u8) -> String {
-        if level(e) < min {
-            format!("({})", expr_text(e))
-        } else {
-            expr_text(e)
-        }
-    }
-    match e {
-        Expr::Is { dimension, states } => format!(
-            "{} is {}",
-            dimension.text,
-            states
-                .iter()
-                .map(|s| s.text.as_str())
-                .collect::<Vec<_>>()
-                .join(" | ")
-        ),
-        Expr::Quant {
-            quantifier,
-            list,
-            dimension,
-            states,
-        } => format!(
-            "{} {}.{} is {}",
-            match quantifier {
-                entia_syntax::ast::Quantifier::All => "all",
-                entia_syntax::ast::Quantifier::Any => "any",
-                entia_syntax::ast::Quantifier::No => "no",
-            },
-            list.text,
-            dimension.text,
-            states
-                .iter()
-                .map(|s| s.text.as_str())
-                .collect::<Vec<_>>()
-                .join(" | ")
-        ),
-        Expr::LineIs {
-            line,
-            dimension,
-            states,
-        } => format!(
-            "{}.{} is {}",
-            line.text,
-            dimension.text,
-            states
-                .iter()
-                .map(|s| s.text.as_str())
-                .collect::<Vec<_>>()
-                .join(" | ")
-        ),
-        Expr::Literal(b) => b.to_string(),
-        Expr::Not(a) => match **a {
-            Expr::Is { .. } | Expr::Quant { .. } | Expr::LineIs { .. } | Expr::Literal(_) => {
-                format!("not {}", expr_text(a))
-            }
-            _ => format!("not ({})", expr_text(a)),
-        },
-        Expr::And(a, b) => format!("{} and {}", wrap(a, 3), wrap(b, 4)),
-        Expr::Or(a, b) => format!("{} or {}", wrap(a, 2), wrap(b, 3)),
-        Expr::Implies(a, b) => format!("{} implies {}", wrap(a, 2), wrap(b, 1)),
-    }
-}
-
-fn capitalize(word: &str) -> String {
-    let mut chars = word.chars();
-    match chars.next() {
-        Some(first) => first.to_ascii_uppercase().to_string() + chars.as_str(),
-        None => String::new(),
-    }
-}
-
 /// Whether an unsupplied target field is filled from the sources of a move
 /// (§7.12.3): it carries when every source has it with the same type, and
 /// an `Option<T>` field carries as an option when at least one source has
@@ -264,112 +181,6 @@ fn uncarried<'d>(dimension: &'d Dimension, sources: &[Name], target: &Name) -> V
 }
 
 impl<'a> Checker<'a> {
-    // ---- the `transitions` block is gone (SPEC.md §7.12.6) ---------------
-
-    pub(crate) fn transitions_removed(&mut self, path: &str, decl: &Decl) {
-        if decl.transitions.is_empty() {
-            return;
-        }
-        let Some(aggregate) = decl.name.as_ref().map(|n| n.text.clone()) else {
-            return;
-        };
-        // Action names, aggregate-wide: `to` + target, then `From` + sources,
-        // then the dimension in front, then a number.
-        let all: Vec<_> = decl
-            .transitions
-            .iter()
-            .flat_map(|b| &b.transitions)
-            .collect();
-        let mut names: Vec<String> = all.iter().map(|t| format!("to{}", t.target.text)).collect();
-        let repeated =
-            |names: &[String], i: usize| names.iter().filter(|n| **n == names[i]).count() > 1;
-        let step1: Vec<bool> = (0..names.len()).map(|i| repeated(&names, i)).collect();
-        for (i, t) in all.iter().enumerate() {
-            if step1[i] {
-                let sources: Vec<&str> = t.sources.iter().map(|s| s.text.as_str()).collect();
-                names[i] = format!("{}From{}", names[i], sources.join("Or"));
-            }
-        }
-        let step2: Vec<bool> = (0..names.len()).map(|i| repeated(&names, i)).collect();
-        for (i, t) in all.iter().enumerate() {
-            if step2[i] {
-                names[i] = format!("{}{}", t.dimension.text, capitalize(&names[i]));
-            }
-        }
-        let mut seen: HashMap<String, usize> = HashMap::new();
-        for name in names.iter_mut() {
-            let count = seen.entry(name.clone()).or_default();
-            *count += 1;
-            if *count > 1 {
-                *name = format!("{name}{count}");
-            }
-        }
-
-        let dir = directory(path);
-        let mut index = 0;
-        for block in &decl.transitions {
-            let mut files = Vec::new();
-            for t in &block.transitions {
-                let name = &names[index];
-                index += 1;
-                let params: Vec<&Field> = decl
-                    .dimensions
-                    .iter()
-                    .find(|d| d.name.text == t.dimension.text)
-                    .map(|d| uncarried(d, &t.sources, &t.target))
-                    .unwrap_or_default();
-                let param_list: Vec<String> = params
-                    .iter()
-                    .map(|f| format!("{}: {}", f.name.text, type_text(&f.ty)))
-                    .collect();
-                let guard = t
-                    .guard
-                    .as_ref()
-                    .map(|g| format!(" when {}", expr_text(g)))
-                    .unwrap_or_default();
-                let supplies = if params.is_empty() {
-                    String::new()
-                } else {
-                    let fields: Vec<String> = params
-                        .iter()
-                        .map(|f| format!("{} := {}", f.name.text, f.name.text))
-                        .collect();
-                    format!(" {{ {} }}", fields.join(", "))
-                };
-                let sources: Vec<&str> = t.sources.iter().map(|s| s.text.as_str()).collect();
-                files.push(NewFile {
-                    file: in_directory(dir, &format!("{aggregate}.{name}.action.entia")),
-                    text: format!(
-                        "action {aggregate}.{name}({}){guard} {{\n    {}: {} -> {}{supplies}\n}}\n",
-                        param_list.join(", "),
-                        t.dimension.text,
-                        sources.join(" | "),
-                        t.target.text
-                    ),
-                });
-            }
-            let created: Vec<String> = files.iter().map(|f| f.file.clone()).collect();
-            self.report(
-                Diagnostic::new(
-                    Code::TransitionsRemoved,
-                    path,
-                    block.keyword,
-                    "the `transitions` block is gone: each transition is now an action \
-                     in its own file next to the aggregate (`entia fix` migrates it)",
-                )
-                .with_expected("one `action` file per transition")
-                .with_fix(Some(Fix {
-                    title: format!("move the transitions to {}", created.join(", ")),
-                    edits: vec![Edit {
-                        span: block.span,
-                        text: String::new(),
-                    }],
-                    files,
-                })),
-            );
-        }
-    }
-
     // ---- action files (SPEC.md §7.12.9) --------------------------------
 
     pub(crate) fn actions(&mut self, files: &[File<'a>]) {

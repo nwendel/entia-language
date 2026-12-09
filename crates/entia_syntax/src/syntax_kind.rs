@@ -63,11 +63,9 @@ pub enum SyntaxKind {
     TypeDecl,
     StateDim,
     StateCase,
-    Transitions,
-    Transition,
     StateSet,
     Guard,
-    /// An aggregate or transition clause that is not supported yet (SPEC.md §9).
+    /// An aggregate or action clause that is not supported yet (SPEC.md §9).
     UnsupportedClause,
     Invariant,
     /// `action Aggregate.name(params) ...` (SPEC.md §7.12).
@@ -194,7 +192,7 @@ pub enum SyntaxKind {
     Error,
 }
 
-const ALL: [SyntaxKind; 118] = {
+const ALL: [SyntaxKind; 116] = {
     use SyntaxKind::*;
     [
         Whitespace,
@@ -244,8 +242,6 @@ const ALL: [SyntaxKind; 118] = {
         TypeDecl,
         StateDim,
         StateCase,
-        Transitions,
-        Transition,
         StateSet,
         Guard,
         UnsupportedClause,

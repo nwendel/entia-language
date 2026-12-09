@@ -201,8 +201,8 @@ member.
 - Underscores are not allowed in identifiers (`E0001 unexpected-character`).
 
 2.4 **Keywords** (reserved, cannot be used as identifiers):
-`value entity aggregate action function command state transitions invariants
-invariant when is not and or implies let unique true false use` and, reserved for later
+`value entity aggregate action function command state invariants
+when is not and or implies let unique true false use` and, reserved for later
 concepts and clauses: `query job event screen component permission in rule
 scope audit requires where match return using may`.
 
@@ -233,8 +233,8 @@ fields of a `Name { }` literal) are not followed by any separator: each starts
 on a new line, and the last one is followed by `}`. Two members written on one
 line are separated by `,` (`Shipped { a: Int, b: Int }`); the formatter writes
 each member on its own line anyway (§8.2). A `,` at the end of a line or
-before `}` is `E0103 comma-after-member`, and two members on one line without
-a `,` between them are `E0100`. Below, `NL` stands for this end of a member:
+before `}` is an ordinary syntax error, `E0100`, and so are two members on
+one line without a `,` between them. Below, `NL` stands for this end of a member:
 a line break, or `,` before another member on the same line.
 
 Only the line break after a complete member matters. A member goes on over
@@ -271,8 +271,7 @@ shape_member  = field
 entity_decl   = "entity" UpperName "{" { entity_member NL } "}" ;   (* E5, §7.14.1 *)
 entity_member = field | state_dim | invariants ;               (* invariants: E6, §7.14.8 *)
 aggregate_decl   = "aggregate" UpperName "{" { aggregate_member NL } "}" ;
-aggregate_member = field | state_dim | invariants
-              | transitions ;           (* removed in E3: always E0220, §7.12.6 *)
+aggregate_member = field | state_dim | invariants ;
 
 field         = lowerName ":" type [ "unique" | "key" ] ;   (* `key`: E5, §7.14.1 *)
 type          = UpperName [ "<" type { "," type } ">" ] ;
@@ -283,8 +282,6 @@ state_set     = UpperName { "|" UpperName } ;
 
 invariants    = "invariants" "{" tag_rule NL { tag_rule NL } "}" ;
 tag_rule      = lowerName ":" tag_expr ;
-(* The form of earlier versions, `"invariant" lowerName "{" expr "," "}"`,
-   is read and reported as E0102 wherever `invariants` may stand (§8.1). *)
 
 action_decl   = [ "private" ] "action" UpperName "." lowerName params
                 [ "fails" UpperName { "|" UpperName } ] action_body ;
@@ -362,9 +359,6 @@ primary       = Integer | Decimal | String | "true" | "false"
               | "[" [ expression { "," expression } [ "," ] ] "]"
               | "(" expression ")" ;
 
-transitions   = "transitions" "{" { transition NL } "}" ;
-transition    = lowerName ":" state_set "->" UpperName [ "when" tag_expr ] ;
-
 tag_expr      = implies_expr ;
 implies_expr  = or_expr [ "implies" implies_expr ] ;      (* right-assoc *)
 or_expr       = and_expr { "or" and_expr } ;
@@ -395,11 +389,10 @@ of the aggregate whose value is one of its states. A member that starts with
 field.
 
 3.1 Members of an aggregate may appear in any order; the formatter writes them
-in the order fields, state dimensions, (`transitions`,) invariants.
+in the order fields, state dimensions, invariants.
 
-3.2 Retired in E3: `E0214 duplicate-transitions-block` is no longer
-reported, since every `transitions` block is `E0220` (§7.12.6). The code is
-never reused.
+3.2 Retired in E3: `E0214 duplicate-transitions-block`. The code is never
+reused (§10.3).
 
 3.2.1 Parameters are written on one line; a trailing comma after the last
 parameter is allowed and the formatter drops it. So is one after the last
@@ -428,12 +421,11 @@ are skipped by the parser without further diagnostics (cascade collapsing,
   first `{`, the declaration header) contains a token the lexer reported, nor
   anywhere in a file that is not valid UTF-8. The lexical diagnostic is the
   root cause.
-- A `,` after a member at the end of a line or before `}` is `E0103`, not
-  `E0100`, with a `fix` that removes it; parsing then continues as if it
-  were not there. (Until 2026-12-09 every member ended with `,` and
-  `E0101 missing-trailing-comma` was a missing one; that code is retired and
-  never reused. `entia format` and `entia fix` remove these commas from older
-  files, §8.1, §10.4.)
+- A `,` after a member at the end of a line or before `}` is `E0100`;
+  parsing then continues as if it were not there. The syntax of earlier
+  versions is not recognized: an old form is an ordinary syntax error like
+  any other (decided by Niklas, 2026-12-09: no migrations while the language
+  changes this fast).
 - A name of the wrong lexical class (§6.2) is `E0100` with a `fix` that
   rewrites the name into the expected class (`money` -> `Money`,
   `AlwaysHolds` -> `alwaysHolds`). A declaration whose name is wrong is not
@@ -698,20 +690,7 @@ moved dimension to its target at once. A change action without moves is
 enabled where its guard holds and leaves σ unchanged. Field edits do not
 affect the abstract state. **[Lean]**
 
-7.12.6 **No `transitions` block.** From E3 an aggregate has no `transitions`
-block. Each one is `E0220 transitions-removed`, at the `transitions`
-keyword, and is not checked further. Its `fix` removes the block from the
-aggregate file and creates one change action file per transition (`fix.files`,
-§10.1): `d: S -> T when g` becomes `action Aggregate.name(...) when g { d: S ->
-T }`, with one parameter per target-state field that does not carry
-(§7.12.3), named after the field and supplied in the move. The action is
-named `to` + target (`toPlaced`); when several transitions of the aggregate
-would get the same name, each of them gets `From` + its source states joined
-by `Or` appended (`toCancelledFromDraftOrPlaced`), then the dimension name
-prepended (`lifecycleToCancelled...`), then a number. `entia fix <dir>`
-applies these fixes (§10.4). The migrated aggregate keeps its default start
-states, and with actions tried in file order a counterexample may differ
-from the E2 one in which shortest path it shows.
+7.12.6 Retired: the `transitions` block of E2 (§10.3).
 
 7.12.7 **Deletion** (superseded 2026-12-09, planned removal: deleting
 moves to commands as `Db.delete`, see §7.25). A `delete` action removes the aggregate and has no body.
@@ -2262,14 +2241,7 @@ listed state; whether values get named constructors.
 walked; no path is the current folder) into the single canonical layout;
 `--check` changes nothing and lists the files that are not canonical. A file
 with lexical or syntax diagnostics is not formatted: its diagnostics are
-printed instead. The exception is `E0103 comma-after-member` (§3.4): the
-parser reads such a member as if the comma were not there, and the formatter
-drops it, so a file of the earlier syntax, where every member ended with `,`,
-is formatted and comes out without diagnostics. So is `E0102 old-invariant-form`: the form
-of earlier versions, `invariant name { expression }`, is read as one rule
-of the `invariants` block of its body (decided by Niklas, 2026-12-09: one
-block with the names inside, like `requires`, everywhere), reported at the
-word `invariant`, and written by the formatter as that block. There are no layout options: the layout is the
+printed instead. There are no layout options: the layout is the
 language's (§8.2). Exit code 0 when every file is (now) canonical, 1 when
 `--check` found a file to change or a file has errors, 2 on usage or I/O
 errors.
@@ -2287,7 +2259,7 @@ errors.
   whitespace; the file ends with exactly one newline.
 - Multi-line constructs: a declaration with a body (an action's header
   includes its parameters, marker and `when` guard), a state dimension, a
-  state (`Placed {`, its fields, `}`), a `transitions` block, an `invariants` block
+  state (`Placed {`, its fields, `}`), an `invariants` block
   (`invariants {`, one rule `name: expression` per line, `}`),
   an `if` or `for each` block, and a move, start state or `fail` that
   supplies fields (`lifecycle: Placed -> Confirmed {`, `confirmedBy := by`,
@@ -2336,8 +2308,8 @@ errors.
   §7.17.3; a `-` that negates has no space after it; a `[` has no space
   before it except after a `,`, `:=`, an operator or a keyword. The trailing comma of a parameter list, of an
   argument list and of a `[ ]` list is dropped (§3.2.1, §7.16.3).
-- Aggregate members are ordered fields, state dimensions, `transitions`,
-  invariants (§3.1), keeping source order within each group, with one blank
+- Aggregate members are ordered fields, state dimensions, invariants
+  (§3.1), keeping source order within each group, with one blank
   line between non-empty groups. There are no other blank lines.
 - Parentheses in tag expressions and in expressions are kept as written.
 
@@ -2373,8 +2345,7 @@ X3 reserves `value with invariants in a command` (§7.19.5). X10 reserves
 `Instant`, §7.17.5). X6 reserves `operator on a list or an option`
 (§7.20.3). X8 reserves `type parameter limited to an entity`, `generic
 operator` and `call of itself with other types` (§7.22).
-Inside a
-`transitions` block (E0220) the same clauses are skipped silently. Names
+Names
 declared by reserved concepts are not reported as unknown when used.
 
 ## 10. Diagnostics
@@ -2421,11 +2392,10 @@ declared by reserved concepts are not reported as unknown when used.
   "value" }`, the inputs that break the rule in the order of `found`,
   each `value` a string in Entia notation (`"0.0"`, `"\"SEK\""`,
   `"true"`). `found` and the message keep the same example as text.
-- `fix` is `{ "title", "edits": [ { "span", "text" } ], "files": [ {
-  "file", "text" } ] }`: replacing each span (in the diagnostic's file) by
-  its text and creating each file (its path relative to `<dir>`, `/`
-  separated; it must not exist yet) with its text applies the fix. `files`
-  is omitted when empty.
+- `fix` is `{ "title", "edits": [ { "span", "text" } ] }`: replacing each
+  span (in the diagnostic's file) by its text applies the fix. Fixes are
+  suggestions for editors and readers; the `entia` tool applies none
+  (`entia fix` was removed on 2026-12-09).
 - `related` is a list of `{ "file", "span", "message" }`, for example the
   first occurrence of a duplicate name.
 - Files are processed in path order: byte order of the relative,
@@ -2436,14 +2406,6 @@ declared by reserved concepts are not reported as unknown when used.
 
 10.2 The process exits 0 when the verdict is accepted, 1 when rejected, 2 on
 usage or I/O errors.
-
-10.4 `entia fix <dir>` applies the fixes of the `E0220` diagnostics of the
-program under `<dir>` (the migration of §7.12.6) and of the `E0103`
-diagnostics (the commas of the syntax before 2026-12-09, §3), and formats
-each file it changed (§8); other fixes are guesses and stay manual. It writes nothing and exits 2 when a file it would create
-already exists; otherwise it applies every such fix, prints each file it
-changed or created, and exits 0. Running `entia check` afterwards may
-report new diagnostics (for example `E0300` with a different path, §7.12.6).
 
 10.3 Codes are stable: a code, once published, never changes meaning.
 
@@ -2456,8 +2418,8 @@ report new diagnostics (for example `E0300` with a different path, §7.12.6).
 | E0005 | invalid-escape | 2.5 | E0 |
 | E0100 | unexpected-token | 3.3 | E1 |
 | E0101 | missing-trailing-comma | 3 | retired 2026-12-09 |
-| E0102 | old-invariant-form | 8.1 | X5 |
-| E0103 | comma-after-member | 3, 3.4 | X5 |
+| E0102 | old-invariant-form | — | retired 2026-12-09 |
+| E0103 | comma-after-member | — | retired 2026-12-09 |
 | E0200 | duplicate-declaration | 6.1 | E1 |
 | E0201 | unknown-type | 5.2 | E1 |
 | E0202 | duplicate-field | 6.1 | E1 |
@@ -2477,7 +2439,7 @@ report new diagnostics (for example `E0300` with a different path, §7.12.6).
 | E0217 | empty-dimension | 7.1 | E1 |
 | E0218 | unknown-aggregate | 7.12.9 | E3 |
 | E0219 | action-not-beside-aggregate | 7.12.9 | E3 |
-| E0220 | transitions-removed | 7.12.6 | E3 |
+| E0220 | transitions-removed | — | retired 2026-12-09 |
 | E0221 | duplicate-parameter | 7.12.1 | E3 |
 | E0222 | conflicting-change | 7.12.3, 7.12.4 | E3 |
 | E0223 | missing-field | 7.12.3, 7.12.4 | E3 |
@@ -2537,8 +2499,12 @@ report new diagnostics (for example `E0300` with a different path, §7.12.6).
 `E0999` was a placeholder emitted by the E0 implementation after lexing
 succeeded. It was retired in E1 and is never reused. `E0214` was retired in
 E3 with the `transitions` block. `E0101 missing-trailing-comma` was retired
-on 2026-12-09, when a member started to end at the end of its line (§3); a
-`,` there is now `E0103`. `E0207` and `W0302` kept their meaning
+on 2026-12-09, when a member started to end at the end of its line (§3).
+`E0102 old-invariant-form`, `E0103 comma-after-member` and `E0220
+transitions-removed` reported forms of earlier versions with fixes that
+`entia format` and `entia fix` applied; they were retired on 2026-12-09
+together with `entia fix`, and those forms are now ordinary syntax errors
+(`E0100`, §3.4). `E0207` and `W0302` kept their meaning
 (a guard may not constrain what the step moves; a step that can never fire)
 and were renamed when actions replaced transitions.
 

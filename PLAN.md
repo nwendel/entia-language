@@ -122,8 +122,7 @@ forward; the phase list below stays the full map.
       3. The per-aggregate limit of 8 entity tags is a performance limit of
          the count abstraction (3^tags states, 3^tags steps per `for each`),
          not a language rule; lift it with a smarter encoding.
-      4. `entia fix` applies only `E0220` fixes; the `E0238` fix is in the
-         JSON but not applied by the command.
+      4. (Obsolete 2026-12-09: `entia fix` was removed.)
       Fresh-eyes review (rule 4) run on the staged change by an agent that
       did not write it; its findings are fixed and are cases now (a list
       changed by key after an `if` whose other branch used the whole list
@@ -438,6 +437,16 @@ yet; one milestone each:
       unique program-wide (§6.1), so two folders cannot declare one name;
       (b) libraries other than `standard`; (c) the root folder cannot be
       imported from; (d) groups (`may use`) are still to be designed.
+- [x] No migrations from old syntax (2026-12-09, not a milestone; SPEC
+      §3.4, §10.3, CONTEXT "No migrations from old syntax"): Niklas is the
+      only user and the language changes fast, so old forms are ordinary
+      syntax errors. Removed `E0102 old-invariant-form`, `E0103
+      comma-after-member` and `E0220 transitions-removed` (retired, never
+      reused), the keywords `transitions` and `invariant`, the formatter's
+      rewrites of old forms, and the `entia fix` command (Niklas chose to
+      remove it entirely rather than keep it for the import fixes; the
+      `fix` stays in the JSON as a suggestion). The differential tests add
+      the imports their generated programs need from those fixes.
 - [ ] X9 `Identity<Item>` as its own type, with the entity work (parked by
       Niklas 2026-12-09).
 - [ ] D1 Creating and deleting move out of actions (decided 2026-12-09;

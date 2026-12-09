@@ -5,7 +5,7 @@
     "3.4",
     "7.16.2"
   ],
-  "description": "One syntax error per member; a broken member is dropped and its let is not reported as unknown later; a `,` before `}` or at the end of a line is E0103.",
+  "description": "One syntax error per member; a broken member is dropped and its let is not reported as unknown later; a `,` before `}` or at the end of a line is E0100 as well.",
   "verdict": "rejected",
   "diagnostics": [
     {
@@ -27,13 +27,13 @@
       "column": 11
     },
     {
-      "code": "E0103",
+      "code": "E0100",
       "file": "sales/demo.command.entia",
       "line": 6,
       "column": 84
     },
     {
-      "code": "E0103",
+      "code": "E0100",
       "file": "sales/demo.command.entia",
       "line": 7,
       "column": 30

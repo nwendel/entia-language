@@ -1,6 +1,0 @@
-use standard {
-    "+"
-    ">="
-    Int
-    List
-}
