@@ -1847,6 +1847,31 @@ fn function_block(p: &mut Parser<'_>) -> bool {
     returned
 }
 
+/// `a := x` or `a, b := x, y`: as many expressions as names (SPEC.md
+/// §7.17.2).
+fn names_and_values(p: &mut Parser<'_>) {
+    p.expect_name(NameClass::Lower);
+    let mut names = 1;
+    while !p.failed() && p.peek_kind() == Some(TokenKind::Comma) {
+        p.bump();
+        p.expect_name(NameClass::Lower);
+        names += 1;
+    }
+    p.expect_fill();
+    value_expr(p);
+    for _ in 1..names {
+        if p.failed()
+            || !p.expect(
+                TokenKind::Comma,
+                "`,` and one more value (every name gets one)",
+            )
+        {
+            break;
+        }
+        value_expr(p);
+    }
+}
+
 /// A statement of a function: `let`, `var`, an assignment, `if`, `for
 /// each` or `return` (SPEC.md §7.17.2).
 fn function_member(p: &mut Parser<'_>) -> SyntaxKind {
@@ -1859,9 +1884,7 @@ fn function_member(p: &mut Parser<'_>) -> SyntaxKind {
     // `var name := expression`: a name that can be assigned again.
     if p.at_marker("var") && p.nth_kind(1) == Some(TokenKind::LowerName) {
         p.bump();
-        p.expect_name(NameClass::Lower);
-        p.expect_fill();
-        value_expr(p);
+        names_and_values(p);
         return SyntaxKind::FunctionVar;
     }
     // `name := expression`: a new value for a `var`. Several at once are
@@ -1872,33 +1895,12 @@ fn function_member(p: &mut Parser<'_>) -> SyntaxKind {
             Some(TokenKind::ColonEquals | TokenKind::Comma)
         )
     {
-        p.expect_name(NameClass::Lower);
-        let mut names = 1;
-        while p.peek_kind() == Some(TokenKind::Comma) {
-            p.bump();
-            p.expect_name(NameClass::Lower);
-            names += 1;
-        }
-        p.expect_fill();
-        value_expr(p);
-        for _ in 1..names {
-            if p.failed()
-                || !p.expect(
-                    TokenKind::Comma,
-                    "`,` and one more value (every name gets one)",
-                )
-            {
-                break;
-            }
-            value_expr(p);
-        }
+        names_and_values(p);
         return SyntaxKind::FunctionAssign;
     }
     if p.at_keyword(Keyword::Let) {
         p.bump();
-        p.expect_name(NameClass::Lower);
-        p.expect_fill();
-        value_expr(p);
+        names_and_values(p);
         return SyntaxKind::FunctionLet;
     }
     // `return expression` (SPEC.md §7.17.2).

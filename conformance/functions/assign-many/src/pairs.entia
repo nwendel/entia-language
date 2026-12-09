@@ -1,0 +1,6 @@
+function pairs(n: Int): Int {
+    let low, high := n, n + 1,
+    var a, b := low, high * 10,
+    a, b := b, a,
+    return a * 100 + b,
+}

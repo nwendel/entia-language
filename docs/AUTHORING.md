@@ -336,7 +336,8 @@ function demoMoney(): Money {
   expression,` gives it a new value (only a `var`: `E0252`). A `let`
   never changes. `a, b := b, a + b,` gives several at once: all the
   right sides are computed first, so no helper `let` is needed to swap
-  or shift values.
+  or shift values. `var a, b := 0, 1,` and `let a, b := x, y,` declare
+  several names the same way.
 - `for each step in 1 to n { ... },` runs its block for 1, 2, ... n (not
   at all when n is below 1). Both ends are computed once. A `return`
   inside ends the function.

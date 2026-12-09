@@ -600,6 +600,13 @@ pub enum Statement {
         name: Name,
         value: ValueExpr,
     },
+    /// `let a, b := x, y` and, with `var`, `var a, b := x, y`: every value
+    /// is computed before the names are in scope.
+    LetMany {
+        names: Vec<Name>,
+        values: Vec<ValueExpr>,
+        var: bool,
+    },
     /// `a, b := x, y`: every value is computed before a name gets one.
     AssignMany {
         names: Vec<Name>,
@@ -632,7 +639,9 @@ impl Statement {
                 | Statement::Var { value, .. }
                 | Statement::Assign { value, .. }
                 | Statement::Return(value) => out.push(value),
-                Statement::AssignMany { values, .. } => out.extend(values),
+                Statement::AssignMany { values, .. } | Statement::LetMany { values, .. } => {
+                    out.extend(values)
+                }
                 Statement::For {
                     from,
                     to,
@@ -961,15 +970,33 @@ impl Lower<'_> {
         let mut out = Vec::new();
         for child in node.children() {
             match child.kind() {
-                SyntaxKind::FunctionLet => out.push(Statement::Let {
-                    name: self.name(&child, SyntaxKind::LowerName)?,
-                    value: self.value_expr(&child.children().next()?)?,
-                }),
-                SyntaxKind::FunctionVar => out.push(Statement::Var {
-                    // After the word `var`.
-                    name: self.nth_name(&child, 1)?,
-                    value: self.value_expr(&child.children().next()?)?,
-                }),
+                SyntaxKind::FunctionLet | SyntaxKind::FunctionVar => {
+                    let var = child.kind() == SyntaxKind::FunctionVar;
+                    let mut names: Vec<Name> = tokens(&child)
+                        .filter(|t| t.kind() == SyntaxKind::LowerName)
+                        // After the word `var`, which is not reserved.
+                        .skip(usize::from(var))
+                        .map(|t| self.token_name(&t))
+                        .collect();
+                    let mut values = child
+                        .children()
+                        .map(|n| self.value_expr(&n))
+                        .collect::<Option<Vec<_>>>()?;
+                    if names.len() != values.len() {
+                        return None;
+                    }
+                    out.push(match (names.len(), var) {
+                        (1, true) => Statement::Var {
+                            name: names.pop()?,
+                            value: values.pop()?,
+                        },
+                        (1, false) => Statement::Let {
+                            name: names.pop()?,
+                            value: values.pop()?,
+                        },
+                        _ => Statement::LetMany { names, values, var },
+                    })
+                }
                 SyntaxKind::FunctionAssign => {
                     let mut names: Vec<Name> = tokens(&child)
                         .filter(|t| t.kind() == SyntaxKind::LowerName)

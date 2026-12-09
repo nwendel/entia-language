@@ -3,13 +3,31 @@
   "spec": [
     "7.17.2"
   ],
-  "description": "In `a, b := x, y` there are as many expressions as names; every name is a `var` in scope, named once, and gets a value of its type.",
+  "description": "In `a, b := x, y`, `var a, b := x, y` and `let a, b := x, y` there are as many expressions as names. An assigned name is a `var` in scope, named once, and gets a value of its type; declared names are new, and not in scope in the expressions.",
   "verdict": "rejected",
   "diagnostics": [
+    {
+      "code": "E0240",
+      "file": "declared.entia",
+      "line": 2,
+      "column": 20
+    },
+    {
+      "code": "E0241",
+      "file": "declared.entia",
+      "line": 3,
+      "column": 12
+    },
     {
       "code": "E0100",
       "file": "few.entia",
       "line": 5,
+      "column": 5
+    },
+    {
+      "code": "E0100",
+      "file": "fewer.entia",
+      "line": 3,
       "column": 5
     },
     {

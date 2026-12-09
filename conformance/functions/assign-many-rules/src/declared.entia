@@ -1,0 +1,5 @@
+function declared(): Int {
+    var a, b := 1, a,
+    let c, c := 1, 2,
+    return b,
+}

@@ -187,7 +187,7 @@ function_decl = "function" lowerName params ":" type
                 "{" [ requires "," ] block "}" ;
 block         = { statement "," } ;                          (* X4, §7.17.2 *)
 statement     = let | "return" expression | if
-              | "var" lowerName ":=" expression              (* X5 *)
+              | "var" lowerName { "," lowerName } ":=" expression { "," expression }   (* X5 *)
               | lowerName { "," lowerName } ":=" expression { "," expression }
               | "for" "each" lowerName "in" expression "to" expression
                 "{" [ "invariants" "{" value_rule "," { value_rule "," } "}" "," ] block "}" ;
@@ -196,6 +196,7 @@ if            = "if" expression "{" block "}"
 requires      = "requires" "{" rule "," { rule "," } "}" ;   (* X3, §7.19.2 *)
 rule          = lowerName ":" expression ;
 let           = "let" lowerName ":=" expression ;
+(* in a function also: "let" lowerName { "," lowerName } ":=" expression { "," expression } *)
 expression    = or_expr [ "implies" expression ] ;
 or_expr       = and_expr { "or" and_expr } ;
 and_expr      = not_expr { "and" not_expr } ;
@@ -1115,7 +1116,10 @@ statement is
   (`E0100`), each name follows the rules of `name := expression` and is
   named once (`E0241`, at the second), and every expression is evaluated,
   left to right, before any name gets its value, so `a, b := b, a + b`
-  reads the old `a`. In the run form it is one `Let` per expression into
+  reads the old `a`. `var a, b := x, y` and `let a, b := x, y` declare
+  several names the same way: as many expressions as names, and the
+  names are in scope only after the statement, so no expression reads
+  one of them. In the run form it is one `Let` per expression into
   a slot of its own, then one `Let` per name from that slot (§11.3);
 - `for each name in first to last { block }` (X5): `first` and `last` are
   expressions of type `Int`; `name` is a let of type `Int` in the block.
@@ -1158,8 +1162,7 @@ function fibonacciLoop(n: Int): Int {
         notNegative: n >= 0,
     },
 
-    var a := 0,
-    var b := 1,
+    var a, b := 0, 1,
     for each step in 1 to n {
         a, b := b, a + b,
     },

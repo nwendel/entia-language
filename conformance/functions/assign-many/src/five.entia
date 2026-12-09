@@ -1,0 +1,3 @@
+function five(): Int {
+    return pairs(5),
+}

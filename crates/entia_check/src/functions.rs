@@ -663,6 +663,24 @@ impl<'a> Checker<'a> {
                     let typed = self.expr(cx, scope, value, expect);
                     push(&mut out, typed.expr.map(|value| Stmt::Let { slot, value }));
                 }
+                Statement::LetMany { names, values, var } => {
+                    // Every value is computed before a name is in scope
+                    // (SPEC.md §7.17.2).
+                    let typed: Vec<_> = values
+                        .iter()
+                        .map(|value| self.expr(cx, scope, value, Expect::Free))
+                        .collect();
+                    for (name, typed) in names.iter().zip(typed) {
+                        self.fresh_name(scope, first, name);
+                        let slot = scope.lets.len();
+                        if *var {
+                            scope.vars.insert(slot);
+                        }
+                        scope.lets.push((name.text.as_str(), typed.ty.clone()));
+                        let_types.push(typed.ty);
+                        push(&mut out, typed.expr.map(|value| Stmt::Let { slot, value }));
+                    }
+                }
                 Statement::AssignMany { names, values } => {
                     // Every value is computed before a name gets one
                     // (SPEC.md §7.17.2): each goes to a slot of its own
