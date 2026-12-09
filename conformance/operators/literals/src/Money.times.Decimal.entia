@@ -1,0 +1,5 @@
+operator "*"(a: Money, factor: Decimal): Money {
+    return a with {
+        amount := a.amount * factor
+    }
+}

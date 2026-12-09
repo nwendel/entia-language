@@ -1,0 +1,6 @@
+operator "not"(a: Access): Access {
+    return Access {
+        canRead := not a.canRead
+        canWrite := not a.canWrite
+    }
+}

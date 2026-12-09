@@ -1,0 +1,17 @@
+{
+  "milestone": "X6",
+  "spec": [
+    "7.20.5",
+    "7.19.6"
+  ],
+  "description": "An operator that uses itself without a measure that gets smaller is E0312, at the use.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0312",
+      "file": "Weight.times.Int.entia",
+      "line": 7,
+      "column": 18
+    }
+  ]
+}

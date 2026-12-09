@@ -1,0 +1,8 @@
+function demoCompare(): List<Bool> {
+    let reader := Access {
+        canRead := true
+        canWrite := false
+    }
+    let both := reader or not reader
+    return [reader implies both, both implies reader, reader <= both, true and reader <= reader]
+}

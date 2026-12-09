@@ -1,0 +1,67 @@
+{
+  "milestone": "X6",
+  "spec": [
+    "7.20.4"
+  ],
+  "description": "Several operators for one operator are told apart by the types of the operands; a number is read as the one candidate's parameter type, or as on its own when several fit; a use can be an operand of another, on either side; `-` has an operator for one operand and one for two.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "demoLiterals",
+      "trace": false,
+      "output": {
+        "function": "demoLiterals",
+        "result": "ok",
+        "value": [
+          {
+            "amount": "31.50",
+            "currency": "SEK"
+          },
+          {
+            "amount": "15.750",
+            "currency": "SEK"
+          },
+          {
+            "amount": "21.00",
+            "currency": "SEK"
+          },
+          {
+            "amount": "11.50",
+            "currency": "SEK"
+          },
+          {
+            "amount": "10.75",
+            "currency": "SEK"
+          },
+          {
+            "amount": "-10.50",
+            "currency": "SEK"
+          },
+          {
+            "amount": "21.00",
+            "currency": "SEK"
+          },
+          {
+            "amount": "50.00",
+            "currency": "SEK"
+          }
+        ]
+      }
+    },
+    {
+      "command": "demoLimit",
+      "trace": false,
+      "output": {
+        "function": "demoLimit",
+        "result": "ok",
+        "value": [
+          true,
+          false,
+          false,
+          true
+        ]
+      }
+    }
+  ]
+}

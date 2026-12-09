@@ -1,0 +1,6 @@
+operator "or"(a: Access, b: Access): Access {
+    return Access {
+        canRead := a.canRead or b.canRead
+        canWrite := a.canWrite or b.canWrite
+    }
+}

@@ -1,0 +1,3 @@
+operator "<"(a: Money, limit: Decimal): Bool {
+    return a.amount < limit
+}

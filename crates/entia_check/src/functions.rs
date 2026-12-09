@@ -11,6 +11,7 @@ use crate::{Checker, File, commands, file_stem, strongly_connected, suggestion};
 use entia_diagnostics::{Code, Diagnostic, Span};
 use entia_syntax::ast::{
     BinaryOp, DeclKind, Function, Name, Statement, TypeRef, UnaryOp, ValueExpr, ValueExprKind,
+    operator_word,
 };
 use std::collections::{HashMap, HashSet};
 
@@ -20,6 +21,126 @@ struct Signature {
     index: usize,
     params: Vec<Option<Ty>>,
     result: Option<Ty>,
+}
+
+/// An operator of the program (SPEC.md §7.20): what a use is matched
+/// against.
+struct Operator<'a> {
+    symbol: &'a str,
+    params: Vec<Ty>,
+    /// The name of its function among the signatures.
+    name: &'a str,
+}
+
+/// The operator an expression uses and its operands, when it is one that
+/// a program can declare (SPEC.md §7.20.1).
+fn operator_use(e: &ValueExpr) -> Option<(&'static str, Span, Vec<&ValueExpr>)> {
+    match &e.kind {
+        ValueExprKind::Unary { op, op_span, of } => {
+            let symbol = match op {
+                UnaryOp::Not => "not",
+                UnaryOp::Neg => "-",
+            };
+            Some((symbol, *op_span, vec![of.as_ref()]))
+        }
+        ValueExprKind::Binary {
+            op,
+            op_span,
+            left,
+            right,
+        } if !matches!(op, BinaryOp::Equal | BinaryOp::NotEqual) => {
+            Some((op.text(), *op_span, vec![left.as_ref(), right.as_ref()]))
+        }
+        _ => None,
+    }
+}
+
+/// How an operator is named in a message: `` `+` for `Money` and `Money` ``.
+fn operator_text(symbol: &str, operands: &[String]) -> String {
+    format!("`{symbol}` for {}", operands.join(" and "))
+}
+
+/// A function or an operator, as a message names it.
+fn declared_text(function: &Function) -> String {
+    match &function.operator {
+        Some(operator) => {
+            let operands: Vec<String> = function
+                .params
+                .iter()
+                .map(|p| format!("`{}`", p.ty.name.text))
+                .collect();
+            format!("the operator {}", operator_text(&operator.text, &operands))
+        }
+        None => format!("the function `{}`", function.name.text),
+    }
+}
+
+/// The functions a typed expression calls, by index.
+fn typed_calls(e: &Expr, out: &mut Vec<usize>) {
+    match e {
+        Expr::Bool(_)
+        | Expr::Int(_)
+        | Expr::Text(_)
+        | Expr::Dec(_)
+        | Expr::None { .. }
+        | Expr::Param(_)
+        | Expr::Let(_) => {}
+        Expr::Some(of)
+        | Expr::Shape { of, .. }
+        | Expr::At { of, .. }
+        | Expr::Field { of, .. }
+        | Expr::Neg { of, .. }
+        | Expr::Not(of) => typed_calls(of, out),
+        Expr::List { items, .. } => items.iter().for_each(|i| typed_calls(i, out)),
+        Expr::Record { fields, .. } => fields.iter().for_each(|f| typed_calls(f, out)),
+        Expr::With { base, fields, .. } => {
+            typed_calls(base, out);
+            fields.iter().for_each(|(_, f)| typed_calls(f, out));
+        }
+        Expr::Call { function, args } => {
+            out.push(*function);
+            args.iter().for_each(|a| typed_calls(a, out));
+        }
+        Expr::Arith { left, right, .. }
+        | Expr::Order { left, right, .. }
+        | Expr::Equal { left, right, .. }
+        | Expr::And(left, right)
+        | Expr::Or(left, right)
+        | Expr::Implies(left, right) => {
+            typed_calls(left, out);
+            typed_calls(right, out);
+        }
+    }
+}
+
+fn typed_block_calls(block: &[Stmt], out: &mut Vec<usize>) {
+    for statement in block {
+        match statement {
+            Stmt::Let { value, .. } => typed_calls(value, out),
+            Stmt::For {
+                from,
+                to,
+                invariants,
+                body,
+                ..
+            } => {
+                typed_calls(from, out);
+                typed_calls(to, out);
+                invariants.iter().for_each(|i| typed_calls(&i.expr, out));
+                typed_block_calls(body, out);
+            }
+            Stmt::If {
+                cond,
+                then,
+                otherwise,
+            } => {
+                typed_calls(cond, out);
+                typed_block_calls(then, out);
+                typed_block_calls(otherwise, out);
+            }
+            Stmt::Return(value) => typed_calls(value, out),
+        }
+    }
 }
 
 /// What the place of an expression says about its type (SPEC.md §7.17.5).
@@ -100,6 +221,28 @@ fn flexible(e: &ValueExpr) -> bool {
             ..
         } => flexible(left) && flexible(right),
         _ => false,
+    }
+}
+
+/// The type a number or a string has where its place says nothing
+/// (SPEC.md §7.17.5), also for arithmetic on only numbers.
+fn natural(e: &ValueExpr) -> Option<Ty> {
+    match &e.kind {
+        ValueExprKind::Integer(_) => Some(Ty::Int),
+        ValueExprKind::Decimal(_) => Some(Ty::Decimal),
+        ValueExprKind::String(_) => Some(Ty::String),
+        ValueExprKind::Group(inner) => natural(inner),
+        ValueExprKind::Unary {
+            op: UnaryOp::Neg,
+            of,
+            ..
+        } => natural(of),
+        ValueExprKind::Binary {
+            op: BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul,
+            left,
+            ..
+        } => natural(left),
+        _ => None,
     }
 }
 
@@ -280,16 +423,27 @@ impl<'a> Checker<'a> {
         let mut first: HashMap<&str, (&str, Span, bool)> = HashMap::new();
         for file in files {
             let (name, is_function) = match (&file.syntax.function, &file.syntax.command) {
+                // What is in the quotes is not an operator: it has no name.
+                (Some(function), _)
+                    if function
+                        .operator
+                        .as_ref()
+                        .is_some_and(|o| operator_word(&o.text).is_none()) =>
+                {
+                    continue;
+                }
                 (Some(function), _) => (&function.name, true),
                 (None, Some(command)) => (&command.name, false),
                 _ => continue,
             };
             match first.get(name.text.as_str()) {
                 Some((path, span, first_is_function)) if is_function || *first_is_function => {
-                    let kind = if *first_is_function {
-                        "function"
-                    } else {
+                    let kind = if !*first_is_function {
                         "command"
+                    } else if name.text.contains('.') {
+                        "operator"
+                    } else {
+                        "function"
                     };
                     self.report(
                         Diagnostic::new(
@@ -315,9 +469,15 @@ impl<'a> Checker<'a> {
             .filter_map(|f| Some((f.path, f.syntax.function.as_ref()?)))
             .collect();
         let mut signatures: HashMap<&'a str, Signature> = HashMap::new();
+        let mut operators: Vec<Operator<'a>> = Vec::new();
         for (index, (path, function)) in declared.iter().enumerate() {
+            let well_formed = self.operator_header(path, function);
             let stem = file_stem(path);
-            if function.name.text != stem {
+            let named = function
+                .operator
+                .as_ref()
+                .is_none_or(|o| operator_word(&o.text).is_some());
+            if named && function.name.text != stem {
                 self.report(
                     Diagnostic::new(
                         Code::FileNameMismatch,
@@ -358,7 +518,11 @@ impl<'a> Checker<'a> {
             {
                 // A shape is the type of a parameter, and only that
                 // (SPEC.md §7.18.2).
-                if is_param && ty.args.is_none() && self.is_shape(&ty.name.text) {
+                if is_param
+                    && ty.args.is_none()
+                    && self.is_shape(&ty.name.text)
+                    && function.operator.is_none()
+                {
                     continue;
                 }
                 self.type_ref(path, ty);
@@ -376,6 +540,22 @@ impl<'a> Checker<'a> {
                         .collect(),
                     result: no_entity(self.resolve(&function.result)),
                 });
+            // The first operator of each name is what a use finds.
+            if let Some(operator) = &function.operator
+                && well_formed
+                && signatures[function.name.text.as_str()].index == index
+                && let Some(params) = function
+                    .params
+                    .iter()
+                    .map(|p| self.resolve(&p.ty))
+                    .collect::<Option<Vec<Ty>>>()
+            {
+                operators.push(Operator {
+                    symbol: &operator.text,
+                    params,
+                    name: &function.name.text,
+                });
+            }
         }
         // A file named after a function whose header did not parse: calls
         // of it are not reported (SPEC.md §3.4).
@@ -385,13 +565,18 @@ impl<'a> Checker<'a> {
             .map(|f| file_stem(f.path))
             .collect();
 
-        self.recursive_functions(&declared);
+        let cyclic = self.recursive_functions(&declared);
+        let cx = Cx {
+            signatures: &signatures,
+            broken: &broken,
+            operators: &operators,
+        };
 
         for file in files {
             if let Some(decl) = &file.syntax.decl
                 && decl.kind == DeclKind::Value
             {
-                self.value_invariants(file.path, decl, &signatures, &broken);
+                self.value_invariants(file.path, decl, &cx);
             }
         }
 
@@ -401,19 +586,188 @@ impl<'a> Checker<'a> {
                 continue;
             }
             let before = self.out.len();
-            let typed = self.function(path, function, &signatures, &broken);
+            let typed = self.function(path, function, &cx);
             if self.out.len() == before
                 && let Some(typed) = typed
             {
                 out.push(typed);
             }
         }
+        self.operator_cycles(&declared, &signatures, &cyclic, &out);
         out
+    }
+
+    /// What §7.20.2 and §7.20.3 ask of the header of an operator; `true`
+    /// for a function, and for an operator that a use can be matched
+    /// against.
+    fn operator_header(&mut self, path: &'a str, function: &'a Function) -> bool {
+        let Some(operator) = &function.operator else {
+            return true;
+        };
+        let symbol = operator.text.as_str();
+        if operator_word(symbol).is_none() {
+            let message = match symbol {
+                "=" | "<>" => format!(
+                    "`{symbol}` means the same for every value and cannot be declared; write \
+                     a function for another kind of equal"
+                ),
+                _ => format!(
+                    "`{symbol}` is not an operator; the operators that can be declared are \
+                     `+`, `-`, `*`, `<`, `<=`, `>`, `>=`, `not`, `and`, `or` and `implies`"
+                ),
+            };
+            self.report(
+                Diagnostic::new(Code::UnknownOperator, path, operator.span, message)
+                    .with_expected("an operator")
+                    .with_found(symbol.to_string()),
+            );
+            return false;
+        }
+        let count = function.params.len();
+        let (fits, expected, takes) = match symbol {
+            "not" => (
+                count == 1,
+                "1",
+                "one operand, so its operator has one parameter",
+            ),
+            "-" => (
+                count == 1 || count == 2,
+                "1 or 2",
+                "one or two operands, so its operator has one or two parameters",
+            ),
+            _ => (
+                count == 2,
+                "2",
+                "two operands, so its operator has two parameters",
+            ),
+        };
+        if !fits {
+            self.report(
+                Diagnostic::new(
+                    Code::OperatorParameters,
+                    path,
+                    operator.span,
+                    format!("`{symbol}` has {takes}; found {count}"),
+                )
+                .with_expected(expected)
+                .with_found(count.to_string()),
+            );
+            return false;
+        }
+        let mut own = false;
+        let mut known = true;
+        for param in &function.params {
+            if param.ty.args.is_some() {
+                self.report(
+                    Diagnostic::new(
+                        Code::NotYetSupported,
+                        path,
+                        param.ty.name.span,
+                        "an operator on a list or an option is not supported yet",
+                    )
+                    .with_found("operator on a list or an option"),
+                );
+                known = false;
+                continue;
+            }
+            match self.resolve(&param.ty) {
+                Some(Ty::ValueRef(name)) if !self.is_shape(&name) => own = true,
+                Some(Ty::ValueRef(_) | Ty::EntityRef(_) | Ty::AggregateRef(_)) | None => {
+                    known = false
+                }
+                Some(_) => {}
+            }
+        }
+        if known && !own {
+            self.report(
+                Diagnostic::new(
+                    Code::OperatorParameters,
+                    path,
+                    operator.span,
+                    format!(
+                        "an operator is declared for values of the program: at least one \
+                         parameter of `{symbol}` must be a `value` declared in it"
+                    ),
+                )
+                .with_expected("a parameter that is a value of the program"),
+            );
+        }
+        known && own
+    }
+
+    /// Operators and functions must not use each other in a cycle, and an
+    /// operator must not use itself in its `requires` (SPEC.md §7.20.5).
+    /// The uses are known only once the expressions have their types, so
+    /// this reads the typed functions; cycles of calls by name alone were
+    /// reported before (`cyclic`).
+    fn operator_cycles(
+        &mut self,
+        declared: &[(&'a str, &'a Function)],
+        signatures: &HashMap<&'a str, Signature>,
+        cyclic: &HashSet<usize>,
+        typed: &[RunFunction],
+    ) {
+        let mut edges: Vec<Vec<usize>> = vec![Vec::new(); declared.len()];
+        for function in typed {
+            let Some(index) = signatures.get(function.name.as_str()).map(|s| s.index) else {
+                continue;
+            };
+            let mut in_requires = Vec::new();
+            for rule in &function.requires {
+                typed_calls(&rule.expr, &mut in_requires);
+            }
+            let mut targets = Vec::new();
+            typed_block_calls(&function.body, &mut targets);
+            // A function or an operator may use itself in its body
+            // (SPEC.md §7.19.6), not in its `requires`.
+            targets.retain(|t| *t != index);
+            targets.extend(in_requires);
+            targets.sort();
+            targets.dedup();
+            edges[index] = targets;
+        }
+        for component in strongly_connected(&edges) {
+            let is_cycle = component.len() > 1 || edges[component[0]].contains(&component[0]);
+            let mut members = component.clone();
+            members.sort();
+            if !is_cycle
+                || members.iter().any(|i| cyclic.contains(i))
+                || members.iter().all(|&i| declared[i].1.operator.is_none())
+            {
+                continue;
+            }
+            let (path, function) = declared[members[0]];
+            let names: Vec<String> = members
+                .iter()
+                .map(|&i| declared_text(declared[i].1))
+                .collect();
+            let message = if members.len() == 1 {
+                format!(
+                    "{} uses itself in its `requires`; it may use itself only in its body",
+                    names[0]
+                )
+            } else {
+                format!(
+                    "{} use each other; an operator or a function may use itself, but not \
+                     through others",
+                    names.join(", ")
+                )
+            };
+            let mut diagnostic =
+                Diagnostic::new(Code::RecursiveFunction, path, function.name.span, message);
+            for &other in &members[1..] {
+                let (other_path, other_function) = declared[other];
+                diagnostic =
+                    diagnostic.with_related(other_path, other_function.name.span, "in the cycle");
+            }
+            self.report(diagnostic);
+        }
     }
 
     /// Each cycle of calls is reported once, at the function whose file
     /// comes first (SPEC.md §7.17.4).
-    fn recursive_functions(&mut self, declared: &[(&'a str, &'a Function)]) {
+    fn recursive_functions(&mut self, declared: &[(&'a str, &'a Function)]) -> HashSet<usize> {
+        let mut reported = HashSet::new();
         let mut index: HashMap<&str, usize> = HashMap::new();
         for (i, (_, function)) in declared.iter().enumerate() {
             index.entry(function.name.text.as_str()).or_insert(i);
@@ -450,6 +804,7 @@ impl<'a> Checker<'a> {
             }
             let mut members = component.clone();
             members.sort();
+            reported.extend(members.iter().copied());
             let (path, function) = declared[members[0]];
             let names: Vec<String> = members
                 .iter()
@@ -477,14 +832,14 @@ impl<'a> Checker<'a> {
             }
             self.report(diagnostic);
         }
+        reported
     }
 
     fn function(
         &mut self,
         path: &'a str,
         function: &'a Function,
-        signatures: &HashMap<&'a str, Signature>,
-        broken: &HashSet<&str>,
+        cx: &Cx<'_, 'a>,
     ) -> Option<RunFunction> {
         let no_entity = |ty: Option<Ty>| ty.filter(|t| !mentions_entity(t));
         let mut scope = Scope {
@@ -499,7 +854,6 @@ impl<'a> Checker<'a> {
             vars: HashSet::new(),
         };
         let result = no_entity(self.resolve(&function.result));
-        let cx = Cx { signatures, broken };
         self.sites.clear();
         if let (Some((name, _)), true) = (function.requires.first(), function.params.is_empty()) {
             self.report(Diagnostic::new(
@@ -519,7 +873,7 @@ impl<'a> Checker<'a> {
             } else {
                 named.insert(&name.text, name.span);
             }
-            let typed = self.expr(&cx, &scope, e, Expect::Type(&Ty::Bool));
+            let typed = self.expr(cx, &scope, e, Expect::Type(&Ty::Bool));
             requires.push((name.text.clone(), typed.expr));
         }
         let mut first: HashMap<&str, Span> = function
@@ -529,7 +883,7 @@ impl<'a> Checker<'a> {
             .collect();
         let mut let_types = Vec::new();
         let body = self.block(
-            &cx,
+            cx,
             &mut scope,
             &mut first,
             &mut let_types,
@@ -871,8 +1225,7 @@ impl<'a> Checker<'a> {
         &mut self,
         path: &'a str,
         decl: &'a entia_syntax::ast::Decl,
-        signatures: &HashMap<&'a str, Signature>,
-        broken: &HashSet<&str>,
+        cx: &Cx<'_, 'a>,
     ) {
         let Some(name) = &decl.name else {
             return;
@@ -888,7 +1241,6 @@ impl<'a> Checker<'a> {
             lets: Vec::new(),
             vars: HashSet::new(),
         };
-        let cx = Cx { signatures, broken };
         let mut first: HashMap<&str, Span> = HashMap::new();
         for invariant in &decl.value_invariants {
             if let Some(span) = first.get(invariant.name.text.as_str()) {
@@ -904,7 +1256,7 @@ impl<'a> Checker<'a> {
             }
             self.sites.clear();
             let before = self.out.len();
-            let typed = self.expr(&cx, &scope, &invariant.expr, Expect::Type(&Ty::Bool));
+            let typed = self.expr(cx, &scope, &invariant.expr, Expect::Type(&Ty::Bool));
             if let (Some(expr), true, false) = (
                 typed.expr,
                 self.out.len() == before,
@@ -1069,7 +1421,7 @@ impl<'a> Checker<'a> {
                     ..
                 },
                 Ty::Int | Ty::Decimal,
-            ) => {
+            ) if !self.uses_operator(cx, scope, e) => {
                 let of = self.check(cx, scope, of, expected);
                 Typed::of(
                     expected.clone(),
@@ -1087,7 +1439,7 @@ impl<'a> Checker<'a> {
                     ..
                 },
                 Ty::Int | Ty::Decimal,
-            ) => {
+            ) if !self.uses_operator(cx, scope, e) => {
                 let left = self.check(cx, scope, left, expected);
                 let right = self.check(cx, scope, right, expected);
                 Typed::of(
@@ -1112,6 +1464,219 @@ impl<'a> Checker<'a> {
                 self.coerce(scope, e, typed, expected)
             }
         }
+    }
+
+    /// Whether a type is a value of the program: what an operator is
+    /// declared for (SPEC.md §7.20.3).
+    fn own_value(&self, ty: &Ty) -> bool {
+        matches!(ty, Ty::ValueRef(name) if !self.is_shape(name))
+    }
+
+    /// The type an expression is seen to have without checking it, so
+    /// that nothing is reported; `None` when it is not seen that way.
+    fn peek(&self, cx: &Cx<'_, 'a>, scope: &Scope<'_>, e: &ValueExpr) -> Option<Ty> {
+        match &e.kind {
+            ValueExprKind::Group(inner) => self.peek(cx, scope, inner),
+            ValueExprKind::Bool(_) => Some(Ty::Bool),
+            ValueExprKind::Name(name) => {
+                if let Some(k) = scope.lets.iter().rposition(|(n, _)| n == name) {
+                    return scope.lets[k].1.clone();
+                }
+                let k = scope.params.iter().position(|(n, _)| n == name)?;
+                scope.params[k].1.clone()
+            }
+            ValueExprKind::Call { name, .. } => {
+                cx.signatures.get(name.text.as_str())?.result.clone()
+            }
+            ValueExprKind::Record { name, .. } => {
+                let declared = self.declared.get(name.text.as_str())?;
+                (declared.kind == DeclKind::Value).then(|| Ty::ValueRef(name.text.clone()))
+            }
+            ValueExprKind::With { base, .. } => self.peek(cx, scope, base),
+            ValueExprKind::Field { of, field } => {
+                let Ty::ValueRef(name) = self.peek(cx, scope, of)? else {
+                    return None;
+                };
+                let decl = self.declared.get(name.as_str())?.decl;
+                let field = decl.fields.iter().find(|f| f.name.text == field.text)?;
+                self.resolve(&field.ty)
+            }
+            ValueExprKind::Unary { .. } | ValueExprKind::Binary { .. } => {
+                let (symbol, _, operands) = operator_use(e)?;
+                let types: Vec<Option<Ty>> =
+                    operands.iter().map(|o| self.peek(cx, scope, o)).collect();
+                if types.iter().flatten().any(|t| self.own_value(t)) {
+                    let fits = |types: &[Option<Ty>]| {
+                        cx.operators
+                            .iter()
+                            .filter(|o| {
+                                o.symbol == symbol
+                                    && o.params.len() == types.len()
+                                    && types
+                                        .iter()
+                                        .zip(&o.params)
+                                        .all(|(t, p)| t.as_ref().is_none_or(|t| t == p))
+                            })
+                            .collect::<Vec<_>>()
+                    };
+                    let mut found = fits(&types);
+                    if found.len() > 1 {
+                        // As a use is matched (SPEC.md §7.20.4): a
+                        // literal is then read as on its own.
+                        let types: Vec<Option<Ty>> = types
+                            .into_iter()
+                            .zip(&operands)
+                            .map(|(t, o)| t.or_else(|| natural(o)))
+                            .collect();
+                        found = fits(&types);
+                    }
+                    let [operator] = found.as_slice() else {
+                        return None;
+                    };
+                    return cx.signatures.get(operator.name)?.result.clone();
+                }
+                match symbol {
+                    "+" | "-" | "*" => types.into_iter().flatten().next(),
+                    _ => Some(Ty::Bool),
+                }
+            }
+            _ => None,
+        }
+    }
+
+    /// Whether `e` uses an operator of the program: the program declares
+    /// one for that operator and number of operands, and an operand is
+    /// seen to be a value of the program (SPEC.md §7.20.4).
+    fn uses_operator(&self, cx: &Cx<'_, 'a>, scope: &Scope<'_>, e: &ValueExpr) -> bool {
+        operator_use(e).is_some_and(|(symbol, _, operands)| {
+            self.operator_applies(cx, scope, symbol, &operands)
+        })
+    }
+
+    fn operator_applies(
+        &self,
+        cx: &Cx<'_, 'a>,
+        scope: &Scope<'_>,
+        symbol: &str,
+        operands: &[&ValueExpr],
+    ) -> bool {
+        cx.operators
+            .iter()
+            .any(|o| o.symbol == symbol && o.params.len() == operands.len())
+            && operands
+                .iter()
+                .any(|o| self.peek(cx, scope, o).is_some_and(|t| self.own_value(&t)))
+    }
+
+    /// A use of an operator of the program (SPEC.md §7.20.4): a call of
+    /// the operator whose parameter types are the types of the operands.
+    /// `None` when the built-in meaning applies.
+    fn user_operator(
+        &mut self,
+        cx: &Cx<'_, 'a>,
+        scope: &Scope<'_>,
+        symbol: &str,
+        span: Span,
+        operands: &[&ValueExpr],
+        quiet: bool,
+    ) -> Option<Typed> {
+        if !self.operator_applies(cx, scope, symbol, operands) {
+            return None;
+        }
+        // An operand that is not a literal says its own type.
+        let mut typed: Vec<Option<Typed>> = operands
+            .iter()
+            .map(|o| (!flexible(o)).then(|| self.infer(cx, scope, o, quiet)))
+            .collect();
+        let fits = |operator: &&Operator<'a>, typed: &[Option<Typed>]| {
+            operator.symbol == symbol
+                && operator.params.len() == typed.len()
+                && typed
+                    .iter()
+                    .zip(&operator.params)
+                    .all(|(t, p)| t.as_ref().is_none_or(|t| t.ty.as_ref() == Some(p)))
+        };
+        let reported = |typed: &[Option<Typed>]| typed.iter().flatten().any(|t| t.ty.is_none());
+        let mut candidates: Vec<&Operator<'a>> = Vec::new();
+        if !reported(&typed) {
+            candidates = cx.operators.iter().filter(|o| fits(o, &typed)).collect();
+            if candidates.len() > 1 {
+                // Several fit: a literal is read as what it is on its own.
+                for (slot, operand) in typed.iter_mut().zip(operands) {
+                    if slot.is_none() {
+                        *slot = Some(self.infer(cx, scope, operand, quiet));
+                    }
+                }
+                candidates.retain(|o| fits(o, &typed));
+            }
+        }
+        // A literal operand is read as the parameter's type, which must
+        // then be one a literal can have.
+        let literal_fits = |operator: &Operator<'a>, typed: &[Option<Typed>]| {
+            typed.iter().zip(&operator.params).all(|(t, p)| {
+                t.is_some()
+                    || matches!(
+                        p,
+                        Ty::Int | Ty::Decimal | Ty::String | Ty::Date | Ty::Instant
+                    )
+            })
+        };
+        candidates.retain(|o| literal_fits(o, &typed));
+        let Some(operator) = candidates.first().copied() else {
+            for (slot, operand) in typed.iter().zip(operands) {
+                if slot.is_none() {
+                    self.infer(cx, scope, operand, true);
+                }
+            }
+            if !reported(&typed) {
+                let types: Vec<String> = typed
+                    .iter()
+                    .zip(operands)
+                    .map(
+                        |(t, operand)| match t.as_ref().and_then(|t| t.ty.as_ref()) {
+                            Some(ty) => format!("`{}`", ty_text(ty)),
+                            None => describe(operand).to_string(),
+                        },
+                    )
+                    .collect();
+                let text = operator_text(symbol, &types);
+                self.report(
+                    Diagnostic::new(
+                        Code::OperatorNotDeclared,
+                        scope.path,
+                        span,
+                        format!("the program has no operator {text}"),
+                    )
+                    .with_expected("an operator of the program")
+                    .with_found(text),
+                );
+            }
+            return Some(Typed::failed());
+        };
+        let signature = cx.signatures.get(operator.name)?;
+        let args: Option<Vec<Expr>> = typed
+            .into_iter()
+            .zip(operands)
+            .zip(&operator.params)
+            .map(|((typed, operand), param)| match typed {
+                Some(typed) => typed.expr,
+                None => self.check(cx, scope, operand, param).expr,
+            })
+            .collect::<Vec<_>>()
+            .into_iter()
+            .collect();
+        Some(Typed {
+            ty: signature.result.clone(),
+            expr: args.map(|args| {
+                self.at(
+                    span,
+                    Expr::Call {
+                        function: signature.index,
+                        args,
+                    },
+                )
+            }),
+        })
     }
 
     /// The two operands of a comparison or of an arithmetic operator: the
@@ -1140,6 +1705,11 @@ impl<'a> Checker<'a> {
     /// would have said it, but that was reported already, so a literal that
     /// needs it is not reported.
     fn infer(&mut self, cx: &Cx<'_, 'a>, scope: &Scope<'_>, e: &ValueExpr, quiet: bool) -> Typed {
+        if let Some((symbol, span, operands)) = operator_use(e)
+            && let Some(typed) = self.user_operator(cx, scope, symbol, span, &operands, quiet)
+        {
+            return typed;
+        }
         match &e.kind {
             ValueExprKind::Group(inner) => self.infer(cx, scope, inner, quiet),
             ValueExprKind::Integer(_) => self.check(cx, scope, e, &Ty::Int),
@@ -1240,7 +1810,11 @@ impl<'a> Checker<'a> {
                             )
                             .with_expected("a function")
                             .with_found(name.text.clone())
-                            .with_fix(suggestion(name, cx.signatures.keys().copied())),
+                            .with_fix(suggestion(
+                                name,
+                                // An operator is not called by name.
+                                cx.signatures.keys().copied().filter(|k| !k.contains('.')),
+                            )),
                         );
                     }
                     for arg in args {
@@ -1718,6 +2292,8 @@ impl<'a> Checker<'a> {
 struct Cx<'c, 'a> {
     signatures: &'c HashMap<&'a str, Signature>,
     broken: &'c HashSet<&'c str>,
+    /// The operators of the program (SPEC.md §7.20).
+    operators: &'c [Operator<'a>],
 }
 
 fn mentions_entity(ty: &Ty) -> bool {

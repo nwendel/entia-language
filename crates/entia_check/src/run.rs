@@ -349,6 +349,31 @@ pub enum FnStmt {
     Return(Expr),
 }
 
+/// How a message names a function of the run form: `` `add` ``, or for an
+/// operator, whose name is that of its file (SPEC.md §7.20.2),
+/// `` `+` for `Money` and `Money` ``.
+pub fn function_text(name: &str) -> String {
+    let symbol = |word: &str| {
+        [
+            "+", "-", "*", "<", "<=", ">", ">=", "not", "and", "or", "implies",
+        ]
+        .into_iter()
+        .find(|s| entia_syntax::ast::operator_word(s) == Some(word))
+    };
+    let parts: Vec<&str> = name.split('.').collect();
+    match parts.as_slice() {
+        [word, of] => match symbol(word) {
+            Some(symbol) => format!("`{symbol}` for `{of}`"),
+            None => format!("`{name}`"),
+        },
+        [left, word, right] => match symbol(word) {
+            Some(symbol) => format!("`{symbol}` for `{left}` and `{right}`"),
+            None => format!("`{name}`"),
+        },
+        _ => format!("`{name}`"),
+    }
+}
+
 /// A function (SPEC.md §7.17): `let_types[k]` is the type of let slot
 /// `k`; the slots are numbered in the order the lets are written.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

@@ -27,7 +27,9 @@ shapes (§7.18), **X3** invariants in values and `requires` on functions,
 proved when the program is checked (§7.19), **X4** `if` with early
 `return` in functions, and functions that call themselves, proved to end
 (§7.17.2, §7.19.6), **X5** `var`, assignment and `for each` loops over a
-range of integers in functions, with loop invariants (§7.17.2, §7.19.7).
+range of integers in functions, with loop invariants (§7.17.2, §7.19.7),
+**X6** operators of the program: `operator "+"(a: Money, b: Money)`
+(§7.20).
 
 Naming (Niklas, 2026-11-30): an **aggregate** is the unit that is loaded,
 saved and checked as a whole; it has its own file, its actions and its
@@ -126,7 +128,8 @@ file          = declaration ;
 declaration   = value_decl | entity_decl | aggregate_decl | action_decl
               | command_decl                                    (* W1, §7.16 *)
               | function_decl                                   (* X1, §7.17 *)
-              | shape_decl ;                                    (* X2, §7.18 *)
+              | shape_decl                                      (* X2, §7.18 *)
+              | operator_decl ;                                 (* X6, §7.20 *)
 
 value_decl    = "value" UpperName "{" { value_member NL } "}" ;
 value_member  = field
@@ -194,6 +197,8 @@ literal       = Integer | Decimal | String | "true" | "false"
               | UpperName "{" { lowerName ":=" literal NL } "}" ;
 
 function_decl = "function" lowerName params ":" type
+                "{" [ requires NL ] block "}" ;
+operator_decl = "operator" String params ":" type            (* X6, §7.20.2 *)
                 "{" [ requires NL ] block "}" ;
 block         = { statement NL } ;                          (* X4, §7.17.2 *)
 statement     = let | "return" expression | if
@@ -1486,6 +1491,119 @@ proved and that arose after such unknown values came into play is
 `E0311`, never `E0310` (the after-a-round obligation always). A loop
 always ends: `last` is evaluated once.
 
+7.20 **Operators of the program (decided 2026-12-09, X6).** A program can
+say what an operator of §7.17.3 means for its own values. An **operator**
+is declared like a function, with the word `operator` and the operator in
+quotes where a function has its name, and it is used by writing the
+operator between or in front of expressions. A use is a call: everything
+that holds for a function and its calls (the body, `requires` proved at
+every use, the invariants of the result, how it runs) holds for an
+operator and its uses.
+
+```
+// shared/Money.plus.Money.entia
+operator "+"(a: Money, b: Money): Money {
+    requires {
+        sameCurrency: a.currency = b.currency
+    }
+
+    return Money {
+        amount := a.amount + b.amount
+        currency := a.currency
+    }
+}
+
+// shared/demoTotal.entia
+function demoTotal(): Money {
+    let price := Money {
+        amount := 100
+        currency := "SEK"
+    }
+    return price + price
+}
+```
+
+The standard library, `intrinsic`, stand-in types and `Key` of the design
+(docs/CONTEXT.md) are later milestones.
+
+7.20.1 **Which operators.** What is in the quotes is one of `+`, `-`, `*`,
+`<`, `<=`, `>`, `>=`, `not`, `and`, `or`, `implies`, written without
+spaces. Anything else is `E0253 unknown-operator`, at the quoted operator:
+`=` and `<>` mean the same for every value (§12.3.1) and cannot be
+declared, and a program cannot make new operators. Such a declaration is
+not checked further. `operator` is a word with this meaning only at the
+start of a declaration (it is not reserved); `operator` followed by
+anything but a string is `E0100`, with a `fix` that puts the next token in
+quotes.
+
+7.20.2 **Declaration.** `operator "op"(params): Type { ... }` is a
+top-level declaration, one per file (§1.3), with the body of a function
+(§7.17.2, §7.19.2). Its **name** is made of its parameter types and the
+word of the operator: `Left.word.Right` for two parameters and `word.Of`
+for one, with the words
+
+| `+` | `-` | `*` | `<` | `<=` | `>` | `>=` | `not` | `and` | `or` | `implies` |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `plus` | `minus` | `times` | `less` | `atMost` | `greater` | `atLeast` | `not` | `and` | `or` | `implies` |
+
+so `operator "+"(a: Money, b: Money)` is `Money.plus.Money` and `operator
+"-"(a: Money)` is `minus.Money`. The name must equal the file name without
+`.entia` (`E0213`, at the quoted operator) and is unique among the
+functions, operators and commands of the program (`E0200`): there is at
+most one operator for an operator and its parameter types. The name is
+what `rule.of` carries (§10.1) and what the run form has (§11.3); a call
+by name cannot be written.
+
+7.20.3 **Parameters.** `not` has one parameter, `-` one or two, every
+other operator two (`E0254 operator-parameters`, at the quoted operator).
+A parameter type is `Bool`, `Int`, `Decimal`, `String`, `Date`, `Instant`
+or a value: a `List` or an `Option` is reserved (`E0900`, construct
+`operator on a list or an option`, at the type), a shape is `E0250`, an
+entity `E0232`. At least one parameter is a value declared in the program
+(`E0254`): what an operator means between built-in types cannot be
+changed. The result type is any type a function can have; it need not be
+`Bool` for a comparison. An operator that breaks this paragraph is not
+matched by any use.
+
+7.20.4 **Use.** In an expression `a op b`, `op a`, where `op` is one of
+§7.20.1: when the program declares an operator for `op` with that number
+of operands, and an operand is seen to be a value of the program, the
+expression is a use of an operator of the program; otherwise it means
+what §7.17.3 and §7.17.5 say. An operand is **seen to be** a value of the
+program when it is a parameter, let or var of that type, a `Name { }`, a
+`with { }` of such an operand, a field of that type, a call or a use of
+an operator with that result, or one of these in parentheses.
+
+A use is matched by the types of its operands. An operand that is not a
+literal (§7.17.5: a number, a string, `none`, a `[ ]` list, or arithmetic
+on only such) has its own type. The operators for `op` whose parameter
+types equal those types are the candidates. With one candidate, a literal
+operand is read as the candidate's parameter type, which must be `Int`,
+`Decimal`, `String`, `Date` or `Instant`; with several, a literal operand
+is first read as on its own (an Integer is an `Int`, a Decimal a
+`Decimal`, a String a `String`) and the candidates are matched again. No
+candidate is `E0255 operator-not-declared`, at the operator, naming the
+operator and the operand types. The expression is then a call of the
+candidate with the operands as arguments, in order; its type is the
+candidate's result type, and the place of what is proved for the call
+(§7.19.3) is the operator.
+
+Both operands are always evaluated, left then right: `and`, `or` and
+`implies` skip their right operand only with their built-in meaning on
+`Bool`, and only there does the left operand count as a fact for the
+right one (§7.19.3). Binding strength, association and where a line may
+continue (§3, §7.17.3) never depend on what an operator means; a
+comparison does not chain.
+
+7.20.5 **Cycles.** An operator may use itself in its body, and is then
+proved to end like a function that calls itself (§7.19.6). Operators and
+functions must not use or call each other in a cycle of two or more, and
+an operator must not use itself in its `requires`: each such cycle that a
+use of an operator is part of is `E0248`, at the quoted operator or the
+name of the member whose file comes first in path order, with the others
+in `related`. These cycles are looked for in programs whose functions and
+operators have no other diagnostic.
+
 ## 8. Formatting
 
 8.1 `entia format [<path>...]` rewrites each `.entia` file (directories are
@@ -1551,7 +1669,8 @@ errors.
   ```
 - Spacing inside a line: one space between tokens, except none before `,`
   `:` `)` `<` `>` `.`, none after `(` `<` `.`, none before a `(` that follows
-  a name (`Order.confirm(by: User)`, `lines.append(line)`; `not (a is B)`
+  a name or the quoted operator of a declaration (`Order.confirm(by: User)`,
+  `lines.append(line)`, `operator "+"(a: Money, b: Money)`; `not (a is B)`
   keeps its space), and none inside `()`; `:=` has a space on both sides
   (`note := note`), and so has every binary operator of
   §7.17.3; a `-` that negates has no space after it; a `[` has no space
@@ -1590,7 +1709,8 @@ E5 reserves, with these construct names: `assign key` and `assign owned list` (�
 (§7.14.7), `call in if` and `expression` (a condition on data, §7.14.6),
 and `fail in new` (§7.15.2). W1 reserves `command parameters` (§7.16.1).
 X3 reserves `value with invariants in a command` (§7.19.5). X1 reserves `ordering` (`<`, `<=`, `>`, `>=` on `String`, `Date` and
-`Instant`, §7.17.5).
+`Instant`, §7.17.5). X6 reserves `operator on a list or an option`
+(§7.20.3).
 Inside a
 `transitions` block (E0220) the same clauses are skipped silently. Names
 declared by reserved kinds are not reported as unknown when used.
@@ -1728,6 +1848,9 @@ report new diagnostics (for example `E0300` with a different path, §7.12.6).
 | E0250 | misplaced-shape | 7.18.2 | X2 |
 | E0251 | requires-without-parameters | 7.19.2 | X3 |
 | E0252 | not-a-var | 7.17.2 | X5 |
+| E0253 | unknown-operator | 7.20.1 | X6 |
+| E0254 | operator-parameters | 7.20.3 | X6 |
+| E0255 | operator-not-declared | 7.20.4 | X6 |
 | E0300 | invariant-violated | 7.8 | E2 |
 | E0310 | rule-broken | 7.19.3 | X3 |
 | E0311 | cannot-prove | 7.19.3 | X3 |

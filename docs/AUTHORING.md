@@ -420,6 +420,53 @@ function add(a: Money, b: Money): Money {
   `requires` or as an invariant of a value the code reads.
 - A command cannot build a value that has invariants yet; use a function.
 
+## Operators: `+` and the others for your own values
+
+A program can say what an operator means for its values (SPEC.md §7.20).
+An operator is written like a function, with the word `operator` and the
+operator in quotes where the name would be:
+
+```
+// Money.plus.Money.entia
+operator "+"(a: Money, b: Money): Money {
+    requires {
+        sameCurrency: a.currency = b.currency
+    }
+
+    return Money {
+        amount := a.amount + b.amount
+        currency := a.currency
+    }
+}
+```
+
+Then `price + fee` works wherever both are `Money`, and `sameCurrency` is
+proved at every `+`, as for a call.
+
+- The file is named after the parameter types and the operator's word:
+  `Money.plus.Money.entia`, `Money.times.Int.entia`, `minus.Money.entia`
+  (one operand). The words: `+` plus, `-` minus, `*` times, `<` less, `<=`
+  atMost, `>` greater, `>=` atLeast, and `not`, `and`, `or`, `implies` as
+  they are.
+- Only these operators can be declared. `=` and `<>` are the same for
+  every value; write a function for another kind of equal. No new
+  operators (`E0253`).
+- At least one parameter is a value of your program: `+` between two
+  `Int`s cannot be changed (`E0254`). No `List`, `Option` or shape
+  parameters yet.
+- Several operators may share an operator when their parameter types
+  differ (`Money.times.Int`, `Money.times.Decimal`, `Int.times.Money`).
+  The types of the two sides pick one; none that fits is `E0255`.
+- Declare each comparison you use: `<` does not give you `>`.
+- Your own `and`, `or` and `implies` always work out both sides. Only
+  between two `Bool`s is the right side skipped.
+- An operator may use itself in its body (it is then proved to end); two
+  operators, or an operator and a function, must not use each other in a
+  cycle (`E0248`).
+- An operator is not called by name; write the function too if you want
+  `add(a, b)`.
+- See `examples/operators`.
+
 ## Shapes: a function for anything with these fields
 
 Types match by name. A shape is the exception: it lists fields, and a

@@ -1,0 +1,6 @@
+function cheaper(a: Money, b: Money): Money {
+    if a.currency = b.currency and a < b {
+        return a
+    }
+    return b
+}

@@ -214,6 +214,8 @@ fn join(tokens: &[Tok]) -> String {
             Some(LeftParen | LeftAngle | LeftBracket | Dot) => false,
             Some(LeftBrace) if kind == RightBrace => false,
             Some(LowerName | UpperName) if kind == LeftParen => false,
+            // `operator "+"(a: Money, b: Money)` (SPEC.md §7.20.2).
+            Some(SyntaxKind::String) if kind == LeftParen => false,
             Some(Comma | ColonEquals | SyntaxKind::Keyword) if kind == LeftBracket => true,
             Some(_) => !matches!(
                 kind,
@@ -1180,6 +1182,16 @@ action Order.ship(id: String) fails A | B when no lines.status is Open {
     fn list_literal_after_assignment_keeps_its_space() {
         let text = "command demo() {\n    let o := O.create([L {\n        id := \"a\"\n        notes := [\"x\"]\n    }, L {\n        id := \"b\"\n        notes := []\n    }])\n}\n";
         assert_eq!(fmt(text), text);
+    }
+
+    #[test]
+    fn operator_declaration_has_no_space_before_its_parameters() {
+        let text = "operator \"+\"(a: Money, b: Money): Money {\n    requires {\n        same: a.currency = b.currency\n    }\n\n    return a\n}\n";
+        assert_eq!(fmt(text), text);
+        assert_eq!(
+            fmt("operator  \"-\" (a: Money): Money { return a }\n"),
+            "operator \"-\"(a: Money): Money {\n    return a\n}\n"
+        );
     }
 
     #[test]

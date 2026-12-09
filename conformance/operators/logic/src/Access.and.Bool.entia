@@ -1,0 +1,6 @@
+operator "and"(a: Access, allowed: Bool): Access {
+    return Access {
+        canRead := a.canRead and allowed
+        canWrite := a.canWrite and allowed
+    }
+}

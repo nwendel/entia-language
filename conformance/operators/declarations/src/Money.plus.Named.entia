@@ -1,0 +1,3 @@
+operator "+"(a: Money, b: Named): Money {
+    return a
+}

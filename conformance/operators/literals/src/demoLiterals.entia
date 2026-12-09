@@ -1,0 +1,7 @@
+function demoLiterals(): List<Money> {
+    let price := Money {
+        amount := 10.50
+        currency := "SEK"
+    }
+    return [price * 3, price * 1.5, 2 * price, price + 1, price + 0.25, -price, price - -price, (price * 2 + 4) * 2]
+}

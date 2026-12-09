@@ -1,0 +1,7 @@
+function demoLimit(): List<Bool> {
+    let price := Money {
+        amount := 10.50
+        currency := "SEK"
+    }
+    return [price < 11, price < 10.5, price * 2 < 20 + 1, -price < 0]
+}

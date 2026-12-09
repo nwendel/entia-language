@@ -1,0 +1,7 @@
+function builtIn(m: Money, w: Weight): Bool {
+    let a := m - m
+    let b := not m
+    let c := m < m
+    let d := -w
+    return m and true
+}

@@ -48,7 +48,9 @@ expressions; `entia run` also runs a function without parameters; try
 X4 (`if` and early `return` in functions, and functions that call
 themselves; try [examples/fibonacci](examples/fibonacci)), and X5 (`var`
 and `for each` loops in functions, with loop invariants; try
-[examples/stock](examples/stock)). See [PLAN.md](PLAN.md),
+[examples/stock](examples/stock)), and X6 (operators for your own values,
+`operator "+"(a: Money, b: Money)`; try
+[examples/operators](examples/operators)). See [PLAN.md](PLAN.md),
 [SPEC.md](SPEC.md), and [docs/AUTHORING.md](docs/AUTHORING.md).
 
 ## Using the `entia` tool

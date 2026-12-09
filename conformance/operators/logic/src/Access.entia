@@ -1,0 +1,4 @@
+value Access {
+    canRead: Bool
+    canWrite: Bool
+}

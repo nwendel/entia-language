@@ -1,0 +1,3 @@
+function twice(price: Money): Money {
+    return price + price
+}

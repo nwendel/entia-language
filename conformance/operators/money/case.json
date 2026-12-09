@@ -1,0 +1,25 @@
+{
+  "milestone": "X6",
+  "spec": [
+    "7.20",
+    "7.20.4",
+    "7.19.3"
+  ],
+  "description": "Operators on a value with an invariant: the requires of an operator is proved at every use, from the caller's requires, from a fact on the left of `and`, and inside a loop from its invariant; a use is a call and runs as one.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "demoTotal",
+      "trace": false,
+      "output": {
+        "function": "demoTotal",
+        "result": "ok",
+        "value": {
+          "amount": "312.50",
+          "currency": "SEK"
+        }
+      }
+    }
+  ]
+}

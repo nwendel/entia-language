@@ -1,0 +1,5 @@
+operator "+"(a: Money, more: Decimal): Money {
+    return a with {
+        amount := a.amount + more
+    }
+}

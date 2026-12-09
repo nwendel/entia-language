@@ -485,6 +485,43 @@ pub enum UnaryOp {
     Neg,
 }
 
+/// The word an operator has in the name of its file (SPEC.md §7.20.2);
+/// `None` when the text is not an operator that can be declared.
+pub fn operator_word(symbol: &str) -> Option<&'static str> {
+    Some(match symbol {
+        "+" => "plus",
+        "-" => "minus",
+        "*" => "times",
+        "<" => "less",
+        "<=" => "atMost",
+        ">" => "greater",
+        ">=" => "atLeast",
+        "not" => "not",
+        "and" => "and",
+        "or" => "or",
+        "implies" => "implies",
+        _ => return None,
+    })
+}
+
+/// The name of an operator's file without `.entia`: `Money.plus.Money`
+/// for two operands, `minus.Money` for one (SPEC.md §7.20.2).
+pub fn operator_file_name(symbol: &str, params: &[Param]) -> String {
+    let word = operator_word(symbol).unwrap_or("operator");
+    match params {
+        [one] => format!("{word}.{}", one.ty.name.text),
+        [left, rest @ ..] => {
+            let mut name = format!("{}.{word}", left.ty.name.text);
+            for param in rest {
+                name.push('.');
+                name.push_str(&param.ty.name.text);
+            }
+            name
+        }
+        [] => word.to_string(),
+    }
+}
+
 /// An operator with two operands (SPEC.md §7.17.3).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BinaryOp {
@@ -709,7 +746,12 @@ impl Statement {
 /// `function name(params): Type { requires, statements }` (SPEC.md §7.17).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Function {
+    /// For an operator (SPEC.md §7.20) the name its file has, such as
+    /// `Money.plus.Money`, at the quoted operator.
     pub name: Name,
+    /// The operator between the quotes of `operator "+"(...)`, at the
+    /// quoted operator; `None` for a function.
+    pub operator: Option<Name>,
     pub params: Vec<Param>,
     pub result: TypeRef,
     /// The `requires name: expression` lines (SPEC.md §7.19.2).
@@ -913,7 +955,18 @@ impl Lower<'_> {
     fn function(&self, node: &SyntaxNode) -> Option<Function> {
         // A header with a syntax error is wrapped whole in an `Error` node
         // (the parameter list is then not a child of the declaration).
-        let name = self.name(node, SyntaxKind::LowerName)?;
+        let operator = tokens(node)
+            .find(|t| !t.kind().is_trivia())
+            .filter(|t| t.kind() == SyntaxKind::LowerName && t.text() == "operator")
+            .and_then(|_| tokens(node).find(|t| t.kind() == SyntaxKind::String))
+            .map(|t| Name {
+                text: unescape(t.text()),
+                span: self.index.span(t.text_range()),
+            });
+        let name = match &operator {
+            Some(operator) => operator.clone(),
+            None => self.name(node, SyntaxKind::LowerName)?,
+        };
         let params = node
             .children()
             .find(|n| n.kind() == SyntaxKind::ParamList)?
@@ -927,8 +980,16 @@ impl Lower<'_> {
             })
             .collect::<Option<Vec<_>>>()?;
         let result = self.type_ref(&node.children().find(|n| n.kind() == SyntaxKind::Type)?)?;
+        let name = match &operator {
+            Some(operator) => Name {
+                text: operator_file_name(&operator.text, &params),
+                span: operator.span,
+            },
+            None => name,
+        };
         let mut function = Function {
             name,
+            operator,
             params,
             result,
             requires: Vec::new(),

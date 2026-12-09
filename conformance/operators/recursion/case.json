@@ -1,0 +1,23 @@
+{
+  "milestone": "X6",
+  "spec": [
+    "7.20.5",
+    "7.19.6"
+  ],
+  "description": "An operator may use itself in its body and is then proved to end.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "demoWeight",
+      "trace": false,
+      "output": {
+        "function": "demoWeight",
+        "result": "ok",
+        "value": {
+          "grams": 1000
+        }
+      }
+    }
+  ]
+}

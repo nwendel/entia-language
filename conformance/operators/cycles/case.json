@@ -1,0 +1,28 @@
+{
+  "milestone": "X6",
+  "spec": [
+    "7.20.5"
+  ],
+  "description": "Operators and functions must not use each other in a cycle, and an operator must not use itself in its requires; each cycle is reported once, at the member whose file comes first.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0248",
+      "file": "Money.less.Money.entia",
+      "line": 1,
+      "column": 10
+    },
+    {
+      "code": "E0248",
+      "file": "Money.minus.Money.entia",
+      "line": 1,
+      "column": 10
+    },
+    {
+      "code": "E0248",
+      "file": "Money.times.Int.entia",
+      "line": 1,
+      "column": 10
+    }
+  ]
+}

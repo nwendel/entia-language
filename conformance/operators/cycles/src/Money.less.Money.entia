@@ -1,0 +1,7 @@
+operator "<"(a: Money, b: Money): Bool {
+    requires {
+        ordered: not (b < a)
+    }
+
+    return a.amount < b.amount
+}

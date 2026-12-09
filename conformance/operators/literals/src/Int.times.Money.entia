@@ -1,0 +1,3 @@
+operator "*"(count: Int, a: Money): Money {
+    return a * count
+}

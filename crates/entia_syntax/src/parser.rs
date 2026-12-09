@@ -669,7 +669,46 @@ impl Parser<'_> {
                 self.command_decl()
             }
             Some(TokenKind::Keyword(Keyword::Function)) => self.function_decl(),
+            // `operator` is a word with this meaning only here, before the
+            // quoted operator (SPEC.md §7.20).
+            Some(TokenKind::LowerName)
+                if self.at_marker("operator") && self.nth_kind(1) == Some(TokenKind::String) =>
+            {
+                self.function_decl()
+            }
             Some(kind) if is_declaration_keyword(kind) => self.unsupported_decl(),
+            // `operator +(...)`: the operator goes in quotes.
+            Some(TokenKind::LowerName)
+                if self.at_marker("operator")
+                    && self.nth_kind(1).is_some_and(|k| {
+                        k != TokenKind::LeftParen && k != TokenKind::LeftBrace
+                    }) =>
+            {
+                self.start_node(SyntaxKind::Error);
+                self.bump();
+                let found = self.found();
+                let fix = self
+                    .peek()
+                    .map(|t| Fix::replace(t.span, format!("\"{}\"", t.text)));
+                self.out.push(
+                    Diagnostic::new(
+                        Code::UnexpectedToken,
+                        self.file,
+                        self.current_span(),
+                        format!(
+                            "expected the operator in quotes, as in `operator \"+\"(...)`, \
+                             found {found}"
+                        ),
+                    )
+                    .with_expected("the operator in quotes")
+                    .with_found(found)
+                    .with_fix(fix),
+                );
+                while self.peek().is_some() {
+                    self.bump();
+                }
+                self.finish_node();
+            }
             _ => {
                 let found = self.found();
                 self.out.push(
@@ -970,8 +1009,15 @@ impl Parser<'_> {
         self.start_node(SyntaxKind::FunctionDecl);
         let header = self.checkpoint();
         self.begin();
-        self.bump(); // function
-        self.expect_name(NameClass::Lower);
+        if self.at_marker("operator") {
+            // `operator "+"(params): Type { ... }` (SPEC.md §7.20): a
+            // function whose name is the quoted operator.
+            self.bump();
+            self.bump();
+        } else {
+            self.bump(); // function
+            self.expect_name(NameClass::Lower);
+        }
         self.params();
         self.expect(TokenKind::Colon, "`:` and the result type");
         type_ref(self);
@@ -2426,6 +2472,25 @@ mod tests {
         let (root, diagnostics) = parse_text(text);
         assert!(diagnostics.is_empty(), "{diagnostics:?}");
         assert_eq!(root.text().to_string(), text);
+    }
+
+    #[test]
+    fn operator_declarations() {
+        let text =
+            "operator \"<=\"(a: Money, b: Money): Bool {\n    return a.amount <= b.amount\n}\n";
+        let (root, diagnostics) = parse_text(text);
+        assert!(diagnostics.is_empty(), "{diagnostics:?}");
+        assert_eq!(root.text().to_string(), text);
+        let function = crate::ast::lower(&root, text).function.expect("a function");
+        assert_eq!(function.name.text, "Money.atMost.Money");
+        assert_eq!(function.operator.expect("an operator").text, "<=");
+        // Without the quotes: one syntax error, at what should be quoted.
+        assert_eq!(
+            codes("operator +(a: Money, b: Money): Money {\n    return a\n}\n"),
+            [("E0100", 1, 10)]
+        );
+        // `operator` is a name anywhere else.
+        assert!(codes("function f(operator: Int): Int {\n    return operator\n}\n").is_empty());
     }
 
     #[test]

@@ -1,0 +1,78 @@
+{
+  "milestone": "X6",
+  "spec": [
+    "7.20.1",
+    "7.20.2",
+    "7.20.3"
+  ],
+  "description": "What is in the quotes is an operator of the language, never `=`; the parameters are as many as the operator has operands, none is a list, an option or a shape, and one is a value of the program; the name made of the types and the operator's word is the file name and is unique; without quotes it is a syntax error.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0254",
+      "file": "Int.plus.Int.entia",
+      "line": 1,
+      "column": 10
+    },
+    {
+      "code": "E0900",
+      "file": "List.plus.Money.entia",
+      "line": 1,
+      "column": 17
+    },
+    {
+      "code": "E0254",
+      "file": "Money.not.Money.entia",
+      "line": 1,
+      "column": 10
+    },
+    {
+      "code": "E0253",
+      "file": "Money.operator.Money.entia",
+      "line": 1,
+      "column": 10
+    },
+    {
+      "code": "E0250",
+      "file": "Money.plus.Named.entia",
+      "line": 1,
+      "column": 27
+    },
+    {
+      "code": "E0254",
+      "file": "Weight.minus.Weight.Weight.entia",
+      "line": 1,
+      "column": 10
+    },
+    {
+      "code": "E0200",
+      "file": "again/Money.plus.Money.entia",
+      "line": 1,
+      "column": 10
+    },
+    {
+      "code": "E0253",
+      "file": "equal.entia",
+      "line": 1,
+      "column": 10
+    },
+    {
+      "code": "E0100",
+      "file": "noQuotes.entia",
+      "line": 1,
+      "column": 10
+    },
+    {
+      "code": "E0254",
+      "file": "plus.Money.entia",
+      "line": 1,
+      "column": 10
+    },
+    {
+      "code": "E0213",
+      "file": "wrongName.entia",
+      "line": 1,
+      "column": 10
+    }
+  ]
+}

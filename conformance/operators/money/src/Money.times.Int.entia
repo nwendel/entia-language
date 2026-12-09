@@ -1,0 +1,17 @@
+operator "*"(a: Money, count: Int): Money {
+    requires {
+        notNegative: count >= 0
+    }
+
+    var total := a with {
+        amount := 0
+    }
+    for each step in 1 to count {
+        invariants {
+            sameCurrency: total.currency = a.currency
+        }
+
+        total := total + a
+    }
+    return total
+}

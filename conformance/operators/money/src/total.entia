@@ -1,0 +1,8 @@
+function total(price: Money, fee: Money, count: Int): Money {
+    requires {
+        sameCurrency: price.currency = fee.currency
+        some: count >= 1
+    }
+
+    return price * count + fee
+}

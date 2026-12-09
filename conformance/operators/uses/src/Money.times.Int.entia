@@ -1,0 +1,5 @@
+operator "*"(a: Money, count: Int): Money {
+    return a with {
+        amount := a.amount * 1.0
+    }
+}

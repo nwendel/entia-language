@@ -1,0 +1,8 @@
+operator "*"(a: Weight, count: Int): Weight {
+    if count <= 0 {
+        return Weight {
+            grams := 0
+        }
+    }
+    return a + a * (count - 1)
+}

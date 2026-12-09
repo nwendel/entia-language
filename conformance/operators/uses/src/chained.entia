@@ -1,0 +1,4 @@
+function chained(m: Money): Int {
+    let a := m + m + 1
+    return m * 2
+}

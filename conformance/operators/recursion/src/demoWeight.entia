@@ -1,0 +1,6 @@
+function demoWeight(): Weight {
+    let box := Weight {
+        grams := 250
+    }
+    return box * 4
+}

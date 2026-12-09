@@ -828,8 +828,11 @@ Niklas as a question):
 
 ### Operators, intrinsics and the standard library (discussed 2026-12-09)
 
-Design only: nothing here is in SPEC or implemented. It replaces "operations
-on values are named functions, no operator overloading" from 2026-12-08.
+It replaces "operations on values are named functions, no operator
+overloading" from 2026-12-08. **Implemented so far: X6**, operators on
+your own values (SPEC §7.20, `examples/operators`); see "X6 as built" at
+the end of this section. Everything else here is design only: the
+standard library, `intrinsic`, the kind shapes, stand-in types, `Key`.
 Each point says who settled it. "Niklas" means he decided it; "Claude's
 pick" means it was shown to him and not objected to; "open" means not
 settled.
@@ -1011,6 +1014,35 @@ settled.
   naturally, not asked for yet. A value can hold only values; to pair a
   value with an entity, hold the entity's `Key<...>`.
 - The `Key` mechanics above, and the name `Plain`.
+
+**X6 as built (2026-12-09)** — Claude's picks where Niklas had not
+chosen; each is cheap to change:
+
+- **File names.** One thing per file, and the name is the identity, but
+  `+.entia` cannot be a file name (Windows forbids `<`, `>`, `*`). So an
+  operator's file is its parameter types around a word for the operator:
+  `Money.plus.Money.entia`, `Money.times.Int.entia`, `minus.Money.entia`.
+  Words: plus, minus, times, less, atMost, greater, atLeast, not, and, or,
+  implies. Error messages say `` `+` for `Money` and `Money` ``; the JSON
+  `rule.of` carries the file name.
+- **A use is a call.** The checker turns `price + fee` into a call of the
+  operator, so nothing below the checker changed: running, the proofs
+  (`requires` at every use, invariants of the result, termination) and
+  the Lean reference treat an operator as a function.
+- **Picking by types.** The operand types pick the operator; a number or
+  string literal takes the type the one candidate wants, or its own type
+  when several fit (`price * 3` picks `Money.times.Int`, `price * 1.5`
+  picks `Money.times.Decimal`). Nothing fits: `E0255`.
+- **Every comparison is declared on its own** for now: `<` does not give
+  `>`. Deriving them is the standard library's job (X7).
+- **Limits of X6:** no `List`, `Option` or shape parameters; at least one
+  parameter is a value of the program; operators are used in functions,
+  `requires` and value invariants (actions and commands have no
+  expressions yet).
+- **Steps agreed with Niklas** (PLAN X6 to X9): operators on own values
+  (done), the `standard` files with `intrinsic`, stand-in types, `Key`.
+  He parked `Key` (2026-12-09): "right now I am focusing on functions and
+  values".
 
 ## Permissions and identity
 

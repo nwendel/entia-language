@@ -1,0 +1,88 @@
+{
+  "milestone": "X6",
+  "spec": [
+    "7.20.4"
+  ],
+  "description": "A use is matched by the types of its operands: no operator of the program for them is E0255 at the operator; a literal operand is read as the one candidate's parameter type; where the program declares no operator for that operator and number of operands, the built-in meaning and its errors apply.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0226",
+      "file": "builtIn.entia",
+      "line": 2,
+      "column": 14
+    },
+    {
+      "code": "E0226",
+      "file": "builtIn.entia",
+      "line": 3,
+      "column": 18
+    },
+    {
+      "code": "E0226",
+      "file": "builtIn.entia",
+      "line": 4,
+      "column": 14
+    },
+    {
+      "code": "E0226",
+      "file": "builtIn.entia",
+      "line": 5,
+      "column": 15
+    },
+    {
+      "code": "E0226",
+      "file": "builtIn.entia",
+      "line": 6,
+      "column": 12
+    },
+    {
+      "code": "E0255",
+      "file": "chained.entia",
+      "line": 2,
+      "column": 20
+    },
+    {
+      "code": "E0226",
+      "file": "chained.entia",
+      "line": 3,
+      "column": 12
+    },
+    {
+      "code": "E0255",
+      "file": "noOperator.entia",
+      "line": 2,
+      "column": 16
+    },
+    {
+      "code": "E0255",
+      "file": "noOperator.entia",
+      "line": 3,
+      "column": 16
+    },
+    {
+      "code": "E0255",
+      "file": "noOperator.entia",
+      "line": 4,
+      "column": 16
+    },
+    {
+      "code": "E0255",
+      "file": "noOperator.entia",
+      "line": 5,
+      "column": 16
+    },
+    {
+      "code": "E0226",
+      "file": "noOperator.entia",
+      "line": 6,
+      "column": 18
+    },
+    {
+      "code": "E0255",
+      "file": "noOperator.entia",
+      "line": 7,
+      "column": 16
+    }
+  ]
+}

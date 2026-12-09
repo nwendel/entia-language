@@ -1,0 +1,12 @@
+function demoAccess(): List<Access> {
+    let reader := Access {
+        canRead := true
+        canWrite := false
+    }
+    let writer := Access {
+        canRead := false
+        canWrite := true
+    }
+    let both := reader or writer
+    return [reader and writer, both, not reader, not reader and both or reader, reader and false]
+}

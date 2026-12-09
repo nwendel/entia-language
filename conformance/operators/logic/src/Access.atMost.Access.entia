@@ -1,0 +1,3 @@
+operator "<="(a: Access, b: Access): Bool {
+    return a implies b
+}

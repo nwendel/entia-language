@@ -1,0 +1,3 @@
+operator "-"(a: Weight, b: Weight, c: Weight): Weight {
+    return a
+}

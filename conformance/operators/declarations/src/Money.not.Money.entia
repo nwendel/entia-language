@@ -1,0 +1,3 @@
+operator "not"(a: Money, b: Money): Money {
+    return a
+}

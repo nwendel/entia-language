@@ -1,0 +1,56 @@
+{
+  "milestone": "X6",
+  "spec": [
+    "7.20.2",
+    "7.20.4"
+  ],
+  "description": "The word operators can be declared for a value: both operands are evaluated, binding strength is that of the language, and between two Bools they keep their built-in meaning; a comparison may be declared with any result and operand types.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "demoAccess",
+      "trace": false,
+      "output": {
+        "function": "demoAccess",
+        "result": "ok",
+        "value": [
+          {
+            "canRead": false,
+            "canWrite": false
+          },
+          {
+            "canRead": true,
+            "canWrite": true
+          },
+          {
+            "canRead": false,
+            "canWrite": true
+          },
+          {
+            "canRead": true,
+            "canWrite": true
+          },
+          {
+            "canRead": false,
+            "canWrite": false
+          }
+        ]
+      }
+    },
+    {
+      "command": "demoCompare",
+      "trace": false,
+      "output": {
+        "function": "demoCompare",
+        "result": "ok",
+        "value": [
+          true,
+          false,
+          true,
+          true
+        ]
+      }
+    }
+  ]
+}

@@ -13,7 +13,7 @@
 
 use entia_check::core::Ty;
 use entia_check::run::{
-    ArithOp, Expr, FnStmt, Function, LoopInvariant, OrderOp, Program, Requires,
+    ArithOp, Expr, FnStmt, Function, LoopInvariant, OrderOp, Program, Requires, function_text,
 };
 use entia_diagnostics::{Code, Diagnostic, ExampleValue, Rule, Span};
 use std::collections::BTreeMap;
@@ -909,9 +909,10 @@ impl Unit<'_> {
                 subject.path,
                 subject.sites[first.site],
                 format!(
-                    "cannot prove that `{name}` always ends: for the calls to itself, no \
+                    "cannot prove that {} always ends: for the calls to itself, no \
                      `Int` parameter (or difference of two) is shown to be at least 0 and to \
-                     get smaller in the call"
+                     get smaller in the call",
+                    function_text(name)
                 ),
             ));
         }
@@ -1085,19 +1086,25 @@ fn prove_subject(program: &Program, subject: &Subject<'_>, out: &mut Vec<Diagnos
             Goal::Invariant { value, name } => {
                 format!("the invariant `{name}` of `{value}`")
             }
-            Goal::Requires { function, name } => format!("the rule `{name}` of `{function}`"),
+            Goal::Requires { function, name } => {
+                format!("the rule `{name}` of {}", function_text(function))
+            }
             Goal::Loop {
                 function,
                 name,
                 first: true,
             } => format!(
-                "before the first round, the invariant `{name}` of the loop in `{function}`"
+                "before the first round, the invariant `{name}` of the loop in {}",
+                function_text(function)
             ),
             Goal::Loop {
                 function,
                 name,
                 first: false,
-            } => format!("after a round, the invariant `{name}` of the loop in `{function}`"),
+            } => format!(
+                "after a round, the invariant `{name}` of the loop in {}",
+                function_text(function)
+            ),
         };
         let rule = match &obligation.goal {
             Goal::Invariant { value, name } => Rule {

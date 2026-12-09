@@ -313,6 +313,33 @@ yet; one milestone each:
       `E0103 comma-after-member` (with a fix) replaces the retired
       `E0101`; `entia format` and `entia fix` migrate old files. Every
       `.entia` file, test and doc example converted.
+- [x] X6 Operators of the program (2026-12-09; SPEC §7.20):
+      `operator "+"(a: Money, b: Money): Money { ... }` in the file
+      `Money.plus.Money.entia`; a use is matched by the types of its
+      operands and is a call of the operator, so the run form, the code
+      generator, the prover and the Lean executor are unchanged (an
+      operator is a function there, under its file name). `E0253
+      unknown-operator`, `E0254 operator-parameters`, `E0255
+      operator-not-declared`; cycles through operator uses are `E0248`,
+      found on the typed functions. 9 new cases (conformance/operators);
+      examples/operators. No new Lean obligation: nothing new reaches
+      Core. Open: (a) `<` does not give `>`, `<=`, `>=` (comes with the
+      standard library, X7); (b) operators on lists, options and shapes
+      (`E0900`); (c) operators in actions and commands wait for
+      expressions there (X1b); (d) cycles through operators are looked
+      for only when the functions have no other diagnostic.
+- [ ] X7 The standard library `standard/` written in Entia, with
+      `intrinsic` declarations for the built-in types and operators and
+      regular declarations built on them (docs/CONTEXT.md "Operators,
+      intrinsics and the standard library"). The built-in operator table
+      of the checker is replaced by these files.
+- [ ] X8 Stand-in types on functions and operators (`<Item: Entity>`,
+      always with a limit), the built-in shapes `Type`, `Value`, `Entity`,
+      `Aggregate`, and `intrinsic type List<Item: Type>`. Touches the
+      checker, the prover and the Lean reference. Needs Niklas's
+      confirmation of the angle brackets.
+- [ ] X9 `Key<Item>` as its own type, with the entity work (parked by
+      Niklas 2026-12-09).
 - [ ] V1 Data invariants on an aggregate's own fields: VC generator per
       action, Z3 statically linked, reachable tags from the model checker
       as a fact, counterexamples re-run through the executor, `E0310`,

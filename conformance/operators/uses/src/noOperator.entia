@@ -1,0 +1,9 @@
+function noOperator(m: Money, w: Weight): Money {
+    let a := m + w
+    let b := m + 1
+    let c := 1 + m
+    let d := w + w
+    let e := m * 1.5
+    let f := m * m
+    return m
+}

@@ -1,0 +1,13 @@
+function demoTotal(): Money {
+    let price := Money {
+        amount := 100
+        currency := "SEK"
+    }
+    let fee := price with {
+        amount := 12.50
+    }
+    if fee < price {
+        return price * 3 + fee
+    }
+    return price
+}

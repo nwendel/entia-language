@@ -1,0 +1,5 @@
+operator "-"(a: Money, b: Money): Money {
+    return a with {
+        amount := a.amount - b.amount
+    }
+}
