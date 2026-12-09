@@ -1,0 +1,4 @@
+/// Whether `a` is less than or equal to `b`: `b` is not less than `a`.
+operator "<="<Item: Ordered>(a: Item, b: Item): Bool {
+    return not (b < a)
+}

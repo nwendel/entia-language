@@ -1,0 +1,3 @@
+/// A whole number from -9223372036854775808 to 9223372036854775807.
+intrinsic value Int {
+}

@@ -1,0 +1,5 @@
+use standard.Int
+
+function one(): Int {
+    return 1
+}

@@ -754,6 +754,9 @@ fn webassembly_and_reference_executor_agree() {
         let dir = scratch(&seed.to_string());
         let commands = program(&mut rng, &dir);
         let path = dir.to_str().expect("utf-8 path");
+        // The standard library, and the imports the files need (SPEC.md §1.5).
+        assert_eq!(entia(&["library", "add", "standard", path]).0, 0);
+        assert_eq!(entia(&["fix", path]).0, 0);
         let (code, out, _) = entia(&["check", path]);
         if code != 0 {
             // The generator does not track every rule; a rejected program is skipped.

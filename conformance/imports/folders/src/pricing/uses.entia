@@ -1,0 +1,7 @@
+use sales.Order
+
+use standard {
+    "*"
+    "+"
+    Int
+}

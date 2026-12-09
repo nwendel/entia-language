@@ -1,0 +1,10 @@
+use standard {
+    "<"
+    "="
+    ">"
+    ">="
+    Bool
+    Decimal
+    Ordered
+    String
+}

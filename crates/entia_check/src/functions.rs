@@ -2628,6 +2628,7 @@ impl<'a> Checker<'a> {
             }
             return Some(Typed::failed());
         };
+        self.chose(scope.path, span, symbol, operator.name);
         let signature = cx.signatures.get(operator.name)?;
         let args: Option<Vec<Expr>> = typed
             .into_iter()
@@ -2776,6 +2777,7 @@ impl<'a> Checker<'a> {
                 return self.infer(cx, scope, &body, quiet);
             }
             if let Some(typed) = self.limit_operator(cx, scope, symbol, span, &operands, quiet) {
+                self.chose(scope.path, span, symbol, "");
                 return typed;
             }
         }
@@ -2911,6 +2913,7 @@ impl<'a> Checker<'a> {
             }
             ValueExprKind::Call { name, args, close } => {
                 if let Some(typed) = self.limit_call(cx, scope, name, args) {
+                    self.chose(scope.path, name.span, &name.text, "");
                     return typed;
                 }
                 // One of several functions of this name: the types of the
@@ -2963,6 +2966,9 @@ impl<'a> Checker<'a> {
                             return Typed::failed();
                         }
                     }
+                }
+                if cx.signatures.contains_key(key) {
+                    self.chose(scope.path, name.span, &name.text, key);
                 }
                 let Some(signature) = cx.signatures.get(key) else {
                     if !cx.broken.contains(name.text.as_str()) {

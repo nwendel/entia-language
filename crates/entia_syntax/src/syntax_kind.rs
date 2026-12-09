@@ -188,11 +188,13 @@ pub enum SyntaxKind {
     ValueLiteral,
     /// `(a)` in an expression of SPEC.md §7.17.3.
     GroupExpr,
+    /// `use folder.Name` or `use folder { names }` (SPEC.md §1.5).
+    UseDecl,
     /// A member or construct that holds a syntax error; dropped from checks.
     Error,
 }
 
-const ALL: [SyntaxKind; 117] = {
+const ALL: [SyntaxKind; 118] = {
     use SyntaxKind::*;
     [
         Whitespace,
@@ -311,6 +313,7 @@ const ALL: [SyntaxKind; 117] = {
         NameExpr,
         ValueLiteral,
         GroupExpr,
+        UseDecl,
         Error,
     ]
 };

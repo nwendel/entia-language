@@ -1,0 +1,9 @@
+{
+  "milestone": "X13",
+  "spec": ["1.5.5"],
+  "description": "A program without .entia/libraries/standard cannot import from the standard library; it is reported once per file, at the library's name.",
+  "verdict": "rejected",
+  "diagnostics": [
+    { "code": "E0266", "file": "uses.entia", "line": 1, "column": 5 }
+  ]
+}

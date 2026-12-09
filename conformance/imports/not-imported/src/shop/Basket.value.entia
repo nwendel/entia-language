@@ -1,0 +1,4 @@
+value Basket {
+    items: Int
+    extra: Int
+}

@@ -14,10 +14,13 @@ fn entia(args: &[&str]) -> (i32, String) {
     )
 }
 
+/// An empty program with the standard library (SPEC.md §1.5.5).
 fn scratch(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("entia-cli-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("scratch dir");
+    let (code, out) = entia(&["library", "add", "standard", dir.to_str().unwrap()]);
+    assert_eq!(code, 0, "{out}");
     dir
 }
 
@@ -107,6 +110,7 @@ fn copy_tree(from: &std::path::Path, to: &std::path::Path) {
 #[test]
 fn check_reports_json_and_exit_code() {
     let dir = scratch("check");
+    std::fs::write(dir.join("uses.entia"), "use standard.Decimal\n").unwrap();
     std::fs::write(
         dir.join("Money.value.entia"),
         "value Money {\n    amount: Decimel\n}\n",
@@ -183,6 +187,7 @@ fn check_reports_counterexample_and_core_exports_ir() {
 fn fix_migrates_transitions_into_action_files() {
     let dir = scratch("fix");
     std::fs::create_dir_all(dir.join("work")).unwrap();
+    std::fs::write(dir.join("work/uses.entia"), "use standard.String\n").unwrap();
     std::fs::write(
         dir.join("work/Task.aggregate.entia"),
         "aggregate Task {\n    lifecycle: state { Open {}, Done { note: String } }\n\n    transitions {\n        lifecycle: Open -> Done\n    }\n\n    invariants { open: lifecycle is Open | Done }\n}\n",
@@ -292,6 +297,7 @@ fn core_run_prints_the_run_form() {
 #[test]
 fn run_escapes_strings_as_the_spec_says() {
     let dir = scratch("run-escapes");
+    std::fs::write(dir.join("uses.entia"), "use standard.String\n").unwrap();
     std::fs::write(
         dir.join("B.aggregate.entia"),
         "aggregate B {\n    t: String\n}\n",
@@ -339,6 +345,11 @@ fn run_runs_a_function_without_parameters() {
     assert_eq!(entia(&["run", &money, "add"]).0, 2);
     let dir = scratch("run-overflow");
     std::fs::write(
+        dir.join("uses.entia"),
+        "use standard {\n    \"+\"\n    Int\n}\n",
+    )
+    .unwrap();
+    std::fs::write(
         dir.join("tooBig.function.entia"),
         "function tooBig(): Int {\n    return 9223372036854775807 + 1\n}\n",
     )
@@ -374,4 +385,70 @@ fn proof_errors_carry_rule_and_example() {
         compact.contains("\"example\":[{\"name\":\"a.amount\",\"value\":\"0.0\"}"),
         "{out}"
     );
+}
+
+/// SPEC.md §1.5.5: `entia new` starts a program with the standard library;
+/// `entia library add` refuses to overwrite it and `update` replaces it.
+#[test]
+fn new_and_library_write_the_standard_library() {
+    let base = std::env::temp_dir().join(format!("entia-cli-new-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    std::fs::create_dir_all(&base).unwrap();
+    let shop = base.join("shop");
+    let (code, out) = entia(&["new", shop.to_str().unwrap()]);
+    assert_eq!(code, 0, "{out}");
+    let int = shop.join(".entia/libraries/standard/Int.value.entia");
+    assert!(int.is_file());
+    assert_eq!(entia(&["new", shop.to_str().unwrap()]).0, 2);
+    let path = shop.to_str().unwrap();
+    assert_eq!(entia(&["library", "add", "standard", path]).0, 2);
+    assert_eq!(entia(&["library", "add", "payments", path]).0, 2);
+    std::fs::write(&int, "intrinsic value Int {\n}\n// changed\n").unwrap();
+    std::fs::write(shop.join("uses.entia"), "use standard.Int\n").unwrap();
+    std::fs::write(
+        shop.join("one.function.entia"),
+        "function one(): Int {\n    return 1\n}\n",
+    )
+    .unwrap();
+    let (code, out) = entia(&["check", path]);
+    assert_eq!(code, 1);
+    assert!(out.contains("error[E0266]"), "{out}");
+    assert_eq!(entia(&["library", "update", "standard", path]).0, 0);
+    assert_eq!(entia(&["check", path]).0, 0);
+}
+
+/// SPEC.md §1.5.4: `entia fix` adds the missing imports and removes the
+/// unused ones.
+#[test]
+fn fix_adds_and_removes_imports() {
+    let dir = scratch("fix-imports");
+    std::fs::write(
+        dir.join("one.function.entia"),
+        "function one(): Int {\n    return 1 + 0\n}\n",
+    )
+    .unwrap();
+    let path = dir.to_str().unwrap();
+    let (code, out) = entia(&["check", path]);
+    assert_eq!(code, 1);
+    assert!(out.contains("error[E0262]"), "{out}");
+    assert_eq!(entia(&["fix", path]).0, 0);
+    assert_eq!(
+        std::fs::read_to_string(dir.join("one.function.entia")).unwrap(),
+        "use standard {\n    \"+\"\n    Int\n}\n\nfunction one(): Int {\n    return 1 + 0\n}\n"
+    );
+    assert_eq!(entia(&["check", path]).0, 0);
+    std::fs::write(
+        dir.join("one.function.entia"),
+        "use standard {\n    \"+\"\n    Int\n}\n\nfunction one(): Int {\n    return 1\n}\n",
+    )
+    .unwrap();
+    let (code, out) = entia(&["check", path]);
+    assert_eq!(code, 1);
+    assert!(out.contains("error[E0263]"), "{out}");
+    assert_eq!(entia(&["fix", path]).0, 0);
+    assert_eq!(
+        std::fs::read_to_string(dir.join("one.function.entia")).unwrap(),
+        "use standard.Int\n\nfunction one(): Int {\n    return 1\n}\n"
+    );
+    assert_eq!(entia(&["check", path]).0, 0);
 }

@@ -100,3 +100,91 @@ pub fn parse_source(file: &str, bytes: &[u8]) -> ParsedFile {
         diagnostics,
     }
 }
+
+#[cfg(test)]
+mod use_tests {
+    use super::parse_source;
+
+    fn uses(file: &str, text: &str) -> (Vec<String>, Vec<&'static str>) {
+        let parsed = parse_source(file, text.as_bytes());
+        let lowered = parsed.lower();
+        let codes = parsed
+            .diagnostics
+            .iter()
+            .map(|d| match d.code {
+                "E0100" => "E0100",
+                "E0212" => "E0212",
+                _ => "other",
+            })
+            .collect();
+        (
+            lowered
+                .uses
+                .iter()
+                .map(|u| format!("{}:{}", u.folder_text(), u.name_text()))
+                .collect(),
+            codes,
+        )
+    }
+
+    #[test]
+    fn use_lines_before_a_declaration() {
+        let (names, codes) = uses(
+            "sales/f.function.entia",
+            "use standard.Int\nuse sales.pricing.discount\nuse standard {\n    \"+\"\n    String\n}\n\nfunction f(): Int {\n    return 1\n}\n",
+        );
+        assert!(codes.is_empty(), "{codes:?}");
+        assert_eq!(
+            names,
+            [
+                "standard:Int",
+                "sales.pricing:discount",
+                "standard:\"+\"",
+                "standard:String"
+            ]
+        );
+    }
+
+    #[test]
+    fn uses_file_holds_only_use_lines() {
+        let (names, codes) = uses("sales/uses.entia", "use standard.Int\n");
+        assert!(codes.is_empty(), "{codes:?}");
+        assert_eq!(names, ["standard:Int"]);
+        let (_, codes) = uses("uses.entia", "");
+        assert!(codes.is_empty(), "{codes:?}");
+        let (_, codes) = uses("uses.entia", "use standard.Int\nvalue A {\n}\n");
+        assert_eq!(codes, ["E0212"]);
+    }
+
+    #[test]
+    fn broken_use_lines() {
+        let (names, codes) = uses(
+            "a.function.entia",
+            "use standard\nfunction a(): Int {\n    return 1\n}\n",
+        );
+        assert_eq!(codes, ["E0100"]);
+        assert!(names.is_empty());
+        let (names, codes) = uses(
+            "a.function.entia",
+            "use standard {\n    Int,\n    String\n}\nuse standard.Bool\nfunction a(): Int {\n    return 1\n}\n",
+        );
+        assert_eq!(codes, ["E0100"]);
+        assert_eq!(names, ["standard:Bool"]);
+    }
+
+    #[test]
+    fn format_merges_and_sorts() {
+        let parsed = parse_source(
+            "f.function.entia",
+            "use standard.String\nuse money.Money\n// numbers\nuse standard { Int \"+\" }\nfunction f(): Int {\n    return 1\n}\n"
+                .as_bytes(),
+        );
+        assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
+        assert_eq!(
+            parsed.formatted().unwrap(),
+            "use money.Money\n\nuse standard {\n    \"+\"\n    Int\n    String\n}\n\n// numbers\nfunction f(): Int {\n    return 1\n}\n"
+        );
+        let parsed = parse_source("uses.entia", "use standard.Int\n".as_bytes());
+        assert_eq!(parsed.formatted().unwrap(), "use standard.Int\n");
+    }
+}

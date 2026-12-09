@@ -1,0 +1,7 @@
+use stndard.Int
+use standard.Strin
+
+use standard {
+    Int
+    Int
+}

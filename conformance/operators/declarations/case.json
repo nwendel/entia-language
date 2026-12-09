@@ -74,6 +74,11 @@
       "file": "wrongName.operator.Money.Money.entia",
       "line": 1,
       "column": 10
+    },
+    {
+      "code": "E0262",
+      "file": "again/plus.operator.Money.Money.entia",
+      "line": 1
     }
   ]
 }

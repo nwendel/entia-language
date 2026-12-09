@@ -1,0 +1,8 @@
+use standard {
+    "<"
+    ">"
+    ">="
+    "and"
+    Bool
+    Int
+}

@@ -1,0 +1,5 @@
+use standard.Int
+
+value Money {
+    cents: Int
+}

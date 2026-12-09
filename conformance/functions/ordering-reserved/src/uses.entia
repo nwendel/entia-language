@@ -1,0 +1,8 @@
+use standard {
+    "<"
+    ">="
+    "or"
+    Bool
+    Date
+    String
+}

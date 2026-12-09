@@ -1,0 +1,11 @@
+use standard {
+    "+"
+    "-"
+    "="
+    ">="
+    "and"
+    Bool
+    Int
+    List
+    String
+}

@@ -1,0 +1,14 @@
+use standard {
+    "*"
+    "<"
+    "<>"
+    "="
+    "and"
+    Bool
+    Date
+    Decimal
+    Int
+    List
+    Option
+    String
+}

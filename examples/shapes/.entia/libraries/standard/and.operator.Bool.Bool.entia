@@ -1,0 +1,3 @@
+/// Whether both are `true`. `b` is worked out only when `a` is `true`.
+intrinsic operator "and"(a: Bool, b: Bool): Bool {
+}

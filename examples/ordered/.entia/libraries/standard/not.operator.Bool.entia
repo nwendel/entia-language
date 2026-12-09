@@ -1,0 +1,3 @@
+/// `true` when `a` is `false`, and the other way round.
+intrinsic operator "not"(a: Bool): Bool {
+}

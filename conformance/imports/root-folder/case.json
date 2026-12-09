@@ -1,0 +1,9 @@
+{
+  "milestone": "X13",
+  "spec": ["1.5.1"],
+  "description": "The declarations of the program's root folder cannot be imported from another folder.",
+  "verdict": "rejected",
+  "diagnostics": [
+    { "code": "E0262", "file": "shop/twice.function.Money.entia", "line": 1, "column": 23 }
+  ]
+}

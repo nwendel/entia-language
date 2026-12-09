@@ -1,0 +1,6 @@
+use standard {
+    "or"
+    Int
+    List
+    String
+}

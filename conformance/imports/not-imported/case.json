@@ -1,0 +1,35 @@
+{
+  "milestone": "X13",
+  "spec": [
+    "1.5",
+    "1.5.4"
+  ],
+  "description": "Nothing is in scope by itself: a type, an operator and a function of the standard library or of another folder that a file uses without importing it are reported once per name and file, at the first use.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0262",
+      "file": "shop/Basket.value.entia",
+      "line": 2,
+      "column": 12
+    },
+    {
+      "code": "E0262",
+      "file": "shop/count.function.Basket.entia",
+      "line": 1,
+      "column": 33
+    },
+    {
+      "code": "E0262",
+      "file": "shop/count.function.Basket.entia",
+      "line": 2,
+      "column": 25
+    },
+    {
+      "code": "E0262",
+      "file": "shop/count.function.Basket.entia",
+      "line": 2,
+      "column": 12
+    }
+  ]
+}

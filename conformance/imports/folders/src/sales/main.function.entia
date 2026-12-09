@@ -1,0 +1,12 @@
+use standard."+"
+
+function main(): Int {
+    let first := Order {
+        count := 3
+        each := 30
+    }
+    let both := total(first) + Price {
+        cents := 20 + 2
+    }
+    return both.cents
+}

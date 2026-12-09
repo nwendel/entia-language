@@ -1,0 +1,11 @@
+use standard {
+    "+"
+    "="
+    ">"
+    ">="
+    "or"
+    Bool
+    Decimal
+    Int
+    String
+}

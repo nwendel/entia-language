@@ -1,0 +1,4 @@
+value Money {
+    cents: Int
+    currency: String
+}

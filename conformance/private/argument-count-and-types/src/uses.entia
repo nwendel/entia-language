@@ -1,0 +1,6 @@
+use standard {
+    "implies"
+    Int
+    Option
+    String
+}

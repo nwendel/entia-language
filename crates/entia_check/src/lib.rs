@@ -8,6 +8,7 @@ mod commands;
 pub mod core;
 mod expansion;
 mod functions;
+pub mod imports;
 pub mod lower;
 pub mod model;
 pub mod run;
@@ -58,6 +59,7 @@ fn checker_with<'a>(library: &'static standard::Library) -> Checker<'a> {
         instances: Vec::new(),
         instance_base: 0,
         standard: false,
+        choices: Choices::new(),
         out: Vec::new(),
     }
 }
@@ -156,6 +158,30 @@ pub fn check(files: &[File<'_>]) -> Vec<Diagnostic> {
     check_with(files, standard::load())
 }
 
+/// Which declaration each use of an operator or a function of a program
+/// picked, by its file and the span of the operator or the name: the
+/// operator or name used and the key of the declaration (its name, or its
+/// file's name when several share it); an empty key when the type
+/// parameter's limit gave it (SPEC.md §1.5.3).
+pub type Choices = BTreeMap<(String, Span), Vec<(String, String)>>;
+
+/// `check`, and the declarations its uses picked.
+pub fn check_with_choices(files: &[File<'_>]) -> (Vec<Diagnostic>, Choices) {
+    let mut checker = checker_with(standard::load());
+    checker.intrinsics(files);
+    checker.declare(files);
+    for file in files {
+        if let Some(decl) = &file.syntax.decl {
+            checker.decl(file.path, decl);
+        }
+    }
+    checker.recursive_values(files);
+    checker.actions(files);
+    checker.commands(files);
+    checker.functions(files);
+    (checker.out, checker.choices)
+}
+
 /// `check` with another standard library than the one built in.
 pub(crate) fn check_with(
     files: &[File<'_>],
@@ -235,6 +261,8 @@ struct Checker<'a> {
     /// `intrinsic`, `=` and `<>`, and generic operators are
     /// theirs to declare.
     standard: bool,
+    /// What the uses of operators and functions picked (SPEC.md §1.5.3).
+    choices: Choices,
     out: Vec<Diagnostic>,
 }
 
@@ -345,6 +373,16 @@ impl<'n> Seen<'n> {
 impl<'a> Checker<'a> {
     fn report(&mut self, diagnostic: Diagnostic) {
         self.out.push(diagnostic);
+    }
+
+    /// A use at `span` of `path` of the operator or function `used` picked
+    /// the declaration `key` (SPEC.md §1.5.3).
+    fn chose(&mut self, path: &str, span: Span, used: &str, key: &str) {
+        let list = self.choices.entry((path.to_string(), span)).or_default();
+        let entry = (used.to_string(), key.to_string());
+        if !list.contains(&entry) {
+            list.push(entry);
+        }
     }
 
     fn duplicate(&mut self, code: Code, path: &str, name: &Name, first: Span, what: &str) {

@@ -1,0 +1,12 @@
+use standard {
+    "<"
+    "<="
+    "="
+    ">"
+    ">="
+    "and"
+    "not"
+    Bool
+    Int
+    Ordered
+}

@@ -1,0 +1,5 @@
+operator "+"(a: Price, b: Price): Price {
+    return Price {
+        cents := a.cents + b.cents
+    }
+}

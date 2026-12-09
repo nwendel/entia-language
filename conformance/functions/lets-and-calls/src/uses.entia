@@ -1,0 +1,7 @@
+use math.square
+
+use standard {
+    "+"
+    "-"
+    Int
+}

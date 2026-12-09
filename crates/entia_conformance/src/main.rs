@@ -10,9 +10,9 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
 const USAGE: &str = "usage: entia-conformance --impl \"<command> [args]\" [--through <milestone>] [--verbose] [<cases-dir>]";
-const MILESTONES: [&str; 18] = [
+const MILESTONES: [&str; 19] = [
     "E0", "E1", "E2", "E3", "E4", "E5", "W1", "E6", "X1", "X2", "X3", "X4", "X5", "X6", "X7", "X8",
-    "X10", "X12",
+    "X10", "X12", "X13",
 ];
 
 #[derive(Deserialize)]
@@ -242,12 +242,75 @@ fn load_case(dir: &Path) -> Result<Case, String> {
     Ok(case)
 }
 
+/// The program of a case: its `src/` when that has a `.entia/` folder;
+/// otherwise a copy of it with the standard library added by the
+/// implementation (`entia library add standard`, SPEC.md §1.5.5), which is
+/// removed again when the case is done.
+struct Program {
+    dir: PathBuf,
+    copy: bool,
+}
+
+impl Drop for Program {
+    fn drop(&mut self) {
+        if self.copy {
+            let _ = std::fs::remove_dir_all(&self.dir);
+        }
+    }
+}
+
+fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(to)?;
+    for entry in std::fs::read_dir(from)? {
+        let entry = entry?;
+        let target = to.join(entry.file_name());
+        if entry.path().is_dir() {
+            copy_tree(&entry.path(), &target)?;
+        } else {
+            std::fs::copy(entry.path(), target)?;
+        }
+    }
+    Ok(())
+}
+
+fn program(options: &Options, dir: &Path) -> Result<Program, String> {
+    let src = dir.join("src");
+    if src.join(".entia").exists() {
+        return Ok(Program {
+            dir: src,
+            copy: false,
+        });
+    }
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let copy = std::env::temp_dir().join(format!("entia-conformance-{}-{n}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&copy);
+    let program = Program {
+        dir: copy.clone(),
+        copy: true,
+    };
+    copy_tree(&src, &copy).map_err(|e| format!("cannot copy {}: {e}", src.display()))?;
+    let output = Command::new(&options.implementation[0])
+        .args(["library", "add", "standard"])
+        .arg(&copy)
+        .output()
+        .map_err(|e| format!("cannot run implementation: {e}"))?;
+    if !output.status.success() {
+        return Err(format!(
+            "`library add standard` failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        ));
+    }
+    Ok(program)
+}
+
 /// Ok(()) when the implementation's report matches; Err(explanation) otherwise.
 fn run_case(options: &Options, dir: &Path, case: &Case) -> Result<Result<(), String>, String> {
+    let program = program(options, dir)?;
     let output = Command::new(&options.implementation[0])
         .args(&options.implementation[1..])
         .arg("check")
-        .arg(dir.join("src"))
+        .arg(&program.dir)
         .args(["--format", "json"])
         .output()
         .map_err(|e| format!("cannot run implementation: {e}"))?;
@@ -294,7 +357,7 @@ fn run_case(options: &Options, dir: &Path, case: &Case) -> Result<Result<(), Str
         command
             .args(&options.implementation[1..])
             .arg("run")
-            .arg(dir.join("src"))
+            .arg(&program.dir)
             .arg(&run.command)
             .arg("--compact");
         if run.trace {

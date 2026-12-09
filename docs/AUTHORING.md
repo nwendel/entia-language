@@ -17,6 +17,33 @@ with the milestone that implements it.
   `plus.operator.Money.Money.entia` (SPEC.md §1.3.1). A wrong name is
   `E0213`, whose `expected` is the right one. Folders are free for now
   (groups arrive later).
+- **Nothing is in scope by itself, not even the standard library**
+  (SPEC.md §1.5). A file sees its own folder's declarations and what is
+  imported: in the folder's `uses.entia` (for every file there) or in
+  `use` lines at the top of the file (for that file only). Import by name,
+  with the folder written from the program's root; operators in quotes:
+
+  ```entia
+  use standard {
+      "+"
+      "="
+      Int
+      String
+  }
+
+  use inventory.StockItem
+  ```
+
+  `use standard."+"` brings every `+` of `standard`; an aggregate brings its
+  actions. Literals (`1`, `"a"`, `true`, `none`, `[...]`) and words such as
+  `if` and `is` need nothing. A missing import is `E0262` with a `fix` that
+  adds the line; `entia fix` applies it, but prefer moving the line into
+  the folder's `uses.entia`. An unused import is `E0263` (its `fix` removes
+  it); an unknown one `E0264`, a repeated one `E0265`. The root folder's
+  declarations cannot be imported from other folders. A program keeps its
+  libraries in `.entia/libraries/`: `entia new <folder>` starts a program
+  with `standard`, `entia library add standard` adds it, `entia library
+  update standard` replaces it after the tool changed (`E0266` says when).
 - Run `entia check <dir> --format json` after every edit. Fix the first
   error first; later ones are often caused by it. Many diagnostics carry a
   `fix` with exact replacement edits (misspelled type, wrong name casing,

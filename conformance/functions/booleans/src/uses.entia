@@ -1,0 +1,11 @@
+use standard {
+    "+"
+    "<"
+    "="
+    "and"
+    "implies"
+    "not"
+    "or"
+    Bool
+    List
+}

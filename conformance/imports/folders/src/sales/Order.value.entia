@@ -1,0 +1,4 @@
+value Order {
+    count: Int
+    each: Int
+}

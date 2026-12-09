@@ -1,0 +1,4 @@
+use standard {
+    "implies"
+    "or"
+}

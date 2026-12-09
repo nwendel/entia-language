@@ -99,6 +99,10 @@ shared/server/client placement.
 
 ## Groups, files, browsing
 
+**Status (Niklas, 2026-12-09):** groups as described below are NOT settled;
+they are open for design and discussion. Imports (next section) do not
+depend on them: a `use` names a folder.
+
 - One declaration per file, plain text, path = identity, group derived from top-level
   folder. Git/GitHub native — no custom VCS (Unison's codebase store is the
   cautionary tale).
@@ -117,6 +121,55 @@ shared/server/client placement.
   documents (see "Composed views in the editor").
 - Cross-group references are group-qualified at use sites
   (`invoicing.approveInvoice`) — greppable, no aliasing, no re-exports/barrels.
+  (Superseded for now by explicit imports, below: names are imported and
+  then written short.)
+
+## Imports (decided 2026-12-09, implemented in X13)
+
+Discussed with Niklas in the thread "Design imports between groups";
+SPEC.md §1.5.
+
+Decided by Niklas:
+- **All imports are explicit. Nothing is imported automatically, not even
+  `standard`.** Replaces "a program has nothing to import" of §7.21.
+- The keyword is `use`; a folder's import file is `uses.entia` (the file is
+  named after the keyword). Imports go in `uses.entia` (every file of the
+  folder), at the top of a file (that file only), or both.
+- No renaming (`as`) for now: two imports of one name are an error.
+- Paths always start at the program's root folder (no `..`, no relative
+  form).
+- `standard` is not handled differently from other libraries. Libraries live
+  in the program, in `.entia/libraries/<name>/` (Niklas picked `.entia/`
+  over `libraries/` and `.libraries/` because more tool things may go there
+  later). `entia new`, `entia library add standard`, `entia library update
+  standard` write the tool's copy. No versioning yet.
+
+Our mechanics picks (shown to Niklas, no objection):
+- Import by name from a folder: `use standard."+"` brings every `+` of that
+  folder (all overloads); overloads from several folders combine. An
+  aggregate brings its actions. Several names of one folder: a block,
+  one name per line; the formatter merges and sorts.
+- A folder sees its own declarations without imports; a subfolder is a
+  folder of its own and inherits nothing. Loops between folders are allowed
+  (decide with groups).
+- Literals and language words need no import; `-` before a number is part
+  of the literal. `and`/`or`/`not`/`implies` are operators of `standard`, so
+  they are imported too, also in state conditions (`"implies"`).
+- Unknown (`E0264`), repeated (`E0265`), unused (`E0263`, only in a program
+  without other errors) and missing (`E0262`, fix adds the `use` line to the
+  file) imports; `E0266` for a missing or different `standard` (compared
+  file by file with the tool's copy, line endings aside) and for any other
+  library (not supported yet).
+- The root folder's declarations cannot be imported (folders are
+  `lowerName`s; the root has none).
+- Declaration names stay unique across the whole program (§6.1) for now, so
+  two folders cannot both declare `Invoice` yet; lifting that is its own
+  piece of work.
+- Implementation: the checker records which declaration each use of an
+  operator or function picked; a pass over each file's syntax tree finds
+  the names used (types, record literals, calls, operators) and checks them
+  against the imports. No Lean change: imports are front-end only and do
+  not change what an accepted program means.
 
 ## Syntax
 

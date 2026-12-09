@@ -1,0 +1,9 @@
+{
+  "milestone": "X13",
+  "spec": ["1.5.2"],
+  "description": "A folder's uses.entia holds nothing but use lines.",
+  "verdict": "rejected",
+  "diagnostics": [
+    { "code": "E0212", "file": "uses.entia", "line": 3, "column": 1 }
+  ]
+}

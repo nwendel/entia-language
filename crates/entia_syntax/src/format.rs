@@ -15,9 +15,29 @@ pub fn format(root: &SyntaxNode) -> String {
     let mut newline_seen = true;
     let mut trailing: Option<String> = None;
     let mut rest = Vec::new();
+    let uses: Vec<SyntaxNode> = root
+        .children()
+        .filter(|n| n.kind() == SyntaxKind::UseDecl)
+        .collect();
+    let mut uses_written = false;
     for element in root.children_with_tokens() {
         match element {
+            SyntaxElement::Node(node) if node.kind() == SyntaxKind::UseDecl => {
+                // All `use` lines are written once, merged per folder and
+                // sorted (SPEC.md §8.2); their comments go before them.
+                leading.extend(comments_in(&node));
+                if !uses_written {
+                    for comment in leading.drain(..) {
+                        out.line(0, comment);
+                    }
+                    write_uses(&mut out, &uses);
+                    uses_written = true;
+                }
+            }
             SyntaxElement::Node(node) => {
+                if uses_written && !out.lines.is_empty() {
+                    out.blank();
+                }
                 for comment in leading.drain(..) {
                     out.line(0, comment);
                 }
@@ -87,6 +107,65 @@ impl Writer {
         let mut text = self.lines.join("\n");
         text.push('\n');
         text
+    }
+}
+
+/// The `use` lines of a file: one line for a single name of a folder, a
+/// block for several; folders and names sorted, each name once.
+fn write_uses(out: &mut Writer, uses: &[SyntaxNode]) {
+    use std::collections::{BTreeMap, BTreeSet};
+    let mut groups: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    for node in uses {
+        let tokens: Vec<SyntaxToken> = node
+            .descendants_with_tokens()
+            .filter_map(|e| e.into_token())
+            .filter(|t| {
+                matches!(
+                    t.kind(),
+                    SyntaxKind::UpperName
+                        | SyntaxKind::LowerName
+                        | SyntaxKind::String
+                        | SyntaxKind::LeftBrace
+                )
+            })
+            .collect();
+        let (folder, names): (Vec<&SyntaxToken>, Vec<&SyntaxToken>) = match tokens
+            .iter()
+            .position(|t| t.kind() == SyntaxKind::LeftBrace)
+        {
+            Some(open) => (
+                tokens[..open].iter().collect(),
+                tokens[open + 1..].iter().collect(),
+            ),
+            None => match tokens.split_last() {
+                Some((last, folder)) => (folder.iter().collect(), vec![last]),
+                None => continue,
+            },
+        };
+        let folder: Vec<&str> = folder.iter().map(|t| t.text()).collect();
+        let entry = groups.entry(folder.join(".")).or_default();
+        entry.extend(names.iter().map(|t| t.text().to_string()));
+    }
+    let mut previous_block: Option<bool> = None;
+    for (folder, names) in groups {
+        if names.is_empty() {
+            continue;
+        }
+        let block = names.len() > 1;
+        if previous_block.is_some_and(|p| p || block) {
+            out.blank();
+        }
+        if block {
+            out.line(0, format!("use {folder} {{"));
+            for name in names {
+                out.line(1, name);
+            }
+            out.line(0, "}");
+        } else {
+            let name = names.into_iter().next().expect("one name");
+            out.line(0, format!("use {folder}.{name}"));
+        }
+        previous_block = Some(block);
     }
 }
 

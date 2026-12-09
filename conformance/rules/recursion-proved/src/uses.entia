@@ -1,0 +1,10 @@
+use standard {
+    "+"
+    "-"
+    "<"
+    "="
+    ">="
+    Decimal
+    Int
+    String
+}

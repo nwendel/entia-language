@@ -423,6 +423,21 @@ yet; one milestone each:
       shapes with type parameters; (e) file names move to
       `name.concept.types.entia` in a separate piece of work; (f)
       numbered X12 because X9 is parked and X10, X11 are taken.
+- [x] X13 Imports (2026-12-09; SPEC §1.5, CONTEXT "Imports"): nothing is
+      in scope by itself, not even `standard`; `use folder.Name` and `use
+      folder { names }` in a folder's `uses.entia` or at the top of a
+      file; paths from the program root; a name brings all its overloads;
+      libraries in `.entia/libraries/` (`entia new`, `entia library
+      add|update standard`); `E0262`–`E0266`; `entia fix` adds missing and
+      removes unused imports; the formatter merges and sorts `use` lines.
+      Front end only: the checker records which operator or function each
+      use picked, a pass over the syntax trees checks the names against
+      the imports. No new Lean obligation. 8 conformance cases (`imports`);
+      every case and example got its `uses.entia`, and the runner adds the
+      standard library to a copy of each case. Open: (a) names are still
+      unique program-wide (§6.1), so two folders cannot declare one name;
+      (b) libraries other than `standard`; (c) the root folder cannot be
+      imported from; (d) groups (`may use`) are still to be designed.
 - [ ] X9 `Identity<Item>` as its own type, with the entity work (parked by
       Niklas 2026-12-09).
 - [ ] X11 (future, not scheduled) Choices: `value PaymentMethod is Card

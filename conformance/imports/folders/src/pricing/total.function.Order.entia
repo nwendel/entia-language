@@ -1,0 +1,5 @@
+function total(of: Order): Price {
+    return Price {
+        cents := of.count * of.each
+    }
+}

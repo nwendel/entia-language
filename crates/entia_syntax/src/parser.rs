@@ -603,7 +603,28 @@ impl Parser<'_> {
     fn source_file(&mut self) {
         self.builder
             .start_node(rowan::SyntaxKind(SyntaxKind::SourceFile as u16));
+        // `use` lines come first (SPEC.md §1.5.2).
+        while self.peek_kind() == Some(TokenKind::Keyword(Keyword::Use)) {
+            self.use_decl();
+        }
+        let uses_file = self.file.rsplit('/').next() == Some("uses.entia");
         match self.peek_kind() {
+            // `uses.entia` holds nothing but `use` lines.
+            None if uses_file => {}
+            Some(_) if uses_file => {
+                let span = self.current_span();
+                self.out.push(Diagnostic::new(
+                    Code::OneDeclarationPerFile,
+                    self.file,
+                    span,
+                    "`uses.entia` holds only `use` lines; move this declaration to its own file",
+                ));
+                self.start_node(SyntaxKind::Error);
+                while self.peek().is_some() {
+                    self.bump();
+                }
+                self.finish_node();
+            }
             None => {
                 let start = Position { line: 1, column: 1 };
                 self.out.push(Diagnostic::new(
@@ -646,6 +667,99 @@ impl Parser<'_> {
         }
         self.skip_trivia();
         self.finish_node();
+    }
+
+    /// `use folder.name` or `use folder { names }`, one name per line
+    /// (SPEC.md §1.5.1). The folder's names are `lowerName`s; a name is an
+    /// `UpperName`, a `lowerName` or an operator in quotes.
+    fn use_decl(&mut self) {
+        let checkpoint = self.checkpoint();
+        self.begin();
+        let line = self.peek().map(|t| t.span.start.line).unwrap_or(0);
+        self.bump(); // use
+        let mut segments = 0;
+        let mut open = false;
+        if self.expect_name(NameClass::Lower) {
+            segments += 1;
+            loop {
+                if self.at(TokenKind::Dot) {
+                    self.bump();
+                    match self.peek_kind() {
+                        Some(TokenKind::LowerName) => {
+                            self.bump();
+                            segments += 1;
+                        }
+                        Some(TokenKind::UpperName | TokenKind::String) => {
+                            self.bump();
+                            break;
+                        }
+                        _ => {
+                            self.error_unexpected(
+                                "a folder or a name: an UpperName, a lowerName or an operator in quotes",
+                            );
+                            break;
+                        }
+                    }
+                } else if self.at(TokenKind::LeftBrace) {
+                    self.bump();
+                    open = true;
+                    while let Some(kind) = self.peek_kind() {
+                        match kind {
+                            TokenKind::RightBrace => break,
+                            TokenKind::UpperName | TokenKind::LowerName | TokenKind::String => {
+                                self.bump()
+                            }
+                            _ => {
+                                self.error_unexpected("a name to import, one per line, or `}`");
+                                break;
+                            }
+                        }
+                    }
+                    if self.expect(TokenKind::RightBrace, "`}`") {
+                        open = false;
+                    }
+                    break;
+                } else {
+                    if segments < 2 {
+                        self.error_unexpected(
+                            "`.` and a name, as in `use standard.Int`, or `{` and names",
+                        );
+                    }
+                    break;
+                }
+            }
+        }
+        if self.failed() {
+            // Skip the rest of the broken line, and of a block it opened.
+            let mut depth = usize::from(open);
+            while let Some(token) = self.peek() {
+                if depth == 0 && token.span.start.line > line {
+                    break;
+                }
+                match token.kind {
+                    TokenKind::LeftBrace => depth += 1,
+                    TokenKind::RightBrace => {
+                        if depth == 0 {
+                            self.bump();
+                            break;
+                        }
+                        depth -= 1;
+                    }
+                    _ => {}
+                }
+                self.bump();
+            }
+        }
+        let failed = self.end();
+        // A broken line is dropped from the checks.
+        self.wrap(
+            checkpoint,
+            if failed {
+                SyntaxKind::Error
+            } else {
+                SyntaxKind::UseDecl
+            },
+        );
     }
 
     /// Whether the `n`th significant token from here is the word `text`.

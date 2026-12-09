@@ -936,6 +936,44 @@ pub struct SourceFile {
     pub unsupported_name: Option<String>,
     /// `intrinsic type List<Item: Type> { }` (SPEC.md §7.21.1).
     pub intrinsic_type: Option<IntrinsicType>,
+    /// The names its `use` lines import, one entry per name, in source
+    /// order (SPEC.md §1.5).
+    pub uses: Vec<Use>,
+}
+
+/// One imported name: `Int` of `use standard.Int` or of `use standard {
+/// Int }` (SPEC.md §1.5.1).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Use {
+    /// The folder's names: `sales`, `pricing` of `sales.pricing`.
+    pub folder: Vec<Name>,
+    /// The name, an operator without its quotes.
+    pub name: Name,
+    /// The name is an operator in quotes.
+    pub quoted: bool,
+    /// What removing this import removes: the whole `use` line for a
+    /// single name, else the name's line in its block.
+    pub removal: Span,
+}
+
+impl Use {
+    /// `sales.pricing`.
+    pub fn folder_text(&self) -> String {
+        self.folder
+            .iter()
+            .map(|n| n.text.as_str())
+            .collect::<Vec<_>>()
+            .join(".")
+    }
+
+    /// The name as written: an operator in quotes.
+    pub fn name_text(&self) -> String {
+        if self.quoted {
+            format!("\"{}\"", self.name.text)
+        } else {
+            self.name.text.clone()
+        }
+    }
 }
 
 /// A type that takes types, which the compiler provides.
@@ -1003,6 +1041,7 @@ pub fn lower_named(root: &SyntaxNode, text: &str, stem: &str, shared: &[String])
                     })
                 });
             }
+            SyntaxKind::UseDecl => file.uses.extend(lower.uses(&node)),
             SyntaxKind::UnsupportedDecl => {
                 file.unsupported_name = tokens(&node)
                     .find(|t| matches!(t.kind(), SyntaxKind::UpperName | SyntaxKind::LowerName))
@@ -1052,6 +1091,83 @@ struct Lower<'a> {
 }
 
 impl Lower<'_> {
+    /// The names of a `use` line (SPEC.md §1.5.1); none when the line
+    /// has a syntax error.
+    fn uses(&self, node: &SyntaxNode) -> Vec<Use> {
+        let significant: Vec<SyntaxToken> = node
+            .descendants_with_tokens()
+            .filter_map(|e| e.into_token())
+            .filter(|t| !t.kind().is_trivia())
+            .collect();
+        if significant
+            .iter()
+            .any(|t| t.kind() == SyntaxKind::ErrorToken)
+            || node.descendants().any(|n| n.kind() == SyntaxKind::Error)
+        {
+            return Vec::new();
+        }
+        let name_of = |t: &SyntaxToken| Name {
+            text: if t.kind() == SyntaxKind::String {
+                unescape(t.text())
+            } else {
+                t.text().to_string()
+            },
+            span: self.index.span(t.text_range()),
+        };
+        let line_of = |t: &SyntaxToken| {
+            let span = self.index.span(t.text_range());
+            Span {
+                start: entia_diagnostics::Position {
+                    line: span.start.line,
+                    column: 1,
+                },
+                end: entia_diagnostics::Position {
+                    line: span.start.line + 1,
+                    column: 1,
+                },
+            }
+        };
+        let names: Vec<&SyntaxToken> = significant
+            .iter()
+            .filter(|t| {
+                matches!(
+                    t.kind(),
+                    SyntaxKind::UpperName | SyntaxKind::LowerName | SyntaxKind::String
+                )
+            })
+            .collect();
+        let block = significant
+            .iter()
+            .any(|t| t.kind() == SyntaxKind::LeftBrace);
+        let entry = |t: &SyntaxToken, folder: Vec<Name>, removal: Span| Use {
+            folder,
+            name: name_of(t),
+            quoted: t.kind() == SyntaxKind::String,
+            removal,
+        };
+        if block {
+            let folder_len = significant
+                .iter()
+                .take_while(|t| t.kind() != SyntaxKind::LeftBrace)
+                .filter(|t| t.kind() == SyntaxKind::LowerName)
+                .count();
+            let folder: Vec<Name> = names[..folder_len].iter().map(|t| name_of(t)).collect();
+            names[folder_len..]
+                .iter()
+                .map(|t| entry(t, folder.clone(), line_of(t)))
+                .collect()
+        } else {
+            let Some((last, folder)) = names.split_last() else {
+                return Vec::new();
+            };
+            let first = &significant[0];
+            let start = line_of(first).start;
+            let end = line_of(last).end;
+            let folder = folder.iter().map(|t| name_of(t)).collect();
+            vec![entry(last, folder, Span { start, end })]
+        }
+    }
+
     fn name(&self, node: &SyntaxNode, kind: SyntaxKind) -> Option<Name> {
         tokens(node)
             .find(|t| t.kind() == kind)

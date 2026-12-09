@@ -1,0 +1,5 @@
+use standard."+"
+
+function one(): Int {
+    return 1
+}

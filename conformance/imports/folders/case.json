@@ -1,0 +1,14 @@
+{
+  "milestone": "X13",
+  "spec": ["1.5.1", "1.5.2", "1.5.3", "8.2"],
+  "description": "A folder's uses.entia counts for its files and a file adds its own use lines; names of another folder and of the standard library are imported by name, all overloads of an operator or a function come with its name, and a folder sees its own declarations without imports; folders may use each other.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "main",
+      "trace": false,
+      "output": { "function": "main", "result": "ok", "value": 112 }
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+use standard {
+    "*"
+    "+"
+    "-"
+    "<"
+    "<="
+    "<>"
+    "="
+    ">"
+    ">="
+    Bool
+    Decimal
+    List
+}

@@ -24,9 +24,9 @@ use entia_syntax::{ParsedFile, parse_source};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-const USAGE: &str = "usage: entia check [<dir>] [--format json|text]\n       entia run [<dir>] [<command>] [--trace] [--compact]\n       entia build [<dir>] [-o <file.wasm>]\n       entia format [--check] [<path>...]\n       entia fix [<dir>]\n       entia core [<dir>] [--run]\n       entia help | --version\n<dir> defaults to the current folder. Before the command: [--audit] [--model-checker \"<cmd>\"] [--executor \"<cmd>\"]";
+const USAGE: &str = "usage: entia check [<dir>] [--format json|text]\n       entia run [<dir>] [<command>] [--trace] [--compact]\n       entia build [<dir>] [-o <file.wasm>]\n       entia format [--check] [<path>...]\n       entia fix [<dir>]\n       entia new <folder>\n       entia library add|update standard [<dir>]\n       entia core [<dir>] [--run]\n       entia help | --version\n<dir> defaults to the current folder. Before the command: [--audit] [--model-checker \"<cmd>\"] [--executor \"<cmd>\"]";
 
-const HELP: &str = "entia: the Entia developer tool\n\n  entia check            check the program in the current folder\n  entia run              list the commands you can run\n  entia run <command>    run a command and print the result as JSON\n  entia build            write <folder>.wasm, the WebAssembly module\n  entia format           put every .entia file in the canonical layout\n\nEvery command also takes a folder: `entia run examples/orders shipOrder`.\n";
+const HELP: &str = "entia: the Entia developer tool\n\n  entia check            check the program in the current folder\n  entia run              list the commands you can run\n  entia run <command>    run a command and print the result as JSON\n  entia build            write <folder>.wasm, the WebAssembly module\n  entia format           put every .entia file in the canonical layout\n  entia new <folder>     start a program, with the standard library\n  entia library update standard   replace the standard library with this entia's\n\nEvery command also takes a folder: `entia run examples/orders shipOrder`.\n";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Format {
@@ -86,6 +86,8 @@ fn main() -> ExitCode {
         Some((command, rest)) if command == "format" => run_format(rest),
         Some((command, rest)) if command == "core" => run_core(rest),
         Some((command, rest)) if command == "fix" => run_fix(rest),
+        Some((command, rest)) if command == "new" => run_new(rest),
+        Some((command, rest)) if command == "library" => run_library(rest),
         Some((command, rest)) if command == "build" => run_build(rest, &model_checker),
         Some((command, rest)) if command == "run" => {
             run_run(rest, &model_checker, executor.as_deref())
@@ -496,20 +498,36 @@ fn front_end(dir: &Path) -> Result<FrontEnd, String> {
     }
     let mut diagnostics: Vec<Diagnostic> = Vec::new();
     let syntaxes = entia_syntax::lower_program(parsed.iter().map(|(_, file)| file));
+    for (_, file) in &parsed {
+        diagnostics.extend(file.diagnostics.iter().cloned());
+    }
     let lowered: Vec<_> = parsed
-        .into_iter()
+        .iter()
         .zip(syntaxes)
-        .map(|((relative, file), syntax)| {
-            diagnostics.extend(file.diagnostics.iter().cloned());
-            (relative, syntax)
-        })
+        .map(|((relative, _), syntax)| (relative.clone(), syntax))
         .collect();
     let mut front = FrontEnd {
         lowered,
         diagnostics,
     };
-    let more = front.with_files(entia_check::check);
+    let (more, choices) = front.with_files(entia_check::check_with_choices);
     front.diagnostics.extend(more);
+    // The imports (SPEC.md §1.5), with the libraries of `.entia/libraries`.
+    let libraries = entia_check::imports::Libraries::read(dir);
+    let unused = !front.has_errors();
+    let sources: Vec<entia_check::imports::Source<'_>> = front
+        .lowered
+        .iter()
+        .zip(&parsed)
+        .map(|((path, syntax), (_, file))| entia_check::imports::Source {
+            file: entia_check::File { path, syntax },
+            tree: file.syntax(),
+            text: &file.text,
+        })
+        .collect();
+    let imports = entia_check::imports::check(&sources, &choices, &libraries, unused);
+    drop(sources);
+    front.diagnostics.extend(imports);
     Ok(front)
 }
 
@@ -608,6 +626,14 @@ fn collect(dir: &Path, files: &mut Vec<PathBuf>) -> std::io::Result<()> {
     for entry in std::fs::read_dir(dir)? {
         let path = entry?.path();
         if path.is_dir() {
+            // `.entia/` holds the libraries and the tool's own files, not
+            // files of the program (SPEC.md §1.5.5).
+            if path
+                .file_name()
+                .is_some_and(|n| n.to_string_lossy().starts_with('.'))
+            {
+                continue;
+            }
             collect(&path, files)?;
         } else if path.extension().is_some_and(|e| e == "entia") {
             files.push(path);
@@ -711,6 +737,8 @@ fn run_fix(args: &[String]) -> Result<bool, String> {
         .filter(|d| {
             d.code == entia_diagnostics::Code::TransitionsRemoved.id()
                 || d.code == entia_diagnostics::Code::CommaAfterMember.id()
+                || d.code == entia_diagnostics::Code::NotImported.id()
+                || d.code == entia_diagnostics::Code::UnusedImport.id()
         })
         .filter_map(|d| Some((d.file.as_str(), d.fix.as_ref()?)))
         .collect();
@@ -760,6 +788,74 @@ fn run_fix(args: &[String]) -> Result<bool, String> {
         println!("migrated: {shown}");
     }
     Ok(true)
+}
+
+// ---- new and library (SPEC.md §1.5.5) -----------------------------------
+
+/// Writes the standard library the tool carries into `dir`'s
+/// `.entia/libraries/standard`, replacing what is there.
+fn write_standard(dir: &Path) -> Result<(), String> {
+    let folder = dir
+        .join(".entia")
+        .join("libraries")
+        .join(entia_check::imports::STANDARD);
+    if folder.exists() {
+        std::fs::remove_dir_all(&folder)
+            .map_err(|e| format!("cannot replace {}: {e}", folder.display()))?;
+    }
+    std::fs::create_dir_all(&folder)
+        .map_err(|e| format!("cannot create {}: {e}", folder.display()))?;
+    for (name, text) in entia_check::imports::standard_files() {
+        let path = folder.join(name);
+        std::fs::write(&path, text).map_err(|e| format!("cannot write {}: {e}", path.display()))?;
+    }
+    Ok(())
+}
+
+/// `entia new <folder>`: a new program, with the standard library.
+fn run_new(args: &[String]) -> Result<bool, String> {
+    let [name] = args else {
+        return Err(USAGE.to_string());
+    };
+    let dir = Path::new(name);
+    if dir.exists() {
+        return Err(format!("{name} exists already; nothing was changed"));
+    }
+    write_standard(dir)?;
+    println!(
+        "created {name} with the standard library in {name}/.entia/libraries/standard; \
+         write `use standard.Int` (and the other names you need) in a folder's uses.entia"
+    );
+    Ok(true)
+}
+
+/// `entia library add standard [<dir>]` and `entia library update
+/// standard [<dir>]`.
+fn run_library(args: &[String]) -> Result<bool, String> {
+    let (action, name, dir) = match args {
+        [action, name] => (action.as_str(), name.as_str(), Path::new(".")),
+        [action, name, dir] => (action.as_str(), name.as_str(), Path::new(dir.as_str())),
+        _ => return Err(USAGE.to_string()),
+    };
+    if name != entia_check::imports::STANDARD {
+        return Err(format!(
+            "`{name}`: the one library so far is `{}`",
+            entia_check::imports::STANDARD
+        ));
+    }
+    let folder = dir.join(".entia").join("libraries").join(name);
+    match action {
+        "add" if folder.exists() => Err(format!(
+            "{} exists already; run `entia library update {name}` to replace it",
+            folder.display()
+        )),
+        "add" | "update" => {
+            write_standard(dir)?;
+            println!("wrote {}", folder.display());
+            Ok(true)
+        }
+        _ => Err(USAGE.to_string()),
+    }
 }
 
 // ---- format ------------------------------------------------------------

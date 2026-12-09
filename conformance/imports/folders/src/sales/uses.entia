@@ -1,0 +1,7 @@
+use pricing {
+    "+"
+    Price
+    total
+}
+
+use standard.Int

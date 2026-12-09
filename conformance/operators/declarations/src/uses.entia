@@ -1,0 +1,7 @@
+use standard {
+    Bool
+    Decimal
+    Int
+    List
+    String
+}

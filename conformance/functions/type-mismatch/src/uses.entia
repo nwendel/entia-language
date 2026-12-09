@@ -1,0 +1,13 @@
+use standard {
+    "+"
+    "-"
+    "="
+    "and"
+    "not"
+    Bool
+    Decimal
+    Int
+    List
+    Option
+    String
+}
