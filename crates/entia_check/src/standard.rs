@@ -385,20 +385,20 @@ pub fn load() -> &'static Library {
 }
 
 /// `operator "="<Item: Value>(a: Item, b: Item): Bool`: the header of an
-/// operator for every value type, and its stand-in type.
+/// operator for every value type, and its type parameter.
 fn of_values(function: &entia_syntax::ast::Function) -> Option<&str> {
-    let [stand_in] = function.stand_ins.as_slice() else {
+    let [type_parameter] = function.type_parameters.as_slice() else {
         return None;
     };
     let [a, b] = function.params.as_slice() else {
         return None;
     };
     let is = |ty: &TypeRef, name: &str| ty.args.is_none() && ty.name.text == name;
-    (stand_in.limit.text == "Value"
-        && is(&a.ty, &stand_in.name.text)
-        && is(&b.ty, &stand_in.name.text)
+    (type_parameter.limit.text == "Value"
+        && is(&a.ty, &type_parameter.name.text)
+        && is(&b.ty, &type_parameter.name.text)
         && is(&function.result, "Bool"))
-    .then_some(stand_in.name.text.as_str())
+    .then_some(type_parameter.name.text.as_str())
 }
 
 /// The body of an operator written in Entia, as a use applies it: one
@@ -487,7 +487,7 @@ pub fn read(files: &[(&'static str, &'static str)]) -> Library {
             library.declarations.push(Declaration { path, name, kind });
         };
         if let Some(of) = &file.intrinsic_type {
-            let one = matches!(of.stand_ins.as_slice(), [s] if s.limit.text == "Type");
+            let one = matches!(of.type_parameters.as_slice(), [s] if s.limit.text == "Type");
             let which = match of.name.text.as_str() {
                 "List" => Some(Of::List),
                 "Option" => Some(Of::Option),

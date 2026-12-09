@@ -21,12 +21,12 @@ struct Signature {
     index: usize,
     params: Vec<Option<Ty>>,
     result: Option<Ty>,
-    /// Its stand-in types (SPEC.md §7.22): in `params` and `result` each
+    /// Its type parameters (SPEC.md §7.22): in `params` and `result` each
     /// is the value type of its name. `true` for the limit `Value`.
-    stand_ins: Vec<(String, bool)>,
+    type_parameters: Vec<(String, bool)>,
 }
 
-/// A function with stand-in types as one use needs it (SPEC.md §7.22.5).
+/// A generic function as one use needs it (SPEC.md §7.22.5).
 #[derive(Debug, Clone)]
 pub(crate) struct Instance {
     generic: String,
@@ -35,17 +35,17 @@ pub(crate) struct Instance {
     name: String,
 }
 
-/// What the stand-in types of `pattern` stand for when `found` is given
-/// where `pattern` is asked; a second type for the same stand-in is the
+/// What the type parameters of `pattern` stand for when `found` is given
+/// where `pattern` is asked; a second type for the same type parameter is the
 /// error.
 fn bind(
     pattern: &Ty,
     found: &Ty,
-    stand_ins: &[(String, bool)],
+    type_parameters: &[(String, bool)],
     bound: &mut HashMap<String, Ty>,
 ) -> Result<(), (String, Ty)> {
     match (pattern, found) {
-        (Ty::ValueRef(name), _) if stand_ins.iter().any(|(n, _)| n == name) => {
+        (Ty::ValueRef(name), _) if type_parameters.iter().any(|(n, _)| n == name) => {
             match bound.get(name) {
                 Some(first) if first != found => Err((name.clone(), first.clone())),
                 Some(_) => Ok(()),
@@ -56,13 +56,13 @@ fn bind(
             }
         }
         (Ty::List(pattern), Ty::List(found)) | (Ty::Option(pattern), Ty::Option(found)) => {
-            bind(pattern, found, stand_ins, bound)
+            bind(pattern, found, type_parameters, bound)
         }
         _ => Ok(()),
     }
 }
 
-/// `ty` with what its stand-in types stand for.
+/// `ty` with what its type parameters stand for.
 fn stands_for(ty: &Ty, bound: &HashMap<String, Ty>) -> Ty {
     match ty {
         Ty::ValueRef(name) => bound.get(name).cloned().unwrap_or_else(|| ty.clone()),
@@ -349,7 +349,7 @@ impl<'a> Checker<'a> {
             _ => None,
         };
         let plain = |ty: Ty| t.args.is_none().then_some(ty);
-        if let Some(ty) = self.stand_ins.get(&t.name.text) {
+        if let Some(ty) = self.type_parameters.get(&t.name.text) {
             return plain(ty.clone());
         }
         match t.name.text.as_str() {
@@ -458,7 +458,7 @@ impl<'a> Checker<'a> {
     }
 
     /// Why `=` and `<>` are not for this type, when they are not: it has
-    /// a shape in it (SPEC.md §7.18.4), or a stand-in type that stands
+    /// a shape in it (SPEC.md §7.18.4), or a type parameter that stands
     /// for any type (§7.22.3).
     fn not_compared(&self, ty: &Ty) -> Option<String> {
         match ty {
@@ -609,14 +609,16 @@ impl<'a> Checker<'a> {
         }
 
         // Headers: the first function of each name is what a call names.
-        // Those with stand-in types come last: in the run form their uses
+        // Those with type parameters come last: in the run form their uses
         // follow the other functions (SPEC.md §7.22.5).
-        let (mut declared, with_stand_ins): (Vec<_>, Vec<_>) = files
+        let (mut declared, with_type_parameters): (Vec<_>, Vec<_>) = files
             .iter()
             .filter_map(|f| Some((f.path, f.syntax.function.as_ref()?)))
-            .partition(|(_, function): &(&'a str, &'a Function)| function.stand_ins.is_empty());
+            .partition(|(_, function): &(&'a str, &'a Function)| {
+                function.type_parameters.is_empty()
+            });
         let plain = declared.len();
-        declared.extend(with_stand_ins);
+        declared.extend(with_type_parameters);
         self.instance_base = plain;
         self.instances.clear();
         self.unusable.clear();
@@ -624,9 +626,9 @@ impl<'a> Checker<'a> {
         let mut operators: Vec<Operator<'a>> = Vec::new();
         for (index, (path, function)) in declared.iter().enumerate() {
             let before_header = self.out.len();
-            let entered = self.enter_stand_ins(path, function);
-            if let (Some(operator), Some(stand_in)) =
-                (&function.operator, function.stand_ins.first())
+            let entered = self.enter_type_parameters(path, function);
+            if let (Some(operator), Some(type_parameter)) =
+                (&function.operator, function.type_parameters.first())
                 && operator_word(&operator.text).is_some()
                 && !self.standard
             {
@@ -634,14 +636,15 @@ impl<'a> Checker<'a> {
                     Diagnostic::new(
                         Code::NotYetSupported,
                         *path,
-                        stand_in.name.span,
-                        "an operator with stand-in types is not supported yet; write a \
+                        type_parameter.name.span,
+                        "an generic operator is not supported yet; write a \
                          function",
                     )
-                    .with_found("operator with stand-in types"),
+                    .with_found("generic operator"),
                 );
             }
-            let well_formed = self.operator_header(path, function) && function.stand_ins.is_empty();
+            let well_formed =
+                self.operator_header(path, function) && function.type_parameters.is_empty();
             // A function of the standard library is not declared again
             // (SPEC.md §7.21.3).
             if function.operator.is_none()
@@ -715,7 +718,7 @@ impl<'a> Checker<'a> {
                 {
                     continue;
                 }
-                // The stand-in types of this header were reported.
+                // The type parameters of this header were reported.
                 if !entered {
                     continue;
                 }
@@ -733,8 +736,8 @@ impl<'a> Checker<'a> {
                         .map(|p| no_entity(self.resolve(&p.ty)))
                         .collect(),
                     result: no_entity(self.resolve(&function.result)),
-                    stand_ins: function
-                        .stand_ins
+                    type_parameters: function
+                        .type_parameters
                         .iter()
                         .map(|s| (s.name.text.clone(), s.limit.text == "Value"))
                         .collect(),
@@ -756,9 +759,10 @@ impl<'a> Checker<'a> {
                 });
             }
             if entered {
-                self.leave_stand_ins(function);
+                self.leave_type_parameters(function);
             }
-            if !function.stand_ins.is_empty() && (!entered || self.out.len() != before_header) {
+            if !function.type_parameters.is_empty() && (!entered || self.out.len() != before_header)
+            {
                 self.unusable.insert(function.name.text.clone());
             }
         }
@@ -777,28 +781,28 @@ impl<'a> Checker<'a> {
             operators: &operators,
         };
 
-        // A function with stand-in types is checked once for every type
+        // A generic function is checked once for every type
         // they can stand for (SPEC.md §7.22.3).
         for (index, (path, function)) in declared.iter().enumerate().skip(plain) {
             let name = &function.name.text;
             if function.has_broken_members || cyclic.contains(&index) {
                 self.unusable.insert(name.clone());
             }
-            if self.unusable.contains(name) || !self.enter_stand_ins(path, function) {
+            if self.unusable.contains(name) || !self.enter_type_parameters(path, function) {
                 continue;
             }
             let before = self.out.len();
             self.witnessing = Some(name.clone());
             self.function(path, function, &cx);
             self.witnessing = None;
-            self.leave_stand_ins(function);
+            self.leave_type_parameters(function);
             if self.out.len() != before {
                 self.unusable.insert(name.clone());
             } else {
                 // Proved for every type: a `String` is as unknown to the
                 // proofs as any type, so the use with `String` stands
                 // for them all (SPEC.md §7.22.6).
-                self.instance(name, vec![Ty::String; function.stand_ins.len()]);
+                self.instance(name, vec![Ty::String; function.type_parameters.len()]);
             }
         }
 
@@ -823,7 +827,7 @@ impl<'a> Checker<'a> {
                 out.push(typed);
             }
         }
-        // Each use of a function with stand-in types, once for each list
+        // Each use of a generic function, once for each list
         // of types (SPEC.md §7.22.5); a use may need further ones.
         let mut next = 0;
         while let Some(instance) = self.instances.get(next).cloned() {
@@ -845,18 +849,18 @@ impl<'a> Checker<'a> {
                             function.name.text
                         ),
                     )
-                    .with_found("more than 1000 uses of a function with stand-in types"),
+                    .with_found("more than 1000 uses of a generic function"),
                 );
                 break;
             }
-            self.stand_ins = function
-                .stand_ins
+            self.type_parameters = function
+                .type_parameters
                 .iter()
                 .map(|s| s.name.text.clone())
                 .zip(instance.types.iter().cloned())
                 .collect();
             let typed = self.function(path, function, &cx);
-            self.stand_ins.clear();
+            self.type_parameters.clear();
             if let Some(mut typed) = typed {
                 typed.name = instance.name;
                 out.push(typed);
@@ -866,12 +870,12 @@ impl<'a> Checker<'a> {
         out
     }
 
-    /// What §7.22.1 and §7.22.2 ask of the stand-in types of a function;
+    /// What §7.22.1 and §7.22.2 ask of the type parameters of a function;
     /// then they are declared as shapes
-    /// without fields until `leave_stand_ins`. `false` when they cannot
+    /// without fields until `leave_type_parameters`. `false` when they cannot
     /// be.
-    fn enter_stand_ins(&mut self, path: &'a str, function: &'a Function) -> bool {
-        if function.stand_ins.is_empty() {
+    fn enter_type_parameters(&mut self, path: &'a str, function: &'a Function) -> bool {
+        if function.type_parameters.is_empty() {
             return true;
         }
         let mut ok = true;
@@ -880,14 +884,14 @@ impl<'a> Checker<'a> {
         for param in &function.params {
             type_names(&param.ty, &mut in_params);
         }
-        for stand_in in &function.stand_ins {
-            let name = stand_in.name.text.as_str();
+        for type_parameter in &function.type_parameters {
+            let name = type_parameter.name.text.as_str();
             let mut problem = None;
             if seen.contains(&name) {
                 problem = Some((
                     Code::DuplicateDeclaration,
-                    stand_in.name.span,
-                    format!("the stand-in type `{name}` is declared twice"),
+                    type_parameter.name.span,
+                    format!("the type parameter `{name}` is declared twice"),
                 ));
             } else if self.declared.contains_key(name)
                 || self.library.is_type(name)
@@ -895,9 +899,9 @@ impl<'a> Checker<'a> {
             {
                 problem = Some((
                     Code::DuplicateDeclaration,
-                    stand_in.name.span,
+                    type_parameter.name.span,
                     format!(
-                        "`{name}` is already the name of a type; a stand-in type needs a \
+                        "`{name}` is already the name of a type; a type parameter needs a \
                          name of its own"
                     ),
                 ));
@@ -906,30 +910,30 @@ impl<'a> Checker<'a> {
             if problem.is_some() {
                 ok = false;
             }
-            let limit = match stand_in.limit.text.as_str() {
+            let limit = match type_parameter.limit.text.as_str() {
                 "Type" | "Value" => None,
                 "Entity" | "Aggregate" => Some((
                     Code::NotYetSupported,
-                    stand_in.limit.span,
+                    type_parameter.limit.span,
                     format!(
                         "a function has no entities or aggregates yet, so `{name}` cannot be \
                          limited to `{}`; write `Type` or `Value`",
-                        stand_in.limit.text
+                        type_parameter.limit.text
                     ),
                 )),
                 other => Some((
                     Code::UnknownLimit,
-                    stand_in.limit.span,
+                    type_parameter.limit.span,
                     format!(
-                        "`{other}` is not a limit of a stand-in type; write `Type` (any \
+                        "`{other}` is not a limit of a type parameter; write `Type` (any \
                          type), `Value`, `Entity` or `Aggregate`"
                     ),
                 )),
             };
             let unused = (!in_params.contains(&name)).then(|| {
                 (
-                    Code::StandInNotInParameters,
-                    stand_in.name.span,
+                    Code::TypeParameterNotInParameters,
+                    type_parameter.name.span,
                     format!(
                         "no parameter has `{name}` in its type, so a use cannot tell what \
                          `{name}` stands for"
@@ -941,7 +945,7 @@ impl<'a> Checker<'a> {
             for (code, span, message) in [problem, limit, unused].into_iter().flatten() {
                 self.report(
                     Diagnostic::new(code, path, span, message).with_found(match code {
-                        Code::NotYetSupported => "stand-in type limited to an entity",
+                        Code::NotYetSupported => "type parameter limited to an entity",
                         _ => name,
                     }),
                 );
@@ -950,25 +954,27 @@ impl<'a> Checker<'a> {
         if !ok {
             return false;
         }
-        for stand_in in &function.stand_ins {
+        for type_parameter in &function.type_parameters {
             self.declared.insert(
-                &stand_in.name.text,
+                &type_parameter.name.text,
                 crate::Declared {
                     kind: DeclKind::Shape,
                     path,
-                    decl: &stand_in.unknown,
+                    decl: &type_parameter.unknown,
                 },
             );
-            self.limits
-                .insert(stand_in.name.text.clone(), stand_in.limit.text == "Value");
+            self.limits.insert(
+                type_parameter.name.text.clone(),
+                type_parameter.limit.text == "Value",
+            );
         }
         true
     }
 
-    fn leave_stand_ins(&mut self, function: &'a Function) {
-        for stand_in in &function.stand_ins {
-            self.declared.remove(stand_in.name.text.as_str());
-            self.limits.remove(&stand_in.name.text);
+    fn leave_type_parameters(&mut self, function: &'a Function) {
+        for type_parameter in &function.type_parameters {
+            self.declared.remove(type_parameter.name.text.as_str());
+            self.limits.remove(&type_parameter.name.text);
         }
     }
 
@@ -1007,9 +1013,9 @@ impl<'a> Checker<'a> {
         }
     }
 
-    /// The result type of a call of a function with stand-in types, from
+    /// The result type of a call of a generic function, from
     /// the types of the arguments alone; nothing is reported.
-    fn peek_stand_ins(
+    fn peek_type_parameters(
         &self,
         cx: &Cx<'_, 'a>,
         scope: &Scope<'_>,
@@ -1028,7 +1034,7 @@ impl<'a> Checker<'a> {
                 };
                 if let (Some(param), Some(found)) = (param, found) {
                     let mut tried = bound.clone();
-                    if bind(param, &found, &signature.stand_ins, &mut tried).is_ok() {
+                    if bind(param, &found, &signature.type_parameters, &mut tried).is_ok() {
                         bound = tried;
                     }
                 }
@@ -1037,9 +1043,9 @@ impl<'a> Checker<'a> {
         bound
     }
 
-    /// A call of a function with stand-in types (SPEC.md §7.22.4): the
+    /// A call of a generic function (SPEC.md §7.22.4): the
     /// types of the arguments say what each stands for.
-    fn call_with_stand_ins(
+    fn call_with_type_parameters(
         &mut self,
         cx: &Cx<'_, 'a>,
         scope: &Scope<'_>,
@@ -1047,16 +1053,18 @@ impl<'a> Checker<'a> {
         args: &[ValueExpr],
         signature: &Signature,
     ) -> Typed {
-        let bound = self.peek_stand_ins(cx, scope, signature, args);
-        // Two arguments that give one stand-in type two types.
+        let bound = self.peek_type_parameters(cx, scope, signature, args);
+        // Two arguments that give one type parameter two types.
         for (arg, param) in args.iter().zip(&signature.params) {
             let (Some(param), Some(found)) = (param, self.peek(cx, scope, arg)) else {
                 continue;
             };
             let mut again = bound.clone();
-            if let Err((stand_in, first)) = bind(param, &found, &signature.stand_ins, &mut again) {
+            if let Err((type_parameter, first)) =
+                bind(param, &found, &signature.type_parameters, &mut again)
+            {
                 let expected = format!(
-                    "`{}`, which `{stand_in}` stands for in this call of `{}`",
+                    "`{}`, which `{type_parameter}` stands for in this call of `{}`",
                     ty_text(&first),
                     name.text
                 );
@@ -1068,7 +1076,7 @@ impl<'a> Checker<'a> {
             }
         }
         let missing: Vec<&str> = signature
-            .stand_ins
+            .type_parameters
             .iter()
             .map(|(n, _)| n.as_str())
             .filter(|n| !bound.contains_key(*n))
@@ -1097,8 +1105,8 @@ impl<'a> Checker<'a> {
             }
             return Typed::failed();
         }
-        for (stand_in, value) in &signature.stand_ins {
-            let ty = &bound[stand_in];
+        for (type_parameter, value) in &signature.type_parameters {
+            let ty = &bound[type_parameter];
             let any = |ty: &Ty| {
                 fn names(ty: &Ty, out: &mut Vec<String>) {
                     match ty {
@@ -1113,13 +1121,13 @@ impl<'a> Checker<'a> {
             };
             let problem = any(ty).into_iter().find_map(|n| match self.limits.get(&n) {
                 Some(false) if *value => Some(format!(
-                    "`{n}` stands for any type, and `{stand_in}` of `{}` stands for a value; \
+                    "`{n}` stands for any type, and `{type_parameter}` of `{}` stands for a value; \
                      give `{n}` the limit `Value`",
                     name.text
                 )),
                 Some(_) => None,
                 None if self.is_shape(&n) => Some(format!(
-                    "`{n}` is a shape; a stand-in type does not stand for a shape"
+                    "`{n}` is a shape; a type parameter does not stand for a shape"
                 )),
                 None => None,
             });
@@ -1148,17 +1156,17 @@ impl<'a> Checker<'a> {
             .collect();
         let result = signature.result.as_ref().map(|r| stands_for(r, &bound));
         let types: Vec<Ty> = signature
-            .stand_ins
+            .type_parameters
             .iter()
             .map(|(n, _)| bound[n].clone())
             .collect();
         if let Some(own) = &self.witnessing {
             // Checked for every type: there is nothing to run. A function
-            // calls itself with its own stand-in types only, so that its
+            // calls itself with its own type parameters only, so that its
             // uses are finitely many.
             if *own == name.text
                 && signature
-                    .stand_ins
+                    .type_parameters
                     .iter()
                     .zip(&types)
                     .any(|((n, _), ty)| *ty != Ty::ValueRef(n.clone()))
@@ -1169,7 +1177,7 @@ impl<'a> Checker<'a> {
                         scope.path,
                         name.span,
                         format!(
-                            "`{}` calls itself with other types than its own stand-in types",
+                            "`{}` calls itself with other types than its own type parameters",
                             name.text
                         ),
                     )
@@ -1345,7 +1353,7 @@ impl<'a> Checker<'a> {
         cyclic: &HashSet<usize>,
         typed: &[RunFunction],
     ) {
-        // The functions without stand-in types, then the uses of those
+        // The functions without type parameters, then the uses of those
         // with (SPEC.md §7.22.5): each with its declaration.
         let plain = self.instance_base;
         let node: Vec<usize> = (0..plain)
@@ -2217,12 +2225,12 @@ impl<'a> Checker<'a> {
             }
             ValueExprKind::Call { name, args, .. } => {
                 let signature = cx.signatures.get(name.text.as_str())?;
-                if signature.stand_ins.is_empty() || args.len() != signature.params.len() {
+                if signature.type_parameters.is_empty() || args.len() != signature.params.len() {
                     return signature.result.clone();
                 }
-                let bound = self.peek_stand_ins(cx, scope, signature, args);
+                let bound = self.peek_type_parameters(cx, scope, signature, args);
                 signature
-                    .stand_ins
+                    .type_parameters
                     .iter()
                     .all(|(n, _)| bound.contains_key(n))
                     .then(|| signature.result.as_ref().map(|r| stands_for(r, &bound)))?
@@ -2716,8 +2724,8 @@ impl<'a> Checker<'a> {
                         expr: None,
                     };
                 }
-                if !signature.stand_ins.is_empty() {
-                    return self.call_with_stand_ins(cx, scope, name, args, signature);
+                if !signature.type_parameters.is_empty() {
+                    return self.call_with_type_parameters(cx, scope, name, args, signature);
                 }
                 let typed: Vec<Typed> = args
                     .iter()
@@ -2779,7 +2787,7 @@ impl<'a> Checker<'a> {
                     let kind = match declared.kind {
                         DeclKind::Aggregate => "an aggregate",
                         DeclKind::Shape if self.limits.contains_key(&name.text) => {
-                            "a stand-in type"
+                            "a type parameter"
                         }
                         DeclKind::Shape => "a shape",
                         _ => "an entity",
@@ -2848,7 +2856,7 @@ impl<'a> Checker<'a> {
                     Some(Ty::ValueRef(shape)) if self.is_shape(shape) => {
                         let found = match self.limits.contains_key(shape) {
                             true => format!(
-                                "`{shape}`, a stand-in type: nothing is known of its fields"
+                                "`{shape}`, a type parameter: nothing is known of its fields"
                             ),
                             false => format!("the shape `{shape}`"),
                         };

@@ -471,9 +471,9 @@ proved at every `+`, as for a call.
   `add(a, b)`.
 - See `examples/operators`.
 
-## Stand-in types: one function for many types
+## Generics: one function for many types
 
-A function can leave a type open (SPEC.md §7.22). The stand-in type is
+A function can leave a type open (SPEC.md §7.22). The type parameter is
 declared between `<` and `>` after the name, always with its limit:
 
 ```entia
@@ -501,8 +501,8 @@ the arguments say what `Item` stands for.
   and `[]` do not say what `Item` is; give one argument with a known type.
 - `requires` works as always and is proved for every type, whether the
   function is used or not.
-- Operators cannot have stand-in types yet (`E0900`); write a function.
-- See `examples/stand-ins`.
+- Operators cannot have type parameters yet (`E0900`); write a function.
+- See `examples/generics`.
 
 ## Shapes: a function for anything with these fields
 

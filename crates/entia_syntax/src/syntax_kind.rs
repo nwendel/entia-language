@@ -53,9 +53,9 @@ pub enum SyntaxKind {
     TypeArgs,
     /// `<Item: Type, ...>` after the name of a function or an operator
     /// (SPEC.md §7.22).
-    StandIns,
+    TypeParameters,
     /// `Item: Type`.
-    StandIn,
+    TypeParameter,
     /// `intrinsic type List<Item: Type> { }` (SPEC.md §7.21.1).
     TypeDecl,
     StateDim,
@@ -233,8 +233,8 @@ const ALL: [SyntaxKind; 116] = {
         Field,
         Type,
         TypeArgs,
-        StandIns,
-        StandIn,
+        TypeParameters,
+        TypeParameter,
         TypeDecl,
         StateDim,
         StateCase,

@@ -352,7 +352,7 @@ pub enum FnStmt {
 }
 
 /// The name a function of the run form was declared with: a use of a
-/// function with stand-in types is `pick<Int>` there (SPEC.md §7.22.5).
+/// generic function is `pick<Int>` there (SPEC.md §7.22.5).
 pub fn declared_name(name: &str) -> &str {
     name.split('<').next().unwrap_or(name)
 }

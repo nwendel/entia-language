@@ -5,7 +5,7 @@
     "7.22.2",
     "7.21.2"
   ],
-  "description": "A stand-in type states its limit, has a name of its own, is declared once and is in the type of a parameter; the limit is Type or Value; an operator has none yet; an intrinsic type is for the standard library.",
+  "description": "A type parameter states its limit, has a name of its own, is declared once and is in the type of a parameter; the limit is Type or Value; an operator has none yet; an intrinsic type is for the standard library.",
   "verdict": "rejected",
   "diagnostics": [
     {

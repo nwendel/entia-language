@@ -962,9 +962,9 @@ impl Parser<'_> {
         self.bump(); // type
         self.expect_name(NameClass::Upper);
         if !self.at(TokenKind::LeftAngle) {
-            self.error_unexpected("`<` and the stand-in types, as in `<Item: Type>`");
+            self.error_unexpected("`<` and the type parameters, as in `<Item: Type>`");
         }
-        self.stand_ins();
+        self.type_parameters();
         self.expect(TokenKind::LeftBrace, "`{`");
         self.expect(
             TokenKind::RightBrace,
@@ -979,20 +979,20 @@ impl Parser<'_> {
         self.finish_node();
     }
 
-    /// `<Item: Type, Other: Value>`: the stand-in types of a function or
+    /// `<Item: Type, Other: Value>`: the type parameters of a function or
     /// an operator, each with its limit (SPEC.md §7.22.1).
-    fn stand_ins(&mut self) {
+    fn type_parameters(&mut self) {
         if self.failed() || !self.at(TokenKind::LeftAngle) {
             return;
         }
-        self.start_node(SyntaxKind::StandIns);
+        self.start_node(SyntaxKind::TypeParameters);
         self.bump();
         loop {
-            self.start_node(SyntaxKind::StandIn);
+            self.start_node(SyntaxKind::TypeParameter);
             self.expect_name(NameClass::Upper);
             self.expect(
                 TokenKind::Colon,
-                "`:` and what the stand-in type stands for, as in `<Item: Type>`",
+                "`:` and what the type parameter stands for, as in `<Item: Type>`",
             );
             self.expect_name(NameClass::Upper);
             self.finish_node();
@@ -1122,7 +1122,7 @@ impl Parser<'_> {
             self.bump(); // function
             self.expect_name(NameClass::Lower);
         }
-        self.stand_ins();
+        self.type_parameters();
         self.params();
         self.expect(TokenKind::Colon, "`:` and the result type");
         type_ref(self);

@@ -342,28 +342,28 @@ yet; one milestone each:
       reaches Core. Not done, moved to X8: (a) the checker still types
       the built-in operators from its own table, not from the files;
       (b) no declarations with a body in `standard` yet (`>` from `<`
-      needs stand-in types to be worth writing once); (c) `=`, `<>`,
+      needs type parameters to be worth writing once); (c) `=`, `<>`,
       `List`, `Option` have no file; (d) `entia check standard` reports
       `E0256` for every file, since the tool treats it as a program.
-- [x] X8 Stand-in types on functions (2026-12-09; SPEC §7.22):
+- [x] X8 Generics on functions (2026-12-09; SPEC §7.22):
       `function pick<Item: Type>(first: Bool, a: Item, b: Item): Item`,
       limits `Type` and `Value`, always written. The body is checked
-      once for every type (the stand-in is a shape without fields
+      once for every type (the type parameter is a shape without fields
       meanwhile); each use gets its own function in the run form
       (`pick<Int>`), made in the checker, so Core, the code generator,
-      the prover and the Lean executor see no stand-in types. Every such
+      the prover and the Lean executor see no type parameters. Every such
       function is also there with `String`, which proves it for every
       type, used or not. `E0257 unknown-limit`, `E0258
-      stand-in-not-in-parameters`. In `standard`: `intrinsic type` for
+      type-parameter-not-in-parameters`. In `standard`: `intrinsic type` for
       `List` and `Option`, `=` intrinsic and `<>` with a body, checked
       against what the compiler makes of `<>`. 5 new cases
-      (conformance/stand-ins); examples/stand-ins. No new Lean
+      (conformance/generics); examples/generics. No new Lean
       obligation: nothing new reaches Core. Not done: (a) limits
       `Entity`/`Aggregate` (`E0900`; functions take no entities yet);
-      (b) operators with stand-in types in a program (`E0900`), so `>`
+      (b) generic operators in a program (`E0900`), so `>`
       is still not derived from `<`; (c) a shape of the program as a
-      limit (`<Who: Named>`), not asked for; (d) values with stand-in
-      types (`value Pair<Left: Value, Right: Value>`); (e) a function
+      limit (`<Who: Named>`), not asked for; (d) values with type
+      parameters (`value Pair<Left: Value, Right: Value>`); (e) a function
       calling itself with other types (`E0900`); (f) the compiler still
       types and runs built-in operators from its own table, held equal
       to `standard` by a test; (g) `entia check standard` treats the
@@ -402,7 +402,7 @@ yet; one milestone each:
       conformance outputs unchanged. Not done: (a) bodies are one
       `return` naming each parameter once; (b) `>` is still intrinsic,
       not `b < a` (that changes the run form, and an operator with a
-      stand-in limited to "has `<`" is still Niklas's choice); (c)
+      type parameter limited to "has `<`" is still Niklas's choice); (c)
       `entia check standard` still treats the folder as a program; (d)
       numbered X11 because a parallel thread took X10 (refinements).
 - [ ] X9 `Identity<Item>` as its own type, with the entity work (parked by

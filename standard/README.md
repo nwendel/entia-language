@@ -17,7 +17,7 @@ What is here:
 - `List` and `Option`, which take a type (`intrinsic type`);
 - the operators on `Int`, `Decimal` and `Bool`, one file each, named as
   in a program (`Int.plus.Int.entia`);
-- `=` and `<>` for every value, written with a stand-in type (`Item`);
+- `=` and `<>` for every value, written with a type parameter (`Item`);
 - the function `length(text: String): Int`, the number of characters
   (SPEC.md §7.23.7).
 

@@ -747,12 +747,12 @@ impl Statement {
     }
 }
 
-/// `Item: Type`: a stand-in type and its limit (SPEC.md §7.22.1).
+/// `Item: Type`: a type parameter and its limit (SPEC.md §7.22.1).
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct StandIn {
+pub struct TypeParameter {
     pub name: Name,
     pub limit: Name,
-    /// What the body knows of the type: a shape named after the stand-in,
+    /// What the body knows of the type: a shape named after the type parameter,
     /// without fields.
     pub unknown: Decl,
 }
@@ -768,8 +768,8 @@ pub struct Function {
     pub operator: Option<Name>,
     /// The word `intrinsic` before the declaration (SPEC.md §7.21).
     pub intrinsic: Option<Span>,
-    /// The stand-in types between `<` and `>` (SPEC.md §7.22).
-    pub stand_ins: Vec<StandIn>,
+    /// The type parameters between `<` and `>` (SPEC.md §7.22).
+    pub type_parameters: Vec<TypeParameter>,
     pub params: Vec<Param>,
     pub result: TypeRef,
     /// The `requires name: expression` lines (SPEC.md §7.19.2).
@@ -804,7 +804,7 @@ pub struct IntrinsicType {
     /// The word `intrinsic`.
     pub intrinsic: Span,
     pub name: Name,
-    pub stand_ins: Vec<StandIn>,
+    pub type_parameters: Vec<TypeParameter>,
 }
 
 pub fn lower(root: &SyntaxNode, text: &str) -> SourceFile {
@@ -850,7 +850,7 @@ pub fn lower(root: &SyntaxNode, text: &str) -> SourceFile {
                     Some(IntrinsicType {
                         intrinsic,
                         name: lower.name(&node, SyntaxKind::UpperName)?,
-                        stand_ins: lower.stand_ins(&node)?,
+                        type_parameters: lower.type_parameters(&node)?,
                     })
                 });
             }
@@ -1040,12 +1040,12 @@ impl Lower<'_> {
             },
             None => name,
         };
-        let stand_ins = self.stand_ins(node)?;
+        let type_parameters = self.type_parameters(node)?;
         let function = Function {
             name,
             operator,
             intrinsic,
-            stand_ins,
+            type_parameters,
             params,
             result,
             requires: Vec::new(),
@@ -1055,19 +1055,19 @@ impl Lower<'_> {
         self.function_members(node, function)
     }
 
-    fn stand_ins(&self, node: &SyntaxNode) -> Option<Vec<StandIn>> {
+    fn type_parameters(&self, node: &SyntaxNode) -> Option<Vec<TypeParameter>> {
         node.children()
-            .find(|n| n.kind() == SyntaxKind::StandIns)
+            .find(|n| n.kind() == SyntaxKind::TypeParameters)
             .map(|list| {
                 list.children()
-                    .filter(|n| n.kind() == SyntaxKind::StandIn)
+                    .filter(|n| n.kind() == SyntaxKind::TypeParameter)
                     .map(|n| {
                         let mut names = tokens(&n)
                             .filter(|t| t.kind() == SyntaxKind::UpperName)
                             .map(|t| self.token_name(&t));
                         let name = names.next()?;
                         let limit = names.next()?;
-                        Some(StandIn {
+                        Some(TypeParameter {
                             unknown: Decl {
                                 kind: DeclKind::Shape,
                                 intrinsic: None,

@@ -48,7 +48,7 @@ fn checker_with<'a>(library: &'static standard::Library) -> Checker<'a> {
         refine_sites: Vec::new(),
         invariants: Vec::new(),
         limits: HashMap::new(),
-        stand_ins: HashMap::new(),
+        type_parameters: HashMap::new(),
         witnessing: None,
         unusable: HashSet::new(),
         instances: Vec::new(),
@@ -187,27 +187,27 @@ struct Checker<'a> {
     refine_sites: Vec<(usize, usize)>,
     /// The typed invariants of the values (SPEC.md §7.19.1).
     invariants: Vec<run::Invariant>,
-    /// The stand-in types of the function whose header or body is being
+    /// The type parameters of the function whose header or body is being
     /// checked for every type they can stand for (SPEC.md §7.22.3): they
     /// are declared as shapes without fields meanwhile. `true` for the
     /// limit `Value`.
     limits: HashMap<String, bool>,
-    /// What the stand-in types stand for in the use of a function that is
+    /// What the type parameters stand for in the use of a function that is
     /// being typed (SPEC.md §7.22.5).
-    stand_ins: HashMap<String, core::Ty>,
-    /// The function with stand-in types whose body is being checked for
+    type_parameters: HashMap<String, core::Ty>,
+    /// The generic function whose body is being checked for
     /// every type.
     witnessing: Option<String>,
-    /// The functions with stand-in types that have a diagnostic: their
+    /// The generic functions that have a diagnostic: their
     /// uses are not typed.
     unusable: HashSet<String>,
-    /// The uses of functions with stand-in types, each with one list of
+    /// The uses of generic functions, each with one list of
     /// types: in the run form they follow the other functions, from
     /// `instance_base`.
     instances: Vec<functions::Instance>,
     instance_base: usize,
     /// The files are those of the standard library (SPEC.md §7.21):
-    /// `intrinsic`, `=` and `<>`, and operators with stand-in types are
+    /// `intrinsic`, `=` and `<>`, and generic operators are
     /// theirs to declare.
     standard: bool,
     out: Vec<Diagnostic>,

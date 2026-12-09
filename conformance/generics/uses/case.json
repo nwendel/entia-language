@@ -3,7 +3,7 @@
   "spec": [
     "7.22.4"
   ],
-  "description": "The arguments of a call say what each stand-in type stands for: two types for one, a shape, or nothing known are rejected.",
+  "description": "The arguments of a call say what each type parameter stands for: two types for one, a shape, or nothing known are rejected.",
   "verdict": "rejected",
   "diagnostics": [
     {

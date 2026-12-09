@@ -1,4 +1,4 @@
-# Stand-in types
+# Generics
 
 Functions written for types they do not name (SPEC.md §7.22).
 

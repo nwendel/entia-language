@@ -835,7 +835,7 @@ overloading" from 2026-12-08. **Implemented so far: X6**, operators on
 your own values (SPEC §7.20, `examples/operators`); see "X6 as built" at
 the end of this section. The standard library and `intrinsic` are
 implemented in a first part (SPEC §7.21; "X7 as built"). Everything else
-here is design only: the kind shapes, stand-in types, `Identity`.
+here is design only: the kind shapes, type parameters, `Identity`.
 Each point says who settled it. "Niklas" means he decided it; "Claude's
 pick" means it was shown to him and not objected to; "open" means not
 settled.
@@ -936,10 +936,10 @@ settled.
   `"="` is declared for `Value`, so entities and aggregates cannot be
   compared with it; compare keys or use a quantifier.
 
-**Stand-in types**
+**Generics**
 
-- **Functions with stand-in types are allowed in your own programs**, not
-  only in the standard library (Niklas, decided). A stand-in may be
+- **Generic functions are allowed in your own programs**, not
+  only in the standard library (Niklas, decided). A type parameter may be
   limited by a built-in shape or one of your own:
 
   ```
@@ -949,13 +949,13 @@ settled.
   ```
 
   Inside the body only what the limit promises can be used.
-- **A stand-in always states its limit** (Niklas, decided). There is no
+- **A type parameter always states its limit** (Niklas, decided). There is no
   bare `<Item>`; to accept anything, write `<Item: Type>`.
 - **Spelling: angle brackets, `<Item: Entity>`** (Claude's pick, used in
   every example; **open**, Niklas has not confirmed). It matches
   `List<String>`. Alternatives shown: `right: same as left` (cannot name a
   list's item type) and a `for any Item: Value` line before the function.
-- With stand-ins, "both sides are the same value type" is said in the
+- With type parameters, "both sides are the same value type" is said in the
   declaration:
 
   ```
@@ -1016,9 +1016,9 @@ settled.
 
 **Open**
 
-- Confirm angle brackets for stand-ins.
+- Confirm angle brackets for type parameters.
 - `List` for both values and entities, or a second name.
-- Values with stand-ins (`value Pair<Left: Value, Right: Value>`): follows
+- Values with type parameters (`value Pair<Left: Value, Right: Value>`): follows
   naturally, not asked for yet. A value can hold only values; to pair a
   value with an entity, hold the entity's `Identity<...>`.
 - The `Identity` mechanics above, and the name `Plain`.
@@ -1048,7 +1048,7 @@ chosen; each is cheap to change:
   `requires` and value invariants (actions and commands have no
   expressions yet).
 - **Steps agreed with Niklas** (PLAN X6 to X9): operators on own values
-  (done), the `standard` files with `intrinsic`, stand-in types, `Identity`.
+  (done), the `standard` files with `intrinsic`, type parameters, `Identity`.
   He parked `Identity` (2026-12-09): "right now I am focusing on functions and
   values".
 
@@ -1066,14 +1066,14 @@ chosen; each is cheap to change:
 - **The files do not drive the compiler yet.** It still types `1 + 2`
   from its own table. Reading the table from the files is worth doing
   when the folder also holds declarations with a body, which needs
-  stand-in types (X8). Also waiting for X8: `=`, `<>`, `List`, `Option`,
+  type parameters (X8). Also waiting for X8: `=`, `<>`, `List`, `Option`,
   and `>` derived from `<`.
 - **`intrinsic` in a program** is `E0256`. Declaring `+` for two `Int`s
   in a program is `E0200` and names the standard file.
 - **A `requires` block is allowed in an intrinsic** by the grammar (for a
   later division or indexing); none of today's files has one.
 
-**X8 as built (2026-12-09)** — stand-in types on functions (SPEC §7.22).
+**X8 as built (2026-12-09)** — type parameters on functions (SPEC §7.22).
 Niklas said "3" to the question whether angle brackets are the spelling,
 taken as yes to both the step and the brackets. Claude's picks:
 
@@ -1087,9 +1087,9 @@ taken as yes to both the step and the brackets. Claude's picks:
 - **A use is a function of its own** (`pick<Int>`), made by the checker,
   so nothing below the checker changed, as with operators in X6.
 - **Proved for every type by proving it for `String`**: the proofs know
-  nothing of a `String` but when two are equal, which is all a stand-in
-  type allows. Proof messages name the function as written (`pick`).
-- **What a stand-in stands for comes from the arguments.** `none` and
+  nothing of a `String` but when two are equal, which is all a type
+  parameter allows. Proof messages name the function as written (`pick`).
+- **What a type parameter stands for comes from the arguments.** `none` and
   `[]` alone do not say; there is no way to write the type at the call
   (`pick<Int>(...)` is not syntax). Add it if it is missed.
 - **Not for operators in a program yet**, so "`<` gives `>`" is still

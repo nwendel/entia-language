@@ -3,7 +3,7 @@
   "spec": [
     "7.22.3"
   ],
-  "description": "The body knows nothing of a stand-in type: no fields, no new value, no copy, no arithmetic; it is compared only with the limit Value, and given on only where that limit holds; a function calls itself with its own stand-in types only.",
+  "description": "The body knows nothing of a type parameter: no fields, no new value, no copy, no arithmetic; it is compared only with the limit Value, and given on only where that limit holds; a function calls itself with its own type parameters only.",
   "verdict": "rejected",
   "diagnostics": [
     {

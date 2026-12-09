@@ -1291,7 +1291,7 @@ pub fn prove(program: &Program) -> Vec<Diagnostic> {
         prove_subject(program, &subject, &mut out);
     }
     out.sort_by(|a, b| (&a.file, a.span.start).cmp(&(&b.file, b.span.start)));
-    // A function with stand-in types is proved once for each list of
+    // A generic function is proved once for each list of
     // types it is used with (SPEC.md §7.22.6): what does not hold in
     // several of them is reported once.
     out.dedup_by(|b, a| {

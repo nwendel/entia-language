@@ -6,7 +6,7 @@
     "7.22.4",
     "7.22.5"
   ],
-  "description": "Functions with stand-in types are used with values, strings, integers and lists; each use is typed and run with the types its arguments give; a function calls itself with its own stand-in types.",
+  "description": "Generic functions are used with values, strings, integers and lists; each use is typed and run with the types its arguments give; a function calls itself with its own type parameters.",
   "verdict": "accepted",
   "diagnostics": [],
   "run": [
