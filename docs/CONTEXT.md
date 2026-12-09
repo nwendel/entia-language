@@ -883,7 +883,14 @@ settled.
 
 - **The standard library declares every built-in type, operator and
   function in Entia** (Niklas's idea), so everything usable is listed in
-  one readable place.
+  one readable place. **It is called `standard`** (Niklas, decided): a
+  group and folder of that name, one file per thing (`standard/Int.entia`),
+  always available without naming it. Not `std` (no abbreviations), not
+  `core` (that is the proven Core language).
+- **The less that is intrinsic the better.** The standard library is a
+  small intrinsic core plus regular Entia built on it (`"<>"` is
+  `not (left = right)`, `">"` is `b < a`), which is checked and proved
+  like any program.
 - **`intrinsic` goes first, before the declaration** (Niklas, decided;
   he first chose "in the body" and then changed it). It means the
   compiler supplies what would normally stand between the braces. The
