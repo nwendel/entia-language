@@ -1,0 +1,4 @@
+function asInt(n: Small): Int {
+    let wider := widen(n)
+    return wider - 1
+}

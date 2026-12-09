@@ -1,0 +1,6 @@
+function firstOr(x: Option<PositiveInt>): Int {
+    if x = none {
+        return 0
+    }
+    return 1
+}

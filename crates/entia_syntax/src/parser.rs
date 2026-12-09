@@ -792,6 +792,12 @@ impl Parser<'_> {
             }
             _ => self.error_unexpected("an UpperName"),
         }
+        // `refines` is a word with this meaning only here, after the name
+        // of a value (SPEC.md §7.23).
+        if kind == SyntaxKind::ValueDecl && self.at_marker("refines") {
+            self.bump();
+            type_ref(self);
+        }
         // Resume normal mode for the body.
         if let Some(scope) = self.scopes.last_mut() {
             scope.failed = false;
@@ -2392,7 +2398,9 @@ fn primary(p: &mut Parser<'_>) {
             expressions(p, TokenKind::RightParen, "`,` or `)`");
             p.finish_node();
         }
-        Some(TokenKind::LowerName) => {
+        // `value` names the value itself in the rules of a refinement
+        // (SPEC.md §7.23.2).
+        Some(TokenKind::LowerName | TokenKind::Keyword(Keyword::Value)) => {
             p.start_node(SyntaxKind::NameExpr);
             p.bump();
             p.finish_node();

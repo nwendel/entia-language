@@ -1,0 +1,5 @@
+value LargeMoney refines Money {
+    invariants {
+        large: value.amount >= 1000
+    }
+}

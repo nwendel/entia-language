@@ -1,0 +1,6 @@
+function atLeastOne(n: Int): PositiveInt {
+    if n > 0 {
+        return n
+    }
+    return 1
+}

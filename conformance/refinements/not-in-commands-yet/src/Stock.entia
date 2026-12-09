@@ -1,0 +1,3 @@
+aggregate Stock {
+    count: PositiveInt
+}

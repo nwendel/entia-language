@@ -1,0 +1,20 @@
+{
+  "milestone": "X10",
+  "spec": [
+    "7.23.7"
+  ],
+  "description": "`length` counts characters, not bytes; a text written in the program has its length known to the prover, and one that comes in is a refinement of `String` only after a check.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "lengths",
+      "trace": false,
+      "output": {
+        "function": "lengths",
+        "result": "ok",
+        "value": 503
+      }
+    }
+  ]
+}

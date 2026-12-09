@@ -1,0 +1,47 @@
+{
+  "milestone": "X10",
+  "spec": [
+    "7.23.3",
+    "7.23.7"
+  ],
+  "description": "Where a base becomes a refinement and the rule can be false, that is `E0310`, naming the rule and the refinement, with example values; also for a text longer than a refinement of `String` allows. There is no check at run time instead.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "fromInt.entia",
+      "line": 2,
+      "column": 12
+    },
+    {
+      "code": "E0310",
+      "file": "lower.entia",
+      "line": 2,
+      "column": 12
+    },
+    {
+      "code": "E0310",
+      "file": "pass.entia",
+      "line": 2,
+      "column": 18
+    },
+    {
+      "code": "E0310",
+      "file": "shorten.entia",
+      "line": 2,
+      "column": 12
+    },
+    {
+      "code": "E0310",
+      "file": "tooLong.entia",
+      "line": 2,
+      "column": 12
+    },
+    {
+      "code": "E0310",
+      "file": "zero.entia",
+      "line": 2,
+      "column": 12
+    }
+  ]
+}

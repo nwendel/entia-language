@@ -1,0 +1,8 @@
+function boxes(): Int {
+    let box := Box {
+        count := 3
+        label := "three"
+    }
+    let counts := [box.count, 2]
+    return box.count + 1
+}

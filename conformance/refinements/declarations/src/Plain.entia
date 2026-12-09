@@ -1,0 +1,7 @@
+value Plain {
+    count: Int
+
+    invariants {
+        positive: value > 0
+    }
+}

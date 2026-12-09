@@ -137,7 +137,8 @@ declaration   = value_decl | entity_decl | aggregate_decl | action_decl
    or function_decl has an empty block. X8: there also
    "intrinsic" "type" UpperName stand_ins "{" "}". *)
 
-value_decl    = "value" UpperName "{" { value_member NL } "}" ;
+value_decl    = "value" UpperName [ "refines" type ]           (* refines: X10, §7.23 *)
+                "{" { value_member NL } "}" ;
 value_member  = field
               | "invariants" "{" value_rule NL { value_rule NL } "}" ;  (* X3, §7.19.1 *)
 value_rule    = lowerName ":" expression ;
@@ -1779,6 +1780,114 @@ of what it calls, and that it ends (§7.19.6) are proved for every type. A
 diagnostic of a proof names the function as declared (`pick`, also in
 `rule.of`), and one that several uses share is reported once.
 
+7.23 **Refinements (decided 2026-12-09, X10).** A **refinement** is a
+value that *is* another value with rules added: every `PositiveInt` is an
+`Int`. It is declared with the word `refines` after its name, and its
+rules read the value itself as `value`:
+
+```entia
+// shared/PositiveInt.entia
+value PositiveInt refines Int {
+    invariants {
+        isPositive: value > 0
+    }
+}
+
+// shared/LargeMoney.entia
+value LargeMoney refines Money {
+    invariants {
+        large: value.amount >= 1000
+    }
+}
+```
+
+A refinement is for "is a". For "has a", a value with its own fields
+(`value Sku { code: String }`) stays the way: a `Sku` is not a `String`
+and does not fit where one is expected (CONTEXT "Values").
+
+7.23.1 **Declaration.** `refines` is a word only after the name of a
+value (§2); elsewhere it is a name. The **base** after it is a value: a
+built-in one (`Bool`, `Int`, `Decimal`, `String`, `Date`, `Instant`), a
+value of the program, or another refinement. A `List`, an `Option`, a
+shape, an entity or an aggregate as the base is `E0260
+invalid-refinement`, at the base; a field in a refinement is `E0260` at
+the field: a refinement has no fields of its own. Refinements that refine
+each other in a cycle, also through the fields of a value, are `E0208`
+(§5.3). The `invariants` block is optional; a refinement without it is
+another name for its base.
+
+7.23.2 **Rules.** The rules of a refinement are written as the
+invariants of a value (§7.19.1); their only name is `value`, the value
+itself, with its base's type (`E0240` for another name). `value` is a
+name only there. The **rules of a refinement** `R` are its own rules and
+those of its base when the base is a refinement too; a value of type `R`
+is **valid** when it is valid as its base and all of `R`'s own rules are
+true of it.
+
+7.23.3 **Where a refinement fits.** Where the place of an expression says
+its type (§7.17.5):
+
+- a refinement fits wherever its base fits, as it is, also inside a
+  `List` or an `Option` (`List<PositiveInt>` fits `List<Int>`);
+- an expression of the base type, or of a type that fits the base, fits
+  where the refinement is expected, and that place is an **obligation**
+  (§7.19.3): every own rule of each refinement between the type found and
+  the refinement, of the value there. A literal and built-in arithmetic
+  are read as the base first (`return 0` in a function with the result
+  `PositiveInt` is the obligation `0 > 0`). Inside a `List` or an
+  `Option` only literals become a refinement this way;
+- `Name { ... }` of a refinement of a value builds the base with these
+  fields and is an obligation of the refinement's rules; for a
+  refinement of a built-in type it is `E0226`, at the name;
+- `a with { ... }` of a refinement is the refinement again, and an
+  obligation of its rules for the copy;
+- `.field` of a refinement of a value reads the base's field; a refinement
+  of a value fits a shape as its base does (§7.18.3).
+
+An obligation of a refinement that can be false is `E0310`, naming the
+rule and the refinement (`the invariant isPositive of PositiveInt does
+not hold here when n = 0`), at the expression; one neither proved nor
+shown false is `E0311`.
+
+7.23.4 **Operators come from the base.** An operand of a built-in
+operator or of an operator of the program (§7.20.4) is matched as its
+base, and the result has the operator's result type: `n + n` of two
+`PositiveInt` is an `Int`, which becomes a `PositiveInt` only where the
+place asks for one and the obligation is proved. For `=`, `<>` and a
+comparison, the other side is read as the base. An operator with a
+refinement as a parameter type is `E0254`, at the type.
+
+7.23.5 **What is known.** In the proofs of §7.19.3 a parameter, a field
+or anything else of a refinement type is valid (§7.23.2): its rules are
+facts, as the invariants of a value are.
+
+7.23.6 **When the program runs** a refinement is its base. Core (§11)
+and the run form (§11.3) have the base wherever a refinement is named, and
+nothing is checked at run time: the rules are proved when the program is
+checked.
+
+7.23.7 **`length`.** The standard library declares the function
+`length(text: String): Int`, the number of characters (Unicode scalar
+values) of a text, so that a refinement of `String` can bound it:
+
+```entia
+value ShortText refines String {
+    invariants {
+        short: length(value) <= 80
+    }
+}
+```
+
+A program cannot declare a function named `length` (`E0200`, §7.21.3).
+In the proofs, the length of a text written in the program is its number
+of characters, and every length is at least 0; nothing else is known of
+the length of a text that comes in.
+
+7.23.8 **Limits of this milestone.** A command cannot give a refinement
+from a literal (`E0900`, construct `refinement in a command`, at the
+literal), as for a value with invariants (§7.19.5). Text outside the program is not checked against a
+refinement yet (PLAN.md X3 (e)).
+
 ## 8. Formatting
 
 8.1 `entia format [<path>...]` rewrites each `.entia` file (directories are
@@ -1883,7 +1992,8 @@ name) are `E0900` as well (§7.13.1, §7.13.2); such a call is not checked.
 E5 reserves, with these construct names: `assign key` and `assign owned list` (§7.14.3), `more than 8 entity tags`
 (§7.14.7), `call in if` and `expression` (a condition on data, §7.14.6),
 and `fail in new` (§7.15.2). W1 reserves `command parameters` (§7.16.1).
-X3 reserves `value with invariants in a command` (§7.19.5). X1 reserves `ordering` (`<`, `<=`, `>`, `>=` on `String`, `Date` and
+X3 reserves `value with invariants in a command` (§7.19.5). X10 reserves
+`refinement in a command` (§7.23.8). X1 reserves `ordering` (`<`, `<=`, `>`, `>=` on `String`, `Date` and
 `Instant`, §7.17.5). X6 reserves `operator on a list or an option`
 (§7.20.3). X8 reserves `stand-in type limited to an entity`, `operator
 with stand-in types` and `call of itself with other types` (§7.22).
@@ -2030,6 +2140,7 @@ report new diagnostics (for example `E0300` with a different path, §7.12.6).
 | E0256 | intrinsic-outside-standard | 7.21.2 | X7 |
 | E0257 | unknown-limit | 7.22.1 | X8 |
 | E0258 | stand-in-not-in-parameters | 7.22.2 | X8 |
+| E0260 | invalid-refinement | 7.23.1 | X10 |
 | E0300 | invariant-violated | 7.8 | E2 |
 | E0310 | rule-broken | 7.19.3 | X3 |
 | E0311 | cannot-prove | 7.19.3 | X3 |

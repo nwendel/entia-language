@@ -61,6 +61,8 @@ inductive Expr where
   | order (op : OrderOp) (dec : Bool) (left right : Expr)
   | equal (left right : Expr)
   | not (e : Expr)
+  /-- The number of characters of a text (SPEC §7.23.7). -/
+  | length (e : Expr)
   | and (left right : Expr)
   | or (left right : Expr)
   | implies (left right : Expr)
@@ -248,6 +250,10 @@ def eval (call : Nat → List Value → Except Failure Value) (params lets : Lis
   | .not e => do
     match ← eval call params lets e with
     | .bool b => return .bool (!b)
+    | _ => .error stuck
+  | .length e => do
+    match ← eval call params lets e with
+    | .text s => return .int s.length
     | _ => .error stuck
   -- The right side is not evaluated when the left side decides.
   | .and left right => do

@@ -1103,6 +1103,66 @@ taken as yes to both the step and the brackets. Claude's picks:
 - **Decided by Niklas the same day:** the type is `Identity<Item>` and
   the field word `identity` (see Keys above); not implemented.
 
+### Refinements: `refines` (decided 2026-12-09, implemented in X10)
+
+Niklas asked for "type specializations" and chose the word: `value
+PositiveInt refines Int { invariants { isPositive: value > 0 } }`. SPEC
+§7.23, `examples/refinements`.
+
+Decided with Niklas (thread "Add refinement types with refines" and the
+project chat):
+
+- **"Is a" versus "has a".** A refinement *is* its base: a `PositiveInt`
+  goes anywhere an `Int` goes. A value with fields *has* what is in it: a
+  `Sku` has a `String` and is not one, so it never fits where a `String`
+  is expected. The 2026-12-08 rule "one-field values stay normal values"
+  stands for "has a"; `refines` is the "is a" form, not a wrapper.
+- **`refines`, not `:`**, because `:` already means "has type".
+- **Only rules, no fields** (an error if fields are given), and the rules
+  read the value as `value`.
+- **Only for values**: the base is a built-in value, a value of the
+  program (`value LargeMoney refines Money`) or another refinement; never
+  an entity or an aggregate, whose rules are invariants and states.
+- **Base to refinement only where it is proved**, like `requires`: `return
+  n` with `n: Int` in a function returning `PositiveInt` is a build error
+  unless the prover shows `n > 0` there (after `if n > 0`, say). No check
+  at run time.
+- **Operators come from the base**, and the result is the base type: `n +
+  n` is an `Int`, and becomes a `PositiveInt` only where one is asked for
+  and the proof goes through.
+- **A refined `String` with a maximum length** (Niklas's question): a
+  plain `String` given where a `ShortText` is expected is proved or
+  rejected the same way. For this the standard library got `length(text:
+  String): Int` (`standard/length.entia`), written as a call, not
+  `text.length`, since only values have fields.
+
+Claude's picks (mechanics, each cheap to change):
+
+- **At run time a refinement is its base.** Core, the run form, the code
+  generator and the Lean executor never see one; the checker keeps the
+  refined types on the side for the prover. So no new Lean obligation
+  beyond `length`.
+- **Where a base becomes a refinement**, the checker marks the place and
+  the prover proves each own rule of each refinement in between
+  (`E0310`/`E0311` name the rule and the refinement). A parameter, field
+  or result of a refinement type gives its rules as facts.
+- `PositiveInt { }` is an error; `LargeMoney { amount := ..., currency :=
+  ... }` builds a `Money` and proves `large`; `m with { ... }` of a
+  `LargeMoney` is a `LargeMoney` again, proved for the copy.
+- Inside a `List` or an `Option` a refinement widens freely
+  (`List<PositiveInt>` fits `List<Int>`); narrowing there works only for
+  literals (`[1, 2]` as `List<PositiveInt>`).
+- An operator cannot be declared with a refinement parameter (`E0254`):
+  operators come from the base. `PositiveInt.plus.PositiveInt` would also
+  change what `+` on two `Int`s means.
+- New code `E0260 invalid-refinement` (fields, or a base that is not a
+  value); refinements in a cycle are `E0208`; a command literal for a
+  refinement is `E0900` (`refinement in a command`), as for values with
+  invariants.
+- `length` counts Unicode characters. The prover treats it as a function
+  of the text that is at least 0 and known for texts written in the
+  program.
+
 ## Permissions and identity
 
 - Permission-based, never role-based in code. Permissions are declarations

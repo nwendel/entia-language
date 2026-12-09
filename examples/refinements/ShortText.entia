@@ -1,0 +1,5 @@
+value ShortText refines String {
+    invariants {
+        short: length(value) <= 20
+    }
+}

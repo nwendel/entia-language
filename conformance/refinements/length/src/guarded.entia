@@ -1,0 +1,6 @@
+function guarded(text: String): ShortText {
+    if length(text) <= 3 {
+        return text
+    }
+    return ""
+}

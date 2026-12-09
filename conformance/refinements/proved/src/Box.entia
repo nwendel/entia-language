@@ -1,0 +1,4 @@
+value Box {
+    count: PositiveInt
+    label: String
+}

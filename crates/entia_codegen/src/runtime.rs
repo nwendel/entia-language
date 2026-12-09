@@ -25,7 +25,8 @@ pub const DEC_ADD: u32 = 16;
 pub const DEC_MUL: u32 = 17;
 pub const DEC_NEG: u32 = 18;
 pub const DEC_CMP: u32 = 19;
-pub const COUNT: u32 = 20;
+pub const TEXT_LEN: u32 = 20;
+pub const COUNT: u32 = 21;
 
 const ARR: u32 = 0;
 const LEN: u32 = 1;
@@ -601,6 +602,30 @@ pub fn functions() -> Vec<(&'static str, Vec<ValType>, Vec<ValType>, Fb)> {
     out.push(("out", vec![buf], vec![i32t], f));
 
     decimals(&mut out);
+
+    // text_len(s): the number of characters of the UTF-8 text s, the
+    // bytes that do not continue a character (SPEC.md §7.23.7).
+    let mut f = Fb::new(1);
+    let i = f.local(i32t);
+    let n = f.local(i32t);
+    let count = f.local(i32t);
+    f.ops([I::LocalGet(0), I::ArrayLen, I::LocalSet(n)]);
+    count_loop(&mut f, i, n, |f| {
+        f.ops([
+            I::LocalGet(0),
+            I::LocalGet(i),
+            I::ArrayGetU(BYTES),
+            I::I32Const(0xC0),
+            I::I32And,
+            I::I32Const(0x80),
+            I::I32Ne,
+            I::LocalGet(count),
+            I::I32Add,
+            I::LocalSet(count),
+        ]);
+    });
+    f.ops([I::LocalGet(count), I::I64ExtendI32U]);
+    out.push(("text_len", vec![bytes], vec![ValType::I64], f));
 
     debug_assert_eq!(out.len(), COUNT as usize);
     out

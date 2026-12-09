@@ -1,0 +1,6 @@
+function large(): LargeMoney {
+    return LargeMoney {
+        amount := 1500
+        currency := "EUR"
+    }
+}

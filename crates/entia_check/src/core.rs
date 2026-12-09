@@ -27,6 +27,43 @@ pub enum Ty {
     ValueRef(std::string::String),
     EntityRef(std::string::String),
     AggregateRef(std::string::String),
+    /// A refinement (SPEC.md §7.23): its base with rules. Only the checker
+    /// and the proofs see it; Core and the run form have the base.
+    Refined {
+        name: std::string::String,
+        base: Box<Ty>,
+    },
+}
+
+impl Ty {
+    /// The type with every refinement replaced by its base: what the
+    /// program has when it runs (SPEC.md §7.23.6).
+    pub fn erased(&self) -> Ty {
+        match self {
+            Ty::Refined { base, .. } => base.erased(),
+            Ty::List(inner) => Ty::List(Box::new(inner.erased())),
+            Ty::Option(inner) => Ty::Option(Box::new(inner.erased())),
+            other => other.clone(),
+        }
+    }
+
+    /// The type without the refinements on top of it: `Int` for a
+    /// `PositiveInt`, `Money` for a refinement of `Money`.
+    pub fn plain(&self) -> &Ty {
+        match self {
+            Ty::Refined { base, .. } => base.plain(),
+            other => other,
+        }
+    }
+}
+
+/// A refinement: a value declared `value Name refines Base` (SPEC.md
+/// §7.23). Not part of Core; the run form lists them for the proofs, with
+/// the base as the checker has it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Refinement {
+    pub name: String,
+    pub base: Ty,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -256,6 +293,10 @@ pub fn elaborate(files: &[File<'_>]) -> Elaborated {
             continue;
         };
         let name = decl.name.as_ref().expect("accepted program").text.clone();
+        // A refinement is not part of Core (SPEC.md §7.23.6).
+        if decl.refines.is_some() {
+            continue;
+        }
         let fields = fields(&declared, &decl.fields);
         match decl.kind {
             DeclKind::Value => out.program.values.push(ValueDecl { name, fields }),
@@ -325,10 +366,14 @@ pub(crate) fn ty(declared: &Declared<'_>, t: &TypeRef) -> Ty {
         "Instant" => Ty::Instant,
         "List" => Ty::List(arg()),
         "Option" => Ty::Option(arg()),
-        name => match declared.get(name).map(|(_, d)| d.kind) {
-            Some(DeclKind::Value | DeclKind::Shape) => Ty::ValueRef(name.to_string()),
-            Some(DeclKind::Entity) => Ty::EntityRef(name.to_string()),
-            Some(DeclKind::Aggregate) => Ty::AggregateRef(name.to_string()),
+        name => match declared.get(name).map(|(_, d)| (d.kind, d)) {
+            // Core has no refinements: one is its base (SPEC.md §7.23.6).
+            Some((DeclKind::Value, d)) if d.refines.is_some() => {
+                ty(declared, d.refines.as_ref().expect("a refinement"))
+            }
+            Some((DeclKind::Value | DeclKind::Shape, _)) => Ty::ValueRef(name.to_string()),
+            Some((DeclKind::Entity, _)) => Ty::EntityRef(name.to_string()),
+            Some((DeclKind::Aggregate, _)) => Ty::AggregateRef(name.to_string()),
             None => panic!("unresolved type `{name}` in an accepted program"),
         },
     }

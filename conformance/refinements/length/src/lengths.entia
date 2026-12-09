@@ -1,0 +1,3 @@
+function lengths(): Int {
+    return length("héllo") * 100 + length(guarded("toolong")) * 10 + length(fixed())
+}

@@ -1,0 +1,3 @@
+function built(): PositiveInt {
+    return PositiveInt { }
+}

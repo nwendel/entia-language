@@ -1,0 +1,3 @@
+function shorten(text: String): ShortText {
+    return text
+}

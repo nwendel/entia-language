@@ -1,0 +1,3 @@
+function raise(m: LargeMoney): LargeMoney {
+    return m with { amount := m.amount + 1 }
+}

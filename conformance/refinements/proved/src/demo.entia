@@ -1,0 +1,3 @@
+function demo(): Int {
+    return double(atLeastOne(5)) + asInt(3) + boxes()
+}

@@ -1,0 +1,4 @@
+value Line {
+    title: ShortText
+    quantity: PositiveInt
+}

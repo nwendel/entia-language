@@ -1,0 +1,67 @@
+{
+  "milestone": "X10",
+  "spec": [
+    "7.23.1",
+    "7.23.2",
+    "7.23.4",
+    "7.23.7"
+  ],
+  "description": "A refinement has no fields and refines a value (not a list, an option or a shape); refinements cannot be each other's base; `value` is a name only in a refinement's rules; `PositiveInt { }` is not a way to make one; an operator is not declared for a refinement; `length` belongs to the standard library.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0260",
+      "file": "Many.entia",
+      "line": 1,
+      "column": 20
+    },
+    {
+      "code": "E0260",
+      "file": "OfShape.entia",
+      "line": 1,
+      "column": 23
+    },
+    {
+      "code": "E0208",
+      "file": "Ping.entia",
+      "line": 1,
+      "column": 7
+    },
+    {
+      "code": "E0240",
+      "file": "Plain.entia",
+      "line": 5,
+      "column": 19
+    },
+    {
+      "code": "E0254",
+      "file": "PositiveInt.plus.PositiveInt.entia",
+      "line": 1,
+      "column": 17
+    },
+    {
+      "code": "E0254",
+      "file": "PositiveInt.plus.PositiveInt.entia",
+      "line": 1,
+      "column": 33
+    },
+    {
+      "code": "E0260",
+      "file": "WithField.entia",
+      "line": 2,
+      "column": 5
+    },
+    {
+      "code": "E0226",
+      "file": "built.entia",
+      "line": 2,
+      "column": 12
+    },
+    {
+      "code": "E0200",
+      "file": "length.entia",
+      "line": 1,
+      "column": 10
+    }
+  ]
+}

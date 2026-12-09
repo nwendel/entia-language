@@ -1,0 +1,3 @@
+function fromInt(n: Int): PositiveInt {
+    return n
+}

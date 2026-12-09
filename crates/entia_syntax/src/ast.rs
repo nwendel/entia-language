@@ -194,8 +194,10 @@ pub struct Decl {
     pub transitions: Vec<TransitionsBlock>,
     pub invariants: Vec<Invariant>,
     /// The invariants of a value: expressions over its fields (SPEC.md
-    /// §7.19.1).
+    /// §7.19.1), or over `value` in a refinement (SPEC.md §7.23).
     pub value_invariants: Vec<ValueInvariant>,
+    /// `refines Base` after the name of a value (SPEC.md §7.23).
+    pub refines: Option<TypeRef>,
     /// Some member had a syntax error and was dropped.
     pub has_broken_members: bool,
 }
@@ -938,6 +940,10 @@ impl Lower<'_> {
             transitions: Vec::new(),
             invariants: Vec::new(),
             value_invariants: Vec::new(),
+            refines: node
+                .children()
+                .find(|n| n.kind() == SyntaxKind::Type)
+                .and_then(|n| self.type_ref(&n)),
             has_broken_members: false,
         };
         // The rules of an `invariants` block are members like the others.
@@ -1071,6 +1077,7 @@ impl Lower<'_> {
                                 transitions: Vec::new(),
                                 invariants: Vec::new(),
                                 value_invariants: Vec::new(),
+                                refines: None,
                                 has_broken_members: false,
                             },
                             name,

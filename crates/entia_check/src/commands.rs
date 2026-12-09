@@ -442,6 +442,24 @@ impl<'a> Checker<'a> {
         lets: &Lets<'a>,
     ) {
         let type_name = expected.name.text.as_str();
+        // A refinement's rules are proved, and a command cannot prove yet
+        // (SPEC.md §7.23.8).
+        if self
+            .declared
+            .get(type_name)
+            .is_some_and(|d| d.decl.refines.is_some())
+        {
+            self.report(
+                Diagnostic::new(
+                    Code::NotYetSupported,
+                    path,
+                    literal.span,
+                    format!("`{type_name}` is a refinement; a command cannot prove its rules yet"),
+                )
+                .with_found("refinement in a command"),
+            );
+            return;
+        }
         let argument = || match expected.args.as_deref() {
             Some([one]) => Some(one),
             _ => None,

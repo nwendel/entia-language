@@ -1,0 +1,3 @@
+function widen(n: Small): PositiveInt {
+    return n
+}

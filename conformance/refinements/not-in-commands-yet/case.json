@@ -1,0 +1,16 @@
+{
+  "milestone": "X10",
+  "spec": [
+    "7.23.8"
+  ],
+  "description": "A command cannot give a refinement from a literal yet.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0900",
+      "file": "demo.entia",
+      "line": 2,
+      "column": 29
+    }
+  ]
+}

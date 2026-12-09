@@ -1,0 +1,6 @@
+function fromMoney(m: Money): Decimal {
+    if m.amount >= 1000 {
+        return raise(m).amount
+    }
+    return m.amount
+}

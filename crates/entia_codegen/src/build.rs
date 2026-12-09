@@ -440,6 +440,7 @@ impl Gen<'_> {
     /// The WebAssembly type that holds a value of an Entia type.
     fn rep(&mut self, ty: &Ty) -> ValType {
         match ty {
+            Ty::Refined { .. } => unreachable!("the run form has no refinements (SPEC.md §7.23.6)"),
             Ty::Bool => ValType::I32,
             Ty::Int | Ty::AggregateRef(_) => ValType::I64,
             Ty::Decimal | Ty::String | Ty::Date | Ty::Instant => rf(BYTES),
@@ -730,6 +731,7 @@ impl Gen<'_> {
     fn json(&mut self, ty: &Ty) -> Fb {
         let mut f = Fb::new(2);
         match ty {
+            Ty::Refined { .. } => unreachable!("the run form has no refinements (SPEC.md §7.23.6)"),
             Ty::Bool => {
                 f.ops([I::LocalGet(1), I::If(BlockType::Empty)]);
                 self.put(&mut f, 0, "true");
@@ -803,6 +805,7 @@ impl Gen<'_> {
     fn eq(&mut self, ty: &Ty) -> Fb {
         let mut f = Fb::new(2);
         match ty {
+            Ty::Refined { .. } => unreachable!("the run form has no refinements (SPEC.md §7.23.6)"),
             Ty::Bool => f.ops([I::LocalGet(0), I::LocalGet(1), I::I32Eq]),
             Ty::Int | Ty::AggregateRef(_) => f.ops([I::LocalGet(0), I::LocalGet(1), I::I64Eq]),
             Ty::List(element) => {
@@ -1920,6 +1923,7 @@ impl Gen<'_> {
     /// where nothing reads it.
     fn placeholder(&self, ty: &Ty) -> Expr {
         match ty {
+            Ty::Refined { .. } => unreachable!("the run form has no refinements (SPEC.md §7.23.6)"),
             Ty::Bool => Expr::Bool(false),
             Ty::Int | Ty::AggregateRef(_) => Expr::Int(0),
             Ty::Decimal => Expr::Dec("0".to_string()),
@@ -2054,7 +2058,7 @@ impl Gen<'_> {
             | Expr::And(..)
             | Expr::Or(..)
             | Expr::Implies(..) => Ty::Bool,
-            Expr::Int(_) => Ty::Int,
+            Expr::Int(_) | Expr::Length(_) => Ty::Int,
             Expr::Text(_) => Ty::String,
             Expr::Dec(_) => Ty::Decimal,
             Expr::None { of } => Ty::Option(Box::new(of.clone())),
@@ -2311,6 +2315,10 @@ impl Gen<'_> {
             Expr::Not(of) => {
                 self.expr(f, function, lets, of);
                 f.op(I::I32Eqz);
+            }
+            Expr::Length(of) => {
+                self.expr(f, function, lets, of);
+                f.op(I::Call(rt::TEXT_LEN));
             }
             // The right side is not evaluated when the left side decides.
             Expr::And(left, right) => {

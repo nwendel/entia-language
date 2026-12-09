@@ -146,7 +146,8 @@ fn typed_calls(e: &Expr, out: &mut Vec<usize>) {
         | Expr::At { of, .. }
         | Expr::Field { of, .. }
         | Expr::Neg { of, .. }
-        | Expr::Not(of) => typed_calls(of, out),
+        | Expr::Not(of)
+        | Expr::Length(of) => typed_calls(of, out),
         Expr::List { items, .. } => items.iter().for_each(|i| typed_calls(i, out)),
         Expr::Record { fields, .. } => fields.iter().for_each(|f| typed_calls(f, out)),
         Expr::With { base, fields, .. } => {
@@ -252,6 +253,7 @@ pub(crate) fn ty_text(ty: &Ty) -> String {
         Ty::List(element) => format!("List<{}>", ty_text(element)),
         Ty::Option(inner) => format!("Option<{}>", ty_text(inner)),
         Ty::ValueRef(name) | Ty::EntityRef(name) | Ty::AggregateRef(name) => name.clone(),
+        Ty::Refined { name, .. } => name.clone(),
     }
 }
 
@@ -360,7 +362,14 @@ impl<'a> Checker<'a> {
             "List" => arg().map(Ty::List),
             "Option" => arg().map(Ty::Option),
             name => {
-                let kind = self.declared.get(name)?.kind;
+                let declared = self.declared.get(name)?;
+                if declared.kind == DeclKind::Value && declared.decl.refines.is_some() {
+                    return plain(Ty::Refined {
+                        name: name.to_string(),
+                        base: Box::new(self.refined_base(name)?),
+                    });
+                }
+                let kind = declared.kind;
                 plain(match kind {
                     DeclKind::Value | DeclKind::Shape => Ty::ValueRef(name.to_string()),
                     DeclKind::Entity => Ty::EntityRef(name.to_string()),
@@ -368,6 +377,75 @@ impl<'a> Checker<'a> {
                 })
             }
         }
+    }
+
+    /// The base of a refinement, as a type (SPEC.md §7.23.1); `None` when
+    /// it is not a value or the refinements refine each other in a cycle
+    /// (reported where they are declared).
+    pub(crate) fn refined_base(&self, name: &str) -> Option<Ty> {
+        let base = self.declared.get(name)?.decl.refines.as_ref()?;
+        let mut seen = vec![name];
+        let mut next = base;
+        while let Some(declared) = self.declared.get(next.name.text.as_str())
+            && let Some(further) = &declared.decl.refines
+        {
+            if seen.contains(&next.name.text.as_str()) {
+                return None;
+            }
+            seen.push(&next.name.text);
+            next = further;
+        }
+        match self.resolve(base)? {
+            Ty::List(_) | Ty::Option(_) | Ty::EntityRef(_) | Ty::AggregateRef(_) => None,
+            Ty::ValueRef(name) if self.is_shape(&name) => None,
+            ty => Some(ty),
+        }
+    }
+
+    /// The index of a refinement among the program's refinements.
+    fn refinement_index(&self, name: &str) -> usize {
+        self.refinement_order
+            .iter()
+            .position(|r| *r == name)
+            .unwrap_or(0)
+    }
+
+    /// The refinements an expression of type `found` must be proved to
+    /// meet to have the type `target`, outermost last; `None` when it
+    /// cannot have that type (SPEC.md §7.23.3). A refinement fits where
+    /// its base does, also inside a `List` or an `Option`; a base becomes
+    /// a refinement where its rules are proved.
+    fn narrowing(&self, found: &Ty, target: &Ty) -> Option<Vec<usize>> {
+        fn widens(found: &Ty, target: &Ty) -> bool {
+            found == target
+                || match (found, target) {
+                    (Ty::Refined { base, .. }, _) => widens(base, target),
+                    (Ty::List(a), Ty::List(b)) | (Ty::Option(a), Ty::Option(b)) => widens(a, b),
+                    _ => false,
+                }
+        }
+        if widens(found, target) {
+            return Some(Vec::new());
+        }
+        let Ty::Refined { name, base } = target else {
+            return None;
+        };
+        let mut steps = self.narrowing(found, base)?;
+        steps.push(self.refinement_index(name));
+        Some(steps)
+    }
+
+    /// Marks `of` as the places where it is proved to meet each of these
+    /// refinements (SPEC.md §7.23.3).
+    fn refine(&mut self, span: Span, mut of: Expr, steps: Vec<usize>) -> Expr {
+        for refinement in steps {
+            of = self.at(span, of);
+            let Expr::At { site, .. } = &of else {
+                unreachable!("`at` marks a place");
+            };
+            self.refine_sites.push((*site, refinement));
+        }
+        of
     }
 
     /// The index of a value among the program's values, in path order.
@@ -411,11 +489,12 @@ impl<'a> Checker<'a> {
             return Typed::failed();
         };
         let wanted = Ty::ValueRef(shape.to_string());
-        if *found == wanted {
+        if *found.plain() == wanted {
             return typed;
         }
         let expected = format!("a value that fits the shape `{shape}`");
-        let Ty::ValueRef(name) = found else {
+        // A refinement of a value fits as its base (SPEC.md §7.23.3).
+        let Ty::ValueRef(name) = found.plain() else {
             let found = format!("`{}`", ty_text(found));
             self.type_mismatch(scope, arg, &expected, &found);
             return Typed::failed();
@@ -567,6 +646,26 @@ impl<'a> Checker<'a> {
                 );
             }
             let well_formed = self.operator_header(path, function) && function.stand_ins.is_empty();
+            // A function of the standard library is not declared again
+            // (SPEC.md §7.21.3).
+            if function.operator.is_none()
+                && !self.standard
+                && let Some(standard) = crate::standard::load().get(&function.name.text)
+            {
+                self.report(
+                    Diagnostic::new(
+                        Code::DuplicateDeclaration,
+                        *path,
+                        function.name.span,
+                        format!(
+                            "`{}` is declared in the standard library ({}) and cannot be \
+                             declared again",
+                            function.name.text, standard.path
+                        ),
+                    )
+                    .with_found(function.name.text.clone()),
+                );
+            }
             let stem = file_stem(path);
             let named = function
                 .operator
@@ -1179,6 +1278,25 @@ impl<'a> Checker<'a> {
                 continue;
             }
             match self.resolve(&param.ty) {
+                // Operators come from the base (SPEC.md §7.23.4).
+                Some(Ty::Refined { name, base }) => {
+                    self.report(
+                        Diagnostic::new(
+                            Code::OperatorParameters,
+                            path,
+                            param.ty.name.span,
+                            format!(
+                                "`{name}` refines `{}` and has the operators of `{}`; an \
+                                 operator is declared for the base",
+                                ty_text(base.plain()),
+                                ty_text(base.plain())
+                            ),
+                        )
+                        .with_expected("a type that is not a refinement")
+                        .with_found(name.clone()),
+                    );
+                    known = false;
+                }
                 Some(Ty::ValueRef(name)) if !self.is_shape(&name) => own = true,
                 Some(Ty::ValueRef(_) | Ty::EntityRef(_) | Ty::AggregateRef(_)) | None => {
                     known = false
@@ -1399,6 +1517,7 @@ impl<'a> Checker<'a> {
         };
         let result = no_entity(self.resolve(&function.result));
         self.sites.clear();
+        self.refine_sites.clear();
         if let (Some((name, _)), true) = (function.requires.first(), function.params.is_empty()) {
             self.report(Diagnostic::new(
                 Code::RequiresWithoutParameters,
@@ -1434,6 +1553,19 @@ impl<'a> Checker<'a> {
             result.as_ref(),
             &function.body,
         );
+        // The run form has the types without their refinements; the
+        // proofs read them with (SPEC.md §7.23.6).
+        let let_types = let_types.into_iter().collect::<Option<Vec<_>>>()?;
+        let refined = crate::run::Refined {
+            params: scope
+                .params
+                .iter()
+                .map(|(_, ty)| ty.clone())
+                .collect::<Option<Vec<_>>>()?,
+            result: result.clone(),
+            lets: let_types.clone(),
+            sites: std::mem::take(&mut self.refine_sites),
+        };
         Some(RunFunction {
             name: function.name.text.clone(),
             params: function
@@ -1443,19 +1575,20 @@ impl<'a> Checker<'a> {
                 .map(|(p, (_, ty))| {
                     Some(crate::core::Field {
                         name: p.name.text.clone(),
-                        ty: ty.clone()?,
+                        ty: ty.as_ref()?.erased(),
                     })
                 })
                 .collect::<Option<Vec<_>>>()?,
-            result: result?,
+            result: result?.erased(),
             requires: requires
                 .into_iter()
                 .map(|(name, expr)| Some(RunRequires { name, expr: expr? }))
                 .collect::<Option<Vec<_>>>()?,
             path: path.to_string(),
             sites: std::mem::take(&mut self.sites),
-            let_types: let_types.into_iter().collect::<Option<Vec<_>>>()?,
+            let_types: let_types.iter().map(Ty::erased).collect(),
             body: body?,
+            refined,
         })
     }
 
@@ -1774,16 +1907,28 @@ impl<'a> Checker<'a> {
         let Some(name) = &decl.name else {
             return;
         };
-        let scope = Scope {
-            path,
-            names: "a field of this value",
-            params: decl
-                .fields
-                .iter()
-                .map(|f| (f.name.text.as_str(), self.resolve(&f.ty)))
-                .collect(),
-            lets: Vec::new(),
-            vars: HashSet::new(),
+        // The rules of a refinement read the value itself, as `value`
+        // (SPEC.md §7.23.2).
+        let refinement = decl.refines.is_some();
+        let scope = match refinement {
+            true => Scope {
+                path,
+                names: "`value`, the value itself (a refinement has no fields of its own)",
+                params: vec![("value", self.refined_base(&name.text))],
+                lets: Vec::new(),
+                vars: HashSet::new(),
+            },
+            false => Scope {
+                path,
+                names: "a field of this value",
+                params: decl
+                    .fields
+                    .iter()
+                    .map(|f| (f.name.text.as_str(), self.resolve(&f.ty)))
+                    .collect(),
+                lets: Vec::new(),
+                vars: HashSet::new(),
+            },
         };
         let mut first: HashMap<&str, Span> = HashMap::new();
         for invariant in &decl.value_invariants {
@@ -1799,6 +1944,7 @@ impl<'a> Checker<'a> {
                 first.insert(&invariant.name.text, invariant.name.span);
             }
             self.sites.clear();
+            self.refine_sites.clear();
             let before = self.out.len();
             let typed = self.expr(cx, &scope, &invariant.expr, Expect::Type(&Ty::Bool));
             if let (Some(expr), true, false) = (
@@ -1807,7 +1953,15 @@ impl<'a> Checker<'a> {
                 decl.has_broken_members,
             ) {
                 self.invariants.push(crate::run::Invariant {
-                    value: self.value_index(&name.text),
+                    value: match refinement {
+                        true => self.refinement_index(&name.text),
+                        false => self.value_index(&name.text),
+                    },
+                    refinement,
+                    refined: crate::run::Refined {
+                        sites: std::mem::take(&mut self.refine_sites),
+                        ..Default::default()
+                    },
                     name: invariant.name.text.clone(),
                     expr,
                     path: path.to_string(),
@@ -1839,8 +1993,8 @@ impl<'a> Checker<'a> {
         let mut layers = 0;
         let mut target = expected;
         loop {
-            if target == found {
-                let mut expr = typed.expr;
+            if let Some(steps) = self.narrowing(found, target) {
+                let mut expr = typed.expr.map(|of| self.refine(e.span, of, steps));
                 for _ in 0..layers {
                     expr = expr.map(|e| Expr::Some(Box::new(e)));
                 }
@@ -1887,9 +2041,33 @@ impl<'a> Checker<'a> {
         let done = |expr: Expr| Typed::of(expected.clone(), Some(expr));
         match (&e.kind, expected) {
             (ValueExprKind::Group(inner), _) => self.check(cx, scope, inner, expected),
-            (ValueExprKind::None, Ty::Option(inner)) => done(Expr::None {
-                of: inner.as_ref().clone(),
-            }),
+            // A literal, or arithmetic, for a refinement: read as the base,
+            // then proved to meet the refinement (SPEC.md §7.23.3).
+            (_, Ty::Refined { .. })
+                if flexible(e)
+                    || (matches!(
+                        &e.kind,
+                        ValueExprKind::Unary {
+                            op: UnaryOp::Neg,
+                            ..
+                        } | ValueExprKind::Binary {
+                            op: BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul,
+                            ..
+                        }
+                    ) && !self.uses_operator(cx, scope, e)) =>
+            {
+                let plain = expected.plain().clone();
+                let typed = self.check(cx, scope, e, &plain);
+                let steps = self
+                    .narrowing(&plain, expected)
+                    .expect("a refinement narrows its base");
+                let expr = typed.expr.map(|of| self.refine(e.span, of, steps));
+                Typed {
+                    ty: typed.ty.map(|_| expected.clone()),
+                    expr,
+                }
+            }
+            (ValueExprKind::None, Ty::Option(inner)) => done(Expr::None { of: inner.erased() }),
             // A literal for an option is the option that holds it.
             (_, Ty::Option(inner)) if flexible(e) => {
                 let typed = self.check(cx, scope, e, inner);
@@ -1952,7 +2130,7 @@ impl<'a> Checker<'a> {
                 Typed::of(
                     expected.clone(),
                     exprs.map(|items| Expr::List {
-                        element: element.as_ref().clone(),
+                        element: element.erased(),
                         items,
                     }),
                 )
@@ -2013,7 +2191,7 @@ impl<'a> Checker<'a> {
     /// Whether a type is a value of the program: what an operator is
     /// declared for (SPEC.md §7.20.3).
     fn own_value(&self, ty: &Ty) -> bool {
-        matches!(ty, Ty::ValueRef(name) if !self.is_shape(name))
+        matches!(ty.plain(), Ty::ValueRef(name) if !self.is_shape(name))
     }
 
     /// The type an expression is seen to have without checking it, so
@@ -2029,6 +2207,7 @@ impl<'a> Checker<'a> {
                 let k = scope.params.iter().position(|(n, _)| n == name)?;
                 scope.params[k].1.clone()
             }
+            ValueExprKind::Call { name, .. } if name.text == "length" => Some(Ty::Int),
             ValueExprKind::Call { name, args, .. } => {
                 let signature = cx.signatures.get(name.text.as_str())?;
                 if signature.stand_ins.is_empty() || args.len() != signature.params.len() {
@@ -2043,11 +2222,19 @@ impl<'a> Checker<'a> {
             }
             ValueExprKind::Record { name, .. } => {
                 let declared = self.declared.get(name.text.as_str())?;
-                (declared.kind == DeclKind::Value).then(|| Ty::ValueRef(name.text.clone()))
+                match declared.decl.refines {
+                    Some(_) => self.resolve(&entia_syntax::ast::TypeRef {
+                        name: name.clone(),
+                        args: None,
+                    }),
+                    None => {
+                        (declared.kind == DeclKind::Value).then(|| Ty::ValueRef(name.text.clone()))
+                    }
+                }
             }
             ValueExprKind::With { base, .. } => self.peek(cx, scope, base),
             ValueExprKind::Field { of, field } => {
-                let Ty::ValueRef(name) = self.peek(cx, scope, of)? else {
+                let Ty::ValueRef(name) = self.peek(cx, scope, of)?.plain().clone() else {
                     return None;
                 };
                 let decl = self.declared.get(name.as_str())?.decl;
@@ -2056,8 +2243,11 @@ impl<'a> Checker<'a> {
             }
             ValueExprKind::Unary { .. } | ValueExprKind::Binary { .. } => {
                 let (symbol, _, operands) = operator_use(e)?;
-                let types: Vec<Option<Ty>> =
-                    operands.iter().map(|o| self.peek(cx, scope, o)).collect();
+                // Operators come from the base (SPEC.md §7.23.4).
+                let types: Vec<Option<Ty>> = operands
+                    .iter()
+                    .map(|o| self.peek(cx, scope, o).map(|t| t.erased()))
+                    .collect();
                 if types.iter().flatten().any(|t| self.own_value(t)) {
                     let fits = |types: &[Option<Ty>]| {
                         cx.operators
@@ -2144,10 +2334,10 @@ impl<'a> Checker<'a> {
         let fits = |operator: &&Operator<'a>, typed: &[Option<Typed>]| {
             operator.symbol == symbol
                 && operator.params.len() == typed.len()
-                && typed
-                    .iter()
-                    .zip(&operator.params)
-                    .all(|(t, p)| t.as_ref().is_none_or(|t| t.ty.as_ref() == Some(p)))
+                && typed.iter().zip(&operator.params).all(|(t, p)| {
+                    t.as_ref()
+                        .is_none_or(|t| t.ty.as_ref().map(Ty::erased).as_ref() == Some(p))
+                })
         };
         let reported = |typed: &[Option<Typed>]| typed.iter().flatten().any(|t| t.ty.is_none());
         let mut candidates: Vec<&Operator<'a>> = Vec::new();
@@ -2243,13 +2433,17 @@ impl<'a> Checker<'a> {
         right: &ValueExpr,
         quiet: bool,
     ) -> (Typed, Typed) {
+        // The other side is read as the base: operators and comparisons
+        // come from it (SPEC.md §7.23.4).
         if flexible(left) && !flexible(right) {
             let right = self.infer(cx, scope, right, quiet);
-            let left = self.expr(cx, scope, left, Self::expect_of(&right.ty));
+            let base = right.ty.as_ref().map(Ty::erased);
+            let left = self.expr(cx, scope, left, Self::expect_of(&base));
             (left, right)
         } else {
             let left = self.infer(cx, scope, left, quiet);
-            let right = self.expr(cx, scope, right, Self::expect_of(&left.ty));
+            let base = left.ty.as_ref().map(Ty::erased);
+            let right = self.expr(cx, scope, right, Self::expect_of(&base));
             (left, right)
         }
     }
@@ -2312,7 +2506,10 @@ impl<'a> Checker<'a> {
                     std::iter::once(first).chain(rest).map(|t| t.expr).collect();
                 Typed::of(
                     Ty::List(Box::new(element.clone())),
-                    exprs.map(|items| Expr::List { element, items }),
+                    exprs.map(|items| Expr::List {
+                        element: element.erased(),
+                        items,
+                    }),
                 )
             }
             ValueExprKind::Name(name) => {
@@ -2350,6 +2547,30 @@ impl<'a> Checker<'a> {
                     .with_fix(suggestion(&as_name, candidates)),
                 );
                 Typed::failed()
+            }
+            ValueExprKind::Call { name, args, close } if name.text == "length" => {
+                // `length` of the standard library (SPEC.md §7.23.7).
+                let [text] = args.as_slice() else {
+                    self.report(
+                        Diagnostic::new(
+                            Code::ArgumentCount,
+                            scope.path,
+                            *close,
+                            format!("`length` takes 1 argument(s), found {}", args.len()),
+                        )
+                        .with_expected("1")
+                        .with_found(args.len().to_string()),
+                    );
+                    for arg in args {
+                        self.infer(cx, scope, arg, true);
+                    }
+                    return Typed {
+                        ty: Some(Ty::Int),
+                        expr: None,
+                    };
+                };
+                let typed = self.check(cx, scope, text, &Ty::String);
+                Typed::of(Ty::Int, typed.expr.map(|e| Expr::Length(Box::new(e))))
             }
             ValueExprKind::Call { name, args, close } => {
                 let Some(signature) = cx.signatures.get(name.text.as_str()) else {
@@ -2455,6 +2676,9 @@ impl<'a> Checker<'a> {
                     return Typed::failed();
                 };
                 let decl = declared.decl;
+                if decl.refines.is_some() {
+                    return self.refined_record(cx, scope, e, name, fields, quiet);
+                }
                 if declared.kind != DeclKind::Value {
                     let kind = match declared.kind {
                         DeclKind::Aggregate => "an aggregate",
@@ -2549,7 +2773,7 @@ impl<'a> Checker<'a> {
                     .map(|(index, value)| Some((index, value?)))
                     .collect();
                 let value = self.value_index(&name);
-                let expr = match (typed.expr, exprs) {
+                let mut expr = match (typed.expr, exprs) {
                     (Some(base), Some(fields)) => Some(self.at(
                         e.span,
                         Expr::With {
@@ -2560,7 +2784,16 @@ impl<'a> Checker<'a> {
                     )),
                     _ => None,
                 };
-                Typed::of(Ty::ValueRef(name), expr)
+                // A copy of a refinement is that refinement again, proved
+                // for the copy (SPEC.md §7.23.3).
+                let ty = typed.ty.unwrap_or(Ty::ValueRef(name.clone()));
+                let steps = self
+                    .narrowing(&Ty::ValueRef(name), &ty)
+                    .expect("a refinement narrows its base");
+                if let Some(of) = expr {
+                    expr = Some(self.refine(e.span, of, steps));
+                }
+                Typed::of(ty, expr)
             }
             ValueExprKind::Field { of, field } => {
                 let typed = self.infer(cx, scope, of, quiet);
@@ -2610,7 +2843,7 @@ impl<'a> Checker<'a> {
                 ..
             } => {
                 let typed = self.infer(cx, scope, of, quiet);
-                match &typed.ty {
+                match typed.ty.as_ref().map(Ty::plain) {
                     Some(ty @ (Ty::Int | Ty::Decimal)) => Typed::of(
                         ty.clone(),
                         typed.expr.map(|of| Expr::Neg {
@@ -2654,7 +2887,7 @@ impl<'a> Checker<'a> {
                 ..
             } => {
                 let (left, right) = self.operands(cx, scope, left_expr, right_expr, quiet);
-                let ty = left.ty.clone().or(right.ty.clone());
+                let ty = left.ty.clone().or(right.ty.clone()).map(|t| t.erased());
                 match ty {
                     Some(ty @ (Ty::Int | Ty::Decimal)) => {
                         let expr = arith(*op, ty == Ty::Decimal, left.expr, right.expr);
@@ -2684,7 +2917,7 @@ impl<'a> Checker<'a> {
                 right: right_expr,
             } => {
                 let (left, right) = self.operands(cx, scope, left_expr, right_expr, quiet);
-                let ty = left.ty.clone().or(right.ty.clone());
+                let ty = left.ty.clone().or(right.ty.clone()).map(|t| t.erased());
                 match ty {
                     Some(ty @ (Ty::Int | Ty::Decimal)) => {
                         let expr = match (left.expr, right.expr) {
@@ -2755,7 +2988,7 @@ impl<'a> Checker<'a> {
                 let expr = match (left.ty.or(right.ty), left.expr, right.expr) {
                     (Some(ty), Some(left), Some(right)) => {
                         let equal = Expr::Equal {
-                            ty,
+                            ty: ty.erased(),
                             left: Box::new(left),
                             right: Box::new(right),
                         };
@@ -2771,6 +3004,68 @@ impl<'a> Checker<'a> {
         }
     }
 
+    /// `Name { }` where `Name` is a refinement (SPEC.md §7.23.3): for a
+    /// refinement of a value, that value built and proved to meet the
+    /// refinement; a refinement of a built-in type is not built this way.
+    fn refined_record(
+        &mut self,
+        cx: &Cx<'_, 'a>,
+        scope: &Scope<'_>,
+        e: &ValueExpr,
+        name: &Name,
+        fields: &[(Name, ValueExpr)],
+        quiet: bool,
+    ) -> Typed {
+        let target = self.resolve(&entia_syntax::ast::TypeRef {
+            name: name.clone(),
+            args: None,
+        });
+        let base = target.as_ref().map(|t| t.plain().clone());
+        let Some(Ty::ValueRef(base)) = base else {
+            if let Some(base) = base {
+                let base = ty_text(&base);
+                self.report(
+                    Diagnostic::new(
+                        Code::TypeMismatch,
+                        scope.path,
+                        name.span,
+                        format!(
+                            "`{}` refines `{base}` and is not written `Name {{ ... }}`; write \
+                             the `{base}` itself where a `{}` is expected",
+                            name.text, name.text
+                        ),
+                    )
+                    .with_expected("a value with fields")
+                    .with_found(name.text.clone()),
+                );
+            }
+            for (_, value) in fields {
+                self.infer(cx, scope, value, true);
+            }
+            return Typed::failed();
+        };
+        let inner = ValueExpr {
+            kind: ValueExprKind::Record {
+                name: Name {
+                    text: base.clone(),
+                    span: name.span,
+                },
+                fields: fields.to_vec(),
+            },
+            span: e.span,
+        };
+        let typed = self.infer(cx, scope, &inner, quiet);
+        let target = target.expect("a refinement of a value resolves");
+        let steps = self
+            .narrowing(&Ty::ValueRef(base), &target)
+            .expect("a refinement narrows its base");
+        let expr = typed.expr.map(|of| self.refine(name.span, of, steps));
+        Typed {
+            ty: typed.ty.map(|_| target),
+            expr,
+        }
+    }
+
     /// The value type of an expression that must be a value (before
     /// `.field` or `with`).
     fn value_of(
@@ -2779,7 +3074,8 @@ impl<'a> Checker<'a> {
         e: &ValueExpr,
         typed: &Typed,
     ) -> Option<(String, &'a entia_syntax::ast::Decl)> {
-        match typed.ty.as_ref()? {
+        // A refinement of a value has its base's fields (SPEC.md §7.23.3).
+        match typed.ty.as_ref()?.plain() {
             Ty::ValueRef(name) => {
                 let decl = self.declared.get(name.as_str())?.decl;
                 Some((name.clone(), decl))

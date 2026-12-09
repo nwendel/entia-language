@@ -107,6 +107,11 @@ struct Unit<'p> {
     /// The functions being read: the one proved, then the ones called.
     stack: Vec<usize>,
     self_calls: Vec<SelfCall>,
+    /// The places of the subject where a refinement is proved, with the
+    /// refinement.
+    refine_sites: &'p [(usize, usize)],
+    /// `length` of a text is read (SPEC.md §7.23.7).
+    uses_length: bool,
 }
 
 struct Env<'p> {
@@ -165,7 +170,7 @@ fn quoted(name: &str) -> String {
 }
 
 impl<'p> Unit<'p> {
-    fn new(program: &'p Program) -> Unit<'p> {
+    fn new(program: &'p Program, refine_sites: &'p [(usize, usize)]) -> Unit<'p> {
         Unit {
             program,
             consts: Vec::new(),
@@ -179,6 +184,8 @@ impl<'p> Unit<'p> {
             extra: Vec::new(),
             stack: Vec::new(),
             self_calls: Vec::new(),
+            refine_sites,
+            uses_length: false,
         }
     }
 
@@ -227,6 +234,7 @@ impl<'p> Unit<'p> {
                 }
             }
             Ty::List(_) => Sym::List(None),
+            Ty::Refined { base, .. } => self.any(base, name, show),
             Ty::ValueRef(value) => {
                 let index = self.value_index(value);
                 let fields = self.program.values[index].fields.clone();
@@ -249,27 +257,64 @@ impl<'p> Unit<'p> {
             .expect("a declared value")
     }
 
-    /// The invariants of every value in `sym`, as one list of facts.
-    fn valid(&mut self, sym: &Sym, out: &mut Vec<String>) {
-        match sym {
-            Sym::Record(value, fields) => {
-                for field in fields {
-                    self.valid(field, out);
+    /// The invariants of every value in `sym`, of type `ty` with its
+    /// refinements, as one list of facts: those of the values, and the
+    /// rules of the refinements (SPEC.md §7.23.5).
+    fn valid(&mut self, ty: &Ty, sym: &Sym, out: &mut Vec<String>) {
+        match (ty, sym) {
+            (Ty::Refined { name, base }, _) => {
+                self.valid(base, sym, out);
+                let index = self.refinement_index(name);
+                for (_, term) in self.rules(index, sym) {
+                    out.push(term);
+                }
+            }
+            (_, Sym::Record(value, fields)) => {
+                let types = self.program.value_fields[*value].clone();
+                for (ty, field) in types.iter().zip(fields) {
+                    self.valid(ty, field, out);
                 }
                 for term in self.invariants(*value, fields) {
                     out.push(term.1);
                 }
             }
-            Sym::Option { some, value } => {
+            (Ty::Option(inner_ty), Sym::Option { some, value }) => {
                 let mut inner = Vec::new();
-                self.valid(value, &mut inner);
+                self.valid(inner_ty, value, &mut inner);
                 for fact in inner {
                     out.push(format!("(=> {some} {fact})"));
                 }
             }
             // Nothing reads the elements of a list (SPEC.md §7.17.3).
-            Sym::List(_) | Sym::Bool(_) | Sym::Int(_) | Sym::Dec(_) | Sym::Text(_) => {}
+            _ => {}
         }
+    }
+
+    fn refinement_index(&self, name: &str) -> usize {
+        self.program
+            .refinements
+            .iter()
+            .position(|r| r.name == name)
+            .expect("a declared refinement")
+    }
+
+    /// The rules of the refinement `refinement` of `of`, its own only (not
+    /// those of its base): name and term.
+    fn rules(&mut self, refinement: usize, of: &Sym) -> Vec<(String, String)> {
+        let program = self.program;
+        program
+            .invariants
+            .iter()
+            .filter(|i| i.refinement && i.value == refinement)
+            .map(|i| {
+                let env = Env {
+                    params: vec![of.clone()],
+                    lets: Vec::new(),
+                    function: None,
+                };
+                (i.name.clone(), self.boolean(&env, &i.expr, None))
+            })
+            .collect()
     }
 
     /// The invariants of the value `value` on these fields: name and term.
@@ -278,7 +323,7 @@ impl<'p> Unit<'p> {
         program
             .invariants
             .iter()
-            .filter(|i| i.value == value)
+            .filter(|i| !i.refinement && i.value == value)
             .map(|i| {
                 let env = Env {
                     params: fields.to_vec(),
@@ -435,6 +480,16 @@ impl<'p> Unit<'p> {
                 Sym::Bool(self.equal(&a, &b))
             }
             Expr::Not(inner) => Sym::Bool(format!("(not {})", self.boolean(env, inner, path))),
+            // A text is an integer that stands for it, and `length` a
+            // function of that integer: at least 0, and known for every
+            // text written in the program (SPEC.md §7.23.7).
+            Expr::Length(of) => match self.eval(env, of, path) {
+                Sym::Text(text) => {
+                    self.uses_length = true;
+                    Sym::Int(format!("(|length| {text})"))
+                }
+                other => unreachable!("the length of {other:?}"),
+            },
             // The right side is only reached when the left side does not
             // decide (SPEC.md §12.8): that is a fact there.
             Expr::And(left, right) => self.short(env, left, right, path, "and", false),
@@ -479,7 +534,7 @@ impl<'p> Unit<'p> {
         let name = format!("{what} {}", self.fresh);
         let value = self.any(ty, &name, false);
         let mut facts = Vec::new();
-        self.valid(&value, &mut facts);
+        self.valid(ty, &value, &mut facts);
         let reached = match self.guards.len() {
             0 => "true".to_string(),
             _ => format!("(and true {})", self.guards.join(" ")),
@@ -497,7 +552,8 @@ impl<'p> Unit<'p> {
     fn call(&mut self, function: usize, args: Vec<Sym>) -> Sym {
         let callee = self.function(function);
         if self.stack.contains(&function) {
-            return self.opaque(&callee.result, "result");
+            let result = callee.refined.result.as_ref().unwrap_or(&callee.result);
+            return self.opaque(result, "result");
         }
         let mut env = Env {
             params: args,
@@ -716,7 +772,7 @@ impl<'p> Unit<'p> {
         }
         let before = env.lets.clone();
         for &s in &slots {
-            env.lets[s] = Some(self.opaque(&function.let_types[s], "in the loop"));
+            env.lets[s] = Some(self.opaque(&function.refined.lets[s], "in the loop"));
         }
         self.fresh += 1;
         let name = format!("round {}", self.fresh);
@@ -761,7 +817,7 @@ impl<'p> Unit<'p> {
         // After the loop: unchanged when no round ran.
         let ran = format!("(<= {from} {to})");
         for &s in &slots {
-            let after = self.opaque(&function.let_types[s], "after the loop");
+            let after = self.opaque(&function.refined.lets[s], "after the loop");
             let old = env.lets[s].take().expect("declared before the loop");
             env.lets[s] = Some(self.choose(&ran, after, old));
         }
@@ -779,7 +835,10 @@ impl<'p> Unit<'p> {
             let unknown = self.unknown("Bool");
             Ret {
                 cond: and(&ran, &unknown),
-                value: self.opaque(&function.result, "returned in the loop"),
+                value: self.opaque(
+                    function.refined.result.as_ref().unwrap_or(&function.result),
+                    "returned in the loop",
+                ),
             }
         })
     }
@@ -790,6 +849,26 @@ impl<'p> Unit<'p> {
         let Some(facts) = path else {
             return self.eval(env, of, None);
         };
+        // Here `of` becomes a refinement: its rules are proved (SPEC.md
+        // §7.23.3).
+        if let Some((_, refinement)) = self.refine_sites.iter().find(|(s, _)| *s == site) {
+            let refinement = *refinement;
+            let built = self.eval(env, of, path);
+            let name = self.program.refinements[refinement].name.clone();
+            for (rule, term) in self.rules(refinement, &built) {
+                self.obligations.push(Obligation {
+                    site,
+                    goal: Goal::Invariant {
+                        value: name.clone(),
+                        name: rule,
+                    },
+                    path: facts.to_vec(),
+                    term,
+                    approximate: self.approximate,
+                });
+            }
+            return built;
+        }
         if let Expr::Call { function, args } = of {
             let args: Vec<Sym> = args.iter().map(|a| self.eval(env, a, path)).collect();
             let callee = self.function(*function);
@@ -845,6 +924,14 @@ impl<'p> Unit<'p> {
         let mut out = String::new();
         for (name, sort) in &self.consts {
             let _ = writeln!(out, "(declare-const {name} {sort})");
+        }
+        if self.uses_length {
+            let _ = writeln!(out, "(declare-fun |length| (Int) Int)");
+            let _ = writeln!(out, "(assert (forall ((t Int)) (>= (|length| t) 0)))");
+            for (text, code) in &self.texts {
+                let n = text.chars().count();
+                let _ = writeln!(out, "(assert (= (|length| {code}) {n}))");
+            }
         }
         for fact in assumed.iter().chain(&self.extra).chain(&obligation.path) {
             let _ = writeln!(out, "(assert {fact})");
@@ -1019,6 +1106,7 @@ struct Subject<'p> {
     sites: &'p [Span],
     params: Vec<(&'p str, &'p Ty)>,
     requires: &'p [Requires],
+    refine_sites: &'p [(usize, usize)],
     body: Body<'p>,
 }
 
@@ -1030,7 +1118,7 @@ enum Body<'p> {
 }
 
 fn prove_subject(program: &Program, subject: &Subject<'_>, out: &mut Vec<Diagnostic>) {
-    let mut unit = Unit::new(program);
+    let mut unit = Unit::new(program, subject.refine_sites);
     let params: Vec<Sym> = subject
         .params
         .iter()
@@ -1039,8 +1127,8 @@ fn prove_subject(program: &Program, subject: &Subject<'_>, out: &mut Vec<Diagnos
     // Values are always valid, and `requires` holds inside the function
     // (SPEC.md §7.19.4).
     let mut assumed = Vec::new();
-    for param in &params {
-        unit.valid(param, &mut assumed);
+    for (param, (_, ty)) in params.iter().zip(&subject.params) {
+        unit.valid(ty, param, &mut assumed);
     }
     let mut env = Env {
         params,
@@ -1170,12 +1258,15 @@ pub fn prove(program: &Program) -> Vec<Diagnostic> {
         let subject = Subject {
             path: &function.path,
             sites: &function.sites,
+            // With their refinements (SPEC.md §7.23.5).
             params: function
                 .params
                 .iter()
-                .map(|p| (p.name.as_str(), &p.ty))
+                .zip(&function.refined.params)
+                .map(|(p, ty)| (p.name.as_str(), ty))
                 .collect(),
             requires: &function.requires,
+            refine_sites: &function.refined.sites,
             body: Body::Function(index),
         };
         prove_subject(program, &subject, &mut out);
@@ -1184,12 +1275,17 @@ pub fn prove(program: &Program) -> Vec<Diagnostic> {
         let subject = Subject {
             path: &invariant.path,
             sites: &invariant.sites,
-            params: program.values[invariant.value]
-                .fields
-                .iter()
-                .map(|f| (f.name.as_str(), &f.ty))
-                .collect(),
+            params: match invariant.refinement {
+                true => vec![("value", &program.refinements[invariant.value].base)],
+                false => program.values[invariant.value]
+                    .fields
+                    .iter()
+                    .zip(&program.value_fields[invariant.value])
+                    .map(|(f, ty)| (f.name.as_str(), ty))
+                    .collect(),
+            },
             requires: &[],
+            refine_sites: &invariant.refined.sites,
             body: Body::Expr(&invariant.expr),
         };
         prove_subject(program, &subject, &mut out);

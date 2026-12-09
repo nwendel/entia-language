@@ -294,6 +294,8 @@ pub enum Expr {
         right: Box<Expr>,
     },
     Not(Box<Expr>),
+    /// The number of characters of a text (SPEC.md §7.23.7).
+    Length(Box<Expr>),
     And(Box<Expr>, Box<Expr>),
     Or(Box<Expr>, Box<Expr>),
     Implies(Box<Expr>, Box<Expr>),
@@ -400,13 +402,35 @@ pub struct Function {
     #[serde(rename = "letTypes")]
     pub let_types: Vec<Ty>,
     pub body: Vec<FnStmt>,
+    /// What only the proofs read (SPEC.md §7.23): the types with their
+    /// refinements, and the places where a refinement's rules are proved.
+    #[serde(skip)]
+    pub refined: Refined,
+}
+
+/// The parts of a function or an invariant that only the proofs read: the
+/// run form has every type without its refinements (SPEC.md §7.23.6).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Refined {
+    pub params: Vec<Ty>,
+    pub result: Option<Ty>,
+    pub lets: Vec<Ty>,
+    /// The `At` places, by site, where an expression becomes a refinement:
+    /// the index of that refinement (SPEC.md §7.23.3).
+    pub sites: Vec<(usize, usize)>,
 }
 
 /// An invariant of a value (SPEC.md §7.19.1): `Param k` in `expr` is the
 /// value's field `k`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Invariant {
+    /// The value, or with `refinement` the refinement, whose invariant
+    /// this is. In a refinement's invariant `Param 0` is the value itself.
     pub value: usize,
+    #[serde(skip)]
+    pub refinement: bool,
+    #[serde(skip)]
+    pub refined: Refined,
     pub name: String,
     pub expr: Expr,
     #[serde(skip)]
@@ -424,6 +448,14 @@ pub struct Program {
     pub functions: Vec<Function>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub invariants: Vec<Invariant>,
+    /// The refinements, in path order (SPEC.md §7.23): only the proofs
+    /// read them.
+    #[serde(skip)]
+    pub refinements: Vec<core::Refinement>,
+    /// The field types of the values and then the shapes, as in `values`
+    /// but with their refinements: only the proofs read them.
+    #[serde(skip)]
+    pub value_fields: Vec<Vec<Ty>>,
 }
 
 /// Elaborates an accepted program into its run form. Panics on a program
@@ -445,6 +477,8 @@ pub fn elaborate(files: &[File<'_>]) -> Program {
         commands: Vec::new(),
         functions: Vec::new(),
         invariants: Vec::new(),
+        refinements: Vec::new(),
+        value_fields: Vec::new(),
     };
     for aggregate in &core.aggregates {
         let actions: Vec<&AstAction> = files
@@ -510,7 +544,11 @@ pub fn elaborate(files: &[File<'_>]) -> Program {
             program.commands.push(run);
         }
     }
-    (program.functions, program.invariants) = crate::typed_functions(files);
+    let typed = crate::typed_functions(files);
+    program.functions = typed.functions;
+    program.invariants = typed.invariants;
+    program.refinements = typed.refinements;
+    program.value_fields = typed.value_fields;
     program
 }
 

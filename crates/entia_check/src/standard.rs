@@ -19,7 +19,7 @@ macro_rules! file {
 
 /// Every file of the standard library, in path order: its path and its
 /// text.
-pub const FILES: [(&str, &str); 30] = [
+pub const FILES: [(&str, &str); 31] = [
     file!("Bool.and.Bool.entia"),
     file!("Bool.entia"),
     file!("Bool.implies.Bool.entia"),
@@ -47,6 +47,7 @@ pub const FILES: [(&str, &str); 30] = [
     file!("List.entia"),
     file!("Option.entia"),
     file!("String.entia"),
+    file!("length.entia"),
     file!("minus.Decimal.entia"),
     file!("minus.Int.entia"),
     file!("not.Bool.entia"),
@@ -88,6 +89,10 @@ pub enum Kind {
         symbol: String,
         /// Written in Entia, not provided by the compiler.
         body: bool,
+    },
+    Function {
+        params: Vec<Ty>,
+        result: Ty,
     },
 }
 
@@ -145,6 +150,12 @@ fn provided_operators() -> Vec<(String, &'static str, Vec<Ty>, Ty)> {
         ));
     }
     out
+}
+
+/// The functions the compiler provides (SPEC.md §7.23.7), with their
+/// parameter and result types.
+fn provided_functions() -> Vec<(String, Vec<Ty>, Ty)> {
+    vec![("length".to_string(), vec![Ty::String], Ty::Int)]
 }
 
 fn scalar(ty: &TypeRef) -> Option<Ty> {
@@ -211,6 +222,7 @@ fn read() -> Standard {
             diagnostic.file, diagnostic.code, diagnostic.message
         ));
     }
+    let functions = provided_functions();
     for (path, text) in FILES {
         let parsed = entia_syntax::parse_source(path, text.as_bytes());
         if let Some(first) = parsed.diagnostics.first() {
@@ -310,10 +322,14 @@ fn read() -> Standard {
             let known = provided
                 .iter()
                 .find(|(name, ..)| *name == function.name.text);
+            let known_function = functions
+                .iter()
+                .find(|(name, ..)| *name == function.name.text);
             match (&function.operator, params, result, known) {
-                _ if function.intrinsic.is_none() => {
-                    problem("only `intrinsic value` and `intrinsic operator` are read so far")
-                }
+                _ if function.intrinsic.is_none() => problem(
+                    "only `intrinsic value`, `intrinsic operator` and `intrinsic function` are \
+                     read so far",
+                ),
                 _ if function.name.text != stem => {
                     problem("the file is not named after its declaration")
                 }
@@ -333,6 +349,17 @@ fn read() -> Standard {
                         },
                     });
                 }
+                (None, Some(params), Some(result), _)
+                    if known_function
+                        .is_some_and(|(_, of, gives)| params == *of && result == *gives) =>
+                {
+                    standard.declarations.push(Declaration {
+                        path,
+                        name: function.name.text.clone(),
+                        kind: Kind::Function { params, result },
+                    });
+                }
+                (None, ..) => problem("the compiler provides no function with these types"),
                 _ => problem("the compiler provides no operator with these types"),
             }
         } else {
@@ -344,6 +371,7 @@ fn read() -> Standard {
         .map(|(name, _)| name.to_string())
         .chain(["List".to_string(), "Option".to_string()])
         .chain(provided.into_iter().map(|(name, ..)| name))
+        .chain(functions.into_iter().map(|(name, ..)| name))
         .filter(|name| standard.get(name).is_none())
         .collect();
     for symbol in ["=", "<>"] {

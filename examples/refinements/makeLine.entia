@@ -1,0 +1,11 @@
+function makeLine(title: String, quantity: Int): Line {
+    requires {
+        fits: length(title) <= 20
+        some: quantity > 0
+    }
+
+    return Line {
+        title := title
+        quantity := quantity
+    }
+}

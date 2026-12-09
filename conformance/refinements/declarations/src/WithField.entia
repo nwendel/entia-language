@@ -1,0 +1,3 @@
+value WithField refines Int {
+    extra: String
+}

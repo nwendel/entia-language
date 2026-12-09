@@ -1,0 +1,4 @@
+function main(): Int {
+    let first := twice(makeLine("Coffee", 3))
+    return first.quantity + length(first.title)
+}

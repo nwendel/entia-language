@@ -50,7 +50,9 @@ fn checker<'a>() -> Checker<'a> {
         stems: HashSet::new(),
         value_order: Vec::new(),
         shape_order: Vec::new(),
+        refinement_order: Vec::new(),
         sites: Vec::new(),
+        refine_sites: Vec::new(),
         invariants: Vec::new(),
         limits: HashMap::new(),
         stand_ins: HashMap::new(),
@@ -65,11 +67,51 @@ fn checker<'a>() -> Checker<'a> {
 
 /// The functions of an accepted program in their typed form
 /// (SPEC.md §11.3), in path order.
-pub(crate) fn typed_functions(files: &[File<'_>]) -> (Vec<run::Function>, Vec<run::Invariant>) {
+pub(crate) fn typed_functions(files: &[File<'_>]) -> TypedProgram {
     let mut checker = checker();
     checker.declare(files);
     let functions = checker.functions(files);
-    (functions, std::mem::take(&mut checker.invariants))
+    let refinements = checker
+        .refinement_order
+        .iter()
+        .map(|name| core::Refinement {
+            name: name.to_string(),
+            base: checker
+                .refined_base(name)
+                .expect("an accepted program's refinements resolve"),
+        })
+        .collect();
+    let value_fields = checker
+        .value_order
+        .iter()
+        .chain(&checker.shape_order)
+        .map(|name| {
+            checker.declared[name]
+                .decl
+                .fields
+                .iter()
+                .map(|f| {
+                    checker
+                        .resolve(&f.ty)
+                        .expect("an accepted program's types resolve")
+                })
+                .collect()
+        })
+        .collect();
+    TypedProgram {
+        functions,
+        invariants: std::mem::take(&mut checker.invariants),
+        refinements,
+        value_fields,
+    }
+}
+
+/// What the checker gives the run form (SPEC.md §11.3).
+pub(crate) struct TypedProgram {
+    pub(crate) functions: Vec<run::Function>,
+    pub(crate) invariants: Vec<run::Invariant>,
+    pub(crate) refinements: Vec<core::Refinement>,
+    pub(crate) value_fields: Vec<Vec<core::Ty>>,
 }
 
 /// The declarations with a body of the standard library, checked as a
@@ -114,9 +156,15 @@ struct Checker<'a> {
     /// The declared shapes, in path order: in the run form they follow
     /// the values.
     shape_order: Vec<&'a str>,
+    /// The declared refinements, in path order (SPEC.md §7.23): the
+    /// run form lists them on their own.
+    refinement_order: Vec<&'a str>,
     /// The places of the `At` expressions of the function or invariant
     /// being checked (SPEC.md §7.19.3).
     sites: Vec<Span>,
+    /// The sites among `sites` where a refinement is proved, with the
+    /// refinement (SPEC.md §7.23.3).
+    refine_sites: Vec<(usize, usize)>,
     /// The typed invariants of the values (SPEC.md §7.19.1).
     invariants: Vec<run::Invariant>,
     /// The stand-in types of the function whose header or body is being
@@ -326,6 +374,9 @@ impl<'a> Checker<'a> {
                     },
                 );
                 match decl.kind {
+                    DeclKind::Value if decl.refines.is_some() => {
+                        self.refinement_order.push(&name.text)
+                    }
                     DeclKind::Value => self.value_order.push(&name.text),
                     DeclKind::Shape => self.shape_order.push(&name.text),
                     _ => {}
@@ -533,6 +584,9 @@ impl<'a> Checker<'a> {
         for field in &decl.fields {
             self.field(path, field, aggregate, true);
         }
+        if let Some(base) = &decl.refines {
+            self.refinement(path, decl, base);
+        }
         for dimension in &decl.dimensions {
             self.dimension(path, dimension, aggregate);
         }
@@ -662,6 +716,55 @@ impl<'a> Checker<'a> {
         }
     }
 
+    /// A refinement (SPEC.md §7.23.1): no fields of its own, and a base
+    /// that is a value.
+    fn refinement(&mut self, path: &str, decl: &Decl, base: &TypeRef) {
+        let name = decl.name.as_ref().map_or("it", |n| n.text.as_str());
+        if let Some(field) = decl.fields.first() {
+            self.report(
+                Diagnostic::new(
+                    Code::InvalidRefinement,
+                    path,
+                    field.name.span,
+                    format!(
+                        "`{name}` refines `{}` and has no fields of its own; state its rules \
+                         in `invariants`",
+                        base.name.text
+                    ),
+                )
+                .with_found(field.name.text.clone()),
+            );
+        }
+        let kind = self.declared.get(base.name.text.as_str()).map(|d| d.kind);
+        if kind != Some(DeclKind::Shape) {
+            self.type_ref(path, base);
+        }
+        let reason = match (base.name.text.as_str(), kind) {
+            ("List" | "Option", _) => Some("a `List` or an `Option`"),
+            (_, Some(DeclKind::Shape)) => Some("a shape"),
+            (_, Some(DeclKind::Entity)) => Some("an entity"),
+            (_, Some(DeclKind::Aggregate)) => Some("an aggregate"),
+            _ => None,
+        };
+        if let Some(reason) = reason {
+            self.report(
+                Diagnostic::new(
+                    Code::InvalidRefinement,
+                    path,
+                    base.name.span,
+                    format!(
+                        "`{name}` cannot refine `{}`, which is {reason}; a refinement refines \
+                         a value: a built-in one such as `Int`, one of the program, or \
+                         another refinement",
+                        base.name.text
+                    ),
+                )
+                .with_expected("a value")
+                .with_found(base.name.text.clone()),
+            );
+        }
+    }
+
     fn type_ref(&mut self, path: &str, ty: &TypeRef) {
         let name = &ty.name;
         let arity = BUILTINS
@@ -728,6 +831,13 @@ impl<'a> Checker<'a> {
     // ---- recursive values (SPEC.md §5.3) --------------------------------
 
     fn recursive_values(&mut self, files: &[File<'a>]) {
+        let names = |cycle: &[&str]| {
+            cycle
+                .iter()
+                .map(|n| format!("`{n}`"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
         // Values in path order, with edges to values they embed directly.
         let declared = &self.declared;
         let values: Vec<&Declared<'a>> = files
@@ -746,11 +856,14 @@ impl<'a> Checker<'a> {
         let edges: Vec<Vec<usize>> = values
             .iter()
             .map(|v| {
+                // A refinement is its base (SPEC.md §7.23.1).
                 v.decl
                     .fields
                     .iter()
-                    .filter(|f| f.ty.args.is_none())
-                    .filter_map(|f| index.get(f.ty.name.text.as_str()).copied())
+                    .map(|f| &f.ty)
+                    .chain(&v.decl.refines)
+                    .filter(|t| t.args.is_none())
+                    .filter_map(|t| index.get(t.name.text.as_str()).copied())
                     .collect()
             })
             .collect();
@@ -776,15 +889,20 @@ impl<'a> Checker<'a> {
                 Code::RecursiveValue,
                 value.path,
                 name.span,
-                format!(
-                    "values {} contain each other by embedding and would have infinite size; \
-                     wrap one field in `Option` or `List`, or make one of them an aggregate",
-                    cycle
-                        .iter()
-                        .map(|n| format!("`{n}`"))
-                        .collect::<Vec<_>>()
-                        .join(", ")
-                ),
+                match members.iter().any(|&i| values[i].decl.refines.is_some()) {
+                    // A refinement is its base (SPEC.md §7.23.1).
+                    true => format!(
+                        "values {} are each other's base and would have no end; a refinement \
+                         refines a value that does not lead back to it",
+                        names(&cycle)
+                    ),
+                    false => format!(
+                        "values {} contain each other by embedding and would have infinite \
+                         size; wrap one field in `Option` or `List`, or make one of them an \
+                         aggregate",
+                        names(&cycle)
+                    ),
+                },
             ));
         }
     }

@@ -368,6 +368,26 @@ yet; one milestone each:
       types and runs built-in operators from its own table, held equal
       to `standard` by a test; (g) `entia check standard` treats the
       folder as a program.
+- [x] X10 Refinements (2026-12-09; SPEC §7.23): `value PositiveInt
+      refines Int { invariants { isPositive: value > 0 } }`, base a
+      built-in value, a value of the program or another refinement; no
+      fields. A refinement fits where its base does (also inside `List`
+      and `Option`); a base becomes one where the rules are proved
+      (`E0310`/`E0311`), so nothing is checked at run time. Operators
+      come from the base. `standard/length.entia`: `length(text:
+      String): Int`, counted in characters (WebAssembly helper
+      `text_len`, Lean `String.length`, an uninterpreted function in the
+      prover). `E0260 invalid-refinement`; `E0900 refinement in a
+      command`. Core and the run form have the base (`Ty::erased`), the
+      prover reads the refined types from `run::Refined`,
+      `Program.refinements` and `Program.value_fields`. 5 new cases
+      (conformance/refinements); examples/refinements. Lean: `Expr.length`
+      only. Open: (a) narrowing inside a `List` or an `Option` for more
+      than literals; (b) refinements in commands (needs X1b); (c) outside
+      text checked against a refinement (X3 (e)); (d) the prover's
+      counterexample for a text shows a stand-in name (`"text 2"`), not
+      a real text of that length; (e) numbered X10 because X9 was
+      already planned.
 - [ ] X9 `Identity<Item>` as its own type, with the entity work (parked by
       Niklas 2026-12-09).
 - [ ] V1 Data invariants on an aggregate's own fields: VC generator per
