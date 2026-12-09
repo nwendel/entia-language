@@ -1103,6 +1103,21 @@ taken as yes to both the step and the brackets. Claude's picks:
 - **Decided by Niklas the same day:** the type is `Identity<Item>` and
   the field word `identity` (see Keys above); not implemented.
 
+**X11 as built (2026-12-09)** — the compiler reads `standard` (SPEC
+§7.21.4). Niklas: "compiler should read standard". Claude's picks:
+
+- **The files are the list of what exists.** The compiler keeps only
+  what an `intrinsic` can ask for (the meaning of `Int`, of `+` on two
+  `Int`s, ...). Leave a file out and the type or operator is gone.
+- **An operator with a body means its body.** A use is checked as the
+  body with the operands in its place, so `a <> b` is `not (a = b)`
+  because the file says so, not because the compiler knows it. Bodies
+  are one `return` naming each parameter once, for now.
+- **Still built in, not derived:** `>` and `>=` stay intrinsic. Writing
+  `>` as `b < a` in `standard` now works mechanically, but it changes
+  what the run form and the proofs show, so it waits for the "`<` gives
+  `>`" choice (a limit meaning "has `<`").
+
 ### Refinements: `refines` (decided 2026-12-09, implemented in X10)
 
 Niklas asked for "type specializations" and chose the word: `value

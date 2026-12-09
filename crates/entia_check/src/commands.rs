@@ -2,7 +2,7 @@
 //! and call their public actions with literal arguments.
 
 use crate::actions::{directory, in_directory, type_text};
-use crate::{BUILTINS, Checker, File, file_stem, suggestion};
+use crate::{Checker, File, file_stem, suggestion};
 use entia_diagnostics::{Code, Diagnostic, Span};
 use entia_syntax::ast::{
     Action, ActionKind, Command, CommandMember, Decl, DeclKind, Literal, LiteralKind, Name, TypeRef,
@@ -573,7 +573,7 @@ impl<'a> Checker<'a> {
     /// cascade of an unknown type.
     fn known_type(&self, ty: &TypeRef) -> bool {
         let name = ty.name.text.as_str();
-        (BUILTINS.iter().any(|(b, _)| *b == name) || self.declared.contains_key(name))
+        (self.library.is_type(name) || self.declared.contains_key(name))
             && ty.args.iter().flatten().all(|a| self.known_type(a))
     }
 

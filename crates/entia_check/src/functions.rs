@@ -4,9 +4,9 @@
 
 use crate::core::Ty;
 use crate::run::{
-    ArithOp, Expr, FnStmt as Stmt, Function as RunFunction, LoopInvariant, OrderOp,
-    Requires as RunRequires,
+    ArithOp, Expr, FnStmt as Stmt, Function as RunFunction, LoopInvariant, Requires as RunRequires,
 };
+use crate::standard::Intrinsic;
 use crate::{Checker, File, commands, file_stem, strongly_connected, suggestion};
 use entia_diagnostics::{Code, Diagnostic, Span};
 use entia_syntax::ast::{
@@ -353,14 +353,10 @@ impl<'a> Checker<'a> {
             return plain(ty.clone());
         }
         match t.name.text.as_str() {
-            "Bool" => plain(Ty::Bool),
-            "Int" => plain(Ty::Int),
-            "Decimal" => plain(Ty::Decimal),
-            "String" => plain(Ty::String),
-            "Date" => plain(Ty::Date),
-            "Instant" => plain(Ty::Instant),
-            "List" => arg().map(Ty::List),
-            "Option" => arg().map(Ty::Option),
+            name if self.library.is_type(name) => match &t.args {
+                None => self.library.ty(name, None),
+                Some(_) => self.library.ty(name, Some(*arg()?)),
+            },
             name => {
                 let declared = self.declared.get(name)?;
                 if declared.kind == DeclKind::Value && declared.decl.refines.is_some() {
@@ -650,7 +646,7 @@ impl<'a> Checker<'a> {
             // (SPEC.md §7.21.3).
             if function.operator.is_none()
                 && !self.standard
-                && let Some(standard) = crate::standard::load().get(&function.name.text)
+                && let Some(standard) = self.library.get(&function.name.text)
             {
                 self.report(
                     Diagnostic::new(
@@ -894,7 +890,7 @@ impl<'a> Checker<'a> {
                     format!("the stand-in type `{name}` is declared twice"),
                 ));
             } else if self.declared.contains_key(name)
-                || crate::BUILTINS.iter().any(|(b, _)| *b == name)
+                || self.library.is_type(name)
                 || matches!(name, "Type" | "Value" | "Entity" | "Aggregate")
             {
                 problem = Some((
@@ -1304,7 +1300,7 @@ impl<'a> Checker<'a> {
                 Some(_) => {}
             }
         }
-        if let Some(standard) = crate::standard::load().get(&function.name.text) {
+        if let Some(standard) = self.library.get(&function.name.text) {
             self.report(
                 Diagnostic::new(
                     Code::DuplicateDeclaration,
@@ -2038,6 +2034,9 @@ impl<'a> Checker<'a> {
 
     /// An expression where its place says its type.
     fn check(&mut self, cx: &Cx<'_, 'a>, scope: &Scope<'_>, e: &ValueExpr, expected: &Ty) -> Typed {
+        if let Some(body) = self.written_in_entia(cx, scope, e) {
+            return self.check(cx, scope, &body, expected);
+        }
         let done = |expr: Expr| Typed::of(expected.clone(), Some(expr));
         match (&e.kind, expected) {
             (ValueExprKind::Group(inner), _) => self.check(cx, scope, inner, expected),
@@ -2142,13 +2141,16 @@ impl<'a> Checker<'a> {
                     of,
                     ..
                 },
-                Ty::Int | Ty::Decimal,
-            ) if !self.uses_operator(cx, scope, e) => {
+                _,
+            ) if !self.uses_operator(cx, scope, e)
+                && let Some(Intrinsic::Neg { dec }) =
+                    self.library.intrinsic("-", std::slice::from_ref(expected)) =>
+            {
                 let of = self.check(cx, scope, of, expected);
                 Typed::of(
                     expected.clone(),
                     of.expr.map(|of| Expr::Neg {
-                        dec: *expected == Ty::Decimal,
+                        dec,
                         of: Box::new(of),
                     }),
                 )
@@ -2160,14 +2162,15 @@ impl<'a> Checker<'a> {
                     right,
                     ..
                 },
-                Ty::Int | Ty::Decimal,
-            ) if !self.uses_operator(cx, scope, e) => {
+                _,
+            ) if !self.uses_operator(cx, scope, e)
+                && let Some(Intrinsic::Arith { op, dec }) = self
+                    .library
+                    .intrinsic(op.text(), &[expected.clone(), expected.clone()]) =>
+            {
                 let left = self.check(cx, scope, left, expected);
                 let right = self.check(cx, scope, right, expected);
-                Typed::of(
-                    expected.clone(),
-                    arith(*op, *expected == Ty::Decimal, left.expr, right.expr),
-                )
+                Typed::of(expected.clone(), arith(op, dec, left.expr, right.expr))
             }
             (
                 ValueExprKind::Integer(_)
@@ -2207,7 +2210,11 @@ impl<'a> Checker<'a> {
                 let k = scope.params.iter().position(|(n, _)| n == name)?;
                 scope.params[k].1.clone()
             }
-            ValueExprKind::Call { name, .. } if name.text == "length" => Some(Ty::Int),
+            ValueExprKind::Call { name, .. }
+                if name.text == "length" && self.library.is_function("length") =>
+            {
+                Some(Ty::Int)
+            }
             ValueExprKind::Call { name, args, .. } => {
                 let signature = cx.signatures.get(name.text.as_str())?;
                 if signature.stand_ins.is_empty() || args.len() != signature.params.len() {
@@ -2422,6 +2429,90 @@ impl<'a> Checker<'a> {
         })
     }
 
+    /// A use of an operator that the standard library writes in Entia
+    /// (SPEC.md §7.21.4): its body, with the operands in place of the
+    /// parameters, to be checked where the use is. `None` for any other
+    /// expression. In the standard library itself the operators keep the
+    /// meaning the compiler gives them, so that no body uses itself.
+    fn written_in_entia(
+        &self,
+        cx: &Cx<'_, 'a>,
+        scope: &Scope<'_>,
+        e: &ValueExpr,
+    ) -> Option<ValueExpr> {
+        if self.standard {
+            return None;
+        }
+        let (symbol, op_span, operands): (&str, Span, Vec<&ValueExpr>) = match &e.kind {
+            ValueExprKind::Unary { op, op_span, of } => (
+                match op {
+                    UnaryOp::Not => "not",
+                    UnaryOp::Neg => "-",
+                },
+                *op_span,
+                vec![of],
+            ),
+            ValueExprKind::Binary {
+                op,
+                op_span,
+                left,
+                right,
+            } => (op.text(), *op_span, vec![left, right]),
+            _ => return None,
+        };
+        let mut bodies = self.library.bodies(symbol, operands.len()).peekable();
+        bodies.peek()?;
+        if self.uses_operator(cx, scope, e) {
+            return None;
+        }
+        let types: Vec<Option<Ty>> = operands.iter().map(|o| self.peek(cx, scope, o)).collect();
+        let (_, template) = bodies.find(|(params, _)| match params {
+            None => true,
+            Some(params) => {
+                types.iter().any(Option::is_some)
+                    && types
+                        .iter()
+                        .zip(params.iter())
+                        .all(|(t, p)| t.as_ref().is_none_or(|t| t == p))
+            }
+        })?;
+        Some(template.apply(&operands, e.span, op_span))
+    }
+
+    /// Why an operator of the standard library is missing, as an
+    /// expected text: the types it is declared for (`` `Int` or
+    /// `Decimal` ``).
+    fn operand_text(&self, symbol: &str, count: usize) -> String {
+        let types: Vec<String> = self
+            .library
+            .operand_types(symbol, count)
+            .into_iter()
+            .map(|t| format!("`{}`", ty_text(t)))
+            .collect();
+        match types.as_slice() {
+            [] => format!("a type with `{symbol}`"),
+            [one] => one.clone(),
+            [rest @ .., last] => format!("{} or {last}", rest.join(", ")),
+        }
+    }
+
+    /// An operator the standard library does not declare for these
+    /// operand types, though the operands fit what it takes.
+    fn not_in_standard(&mut self, scope: &Scope<'_>, span: Span, symbol: &str, types: &[&Ty]) {
+        let types: Vec<String> = types.iter().map(|t| format!("`{}`", ty_text(t))).collect();
+        let text = operator_text(symbol, &types);
+        self.report(
+            Diagnostic::new(
+                Code::OperatorNotDeclared,
+                scope.path,
+                span,
+                format!("the standard library has no operator {text}"),
+            )
+            .with_expected("an operator of the standard library")
+            .with_found(text),
+        );
+    }
+
     /// The two operands of a comparison or of an arithmetic operator: the
     /// side that is not a literal says the type for the other
     /// (SPEC.md §7.17.5).
@@ -2456,6 +2547,9 @@ impl<'a> Checker<'a> {
             && let Some(typed) = self.user_operator(cx, scope, symbol, span, &operands, quiet)
         {
             return typed;
+        }
+        if let Some(body) = self.written_in_entia(cx, scope, e) {
+            return self.infer(cx, scope, &body, quiet);
         }
         match &e.kind {
             ValueExprKind::Group(inner) => self.infer(cx, scope, inner, quiet),
@@ -2548,7 +2642,9 @@ impl<'a> Checker<'a> {
                 );
                 Typed::failed()
             }
-            ValueExprKind::Call { name, args, close } if name.text == "length" => {
+            ValueExprKind::Call { name, args, close }
+                if name.text == "length" && self.library.is_function("length") =>
+            {
                 // `length` of the standard library (SPEC.md §7.23.7).
                 let [text] = args.as_slice() else {
                     self.report(
@@ -2832,9 +2928,13 @@ impl<'a> Checker<'a> {
             ValueExprKind::Unary {
                 op: UnaryOp::Not,
                 of,
-                ..
+                op_span,
             } => {
                 let of = self.check(cx, scope, of, &Ty::Bool);
+                if self.library.intrinsic("not", &[Ty::Bool]) != Some(Intrinsic::Not) {
+                    self.not_in_standard(scope, *op_span, "not", &[&Ty::Bool]);
+                    return Typed::of(Ty::Bool, None);
+                }
                 Typed::of(Ty::Bool, of.expr.map(|of| Expr::Not(Box::new(of))))
             }
             ValueExprKind::Unary {
@@ -2843,17 +2943,22 @@ impl<'a> Checker<'a> {
                 ..
             } => {
                 let typed = self.infer(cx, scope, of, quiet);
+                let neg = |ty: &Ty| match self.library.intrinsic("-", std::slice::from_ref(ty)) {
+                    Some(Intrinsic::Neg { dec }) => Some(dec),
+                    _ => None,
+                };
                 match typed.ty.as_ref().map(Ty::plain) {
-                    Some(ty @ (Ty::Int | Ty::Decimal)) => Typed::of(
+                    Some(ty) if let Some(dec) = neg(ty) => Typed::of(
                         ty.clone(),
                         typed.expr.map(|of| Expr::Neg {
-                            dec: *ty == Ty::Decimal,
+                            dec,
                             of: Box::new(of),
                         }),
                     ),
                     Some(other) => {
                         let found = format!("`{}`", ty_text(other));
-                        self.type_mismatch(scope, of, "`Int` or `Decimal`", &found);
+                        let expected = self.operand_text("-", 1);
+                        self.type_mismatch(scope, of, &expected, &found);
                         Typed::failed()
                     }
                     None => Typed::failed(),
@@ -2863,18 +2968,24 @@ impl<'a> Checker<'a> {
                 op: op @ (BinaryOp::And | BinaryOp::Or | BinaryOp::Implies),
                 left,
                 right,
-                ..
+                op_span,
             } => {
                 let left = self.check(cx, scope, left, &Ty::Bool);
                 let right = self.check(cx, scope, right, &Ty::Bool);
-                let expr = match (left.expr, right.expr) {
-                    (Some(left), Some(right)) => {
+                let intrinsic = self.library.intrinsic(op.text(), &[Ty::Bool, Ty::Bool]);
+                let expr = match (intrinsic, left.expr, right.expr) {
+                    (None, ..) => {
+                        self.not_in_standard(scope, *op_span, op.text(), &[&Ty::Bool, &Ty::Bool]);
+                        None
+                    }
+                    (Some(intrinsic), Some(left), Some(right)) => {
                         let (left, right) = (Box::new(left), Box::new(right));
-                        Some(match op {
-                            BinaryOp::And => Expr::And(left, right),
-                            BinaryOp::Or => Expr::Or(left, right),
-                            _ => Expr::Implies(left, right),
-                        })
+                        match intrinsic {
+                            Intrinsic::And => Some(Expr::And(left, right)),
+                            Intrinsic::Or => Some(Expr::Or(left, right)),
+                            Intrinsic::Implies => Some(Expr::Implies(left, right)),
+                            _ => None,
+                        }
                     }
                     _ => None,
                 };
@@ -2888,22 +2999,25 @@ impl<'a> Checker<'a> {
             } => {
                 let (left, right) = self.operands(cx, scope, left_expr, right_expr, quiet);
                 let ty = left.ty.clone().or(right.ty.clone()).map(|t| t.erased());
-                match ty {
-                    Some(ty @ (Ty::Int | Ty::Decimal)) => {
-                        let expr = arith(*op, ty == Ty::Decimal, left.expr, right.expr);
-                        Typed::of(ty, expr)
+                let intrinsic = ty
+                    .as_ref()
+                    .and_then(|ty| self.library.intrinsic(op.text(), &[ty.clone(), ty.clone()]));
+                match (ty, intrinsic) {
+                    (Some(ty), Some(Intrinsic::Arith { op, dec })) => {
+                        Typed::of(ty, arith(op, dec, left.expr, right.expr))
                     }
-                    Some(other) => {
+                    (Some(other), _) => {
                         let found = format!("`{}`", ty_text(&other));
                         let at = if left.ty.is_some() {
                             left_expr
                         } else {
                             right_expr
                         };
-                        self.type_mismatch(scope, at, "`Int` or `Decimal`", &found);
+                        let expected = self.operand_text(op.text(), 2);
+                        self.type_mismatch(scope, at, &expected, &found);
                         Typed::failed()
                     }
-                    None => Typed::failed(),
+                    (None, _) => Typed::failed(),
                 }
             }
             ValueExprKind::Binary {
@@ -2918,24 +3032,22 @@ impl<'a> Checker<'a> {
             } => {
                 let (left, right) = self.operands(cx, scope, left_expr, right_expr, quiet);
                 let ty = left.ty.clone().or(right.ty.clone()).map(|t| t.erased());
+                let intrinsic = ty
+                    .as_ref()
+                    .and_then(|ty| self.library.intrinsic(op.text(), &[ty.clone(), ty.clone()]));
+                if let Some(Intrinsic::Order { op, dec }) = intrinsic {
+                    let expr = match (left.expr, right.expr) {
+                        (Some(left), Some(right)) => Some(Expr::Order {
+                            op,
+                            dec,
+                            left: Box::new(left),
+                            right: Box::new(right),
+                        }),
+                        _ => None,
+                    };
+                    return Typed::of(Ty::Bool, expr);
+                }
                 match ty {
-                    Some(ty @ (Ty::Int | Ty::Decimal)) => {
-                        let expr = match (left.expr, right.expr) {
-                            (Some(left), Some(right)) => Some(Expr::Order {
-                                op: match op {
-                                    BinaryOp::Less => OrderOp::Lt,
-                                    BinaryOp::LessEqual => OrderOp::Le,
-                                    BinaryOp::Greater => OrderOp::Gt,
-                                    _ => OrderOp::Ge,
-                                },
-                                dec: ty == Ty::Decimal,
-                                left: Box::new(left),
-                                right: Box::new(right),
-                            }),
-                            _ => None,
-                        };
-                        Typed::of(Ty::Bool, expr)
-                    }
                     Some(Ty::String | Ty::Date | Ty::Instant) => {
                         self.report(
                             Diagnostic::new(
@@ -2958,7 +3070,8 @@ impl<'a> Checker<'a> {
                         } else {
                             right_expr
                         };
-                        self.type_mismatch(scope, at, "`Int` or `Decimal`", &found);
+                        let expected = self.operand_text(op.text(), 2);
+                        self.type_mismatch(scope, at, &expected, &found);
                         Typed::of(Ty::Bool, None)
                     }
                     None => Typed::of(Ty::Bool, None),
@@ -2968,7 +3081,7 @@ impl<'a> Checker<'a> {
                 op: op @ (BinaryOp::Equal | BinaryOp::NotEqual),
                 left,
                 right,
-                ..
+                op_span,
             } => {
                 let (left_expr, right_expr) = (left, right);
                 let (left, right) = self.operands(cx, scope, left, right, quiet);
@@ -2985,18 +3098,22 @@ impl<'a> Checker<'a> {
                     self.type_mismatch(scope, at, "something that can be compared", &found);
                     return Typed::of(Ty::Bool, None);
                 }
-                let expr = match (left.ty.or(right.ty), left.expr, right.expr) {
-                    (Some(ty), Some(left), Some(right)) => {
-                        let equal = Expr::Equal {
-                            ty: ty.erased(),
-                            left: Box::new(left),
-                            right: Box::new(right),
-                        };
-                        Some(match op {
-                            BinaryOp::Equal => equal,
-                            _ => Expr::Not(Box::new(equal)),
-                        })
-                    }
+                // `<>` is written in Entia, and was applied before; a
+                // standard library without it has no `<>`.
+                let ty = left.ty.or(right.ty).map(|t| t.erased());
+                if let Some(ty) = &ty
+                    && self.library.intrinsic(op.text(), &[ty.clone(), ty.clone()])
+                        != Some(Intrinsic::Equal)
+                {
+                    self.not_in_standard(scope, *op_span, op.text(), &[ty, ty]);
+                    return Typed::of(Ty::Bool, None);
+                }
+                let expr = match (ty, left.expr, right.expr) {
+                    (Some(ty), Some(left), Some(right)) => Some(Expr::Equal {
+                        ty,
+                        left: Box::new(left),
+                        right: Box::new(right),
+                    }),
                     _ => None,
                 };
                 Typed::of(Ty::Bool, expr)
@@ -3163,13 +3280,9 @@ fn mentions_entity(ty: &Ty) -> bool {
     }
 }
 
-fn arith(op: BinaryOp, dec: bool, left: Option<Expr>, right: Option<Expr>) -> Option<Expr> {
+fn arith(op: ArithOp, dec: bool, left: Option<Expr>, right: Option<Expr>) -> Option<Expr> {
     Some(Expr::Arith {
-        op: match op {
-            BinaryOp::Add => ArithOp::Add,
-            BinaryOp::Sub => ArithOp::Sub,
-            _ => ArithOp::Mul,
-        },
+        op,
         dec,
         left: Box::new(left?),
         right: Box::new(right?),

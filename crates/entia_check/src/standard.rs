@@ -1,11 +1,15 @@
 //! The standard library (SPEC.md §7.21): the files of `standard/`, built
-//! into the compiler, and what the compiler provides for each `intrinsic`
-//! declaration in them. The two are kept the same: [`load`] reports every
-//! difference, and a test fails when there is one.
+//! into the compiler. They say which types and operators exist: the
+//! checker reads its types and operators from them. What the compiler
+//! provides is what an `intrinsic` declaration can ask for; an operator
+//! with a body means its body. [`problems`] reports every file the
+//! compiler cannot follow, and a test fails when there is one.
 
 use crate::core::Ty;
 use crate::file_stem;
-use entia_syntax::ast::{DeclKind, TypeRef};
+use crate::run::{ArithOp, OrderOp};
+use entia_diagnostics::Span;
+use entia_syntax::ast::{DeclKind, SourceFile, TypeRef, ValueExpr, ValueExprKind};
 use std::sync::OnceLock;
 
 macro_rules! file {
@@ -53,9 +57,8 @@ pub const FILES: [(&str, &str); 31] = [
     file!("not.Bool.entia"),
 ];
 
-/// The built-in types an `intrinsic value` can declare (SPEC.md §5.1).
-/// `List` and `Option` take a type argument and are declared once
-/// stand-in types exist.
+/// The types the compiler can provide for an `intrinsic value`
+/// (SPEC.md §5.1). A type exists when a file of `standard/` declares it.
 const TYPES: [(&str, Ty); 6] = [
     ("Bool", Ty::Bool),
     ("Int", Ty::Int),
@@ -76,19 +79,19 @@ pub struct Declaration {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Kind {
-    Type,
+    Type(Ty),
     /// A type that takes one type: `List`, `Option`.
-    TypeOf,
+    TypeOf(Of),
     Operator {
         symbol: String,
         params: Vec<Ty>,
         result: Ty,
+        meaning: Meaning,
     },
     /// `=` or `<>`: for every value type.
     OperatorOfValues {
         symbol: String,
-        /// Written in Entia, not provided by the compiler.
-        body: bool,
+        meaning: Meaning,
     },
     Function {
         params: Vec<Ty>,
@@ -96,70 +99,277 @@ pub enum Kind {
     },
 }
 
-/// The standard library as the compiler read it.
+/// The types that take one type.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Of {
+    List,
+    Option,
+}
+
+/// What a use of an operator of the standard library means.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Meaning {
+    /// `intrinsic`: what the compiler provides.
+    Intrinsic(Intrinsic),
+    /// Written in Entia: a use is its body, with the operands in place of
+    /// the parameters (SPEC.md §7.21.4).
+    Body(Template),
+}
+
+/// What the compiler provides for an `intrinsic operator`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Intrinsic {
+    Arith { op: ArithOp, dec: bool },
+    Neg { dec: bool },
+    Order { op: OrderOp, dec: bool },
+    Not,
+    And,
+    Or,
+    Implies,
+    Equal,
+}
+
+/// The body of an operator written in Entia: one `return` of an
+/// expression that names each parameter once.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Template {
+    pub params: Vec<String>,
+    pub expr: ValueExpr,
+}
+
+impl Template {
+    /// The body with `operands` in place of the parameters; the rest of it
+    /// is placed at `span`, the use, so that what is reported about it is
+    /// reported where the operator is used: `span` the whole use,
+    /// `op_span` its operator.
+    pub fn apply(&self, operands: &[&ValueExpr], span: Span, op_span: Span) -> ValueExpr {
+        let at = (span, op_span);
+        fn go(e: &ValueExpr, t: &Template, operands: &[&ValueExpr], at: (Span, Span)) -> ValueExpr {
+            let (span, op_span) = at;
+            let sub = |e: &ValueExpr| Box::new(go(e, t, operands, at));
+            let kind = match &e.kind {
+                ValueExprKind::Name(name) => {
+                    if let Some(i) = t.params.iter().position(|p| p == name) {
+                        return operands[i].clone();
+                    }
+                    e.kind.clone()
+                }
+                ValueExprKind::Unary { op, of, .. } => ValueExprKind::Unary {
+                    op: *op,
+                    op_span,
+                    of: sub(of),
+                },
+                ValueExprKind::Binary {
+                    op, left, right, ..
+                } => ValueExprKind::Binary {
+                    op: *op,
+                    op_span,
+                    left: sub(left),
+                    right: sub(right),
+                },
+                ValueExprKind::Group(of) => ValueExprKind::Group(sub(of)),
+                other => other.clone(),
+            };
+            ValueExpr { kind, span }
+        }
+        go(&self.expr, self, operands, at)
+    }
+}
+
+/// The standard library as the compiler read it: what exists, and what
+/// each operator means.
 #[derive(Debug, Default)]
-pub struct Standard {
+pub struct Library {
     pub declarations: Vec<Declaration>,
-    /// Where the files and the compiler differ; empty in a build that
-    /// passed its tests.
+    /// Where a file cannot be read, or asks for what the compiler does not
+    /// provide; empty in a build that passed its tests. Such a file
+    /// declares nothing.
     pub problems: Vec<String>,
 }
 
-impl Standard {
+impl Library {
     /// The declaration with this name, if the standard library has one.
     pub fn get(&self, name: &str) -> Option<&Declaration> {
         self.declarations.iter().find(|d| d.name == name)
     }
+
+    /// The types the standard library declares, with the number of types
+    /// each takes.
+    pub fn types(&self) -> impl Iterator<Item = (&str, usize)> {
+        self.declarations.iter().filter_map(|d| match d.kind {
+            Kind::Type(_) => Some((d.name.as_str(), 0)),
+            Kind::TypeOf(_) => Some((d.name.as_str(), 1)),
+            _ => None,
+        })
+    }
+
+    /// Whether the standard library declares a function of this name.
+    pub fn is_function(&self, name: &str) -> bool {
+        self.get(name)
+            .is_some_and(|d| matches!(d.kind, Kind::Function { .. }))
+    }
+
+    /// Whether the standard library declares a type of this name.
+    pub fn is_type(&self, name: &str) -> bool {
+        self.types().any(|(n, _)| n == name)
+    }
+
+    /// The type a name stands for, with its type argument when it takes
+    /// one; `None` when the standard library has no such type or the
+    /// number of arguments is not its.
+    pub fn ty(&self, name: &str, arg: Option<Ty>) -> Option<Ty> {
+        match (&self.get(name)?.kind, arg) {
+            (Kind::Type(ty), None) => Some(ty.clone()),
+            (Kind::TypeOf(Of::List), Some(arg)) => Some(Ty::List(Box::new(arg))),
+            (Kind::TypeOf(Of::Option), Some(arg)) => Some(Ty::Option(Box::new(arg))),
+            _ => None,
+        }
+    }
+
+    /// The operator `symbol` for operands of these types, with its result.
+    /// `=` and `<>` are for two operands of one type; whether that type
+    /// can be compared is the checker's to say.
+    pub fn operator(&self, symbol: &str, operands: &[Ty]) -> Option<(Ty, &Meaning)> {
+        self.declarations.iter().find_map(|d| match &d.kind {
+            Kind::Operator {
+                symbol: s,
+                params,
+                result,
+                meaning,
+            } if s == symbol && params == operands => Some((result.clone(), meaning)),
+            Kind::OperatorOfValues { symbol: s, meaning }
+                if s == symbol && matches!(operands, [a, b] if a == b) =>
+            {
+                Some((Ty::Bool, meaning))
+            }
+            _ => None,
+        })
+    }
+
+    /// What the compiler provides for `symbol` on operands of these types.
+    pub fn intrinsic(&self, symbol: &str, operands: &[Ty]) -> Option<Intrinsic> {
+        match self.operator(symbol, operands)? {
+            (_, Meaning::Intrinsic(intrinsic)) => Some(*intrinsic),
+            _ => None,
+        }
+    }
+
+    /// The operators `symbol` for `count` operands that are written in
+    /// Entia: those for every value, and those for these types.
+    pub fn bodies(
+        &self,
+        symbol: &str,
+        count: usize,
+    ) -> impl Iterator<Item = (Option<&[Ty]>, &Template)> {
+        self.declarations.iter().filter_map(move |d| match &d.kind {
+            Kind::Operator {
+                symbol: s,
+                params,
+                meaning: Meaning::Body(t),
+                ..
+            } if s == symbol && params.len() == count => Some((Some(params.as_slice()), t)),
+            Kind::OperatorOfValues {
+                symbol: s,
+                meaning: Meaning::Body(t),
+            } if s == symbol && count == 2 => Some((None, t)),
+            _ => None,
+        })
+    }
+
+    /// The types whose operands `symbol` takes when every operand has the
+    /// same type, in the order of the files: `Int` and `Decimal` for `+`.
+    pub fn operand_types(&self, symbol: &str, count: usize) -> Vec<&Ty> {
+        self.declarations
+            .iter()
+            .filter_map(|d| match &d.kind {
+                Kind::Operator {
+                    symbol: s, params, ..
+                } if s == symbol
+                    && params.len() == count
+                    && params.iter().all(|p| *p == params[0]) =>
+                {
+                    Some(&params[0])
+                }
+                _ => None,
+            })
+            .collect()
+    }
 }
 
-/// The operators the compiler provides (SPEC.md §7.17.3, §7.17.5), by the
-/// name of their file (§7.20.2), with their parameter and result types.
-fn provided_operators() -> Vec<(String, &'static str, Vec<Ty>, Ty)> {
+/// What the compiler provides for each `intrinsic operator` (SPEC.md
+/// §7.17.3, §7.17.5), by the name of its file (§7.20.2), with its
+/// parameter and result types.
+fn provided_operators() -> Vec<(String, &'static str, Vec<Ty>, Ty, Intrinsic)> {
     let mut out = Vec::new();
-    for (name, ty) in [("Int", Ty::Int), ("Decimal", Ty::Decimal)] {
-        for (word, symbol) in [("plus", "+"), ("minus", "-"), ("times", "*")] {
+    for (name, ty, dec) in [("Int", Ty::Int, false), ("Decimal", Ty::Decimal, true)] {
+        for (word, symbol, op) in [
+            ("plus", "+", ArithOp::Add),
+            ("minus", "-", ArithOp::Sub),
+            ("times", "*", ArithOp::Mul),
+        ] {
             out.push((
                 format!("{name}.{word}.{name}"),
                 symbol,
                 vec![ty.clone(), ty.clone()],
                 ty.clone(),
+                Intrinsic::Arith { op, dec },
             ));
         }
-        out.push((format!("minus.{name}"), "-", vec![ty.clone()], ty.clone()));
-        for (word, symbol) in [
-            ("less", "<"),
-            ("atMost", "<="),
-            ("greater", ">"),
-            ("atLeast", ">="),
+        out.push((
+            format!("minus.{name}"),
+            "-",
+            vec![ty.clone()],
+            ty.clone(),
+            Intrinsic::Neg { dec },
+        ));
+        for (word, symbol, op) in [
+            ("less", "<", OrderOp::Lt),
+            ("atMost", "<=", OrderOp::Le),
+            ("greater", ">", OrderOp::Gt),
+            ("atLeast", ">=", OrderOp::Ge),
         ] {
             out.push((
                 format!("{name}.{word}.{name}"),
                 symbol,
                 vec![ty.clone(), ty.clone()],
                 Ty::Bool,
+                Intrinsic::Order { op, dec },
             ));
         }
     }
-    out.push(("not.Bool".to_string(), "not", vec![Ty::Bool], Ty::Bool));
-    for word in ["and", "or", "implies"] {
+    out.push((
+        "not.Bool".to_string(),
+        "not",
+        vec![Ty::Bool],
+        Ty::Bool,
+        Intrinsic::Not,
+    ));
+    for (word, intrinsic) in [
+        ("and", Intrinsic::And),
+        ("or", Intrinsic::Or),
+        ("implies", Intrinsic::Implies),
+    ] {
         out.push((
             format!("Bool.{word}.Bool"),
             word,
             vec![Ty::Bool, Ty::Bool],
             Ty::Bool,
+            intrinsic,
         ));
     }
     out
 }
 
-/// The functions the compiler provides (SPEC.md §7.23.7), with their
-/// parameter and result types.
+/// The functions the compiler provides for an `intrinsic function`
+/// (SPEC.md §7.23.7), with their parameter and result types.
 fn provided_functions() -> Vec<(String, Vec<Ty>, Ty)> {
     vec![("length".to_string(), vec![Ty::String], Ty::Int)]
 }
 
-fn scalar(ty: &TypeRef) -> Option<Ty> {
-    if ty.args.is_some() {
+/// A type of the header of a declaration in `standard/`: one of the
+/// types the compiler provides, declared in a file of the folder too.
+fn scalar(ty: &TypeRef, declared: &[&str]) -> Option<Ty> {
+    if ty.args.is_some() || !declared.contains(&ty.name.text.as_str()) {
         return None;
     }
     TYPES
@@ -168,10 +378,10 @@ fn scalar(ty: &TypeRef) -> Option<Ty> {
         .map(|(_, ty)| ty.clone())
 }
 
-/// The standard library, read once.
-pub fn load() -> &'static Standard {
-    static STANDARD: OnceLock<Standard> = OnceLock::new();
-    STANDARD.get_or_init(read)
+/// The standard library built into the compiler, read once.
+pub fn load() -> &'static Library {
+    static LIBRARY: OnceLock<Library> = OnceLock::new();
+    LIBRARY.get_or_init(|| read(&FILES))
 }
 
 /// `operator "="<Item: Value>(a: Item, b: Item): Bool`: the header of an
@@ -191,10 +401,246 @@ fn of_values(function: &entia_syntax::ast::Function) -> Option<&str> {
     .then_some(stand_in.name.text.as_str())
 }
 
-fn read() -> Standard {
-    let mut standard = Standard::default();
+/// The body of an operator written in Entia, as a use applies it: one
+/// `return` whose expression names each parameter once, and nothing else
+/// by name (SPEC.md §7.21.4).
+fn template(function: &entia_syntax::ast::Function) -> Result<Template, &'static str> {
+    use entia_syntax::ast::Statement;
+    let [Statement::Return(expr)] = function.body.as_slice() else {
+        return Err("the body of an operator is one `return` of an expression");
+    };
+    let params: Vec<String> = function
+        .params
+        .iter()
+        .map(|p| p.name.text.clone())
+        .collect();
+    fn names<'e>(e: &'e ValueExpr, out: &mut Vec<&'e str>) -> bool {
+        match &e.kind {
+            ValueExprKind::Name(name) => {
+                out.push(name);
+                true
+            }
+            ValueExprKind::Unary { of, .. } | ValueExprKind::Group(of) => names(of, out),
+            ValueExprKind::Binary { left, right, .. } => names(left, out) && names(right, out),
+            ValueExprKind::Integer(_)
+            | ValueExprKind::Decimal(_)
+            | ValueExprKind::String(_)
+            | ValueExprKind::Bool(_) => true,
+            _ => false,
+        }
+    }
+    let mut used = Vec::new();
+    if !names(expr, &mut used) {
+        return Err("the body of an operator uses only operators, literals and its parameters");
+    }
+    let once = params
+        .iter()
+        .all(|p| used.iter().filter(|u| **u == p).count() == 1);
+    if !once || used.len() != params.len() {
+        return Err("the body of an operator names each parameter once");
+    }
+    Ok(Template {
+        params,
+        expr: expr.clone(),
+    })
+}
+
+/// The standard library in `files`: what each file declares, and every
+/// file that cannot be read or asks for what the compiler does not
+/// provide. Bodies are checked by [`problems`].
+pub fn read(files: &[(&'static str, &'static str)]) -> Library {
+    let mut library = Library::default();
     let provided = provided_operators();
-    let sources: Vec<(&str, entia_syntax::ast::SourceFile)> = FILES
+    let parsed: Vec<(&'static str, &'static str, Option<SourceFile>)> = files
+        .iter()
+        .map(|(path, text)| {
+            let parsed = entia_syntax::parse_source(path, text.as_bytes());
+            if let Some(first) = parsed.diagnostics.first() {
+                library
+                    .problems
+                    .push(format!("{path}: {} {}", first.code, first.message));
+                return (*path, *text, None);
+            }
+            if parsed.formatted().as_deref() != Some(*text) {
+                library
+                    .problems
+                    .push(format!("{path}: not in the canonical layout"));
+            }
+            (*path, *text, Some(parsed.lower()))
+        })
+        .collect();
+    // The types first: an operator's header names them.
+    let declared_types: Vec<&str> = parsed
+        .iter()
+        .filter_map(|(_, _, file)| {
+            let decl = file.as_ref()?.decl.as_ref()?;
+            (decl.intrinsic.is_some() && decl.kind == DeclKind::Value)
+                .then(|| decl.name.as_ref().map(|n| n.text.as_str()))?
+        })
+        .collect();
+    for (path, _, file) in &parsed {
+        let path = *path;
+        let Some(file) = file else { continue };
+        let stem = file_stem(path);
+        let mut problem = |what: &str| library.problems.push(format!("{path}: {what}"));
+        let mut declare = |name: String, kind: Kind| {
+            library.declarations.push(Declaration { path, name, kind });
+        };
+        if let Some(of) = &file.intrinsic_type {
+            let one = matches!(of.stand_ins.as_slice(), [s] if s.limit.text == "Type");
+            let which = match of.name.text.as_str() {
+                "List" => Some(Of::List),
+                "Option" => Some(Of::Option),
+                _ => None,
+            };
+            match which {
+                None => problem("the compiler provides no such type"),
+                Some(_) if of.name.text != stem => {
+                    problem("the file is not named after its declaration")
+                }
+                Some(_) if !one => {
+                    problem("the compiler provides this type for one type, of any kind")
+                }
+                Some(which) => declare(of.name.text.clone(), Kind::TypeOf(which)),
+            }
+        } else if let Some((function, operator, item)) = file.function.as_ref().and_then(|f| {
+            let operator = f.operator.as_ref()?;
+            matches!(operator.text.as_str(), "=" | "<>")
+                .then(|| Some((f, operator, of_values(f)?)))?
+        }) {
+            let word = match operator.text.as_str() {
+                "=" => "equal",
+                _ => "notEqual",
+            };
+            let name = format!("{item}.{word}.{item}");
+            if name != stem {
+                problem("the file is not named after its declaration");
+            } else if !function.requires.is_empty() || function.has_broken_members {
+                problem("the declaration is not as the compiler has it");
+            } else if function.intrinsic.is_some() {
+                if operator.text == "=" {
+                    let meaning = Meaning::Intrinsic(Intrinsic::Equal);
+                    declare(
+                        name,
+                        Kind::OperatorOfValues {
+                            symbol: operator.text.clone(),
+                            meaning,
+                        },
+                    );
+                } else {
+                    problem("the compiler provides no such operator; write it with `=`");
+                }
+            } else {
+                match template(function) {
+                    Ok(t) => declare(
+                        name,
+                        Kind::OperatorOfValues {
+                            symbol: operator.text.clone(),
+                            meaning: Meaning::Body(t),
+                        },
+                    ),
+                    Err(why) => problem(why),
+                }
+            }
+        } else if let Some(decl) = &file.decl {
+            let name = decl.name.as_ref().map(|n| n.text.as_str()).unwrap_or("");
+            if decl.intrinsic.is_none() || decl.kind != DeclKind::Value {
+                problem("only `intrinsic value`, `intrinsic type` and operators are read so far");
+            } else if name != stem {
+                problem("the file is not named after its declaration");
+            } else if !decl.fields.is_empty()
+                || !decl.value_invariants.is_empty()
+                || decl.has_broken_members
+            {
+                problem("an intrinsic value has nothing between its braces");
+            } else if let Some((_, ty)) = TYPES.iter().find(|(known, _)| *known == name) {
+                declare(name.to_string(), Kind::Type(ty.clone()));
+            } else {
+                problem("the compiler provides no such type");
+            }
+        } else if let Some(function) = &file.function {
+            let params: Option<Vec<Ty>> = function
+                .params
+                .iter()
+                .map(|p| scalar(&p.ty, &declared_types))
+                .collect();
+            let result = scalar(&function.result, &declared_types);
+            let (Some(params), Some(result)) = (params, result) else {
+                problem("a declaration of the standard library is for the types it declares");
+                continue;
+            };
+            let Some(operator) = &function.operator else {
+                let known = provided_functions().into_iter().find(|(name, of, gives)| {
+                    *name == function.name.text && params == *of && result == *gives
+                });
+                if function.intrinsic.is_none() {
+                    problem("only intrinsic functions are read so far");
+                } else if function.name.text != stem {
+                    problem("the file is not named after its declaration");
+                } else if !function.requires.is_empty() || function.has_broken_members {
+                    problem("an intrinsic function has nothing between its braces yet");
+                } else if known.is_none() {
+                    problem("the compiler provides no function with these types");
+                } else {
+                    declare(
+                        function.name.text.clone(),
+                        Kind::Function { params, result },
+                    );
+                }
+                continue;
+            };
+            if function.name.text != stem {
+                problem("the file is not named after its declaration");
+            } else if !function.requires.is_empty() || function.has_broken_members {
+                problem("an operator of the standard library has no `requires` yet");
+            } else if function.intrinsic.is_some() {
+                let known = provided
+                    .iter()
+                    .find(|(name, ..)| *name == function.name.text);
+                match known {
+                    Some((_, symbol, of, gives, intrinsic))
+                        if operator.text == *symbol && params == *of && result == *gives =>
+                    {
+                        declare(
+                            function.name.text.clone(),
+                            Kind::Operator {
+                                symbol: operator.text.clone(),
+                                params,
+                                result,
+                                meaning: Meaning::Intrinsic(*intrinsic),
+                            },
+                        );
+                    }
+                    _ => problem("the compiler provides no operator with these types"),
+                }
+            } else {
+                match template(function) {
+                    Ok(t) => declare(
+                        function.name.text.clone(),
+                        Kind::Operator {
+                            symbol: operator.text.clone(),
+                            params,
+                            result,
+                            meaning: Meaning::Body(t),
+                        },
+                    ),
+                    Err(why) => problem(why),
+                }
+            }
+        } else {
+            problem("no declaration");
+        }
+    }
+    library
+}
+
+/// Every problem of the standard library built into the compiler: the
+/// files that cannot be read, the bodies that do not check, and what the
+/// compiler provides that no file declares. A test keeps this empty.
+pub fn problems() -> Vec<String> {
+    let library = load();
+    let mut problems = library.problems.clone();
+    let sources: Vec<(&str, SourceFile)> = FILES
         .iter()
         .filter_map(|(path, text)| {
             let parsed = entia_syntax::parse_source(path, text.as_bytes());
@@ -215,180 +661,27 @@ fn read() -> Standard {
         })
         .map(|(path, syntax)| crate::File { path, syntax })
         .collect();
-    let (diagnostics, typed) = crate::check_standard(&with_body);
+    let (diagnostics, _) = crate::check_standard(&with_body, library);
     for diagnostic in diagnostics {
-        standard.problems.push(format!(
+        problems.push(format!(
             "{}: {} {}",
             diagnostic.file, diagnostic.code, diagnostic.message
         ));
     }
-    let functions = provided_functions();
-    for (path, text) in FILES {
-        let parsed = entia_syntax::parse_source(path, text.as_bytes());
-        if let Some(first) = parsed.diagnostics.first() {
-            standard
-                .problems
-                .push(format!("{path}: {} {}", first.code, first.message));
-            continue;
-        }
-        if parsed.formatted().as_deref() != Some(text) {
-            standard
-                .problems
-                .push(format!("{path}: not in the canonical layout"));
-        }
-        let file = parsed.lower();
-        let stem = file_stem(path);
-        let mut problem = |what: &str| standard.problems.push(format!("{path}: {what}"));
-        if let Some(of) = &file.intrinsic_type {
-            let one = matches!(of.stand_ins.as_slice(), [s] if s.limit.text == "Type");
-            if !matches!(of.name.text.as_str(), "List" | "Option") {
-                problem("the compiler provides no such type");
-            } else if of.name.text != stem {
-                problem("the file is not named after its declaration");
-            } else if !one {
-                problem("the compiler provides this type for one type, of any kind");
-            } else {
-                standard.declarations.push(Declaration {
-                    path,
-                    name: of.name.text.clone(),
-                    kind: Kind::TypeOf,
-                });
-            }
-        } else if let Some((function, operator, item)) = file.function.as_ref().and_then(|f| {
-            let operator = f.operator.as_ref()?;
-            matches!(operator.text.as_str(), "=" | "<>")
-                .then(|| Some((f, operator, of_values(f)?)))?
-        }) {
-            // `=` is provided; `<>` is written with it, and must mean what
-            // the compiler makes of `a <> b`: not (a = b).
-            let (word, body) = match operator.text.as_str() {
-                "=" => ("equal", false),
-                _ => ("notEqual", true),
-            };
-            let name = format!("{item}.{word}.{item}");
-            let means_not_equal = || {
-                use crate::run::{Expr, FnStmt};
-                typed.iter().any(|f| {
-                    f.path == path
-                        && f.body
-                            == [FnStmt::Return(Expr::Not(Box::new(Expr::Equal {
-                                ty: Ty::String,
-                                left: Box::new(Expr::Param(0)),
-                                right: Box::new(Expr::Param(1)),
-                            })))]
-                })
-            };
-            if name != stem {
-                problem("the file is not named after its declaration");
-            } else if body == function.intrinsic.is_some() {
-                problem("`=` is intrinsic, and `<>` is written with it");
-            } else if !function.requires.is_empty() || function.has_broken_members {
-                problem("the declaration is not as the compiler has it");
-            } else if body && !means_not_equal() {
-                problem("`a <> b` is `not (a = b)` to the compiler; the body says otherwise");
-            } else {
-                standard.declarations.push(Declaration {
-                    path,
-                    name,
-                    kind: Kind::OperatorOfValues {
-                        symbol: operator.text.clone(),
-                        body,
-                    },
-                });
-            }
-        } else if let Some(decl) = &file.decl {
-            let name = decl.name.as_ref().map(|n| n.text.as_str()).unwrap_or("");
-            if decl.intrinsic.is_none() || decl.kind != DeclKind::Value {
-                problem("only `intrinsic value` and `intrinsic operator` are read so far");
-            } else if name != stem {
-                problem("the file is not named after its declaration");
-            } else if !decl.fields.is_empty()
-                || !decl.value_invariants.is_empty()
-                || decl.has_broken_members
-            {
-                problem("an intrinsic value has nothing between its braces");
-            } else if !TYPES.iter().any(|(known, _)| *known == name) {
-                problem("the compiler provides no such type");
-            } else {
-                standard.declarations.push(Declaration {
-                    path,
-                    name: name.to_string(),
-                    kind: Kind::Type,
-                });
-            }
-        } else if let Some(function) = &file.function {
-            let params: Option<Vec<Ty>> = function.params.iter().map(|p| scalar(&p.ty)).collect();
-            let result = scalar(&function.result);
-            let known = provided
-                .iter()
-                .find(|(name, ..)| *name == function.name.text);
-            let known_function = functions
-                .iter()
-                .find(|(name, ..)| *name == function.name.text);
-            match (&function.operator, params, result, known) {
-                _ if function.intrinsic.is_none() => problem(
-                    "only `intrinsic value`, `intrinsic operator` and `intrinsic function` are \
-                     read so far",
-                ),
-                _ if function.name.text != stem => {
-                    problem("the file is not named after its declaration")
-                }
-                _ if !function.requires.is_empty() || function.has_broken_members => {
-                    problem("an intrinsic operator has nothing between its braces yet")
-                }
-                (Some(operator), Some(params), Some(result), Some((_, symbol, of, gives)))
-                    if operator.text == *symbol && params == *of && result == *gives =>
-                {
-                    standard.declarations.push(Declaration {
-                        path,
-                        name: function.name.text.clone(),
-                        kind: Kind::Operator {
-                            symbol: operator.text.clone(),
-                            params,
-                            result,
-                        },
-                    });
-                }
-                (None, Some(params), Some(result), _)
-                    if known_function
-                        .is_some_and(|(_, of, gives)| params == *of && result == *gives) =>
-                {
-                    standard.declarations.push(Declaration {
-                        path,
-                        name: function.name.text.clone(),
-                        kind: Kind::Function { params, result },
-                    });
-                }
-                (None, ..) => problem("the compiler provides no function with these types"),
-                _ => problem("the compiler provides no operator with these types"),
-            }
-        } else {
-            problem("no declaration");
-        }
-    }
-    let mut missing: Vec<String> = TYPES
+    let missing = TYPES
         .iter()
         .map(|(name, _)| name.to_string())
         .chain(["List".to_string(), "Option".to_string()])
-        .chain(provided.into_iter().map(|(name, ..)| name))
-        .chain(functions.into_iter().map(|(name, ..)| name))
-        .filter(|name| standard.get(name).is_none())
-        .collect();
-    for symbol in ["=", "<>"] {
-        let declared = standard
-            .declarations
-            .iter()
-            .any(|d| matches!(&d.kind, Kind::OperatorOfValues { symbol: s, .. } if s == symbol));
-        if !declared {
-            missing.push(format!("`{symbol}` for every value"));
-        }
-    }
+        .chain(provided_operators().into_iter().map(|(name, ..)| name))
+        .chain(provided_functions().into_iter().map(|(name, ..)| name))
+        .chain(["Item.equal.Item".to_string()])
+        .filter(|name| library.get(name).is_none());
     for name in missing {
-        standard.problems.push(format!(
+        problems.push(format!(
             "standard/{name}.entia: the compiler provides `{name}`, and no file declares it"
         ));
     }
-    standard
+    problems
 }
 
 #[cfg(test)]
@@ -397,9 +690,113 @@ mod tests {
 
     #[test]
     fn the_files_and_the_compiler_agree() {
-        let standard = load();
-        assert!(standard.problems.is_empty(), "{:#?}", standard.problems);
-        assert_eq!(standard.declarations.len(), FILES.len());
+        let problems = problems();
+        assert!(problems.is_empty(), "{problems:#?}");
+        assert_eq!(load().declarations.len(), FILES.len());
+    }
+
+    /// The standard library with these files changed (`Some`) or left
+    /// out (`None`).
+    fn library(changes: &[(&str, Option<&'static str>)]) -> &'static Library {
+        let files: Vec<(&'static str, &'static str)> = FILES
+            .iter()
+            .filter_map(
+                |(path, text)| match changes.iter().find(|(p, _)| p == path) {
+                    Some((_, changed)) => changed.map(|text| (*path, text)),
+                    None => Some((*path, *text)),
+                },
+            )
+            .collect();
+        Box::leak(Box::new(read(&files)))
+    }
+
+    /// The diagnostic codes and typed functions of a program of one file.
+    fn program(
+        library: &'static Library,
+        path: &str,
+        text: &str,
+    ) -> (Vec<&'static str>, Vec<crate::run::Function>) {
+        let syntax = entia_syntax::parse_source(path, text.as_bytes()).lower();
+        let files = [crate::File {
+            path,
+            syntax: &syntax,
+        }];
+        let (diagnostics, functions) = crate::check_functions_with(&files, library);
+        (diagnostics.iter().map(|d| d.code).collect(), functions)
+    }
+
+    const TWICE: &str = "function twice(a: Int): Int {\n    return a * 2\n}\n";
+    const DIFFER: &str = "function differ(a: String, b: String): Bool {\n    return a <> b\n}\n";
+
+    #[test]
+    fn an_operator_exists_when_its_file_does() {
+        let (codes, _) = program(load(), "twice.entia", TWICE);
+        assert!(codes.is_empty(), "{codes:?}");
+        let without = library(&[("standard/Int.times.Int.entia", None)]);
+        let (codes, _) = program(without, "twice.entia", TWICE);
+        assert_eq!(codes, ["E0226"]);
+    }
+
+    #[test]
+    fn a_type_exists_when_its_file_does() {
+        let without = library(&[("standard/Date.entia", None)]);
+        assert!(without.get("Date").is_none());
+        let (codes, _) = program(
+            without,
+            "later.entia",
+            "function later(a: Date): Date {\n    return a\n}\n",
+        );
+        assert_eq!(codes, ["E0201", "E0201"]);
+    }
+
+    #[test]
+    fn a_use_of_an_operator_written_in_entia_is_its_body() {
+        use crate::run::{Expr, FnStmt};
+        let equal = Expr::Equal {
+            ty: Ty::String,
+            left: Box::new(Expr::Param(0)),
+            right: Box::new(Expr::Param(1)),
+        };
+        let (codes, functions) = program(load(), "differ.entia", DIFFER);
+        assert!(codes.is_empty(), "{codes:?}");
+        assert_eq!(
+            functions[0].body,
+            [FnStmt::Return(Expr::Not(Box::new(equal.clone())))]
+        );
+        // Another body gives another meaning.
+        let changed = library(&[(
+            "standard/Item.notEqual.Item.entia",
+            Some(
+                "/// Whether the two differ.\noperator \"<>\"<Item: Value>(a: Item, b: Item): \
+                 Bool {\n    return a = b\n}\n",
+            ),
+        )]);
+        assert!(changed.problems.is_empty(), "{:#?}", changed.problems);
+        let (codes, functions) = program(changed, "differ.entia", DIFFER);
+        assert!(codes.is_empty(), "{codes:?}");
+        assert_eq!(functions[0].body, [FnStmt::Return(equal)]);
+        // No file, no operator.
+        let without = library(&[("standard/Item.notEqual.Item.entia", None)]);
+        let (codes, _) = program(without, "differ.entia", DIFFER);
+        assert_eq!(codes, ["E0255"]);
+    }
+
+    #[test]
+    fn a_body_the_compiler_cannot_apply_is_a_problem() {
+        let twice = library(&[(
+            "standard/Item.notEqual.Item.entia",
+            Some(
+                "/// Whether the two differ.\noperator \"<>\"<Item: Value>(a: Item, b: Item): \
+                 Bool {\n    return not (a = a)\n}\n",
+            ),
+        )]);
+        assert_eq!(
+            twice.problems,
+            [
+                "standard/Item.notEqual.Item.entia: the body of an operator names each parameter once"
+            ]
+        );
+        assert!(twice.get("Item.notEqual.Item").is_none());
     }
 
     #[test]

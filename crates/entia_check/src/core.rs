@@ -356,16 +356,12 @@ fn dimensions(declared: &Declared<'_>, decl: &Decl) -> Vec<Dimension> {
 }
 
 pub(crate) fn ty(declared: &Declared<'_>, t: &TypeRef) -> Ty {
-    let arg = || Box::new(ty(declared, &t.args.as_ref().expect("arity checked")[0]));
+    let library = crate::standard::load();
     match t.name.text.as_str() {
-        "Bool" => Ty::Bool,
-        "Int" => Ty::Int,
-        "Decimal" => Ty::Decimal,
-        "String" => Ty::String,
-        "Date" => Ty::Date,
-        "Instant" => Ty::Instant,
-        "List" => Ty::List(arg()),
-        "Option" => Ty::Option(arg()),
+        name if library.is_type(name) => {
+            let arg = t.args.as_ref().map(|args| ty(declared, &args[0]));
+            library.ty(name, arg).expect("arity checked")
+        }
         name => match declared.get(name).map(|(_, d)| (d.kind, d)) {
             // Core has no refinements: one is its base (SPEC.md §7.23.6).
             Some((DeclKind::Value, d)) if d.refines.is_some() => {

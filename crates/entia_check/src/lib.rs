@@ -17,18 +17,6 @@ use entia_diagnostics::{Code, Diagnostic, Fix, Span};
 use entia_syntax::ast::{Decl, DeclKind, Dimension, Expr, Field, Name, SourceFile, TypeRef};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-/// Built-in types and their number of type arguments (SPEC.md §5.1).
-const BUILTINS: [(&str, usize); 8] = [
-    ("Bool", 0),
-    ("Int", 0),
-    ("Decimal", 0),
-    ("String", 0),
-    ("Date", 0),
-    ("Instant", 0),
-    ("List", 1),
-    ("Option", 1),
-];
-
 /// One file of the program: its path relative to the checked directory
 /// (`/`-separated) and its lowered syntax. Files are given in path order.
 pub struct File<'a> {
@@ -43,7 +31,12 @@ struct Declared<'a> {
 }
 
 fn checker<'a>() -> Checker<'a> {
+    checker_with(standard::load())
+}
+
+fn checker_with<'a>(library: &'static standard::Library) -> Checker<'a> {
     Checker {
+        library,
         declared: BTreeMap::new(),
         unknown_ok: HashSet::new(),
         siblings: HashMap::new(),
@@ -114,10 +107,26 @@ pub(crate) struct TypedProgram {
     pub(crate) value_fields: Vec<Vec<core::Ty>>,
 }
 
+/// The diagnostics and typed functions of a program checked with another
+/// standard library than the one built in.
+#[cfg(test)]
+pub(crate) fn check_functions_with(
+    files: &[File<'_>],
+    library: &'static standard::Library,
+) -> (Vec<Diagnostic>, Vec<run::Function>) {
+    let mut checker = checker_with(library);
+    checker.declare(files);
+    let functions = checker.functions(files);
+    (checker.out, functions)
+}
+
 /// The declarations with a body of the standard library, checked as a
 /// program is, and their functions in their typed form.
-pub(crate) fn check_standard(files: &[File<'_>]) -> (Vec<Diagnostic>, Vec<run::Function>) {
-    let mut checker = checker();
+pub(crate) fn check_standard(
+    files: &[File<'_>],
+    library: &'static standard::Library,
+) -> (Vec<Diagnostic>, Vec<run::Function>) {
+    let mut checker = checker_with(library);
     checker.standard = true;
     checker.declare(files);
     let functions = checker.functions(files);
@@ -125,7 +134,15 @@ pub(crate) fn check_standard(files: &[File<'_>]) -> (Vec<Diagnostic>, Vec<run::F
 }
 
 pub fn check(files: &[File<'_>]) -> Vec<Diagnostic> {
-    let mut checker = checker();
+    check_with(files, standard::load())
+}
+
+/// `check` with another standard library than the one built in.
+pub(crate) fn check_with(
+    files: &[File<'_>],
+    library: &'static standard::Library,
+) -> Vec<Diagnostic> {
+    let mut checker = checker_with(library);
     checker.intrinsics(files);
     checker.declare(files);
     for file in files {
@@ -141,6 +158,9 @@ pub fn check(files: &[File<'_>]) -> Vec<Diagnostic> {
 }
 
 struct Checker<'a> {
+    /// The standard library: the types and operators that are built in
+    /// (SPEC.md §7.21).
+    library: &'static standard::Library,
     declared: BTreeMap<&'a str, Declared<'a>>,
     /// Names whose declaration failed to parse or is of a reserved kind:
     /// uses of them are not reported as unknown (SPEC.md §3.4, §9).
@@ -335,7 +355,7 @@ impl<'a> Checker<'a> {
                 self.unknown_ok.insert(file_stem(file.path).to_string());
                 continue;
             };
-            if BUILTINS.iter().any(|(b, _)| *b == name.text) {
+            if self.library.is_type(&name.text) {
                 self.report(
                     Diagnostic::new(
                         Code::DuplicateDeclaration,
@@ -767,17 +787,19 @@ impl<'a> Checker<'a> {
 
     fn type_ref(&mut self, path: &str, ty: &TypeRef) {
         let name = &ty.name;
-        let arity = BUILTINS
-            .iter()
+        let arity = self
+            .library
+            .types()
             .find(|(b, _)| *b == name.text)
-            .map(|(_, a)| *a)
+            .map(|(_, a)| a)
             .or_else(|| self.declared.get(name.text.as_str()).map(|_| 0));
         match arity {
             None if self.unknown_ok.contains(&name.text) => {}
             None => {
-                let candidates: Vec<&str> = BUILTINS
-                    .iter()
-                    .map(|(b, _)| *b)
+                let candidates: Vec<&str> = self
+                    .library
+                    .types()
+                    .map(|(b, _)| b)
                     .chain(self.declared.keys().copied())
                     .collect();
                 let fix = suggestion(name, candidates);

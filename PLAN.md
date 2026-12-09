@@ -388,6 +388,23 @@ yet; one milestone each:
       counterexample for a text shows a stand-in name (`"text 2"`), not
       a real text of that length; (e) numbered X10 because X9 was
       already planned.
+- [x] X11 The compiler reads `standard` (2026-12-09; SPEC §7.21.4):
+      the built-in types and operators are those the files declare.
+      `entia_check::standard` reads the folder into a `Library` (what
+      exists, and what each operator means: an intrinsic of the
+      compiler, or its Entia body); the checker's type names, its typing
+      of `+ - * < <= > >= not and or implies = <>`, the function `length`
+      and Core's types all ask it. `<>` is now applied from its body `not (a = b)`, replacing
+      the test that compared the two. The compiler's own lists are only
+      what an `intrinsic` can ask for. Unit tests check a library with a
+      file left out or changed (`*` gone, `Date` gone, another `<>`).
+      Nothing below the checker changed; no new Lean obligation; all
+      conformance outputs unchanged. Not done: (a) bodies are one
+      `return` naming each parameter once; (b) `>` is still intrinsic,
+      not `b < a` (that changes the run form, and an operator with a
+      stand-in limited to "has `<`" is still Niklas's choice); (c)
+      `entia check standard` still treats the folder as a program; (d)
+      numbered X11 because a parallel thread took X10 (refinements).
 - [ ] X9 `Identity<Item>` as its own type, with the entity work (parked by
       Niklas 2026-12-09).
 - [ ] X11 (future, not scheduled) Choices: `value PaymentMethod is Card

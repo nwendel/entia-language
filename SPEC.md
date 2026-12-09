@@ -31,7 +31,9 @@ range of integers in functions, with loop invariants (§7.17.2, §7.19.7),
 **X6** operators of the program: `operator "+"(a: Money, b: Money)`
 (§7.20), **X7** the standard library: the built-in types and operators
 written in Entia with `intrinsic` (§7.21), **X8** stand-in types on
-functions: `function pick<Item: Type>(...)` (§7.22).
+functions: `function pick<Item: Type>(...)` (§7.22), **X11** the
+compiler reads its types, operators and functions from `standard`
+(§7.21.4).
 
 Naming (Niklas, 2026-11-30): an **aggregate** is the unit that is loaded,
 saved and checked as a whole; it has its own file, its actions and its
@@ -1677,17 +1679,34 @@ whose name (§7.20.2) is that of a file of the standard library is `E0200`,
 at the quoted operator, naming the file; this comes before `E0254`. A
 declaration named like a built-in type is `E0200` as before (§6.1).
 
-7.21.4 **The files and the compiler agree.** The compiler holds the
-meaning of each intrinsic declaration; the file holds its name, its types
-and its description. The two are kept the same by a test of the compiler:
-every file parses without a diagnostic, is in the canonical layout (§8),
-declares something the compiler provides with exactly those types, and
-everything the compiler provides under §7.21.3 has its file. A
-declaration with a body is checked as one of a program is (§7.22.3), and
-its typed body must be what the compiler makes of the operator: for `<>`,
-not `=`. The compiler does not read the files when it checks or runs a
-program: it types and runs the built-in operators from its own table,
-which the test holds equal to the files.
+7.21.4 **The compiler reads the files (X11).** The types, operators and
+functions that are built in are those the files of `standard` declare,
+and nothing else; the compiler has no list of its own. What it holds is what an
+`intrinsic` declaration can ask for: the meaning of each type of §5.1,
+of each operator of §7.17.3 and of `length` (§7.23.7). So:
+
+- a type exists when a file declares it with `intrinsic value` or
+  `intrinsic type`; without the file its name is `E0201` like any
+  unknown type;
+- a built-in operator exists for the types its file names. The
+  operand types pick the declaration (§7.17.5); when none has them, the
+  operand is `E0226`, expecting the types that have the operator
+  (`` `Int` or `Decimal` ``). For `not`, `and`, `or`, `implies`, `=` and
+  `<>`, whose operand types are not in question, a missing declaration
+  is `E0255` at the operator, naming the standard library;
+- an operator **with a body** means its body: a use is checked as the
+  body's expression with the operands in place of the parameters, at
+  the place of the use, so its diagnostics are reported there. `a <> b`
+  is checked as `not (a = b)`. Such a body is one `return` whose
+  expression uses only operators, literals and the parameters, each
+  parameter once. Inside the standard library the operators keep the
+  meaning the compiler gives them, so that no body uses itself.
+
+A test of the compiler keeps the folder whole: every file parses
+without a diagnostic, is in the canonical layout (§8), asks only for
+what the compiler provides, with exactly those types; a body is checked
+as one of a program is (§7.22.3); and everything the compiler can
+provide has its file. A file that fails this declares nothing.
 
 7.22 **Stand-in types (decided 2026-12-09, X8).** A function can be
 written for types it does not name: a stand-in type stands for the type
