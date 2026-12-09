@@ -1,4 +1,4 @@
-value Thing {
+value Product {
     name: String
     amount: Decimal
     tags: List<String>

@@ -56,7 +56,7 @@ change; the principles above are what a change is judged against.
   gets sagas later.
 - **Identity decides the kind.** Values are immutable. Anything with identity
   and a lifecycle is an aggregate, or an entity inside one.
-- **One thing per file.** The path is the identity, for example
+- **One declaration per file.** The path is the identity, for example
   `sales/Order.confirm.entia`.
 - **A small, proven core.** The surface syntax can change. Core IR stays
   stable and is backed by Lean, with a stated trusted base.
@@ -73,11 +73,13 @@ change; the principles above are what a change is judged against.
 - **Guarantee levels.** Rules are proved on an aggregate, checked within a
   command, and reconciled across services.
 
-## Kinds of things
+## Concepts
 
-Every declaration is one of a fixed set, each with compiler-enforced rules:
+Entia has a fixed set of concepts (value, aggregate, function, ...). Each
+declaration you write, such as `value Money`, belongs to one of them, and
+each concept has compiler-enforced rules:
 
-| Kind | Rules |
+| Concept | Rules |
 | --- | --- |
 | value | Immutable, structural equality (Money, DateRange). Embedded in documents. |
 | aggregate | Identity, mutable, tracked, persistable; equality by id; referenced (never embedded) |
@@ -91,13 +93,13 @@ Every declaration is one of a fixed set, each with compiler-enforced rules:
 | permission | Declared guard referenced by code |
 
 No services: each function/command/query stands alone with its own contract
-(one thing per file). Effects are a small fixed capability set (Db, Http, Dom,
+(one declaration per file). Effects are a small fixed capability set (Db, Http, Dom,
 Time, Random, Log...) declared in signatures, checked against
 shared/server/client placement.
 
 ## Groups, files, browsing
 
-- One thing per file, plain text, path = identity, group derived from top-level
+- One declaration per file, plain text, path = identity, group derived from top-level
   folder. Git/GitHub native — no custom VCS (Unison's codebase store is the
   cautionary tale).
 - Groups are coarse business areas (~5–20 per app; ~20 at Blåappen scale), for
@@ -109,7 +111,7 @@ shared/server/client placement.
   Organization/browsing is NOT groups' job.
 - Browsing is always dynamic: the language server computes views (by group,
   aggregate, relationship, task). No named saved views (Niklas, 2026-11-30,
-  dropping the earlier idea): opening the relevant things must be easy
+  dropping the earlier idea): opening the relevant declarations must be easy
   enough that saving a view is not needed. CI bot summarizes structural changes in PRs (new dependencies,
   loosened permissions). In the editor, views are writable composed
   documents (see "Composed views in the editor").
@@ -846,7 +848,7 @@ settled.
   front of values; a function is called with parentheses, so the operator
   `"not"` and a function `not(...)` can be told apart. The quotes stay
   (Claude's pick after the change of word): they keep symbol names apart
-  from angle brackets, as in `operator "<>"<Thing: Value>(...)`.
+  from angle brackets, as in `operator "<>"<Item: Value>(...)`.
 
   ```
   operator "+"(a: Money, b: Money): Money {
@@ -887,7 +889,7 @@ settled.
 - **The standard library declares every built-in type, operator and
   function in Entia** (Niklas's idea), so everything usable is listed in
   one readable place. **It is called `standard`** (Niklas, decided): a
-  group and folder of that name, one file per thing (`standard/Int.entia`),
+  group and folder of that name, one file per declaration (`standard/Int.entia`),
   always available without naming it. Not `std` (no abbreviations), not
   `core` (that is the proven Core language).
 - **The less that is intrinsic the better.** The standard library is a
@@ -920,7 +922,7 @@ settled.
 **Kinds as built-in shapes**
 
 - **Built-in shapes name the kinds** (Niklas's idea), fitted by the
-  compiler by what a thing is, not by its fields. **`Type` is above all of
+  compiler by a type's concept, not by its fields. **`Type` is above all of
   them, and every aggregate is also an entity** (Niklas, decided):
 
   ```
@@ -951,12 +953,12 @@ settled.
 - **Spelling: angle brackets, `<Item: Entity>`** (Claude's pick, used in
   every example; **open**, Niklas has not confirmed). It matches
   `List<String>`. Alternatives shown: `right: same as left` (cannot name a
-  list's item type) and a `for any Thing: Value` line before the function.
+  list's item type) and a `for any Item: Value` line before the function.
 - With stand-ins, "both sides are the same value type" is said in the
   declaration:
 
   ```
-  intrinsic operator "="<Thing: Value>(left: Thing, right: Thing): Bool {
+  intrinsic operator "="<Item: Value>(left: Item, right: Item): Bool {
   }
   ```
 
@@ -981,7 +983,7 @@ settled.
   but I am uncertain"). The alternative was a separate name for an
   aggregate's own entities (`Entities<OrderLine>`). Look at it again with
   the entity work.
-- Things can be declared for lists of entities only, such as the indexer
+- Some declarations apply to lists of entities only, such as the indexer
   (Niklas's example):
 
   ```
@@ -995,12 +997,12 @@ settled.
   `key of Item`), allowed only for entities and aggregates.
 - **`Key<OrderLine>` is its own type** (Niklas, decided on a card): a
   plain `String` or a `Key<Customer>` does not fit where a
-  `Key<OrderLine>` is expected, so ids of different things cannot be mixed
+  `Key<OrderLine>` is expected, so ids of different entities cannot be mixed
   up. **Open** (mechanics, with the entity work): how key fields and
   references are typed, and how a literal or outside text becomes a key.
 - **What may be a key** (Niklas, confirmed): `String`, `Int`, `Date`, or a
   value made only of those, as decided 2026-12-08. An `Option` of such a
-  thing may be part of a compound key (`none` equals `none`), but the key
+  type may be part of a compound key (`none` equals `none`), but the key
   as a whole cannot be an `Option`. A `List` can never be in a key.
 - This rule could get its own built-in shape under `Value` (working name
   `Plain`, Claude's suggestion, **open**), which `key` and `unique` would
@@ -1018,7 +1020,7 @@ settled.
 **X6 as built (2026-12-09)** — Claude's picks where Niklas had not
 chosen; each is cheap to change:
 
-- **File names.** One thing per file, and the name is the identity, but
+- **File names.** One declaration per file, and the name is the identity, but
   `+.entia` cannot be a file name (Windows forbids `<`, `>`, `*`). So an
   operator's file is its parameter types around a word for the operator:
   `Money.plus.Money.entia`, `Money.times.Int.entia`, `minus.Money.entia`.
@@ -1046,7 +1048,7 @@ chosen; each is cheap to change:
 
 ## Permissions and identity
 
-- Permission-based, never role-based in code. Permissions are declared things
+- Permission-based, never role-based in code. Permissions are declarations
   owned by groups; roles are runtime data (admin-created bundles). Permission
   implication is declared (`approveTrackVideo implies administrator`).
 - Compiler knows the catalog: dead-permission warnings, "what does X unlock"
@@ -1116,7 +1118,7 @@ chosen; each is cheap to change:
   as capability imports: the sandbox enforces at runtime what the compiler
   proves statically. All nondeterminism crosses this boundary → record/replay
   of production commands and whole UI sessions.
-- Things are compile/cache units (content-hashed artifacts); groups are
+- Declarations are compile/cache units (content-hashed artifacts); groups are
   compile-time constructs only; the deployable is the link unit — one fused
   core module (component-model boundaries are shared-nothing/copy, so they
   exist only where that is already the declared semantics: between deployables
@@ -1225,7 +1227,7 @@ future".
   objects, so the module should hand results out as bytes (JSON written by
   generated code into linear memory). `wasm-encoder` covers the GC
   instructions. Embedding Wasmtime adds about 24 MB to the binary. Not
-  examined yet: link latency at 5,000 things, a debugger, and whether a
+  examined yet: link latency at 5,000 declarations, a debugger, and whether a
   WasmGC semantics usable from Lean exists. Spike source: project file
   `wasm-spike/`.
 
@@ -1242,7 +1244,7 @@ future".
   debt killed their DSL).
 - Incremental everything: daemon + persistent cache; `check` split from
   `build`; the production backend is never in the AI loop. Budgets as
-  CI-tested invariants: check after body edit p95 < 200 ms at 5,000 things;
+  CI-tested invariants: check after body edit p95 < 200 ms at 5,000 declarations;
   impacted-test loop < 2 s.
 - Diagnostics: structured JSON, root-cause-first, cascades collapsed, suggested
   fixes, token-lean (an AI reader pays per token). Language server doubles as
@@ -1461,8 +1463,8 @@ them, renamed ones move them.
   exactly once (no duplicate-declaration errors from the view and the real
   file both being known). Precedence: open view > open real-file buffer >
   disk, most recent edit first among views.
-- A view is never parsed as one Entia file (that would break one thing per
-  file); the server splits it and parses each declaration as its own file.
+- A view is never parsed as one Entia file (that would break one declaration
+  per file); the server splits it and parses each declaration as its own file.
 - **Positions**: separators and sections are whole lines and a section is a
   file's text unchanged, so a position maps by a line offset only: view
   `(line, character)` = `(fileLine + sectionStartLine, character)`. No

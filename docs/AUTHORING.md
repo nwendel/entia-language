@@ -47,7 +47,7 @@ aggregate Customer {
   no null: use `Option<T>`.
 - `unique` only on top-level aggregate fields of type `String`, `Int`, `Date`.
 - A member ends at the end of its line: no `,` or `;` after fields, rules,
-  statements or `}` (`E0103` if there is one). Commas only separate things
+  statements or `}` (`E0103` if there is one). Commas only separate items
   on one line: arguments `f(a, b)`, list items `[1, 2]`, names and values
   in `a, b := b, a + b`. A long expression may go on over a line break
   where it is not complete yet (after an operator or `,`, inside `( )`).

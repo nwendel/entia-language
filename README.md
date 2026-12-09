@@ -11,8 +11,8 @@ The six principles that guide the design, in priority order, are in
 
 ## What it is
 
-- Fixed kinds of things: `value`, `aggregate`, `function`, `query`, `command`,
-  `job`, `event`, `screen`, `component`, `permission`. Each kind carries
+- A fixed set of concepts: `value`, `aggregate`, `function`, `query`, `command`,
+  `job`, `event`, `screen`, `component`, `permission`. Each concept carries
   compiler-enforced rules.
 - Declarative facts (aggregates, state machines, permissions, validation,
   scopes, audit), imperative islands (command bodies, update functions) with

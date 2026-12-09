@@ -121,7 +121,7 @@ pass:
 | integer overflow | a failure (the semantics contract makes it a checked error), so the success path carries the in-range facts and the proof can use mathematical integers |
 
 Every invariant of the aggregate and of every entity kind it owns is
-assumed before and must be shown after. Unchanged things are framed
+assumed before and must be shown after. Unchanged fields and elements are framed
 automatically: a by-key edit proves the entity invariant for the touched
 element only, because the formula says all other elements are equal.
 

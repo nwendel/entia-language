@@ -1,4 +1,4 @@
-function a(m: Money, c: Customer, n: Int, t: Thing): String {
+function a(m: Money, c: Customer, n: Int, t: Product): String {
     let x := greeting(m)
     let y := greeting(n)
     let z := greeting("Ada")

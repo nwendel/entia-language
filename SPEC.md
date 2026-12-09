@@ -48,7 +48,7 @@ sequence that is not valid UTF-8 is `E0004 invalid-encoding`.
 every `.entia` file under `<dir>`. In every command of the tool, `<dir>` may
 be left out and is then the current folder.
 
-1.3 One thing per file: a file must contain exactly one top-level declaration
+1.3 One declaration per file: a file must contain exactly one top-level declaration
 (`E0212 one-declaration-per-file`). The declared name must equal the file name
 without extension (`E0213 file-name-mismatch`, at the declared name); for an
 action the declared name is its dotted name `Aggregate.name` (§7.12.9). Path is

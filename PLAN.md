@@ -13,7 +13,7 @@ so the spec, the conformance suite, and the diagnostics ARE the quality system.
 4. Fresh-eyes review: risky pieces get checked by an agent that did not write
    them.
 5. Performance budgets are CI-tested invariants, not intentions:
-   check after body edit p95 < 200 ms at 5,000 things; impacted-test loop < 2 s;
+   check after body edit p95 < 200 ms at 5,000 declarations; impacted-test loop < 2 s;
    incremental relink measured from day one.
 6. The AI edit->check loop is the product. The production backend (full WASM
    link + deploy) is never in that loop.
@@ -455,12 +455,12 @@ is breadth, not risk.
       re-checks one file).
 - [ ] 3.2 Daemon + persistent on-disk cache; `entia check` / `entia test` /
       `entia build` split.
-- [ ] 3.3 Test impact analysis (run only tests reachable from changed things).
+- [ ] 3.3 Test impact analysis (run only tests reachable from changed declarations).
 - [ ] 3.4 Dev server: incremental relink, reload tiers by interface hash
       (body -> relink; additive -> hot with defaults; breaking -> reseed),
       client state reconstruction by message replay.
 - [ ] 3.5 Declarative seed data (dev data disposable by design).
-- [ ] 3.6 Budget benchmarks wired into CI (synthetic 5,000-thing app).
+- [ ] 3.6 Budget benchmarks wired into CI (synthetic 5,000-declaration app).
 
 ## Phase 4 — Editor
 
