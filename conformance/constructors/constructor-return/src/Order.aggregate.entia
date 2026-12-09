@@ -1,0 +1,8 @@
+aggregate Order {
+    number: String
+
+    lifecycle: state {
+        Draft {}
+        Placed {}
+    }
+}

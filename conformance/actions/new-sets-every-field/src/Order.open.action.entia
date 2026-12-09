@@ -1,3 +1,0 @@
-action Order.open(number: String) new {
-    number := number
-}

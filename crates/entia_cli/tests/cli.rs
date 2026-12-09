@@ -268,8 +268,8 @@ fn run_escapes_strings_as_the_spec_says() {
     )
     .unwrap();
     std::fs::write(
-        dir.join("B.open.action.entia"),
-        "action B.open(t: String) new {\n    t := t\n}\n",
+        dir.join("B.open.constructor.entia"),
+        "constructor B.open(t: String) {\n    return B {\n        t := t\n    }\n}\n",
     )
     .unwrap();
     std::fs::write(

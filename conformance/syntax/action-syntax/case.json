@@ -4,9 +4,15 @@
     "3",
     "3.3"
   ],
-  "description": "Syntax errors in actions: a wrong name class in the header (the action is dropped), `when` after `new`, a body after `delete`, and one error per broken body member.",
+  "description": "Syntax errors in actions, constructors and deletions: a wrong name class in the header (the action is dropped), `when` on a constructor, a deletion member that is not `requires`, and one error per broken body member.",
   "verdict": "rejected",
   "diagnostics": [
+    {
+      "code": "E0100",
+      "file": "Order.open.constructor.entia",
+      "line": 1,
+      "column": 26
+    },
     {
       "code": "E0100",
       "file": "Order.pay.action.entia",
@@ -15,15 +21,9 @@
     },
     {
       "code": "E0100",
-      "file": "Order.open.action.entia",
-      "line": 1,
-      "column": 25
-    },
-    {
-      "code": "E0100",
-      "file": "Order.purge.action.entia",
-      "line": 1,
-      "column": 29
+      "file": "Order.purge.deletion.entia",
+      "line": 2,
+      "column": 5
     },
     {
       "code": "E0100",

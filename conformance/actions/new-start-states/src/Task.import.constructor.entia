@@ -1,0 +1,5 @@
+constructor Task.import() {
+    return Task {
+        lifecycle: Open
+    }
+}

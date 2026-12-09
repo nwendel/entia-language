@@ -1,0 +1,5 @@
+constructor Box.pack(parts: List<Part>) {
+    return Box {
+        parts := parts
+    }
+}

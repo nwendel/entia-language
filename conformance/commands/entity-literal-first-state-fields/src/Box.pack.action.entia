@@ -1,3 +1,0 @@
-action Box.pack(parts: List<Part>) new {
-    parts := parts
-}

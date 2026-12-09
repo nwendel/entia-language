@@ -1,1 +1,0 @@
-action Order.purgeClosed() delete when lifecycle is Closed

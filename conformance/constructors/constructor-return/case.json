@@ -1,0 +1,22 @@
+{
+  "milestone": "D1",
+  "spec": [
+    "7.25.1"
+  ],
+  "description": "A constructor ends with `return` of its own type (E0267 for another type, and for a body without `return`); a constructor may pick a start state.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0267",
+      "file": "Order.create.constructor.entia",
+      "line": 2,
+      "column": 12
+    },
+    {
+      "code": "E0267",
+      "file": "Order.empty.constructor.entia",
+      "line": 1,
+      "column": 19
+    }
+  ]
+}

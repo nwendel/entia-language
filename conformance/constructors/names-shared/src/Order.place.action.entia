@@ -1,0 +1,3 @@
+action Order.place() {
+    lifecycle: Draft -> Placed
+}

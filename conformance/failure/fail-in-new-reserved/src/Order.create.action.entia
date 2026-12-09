@@ -1,4 +1,0 @@
-action Order.create(lines: List<OrderLine>) new {
-    lines := lines
-    fail Never
-}

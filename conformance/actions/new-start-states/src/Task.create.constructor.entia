@@ -1,0 +1,4 @@
+constructor Task.create() {
+    return Task {
+    }
+}

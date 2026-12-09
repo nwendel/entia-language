@@ -1,0 +1,29 @@
+{
+  "milestone": "D1",
+  "spec": [
+    "7.25.1",
+    "9"
+  ],
+  "description": "Statements before a constructor's `return` (`requires`, `let`, `if`, `fail`, ...) are reserved for now (E0900), one per statement.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0900",
+      "file": "Order.create.constructor.entia",
+      "line": 2,
+      "column": 5
+    },
+    {
+      "code": "E0900",
+      "file": "Order.create.constructor.entia",
+      "line": 5,
+      "column": 5
+    },
+    {
+      "code": "E0900",
+      "file": "Order.create.constructor.entia",
+      "line": 6,
+      "column": 5
+    }
+  ]
+}

@@ -1,0 +1,5 @@
+constructor Order.create(private: Bool) {
+    return Order {
+        private := private
+    }
+}

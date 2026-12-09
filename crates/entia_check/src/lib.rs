@@ -1619,12 +1619,12 @@ mod tests {
     }
 
     #[test]
-    fn new_action_rules() {
+    fn constructor_rules() {
         let c = |body: &str| {
             order_codes(
-                "sales/Order.place.action.entia",
+                "sales/Order.place.constructor.entia",
                 &format!(
-                    "action Order.place(d: Date, s: String, l: List<Int>, o: Option<String>) new {body}"
+                    "constructor Order.place(d: Date, s: String, l: List<Int>, o: Option<String>) {{ return Order {body} }}"
                 ),
             )
         };
@@ -1671,25 +1671,28 @@ mod tests {
                     "T.aggregate.entia",
                     "aggregate T { s: state { A { x: Int }, B {} } }"
                 ),
-                ("T.make.action.entia", "action T.make() new {}"),
+                (
+                    "T.make.constructor.entia",
+                    "constructor T.make() { return T {} }"
+                ),
             ]),
             ["E0223"]
         );
     }
 
     #[test]
-    fn delete_action_guard_is_checked() {
+    fn deletion_requires_is_checked() {
         assert_eq!(
             order_codes(
-                "sales/Order.purge.action.entia",
-                "action Order.purge() delete when payment is Paid"
+                "sales/Order.purge.deletion.entia",
+                "deletion Order.purge() { requires { paid: payment is Paid } }"
             ),
             Vec::<&str>::new()
         );
         assert_eq!(
             order_codes(
-                "sales/Order.purge.action.entia",
-                "action Order.purge() delete when paymnt is Paid"
+                "sales/Order.purge.deletion.entia",
+                "deletion Order.purge() { requires { paid: paymnt is Paid } }"
             ),
             ["E0205"]
         );

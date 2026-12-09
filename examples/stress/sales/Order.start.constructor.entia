@@ -1,0 +1,10 @@
+constructor Order.start(customer: Customer, number: OrderNumber, currency: Currency, address: Address, vatRate: Decimal) {
+    return Order {
+        number := number
+        customer := customer
+        currency := currency
+        shippingAddress := address
+        vatRate := vatRate
+        lines := [] // GAP G20
+    }
+}

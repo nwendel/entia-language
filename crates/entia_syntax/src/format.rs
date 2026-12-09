@@ -357,6 +357,9 @@ fn is_multi_line(kind: SyntaxKind) -> bool {
             | SyntaxKind::AggregateDecl
             | SyntaxKind::EntityDecl
             | SyntaxKind::ActionDecl
+            | SyntaxKind::ConstructorDecl
+            | SyntaxKind::DeletionDecl
+            | SyntaxKind::ConstructorReturn
             | SyntaxKind::FunctionDecl
             | SyntaxKind::StateDim
             | SyntaxKind::StateCase
@@ -1095,17 +1098,27 @@ action Order.confirm(by: User, n: List<Int>) when s is A | B {
         assert_eq!(fmt(input), expected);
         assert_eq!(fmt(expected), expected);
         assert_eq!(
-            fmt("action O.purge( )delete when not(s is A)"),
-            "action O.purge() delete when not (s is A)\n"
+            fmt("deletion O.purge( ){requires{gone:not(s is A)}}"),
+            "deletion O.purge() {\n    requires {\n        gone: not (s is A)\n    }\n}\n"
         );
         assert_eq!(
-            fmt("action O.place(c:C)new{c:=c,s:A{x:=c},t:B}"),
-            "action O.place(c: C) new {\n    c := c\n    s: A {\n        x := c\n    }\n    t: B\n}\n"
+            fmt("constructor O.place(c:C){return O{c:=c,s:A{x:=c},t:B}}"),
+            "constructor O.place(c: C) {
+    return O {
+        c := c
+        s: A {
+            x := c
+        }
+        t: B
+    }
+}
+"
         );
         assert_eq!(fmt("action O.touch() {}"), "action O.touch() {\n}\n");
+        assert_eq!(fmt("deletion O.d() {}"), "deletion O.d() {\n}\n");
         assert_eq!(
-            fmt("// c\naction O.d() delete // after\n"),
-            "// c\naction O.d() delete // after\n"
+            fmt("// c\ndeletion O.d() { // after\n}\n"),
+            "// c\ndeletion O.d() { // after\n}\n"
         );
     }
 

@@ -3,20 +3,20 @@
   "spec": [
     "7.12.4"
   ],
-  "description": "A `new` action sets every top-level field, and supplies every field of a start state it chooses.",
+  "description": "A constructor's `return` sets every field and gives a start state to every dimension whose first state has fields (E0223).",
   "verdict": "rejected",
   "diagnostics": [
     {
       "code": "E0223",
-      "file": "Order.open.action.entia",
+      "file": "Order.open.constructor.entia",
       "line": 1,
-      "column": 14
+      "column": 19
     },
     {
       "code": "E0223",
-      "file": "Order.reopen.action.entia",
-      "line": 5,
-      "column": 16
+      "file": "Order.reopen.constructor.entia",
+      "line": 6,
+      "column": 20
     }
   ]
 }

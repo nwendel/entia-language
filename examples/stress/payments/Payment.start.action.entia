@@ -1,9 +1,0 @@
-action Payment.start(order: Order, amount: Money, method: PaymentMethod, key: String) new {
-    order := order
-    amount := amount
-    method := method
-    idempotencyKey := key
-    captured: Money { amount := 0, currency := amount.currency } // GAP G20
-    refunded: Money { amount := 0, currency := amount.currency }
-    refunds := [] // GAP G20: owned lists start empty (7.14.7) but `new` must still set every field
-}

@@ -1,0 +1,17 @@
+{
+  "milestone": "D1",
+  "spec": [
+    "7.25.2",
+    "7.9"
+  ],
+  "description": "A deletion's `requires` rules all must hold, as one guard: rules on the states, `not` included; a deletion whose rules can never hold together gets W0302.",
+  "verdict": "accepted",
+  "diagnostics": [
+    {
+      "code": "W0302",
+      "file": "Order.never.deletion.entia",
+      "line": 1,
+      "column": 16
+    }
+  ]
+}

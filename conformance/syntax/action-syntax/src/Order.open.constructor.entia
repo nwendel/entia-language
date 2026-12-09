@@ -1,0 +1,2 @@
+constructor Order.open() when payment is Paid {
+}

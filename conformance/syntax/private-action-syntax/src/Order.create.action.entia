@@ -1,3 +1,0 @@
-action Order.create(private: Bool) new {
-    private := private
-}

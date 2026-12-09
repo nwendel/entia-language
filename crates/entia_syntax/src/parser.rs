@@ -839,6 +839,21 @@ impl Parser<'_> {
             }
             Some(TokenKind::Keyword(Keyword::Action)) => self.action_decl(),
             Some(_) if self.at_private_action() => self.action_decl(),
+            // `constructor` and `deletion` are words with this meaning only
+            // here, before `Type.name` (SPEC.md §7.25).
+            Some(TokenKind::LowerName)
+                if (self.at_marker("constructor") || self.at_marker("deletion"))
+                    && self.nth_kind(1) == Some(TokenKind::UpperName) =>
+            {
+                self.constructor_decl()
+            }
+            Some(TokenKind::LowerName)
+                if self.at_marker("private")
+                    && (self.nth_marker(1, "constructor") || self.nth_marker(1, "deletion"))
+                    && self.nth_kind(2) == Some(TokenKind::UpperName) =>
+            {
+                self.constructor_decl()
+            }
             Some(TokenKind::Keyword(Keyword::Command))
                 if self.nth_kind(1) == Some(TokenKind::LowerName)
                     && self.nth_kind(2) == Some(TokenKind::LeftParen) =>
@@ -990,7 +1005,6 @@ impl Parser<'_> {
         self.expect(TokenKind::Dot, "`.`");
         self.expect_name(NameClass::Lower);
         self.params();
-        let mut marker: Option<String> = None;
         let mut guard = false;
         let mut fails = false;
         loop {
@@ -1009,9 +1023,7 @@ impl Parser<'_> {
                     self.finish_node();
                 }
                 // `fails A | B` (SPEC.md §7.15.3): a marker, not a keyword.
-                TokenKind::LowerName
-                    if marker.is_none() && !guard && !fails && token.text == "fails" =>
-                {
+                TokenKind::LowerName if !guard && !fails && token.text == "fails" => {
                     self.start_node(SyntaxKind::FailsClause);
                     self.bump();
                     self.expect_name(NameClass::Upper);
@@ -1022,29 +1034,7 @@ impl Parser<'_> {
                     self.finish_node();
                     fails = true;
                 }
-                TokenKind::LowerName
-                    if marker.is_none()
-                        && !guard
-                        && (token.text == "new" || token.text == "delete") =>
-                {
-                    if private {
-                        // Reserved (SPEC.md §7.13.1).
-                        let construct = format!("private {}", token.text);
-                        let diagnostic = Diagnostic::new(
-                            Code::NotYetSupported,
-                            self.file,
-                            token.span,
-                            format!("`{construct}` actions are not supported yet"),
-                        )
-                        .with_found(construct);
-                        self.push(diagnostic);
-                    }
-                    self.start_node(SyntaxKind::Marker);
-                    self.bump();
-                    self.finish_node();
-                    marker = Some(token.text.clone());
-                }
-                TokenKind::Keyword(Keyword::When) if !guard && marker.as_deref() != Some("new") => {
+                TokenKind::Keyword(Keyword::When) if !guard => {
                     self.start_node(SyntaxKind::Guard);
                     self.bump();
                     expr(self);
@@ -1054,12 +1044,11 @@ impl Parser<'_> {
                 _ => break,
             }
         }
-        let delete = marker.as_deref() == Some("delete");
-        if !delete && !self.at(TokenKind::LeftBrace) {
-            let expected = match (&marker, guard) {
-                (None, false) if !fails => "`{`, `fails`, `when`, `new`, or `delete`",
-                (None, false) => "`{`, `when`, `new`, or `delete`",
-                _ => "`{`",
+        if !self.at(TokenKind::LeftBrace) {
+            let expected = match guard {
+                false if !fails => "`{`, `fails`, or `when`",
+                false => "`{` or `when`",
+                true => "`{`",
             };
             self.error_unexpected(expected);
         }
@@ -1074,14 +1063,75 @@ impl Parser<'_> {
         if failed {
             self.wrap(header, SyntaxKind::Error);
         }
-        if (failed || !delete) && self.peek_kind() == Some(TokenKind::LeftBrace) {
+        if self.peek_kind() == Some(TokenKind::LeftBrace) {
             self.bump();
-            let item: Item = if marker.as_deref() == Some("new") {
-                new_member
+            self.list(change_member);
+            if self.peek_kind() == Some(TokenKind::RightBrace) {
+                self.bump();
             } else {
-                change_member
+                self.error_unexpected("`}`");
+            }
+        }
+        self.finish_node();
+    }
+
+    /// `constructor Type.name(params) { ... }` or `deletion
+    /// Aggregate.name(params) { requires { ... } }` (SPEC.md §7.25). The
+    /// header up to `{` is one error unit, as for an action.
+    fn constructor_decl(&mut self) {
+        let private = self.at_marker("private");
+        let deletion = self.nth_marker(usize::from(private), "deletion");
+        self.start_node(if deletion {
+            SyntaxKind::DeletionDecl
+        } else {
+            SyntaxKind::ConstructorDecl
+        });
+        let header = self.checkpoint();
+        self.begin();
+        if private {
+            // Reserved (SPEC.md §7.25.3).
+            let span = self.current_span();
+            let construct = if deletion {
+                "private deletion"
+            } else {
+                "private constructor"
             };
-            self.list(item);
+            self.reserved(
+                span,
+                construct,
+                &format!("a `{construct}` is not supported yet"),
+            );
+            self.start_node(SyntaxKind::PrivateMarker);
+            self.bump();
+            self.finish_node();
+        }
+        self.start_node(SyntaxKind::Marker);
+        self.bump(); // constructor | deletion
+        self.finish_node();
+        self.expect_name(NameClass::Upper);
+        self.expect(TokenKind::Dot, "`.`");
+        self.expect_name(NameClass::Lower);
+        self.params();
+        if !self.failed() && !self.at(TokenKind::LeftBrace) {
+            self.error_unexpected("`{`");
+        }
+        let failed = self.failed();
+        if failed {
+            while self.peek_kind().is_some_and(|k| k != TokenKind::LeftBrace) {
+                self.bump();
+            }
+        }
+        self.end();
+        if failed {
+            self.wrap(header, SyntaxKind::Error);
+        }
+        if self.peek_kind() == Some(TokenKind::LeftBrace) {
+            self.bump();
+            self.list(if deletion {
+                deletion_member
+            } else {
+                constructor_member
+            });
             if self.peek_kind() == Some(TokenKind::RightBrace) {
                 self.bump();
             } else {
@@ -1171,16 +1221,15 @@ impl Parser<'_> {
     }
 
     /// Skips an unsupported action clause up to the next `{`, `when`,
-    /// `requires`, `where`, `new` or `delete` at depth 0 (SPEC.md §9).
+    /// `requires` or `where` at depth 0 (SPEC.md §9).
     fn skip_clause(&mut self) {
         let mut depth = 0usize;
         while let Some(token) = self.peek() {
-            let stop = match token.kind {
+            let stop = matches!(
+                token.kind,
                 TokenKind::LeftBrace
-                | TokenKind::Keyword(Keyword::When | Keyword::Requires | Keyword::Where) => true,
-                TokenKind::LowerName => token.text == "new" || token.text == "delete",
-                _ => false,
-            };
+                    | TokenKind::Keyword(Keyword::When | Keyword::Requires | Keyword::Where)
+            );
             if depth == 0 && stop {
                 return;
             }
@@ -1888,6 +1937,51 @@ fn field_init(p: &mut Parser<'_>) -> SyntaxKind {
     SyntaxKind::FieldInit
 }
 
+/// A member of a constructor's body (SPEC.md §7.25.1): `return Type {
+/// fields, start states }`. The other statements of a function body are
+/// reserved for now (`E0900`) and skipped.
+fn constructor_member(p: &mut Parser<'_>) -> SyntaxKind {
+    if p.at_keyword(Keyword::Return) {
+        p.bump();
+        p.expect_name(NameClass::Upper);
+        if p.expect(TokenKind::LeftBrace, "`{`") {
+            p.list(new_member);
+            p.close_brace();
+        }
+        return SyntaxKind::ConstructorReturn;
+    }
+    let span = p.current_span();
+    let word = p.peek().map(|t| t.text.clone()).unwrap_or_default();
+    p.reserved(
+        span,
+        "statement in a constructor",
+        &format!(
+            "`{word}` in a constructor is not supported yet: for now its body is \
+             `return Type {{ ... }}` with parameters as the field values"
+        ),
+    );
+    p.recover(0);
+    SyntaxKind::UnsupportedClause
+}
+
+/// A member of a deletion's body (SPEC.md §7.25.2): one `requires { name:
+/// condition }` block, conditions on the states.
+fn deletion_member(p: &mut Parser<'_>) -> SyntaxKind {
+    if !p.at_keyword(Keyword::Requires) {
+        p.error_unexpected("`requires { name: condition }`");
+        return SyntaxKind::Error;
+    }
+    p.bump();
+    if p.expect(TokenKind::LeftBrace, "`{`") {
+        p.list(|p| {
+            tag_rule(p);
+            SyntaxKind::RequiresRule
+        });
+        p.close_brace();
+    }
+    SyntaxKind::Requires
+}
+
 fn new_member(p: &mut Parser<'_>) -> SyntaxKind {
     if p.peek_kind() == Some(TokenKind::LowerName) && p.nth_kind(1) == Some(TokenKind::LeftParen) {
         // Reserved (SPEC.md §7.13.2).
@@ -1895,9 +1989,9 @@ fn new_member(p: &mut Parser<'_>) -> SyntaxKind {
             Code::NotYetSupported,
             p.file,
             p.current_span(),
-            "a call in a `new` action is not supported yet",
+            "a call in a constructor is not supported yet",
         )
-        .with_found("call in new action");
+        .with_found("call in constructor");
         p.push(diagnostic);
         return call(p);
     }
@@ -1906,8 +2000,8 @@ fn new_member(p: &mut Parser<'_>) -> SyntaxKind {
         let span = p.current_span();
         p.reserved(
             span,
-            "fail in new",
-            "`fail` in a `new` action is not supported yet",
+            "statement in a constructor",
+            "`fail` in a constructor is not supported yet",
         );
         return fail_member(p);
     }
@@ -2781,15 +2875,30 @@ mod tests {
             assert!(kinds.contains(&kind), "{kind:?}");
         }
         assert_eq!(
-            codes("action O.p(c: C) new {\n    c := c\n    s: A { x := y }\n    t: B\n}"),
+            codes(
+                "constructor O.p(c: C) {\n    return O {\n        c := c\n        s: A { x := y }\n        t: B\n    }\n}"
+            ),
             []
         );
-        assert_eq!(codes("action O.d() delete when s is A"), []);
-        assert_eq!(codes("action O.d() delete"), []);
+        assert_eq!(
+            codes("deletion O.d() {\n    requires {\n        a: s is A\n    }\n}"),
+            []
+        );
+        assert_eq!(codes("deletion O.d() {}"), []);
         assert_eq!(codes("action O.d() {}"), []);
         assert_eq!(codes("action O.d {}"), [("E0100", 1, 12)]);
-        assert_eq!(codes("action O.p() new when s is A {}"), [("E0100", 1, 18)]);
-        assert_eq!(codes("action O.d() delete {}"), [("E0100", 1, 21)]);
+        // The old markers are gone.
+        assert_eq!(codes("action O.p() new {}"), [("E0100", 1, 14)]);
+        assert_eq!(codes("action O.d() delete"), [("E0100", 1, 14)]);
+        assert_eq!(
+            codes("constructor O.p() when s is A {}"),
+            [("E0100", 1, 19)]
+        );
+        assert_eq!(codes("deletion O.d() { s: A -> B }"), [("E0100", 1, 18)]);
+        assert_eq!(
+            codes("constructor O.p() {\n    let x := 1\n    return O {}\n}"),
+            [("E0900", 2, 5)]
+        );
         assert_eq!(
             codes("action O.d() {\n    s: A ->\n    t := u\n}"),
             [("E0100", 2, 12)]

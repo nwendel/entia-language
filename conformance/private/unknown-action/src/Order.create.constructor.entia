@@ -1,0 +1,5 @@
+constructor Order.create(note: String) {
+    return Order {
+        note := note
+    }
+}

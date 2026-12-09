@@ -1,0 +1,8 @@
+constructor Order.open(number: String, customer: Customer, lines: List<OrderLine>, note: Option<String>) {
+    return Order {
+        number := number
+        customer := customer
+        lines := lines
+        note := note
+    }
+}

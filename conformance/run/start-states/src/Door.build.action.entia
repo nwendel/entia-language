@@ -1,3 +1,0 @@
-action Door.build(name: String) new {
-    name := name
-}

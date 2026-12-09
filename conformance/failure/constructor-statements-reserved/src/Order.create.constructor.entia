@@ -1,0 +1,12 @@
+constructor Order.create(lines: List<OrderLine>) {
+    requires {
+        some: true
+    }
+    let first := lines
+    if true {
+        fail Never
+    }
+    return Order {
+        lines := lines
+    }
+}

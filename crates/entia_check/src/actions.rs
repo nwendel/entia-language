@@ -2,10 +2,10 @@
 //! §7.12.1–§7.12.4.
 
 use crate::{Checker, File, Resolver, Seen, not_a_loop_line, suggestion};
-use entia_diagnostics::{Code, Diagnostic, Position};
+use entia_diagnostics::{Code, Diagnostic, Fix, Position};
 use entia_syntax::ast::{
     Action, ActionKind, Call, Decl, DeclKind, Dimension, Fail, Field, FieldEdit, FieldInit,
-    LineChange, Move, Name, Param, StateCase, Stmt, StmtKind, TypeRef,
+    LineChange, Move, Name, Param, StateCase, Stmt, StmtKind, TypeRef, action_concept,
 };
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -185,13 +185,41 @@ impl<'a> Checker<'a> {
 
     pub(crate) fn actions(&mut self, files: &[File<'a>]) {
         for file in files {
-            // Kept without `.action`: `sales/Order.confirm`.
+            // Kept without the concept: `sales/Order.confirm` for
+            // `Order.confirm.action`, `Order.create.constructor` and
+            // `Order.purge.deletion` alike; the three share one set of names
+            // per aggregate (SPEC.md §7.25).
             let stem = file.path.strip_suffix(".entia").unwrap_or(file.path);
-            let stem = stem.strip_suffix(".action").unwrap_or(stem);
+            let stem = [".action", ".constructor", ".deletion"]
+                .iter()
+                .find_map(|c| stem.strip_suffix(c))
+                .unwrap_or(stem);
             self.stems.insert(stem.to_string());
             if let Some(action) = &file.syntax.action
-                && crate::file_stem(file.path) == format!("{}.action", action.dotted_name())
+                && crate::file_stem(file.path)
+                    == format!("{}.{}", action.dotted_name(), action_concept(action.kind))
             {
+                if let Some(first) = self.siblings.get(stem) {
+                    self.report(
+                        Diagnostic::new(
+                            Code::DuplicateDeclaration,
+                            file.path,
+                            action.dotted,
+                            format!(
+                                "`{}` is declared twice: an aggregate's actions, \
+                                 constructors and deletions share one set of names",
+                                action.dotted_name()
+                            ),
+                        )
+                        .with_found(action.dotted_name())
+                        .with_related(
+                            format!("{stem}.{}.entia", action_concept(first.kind)),
+                            first.dotted,
+                            "first declared here",
+                        ),
+                    );
+                    continue;
+                }
                 self.siblings.insert(stem.to_string(), action);
             }
         }
@@ -220,7 +248,8 @@ impl<'a> Checker<'a> {
     fn action(&mut self, path: &str, action: &Action) -> Option<Raised> {
         let dotted = action.dotted_name();
         let stem = crate::file_stem(path);
-        let required = format!("{dotted}.action");
+        let concept = action_concept(action.kind);
+        let required = format!("{dotted}.{concept}");
         if stem != required {
             self.report(crate::file_name_mismatch(
                 path,
@@ -270,15 +299,17 @@ impl<'a> Checker<'a> {
             return None;
         };
         if directory(aggregate_path) != directory(path) {
-            let required =
-                in_directory(directory(aggregate_path), &format!("{dotted}.action.entia"));
+            let required = in_directory(
+                directory(aggregate_path),
+                &format!("{dotted}.{concept}.entia"),
+            );
             self.report(
                 Diagnostic::new(
                     Code::ActionNotBesideAggregate,
                     path,
                     aggregate.span,
                     format!(
-                        "an action's file sits next to its aggregate's file; move this one to `{required}`"
+                        "a {concept}'s file sits next to its aggregate's file; move this one to `{required}`"
                     ),
                 )
                 .with_expected(required)
@@ -372,6 +403,45 @@ impl<'a> Checker<'a> {
                 );
             }
             ActionKind::New => {
+                // `return Type { ... }`: the type is the constructor's own
+                // (SPEC.md §7.25.1).
+                match &action.returned {
+                    Some(returned) if returned.text != action.aggregate.text => {
+                        self.report(
+                            Diagnostic::new(
+                                Code::ConstructorReturn,
+                                path,
+                                returned.span,
+                                format!(
+                                    "a constructor of `{}` returns a `{}`, not a `{}`",
+                                    action.aggregate.text, action.aggregate.text, returned.text
+                                ),
+                            )
+                            .with_expected(action.aggregate.text.clone())
+                            .with_found(returned.text.clone())
+                            .with_fix(Some(Fix::replace(
+                                returned.span,
+                                action.aggregate.text.clone(),
+                            ))),
+                        );
+                    }
+                    None if !action.has_broken_members => {
+                        self.report(
+                            Diagnostic::new(
+                                Code::ConstructorReturn,
+                                path,
+                                action.name.span,
+                                format!(
+                                    "a constructor ends with `return {} {{ ... }}`",
+                                    action.aggregate.text
+                                ),
+                            )
+                            .with_expected(format!("return {} {{ ... }}", action.aggregate.text)),
+                        );
+                        return body.raised.into_inner();
+                    }
+                    _ => {}
+                }
                 let mut set = Seen::new();
                 for init in &action.inits {
                     if set.add(&init.field).is_some() {
@@ -458,7 +528,7 @@ impl<'a> Checker<'a> {
                                 path,
                                 action.name.span,
                                 format!(
-                                    "a `new` action sets every field; missing {}",
+                                    "a constructor sets every field; missing {}",
                                     what.join(", ")
                                 ),
                             )

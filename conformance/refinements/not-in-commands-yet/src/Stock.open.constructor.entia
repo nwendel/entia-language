@@ -1,0 +1,5 @@
+constructor Stock.open(count: PositiveInt) {
+    return Stock {
+        count := count
+    }
+}

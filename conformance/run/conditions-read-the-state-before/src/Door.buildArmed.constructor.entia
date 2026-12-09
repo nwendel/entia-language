@@ -1,0 +1,9 @@
+constructor Door.buildArmed(name: String, code: String) {
+    return Door {
+        name := name
+        lock: Locked
+        alarm: On {
+            code := code
+        }
+    }
+}

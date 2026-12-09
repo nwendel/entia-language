@@ -1,0 +1,5 @@
+constructor Wallet.open(balance: Money) {
+    return Wallet {
+        balance := balance
+    }
+}

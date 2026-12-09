@@ -1,0 +1,5 @@
+constructor Order.place(number: String) {
+    return Order {
+        number := number
+    }
+}

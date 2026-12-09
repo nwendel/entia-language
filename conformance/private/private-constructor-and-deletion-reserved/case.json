@@ -1,0 +1,30 @@
+{
+  "milestone": "D1",
+  "spec": [
+    "7.25.3",
+    "7.13.2",
+    "9"
+  ],
+  "description": "`private constructor` and `private deletion` are reserved (E0900), and so is a call in a constructor's `return`. A call of such a declaration is not reported again.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0900",
+      "file": "Order.create.constructor.entia",
+      "line": 4,
+      "column": 9
+    },
+    {
+      "code": "E0900",
+      "file": "Order.purge.deletion.entia",
+      "line": 1,
+      "column": 1
+    },
+    {
+      "code": "E0900",
+      "file": "Order.seed.constructor.entia",
+      "line": 1,
+      "column": 1
+    }
+  ]
+}

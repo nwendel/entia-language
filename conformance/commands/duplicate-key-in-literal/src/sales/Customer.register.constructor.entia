@@ -1,0 +1,5 @@
+constructor Customer.register(name: String) {
+    return Customer {
+        name := name
+    }
+}

@@ -1,0 +1,6 @@
+deletion Order.never() {
+    requires {
+        isDraft: lifecycle is Draft
+        isPlaced: lifecycle is Placed
+    }
+}

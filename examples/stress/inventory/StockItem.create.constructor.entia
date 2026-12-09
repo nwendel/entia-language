@@ -1,0 +1,8 @@
+constructor StockItem.create(sku: Sku, warehouse: Warehouse) {
+    return StockItem {
+        sku := sku
+        warehouse := warehouse
+        onHand := 0 // GAP G20: literal in `new`
+        reserved := 0
+    }
+}

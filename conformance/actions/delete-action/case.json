@@ -2,9 +2,9 @@
   "milestone": "E3",
   "spec": [
     "7.9",
-    "7.12.7"
+    "7.25.2"
   ],
-  "description": "A delete action has no successor state, so it cannot break an invariant; it still gets W0302 when it is never enabled.",
+  "description": "A deletion has no successor state, so it cannot break an invariant; it still gets W0302 when its `requires` never holds.",
   "verdict": "accepted",
   "diagnostics": [
     {
@@ -15,9 +15,9 @@
     },
     {
       "code": "W0302",
-      "file": "Order.purgeClosed.action.entia",
+      "file": "Order.purgeClosed.deletion.entia",
       "line": 1,
-      "column": 14
+      "column": 16
     }
   ]
 }

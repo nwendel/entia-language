@@ -1,0 +1,7 @@
+// GAP G17: Shipments and Payments reference this order; deleting it leaves
+// dangling references, and bookkeeping law keeps orders for 7 years.
+deletion Order.purge() {
+    requires {
+        allowed: lifecycle is Cancelled and payment is Unpaid | Voided
+    }
+}

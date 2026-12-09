@@ -1,0 +1,22 @@
+{
+  "milestone": "D1",
+  "spec": [
+    "7.25"
+  ],
+  "description": "An aggregate's actions, constructors and deletions share one set of names: the second and third `Order.place` are E0200.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0200",
+      "file": "Order.place.constructor.entia",
+      "line": 1,
+      "column": 13
+    },
+    {
+      "code": "E0200",
+      "file": "Order.place.deletion.entia",
+      "line": 1,
+      "column": 10
+    }
+  ]
+}

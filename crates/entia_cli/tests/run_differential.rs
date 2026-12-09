@@ -1,7 +1,7 @@
 //! Differential test of running commands (PLAN.md W1b): random programs
 //! with values, entities, owned lists, moves with supplied and carried
 //! fields, field and list edits, changes by key, `for each`, `if`, `fail`,
-//! private actions and delete actions, each with random commands, are run
+//! private actions and deletions, each with random commands, are run
 //! on WebAssembly (`entia run`) and, when `ENTIA_REF` names the Lean
 //! reference program (`proofs/.lake/build/bin/entia-ref`), by the Lean
 //! executor (`entia --audit --executor`); results (with the trace) and exit
@@ -585,23 +585,23 @@ fn program(rng: &mut Rng, dir: &Path) -> Vec<(String, Vec<String>)> {
     aggregate.push_str("}\n");
     write("Agg", aggregate);
 
-    // The `new` action, sometimes with chosen start states.
-    let mut create = "action Agg.create(title: String, total: Decimal, limit: Option<Int>, tags: List<String>, amounts: List<Decimal>, price: Money, friend: Option<Agg>".to_string();
+    // The constructor, sometimes with chosen start states.
+    let mut create = "constructor Agg.create(title: String, total: Decimal, limit: Option<Int>, tags: List<String>, amounts: List<Decimal>, price: Money, friend: Option<Agg>".to_string();
     for list in &shape.lists {
         let _ = write!(create, ", {list}: List<Line>");
     }
-    create.push_str(") new {\n    title := title\n    total := total\n    limit := limit\n    tags := tags\n    amounts := amounts\n    price := price\n    friend := friend\n");
+    create.push_str(") {\n    return Agg {\n        title := title\n        total := total\n        limit := limit\n        tags := tags\n        amounts := amounts\n        price := price\n        friend := friend\n");
     for list in &shape.lists {
-        let _ = writeln!(create, "    {list} := {list}");
+        let _ = writeln!(create, "        {list} := {list}");
     }
     for d in &shape.dims {
         if rng.chance(40) {
             let (state, why) = &d.states[rng.below(d.states.len())];
             let supply = if *why { " { why := title }" } else { "" };
-            let _ = writeln!(create, "    {}: {state}{supply}", d.name);
+            let _ = writeln!(create, "        {}: {state}{supply}", d.name);
         }
     }
-    create.push_str("}\n");
+    create.push_str("    }\n}\n");
     write("Agg.create", create);
 
     let mut g = Gen {
@@ -645,10 +645,13 @@ fn program(rng: &mut Rng, dir: &Path) -> Vec<(String, Vec<String>)> {
         );
     }
     let wipe_guard = g.guard(&Used::default());
-    write(
-        "Agg.wipe",
-        format!("action Agg.wipe() delete{wipe_guard}\n"),
-    );
+    let wipe = match wipe_guard.strip_prefix(" when ") {
+        Some(rule) => format!(
+            "deletion Agg.wipe() {{\n    requires {{\n        allowed: {rule}\n    }}\n}}\n"
+        ),
+        None => "deletion Agg.wipe() {\n}\n".to_string(),
+    };
+    write("Agg.wipe", wipe);
 
     let rng = g.rng;
     let mut names = Vec::new();

@@ -1,3 +1,0 @@
-action Wallet.open(balance: Money) new {
-    balance := balance
-}

@@ -1,0 +1,6 @@
+deletion Order.purge() {
+    requires {
+        isPlaced: lifecycle is Placed
+        notDraft: not lifecycle is Draft
+    }
+}

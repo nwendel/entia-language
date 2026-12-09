@@ -1,0 +1,5 @@
+constructor Order.create(lines: List<OrderLine>) {
+    return Order {
+        lines := lines
+    }
+}

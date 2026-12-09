@@ -1,5 +1,0 @@
-action Order.create(number: String, customer: Option<Customer>, lines: List<OrderLine>) new {
-    number := number
-    customer := customer
-    lines := lines
-}

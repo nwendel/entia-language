@@ -1,0 +1,6 @@
+constructor Customer.register(name: String, vip: Bool) {
+    return Customer {
+        name := name
+        vip := vip
+    }
+}

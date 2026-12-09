@@ -255,16 +255,24 @@ impl<'a> Checker<'a> {
                     a.private.is_none() && (a.kind == ActionKind::New) == creating
                 });
                 let expected = if creating {
-                    format!("a `new` action of `{aggregate}`")
+                    format!("a constructor of `{aggregate}`")
                 } else {
-                    format!("a public change or delete action of `{aggregate}`")
+                    format!("a public action or a deletion of `{aggregate}`")
                 };
                 self.report(
                     Diagnostic::new(
                         Code::UnknownAction,
                         path,
                         member.action.span,
-                        format!("`{aggregate}` has no action `{}`", member.action.text),
+                        format!(
+                            "`{aggregate}` has no {} `{}`",
+                            if creating {
+                                "constructor"
+                            } else {
+                                "action or deletion"
+                            },
+                            member.action.text
+                        ),
                     )
                     .with_expected(expected)
                     .with_found(member.action.text.clone())
@@ -292,19 +300,19 @@ impl<'a> Checker<'a> {
             let (message, expected) = if creating {
                 (
                     format!(
-                        "`{}` is not a `new` action; `let` creates an aggregate with a `new` action",
+                        "`{}` is not a constructor; `let` creates an aggregate with a constructor",
                         action.dotted_name()
                     ),
-                    "a `new` action",
+                    "a constructor",
                 )
             } else {
                 (
                     format!(
-                        "`{}` is a `new` action; it creates an aggregate: write `let x := {}(...)`",
+                        "`{}` is a constructor; it creates an aggregate: write `let x := {}(...)`",
                         action.dotted_name(),
                         action.dotted_name()
                     ),
-                    "a change or delete action",
+                    "an action or a deletion",
                 )
             };
             self.report(

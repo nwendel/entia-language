@@ -1,3 +1,0 @@
-action Stock.open(count: PositiveInt) new {
-    count := count
-}

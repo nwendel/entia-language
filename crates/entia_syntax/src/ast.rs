@@ -356,8 +356,13 @@ pub struct Action {
     pub guard: Option<Expr>,
     /// The body of a change action.
     pub body: Vec<Stmt>,
-    /// Fields set by a `new` action.
+    /// Fields set by a constructor's `return`.
     pub inits: Vec<FieldInit>,
+    /// The type after a constructor's `return` (SPEC.md §7.25.1).
+    pub returned: Option<Name>,
+    /// A deletion's `requires` rules; `guard` is their conjunction
+    /// (SPEC.md §7.25.2).
+    pub requires: Vec<Invariant>,
     pub starts: Vec<StartState>,
     /// A body member (at any depth) had a syntax error and was dropped.
     pub has_broken_members: bool,
@@ -514,17 +519,29 @@ pub fn operator_of_word(word: &str) -> Option<(&'static str, usize)> {
 }
 
 /// The concepts as a file name has them (SPEC.md §1.3).
-pub const CONCEPTS: [&str; 9] = [
+pub const CONCEPTS: [&str; 11] = [
     "value",
     "shape",
     "aggregate",
     "entity",
     "action",
+    "constructor",
+    "deletion",
     "command",
     "function",
     "operator",
     "type",
 ];
+
+/// The concept of an action-like declaration (SPEC.md §1.3, §7.25):
+/// `action`, `constructor` or `deletion`.
+pub fn action_concept(kind: ActionKind) -> &'static str {
+    match kind {
+        ActionKind::Change => "action",
+        ActionKind::New => "constructor",
+        ActionKind::Delete => "deletion",
+    }
+}
 
 /// The word of a concept in a file name (SPEC.md §1.3).
 pub fn concept_word(kind: DeclKind) -> &'static str {
@@ -592,7 +609,11 @@ pub fn required_file_name(file: &SourceFile) -> Option<String> {
         return Some(format!("{}.{}", name.text, concept_word(decl.kind)));
     }
     if let Some(action) = &file.action {
-        return Some(format!("{}.action", action.dotted_name()));
+        return Some(format!(
+            "{}.{}",
+            action.dotted_name(),
+            action_concept(action.kind)
+        ));
     }
     if let Some(command) = &file.command {
         return Some(format!("{}.command", command.name.text));
@@ -1017,7 +1038,9 @@ pub fn lower_named(root: &SyntaxNode, text: &str, stem: &str, shared: &[String])
             SyntaxKind::EntityDecl if file.decl.is_none() => {
                 file.decl = Some(lower.decl(&node, DeclKind::Entity))
             }
-            SyntaxKind::ActionDecl if file.decl.is_none() && file.action.is_none() => {
+            SyntaxKind::ActionDecl | SyntaxKind::ConstructorDecl | SyntaxKind::DeletionDecl
+                if file.decl.is_none() && file.action.is_none() =>
+            {
                 file.action = lower.action(&node)
             }
             SyntaxKind::CommandDecl
@@ -1740,19 +1763,40 @@ impl Lower<'_> {
                 })
             })
             .collect::<Option<Vec<_>>>()?;
-        let kind = match node
-            .children()
-            .find(|n| n.kind() == SyntaxKind::Marker)
-            .and_then(|m| tokens(&m).next())
-        {
-            Some(t) if t.text() == "new" => ActionKind::New,
-            Some(_) => ActionKind::Delete,
-            None => ActionKind::Change,
+        let kind = match node.kind() {
+            SyntaxKind::ConstructorDecl => ActionKind::New,
+            SyntaxKind::DeletionDecl => ActionKind::Delete,
+            _ => ActionKind::Change,
         };
-        let guard = match node.children().find(|n| n.kind() == SyntaxKind::Guard) {
+        let mut guard = match node.children().find(|n| n.kind() == SyntaxKind::Guard) {
             Some(guard) => Some(self.expr(&guard.children().find(|n| n.kind().is_expr())?)?),
             None => None,
         };
+        // A deletion's `requires` rules all must hold: they are its guard
+        // (SPEC.md §7.25.2).
+        let mut requires = Vec::new();
+        for block in node.children().filter(|n| n.kind() == SyntaxKind::Requires) {
+            for rule in block.children() {
+                match rule.kind() {
+                    SyntaxKind::RequiresRule => match self.invariant(&rule) {
+                        Some(rule) => requires.push(rule),
+                        None => self.broken.set(true),
+                    },
+                    SyntaxKind::Error => self.broken.set(true),
+                    _ => {}
+                }
+            }
+        }
+        for rule in &requires {
+            guard = Some(match guard {
+                None => rule.expr.clone(),
+                Some(before) => Expr::And(Box::new(before), Box::new(rule.expr.clone())),
+            });
+        }
+        let returned = node
+            .children()
+            .find(|n| n.kind() == SyntaxKind::ConstructorReturn)
+            .and_then(|n| self.name(&n, SyntaxKind::UpperName));
         let private = node
             .children()
             .find(|n| n.kind() == SyntaxKind::PrivateMarker)
@@ -1766,8 +1810,11 @@ impl Lower<'_> {
             .find(|n| n.kind() == SyntaxKind::FailsClause)
             .map(|n| self.state_set(&n))
             .unwrap_or_default();
+        let broken_rules = self.broken.get();
         self.broken.set(false);
         let mut action = Action {
+            returned,
+            requires,
             dotted: Span {
                 start: aggregate.span.start,
                 end: name.span.end,
@@ -1788,7 +1835,18 @@ impl Lower<'_> {
         if kind == ActionKind::Change {
             action.body = self.stmts(node);
         }
-        for child in node.children() {
+        if broken_rules {
+            self.broken.set(true);
+        }
+        // A constructor's fields and start states are in its `return`.
+        let members = node.children().flat_map(|child| {
+            if child.kind() == SyntaxKind::ConstructorReturn {
+                child.children().collect::<Vec<_>>()
+            } else {
+                vec![child]
+            }
+        });
+        for child in members {
             match child.kind() {
                 SyntaxKind::FieldInit => action.inits.extend(self.field_init(&child)),
                 SyntaxKind::StartState => {
@@ -1802,7 +1860,7 @@ impl Lower<'_> {
                         })
                     })());
                 }
-                SyntaxKind::Error => self.broken.set(true),
+                SyntaxKind::Error | SyntaxKind::UnsupportedClause => self.broken.set(true),
                 _ => {}
             }
         }
@@ -2248,16 +2306,22 @@ mod tests {
             &a.body[2].kind,
             StmtKind::Edit(FieldEdit::List { operation, .. }) if operation.text == "append"
         ));
-        let file = lower_text("action Order.place(c: C) new { c := c, s: A { x := c } }");
+        let file = lower_text(
+            "constructor Order.place(c: C) { return Order { c := c, s: A { x := c } } }",
+        );
         let a = file.action.unwrap();
         assert_eq!(a.kind, ActionKind::New);
+        assert_eq!(a.dotted_name(), "Order.place");
+        assert_eq!(a.returned.as_ref().unwrap().text, "Order");
         assert_eq!(a.inits[0].field.text, "c");
         assert_eq!(a.starts[0].state.text, "A");
-        let a = lower_text("action Order.purge() delete when s is A")
+        let a = lower_text("deletion Order.purge() { requires { a: s is A, b: t is B } }")
             .action
             .unwrap();
         assert_eq!(a.kind, ActionKind::Delete);
-        assert!(lower_text("action Order.Purge() delete").action.is_none());
+        assert_eq!(a.requires.len(), 2);
+        assert!(matches!(a.guard, Some(Expr::And(..))));
+        assert!(lower_text("deletion Order.Purge() {}").action.is_none());
     }
 
     #[test]

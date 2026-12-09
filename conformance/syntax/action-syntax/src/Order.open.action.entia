@@ -1,1 +1,0 @@
-action Order.open() new when payment is Paid {}

@@ -1,0 +1,5 @@
+constructor Door.build(name: String) {
+    return Door {
+        name := name
+    }
+}

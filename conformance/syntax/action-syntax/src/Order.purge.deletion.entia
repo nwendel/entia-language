@@ -1,0 +1,3 @@
+deletion Order.purge() {
+    payment: Unpaid -> Paid
+}

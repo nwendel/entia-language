@@ -1,3 +1,0 @@
-action Ticket.open(title: String) new {
-    title := title
-}

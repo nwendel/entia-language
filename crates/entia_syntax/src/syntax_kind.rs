@@ -72,8 +72,14 @@ pub enum SyntaxKind {
     ActionDecl,
     ParamList,
     Param,
-    /// `new` or `delete` after an action's parameters.
+    /// `constructor` or `deletion` in front of `Type.name` (SPEC.md §7.25).
     Marker,
+    /// `constructor Type.name(params) { return Type { ... } }` (SPEC.md §7.25.1).
+    ConstructorDecl,
+    /// `deletion Aggregate.name(params) { requires { ... } }` (SPEC.md §7.25.2).
+    DeletionDecl,
+    /// `return Type { fields, start states }` in a constructor.
+    ConstructorReturn,
     /// `private` in front of `action` (SPEC.md §7.13).
     PrivateMarker,
     /// `name(arg, ...)`: a call of a private action (SPEC.md §7.13.2).
@@ -194,7 +200,7 @@ pub enum SyntaxKind {
     Error,
 }
 
-const ALL: [SyntaxKind; 117] = {
+const ALL: [SyntaxKind; 120] = {
     use SyntaxKind::*;
     [
         Whitespace,
@@ -252,6 +258,9 @@ const ALL: [SyntaxKind; 117] = {
         ParamList,
         Param,
         Marker,
+        ConstructorDecl,
+        DeletionDecl,
+        ConstructorReturn,
         PrivateMarker,
         Call,
         Move,

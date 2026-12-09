@@ -1,0 +1,5 @@
+private constructor Order.seed(note: String) {
+    return Order {
+        note := note
+    }
+}
