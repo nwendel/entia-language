@@ -4082,7 +4082,10 @@ The result is one JSON object, members in this order:
 
 `result` is `"ok"` or `"failed"`; `value`, only when ok, is the function's
 value written as §12.4 says; `failure`, only when failed, is `{ "name":
-"Overflow" }` or `{ "name": "TooDeep" }`. The exit code is 0 when ok and 1 when failed.
+"Overflow" }` or `{ "name": "TooDeep" }`. (The reference evaluator also
+has `Unproved`, for a rule of `remainder`, `toInt` or an option's value
+that does not hold, and `Stuck`, for an expression that breaks the typing
+rules; the checker and the prover accept no program that reaches either.) The exit code is 0 when ok and 1 when failed.
 
 With `--executor` (§12.7) the function is run by the external executor:
 the run form has the program's functions (§11.3), and `entia-ref run
@@ -4112,10 +4115,34 @@ below the first), `loop_round` and `loop_returns` (a round is followed by
 the next with the next integer, and a round that returns ends the loop).
 Not stated yet: that a function with a measure (§7.19.6) never reaches
 `TooDeep` by running forever, which is what the measure is for (PLAN.md
-X4); and that an expression the checker
-accepts evaluates without getting stuck (it needs the typing rules of
-§7.17.5 in Lean), and that the decimal steps compute the exact product and
+X4); and that the decimal steps compute the exact product and
 sum of the numbers the texts denote (PLAN.md X1).
+
+**[Lean] Type soundness (PLAN.md 0.6).** `proofs/Entia/Core/Types.lean`
+states the typing rules of §7.17.5 for the run form (§11.3): `HasTy` (a
+value has a type), `ExprTy` (an expression has a type, reading a let only
+where it is set on every path), `BlockTy` (a body's lets and assignments
+keep their slot's type, conditions are `Bool`, loop ends are `Int`, every
+`return` has the result type), `Returns` (the body returns on every path,
+§7.17.2) and `ProgramTy` (every function is well-typed for its
+signature). It proves **type soundness**, `type_soundness`: in a
+well-typed program, a call of a function on arguments of its parameter
+types, at any depth allowed for calls, either gives a value of its result
+type or fails with `Overflow`, `TooDeep` or `Unproved`; it never gets
+stuck (`never_stuck`; for whole runs `run_sound`; for expressions and
+blocks `eval_sound` and `block_sound`). `Unproved` is the failure of a
+rule that the facts of the path or the prover give, not the types:
+`remainder(a, b)` with `b <= 0`, `toInt` of a text that is not a whole
+number, what a `none` holds (§7.26.7, §7.27), what a choice holds as a
+case it does not hold (§7.29.5, the arm of a `when`); the checker and the
+prover refuse a program where it could happen (`E0311`), and that they are
+right is VC soundness (VERIFICATION.md §7). Choices are covered: a choice
+value holds one of its cases with a value of that case's type, and
+`match` is typed through the `if` chain it is read as (`matchS`). The same file has an executable type checker for the run form,
+proved to follow the rules (`checkProgram_sound`); with `--audit`,
+`entia-ref run` refuses (exit 3) a run form whose functions it does not
+find well-typed, so every function the conformance suite and the random
+differential test run is checked to be well-typed by the Lean rules.
 
 ## 13. Deployables (decided 2026-12-10, B1)
 

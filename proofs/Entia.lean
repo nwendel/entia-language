@@ -13,3 +13,4 @@ import Entia.Core.RunProofs
 import Entia.Text.Trim
 import Entia.Text.Int
 import Entia.Core.Effects
+import Entia.Core.Types

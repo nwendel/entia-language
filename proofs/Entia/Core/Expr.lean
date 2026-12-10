@@ -10,17 +10,19 @@ The expressions of the run form (SPEC.md §11.3) and what they mean
 generator (`crates/entia_codegen`, WebAssembly) is compared with it on every
 function of the conformance suite and on random expressions.
 
-TRUSTED DEFINITIONS: `Expr`, `RFunction`, `inRange`, `remainder`, `intArith`, `decUnits`,
+TRUSTED DEFINITIONS: `Expr`, `stuck`, `unproved`, `RFunction`, `inRange`, `remainder`, `intArith`, `decUnits`,
 `decScale`, `decMake`, `decArith`, `decNeg`, `decOrder`, `replaceFields`,
 `pickFields`,
 `Block`, `Flow`, `setSlot`, `eval`, `iterate`, `evalBlock`, `runBody`, `callDepth`, `callFn`
 and `runFunction`. They are the meaning of §12.8; review them like spec
 text.
 
-An expression the checker accepted never reaches `stuck`: that needs the
-typing rules of §7.17.5 in Lean and is not stated yet (PLAN.md X1). `stuck`
-is also the answer for a block that ends without a `return`, which the
-checker does not accept (§7.17.2). When the depth allowed for calls runs
+An expression the checker accepted never reaches `stuck`: that is type
+soundness, proved in `Entia.Types` (`type_soundness`) against the typing
+rules of §7.17.5. `stuck` is also the answer for a block that ends without
+a `return`, which the checker does not accept (§7.17.2). A rule the
+prover proves (`remainder`'s divisor, `toInt`'s text, an option's value)
+that does not hold is the failure `Unproved`, not `stuck`. When the depth allowed for calls runs
 out the answer is the failure `TooDeep` (§12.8).
 
 Not modelled here (done by the unverified glue of `Main.lean`): JSON.
@@ -87,9 +89,9 @@ inductive Expr where
   /-- Whether the choice `e` holds its case `index` (how `Match` is read,
   `matchS`). -/
   | isCase (index : Nat) (e : Expr)
-  /-- What the choice `e` holds, where a `when` told that it holds a case
-  (SPEC §7.29.5). -/
-  | caseOf (e : Expr)
+  /-- What the choice `e` holds, where a `when` told that it holds its case
+  `index` (SPEC §7.29.5). -/
+  | caseOf (index : Nat) (e : Expr)
   deriving Repr, Inhabited
 
 /-- The statements of a function body, in order (SPEC §7.17.2, §11.3):
@@ -127,8 +129,18 @@ def overflow : Failure := ⟨"Overflow", []⟩
 /-- Calls nested deeper than `callDepth` (SPEC §12.8). -/
 def tooDeep : Failure := ⟨"TooDeep", []⟩
 
-/-- What evaluation answers on an expression the checker would not accept. -/
+/-- What evaluation answers on an expression the checker would not accept:
+one that breaks the typing rules (`Entia.Types`, which proves that a
+well-typed function never gets here). -/
 def stuck : Failure := ⟨"Stuck", []⟩
+
+/-- What evaluation answers when a rule that the prover proves, not the
+types, does not hold: `remainder(a, b)` with `b <= 0`, `toInt` of a text
+that is not a whole number, what a `none` holds, or what a choice holds as
+a case it does not hold. Well-typed, so not `stuck`; the facts of the path
+(`if`, `is none`, `when`) and the prover rule these out (`E0311`,
+VERIFICATION.md §7). -/
+def unproved : Failure := ⟨"Unproved", []⟩
 
 /-- The range of `Int`: 64-bit signed. -/
 def inRange (n : Int) : Bool := -9223372036854775808 ≤ n && n ≤ 9223372036854775807
@@ -299,7 +311,7 @@ def eval (call : Nat → List Value → Except Failure Value) (params lets : Lis
     let l ← eval call params lets left
     let r ← eval call params lets right
     match l, r with
-    | .int a, .int b => if 0 < b then return .int (remainder a b) else .error stuck
+    | .int a, .int b => if 0 < b then return .int (remainder a b) else .error unproved
     | _, _ => .error stuck
   | .isInt e => do
     match ← eval call params lets e with
@@ -310,7 +322,7 @@ def eval (call : Nat → List Value → Except Failure Value) (params lets : Lis
     | .text s =>
       match Entia.Text.readInt s.toList with
       | .some n => return .int n
-      | .none => .error stuck
+      | .none => .error unproved
     | _ => .error stuck
   | .isNone e => do
     match ← eval call params lets e with
@@ -320,15 +332,16 @@ def eval (call : Nat → List Value → Except Failure Value) (params lets : Lis
   | .held e => do
     match ← eval call params lets e with
     | .some v => return v
+    | .none => .error unproved
     | _ => .error stuck
   | .inCase index name e => do return .case name index (← eval call params lets e)
   | .isCase index e => do
     match ← eval call params lets e with
     | .case _ i _ => return .bool (i == index)
     | _ => .error stuck
-  | .caseOf e => do
+  | .caseOf index e => do
     match ← eval call params lets e with
-    | .case _ _ v => return v
+    | .case _ i v => if i == index then return v else .error unproved
     | _ => .error stuck
   -- The right side is not evaluated when the left side decides.
   | .and left right => do
@@ -657,7 +670,7 @@ theorem isNone_some (call : Nat → List Value → Except Failure Value) (params
 a `when` (`CaseOf`) reads it back (SPEC §7.29.4, §7.29.5). -/
 theorem caseOf_case (call : Nat → List Value → Except Failure Value) (params lets : List Value)
     (e : Expr) (i : Nat) (name : Name) (v : Value) (h : eval call params lets e = .ok v) :
-    eval call params lets (.caseOf (.inCase i name e)) = .ok v := by
+    eval call params lets (.caseOf i (.inCase i name e)) = .ok v := by
   simp [eval, h, bind, Except.bind, pure, Except.pure]
 
 theorem isNone_none (call : Nat → List Value → Except Failure Value) (params lets : List Value)

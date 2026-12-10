@@ -296,6 +296,8 @@ structure Input where
   /-- Per choice: the names of its cases, as JSON writes them (SPEC.md
   §7.29.6). -/
   choices : List (List Core.Name) := []
+  /-- Per choice: its name and the types of its cases (SPEC.md §7.29.6). -/
+  choiceTypes : List (Core.Name × List Ty) := []
 
 def shape (j : Json) (dims key : Bool) : Except String Shape := do
   return { name := ← str (← field j "name"), fields := ← fields (← field j "fields"),
@@ -348,8 +350,12 @@ def input (j : Json) : Except String Input := do
     | .ok list => (← arr list).mapM fun c => do
         return (← (← arr (← field c "cases")).mapM ty).map caseName
     | .error _ => pure []
+  let choiceTypes ← match j.getObjVal? "choices" with
+    | .ok list => (← arr list).mapM fun c => do
+        return (← str (← field c "name"), ← (← arr (← field c "cases")).mapM ty)
+    | .error _ => pure []
   return { values, entities, shapes, aggregates, createParams, actionParams, invariants,
-           choices }
+           choices, choiceTypes }
 
 /-- A literal as the value of a parameter of type `t` (SPEC.md §7.16.3).
 `ids` gives, per let, its aggregate's name and the id it gets. -/
@@ -499,7 +505,9 @@ partial def expr (inp : Input) (j : Json) : Except String Expr :=
     let index ← nat (← field c "case")
     let name := ((inp.choices.getD choice []).getD index "")
     return .inCase index name (← expr inp (← field c "of"))) <|>
-  (do return .caseOf (← expr inp (← field (← field j "caseOf") "of"))) <|>
+  (do
+    let c ← field j "caseOf"
+    return .caseOf (← nat (← field c "case")) (← expr inp (← field c "of"))) <|>
   pair "remainder" .remainder <|>
   pair "and" .and <|> pair "or" .or <|> pair "implies" .implies <|>
   throw s!"not an expression: {j.compress}"
@@ -544,6 +552,25 @@ def functions (inp : Input) (j : Json) : Except String (List RFunction) :=
   match field j "functions" with
   | .ok fs => do (← arr fs).mapM (function inp)
   | .error _ => pure []
+
+/-- With `--audit`: the functions of the run form that the Lean type
+checker (`Entia.Types.checkFunction`, proved to follow the typing rules,
+`checkProgram_sound`) does not find well-typed. Empty means the program is
+well-typed, so `Entia.Types.type_soundness` holds of it: no function of
+it gets stuck. -/
+def typeProblems (inp : Input) (j : Json) : Except String (List String) := do
+  let raw ← match field j "functions" with
+    | .ok fs => arr fs
+    | .error _ => pure []
+  let fns ← raw.mapM (function inp)
+  let sigs ← raw.mapM fun f => do return (← paramTypes f, ← ty (← field f "result"))
+  let letTypes ← raw.mapM fun f => do (← arr (← field f "letTypes")).mapM ty
+  let env : Entia.Types.Env :=
+    { fields := fun n => (inp.values.find? (·.name == n)).map (·.fields.map (·.ty)),
+      cases := fun n => (inp.choiceTypes.find? (·.1 == n)).map (·.2), sigs }
+  let wrong := ((fns.zip sigs).zip letTypes).filter fun ((f, sig), lts) =>
+    !Entia.Types.checkFunction env sig lts f
+  return wrong.map fun ((f, _), _) => s!"the function `{f.name}` is not well-typed (Entia.Types)"
 
 /-! ### Commands with effects (SPEC.md §7.26) -/
 
@@ -830,6 +857,14 @@ def runMain (args : List String) (audit : Bool) : IO UInt32 := do
     | .error _ => do
       -- A run form on several lines: no command with effects reads after it.
       pure (Json.parse (first ++ (← stdin.readToEnd)))
+  if audit then
+    match parsed >>= fun j => do Entia.Ref.Run.typeProblems (← Entia.Ref.Run.input j) j with
+    | .ok [] => pure ()
+    | .ok problems =>
+      for problem in problems do
+        IO.eprintln s!"entia-ref: audit: {problem}"
+      return 3
+    | .error _ => pure ()
   match parsed >>= fun j => do
       let inp ← Entia.Ref.Run.input j
       let functions ← Entia.Ref.Run.functions inp j

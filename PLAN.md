@@ -248,9 +248,9 @@ yet; one milestone each:
       `with_other`, `with_length`, `and_short`, `or_short`,
       `implies_short`), no `sorry`. Tested, not proved: the code generator
       (22 conformance cases and random functions against the Lean
-      evaluator). Open obligations, not stated in Lean yet: (a) typing
-      rules of §7.17.5 and "a checked expression never gets stuck";
-      (b) `decArith` computes the exact sum and product of the numbers the
+      evaluator). Open obligations, not stated in Lean yet: (a) DONE
+      2026-12-10 (0.6, `Types.lean`): typing rules of §7.17.5 and "a
+      checked expression never gets stuck"; (b) `decArith` computes the exact sum and product of the numbers the
       texts denote; (c) calls without cycles never run out of the depth
       `runFunction` gives.
 - [ ] X1b Expressions inside actions and commands: data conditions in
@@ -681,13 +681,23 @@ Goal: the three artifacts that let an unreviewed author be trusted.
       options, failures and expressions. Done 2026-12-10: effects
       (`effectCommands` in the run form and Lean, U1/U2) and exhaustive
       match (choices, C1: `match` in the run form, `matchS` in Lean).
-- [ ] 0.6 Lean 4 project (`proofs/`): Core syntax, typing and executable
+- [x] 0.6 Lean 4 project (`proofs/`): Core syntax, typing and executable
       semantics; theorem statements for type and effect soundness (proofs may
       be `sorry`). The Lean semantics doubles as the reference interpreter.
-      Partly done: Core syntax, the reference model checker and executor
-      (`Run.lean`, `Expr.lean`) are in Lean and run as the second
-      implementation. Missing: typing rules and the type and effect
-      soundness statements (also X1 obligation (a)).
+      Done 2026-12-10: Core syntax, the reference model checker and
+      executor (`Run.lean`, `Expr.lean`) run as the second implementation;
+      effect soundness proved in `Effects.lean` (`run_effects`, U1); typing
+      rules of the run form's functions and **type soundness proved**, no
+      `sorry`, in `Types.lean` (`type_soundness`, `never_stuck`,
+      `run_sound`; SPEC §12.8): a well-typed function on arguments of its
+      types gives a value of its result type or fails with `Overflow`,
+      `TooDeep` or `Unproved` (a prover rule: `remainder`, `toInt`, an
+      option's value), never `Stuck`. A Lean type checker proved to follow
+      the rules (`checkProgram_sound`) runs with `--audit` on every run
+      form the conformance suite and the random differential test run, so
+      what the Rust checker accepts is checked to be well-typed. Not
+      covered yet: typing rules for aggregates' actions (their safety is
+      `run_safe` over `wf`, W1b) and for commands with effects.
 
 Exit: harness runs; spec covers the slice subset; a syntactically valid
 example parses on paper; Core IR v0 defined in SPEC.md and in Lean.
@@ -728,8 +738,10 @@ Goal: one mini-app, end to end, proving every risky joint.
       Partly done (E2, W1b, X1): Rust exports Core IR, the Lean model
       checker and executor run every conformance case as the second
       implementation, random differential tests; `exec_preserves_wf`,
-      `fail_unchanged`, `run_safe` proved. Missing: progress and
-      preservation against typing rules, and effect soundness.
+      `fail_unchanged`, `run_safe` proved; effect soundness
+      (`run_effects`, U1) and progress + preservation of functions
+      against typing rules (`type_soundness`, 0.6) proved. Missing:
+      typing rules and soundness for commands and aggregates' actions.
 - [ ] 1.8 Kani harnesses for the semantics-contract primitives: integer and
       decimal/money arithmetic, overflow, string code-point handling.
 
