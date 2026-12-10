@@ -518,6 +518,13 @@ yet; one milestone each:
       `uses.shared.entia` are now `imports.entia` / `imports.shared.entia`,
       to free `uses` for effects. Pure rename, no migration: an old `use`
       line is an ordinary syntax error. All cases, examples and tests renamed.
+- [ ] B1 Deployables (decided 2026-12-10, spec written; SPEC §13,
+      CONTEXT "Deployables"): `deployable guessTheNumber { kind := console
+      / start := play }` in `guessTheNumber.deployable.entia`; `entia
+      build` writes `build/<name>/<name>.wasm` per deployable, `entia run
+      <deployable>` runs its start command. To build: parser, checks
+      `E0270`–`E0274`, build/run, conformance cases. Build after the
+      `Console` effect (0.5) so the game is the first deployable.
 - [ ] X11 (future, not scheduled) Choices: `value PaymentMethod is Card
       or Invoice or Swish`, branched with `when payment is Card { } else
       when ...`, every case proved handled; a choice can be a field type

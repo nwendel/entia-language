@@ -1891,6 +1891,45 @@ wrapping `cargo install --path crates/entia_cli`); every `<dir>` defaults to
 the current folder; `entia run` without a command lists the commands; one
 argument to `entia run` is the folder when it names one; `entia build`
 names the module `<folder>.wasm` (SPEC §1.2, §12.1).
+
+### Deployables (decided 2026-12-10, B1; spec only)
+
+Discussed with Niklas in the thread "Design project build config"; SPEC
+§13. He wants Entia to know what to build, where it starts and which
+deploy units a folder produces. For now only a console program (the
+guess-the-number game of the effects work); later something on a web
+server, a client package, a database migration package, "etc. etc.".
+
+```entia
+// guessTheNumber.deployable.entia
+deployable guessTheNumber {
+    kind := console
+    start := play
+}
+```
+
+Decided by Niklas:
+- An Entia declaration in its own file, not TOML/JSON and not one root
+  project file (Claude's options A/B/C; A picked, as "console app").
+- The word is **`deployable`** ("not app"; his suggestion). A library is
+  not a deployable: it stays a folder copied into `.entia/libraries/`.
+- The kind is a setting, `kind := console`, not a word in front of the
+  declaration (Claude had proposed `console package name { start play }`).
+- `:=`, not `:` (`:` gives types, §3.5).
+- No `name` setting: the declared name is also the output's name ("isn't
+  the name duplicated there?").
+
+Claude's mechanics, to change freely: settings are `word := word`, `kind`
+and `start` both required (`E0270`–`E0274`); `server`, `client`,
+`migration` reserved with `E0900`; `start` finds a command by name in the
+whole program, no import; deployables share names with commands and
+functions; `entia build` writes `build/<name>/<name>.wasm` per deployable
+(one folder per deployable, since a later kind may produce several
+files); `entia run <deployable>` runs its start command; the module also
+exports `start`. The whole program goes into every deployable until
+`include` of groups (PLAN 5.9). Not built yet: waits for the `Console`
+effect.
+
 ### What a view is
 
 - A view is a **slice query from a focus declaration**: start at one

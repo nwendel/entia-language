@@ -35,7 +35,8 @@ functions: `function pick<Item: Type>(...)` (§7.22), **X11** the
 compiler reads its types, operators and functions from `standard`
 (§7.21.4), **X12** shapes that ask for operators and functions, shapes as
 limits of type parameters, `Ordered`, and functions that share a name
-(§7.24).
+(§7.24), **B1** deployables: what `entia build` produces and where it
+starts (§13).
 
 Naming (Niklas, 2026-11-30): an **aggregate** is the unit that is loaded,
 saved and checked as a whole; it has its own file, its actions and its
@@ -66,7 +67,7 @@ parameters, in order: `name.concept.Type1.Type2.entia`. `name` is the
 declared name (for an action its dotted name `Aggregate.name`, §7.12.9;
 for an operator the word of §7.20.2), `concept` is the word that starts the
 declaration (`value`, `shape`, `aggregate`, `entity`, `action`, `command`,
-`function`, `operator`; `type` for an `intrinsic type`, §7.21.1), and a
+`function`, `operator`, `deployable`; `type` for an `intrinsic type`, §7.21.1), and a
 type is written by its name alone (`List` for `List<Money>`):
 
 ```
@@ -81,6 +82,7 @@ total.function.entia               function total(): Int { ... }
 describe.function.Money.entia      function describe(of: Money): String { ... }
 plus.operator.Money.Money.entia    operator "+"(a: Money, b: Money): Money { ... }
 negate.operator.Money.entia        operator "-"(a: Money): Money { ... }
+guessTheNumber.deployable.entia    deployable guessTheNumber { ... }
 ```
 
 A folder's `imports.entia` and `imports.shared.entia` (§1.5.2) are the two
@@ -234,7 +236,7 @@ member.
 
 2.4 **Keywords** (reserved, cannot be used as identifiers):
 `value entity aggregate action function command state invariants
-when is not and or implies let unique true false import` and, reserved for later
+when is not and or implies let unique true false import deployable` and, reserved for later
 concepts and clauses: `query job event screen component permission in rule
 scope audit requires where match return using may`.
 
@@ -287,7 +289,9 @@ declaration   = value_decl | entity_decl | aggregate_decl | action_decl
               | command_decl                                    (* W1, §7.16 *)
               | function_decl                                   (* X1, §7.17 *)
               | shape_decl                                      (* X2, §7.18 *)
-              | operator_decl ;                                 (* X6, §7.20 *)
+              | operator_decl                                   (* X6, §7.20 *)
+              | deployable_decl ;                               (* B1, §13 *)
+deployable_decl = "deployable" lowerName "{" { lowerName ":=" lowerName NL } "}" ;  (* §13.1 *)
 (* X7, §7.21: in the standard library a value_decl, an operator_decl or a
    function_decl may begin with "intrinsic"; an intrinsic operator_decl
    or function_decl has an empty block. X8: there also
@@ -2538,7 +2542,9 @@ X3 reserves `value with invariants in a command` (§7.19.5). X10 reserves
 `refinement in a command` (§7.23.9). X1 reserves `ordering` (`<`, `<=`, `>`, `>=` on `String`, `Date` and
 `Instant`, §7.17.5). X6 reserves `operator on a list or an option`
 (§7.20.3). X8 reserves `type parameter limited to an entity`, `generic
-operator` and `call of itself with other types` (§7.22).
+operator` and `call of itself with other types` (§7.22). B1 reserves
+`deployable kind server`, `deployable kind client` and `deployable kind
+migration` (§13.2).
 Names
 declared by reserved concepts are not reported as unknown when used.
 
@@ -2682,6 +2688,11 @@ usage or I/O errors.
 | E0267 | constructor-return | 7.25.1 | D1 |
 | E0268 | entity-literal | 7.16.3 | D1 |
 | E0269 | remove-needs-deletion | 7.14.3 | D1 |
+| E0270 | unknown-kind | 13.2 | B1 |
+| E0271 | unknown-setting | 13.1 | B1 |
+| E0272 | missing-setting | 13.1 | B1 |
+| E0273 | duplicate-setting | 13.1 | B1 |
+| E0274 | start-not-a-command | 13.2 | B1 |
 | E0300 | invariant-violated | 7.8 | E2 |
 | E0310 | rule-broken | 7.19.3 | X3 |
 | E0311 | cannot-prove | 7.19.3 | X3 |
@@ -2987,7 +2998,8 @@ code is 2. `entia build [<dir>] [-o <file>]` writes the compiled module
 (default `<name>.wasm` in the current folder, `<name>` being the program's
 folder name) for an accepted program; any host with WebAssembly GC can run
 it (§12.5). `entia build` and `entia run` on a folder with no `.entia`
-files exit with 2.
+files exit with 2. A program that declares deployables is built and run
+as §13.3 says.
 
 12.2 **A command run.** A run starts with no aggregates. The members of
 the command run in order (§7.16.2):
@@ -3292,3 +3304,85 @@ accepts evaluates without getting stuck (it needs the typing rules of
 §7.17.5 in Lean), and that the decimal steps compute the exact product and
 sum of the numbers the texts denote (PLAN.md X1).
 
+## 13. Deployables (decided 2026-12-10, B1)
+
+A **deployable** says what `entia build` produces from a program and where
+it starts. A folder may produce several things (later a server, the part
+that runs in a browser, a database migration), so a program declares one
+deployable per thing it produces. For now there is one kind, a
+**console** program: it runs in a terminal and starts with a command.
+
+```entia
+// guessTheNumber.deployable.entia
+deployable guessTheNumber {
+    kind := console
+    start := play
+}
+```
+
+Decided by Niklas, 2026-12-10: the word `deployable` (not `app`, which
+does not fit a library or a migration), the kind written as a setting
+(`kind := console`), `:=` for a setting because it gives a value (§3.5),
+and no second name: the declared name is also the name of what is built.
+
+13.1 **Declaration.** `deployable name { settings }` is a top-level
+declaration, one per file (§1.3); `name` is a lowerName and the file is
+`name.deployable.entia` (§1.3.1, `E0213`). A deployable may sit in any
+folder; the root folder is the usual place. Deployables, commands and
+functions share one set of names in the program (`E0200`), so `entia run
+name` always means one thing. A setting is `word := word`, one per line,
+both lowerNames. The settings are `kind` and `start`, in any order:
+
+- a setting with another name is `E0271 unknown-setting`, at its name,
+  with `expected` naming the settings;
+- a setting written twice is `E0273 duplicate-setting`, at the second one,
+  with the first in `related`;
+- a setting that is missing is `E0272 missing-setting`, at the
+  deployable's name, with `expected` naming it.
+
+A deployable has no imports (§1.5): what its settings name is found as
+13.2 says.
+
+13.2 **Settings.**
+
+- `kind` says what is built. The only kind is `console`. `server`,
+  `client` and `migration` are reserved for later (`E0900`, construct
+  `deployable kind server`, ..., at the word). Any other word is `E0270
+  unknown-kind`, with `expected` listing `console` and a `fix` to the
+  closest kind when one is close.
+- `start` names the command the program starts with. Commands are found
+  by name in the whole program, wherever they sit (their names are unique,
+  §7.16.1). A name that is not a command of the program is `E0274
+  start-not-a-command`, at the name, with a `fix` to the closest command
+  name when one is close; `found` says when the name is a function, a
+  deployable or another declaration instead.
+
+The whole program goes into every deployable: choosing parts of it
+(`include` of groups) comes with the deployment work of PLAN 5.9.
+
+13.3 **Building and running.**
+
+- `entia build [<dir>] [<deployable>]` builds every deployable of the
+  program, or only the named one, after checking the program as `entia
+  check` does. Each deployable gets its own folder, `build/<name>/` in
+  the program's root folder, holding what is deployed: for a console
+  deployable, `build/<name>/<name>.wasm`. The folder is emptied first, so
+  it holds only the current build. With one argument, it is the folder
+  when it names one, otherwise a deployable (as for `entia run`, §12.1).
+  `-o <file>` is a usage error (exit code 2) for a program with
+  deployables. A program without deployables is built as §12.1 says.
+- `entia run [<dir>] <name>` with the name of a console deployable runs
+  its `start` command as §12.1 and §12.2 say, with the module of that
+  deployable. Commands and functions without parameters can still be run
+  by their own names while developing. Without a name, the list printed
+  names the deployables first, then the commands and functions.
+- The module of a console deployable is the module of §12.5, and it also
+  exports its start command under the name `start`, so a host needs no
+  name from the program. When effects arrive (PLAN 0.5), a console host
+  gives the module `Console` (§7.16 then says how); until then running
+  one prints its result as §12.4 says.
+
+13.4 **Not yet.** The kinds `server`, `client` and `migration`; settings
+beyond `kind` and `start`; choosing groups per deployable (PLAN 5.9). A
+library is not a deployable: another program copies it into
+`.entia/libraries/` (§1.5.5).
