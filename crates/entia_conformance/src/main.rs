@@ -49,15 +49,6 @@ struct Run {
     /// The exit code; by default 0 for an `ok` result and 1 otherwise.
     #[serde(default)]
     exit: Option<i32>,
-    /// `false`: the run form does not carry what the command does (SPEC.md
-    /// §7.26.8), so an implementation that runs commands with an external
-    /// executor must refuse it (exit code 2).
-    #[serde(default = "yes")]
-    external: bool,
-}
-
-fn yes() -> bool {
-    true
 }
 
 #[derive(Deserialize, Clone, PartialEq, Eq, PartialOrd, Ord, Debug)]
@@ -388,17 +379,6 @@ fn run_case(options: &Options, dir: &Path, case: &Case) -> Result<Result<(), Str
             command.arg("--trace");
         }
         let output = feed(command, &run.stdin)?;
-        let refused = !run.external && options.implementation.iter().any(|a| a == "--executor");
-        if refused {
-            if output.status.code() != Some(2) {
-                problems.push(format!(
-                    "  run {}: an external executor must refuse it (exit code 2), found {:?}",
-                    run.command,
-                    output.status.code()
-                ));
-            }
-            continue;
-        }
         if let Some(stdout) = &run.stdout {
             let actual = String::from_utf8_lossy(&output.stdout);
             if actual != *stdout {

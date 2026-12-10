@@ -321,78 +321,85 @@ pub enum Expr {
     Held(Box<Expr>),
 }
 
-impl Expr {
-    /// Whether it has what the run form cannot carry yet: `remainder`,
-    /// `isInt`, `toInt` or `is none` (SPEC.md §7.26.8, §7.27.6).
-    pub fn has_remainder(&self) -> bool {
-        match self {
-            Expr::Remainder(..)
-            | Expr::IsInt(_)
-            | Expr::ToInt(_)
-            | Expr::IsNone(_)
-            | Expr::Held(_) => true,
-            Expr::Bool(_) | Expr::Int(_) | Expr::Text(_) | Expr::Dec(_) | Expr::None { .. } => {
-                false
-            }
-            Expr::Param(_) | Expr::Let(_) => false,
-            Expr::Some(of)
-            | Expr::Shape { of, .. }
-            | Expr::At { of, .. }
-            | Expr::Field { of, .. }
-            | Expr::Neg { of, .. }
-            | Expr::Not(of)
-            | Expr::Length(of)
-            | Expr::Trim(of) => of.has_remainder(),
-            Expr::List { items: all, .. }
-            | Expr::Record { fields: all, .. }
-            | Expr::Call { args: all, .. } => all.iter().any(Expr::has_remainder),
-            Expr::With { base, fields, .. } => {
-                base.has_remainder() || fields.iter().any(|(_, e)| e.has_remainder())
-            }
-            Expr::Arith { left, right, .. }
-            | Expr::Order { left, right, .. }
-            | Expr::Equal { left, right, .. }
-            | Expr::And(left, right)
-            | Expr::Or(left, right)
-            | Expr::Implies(left, right) => left.has_remainder() || right.has_remainder(),
-        }
-    }
-}
-
-impl FnStmt {
-    /// Whether it has what the run form cannot carry yet (SPEC.md §7.26.8,
-    /// §7.27.6).
-    pub fn has_remainder(&self) -> bool {
-        match self {
-            FnStmt::Let { value: e, .. }
-            | FnStmt::Return(e)
-            | FnStmt::Write(e)
-            | FnStmt::Ask { question: e, .. } => e.has_remainder(),
-            FnStmt::For { from, to, body, .. } => {
-                from.has_remainder() || to.has_remainder() || body.iter().any(FnStmt::has_remainder)
-            }
-            FnStmt::If {
-                cond,
-                then,
-                otherwise,
-            } => cond.has_remainder() || then.iter().chain(otherwise).any(FnStmt::has_remainder),
-            FnStmt::Stop => false,
-        }
-    }
-}
-
 impl Program {
-    /// Whether the program has what the run form cannot carry yet:
-    /// commands with effects, calls of `remainder`, `isInt` or `toInt`,
-    /// or `is none` (SPEC.md §7.26.8, §7.27.6).
-    pub fn beyond_run_form(&self) -> bool {
-        !self.effect_commands.is_empty()
-            || self.functions.iter().any(|f| {
-                f.body.iter().any(FnStmt::has_remainder)
-                    || f.requires.iter().any(|r| r.expr.has_remainder())
-            })
-            || self.invariants.iter().any(|i| i.expr.has_remainder())
+    /// The rules a value of type `ty` must keep, base-most refinement
+    /// first, each in the order declared: name and index among the
+    /// invariants (SPEC.md §7.26.6).
+    pub fn rule_chain(&self, ty: &Ty) -> Vec<(String, usize)> {
+        let mut out = Vec::new();
+        self.rule_chain_into(ty, &mut out);
+        out
     }
+
+    fn rule_chain_into(&self, ty: &Ty, out: &mut Vec<(String, usize)>) {
+        let Ty::Refined { name, .. } = ty else {
+            return;
+        };
+        let index = self
+            .refinements
+            .iter()
+            .position(|r| &r.name == name)
+            .expect("a declared refinement");
+        self.rule_chain_into(&self.refinements[index].base, out);
+        for (k, invariant) in self.invariants.iter().enumerate() {
+            if invariant.refinement && invariant.value == index {
+                out.push((invariant.name.clone(), k));
+            }
+        }
+    }
+}
+
+/// The name of a type a parameter of a command with effects may have
+/// (SPEC.md §7.26.4).
+pub fn readable_type_name(ty: &Ty) -> &str {
+    match ty {
+        Ty::Refined { name, .. } => name,
+        Ty::Int => "Int",
+        Ty::String => "String",
+        Ty::Bool => "Bool",
+        other => unreachable!("a readable type, not {other:?}"),
+    }
+}
+
+/// The base of a parameter of a command with effects (SPEC.md §7.26.4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Base {
+    Int,
+    String,
+    Bool,
+}
+
+/// A rule of a parameter's type: `Param 0` in `expr` is the value.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Rule {
+    pub name: String,
+    pub expr: Expr,
+}
+
+/// A parameter of a command with effects as the run form gives it: what
+/// reading its argument at the boundary needs (SPEC.md §7.26.6).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BoundaryParam {
+    pub name: String,
+    /// The name of its type, as a broken invariant names it.
+    pub type_name: String,
+    pub base: Base,
+    /// The rules of its type, base-most refinement first.
+    pub rules: Vec<Rule>,
+}
+
+/// A command with effects in the run form (SPEC.md §7.26, §11.3).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct EffectCommand {
+    pub name: String,
+    pub params: Vec<BoundaryParam>,
+    /// The effects its `uses` block names.
+    pub uses: Vec<String>,
+    #[serde(rename = "letTypes")]
+    pub let_types: Vec<Ty>,
+    pub body: Vec<FnStmt>,
 }
 
 /// `remainder(a, b)` for `b > 0` (SPEC.md §7.26.7).
@@ -597,10 +604,13 @@ pub struct Program {
     pub functions: Vec<Function>,
     /// The commands with effects (SPEC.md §7.26), each as a function
     /// whose parameters are the command's and whose `result` means
-    /// nothing. Not part of the run form an external executor reads yet
-    /// (§7.26.8).
+    /// nothing.
     #[serde(skip)]
     pub effect_commands: Vec<Function>,
+    /// The same commands as an external executor reads them (SPEC.md
+    /// §7.26.8): with what reading their arguments needs.
+    #[serde(rename = "effectCommands", skip_serializing_if = "Vec::is_empty")]
+    pub effect_runs: Vec<EffectCommand>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub invariants: Vec<Invariant>,
     /// The refinements, in path order (SPEC.md §7.23): only the proofs
@@ -634,6 +644,7 @@ pub fn elaborate(files: &[File<'_>]) -> Program {
         commands: Vec::new(),
         functions: Vec::new(),
         effect_commands: Vec::new(),
+        effect_runs: Vec::new(),
         invariants: Vec::new(),
         agreements: Vec::new(),
         refinements: Vec::new(),
@@ -755,7 +766,59 @@ pub fn elaborate(files: &[File<'_>]) -> Program {
     program.agreements = typed.agreements;
     program.refinements = typed.refinements;
     program.value_fields = typed.value_fields;
+    program.effect_runs = effect_runs(files, &program);
     program
+}
+
+/// The commands with effects as the run form gives them (SPEC.md §7.26.8).
+fn effect_runs(files: &[File<'_>], program: &Program) -> Vec<EffectCommand> {
+    let uses: HashMap<&str, Vec<String>> = files
+        .iter()
+        .filter_map(|f| f.syntax.command.as_ref())
+        .filter_map(|c| {
+            let effects = c.effects.as_ref()?;
+            let names = effects
+                .uses
+                .iter()
+                .flat_map(|u| &u.names)
+                .map(|n| n.text.clone())
+                .collect();
+            Some((c.name.text.as_str(), names))
+        })
+        .collect();
+    program
+        .effect_commands
+        .iter()
+        .map(|command| EffectCommand {
+            name: command.name.clone(),
+            params: command
+                .params
+                .iter()
+                .zip(&command.refined.params)
+                .map(|(param, ty)| BoundaryParam {
+                    name: param.name.clone(),
+                    type_name: readable_type_name(ty).to_string(),
+                    base: match ty.plain() {
+                        Ty::Int => Base::Int,
+                        Ty::String => Base::String,
+                        Ty::Bool => Base::Bool,
+                        other => unreachable!("a readable type, not {other:?}"),
+                    },
+                    rules: program
+                        .rule_chain(ty)
+                        .into_iter()
+                        .map(|(name, k)| Rule {
+                            name,
+                            expr: program.invariants[k].expr.clone(),
+                        })
+                        .collect(),
+                })
+                .collect(),
+            uses: uses.get(command.name.as_str()).cloned().unwrap_or_default(),
+            let_types: command.let_types.clone(),
+            body: command.body.clone(),
+        })
+        .collect()
 }
 
 /// Parameter names to the public action's parameter indices.

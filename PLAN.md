@@ -538,11 +538,13 @@ yet; one milestone each:
       the console host in `entia run [<dir>] <command> [<argument>...]`.
       New codes `E0276`–`E0280`. 23 conformance cases (run cases compare
       stdin/stdout/exit code), examples/guess. Open:
-  - [ ] Commands with effects and `remainder` in Core and the run form,
-        their Lean semantics, the external executor (it refuses them now,
-        exit code 2), and the statement of effect soundness (a run
-        performs only operations of effects in its `uses` block) (0.5,
-        0.6).
+  - [x] Commands with effects and `remainder` in the run form
+        (`effectCommands`, `Remainder`), their Lean semantics
+        (`proofs/Entia/Core/Effects.lean`, `Expr.lean`), the external
+        executor (`entia-ref run <command> --arguments ...`), and effect
+        soundness proved (`run_effects`), no `sorry` (2026-12-10, SPEC
+        §7.26.8). Not in Core v3: a command with effects has no
+        aggregates yet.
   - [ ] Other effects (`Db`, `Time`, `Random`, `Http`, `Log`), effects
         in jobs/endpoints/queries, stand-in effects in tests, operations
         inside expressions, aggregates in commands with effects,
@@ -564,10 +566,13 @@ yet; one milestone each:
       cases (2 U1 cases rewritten, 2 replaced). Fixed on the way: the
       formatter turned an `if` inside an `else { }` block into `else if`
       and lost the block's other statements. Open:
-  - [ ] `isInt`, `toInt` and `is none` (and what the test tells) in Core
-        and the run form, their Lean semantics and theorem statements,
-        the external executor (it refuses them now, exit code 2) (0.5,
-        0.6).
+  - [x] `isInt`, `toInt` and `is none` in the run form (`IsInt`,
+        `ToInt`, `IsNone`, `Held`), their Lean semantics
+        (`proofs/Entia/Text/Int.lean`, `Expr.lean`) with theorems proved
+        (range, trim, decimal round trip, guarded `toInt`, `is none`),
+        run by the external executor (2026-12-10, SPEC §7.27.6). Open:
+        that the prover's facts about `isInt`/`toInt` are those of Lean
+        (part of the VC soundness work, VERIFICATION.md §7).
   - [ ] A choice (`Int or NotANumber`, X11) where the "no" carries
         information, with a way to say why a text is not a number; other
         conversions of text; `is none` on a `var`, a field or any

@@ -2645,12 +2645,25 @@ The proofs know it exactly (the integer remainder of SMT-LIB, which agrees
 for `b > 0`), so `remainder(x, 100) + 1` proves a refinement for 1 to 100.
 Division stays out until rounding is decided (CONTEXT, X1).
 
-7.26.8 **Core and the external executor.** Commands with effects and
-`remainder` are not in Core v3 nor in the run form yet; `entia
---executor ...` refuses a program that has them (usage error, exit code
-2). Their Lean semantics, and the statement of effect soundness (a run
-performs only operations of effects in the command's `uses` block),
-follow in PLAN 0.5/0.6 and are tracked as open.
+7.26.8 **The run form, Lean and the external executor** (2026-12-10).
+Commands with effects are in the run form as `effectCommands` (§11.3),
+with what reading their arguments needs (each parameter's base, its
+type's name and the rules of its refinements, base-most first), their
+`uses` block and their body; `remainder` is the expression `Remainder`.
+They are not in Core v3: Core is about aggregates, and a command with
+effects has none yet. Their meaning is `proofs/Entia/Core/Effects.lean`
+(`Entia.Effects.runCommand`, written once for any host of the operations)
+and `remainder` in `proofs/Entia/Core/Expr.lean`. Proved there, without
+`sorry`: **effect soundness** (`run_effects`: when every operation a
+command's body calls is of an effect its `uses` block names, which the
+checker ensures with `E0276`, every event of a run is of such an effect,
+and a run only adds events), what the operations do (`ask_reads`,
+`ask_none`, `ask_end`, `write_writes`), that a body without operations
+adds no event (`run_pure`), and that `remainder(a, b)` is the only `r` with
+`0 <= r < b` and `b` dividing `a - r` (`remainder_bounds`, `remainder_dvd`,
+`remainder_unique`), which never overflows (`remainder_inRange`).
+Functions have no effects by construction: their evaluation is given no
+host. `entia --executor ...` runs a command with effects as §12.7 says.
 
 7.26.9 **Not yet.** Other effects (`Db`, `Time`, `Random`, `Http`, `Log`);
 effects in jobs, endpoints and queries; supplying a stand-in effect in a
@@ -2770,10 +2783,17 @@ is none` and `number < 1 or number > 100` were false is proved.
 (§12.5: a null reference), and a use of `name` as a `T` reads what the
 option holds.
 
-7.27.6 **Core and the external executor.** `isInt`, `toInt` and `is none` are not
-in the run form or in Lean yet; `entia --executor ...` refuses a program
-that uses them (usage error, exit code 2), as for §7.26.8. Tracked in
-PLAN U2.
+7.27.6 **The run form, Lean and the external executor** (2026-12-10).
+`isInt`, `toInt` and `is none` are the expressions `IsInt`, `ToInt`,
+`IsNone` and `Held` of the run form (§11.3). `isInt` and `toInt` are
+`Entia.Text.isInt` and `Entia.Text.toInt` of `proofs/Entia/Text/Int.lean`,
+which proves that a number read is within the range of `Int`
+(`readInt_range`, so `toInt` never overflows), that the blanks around a
+text change nothing (`readInt_trim`), and that every `Int` written in
+decimal is read back as itself (`readInt_decimal`, `toInt_decimal`).
+`proofs/Entia/Core/Expr.lean` proves that `toInt` where `isInt` holds
+gives that number (`toInt_guarded`) and that after `is none` was false the
+name is what the option holds (`isNone_some`, `isNone_none`).
 
 7.27.7 **Not yet.** A test for a choice (`when x is Card`, PLAN X11) and
 the proof that every case is handled; `is none` on a field (`order.note is
@@ -3313,7 +3333,8 @@ Theorem statements (all proved; see `proofs/Entia/Core/StateGraph.lean` and
 11.3 **Run form (W1).** Core v3 leaves out the data that only execution
 needs. The **run form** adds it: `entia core <dir> --run` prints, for an
 accepted program, `{ "values", "entities", "aggregates", "commands",
-"functions", "invariants" }` (`invariants` only when there are any) with
+"functions", "effectCommands", "invariants" }` (`effectCommands` and
+`invariants` only when there are any) with
 `values` and `entities` as in Core, and the shapes (§7.18) listed after
 the values, in path order, so that a ValueIndex can name one. It is what the code generator compiles
 (§12.5) and what the reference executor reads (§12.7). It is defined
@@ -3357,11 +3378,17 @@ Expr     ::= Bool b | Int n | Text s                    -- X1, §7.17; Text: Str
            | Order (op : lt | le | gt | ge, dec : Bool, left, right : Expr)
            | Equal (ty : Ty, left, right : Expr) | Not Expr
            | And (left, right) | Or (left, right) | Implies (left, right)
+           | Remainder (left, right)                    -- U1, §7.26.7; called only with right > 0
+           | IsInt Expr | ToInt Expr                    -- U2, §7.27.2; ToInt only where IsInt holds
+           | IsNone Expr | Held Expr                    -- U2, §7.27.3-4; Held: what the option holds
 Function ::= (name, params : [Field], result : Ty, requires : [(name, expr : Expr)], letTypes : [Ty], body : [FnStmt])
 FnStmt   ::= Let (slot : LetIndex, value : Expr)            -- X4, §7.17.2; slots are numbered in the order the lets, vars and loops are written; an assignment is a Let on the var's slot
            | For (slot : LetIndex, from, to : Expr, invariants : [(name, expr : Expr)], body : [FnStmt])   -- X5; invariants omitted when empty, not run
            | If (cond : Expr, then : [FnStmt], otherwise : [FnStmt])   -- `otherwise` is empty without an `else`
            | Return Expr
+           | Write Expr | Ask (slot : LetIndex, question : Expr) | Stop   -- U1/U2, §7.26.4: only in a command with effects; Stop is `return` without a value
+EffectCommand ::= (name, params : [BoundaryParam], uses : [Name], letTypes : [Ty], body : [FnStmt])   -- U1, §7.26
+BoundaryParam ::= (name, typeName, base : int | string | bool, rules : [(name, expr : Expr)])   -- §7.26.6: rules base-most refinement first; Param 0 is the value
 Invariant::= (value : ValueIndex, name, expr : Expr)   -- X3, §7.19.1; Param k is the value's field k
 ```
 
@@ -3587,6 +3614,14 @@ reference executor: it runs `Entia.Run.run` of
 JSON, turning literals into values (a reference becomes the id its let
 gets, known before the run) and printing are not part of the verified
 definitions.
+
+A command with effects (§7.26) is run as `<command> run <name> --arguments
+<argument>...`: the first line of its stdin is the run form as compact
+JSON, and the rest is what the command reads; it writes to stdout as the
+console host does (§7.26.6), the failure line included, and exits with 0
+when the command ended and 1 when it failed. `entia` copies its own stdin
+to the executor's as it comes and takes over its exit code. `entia-ref`
+runs `Entia.Effects.runCommand` with the operations on its own terminal.
 
 With `entia --audit --executor ...` the executor is started with `--audit`
 before `run` and also checks the run against the model checker's state

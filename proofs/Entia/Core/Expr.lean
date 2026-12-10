@@ -1,5 +1,6 @@
 import Entia.Core.Run
 import Entia.Text.Trim
+import Entia.Text.Int
 
 /-!
 # Expressions and functions: the reference evaluator (SPEC.md §7.17, §11.3, §12.8, X1)
@@ -9,7 +10,7 @@ The expressions of the run form (SPEC.md §11.3) and what they mean
 generator (`crates/entia_codegen`, WebAssembly) is compared with it on every
 function of the conformance suite and on random expressions.
 
-TRUSTED DEFINITIONS: `Expr`, `RFunction`, `inRange`, `intArith`, `decUnits`,
+TRUSTED DEFINITIONS: `Expr`, `RFunction`, `inRange`, `remainder`, `intArith`, `decUnits`,
 `decScale`, `decMake`, `decArith`, `decNeg`, `decOrder`, `replaceFields`,
 `pickFields`,
 `Block`, `Flow`, `setSlot`, `eval`, `iterate`, `evalBlock`, `runBody`, `callDepth`, `callFn`
@@ -69,6 +70,17 @@ inductive Expr where
   | and (left right : Expr)
   | or (left right : Expr)
   | implies (left right : Expr)
+  /-- `remainder(a, b)` for `b > 0` (SPEC §7.26.7, `remainder`). -/
+  | remainder (left right : Expr)
+  /-- Whether a text says a whole number (SPEC §7.27.2, `Entia.Text.isInt`). -/
+  | isInt (e : Expr)
+  /-- The number a text says, where `isInt` holds of it (SPEC §7.27.2). -/
+  | toInt (e : Expr)
+  /-- `name is none` (SPEC §7.27.3). -/
+  | isNone (e : Expr)
+  /-- What an option holds, where a test told that it holds something
+  (SPEC §7.27.4). -/
+  | held (e : Expr)
   deriving Repr, Inhabited
 
 /-- The statements of a function body, in order (SPEC §7.17.2, §11.3):
@@ -76,10 +88,18 @@ inductive Expr where
 an assignment); `ifS c thn els rest` runs `thn` when `c` is true and `els`
 when it is false, and `rest` when the block run did not return; `loop k a
 b body rest` runs `body` for every integer from `a` to `b`, in slot `k`,
-and then `rest`; `ret e` returns; `done` is the end of a block. -/
+and then `rest`; `ret e` returns; `done` is the end of a block.
+
+Only in the body of a command with effects (SPEC §7.26.4, `Entia.Effects`):
+`write e rest` is `Console.write(e)`, `ask k e rest` puts the answer of
+`Console.ask(e)` in let slot `k`, and `stop` is `return` without a value.
+A function's body has none of them; there they are `stuck`. -/
 inductive Block where
   | done
   | ret (e : Expr)
+  | write (e : Expr) (rest : Block)
+  | ask (k : Nat) (e : Expr) (rest : Block)
+  | stop
   | letS (k : Nat) (e : Expr) (rest : Block)
   | ifS (c : Expr) (thn els rest : Block)
   | loop (k : Nat) (a b : Expr) (body rest : Block)
@@ -116,6 +136,10 @@ def OrderOp.holds : OrderOp → Int → Int → Bool
   | .le, a, b => a ≤ b
   | .gt, a, b => a > b
   | .ge, a, b => a ≥ b
+
+/-- `remainder(a, b)` (SPEC §7.26.7): the `r` with `0 <= r < b` such that
+`a - r` is a multiple of `b`, Lean's `Int.emod` (`remainder_spec`). -/
+def remainder (a b : Int) : Int := a % b
 
 /-- Arithmetic on `Int`: the integer result, or `Overflow` out of range. -/
 def intArith (op : ArithOp) (a b : Int) : Except Failure Int := checked (op.apply a b)
@@ -262,6 +286,32 @@ def eval (call : Nat → List Value → Except Failure Value) (params lets : Lis
     match ← eval call params lets e with
     | .text s => return .text (String.mk (Entia.Text.trim s.toList))
     | _ => .error stuck
+  | .remainder left right => do
+    let l ← eval call params lets left
+    let r ← eval call params lets right
+    match l, r with
+    | .int a, .int b => if 0 < b then return .int (remainder a b) else .error stuck
+    | _, _ => .error stuck
+  | .isInt e => do
+    match ← eval call params lets e with
+    | .text s => return .bool (Entia.Text.isInt s.toList)
+    | _ => .error stuck
+  | .toInt e => do
+    match ← eval call params lets e with
+    | .text s =>
+      match Entia.Text.readInt s.toList with
+      | .some n => return .int n
+      | .none => .error stuck
+    | _ => .error stuck
+  | .isNone e => do
+    match ← eval call params lets e with
+    | .none => return .bool true
+    | .some _ => return .bool false
+    | _ => .error stuck
+  | .held e => do
+    match ← eval call params lets e with
+    | .some v => return v
+    | _ => .error stuck
   -- The right side is not evaluated when the left side decides.
   | .and left right => do
     match ← eval call params lets left with
@@ -331,6 +381,10 @@ def evalBlock (call : Nat → List Value → Except Failure Value) (params : Lis
     List Value → Block → Except Failure Flow
   | lets, .done => .ok (.next lets)
   | lets, .ret e => do return .returned (← eval call params lets e)
+  -- Operations of effects are not in a function's body (SPEC §7.26.4).
+  | _, .write _ _ => .error stuck
+  | _, .ask _ _ _ => .error stuck
+  | _, .stop => .error stuck
   | lets, .letS k e rest => do
     let v ← eval call params lets e
     evalBlock call params (setSlot lets k v) rest
@@ -534,6 +588,55 @@ theorem slot_read (lets : List Value) (k : Nat) (v : Value) : (setSlot lets k v)
   · rename_i h
     have : lets.length ≤ k := Nat.le_of_not_lt h
     simp [List.getElem?_append, this]
+
+/-- `remainder(a, b)` for `b > 0` is the `r` with `0 <= r < b` such that
+`a - r` is a multiple of `b` (SPEC §7.26.7): it is between 0 and `b`, ... -/
+theorem remainder_bounds (a b : Int) (hb : 0 < b) :
+    0 ≤ remainder a b ∧ remainder a b < b :=
+  ⟨Int.emod_nonneg a (by omega), Int.emod_lt_of_pos a hb⟩
+
+/-- ... `a - remainder(a, b)` is a multiple of `b`, ... -/
+theorem remainder_dvd (a b : Int) : b ∣ a - remainder a b := by
+  unfold remainder
+  exact ⟨a / b, by rw [Int.emod_def]; omega⟩
+
+/-- ... and it is the only such number. -/
+theorem remainder_unique (a b r : Int) (h0 : 0 ≤ r) (hb : r < b) (hd : b ∣ a - r) :
+    r = remainder a b := by
+  obtain ⟨q, hq⟩ := hd
+  unfold remainder
+  have : a = r + b * q := by omega
+  rw [this, Int.add_mul_emod_self_left, Int.emod_eq_of_lt h0 hb]
+
+/-- So `remainder` never leaves the range of `Int` for a divisor in it: it
+never fails with `Overflow`. -/
+theorem remainder_inRange (a b : Int) (hb : 0 < b) (hr : inRange b = true) :
+    inRange (remainder a b) = true := by
+  have := remainder_bounds a b hb
+  simp [inRange] at hr ⊢
+  omega
+
+/-- `is none` of an option that holds a value is false, and `held` gives
+that value (SPEC §7.27.4): after the test, the name is what it holds. -/
+theorem isNone_some (call : Nat → List Value → Except Failure Value) (params lets : List Value)
+    (e : Expr) (v : Value) (h : eval call params lets e = .ok (.some v)) :
+    eval call params lets (.isNone e) = .ok (.bool false) ∧
+      eval call params lets (.held e) = .ok v := by
+  simp [eval, h, bind, Except.bind, pure, Except.pure]
+
+theorem isNone_none (call : Nat → List Value → Except Failure Value) (params lets : List Value)
+    (e : Expr) (h : eval call params lets e = .ok .none) :
+    eval call params lets (.isNone e) = .ok (.bool true) := by
+  simp [eval, h, bind, Except.bind, pure, Except.pure]
+
+/-- `toInt` of a text that `isInt` holds of gives the number the text
+says, so a call the prover allowed (its `requires`) never gets stuck. -/
+theorem toInt_guarded (call : Nat → List Value → Except Failure Value) (params lets : List Value)
+    (e : Expr) (s : String) (h : eval call params lets e = .ok (.text s))
+    (hi : eval call params lets (.isInt e) = .ok (.bool true)) :
+    eval call params lets (.toInt e) = .ok (.int (Entia.Text.toInt s.toList)) := by
+  simp [eval, h, bind, Except.bind, pure, Except.pure] at hi ⊢
+  rw [Entia.Text.toInt_of_isInt _ hi]
 
 /-- A call nested deeper than the depth allowed fails with `TooDeep`. -/
 theorem call_too_deep (fns : List RFunction) (i : Nat) (args : List Value) :

@@ -272,15 +272,6 @@ fn run_run(
     let Some((program, module)) = compile(Path::new(dir), model_checker)? else {
         return Ok(false);
     };
-    // The run form does not carry effects, `remainder`, `isInt`, `toInt`
-    // and `is none` yet (SPEC.md §7.26.8, §7.27.6).
-    if executor.is_some() && program.beyond_run_form() {
-        return Err(
-            "the external executor does not run commands with effects, `remainder`, `isInt`, \
-             `toInt` or `is none` yet (SPEC.md §7.26.8, §7.27.6)"
-                .to_string(),
-        );
-    }
     // What can be run: the commands, then the functions without parameters
     // (SPEC.md §12.8).
     let runnable = || -> Vec<&str> {
@@ -352,6 +343,10 @@ fn run_run(
                 },
                 arguments.len()
             ));
+        }
+        if let Some(external) = executor {
+            let input = serde_json::to_value(&program).expect("the run form serializes");
+            return external_console(external, &input, command, arguments);
         }
         return console(&module, command, arguments).map_err(|e| format!("cannot run: {e:?}"));
     }
@@ -640,6 +635,58 @@ fn external_execute(
     Ok(String::from_utf8_lossy(&output.stdout)
         .trim_end()
         .to_string())
+}
+
+/// Runs a command with effects with an external executor (SPEC.md §12.7):
+/// the run form as JSON on the first line of its standard input, then what
+/// this process reads, `run <command> --arguments <argument>...` as
+/// arguments; what the command writes goes straight to standard output.
+/// `Ok(false)` when the command failed (exit code 1).
+fn external_console(
+    executor: &[String],
+    program: &serde_json::Value,
+    command: &str,
+    arguments: &[&String],
+) -> Result<bool, String> {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+    let mut child = Command::new(&executor[0])
+        .args(&executor[1..])
+        .arg("run")
+        .arg(command)
+        .arg("--arguments")
+        .args(arguments)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::inherit())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("cannot run executor `{}`: {e}", executor[0]))?;
+    let mut stdin = child.stdin.take().expect("piped stdin");
+    let mut input = serde_json::to_vec(program).expect("the run form serializes");
+    input.push(b'\n');
+    if let Err(e) = stdin.write_all(&input).and_then(|()| stdin.flush()) {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err(format!("cannot write to executor: {e}"));
+    }
+    // What the command reads: this process's standard input, as it comes.
+    // The thread may still wait for input when the command has ended; the
+    // process does not wait for it.
+    std::thread::spawn(move || {
+        let _ = std::io::copy(&mut std::io::stdin().lock(), &mut stdin);
+    });
+    let output = child
+        .wait_with_output()
+        .map_err(|e| format!("executor failed: {e}"))?;
+    match output.status.code() {
+        Some(0) => Ok(true),
+        Some(1) => Ok(false),
+        _ => Err(format!(
+            "executor exited with {}: {}",
+            output.status,
+            String::from_utf8_lossy(&output.stderr)
+        )),
+    }
 }
 
 /// Indents compact JSON, keeping the order of its members.

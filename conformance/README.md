@@ -59,11 +59,6 @@ printing one result, so its run entry says what it reads and writes:
 exact standard output, compared as text instead of `output`), with
 `"exit"` (the exit code: default 0 with `stdout`, and with `output` 0 for
 `ok` and 1 otherwise). A usage error is `"stdout": "", "exit": 2`.
-`"external": false` marks a run that the run form cannot carry yet (a
-command with effects, a program that calls `remainder`, `isInt` or
-`toInt` or tests `is none`, SPEC.md §7.26.8, §7.27.6):
-when the implementation's command line has `--executor`, the runner only
-checks that the run is refused with exit code 2.
 
 A case's `src/` is a program without its libraries: the runner checks a
 copy of it to which `<impl> library add standard` has added

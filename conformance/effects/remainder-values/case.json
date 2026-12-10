@@ -4,7 +4,7 @@
     "7.26.7",
     "12.8"
   ],
-  "description": "`remainder(a, b)` is the `r` with `0 <= r < b` such that `a - r` is a multiple of `b`, also when `a` is negative, and never fails, also for the smallest `Int` and the largest divisor. Not in the run form yet (§7.26.8).",
+  "description": "`remainder(a, b)` is the `r` with `0 <= r < b` such that `a - r` is a multiple of `b`, also when `a` is negative, and never fails, also for the smallest `Int` and the largest divisor.",
   "verdict": "accepted",
   "diagnostics": [],
   "run": [
@@ -14,8 +14,7 @@
         "function": "positive",
         "result": "ok",
         "value": 2
-      },
-      "external": false
+      }
     },
     {
       "command": "negative",
@@ -23,8 +22,7 @@
         "function": "negative",
         "result": "ok",
         "value": 99
-      },
-      "external": false
+      }
     },
     {
       "command": "negativeMultiple",
@@ -32,8 +30,7 @@
         "function": "negativeMultiple",
         "result": "ok",
         "value": 0
-      },
-      "external": false
+      }
     },
     {
       "command": "smallest",
@@ -41,8 +38,7 @@
         "function": "smallest",
         "result": "ok",
         "value": 1
-      },
-      "external": false
+      }
     },
     {
       "command": "largeDivisor",
@@ -50,8 +46,7 @@
         "function": "largeDivisor",
         "result": "ok",
         "value": 9223372036854775800
-      },
-      "external": false
+      }
     }
   ]
 }

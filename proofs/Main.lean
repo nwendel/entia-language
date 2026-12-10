@@ -471,6 +471,11 @@ partial def expr (inp : Input) (j : Json) : Except String Expr :=
   (do return .not (← expr inp (← field j "not"))) <|>
   (do return .length (← expr inp (← field j "length"))) <|>
   (do return .trim (← expr inp (← field j "trim"))) <|>
+  (do return .isInt (← expr inp (← field j "isInt"))) <|>
+  (do return .toInt (← expr inp (← field j "toInt"))) <|>
+  (do return .isNone (← expr inp (← field j "isNone"))) <|>
+  (do return .held (← expr inp (← field j "held"))) <|>
+  pair "remainder" .remainder <|>
   pair "and" .and <|> pair "or" .or <|> pair "implies" .implies <|>
   throw s!"not an expression: {j.compress}"
 
@@ -479,6 +484,12 @@ partial def block (inp : Input) : List Json → Except String Block
   | [] => return .done
   | j :: rest =>
     (do return .ret (← expr inp (← field j "return"))) <|>
+    (if j == .str "stop" then return .stop else throw "not `stop`") <|>
+    (do return .write (← expr inp (← field j "write")) (← block inp rest)) <|>
+    (do
+      let a ← field j "ask"
+      return .ask (← nat (← field a "slot")) (← expr inp (← field a "question"))
+        (← block inp rest)) <|>
     (do
       let l ← field j "let"
       return .letS (← nat (← field l "slot")) (← expr inp (← field l "value"))
@@ -503,6 +514,33 @@ def function (inp : Input) (j : Json) : Except String RFunction := do
 def functions (inp : Input) (j : Json) : Except String (List RFunction) :=
   match field j "functions" with
   | .ok fs => do (← arr fs).mapM (function inp)
+  | .error _ => pure []
+
+/-! ### Commands with effects (SPEC.md §7.26) -/
+
+def base (j : Json) : Except String Effects.Base := do
+  match ← str j with
+  | "int" => pure .int
+  | "string" => pure .string
+  | "bool" => pure .bool
+  | other => throw s!"not a parameter type of a command: {other}"
+
+def effectCommand (inp : Input) (j : Json) : Except String Effects.ECommand := do
+  let params ← (← arr (← field j "params")).mapM fun p => do
+    let rules ← (← arr (← field p "rules")).mapM fun r => do
+      return (← str (← field r "name"), ← expr inp (← field r "expr"))
+    return ({ name := ← str (← field p "name"), typeName := ← str (← field p "typeName"),
+              base := ← base (← field p "base"), rules } : Effects.Param)
+  return {
+    name := ← str (← field j "name")
+    params
+    uses := ← (← arr (← field j "uses")).mapM str
+    body := ← block inp (← arr (← field j "body")) }
+
+/-- The commands with effects of the run form; none before U1. -/
+def effectCommands (inp : Input) (j : Json) : Except String (List Effects.ECommand) :=
+  match field j "effectCommands" with
+  | .ok cs => do (← arr cs).mapM (effectCommand inp)
   | .error _ => pure []
 
 /-! ### The result as JSON, members in the order of SPEC.md §12.4 -/
@@ -587,6 +625,58 @@ def functionResult (inp : Input) (fns : List RFunction) (i : Nat) : String :=
     object [("function", name), ("result", text "failed"),
       ("failure", object [("name", text f.name)])]
 
+/-- Compact JSON on one line with a space after `:` and `,` and inside
+brackets, as the console host writes a failure (SPEC.md §7.26.6). -/
+def oneLine (json : String) : String := Id.run do
+  let mut out := ""
+  let mut inString := false
+  let mut escaped := false
+  let mut chars := json.toList
+  while true do
+    match chars with
+    | [] => break
+    | c :: rest =>
+      chars := rest
+      if inString then
+        out := out.push c
+        if escaped then escaped := false
+        else if c == '\\' then escaped := true
+        else if c == '"' then inString := false
+        continue
+      if c == '"' then
+        inString := true
+        out := out.push c
+      else if c == '{' || c == '[' then
+        out := out.push c
+        let close := if c == '{' then '}' else ']'
+        match chars with
+        | d :: more =>
+          if d == close then
+            out := out.push close
+            chars := more
+          else out := out.push ' '
+        | [] => out := out.push ' '
+      else if c == '}' || c == ']' then
+        out := (out.push ' ').push c
+      else if c == ',' then out := out ++ ", "
+      else if c == ':' then out := out ++ ": "
+      else out := out.push c
+  return out
+
+/-- The line a failed command with effects ends with (SPEC.md §7.26.6). -/
+def effectFailure (inp : Input) (c : Effects.ECommand) : Effects.Outcome → Option String
+  | .ended => none
+  | .failed f =>
+    some (oneLine (object [("command", text c.name), ("result", text "failed"),
+      ("failure", object ([("name", text f.name)] ++
+        if f.fields.isEmpty then []
+        else [("fields", object (f.fields.map fun (k, v) => (k, value inp v)))]))]))
+  | .broken list =>
+    some (oneLine (object [("command", text c.name), ("result", text "failed"),
+      ("failure", object [("name", text "BrokenInvariant"),
+        ("broken", array (list.map fun b => object [("parameter", text b.parameter),
+          ("type", text b.typeName), ("invariant", text b.invariant)]))])]))
+
 /-! ### `--audit`: what `RunProofs.lean` proves, checked again on this run -/
 
 /-- Every way in which the run contradicts what `RunProofs.lean` states:
@@ -651,15 +741,77 @@ end Run
 
 end Entia.Ref
 
+/-- The console host (SPEC.md §7.26.6) on this process's standard input
+and output: `lineStart` says whether the last text written ended a line. -/
+def ioConsole (lineStart firstLine : IO.Ref Bool) : Entia.Effects.Console IO where
+  write s := do
+    let out ← IO.getStdout
+    out.putStr (s ++ "\n")
+    out.flush
+    lineStart.set true
+  ask q := do
+    let out ← IO.getStdout
+    out.putStr (q ++ " ")
+    out.flush
+    lineStart.set false
+    let line ← (← IO.getStdin).getLine
+    if line.isEmpty then return none
+    let line := if line.endsWith "\n" then line.dropRight 1 else line
+    let line := if line.endsWith "\r" then line.dropRight 1 else line
+    let line := if (← firstLine.get) && line.startsWith "\uFEFF" then line.drop 1 else line
+    firstLine.set false
+    -- What was typed ended the line on the terminal.
+    lineStart.set true
+    return some line
+
+/-- Runs a command with effects with the console host. Exit code 0 when it
+ended, 1 when it failed. -/
+def runEffects (inp : Entia.Ref.Run.Input) (fns : List Entia.Run.RFunction) (c : Entia.Effects.ECommand)
+    (args : List String) : IO UInt32 := do
+  if args.length != c.params.length then
+    IO.eprintln s!"entia-ref: `{c.name}` takes {c.params.length} argument(s), found {args.length}"
+    return 2
+  let lineStart ← IO.mkRef true
+  let firstLine ← IO.mkRef true
+  let outcome ← Entia.Effects.runCommand (ioConsole lineStart firstLine) fns c args
+  match Entia.Ref.Run.effectFailure inp c outcome with
+  | none => return 0
+  | some line =>
+    let out ← IO.getStdout
+    if !(← lineStart.get) then out.putStr "\n"
+    out.putStrLn line
+    out.flush
+    return 1
+
 def runMain (args : List String) (audit : Bool) : IO UInt32 := do
-  let input ← (← IO.getStdin).readToEnd
-  let (name, trace) ← match args with
-    | [name] => pure (name, false)
-    | [name, "--trace"] => pure (name, true)
+  -- The run form is the first line of standard input; for a command with
+  -- effects, what follows is what the command reads (SPEC.md §12.7).
+  let stdin ← IO.getStdin
+  let first ← stdin.getLine
+  let (name, trace, arguments) ← match args with
+    | [name] => pure (name, false, none)
+    | [name, "--trace"] => pure (name, true, none)
+    | name :: "--arguments" :: rest => pure (name, false, some rest)
     | _ =>
-      IO.eprintln "usage: entia-ref [--audit] run <command> [--trace]   (the run form on stdin)"
+      IO.eprintln "usage: entia-ref [--audit] run <command> [--trace | --arguments <argument>...]   (the run form on stdin)"
       return 2
-  match Json.parse input >>= fun j => do
+  let parsed ← match Json.parse first with
+    | .ok j => pure (Except.ok j)
+    | .error _ => do
+      -- A run form on several lines: no command with effects reads after it.
+      pure (Json.parse (first ++ (← stdin.readToEnd)))
+  match parsed >>= fun j => do
+      let inp ← Entia.Ref.Run.input j
+      let functions ← Entia.Ref.Run.functions inp j
+      return (inp, functions, ← Entia.Ref.Run.effectCommands inp j) with
+  | .ok (inp, functions, effects) =>
+    if let some c := effects.find? (·.name == name) then
+      return ← runEffects inp functions c (arguments.getD [])
+  | .error _ => pure ()
+  if arguments.isSome then
+    IO.eprintln s!"entia-ref: `{name}` is not a command with effects; it takes no arguments"
+    return 2
+  match parsed >>= fun j => do
       let inp ← Entia.Ref.Run.input j
       let commands ← (← Entia.Ref.arr (← Entia.Ref.field j "commands")).mapM
         (Entia.Ref.Run.command inp)

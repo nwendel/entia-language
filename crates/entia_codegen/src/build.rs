@@ -4,7 +4,7 @@ use crate::runtime::{self as rt, count_loop};
 use entia_check::core::{Dimension, Field, TagExpr, Ty};
 use entia_check::run::{
     Action, Aggregate, ArithOp, Create, Expr, Fill, FnStmt, Function as RunFunction, Lit, OrderOp,
-    Payload, Program, Step, Stmt, Val,
+    Payload, Program, Step, Stmt, Val, readable_type_name,
 };
 use std::collections::HashMap;
 use wasm_encoder::{
@@ -2726,26 +2726,6 @@ impl Gen<'_> {
         index
     }
 
-    /// The rules a value of type `ty` must keep, base-most first, each in
-    /// the order declared: name and index among the invariants.
-    fn rule_chain(&self, ty: &Ty, out: &mut Vec<(String, usize)>) {
-        let Ty::Refined { name, .. } = ty else {
-            return;
-        };
-        let program = self.program;
-        let index = program
-            .refinements
-            .iter()
-            .position(|r| &r.name == name)
-            .expect("a declared refinement");
-        self.rule_chain(&program.refinements[index].base, out);
-        for (k, invariant) in program.invariants.iter().enumerate() {
-            if invariant.refinement && invariant.value == index {
-                out.push((invariant.name.clone(), k));
-            }
-        }
-    }
-
     /// The function `(value) -> i32` that checks the refinement rule with
     /// this index among the invariants.
     fn rule_fn(&mut self, rule: usize) -> u32 {
@@ -2812,17 +2792,6 @@ impl Gen<'_> {
         }
     }
 
-    /// The name of a readable type.
-    fn type_name(ty: &Ty) -> &str {
-        match ty {
-            Ty::Refined { name, .. } => name,
-            Ty::Int => "Int",
-            Ty::String => "String",
-            Ty::Bool => "Bool",
-            other => unreachable!("a readable type, not {other:?}"),
-        }
-    }
-
     /// Checks the rules of `ty` on the value in local `value`: for each
     /// broken one, `broken` runs with its name. A failure in a rule
     /// stays recorded.
@@ -2833,9 +2802,7 @@ impl Gen<'_> {
         ty: &Ty,
         broken: &mut dyn FnMut(&mut Self, &mut Fb, &str),
     ) {
-        let mut chain = Vec::new();
-        self.rule_chain(ty, &mut chain);
-        for (name, rule) in chain {
+        for (name, rule) in self.program.rule_chain(ty) {
             let held = f.local(ValType::I32);
             f.get(value);
             f.ops([I::Call(self.rule_fn(rule)), I::LocalSet(held)]);
@@ -2945,7 +2912,7 @@ impl Gen<'_> {
                     &format!(
                         "{{\"parameter\":\"{}\",\"type\":\"{}\",\"invariant\":\"{invariant}\"}}",
                         param.name,
-                        Self::type_name(ty)
+                        readable_type_name(ty)
                     ),
                 );
                 f.ops([I::I32Const(1), I::LocalSet(any)]);
@@ -2958,7 +2925,7 @@ impl Gen<'_> {
             f.op(I::LocalSet(ok));
             f.set(values[p]);
             f.ops([I::LocalGet(ok), I::I32Eqz, I::If(BlockType::Empty)]);
-            entry(self, &mut f, Self::type_name(ty.plain()));
+            entry(self, &mut f, readable_type_name(ty.plain()));
             f.op(I::Else);
             self.check_rules(&mut f, values[p], ty, &mut |g, f, name| entry(g, f, name));
             f.op(I::End);

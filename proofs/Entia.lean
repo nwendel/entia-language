@@ -11,3 +11,5 @@ import Entia.Core.Tags
 import Entia.Core.Lowering
 import Entia.Core.RunProofs
 import Entia.Text.Trim
+import Entia.Text.Int
+import Entia.Core.Effects

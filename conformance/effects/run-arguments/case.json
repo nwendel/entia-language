@@ -16,8 +16,7 @@
         "true",
         "4"
       ],
-      "stdout": "Ada\n!\nagain\nagain\nagain\nagain\n",
-      "external": false
+      "stdout": "Ada\n!\nagain\nagain\nagain\nagain\n"
     },
     {
       "command": "greet",
@@ -27,8 +26,7 @@
         "11"
       ],
       "stdout": "{ \"command\": \"greet\", \"result\": \"failed\", \"failure\": { \"name\": \"BrokenInvariant\", \"broken\": [ { \"parameter\": \"loud\", \"type\": \"Bool\", \"invariant\": \"Bool\" }, { \"parameter\": \"times\", \"type\": \"Even\", \"invariant\": \"atMostTen\" }, { \"parameter\": \"times\", \"type\": \"Even\", \"invariant\": \"evenEnough\" } ] } }\n",
-      "exit": 1,
-      "external": false
+      "exit": 1
     },
     {
       "command": "greet",
@@ -38,8 +36,7 @@
         "-2"
       ],
       "stdout": "{ \"command\": \"greet\", \"result\": \"failed\", \"failure\": { \"name\": \"BrokenInvariant\", \"broken\": [ { \"parameter\": \"times\", \"type\": \"Even\", \"invariant\": \"notNegative\" } ] } }\n",
-      "exit": 1,
-      "external": false
+      "exit": 1
     },
     {
       "command": "greet",
@@ -49,8 +46,7 @@
         "x"
       ],
       "stdout": "{ \"command\": \"greet\", \"result\": \"failed\", \"failure\": { \"name\": \"BrokenInvariant\", \"broken\": [ { \"parameter\": \"times\", \"type\": \"Even\", \"invariant\": \"Int\" } ] } }\n",
-      "exit": 1,
-      "external": false
+      "exit": 1
     },
     {
       "command": "square",
@@ -58,21 +54,18 @@
         "9223372036854775807"
       ],
       "stdout": "{ \"command\": \"square\", \"result\": \"failed\", \"failure\": { \"name\": \"Overflow\" } }\n",
-      "exit": 1,
-      "external": false
+      "exit": 1
     },
     {
       "command": "square",
       "arguments": [
         "-3"
       ],
-      "stdout": "never written when it overflows\n",
-      "external": false
+      "stdout": "never written when it overflows\n"
     },
     {
       "command": "hello",
-      "stdout": "Hello.\n",
-      "external": false
+      "stdout": "Hello.\n"
     },
     {
       "command": "hello",
@@ -80,8 +73,7 @@
         "extra"
       ],
       "stdout": "",
-      "exit": 2,
-      "external": false
+      "exit": 2
     }
   ]
 }

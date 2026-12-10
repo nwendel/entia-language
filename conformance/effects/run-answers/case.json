@@ -8,21 +8,18 @@
     {
       "command": "survey",
       "stdin": "Ada Lovelace\r\n  Paris \n\nabcd\n",
-      "stdout": "Name? Ada Lovelace\nTown?   Paris \nWord? \nCode? ",
-      "external": false
+      "stdout": "Name? Ada Lovelace\nTown?   Paris \nWord? \nCode? "
     },
     {
       "command": "survey",
       "stdin": "\uFEFFAda\nX\nw\nab\n",
-      "stdout": "Name? Ada\nTown? X\nWord? w\nCode? ab\n",
-      "external": false
+      "stdout": "Name? Ada\nTown? X\nWord? w\nCode? ab\n"
     },
     {
       "command": "survey",
       "stdin": "Ada\n",
       "stdout": "Name? Ada\nTown? \n{ \"command\": \"survey\", \"result\": \"failed\", \"failure\": { \"name\": \"EndOfInput\" } }\n",
-      "exit": 1,
-      "external": false
+      "exit": 1
     }
   ]
 }
