@@ -1,0 +1,6 @@
+/// Aggregates kept in one JSON file, `db.json` in the program's folder.
+intrinsic effect FileDb {
+    supports {
+        console
+    }
+}

@@ -296,6 +296,7 @@ fn tok(token: &SyntaxToken) -> Tok {
                         | SyntaxKind::ArgList
                         | SyntaxKind::CallExpr
                         | SyntaxKind::OperationCallExpr
+                        | SyntaxKind::ActionCallExpr
                         | SyntaxKind::Call
                 )
             ),

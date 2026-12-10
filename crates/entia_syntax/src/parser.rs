@@ -2542,24 +2542,21 @@ fn function_member(p: &mut Parser<'_>) -> SyntaxKind {
         operation_call(p);
         return SyntaxKind::FunctionDo;
     }
-    // `x.name(args)` creates or changes aggregates: not in a command with
-    // effects yet (SPEC.md §7.26.4).
-    if p.in_command
-        && p.peek_kind() == Some(TokenKind::LowerName)
+    // `x.name(args)` calls an action of the aggregate in the let `x`
+    // (SPEC.md §7.28.2); in a function the checker reports it.
+    if p.peek_kind() == Some(TokenKind::LowerName)
         && p.nth_kind(1) == Some(TokenKind::Dot)
         && p.nth_kind(2) == Some(TokenKind::LowerName)
         && p.nth_kind(3) == Some(TokenKind::LeftParen)
     {
-        let span = p.current_span();
-        p.reserved(
-            span,
-            "aggregates in a command with effects",
-            "a command with effects does not call actions yet",
-        );
-        if let Some(scope) = p.scopes.last_mut() {
-            scope.failed = true;
-        }
-        return SyntaxKind::Error;
+        p.start_node(SyntaxKind::ActionCallExpr);
+        p.bump(); // x
+        p.bump(); // .
+        p.bump(); // name
+        p.bump(); // (
+        expressions(p, TokenKind::RightParen, "`,` or `)`");
+        p.finish_node();
+        return SyntaxKind::FunctionDo;
     }
     // `return expression` (SPEC.md §7.17.2); in a command with effects
     // `return` alone, which ends the command (SPEC.md §7.26.4).
@@ -2610,6 +2607,9 @@ fn function_for(p: &mut Parser<'_>) -> SyntaxKind {
         p.start_node(SyntaxKind::ForBound);
         value_expr(p);
         p.finish_node();
+    } else if p.in_command && p.at(TokenKind::LeftBrace) {
+        // `for each x in list { ... }` in a command with effects (SPEC.md
+        // §7.28.3).
     } else if !p.failed() {
         p.error_unexpected("`to` and the last number");
     }

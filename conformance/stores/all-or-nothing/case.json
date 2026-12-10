@@ -1,0 +1,76 @@
+{
+  "milestone": "S1",
+  "spec": [
+    "7.28.3",
+    "7.28.4",
+    "7.28.7"
+  ],
+  "description": "What a command does to a store is kept only when it ends without failing. Inserting an aggregate a second time fails with `AlreadyStored` and its id; a failing action fails the command with the action's failure; either way `db.json` is as it was, the aggregate inserted before the failure included.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "openTwice",
+      "arguments": ["B-1"],
+      "stdout": "{ \"command\": \"openTwice\", \"result\": \"failed\", \"failure\": { \"name\": \"AlreadyStored\", \"fields\": { \"id\": \"Order/2\" } } }\n",
+      "exit": 1,
+      "db": {
+        "Order": {
+          "Order/1": {
+            "number": "A-1",
+            "quantity": 2,
+            "status": { "state": "Draft" }
+          }
+        }
+      },
+      "external": false
+    },
+    {
+      "command": "openConfirmed",
+      "arguments": ["B-2"],
+      "stdout": "{ \"command\": \"openConfirmed\", \"result\": \"failed\", \"failure\": { \"name\": \"NotEnabled\" } }\n",
+      "exit": 1,
+      "db": {
+        "Order": {
+          "Order/1": {
+            "number": "A-1",
+            "quantity": 2,
+            "status": { "state": "Draft" }
+          }
+        }
+      },
+      "external": false
+    },
+    {
+      "command": "confirmOrder",
+      "arguments": ["Order/1", "Ada"],
+      "stdout": "",
+      "db": {
+        "Order": {
+          "Order/1": {
+            "number": "A-1",
+            "quantity": 2,
+            "status": { "state": "Confirmed", "by": "Ada" }
+          }
+        }
+      },
+      "external": false
+    },
+    {
+      "command": "confirmOrder",
+      "arguments": ["Order/1", "Bob"],
+      "stdout": "{ \"command\": \"confirmOrder\", \"result\": \"failed\", \"failure\": { \"name\": \"NotEnabled\" } }\n",
+      "exit": 1,
+      "db": {
+        "Order": {
+          "Order/1": {
+            "number": "A-1",
+            "quantity": 2,
+            "status": { "state": "Confirmed", "by": "Ada" }
+          }
+        }
+      },
+      "external": false
+    }
+  ]
+}

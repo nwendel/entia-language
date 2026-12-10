@@ -1,0 +1,7 @@
+command insertText() {
+    uses {
+        FileDb
+    }
+
+    FileDb.insert("A")
+}

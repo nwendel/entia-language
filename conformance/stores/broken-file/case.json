@@ -1,0 +1,30 @@
+{
+  "milestone": "S1",
+  "spec": [
+    "7.28.1",
+    "7.28.6"
+  ],
+  "description": "A `db.json` that is not of the form a store has (here an id that is not `Order/` and a number) fails every command that uses `FileDb` with `BrokenDatabase`, and the file is left as it is. `MemoryDb` is a store of its own and does not read the file.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "openOrder",
+      "arguments": ["C-1"],
+      "stdout": "{ \"command\": \"openOrder\", \"result\": \"failed\", \"failure\": { \"name\": \"BrokenDatabase\", \"fields\": { \"reason\": \"db.json: `Order/one` is not an id of `Order`\" } } }\n",
+      "exit": 1,
+      "db": {
+        "Order": {
+          "Order/one": { "number": "A-1" }
+        }
+      },
+      "external": false
+    },
+    {
+      "command": "openInMemory",
+      "arguments": ["C-1"],
+      "stdout": "",
+      "external": false
+    }
+  ]
+}

@@ -136,7 +136,7 @@ impl<'a> Checker<'a> {
 
     /// The action `Aggregate.name`, beside its aggregate (SPEC.md §7.12.9).
     /// `Err(true)` when its file exists but did not give an action.
-    fn action_of(
+    pub(crate) fn action_of(
         &self,
         aggregate_path: &str,
         aggregate: &str,
@@ -150,7 +150,7 @@ impl<'a> Checker<'a> {
     }
 
     /// The names of an aggregate's actions that `keep` accepts.
-    fn action_names(
+    pub(crate) fn action_names(
         &self,
         aggregate_path: &str,
         aggregate: &str,

@@ -1,0 +1,9 @@
+command openTwice(number: String) {
+    uses {
+        FileDb
+    }
+
+    let order := Order.create(number, 1)
+    FileDb.insert(order)
+    FileDb.insert(order)
+}

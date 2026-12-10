@@ -1,0 +1,45 @@
+{
+  "milestone": "S1",
+  "spec": [
+    "7.28.6",
+    "7.28.7"
+  ],
+  "description": "An aggregate in `db.json` that does not have the fields, states and types its declaration says fails the command that reads it with `BrokenDatabase` and a reason; the aggregates around it can still be read one by one, and nothing is changed.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "showOrder",
+      "arguments": ["Order/1"],
+      "stdout": "A-1\n",
+      "external": false
+    },
+    {
+      "command": "showOrder",
+      "arguments": ["Order/2"],
+      "stdout": "{ \"command\": \"showOrder\", \"result\": \"failed\", \"failure\": { \"name\": \"BrokenDatabase\", \"fields\": { \"reason\": \"Order/2.status is a state that is not declared\" } } }\n",
+      "exit": 1,
+      "external": false
+    },
+    {
+      "command": "showOrder",
+      "arguments": ["Order/3"],
+      "stdout": "{ \"command\": \"showOrder\", \"result\": \"failed\", \"failure\": { \"name\": \"BrokenDatabase\", \"fields\": { \"reason\": \"Order/3.quantity is not an `Int`\" } } }\n",
+      "exit": 1,
+      "external": false
+    },
+    {
+      "command": "showOrder",
+      "arguments": ["Order/4"],
+      "stdout": "{ \"command\": \"showOrder\", \"result\": \"failed\", \"failure\": { \"name\": \"BrokenDatabase\", \"fields\": { \"reason\": \"Order/4.number is missing\" } } }\n",
+      "exit": 1,
+      "external": false
+    },
+    {
+      "command": "listOrders",
+      "stdout": "{ \"command\": \"listOrders\", \"result\": \"failed\", \"failure\": { \"name\": \"BrokenDatabase\", \"fields\": { \"reason\": \"Order/2.status is a state that is not declared\" } } }\n",
+      "exit": 1,
+      "external": false
+    }
+  ]
+}

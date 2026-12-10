@@ -1,0 +1,10 @@
+command openConfirmed(number: String) {
+    uses {
+        FileDb
+    }
+
+    let order := Order.create(number, 1)
+    FileDb.insert(order)
+    order.confirm("first")
+    order.confirm("second")
+}

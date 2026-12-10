@@ -2554,9 +2554,8 @@ command's parameters, plus:
   `return`.
 
 A body begins after the `uses` block; `requires` is not allowed there yet
-(`E0100`). A command with effects does not create aggregates or call
-actions yet: a member of §7.16.2 in its body is reserved (`E0900`,
-construct `aggregates in a command with effects`). It calls functions as
+(`E0100`). A command with effects creates aggregates and calls their
+actions as §7.28.2 says (S1; reserved in U1 and U2). It calls functions as
 an expression does (§7.17.3).
 
 A call of an operation in the body of a function or an operator is `E0277
@@ -2799,6 +2798,219 @@ name is what the option holds (`isNone_some`, `isNone_none`).
 the proof that every case is handled; `is none` on a field (`order.note is
 none`) or on any expression; a way to say why text is not a number;
 other conversions of text (`Decimal`, `Bool`, dates).
+
+7.28 **FileDb and MemoryDb (decided 2026-12-10, S1).** The first
+databases: a key-value store of aggregates, kept in one JSON file
+(`FileDb`) or in memory (`MemoryDb`). A command gets one aggregate by its
+id or all aggregates of one type; querying comes later. Decided by Niklas,
+2026-12-10, in the thread "Design the first database (FileDb)": FileDb
+first and in a single file, so that the data can be read as JSON; no
+shared `Db` abstraction, the code names the store it uses; getting an id
+that is not there fails the command; "get all" takes its type from a typed
+`let`, because a type is never passed as an argument; simple blocking
+concurrency, ready for running under a web server. The rest are Claude's
+choices (CONTEXT "First databases").
+
+```entia
+// shop/openOrder.command.entia
+command openOrder(number: String) {
+    uses {
+        FileDb
+    }
+
+    let order := Order.create(number)
+    FileDb.insert(order)
+}
+
+// shop/confirmOrder.command.entia
+command confirmOrder(id: Identity<Order>) {
+    uses {
+        FileDb
+    }
+
+    let order := FileDb.get(id)
+    order.confirm()
+}
+
+// shop/listOrders.command.entia
+command listOrders() {
+    uses {
+        FileDb
+        Console
+    }
+
+    let orders: List<Order> := FileDb.all()
+    for each order in orders {
+        Console.write(order.number)
+    }
+}
+```
+
+7.28.1 **The effects.** The standard library declares two effects, each
+with `supports { console }` (§13.4), and the same five operations for each
+(written here for `FileDb`; `MemoryDb.insert` and so on are the same):
+
+```entia
+intrinsic effect FileDb { supports { console } }
+intrinsic operation FileDb.insert(stored: Aggregate)
+intrinsic operation FileDb.get(id: Identity<Aggregate>): Aggregate
+intrinsic operation FileDb.exists(id: Identity<Aggregate>): Bool
+intrinsic operation FileDb.all(): List<Aggregate>
+```
+
+`Aggregate` stands for any aggregate of the program; the files in
+`standard` say it with the word `Aggregate`, which only an operation of a
+store may use. The two effects share nothing: each is its own store, and a
+command may use both.
+
+7.28.2 **Aggregates in a command with effects.** In the body of a command
+with effects (§7.26.4), which no longer reserves them:
+
+- `let x := Aggregate.name(args)` runs a constructor of the aggregate
+  (§7.25.1): `Aggregate` must be an aggregate of the program and `name` one
+  of its constructors (`E0228`, with a `fix`). The arguments are
+  expressions, checked against the parameters as for a function call
+  (§7.17.5, `E0230`, `E0226`, refinement obligations of §7.23.3). The let's
+  type is the aggregate. The new aggregate has no id yet.
+- `x.name(args)` as a statement of its own calls a public action of the
+  aggregate in the let `x` (`E0228` with a `fix`; `E0242` for a private
+  one; a deletion is `E0900`, construct `deleting from a store`). `x` must
+  be a `let` whose type is an aggregate (`E0226` otherwise); a `var`, a
+  parameter and a loop's name are not. When the action succeeds, its result
+  replaces the aggregate in `x`. When it fails, the command fails with the
+  action's failure (§7.26.6).
+- `x.field` reads a field of the aggregate (not a dimension, `E0224`).
+- An expression whose type is an aggregate is allowed only as such a let,
+  as the receiver of an action, in `x.field`, and as the argument of
+  `insert`: elsewhere it is `E0226`, expecting a value.
+- A parameter of a constructor or action whose type is a reference to an
+  aggregate (§4.2) takes an expression of type `Identity<Aggregate>`.
+
+`Identity<Aggregate>` is the type of an aggregate's id. A command with
+effects may have a parameter of that type (§7.26.4); `Identity` takes one
+type argument, an aggregate (`E0209`, `E0226`). Ids are compared with `=`
+and `<>`.
+
+7.28.3 **The operations.** Each is called as §7.26.4 says (one with a
+result only as the whole value of a `let`, `var` or assignment):
+
+- `FileDb.insert(x)`: `x` is a let holding an aggregate (`E0226`
+  otherwise). The aggregate gets the next id of its type in the store, one
+  more than the highest number that type has there, and is put into the
+  store. From then on `x` is **stored**.
+- `FileDb.get(id)`: the aggregate with that id. When the store has none,
+  the command fails with `NotFound { id }`. The let is stored.
+- `FileDb.exists(id)`: whether the store has an aggregate with that id.
+- `FileDb.all()`: every aggregate of one type in the store, in the order
+  of their numbers. The type comes from the place the value goes: `let
+  orders: List<Order> := FileDb.all()`; without a type there it is
+  `E0249 type-not-known`, and a type that is not a `List` of an aggregate
+  is `E0226`.
+- When an action changes a stored let, the store gets the changed
+  aggregate. An aggregate given to `insert` a second time, or a stored one
+  given to `insert`, fails the command with `AlreadyStored { id }`.
+
+`for each name in list { ... }` in a command with effects runs its body
+once for every element of a list, in order, with the element in `name`.
+The list is evaluated once. `name` cannot be assigned.
+
+Within a run, what a command reads is what it wrote: `get`, `exists` and
+`all` see the aggregates it inserted and changed before.
+
+7.28.4 **All or nothing.** What a command does to a store is kept only when
+the command ends without failing. When it fails (a failing action,
+`NotFound`, `AlreadyStored`, `Overflow`, `EndOfInput`, ...), the store is
+as it was before the command.
+
+7.28.5 **Concurrency.** A command that uses a store holds that store for
+its whole run: a second command that uses the same store waits until the
+first has ended. Runs that use a store are therefore one after the other,
+and nothing a command reads changes under it. For `FileDb` the hold is an
+exclusive lock on the file `db.json.lock` beside the database file, taken
+before the command first uses the store and released when the run ends, so
+two `entia` processes
+on one folder wait for each other too. Finer locking comes later.
+
+7.28.6 **The file.** `FileDb` keeps its store in `db.json` in the
+program's folder (the folder `entia run` was given). A missing file is an
+empty store. The file is one JSON object with one member per aggregate
+type, in the order the types first got an aggregate; each is an object
+with one member per aggregate, keyed by its id and in the order of the
+ids' numbers; the aggregate is written as §12.4 writes it, without the
+members `aggregate` and `id`:
+
+```json
+{
+  "Order": {
+    "Order/1": {
+      "number": "A-1001",
+      "status": {
+        "state": "Confirmed"
+      }
+    }
+  }
+}
+```
+
+It is written with two spaces of indentation and a line break at the end,
+and only when a command that changed the store ends without failing; it is
+replaced as a whole (written to `db.json.next`, then renamed). A file that is
+not JSON of this form, or an aggregate in it that does not have the
+fields, states and types its declaration says, fails the command that
+reads it with `BrokenDatabase { reason }` and changes nothing; members it
+does not know are ignored, and left out when the aggregate is written back. An aggregate read from the file is not checked
+against its invariants yet.
+
+`MemoryDb` keeps the same in the memory of the host, which starts empty:
+for `entia run` that is each run, for a host that runs many commands (a
+web server, later) for as long as it runs.
+
+7.28.7 **Running.** `entia run [<dir>] <command> [<argument>...]` runs a
+command with stores as §7.26.6 says. An argument for an
+`Identity<Order>` is the id as text, `Order/` and a number from 1 on;
+anything else is a `BrokenInvariant` with `invariant` `"Identity"`. A
+failure of the store is reported like any other: `{ "command":
+"confirmOrder", "result": "failed", "failure": { "name": "NotFound",
+"fields": { "id": "Order/7" } } }`, and a failing action as `{ "name":
+"NotEnabled" }` or its declared failure with its fields.
+
+The compiled module imports, from the module named after the store
+(`FileDb` or `MemoryDb`), the operations of the table below; text and
+JSON cross in memory from address 0 as in §7.26.6. Reading an aggregate is
+done by the module through a cursor the host keeps on the JSON it found.
+
+| Import | Type | Meaning |
+|---|---|---|
+| `insert` | `(type: i32) -> i64` | the next number of the type named in memory |
+| `save` | `(length: i32)` | keep the aggregate whose JSON (§12.4) is in memory |
+| `get` | `(length: i32) -> i32` | 1 and the cursor on the aggregate with the id in memory, or 0 |
+| `all` | `(type: i32) -> i32` | the cursor on the type's aggregates; their count |
+| `entia.enter` | `(length: i32)` | the cursor goes to the member named in memory |
+| `entia.item` | `(index: i32)` | the cursor goes to that element, or that aggregate of `all` |
+| `entia.leave` | `()` | the cursor goes back |
+| `entia.int`, `entia.bool`, `entia.isNull` | `() -> i64`, `() -> i32`, `() -> i32` | what the cursor is on |
+| `entia.text` | `() -> i32` | the text the cursor is on, copied into memory; its length |
+| `entia.count` | `() -> i32` | the number of elements of the array the cursor is on |
+| `entia.id` | `() -> i64` | the number of the aggregate the cursor is on |
+
+A cursor on something of another form than the module asks stops the run
+with `BrokenDatabase`.
+
+7.28.8 **Proofs and Core.** The arguments of constructors and actions
+carry the obligations of §7.23.3; nothing is known about an aggregate a
+store gives, beyond its type. A command with an `Identity` parameter or a
+statement of this section is not in Core or the run form yet: the run form's
+`effectCommands` leave it out, an external executor (§12.7) is not asked to
+run it (`entia --executor ... run` refuses with exit code 2), and its Lean
+semantics are tracked as open.
+
+7.28.9 **Not yet.** Deleting (`FileDb.delete(x.purge())` with
+`Deleted<T>`, CONTEXT "Deleting is a database effect"); queries; a
+reference parameter given an aggregate let; `x.id`; invariants checked on
+what a store gives; calling an action on a loop's name or a `var`; another
+place for the file; optimistic concurrency; making entities in a command
+(`OrderLine.create(...)` as an argument); a command named `memory`, which
+the module's exported memory already uses.
 
 ## 8. Formatting
 
@@ -3848,3 +4060,4 @@ command by its own name while developing (§13.3) is not checked this way.
 beyond `kind` and `start`; choosing groups per deployable (PLAN 5.9). A
 library is not a deployable: another program copies it into
 `.entia/libraries/` (§1.5.5).
+

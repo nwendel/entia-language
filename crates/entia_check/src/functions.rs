@@ -16,6 +16,7 @@ use entia_syntax::ast::{
 use std::collections::{HashMap, HashSet};
 
 mod shapes;
+mod stores;
 
 /// What is known of a function from its header.
 struct Signature {
@@ -159,7 +160,8 @@ fn typed_calls(e: &Expr, out: &mut Vec<usize>) {
         | Expr::IsInt(of)
         | Expr::ToInt(of)
         | Expr::IsNone(of)
-        | Expr::Held(of) => typed_calls(of, out),
+        | Expr::Held(of)
+        | Expr::AggregateField { of, .. } => typed_calls(of, out),
         Expr::List { items, .. } => items.iter().for_each(|i| typed_calls(i, out)),
         Expr::Record { fields, .. } => fields.iter().for_each(|f| typed_calls(f, out)),
         Expr::With { base, fields, .. } => {
@@ -211,6 +213,14 @@ fn typed_block_calls(block: &[Stmt], out: &mut Vec<usize>) {
             Stmt::Return(value) | Stmt::Write(value) => typed_calls(value, out),
             Stmt::Ask { question, .. } => typed_calls(question, out),
             Stmt::Stop => {}
+            Stmt::Create { args, .. } | Stmt::Act { args, .. } => {
+                args.iter().for_each(|a| typed_calls(a, out));
+            }
+            Stmt::Store { id, .. } => id.iter().for_each(|i| typed_calls(i, out)),
+            Stmt::ForList { list, body, .. } => {
+                typed_calls(list, out);
+                typed_block_calls(body, out);
+            }
         }
     }
 }
@@ -231,10 +241,14 @@ pub(crate) struct EffectScope {
 /// (SPEC.md §7.26.4): `Int`, `String`, `Bool` or a refinement of one of
 /// them.
 fn readable(ty: &Ty) -> bool {
-    matches!(ty.plain(), Ty::Int | Ty::String | Ty::Bool)
+    matches!(
+        ty.plain(),
+        Ty::Int | Ty::String | Ty::Bool | Ty::AggregateRef(_)
+    )
 }
 
-const READABLE: &str = "`Int`, `String`, `Bool` or a refinement of one of them";
+const READABLE: &str =
+    "`Int`, `String`, `Bool`, a refinement of one of them, or an `Identity` of an aggregate";
 
 /// What the place of an expression says about its type (SPEC.md §7.17.5).
 #[derive(Clone, Copy)]
@@ -333,7 +347,10 @@ pub(crate) fn ty_text(ty: &Ty) -> String {
         Ty::Instant => "Instant".to_string(),
         Ty::List(element) => format!("List<{}>", ty_text(element)),
         Ty::Option(inner) => format!("Option<{}>", ty_text(inner)),
-        Ty::ValueRef(name) | Ty::EntityRef(name) | Ty::AggregateRef(name) => name.clone(),
+        Ty::ValueRef(name) | Ty::EntityRef(name) | Ty::Aggregate(name) => name.clone(),
+        // In a command with effects a reference is written as the id it
+        // holds (SPEC.md §7.28.2).
+        Ty::AggregateRef(name) => name.clone(),
         Ty::Refined { name, .. } => name.clone(),
     }
 }
@@ -605,6 +622,10 @@ impl<'a> Checker<'a> {
                     .then(|| "a shape is not compared, compare its fields".to_string()),
             },
             Ty::List(inner) | Ty::Option(inner) => self.not_compared(inner),
+            // Compare their ids or fields (SPEC.md §7.28.2).
+            Ty::Aggregate(_) => {
+                Some("an aggregate is not compared, compare its fields".to_string())
+            }
             _ => None,
         }
     }
@@ -1963,6 +1984,14 @@ impl<'a> Checker<'a> {
             }
             self.type_ref(path, &param.ty);
             let ty = self.resolve(&param.ty);
+            // An id is written `Identity<Order>`; a bare `Order` would be a
+            // reference (SPEC.md §7.28.2).
+            let ty = match ty {
+                Some(Ty::AggregateRef(_)) if param.ty.name.text != "Identity" => {
+                    Some(Ty::Aggregate(param.ty.name.text.clone()))
+                }
+                ty => ty,
+            };
             // Their values come from outside the program (SPEC.md §7.26.6).
             if let Some(ty) = &ty
                 && !readable(ty)
@@ -2057,6 +2086,7 @@ impl<'a> Checker<'a> {
                 ))
             }
         };
+        self.loop_slots.clear();
         self.effects = Some(EffectScope {
             uses,
             used: HashSet::new(),
@@ -2153,70 +2183,72 @@ impl<'a> Checker<'a> {
         name: &Name,
     ) -> Option<(&'static [Ty], Option<&'static Ty>)> {
         let operation = format!("{}.{}", effect.text, name.text);
-        let Some(scope) = &self.effects else {
-            self.report(
-                Diagnostic::new(
-                    Code::EffectInFunction,
-                    path,
-                    effect.span,
-                    format!(
-                        "`{operation}` is an operation of the effect `{}`, and functions are \
-                         pure: call it in a command with `uses {{ {} }}`",
-                        effect.text, effect.text
-                    ),
-                )
-                .with_expected("a command with effects")
-                .with_found(operation),
-            );
-            return None;
-        };
         if let Some(declared) = self.declared.get(effect.text.as_str())
             && matches!(declared.kind, DeclKind::Aggregate | DeclKind::Entity)
         {
+            let message = match (declared.kind, self.effects.is_some()) {
+                (DeclKind::Aggregate, true) => format!(
+                    "a constructor is called as the whole value of a `let`: `let x := \
+                     {operation}(...)`"
+                ),
+                (DeclKind::Aggregate, false) => {
+                    "a function does not create aggregates; a command with effects does".to_string()
+                }
+                _ => "a command with effects does not make entities yet".to_string(),
+            };
+            let construct = match declared.kind {
+                DeclKind::Aggregate => "constructor outside a let",
+                _ => "entities in a command with effects",
+            };
             self.report(
-                Diagnostic::new(
-                    Code::NotYetSupported,
-                    path,
-                    effect.span,
-                    "a command with effects does not create aggregates or call actions yet",
-                )
-                .with_found("aggregates in a command with effects"),
+                Diagnostic::new(Code::NotYetSupported, path, effect.span, message)
+                    .with_found(construct),
             );
             return None;
         }
-        if !scope.uses.contains(&effect.text) {
-            let add = scope.add;
+        if !self.effect_in_scope(path, effect, &operation) {
+            return None;
+        }
+        // An operation of a store is called as SPEC.md §7.28.3 says.
+        if self.library.is_store(&effect.text) {
+            self.mark_used(effect);
+            let message = match self.library.store_operation(&effect.text, &name.text) {
+                Some(crate::standard::StoreOp::Insert) => {
+                    format!("`{operation}` is called as a statement of its own")
+                }
+                Some(_) => format!(
+                    "`{operation}` is called as the whole value of a `let`: `let x := \
+                     {operation}(...)`"
+                ),
+                None => {
+                    let operations: Vec<&str> = self.library.operations(&effect.text).collect();
+                    self.report(
+                        Diagnostic::new(
+                            Code::UnknownAction,
+                            path,
+                            name.span,
+                            format!(
+                                "the effect `{}` has no operation `{}`",
+                                effect.text, name.text
+                            ),
+                        )
+                        .with_expected(format!("an operation of `{}`", effect.text))
+                        .with_found(name.text.clone())
+                        .with_fix(suggestion(name, operations)),
+                    );
+                    return None;
+                }
+            };
             self.report(
-                Diagnostic::new(
-                    Code::EffectNotInUses,
-                    path,
-                    effect.span,
-                    format!(
-                        "`{operation}` uses the effect `{}`, which the `uses` block of this \
-                         command does not name",
-                        effect.text
-                    ),
-                )
-                .with_expected(format!("`{}` in `uses`", effect.text))
-                .with_found(operation)
-                .with_fix(add.map(|(span, before, after)| {
-                    entia_diagnostics::Fix {
-                        title: format!("add `{}` to `uses`", effect.text),
-                        edits: vec![entia_diagnostics::Edit {
-                            span,
-                            text: format!("{before}{}{after}", effect.text),
-                        }],
-                    }
-                })),
+                Diagnostic::new(Code::NotYetSupported, path, effect.span, message)
+                    .with_found("operation of a store elsewhere"),
             );
             return None;
         }
         let library = self.library;
         match library.operation(&effect.text, &name.text) {
             Some(found) => {
-                if let Some(scope) = &mut self.effects {
-                    scope.used.insert(effect.text.clone());
-                }
+                self.mark_used(effect);
                 Some(found)
             }
             None => {
@@ -2237,6 +2269,64 @@ impl<'a> Checker<'a> {
                 );
                 None
             }
+        }
+    }
+
+    /// Whether the body being checked may call an operation of `effect`:
+    /// it is a command with effects whose `uses` block names it (SPEC.md
+    /// §7.26.4); otherwise reported.
+    fn effect_in_scope(&mut self, path: &str, effect: &Name, operation: &str) -> bool {
+        let Some(scope) = &self.effects else {
+            self.report(
+                Diagnostic::new(
+                    Code::EffectInFunction,
+                    path,
+                    effect.span,
+                    format!(
+                        "`{operation}` is an operation of the effect `{}`, and functions are \
+                         pure: call it in a command with `uses {{ {} }}`",
+                        effect.text, effect.text
+                    ),
+                )
+                .with_expected("a command with effects")
+                .with_found(operation.to_string()),
+            );
+            return false;
+        };
+        if !scope.uses.contains(&effect.text) {
+            let add = scope.add;
+            self.report(
+                Diagnostic::new(
+                    Code::EffectNotInUses,
+                    path,
+                    effect.span,
+                    format!(
+                        "`{operation}` uses the effect `{}`, which the `uses` block of this \
+                         command does not name",
+                        effect.text
+                    ),
+                )
+                .with_expected(format!("`{}` in `uses`", effect.text))
+                .with_found(operation.to_string())
+                .with_fix(add.map(|(span, before, after)| {
+                    entia_diagnostics::Fix {
+                        title: format!("add `{}` to `uses`", effect.text),
+                        edits: vec![entia_diagnostics::Edit {
+                            span,
+                            text: format!("{before}{}{after}", effect.text),
+                        }],
+                    }
+                })),
+            );
+            return false;
+        }
+        true
+    }
+
+    /// A call of an operation of `effect` was found (SPEC.md §7.26.3).
+    fn mark_used(&mut self, effect: &Name) {
+        if let Some(scope) = &mut self.effects {
+            scope.used.insert(effect.text.clone());
         }
     }
 
@@ -2512,8 +2602,50 @@ impl<'a> Checker<'a> {
                     made.into_iter().for_each(|stmt| push(&mut out, stmt));
                 }
                 Statement::Do(value) => {
-                    let statement = self.operation_statement(cx, scope, value);
+                    // An action, `insert`, or another operation (SPEC.md
+                    // §7.26.4, §7.28.2, §7.28.3).
+                    let statement = match &value.ungrouped().kind {
+                        ValueExprKind::ActionCall { .. } => self.action_call(cx, scope, value),
+                        ValueExprKind::Operation { effect, .. }
+                            if self.library.is_store(&effect.text) =>
+                        {
+                            self.store_statement(cx, scope, value)
+                        }
+                        _ => self.operation_statement(cx, scope, value),
+                    };
                     push(&mut out, statement);
+                }
+                Statement::ForList { name, list, body } => {
+                    // `for each x in list` (SPEC.md §7.28.3).
+                    let typed = self.expr(cx, scope, list, Expect::Free);
+                    let element = match &typed.ty {
+                        Some(Ty::List(element)) => Some((**element).clone()),
+                        Some(other) => {
+                            let found = format!("`{}`", ty_text(other));
+                            self.type_mismatch(scope, list, "a list", &found);
+                            None
+                        }
+                        None => None,
+                    };
+                    self.fresh_name(scope, first, name);
+                    let slot = scope.lets.len();
+                    scope.lets.push((name.text.as_str(), element.clone()));
+                    let_types.push(element.clone());
+                    self.loop_slots.insert(slot);
+                    let body = self.block(cx, scope, first, let_types, result, body);
+                    first.remove(name.text.as_str());
+                    scope.lets[slot].0 = "";
+                    push(
+                        &mut out,
+                        (|| {
+                            Some(Stmt::ForList {
+                                slot,
+                                element: element?.erased(),
+                                list: typed.expr?,
+                                body: body?,
+                            })
+                        })(),
+                    );
                 }
                 Statement::Stop(_) => push(&mut out, Some(Stmt::Stop)),
                 Statement::Assign { name, value } => {
@@ -2676,6 +2808,38 @@ impl<'a> Checker<'a> {
                         self.type_ref(scope.path, ty);
                         self.resolve(ty)
                     });
+                    // A constructor or an operation of a store (SPEC.md
+                    // §7.28.2, §7.28.3).
+                    let var = matches!(statement, Statement::Var { .. });
+                    if let ValueExprKind::Operation { effect, .. } = &value.ungrouped().kind
+                        && (self.is_aggregate(&effect.text) || self.library.is_store(&effect.text))
+                    {
+                        let slot = scope.lets.len();
+                        let (stmt, ty) = if self.is_aggregate(&effect.text) {
+                            if let Some(Some(written)) = &declared
+                                && *written != Ty::AggregateRef(effect.text.clone())
+                            {
+                                let found = format!("`{}`", ty_text(written));
+                                self.type_mismatch(
+                                    scope,
+                                    value,
+                                    &format!("`{}`", effect.text),
+                                    &found,
+                                );
+                            }
+                            self.construct(cx, scope, value, slot, var)
+                        } else {
+                            self.store_let(cx, scope, value, declared.clone(), slot, var)
+                        };
+                        self.fresh_name(scope, first, name);
+                        if var {
+                            scope.vars.insert(slot);
+                        }
+                        scope.lets.push((name.text.as_str(), ty.clone()));
+                        let_types.push(ty);
+                        push(&mut out, stmt);
+                        continue;
+                    }
                     // A call of an operation whose answer it names (SPEC.md
                     // §7.26.4, §7.27.1): without a type written, the
                     // name has the answer's.
@@ -2705,6 +2869,12 @@ impl<'a> Checker<'a> {
                     // A name of a type that did not resolve has no type.
                     let typed = match declared {
                         Some(None) => Typed::failed(),
+                        _ => typed,
+                    };
+                    // Only a constructor or a store names an aggregate
+                    // (SPEC.md §7.28.2).
+                    let typed = match &typed.ty {
+                        Some(ty) if self.copies_aggregate(scope, value, ty) => Typed::failed(),
                         _ => typed,
                     };
                     self.fresh_name(scope, first, name);
@@ -3223,7 +3393,9 @@ impl<'a> Checker<'a> {
             }
             ValueExprKind::With { base, .. } => self.peek(cx, scope, base),
             ValueExprKind::Field { of, field } => {
-                let Ty::ValueRef(name) = self.peek(cx, scope, of)?.plain().clone() else {
+                let (Ty::ValueRef(name) | Ty::Aggregate(name)) =
+                    self.peek(cx, scope, of)?.plain().clone()
+                else {
                     return None;
                 };
                 let decl = self.declared.get(name.as_str())?.decl;
@@ -3751,6 +3923,23 @@ impl<'a> Checker<'a> {
                 }
                 Typed::failed()
             }
+            // An action gives no value: it is a statement of its own
+            // (SPEC.md §7.28.2).
+            ValueExprKind::ActionCall { target, args, .. } => {
+                for arg in args {
+                    self.infer(cx, scope, arg, true);
+                }
+                self.report(
+                    Diagnostic::new(
+                        Code::NotYetSupported,
+                        scope.path,
+                        target.span,
+                        "an action is called as a statement of its own: `x.action(...)`",
+                    )
+                    .with_found("action inside an expression"),
+                );
+                Typed::failed()
+            }
             // `remainder` of the standard library (SPEC.md §7.26.7): its
             // rule is proved at each call.
             ValueExprKind::Call { name, args, close }
@@ -4106,6 +4295,10 @@ impl<'a> Checker<'a> {
             }
             ValueExprKind::Field { of, field } => {
                 let typed = self.infer(cx, scope, of, quiet);
+                // A field of an aggregate (SPEC.md §7.28.2).
+                if let Some(Ty::Aggregate(aggregate)) = typed.ty.clone() {
+                    return self.aggregate_field(scope, typed, &aggregate, field);
+                }
                 let Some((name, decl)) = self.value_of(scope, of, &typed) else {
                     return Typed::failed();
                 };

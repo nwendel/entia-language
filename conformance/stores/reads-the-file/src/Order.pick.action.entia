@@ -1,0 +1,5 @@
+action Order.pick(lineId: String, by: String) {
+    lines[lineId].status: Open -> Picked {
+        by := by
+    }
+}

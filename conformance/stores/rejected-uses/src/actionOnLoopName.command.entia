@@ -1,0 +1,10 @@
+command actionOnLoopName() {
+    uses {
+        FileDb
+    }
+
+    let orders: List<Order> := FileDb.all()
+    for each order in orders {
+        order.confirm()
+    }
+}

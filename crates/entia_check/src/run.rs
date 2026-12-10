@@ -319,6 +319,13 @@ pub enum Expr {
     /// What the option holds, where a test told that it holds something
     /// (SPEC.md §7.27.4).
     Held(Box<Expr>),
+    /// A field of an aggregate in a command with effects (SPEC.md §7.28.2),
+    /// by the aggregate's name and the field's index among its fields.
+    AggregateField {
+        of: Box<Expr>,
+        aggregate: String,
+        field: usize,
+    },
 }
 
 impl Program {
@@ -351,14 +358,40 @@ impl Program {
 
 /// The name of a type a parameter of a command with effects may have
 /// (SPEC.md §7.26.4).
-pub fn readable_type_name(ty: &Ty) -> &str {
+pub fn readable_type_name(ty: &Ty) -> String {
     match ty {
-        Ty::Refined { name, .. } => name,
-        Ty::Int => "Int",
-        Ty::String => "String",
-        Ty::Bool => "Bool",
+        Ty::Refined { name, .. } => name.clone(),
+        Ty::Int => "Int".to_string(),
+        Ty::String => "String".to_string(),
+        Ty::Bool => "Bool".to_string(),
+        // An id (SPEC.md §7.28.2).
+        Ty::AggregateRef(aggregate) => format!("Identity<{aggregate}>"),
         other => unreachable!("a readable type, not {other:?}"),
     }
+}
+
+/// Whether the run form carries what a command with effects does: not yet
+/// when it has an `Identity` parameter or a statement of SPEC.md §7.28
+/// (§7.28.8).
+pub fn carried(command: &Function) -> bool {
+    fn plain(body: &[FnStmt]) -> bool {
+        body.iter().all(|statement| match statement {
+            FnStmt::Create { .. }
+            | FnStmt::Act { .. }
+            | FnStmt::Store { .. }
+            | FnStmt::ForList { .. } => false,
+            FnStmt::If {
+                then, otherwise, ..
+            } => plain(then) && plain(otherwise),
+            FnStmt::For { body, .. } => plain(body),
+            _ => true,
+        })
+    }
+    !command
+        .params
+        .iter()
+        .any(|p| matches!(p.ty, Ty::AggregateRef(_)))
+        && plain(&command.body)
 }
 
 /// The base of a parameter of a command with effects (SPEC.md §7.26.4).
@@ -490,6 +523,42 @@ pub enum FnStmt {
     /// `return` without a value: the command with effects ends (SPEC.md
     /// §7.26.4).
     Stop,
+    /// `let x := Aggregate.create(args)` in a command with effects (SPEC.md
+    /// §7.28.2): the new aggregate, without an id, goes in slot `slot`.
+    /// `create` indexes the aggregate's constructors in the run form.
+    Create {
+        slot: usize,
+        aggregate: String,
+        create: String,
+        args: Vec<Expr>,
+    },
+    /// `x.action(args)` on the aggregate in slot `slot`: the result
+    /// replaces it, and a stored one goes to its store; a failure ends the
+    /// command (SPEC.md §7.28.2, §7.28.3).
+    Act {
+        slot: usize,
+        aggregate: String,
+        action: String,
+        args: Vec<Expr>,
+    },
+    /// An operation of a store (SPEC.md §7.28.3): `insert` takes the
+    /// aggregate in `slot`; `get`, `exists` and `all` put their value in
+    /// `slot`; `id` is the argument of `get` and `exists`.
+    Store {
+        store: String,
+        op: crate::standard::StoreOp,
+        slot: usize,
+        aggregate: String,
+        id: Option<Expr>,
+    },
+    /// `for each x in list { body }` (SPEC.md §7.28.3): the element in
+    /// slot `slot`.
+    ForList {
+        slot: usize,
+        element: Ty,
+        list: Expr,
+        body: Vec<FnStmt>,
+    },
 }
 
 /// The name a function of the run form was declared with: a use of a
@@ -789,6 +858,7 @@ fn effect_runs(files: &[File<'_>], program: &Program) -> Vec<EffectCommand> {
     program
         .effect_commands
         .iter()
+        .filter(|command| carried(command))
         .map(|command| EffectCommand {
             name: command.name.clone(),
             params: command
@@ -797,7 +867,7 @@ fn effect_runs(files: &[File<'_>], program: &Program) -> Vec<EffectCommand> {
                 .zip(&command.refined.params)
                 .map(|(param, ty)| BoundaryParam {
                     name: param.name.clone(),
-                    type_name: readable_type_name(ty).to_string(),
+                    type_name: readable_type_name(ty),
                     base: match ty.plain() {
                         Ty::Int => Base::Int,
                         Ty::String => Base::String,

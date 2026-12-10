@@ -26,16 +26,27 @@ macro_rules! file {
 
 /// Every file of the standard library, in path order: its path and its
 /// text.
-pub const FILES: [(&str, &str); 43] = [
+pub const FILES: [(&str, &str); 54] = [
     file!("Bool.value.entia"),
     file!("Console.ask.operation.entia"),
     file!("Console.effect.entia"),
     file!("Console.write.operation.entia"),
     file!("Date.value.entia"),
     file!("Decimal.value.entia"),
+    file!("FileDb.all.operation.entia"),
+    file!("FileDb.effect.entia"),
+    file!("FileDb.exists.operation.entia"),
+    file!("FileDb.get.operation.entia"),
+    file!("FileDb.insert.operation.entia"),
+    file!("Identity.type.entia"),
     file!("Instant.value.entia"),
     file!("Int.value.entia"),
     file!("List.type.entia"),
+    file!("MemoryDb.all.operation.entia"),
+    file!("MemoryDb.effect.entia"),
+    file!("MemoryDb.exists.operation.entia"),
+    file!("MemoryDb.get.operation.entia"),
+    file!("MemoryDb.insert.operation.entia"),
     file!("Option.type.entia"),
     file!("Ordered.shape.entia"),
     file!("String.value.entia"),
@@ -142,13 +153,43 @@ pub enum Kind {
         /// §7.26.4, §7.27.1).
         result: Option<Ty>,
     },
+    /// `intrinsic operation FileDb.get(id: Identity<Aggregate>): Aggregate
+    /// { }`: an operation of a store, for any aggregate (SPEC.md §7.28.1).
+    StoreOperation {
+        effect: String,
+        op: StoreOp,
+    },
 }
+
+/// The operations of a store (SPEC.md §7.28.3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum StoreOp {
+    Insert,
+    Get,
+    Exists,
+    All,
+}
+
+/// The effects that are stores (SPEC.md §7.28.1).
+pub const STORES: [&str; 2] = ["FileDb", "MemoryDb"];
+
+/// Each operation of a store: its name, and its header as the file writes
+/// it after the name.
+const STORE_OPERATIONS: [(&str, StoreOp, &str); 4] = [
+    ("insert", StoreOp::Insert, "(stored: Aggregate)"),
+    ("get", StoreOp::Get, "(id: Identity<Aggregate>): Aggregate"),
+    ("exists", StoreOp::Exists, "(id: Identity<Aggregate>): Bool"),
+    ("all", StoreOp::All, "(): List<Aggregate>"),
+];
 
 /// The types that take one type.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Of {
     List,
     Option,
+    /// `Identity<Order>`: the id of an aggregate (SPEC.md §7.28.2).
+    Identity,
 }
 
 /// What a use of an operator of the standard library means.
@@ -276,10 +317,25 @@ impl Library {
         }
     }
 
+    /// The operation `name` of the store `effect` (SPEC.md §7.28.1).
+    pub fn store_operation(&self, effect: &str, name: &str) -> Option<StoreOp> {
+        match &self.get(&format!("{effect}.{name}"))?.kind {
+            Kind::StoreOperation { effect: of, op } if of == effect => Some(*op),
+            _ => None,
+        }
+    }
+
+    /// Whether the effect is a store (SPEC.md §7.28.1).
+    pub fn is_store(&self, effect: &str) -> bool {
+        STORES.contains(&effect) && self.is_effect(effect)
+    }
+
     /// The names of the operations of `effect`.
     pub fn operations<'s>(&'s self, effect: &'s str) -> impl Iterator<Item = &'s str> {
         self.declarations.iter().filter_map(move |d| match &d.kind {
-            Kind::Operation { effect: of, .. } if of == effect => {
+            Kind::Operation { effect: of, .. } | Kind::StoreOperation { effect: of, .. }
+                if of == effect =>
+            {
                 d.name.strip_prefix(effect)?.strip_prefix('.')
             }
             _ => None,
@@ -333,6 +389,9 @@ impl Library {
             (Kind::Type(ty), None) => Some(ty.clone()),
             (Kind::TypeOf(Of::List), Some(arg)) => Some(Ty::List(Box::new(arg))),
             (Kind::TypeOf(Of::Option), Some(arg)) => Some(Ty::Option(Box::new(arg))),
+            // The id of an aggregate is what a reference holds (SPEC.md
+            // §7.28.2).
+            (Kind::TypeOf(Of::Identity), Some(arg @ Ty::AggregateRef(_))) => Some(arg),
             _ => None,
         }
     }
@@ -582,14 +641,32 @@ fn provided_requires(function: &entia_syntax::ast::Function) -> bool {
 type ProvidedEffect = (&'static str, Vec<(&'static str, Vec<Ty>, Option<Ty>)>);
 
 fn provided_effects() -> Vec<ProvidedEffect> {
-    vec![(
-        "Console",
-        vec![
-            ("write", vec![Ty::String], None),
-            // The line as the text it is (SPEC.md §7.27.1).
-            ("ask", vec![Ty::String], Some(Ty::String)),
-        ],
-    )]
+    vec![
+        (
+            "Console",
+            vec![
+                ("write", vec![Ty::String], None),
+                // The line as the text it is (SPEC.md §7.27.1).
+                ("ask", vec![Ty::String], Some(Ty::String)),
+            ],
+        ),
+        // The stores: their operations are `STORE_OPERATIONS` (SPEC.md
+        // §7.28.1).
+        ("FileDb", Vec::new()),
+        ("MemoryDb", Vec::new()),
+    ]
+}
+
+/// A type as a file writes it: `Identity<Aggregate>`.
+fn type_text(ty: &TypeRef) -> String {
+    match ty.args.as_deref() {
+        None => ty.name.text.clone(),
+        Some(args) => format!(
+            "{}<{}>",
+            ty.name.text,
+            args.iter().map(type_text).collect::<Vec<_>>().join(", ")
+        ),
+    }
 }
 
 /// A type of the header of a declaration in `standard/`: one of the
@@ -772,6 +849,43 @@ pub fn read(files: &[(&'static str, &'static str)]) -> Library {
             }
             continue;
         }
+        if let Some(operation) = &file.operation
+            && STORES.contains(&operation.effect.text.as_str())
+        {
+            // An operation of a store, for any aggregate (SPEC.md §7.28.1).
+            let effect = &operation.effect.text;
+            let params: Vec<String> = operation
+                .params
+                .iter()
+                .map(|p| format!("{}: {}", p.name.text, type_text(&p.ty)))
+                .collect();
+            let header = match &operation.result {
+                None => format!("({})", params.join(", ")),
+                Some(result) => format!("({}): {}", params.join(", "), type_text(result)),
+            };
+            let known = STORE_OPERATIONS
+                .iter()
+                .find(|(name, ..)| *name == operation.name.text);
+            if format!("{effect}.{}.operation", operation.name.text) != stem {
+                problem("the file is not named after its declaration");
+            } else {
+                match known {
+                    Some((_, op, written))
+                        if *written == header && operation.type_parameters.is_empty() =>
+                    {
+                        declare(
+                            format!("{effect}.{}", operation.name.text),
+                            Kind::StoreOperation {
+                                effect: effect.clone(),
+                                op: *op,
+                            },
+                        );
+                    }
+                    _ => problem("the compiler provides no such operation"),
+                }
+            }
+            continue;
+        }
         if let Some(operation) = &file.operation {
             let effect = &operation.effect.text;
             let declared = parsed.iter().any(|(_, _, f)| {
@@ -821,12 +935,18 @@ pub fn read(files: &[(&'static str, &'static str)]) -> Library {
             continue;
         }
         if let Some(of) = &file.intrinsic_type {
-            let one = matches!(of.type_parameters.as_slice(), [s] if s.limit.text == "Type");
             let which = match of.name.text.as_str() {
                 "List" => Some(Of::List),
                 "Option" => Some(Of::Option),
+                "Identity" => Some(Of::Identity),
                 _ => None,
             };
+            // `Identity` is for aggregates only (SPEC.md §7.28.2).
+            let limit = match which {
+                Some(Of::Identity) => "Aggregate",
+                _ => "Type",
+            };
+            let one = matches!(of.type_parameters.as_slice(), [s] if s.limit.text == limit);
             match which {
                 None => problem("the compiler provides no such type"),
                 Some(_) if format!("{}.type", of.name.text) != stem => {
@@ -1053,7 +1173,16 @@ pub fn problems() -> Vec<String> {
     let missing = TYPES
         .iter()
         .map(|(name, _)| name.to_string())
-        .chain(["List".to_string(), "Option".to_string()])
+        .chain([
+            "List".to_string(),
+            "Option".to_string(),
+            "Identity".to_string(),
+        ])
+        .chain(STORES.iter().flat_map(|store| {
+            STORE_OPERATIONS
+                .iter()
+                .map(move |(name, ..)| format!("{store}.{name}"))
+        }))
         .chain(provided_operators().into_iter().map(|(name, ..)| name))
         .chain(provided_functions().into_iter().map(|(name, ..)| name))
         .chain(

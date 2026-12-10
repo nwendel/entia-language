@@ -1,0 +1,17 @@
+aggregate Order {
+    number: String
+    price: Decimal
+    note: Option<String>
+    tags: List<String>
+    shipTo: Address
+    customer: Customer
+    lines: List<OrderLine>
+
+    status: state {
+        Draft {
+        }
+        Confirmed {
+            count: Option<Int>
+        }
+    }
+}

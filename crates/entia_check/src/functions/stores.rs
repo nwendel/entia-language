@@ -1,0 +1,693 @@
+//! Aggregates and stores in a command with effects (SPEC.md §7.28): a
+//! constructor in a `let`, an action called on a `let`, the operations of
+//! `FileDb` and `MemoryDb`, and `for each` over a list.
+
+use super::{Cx, Scope, Typed, ty_text};
+use crate::Checker;
+use crate::core::Ty;
+use crate::run::{Expr, FnStmt as Stmt};
+use crate::standard::StoreOp;
+use crate::suggestion;
+use entia_diagnostics::{Code, Diagnostic, Span};
+use entia_syntax::ast::{Action, ActionKind, DeclKind, Name, ValueExpr, ValueExprKind};
+
+/// Whether a type has an aggregate itself in it (SPEC.md §7.28.2).
+pub(super) fn mentions_aggregate(ty: &Ty) -> bool {
+    match ty {
+        Ty::Aggregate(_) => true,
+        Ty::List(inner) | Ty::Option(inner) => mentions_aggregate(inner),
+        _ => false,
+    }
+}
+
+impl<'a> Checker<'a> {
+    /// Whether `name` is an aggregate of the program.
+    pub(super) fn is_aggregate(&self, name: &str) -> bool {
+        self.declared
+            .get(name)
+            .is_some_and(|d| d.kind == DeclKind::Aggregate)
+    }
+
+    /// A value of the expression whose type is an aggregate where only a
+    /// `let`, a receiver, a field and `insert` may have one (SPEC.md
+    /// §7.28.2).
+    pub(super) fn aggregate_elsewhere(&mut self, path: &str, span: Span, ty: &Ty) {
+        self.report(
+            Diagnostic::new(
+                Code::TypeMismatch,
+                path,
+                span,
+                format!(
+                    "an aggregate is named only by a constructor or a store (`let x := \
+                     {name}.create(...)`, `let x := FileDb.get(id)`); here `{}` is not allowed",
+                    ty_text(ty),
+                    name = match ty {
+                        Ty::Aggregate(name) => name.as_str(),
+                        _ => "Order",
+                    }
+                ),
+            )
+            .with_expected("a value")
+            .with_found(ty_text(ty)),
+        );
+    }
+
+    fn reserved_here(&mut self, path: &str, span: Span, message: String, construct: &str) {
+        self.report(
+            Diagnostic::new(Code::NotYetSupported, path, span, message)
+                .with_found(construct.to_string()),
+        );
+    }
+
+    /// The arguments of a constructor or an action, each checked against
+    /// its parameter as for a call of a function (SPEC.md §7.28.2).
+    fn action_args(
+        &mut self,
+        cx: &Cx<'_, 'a>,
+        scope: &Scope<'_>,
+        action: &'a Action,
+        args: &[ValueExpr],
+        close: Span,
+    ) -> Option<Vec<Expr>> {
+        if args.len() != action.params.len() {
+            self.report(
+                Diagnostic::new(
+                    Code::ArgumentCount,
+                    scope.path,
+                    close,
+                    format!(
+                        "`{}` takes {} argument(s), found {}",
+                        action.dotted_name(),
+                        action.params.len(),
+                        args.len()
+                    ),
+                )
+                .with_expected(action.params.len().to_string())
+                .with_found(args.len().to_string()),
+            );
+            for arg in args {
+                self.infer(cx, scope, arg, true);
+            }
+            return None;
+        }
+        let typed: Vec<Option<Expr>> = action
+            .params
+            .iter()
+            .zip(args)
+            .map(|(param, arg)| match self.resolve(&param.ty) {
+                Some(ty) => self.check(cx, scope, arg, &ty).expr,
+                None => {
+                    self.infer(cx, scope, arg, true);
+                    None
+                }
+            })
+            .collect();
+        typed.into_iter().collect()
+    }
+
+    /// The action, constructor or deletion `name` of `aggregate`, or
+    /// `None` when it is reported (`E0228`).
+    fn named_action(
+        &mut self,
+        path: &str,
+        aggregate: &str,
+        name: &Name,
+        creating: bool,
+    ) -> Option<&'a Action> {
+        let aggregate_path = self.declared.get(aggregate)?.path;
+        match self.action_of(aggregate_path, aggregate, &name.text) {
+            Ok(action) => Some(action),
+            Err(true) => None,
+            Err(false) => {
+                let candidates = self.action_names(aggregate_path, aggregate, |a| {
+                    a.private.is_none() && (a.kind == ActionKind::New) == creating
+                });
+                let what = if creating { "constructor" } else { "action" };
+                self.report(
+                    Diagnostic::new(
+                        Code::UnknownAction,
+                        path,
+                        name.span,
+                        format!("`{aggregate}` has no {what} `{}`", name.text),
+                    )
+                    .with_expected(format!("a {what} of `{aggregate}`"))
+                    .with_found(name.text.clone())
+                    .with_fix(suggestion(name, candidates)),
+                );
+                None
+            }
+        }
+    }
+
+    /// `let x := Aggregate.name(args)` (SPEC.md §7.28.2): the statement and
+    /// the let's type.
+    pub(super) fn construct(
+        &mut self,
+        cx: &Cx<'_, 'a>,
+        scope: &Scope<'_>,
+        value: &ValueExpr,
+        slot: usize,
+        var: bool,
+    ) -> (Option<Stmt>, Option<Ty>) {
+        let ValueExprKind::Operation {
+            effect: aggregate,
+            name,
+            args,
+            close,
+        } = &value.ungrouped().kind
+        else {
+            unreachable!("a constructor call");
+        };
+        let ty = Ty::Aggregate(aggregate.text.clone());
+        let skip = |checker: &mut Self| {
+            for arg in args {
+                checker.infer(cx, scope, arg, true);
+            }
+        };
+        if self.effects.is_none() {
+            self.reserved_here(
+                scope.path,
+                aggregate.span,
+                "a function does not create aggregates; a command with effects does".to_string(),
+                "aggregates in a function",
+            );
+            skip(self);
+            return (None, None);
+        }
+        if var {
+            self.reserved_here(
+                scope.path,
+                aggregate.span,
+                "an aggregate is held by a `let` so far, not a `var`".to_string(),
+                "a var of an aggregate",
+            );
+            skip(self);
+            return (None, Some(ty));
+        }
+        let Some(action) = self.named_action(scope.path, &aggregate.text, name, true) else {
+            skip(self);
+            return (None, Some(ty));
+        };
+        if action.kind != ActionKind::New {
+            self.report(
+                Diagnostic::new(
+                    Code::ActionFormMismatch,
+                    scope.path,
+                    name.span,
+                    format!(
+                        "`{}` is not a constructor; `let` creates an aggregate with a constructor",
+                        action.dotted_name()
+                    ),
+                )
+                .with_expected("a constructor")
+                .with_found(name.text.clone()),
+            );
+            skip(self);
+            return (None, Some(ty));
+        }
+        let args = self.action_args(cx, scope, action, args, *close);
+        let stmt = args.map(|args| Stmt::Create {
+            slot,
+            aggregate: aggregate.text.clone(),
+            create: name.text.clone(),
+            args,
+        });
+        (stmt, Some(ty))
+    }
+
+    /// The let slot of an aggregate that `target` names, for an action or
+    /// `insert`: a `let` (not a `var`, a parameter or a loop's name) whose
+    /// type is an aggregate (SPEC.md §7.28.2).
+    fn aggregate_let(
+        &mut self,
+        cx: &Cx<'_, 'a>,
+        scope: &Scope<'_>,
+        target: &ValueExpr,
+    ) -> Option<(usize, String)> {
+        let typed = self.infer(cx, scope, target, false);
+        let ty = typed.ty?;
+        let slot = match (&target.ungrouped().kind, typed.expr) {
+            (ValueExprKind::Name(_), Some(Expr::Let(k)))
+                if !scope.vars.contains(&k) && !self.loop_slots.contains(&k) =>
+            {
+                Some(k)
+            }
+            _ => None,
+        };
+        match (slot, ty) {
+            (Some(k), Ty::Aggregate(aggregate)) => Some((k, aggregate)),
+            (_, ty) => {
+                self.report(
+                    Diagnostic::new(
+                        Code::TypeMismatch,
+                        scope.path,
+                        target.span,
+                        "expected a `let` that holds an aggregate (made by a constructor or \
+                         given by a store)",
+                    )
+                    .with_expected("a `let` that holds an aggregate")
+                    .with_found(match ty {
+                        Ty::Aggregate(_) => "an aggregate that is not in a `let`".to_string(),
+                        ty => format!("`{}`", ty_text(&ty)),
+                    }),
+                );
+                None
+            }
+        }
+    }
+
+    /// `x.name(args)` as a statement of its own (SPEC.md §7.28.2).
+    pub(super) fn action_call(
+        &mut self,
+        cx: &Cx<'_, 'a>,
+        scope: &Scope<'_>,
+        value: &ValueExpr,
+    ) -> Option<Stmt> {
+        let ValueExprKind::ActionCall {
+            target,
+            name,
+            args,
+            close,
+        } = &value.ungrouped().kind
+        else {
+            unreachable!("an action call");
+        };
+        let skip = |checker: &mut Self| {
+            for arg in args {
+                checker.infer(cx, scope, arg, true);
+            }
+        };
+        if self.effects.is_none() {
+            self.reserved_here(
+                scope.path,
+                target.span,
+                "a function does not call actions; a command with effects does".to_string(),
+                "actions in a function",
+            );
+            skip(self);
+            return None;
+        }
+        let receiver = ValueExpr {
+            kind: ValueExprKind::Name(target.text.clone()),
+            span: target.span,
+        };
+        let Some((slot, aggregate)) = self.aggregate_let(cx, scope, &receiver) else {
+            skip(self);
+            return None;
+        };
+        let Some(action) = self.named_action(scope.path, &aggregate, name, false) else {
+            skip(self);
+            return None;
+        };
+        let problem = match action.kind {
+            ActionKind::New => Some((
+                Code::ActionFormMismatch,
+                format!(
+                    "`{}` is a constructor; it creates an aggregate: write `let x := {}(...)`",
+                    action.dotted_name(),
+                    action.dotted_name()
+                ),
+            )),
+            ActionKind::Delete => Some((
+                Code::NotYetSupported,
+                "deleting from a store is not supported yet".to_string(),
+            )),
+            _ if action.private.is_some() => Some((
+                Code::CallsPrivateAction,
+                format!(
+                    "`{}` is a private action; a command calls only public actions",
+                    action.dotted_name()
+                ),
+            )),
+            _ => None,
+        };
+        if let Some((code, message)) = problem {
+            let found = match code {
+                Code::NotYetSupported => "deleting from a store".to_string(),
+                _ => name.text.clone(),
+            };
+            self.report(Diagnostic::new(code, scope.path, name.span, message).with_found(found));
+            skip(self);
+            return None;
+        }
+        let args = self.action_args(cx, scope, action, args, *close)?;
+        Some(Stmt::Act {
+            slot,
+            aggregate,
+            action: name.text.clone(),
+            args,
+        })
+    }
+
+    /// The operation `name` of the store `effect`, or `None` when it is
+    /// reported (SPEC.md §7.28.1).
+    fn store_operation(&mut self, path: &str, effect: &Name, name: &Name) -> Option<StoreOp> {
+        let operation = format!("{}.{}", effect.text, name.text);
+        if !self.effect_in_scope(path, effect, &operation) {
+            return None;
+        }
+        self.mark_used(effect);
+        let found = self.library.store_operation(&effect.text, &name.text);
+        if found.is_none() {
+            let operations: Vec<&str> = self.library.operations(&effect.text).collect();
+            self.report(
+                Diagnostic::new(
+                    Code::UnknownAction,
+                    path,
+                    name.span,
+                    format!(
+                        "the effect `{}` has no operation `{}`",
+                        effect.text, name.text
+                    ),
+                )
+                .with_expected(format!("an operation of `{}`", effect.text))
+                .with_found(name.text.clone())
+                .with_fix(suggestion(name, operations)),
+            );
+        }
+        found
+    }
+
+    fn argument_count(
+        &mut self,
+        path: &str,
+        operation: &str,
+        close: Span,
+        want: usize,
+        got: usize,
+    ) {
+        self.report(
+            Diagnostic::new(
+                Code::ArgumentCount,
+                path,
+                close,
+                format!("`{operation}` takes {want} argument(s), found {got}"),
+            )
+            .with_expected(want.to_string())
+            .with_found(got.to_string()),
+        );
+    }
+
+    /// `FileDb.insert(x)` as a statement of its own (SPEC.md §7.28.3).
+    pub(super) fn store_statement(
+        &mut self,
+        cx: &Cx<'_, 'a>,
+        scope: &Scope<'_>,
+        value: &ValueExpr,
+    ) -> Option<Stmt> {
+        let ValueExprKind::Operation {
+            effect,
+            name,
+            args,
+            close,
+        } = &value.ungrouped().kind
+        else {
+            unreachable!("an operation call");
+        };
+        let skip = |checker: &mut Self| {
+            for arg in args {
+                checker.infer(cx, scope, arg, true);
+            }
+        };
+        let Some(op) = self.store_operation(scope.path, effect, name) else {
+            skip(self);
+            return None;
+        };
+        let operation = format!("{}.{}", effect.text, name.text);
+        if op != StoreOp::Insert {
+            self.report(
+                Diagnostic::new(
+                    Code::TypeMismatch,
+                    scope.path,
+                    value.span,
+                    format!(
+                        "`{operation}` gives a value, and its value must be named: `let x := \
+                         {operation}(...)`"
+                    ),
+                )
+                .with_expected("a `let`, a `var` or an assignment that names the value")
+                .with_found(format!("{operation}(...) as a statement")),
+            );
+            skip(self);
+            return None;
+        }
+        let [aggregate] = args.as_slice() else {
+            self.argument_count(scope.path, &operation, *close, 1, args.len());
+            skip(self);
+            return None;
+        };
+        let (slot, aggregate) = self.aggregate_let(cx, scope, aggregate)?;
+        Some(Stmt::Store {
+            store: effect.text.clone(),
+            op,
+            slot,
+            aggregate,
+            id: None,
+        })
+    }
+
+    /// `let x := FileDb.get(id)`, `exists(id)` or, with the type written,
+    /// `all()` (SPEC.md §7.28.3): the statement and the let's type.
+    /// `declared`: the type written, `Some(None)` when it did not resolve.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn store_let(
+        &mut self,
+        cx: &Cx<'_, 'a>,
+        scope: &Scope<'_>,
+        value: &ValueExpr,
+        declared: Option<Option<Ty>>,
+        slot: usize,
+        var: bool,
+    ) -> (Option<Stmt>, Option<Ty>) {
+        let ValueExprKind::Operation {
+            effect,
+            name,
+            args,
+            close,
+        } = &value.ungrouped().kind
+        else {
+            unreachable!("an operation call");
+        };
+        let skip = |checker: &mut Self| {
+            for arg in args {
+                checker.infer(cx, scope, arg, true);
+            }
+        };
+        let Some(op) = self.store_operation(scope.path, effect, name) else {
+            skip(self);
+            return (None, declared.flatten());
+        };
+        let operation = format!("{}.{}", effect.text, name.text);
+        let mismatch = |checker: &mut Self, expected: String, found: &Ty| {
+            checker.report(
+                Diagnostic::new(
+                    Code::TypeMismatch,
+                    scope.path,
+                    value.span,
+                    format!("`{operation}` gives {expected}, not `{}`", ty_text(found)),
+                )
+                .with_expected(expected.clone())
+                .with_found(format!("`{}`", ty_text(found))),
+            );
+        };
+        match op {
+            StoreOp::Insert => {
+                self.report(
+                    Diagnostic::new(
+                        Code::TypeMismatch,
+                        scope.path,
+                        value.span,
+                        format!("`{operation}` gives no value; call it as a statement of its own"),
+                    )
+                    .with_expected("a value")
+                    .with_found(format!("{operation}(...), which gives none")),
+                );
+                skip(self);
+                (None, declared.flatten())
+            }
+            StoreOp::Get | StoreOp::Exists => {
+                let [id] = args.as_slice() else {
+                    self.argument_count(scope.path, &operation, *close, 1, args.len());
+                    skip(self);
+                    return (None, declared.flatten());
+                };
+                let typed = self.infer(cx, scope, id, false);
+                let aggregate = match &typed.ty {
+                    Some(Ty::AggregateRef(aggregate)) => aggregate.clone(),
+                    Some(other) => {
+                        self.report(
+                            Diagnostic::new(
+                                Code::TypeMismatch,
+                                scope.path,
+                                id.span,
+                                format!(
+                                    "`{operation}` takes the id of an aggregate, an \
+                                     `Identity<...>`, not `{}`",
+                                    ty_text(other)
+                                ),
+                            )
+                            .with_expected("`Identity<Aggregate>`")
+                            .with_found(format!("`{}`", ty_text(other))),
+                        );
+                        return (None, declared.flatten());
+                    }
+                    None => return (None, declared.flatten()),
+                };
+                let ty = match op {
+                    StoreOp::Get => Ty::Aggregate(aggregate.clone()),
+                    _ => Ty::Bool,
+                };
+                // A type written says the same (`let o: Order := ...`).
+                let written = match (&declared, op) {
+                    (Some(Some(Ty::AggregateRef(name))), StoreOp::Get) if *name == aggregate => {
+                        None
+                    }
+                    (Some(Some(Ty::Bool)), StoreOp::Exists) | (None, _) | (Some(None), _) => None,
+                    (Some(Some(other)), _) => Some(other.clone()),
+                };
+                if let Some(other) = written {
+                    let expected = match op {
+                        StoreOp::Get => format!("`{aggregate}`"),
+                        _ => "`Bool`".to_string(),
+                    };
+                    mismatch(self, expected, &other);
+                    return (None, Some(other));
+                }
+                if var && op == StoreOp::Get {
+                    self.reserved_here(
+                        scope.path,
+                        effect.span,
+                        "an aggregate is held by a `let` so far, not a `var`".to_string(),
+                        "a var of an aggregate",
+                    );
+                    return (None, Some(ty));
+                }
+                let stmt = typed.expr.map(|id| Stmt::Store {
+                    store: effect.text.clone(),
+                    op,
+                    slot,
+                    aggregate,
+                    id: Some(id),
+                });
+                (stmt, Some(ty))
+            }
+            StoreOp::All => {
+                if !args.is_empty() {
+                    self.argument_count(scope.path, &operation, *close, 0, args.len());
+                    skip(self);
+                    return (None, declared.flatten());
+                }
+                let aggregate = match &declared {
+                    None => {
+                        self.report(
+                            Diagnostic::new(
+                                Code::TypeNotKnown,
+                                scope.path,
+                                value.span,
+                                format!(
+                                    "nothing here says which aggregates `{operation}` gives; \
+                                     write the type: `let orders: List<Order> := \
+                                     {operation}()`"
+                                ),
+                            )
+                            .with_found(format!("{operation}()")),
+                        );
+                        return (None, None);
+                    }
+                    Some(None) => return (None, None),
+                    Some(Some(Ty::List(element))) => match element.as_ref() {
+                        Ty::AggregateRef(aggregate) => aggregate.clone(),
+                        _ => {
+                            mismatch(
+                                self,
+                                "a `List` of an aggregate".to_string(),
+                                declared.as_ref().and_then(Option::as_ref).expect("written"),
+                            );
+                            return (None, None);
+                        }
+                    },
+                    Some(Some(other)) => {
+                        let other = other.clone();
+                        mismatch(self, "a `List` of an aggregate".to_string(), &other);
+                        return (None, None);
+                    }
+                };
+                let ty = Ty::List(Box::new(Ty::Aggregate(aggregate.clone())));
+                if var {
+                    self.reserved_here(
+                        scope.path,
+                        effect.span,
+                        "aggregates are held by a `let` so far, not a `var`".to_string(),
+                        "a var of an aggregate",
+                    );
+                    return (None, Some(ty));
+                }
+                let stmt = Stmt::Store {
+                    store: effect.text.clone(),
+                    op,
+                    slot,
+                    aggregate,
+                    id: None,
+                };
+                (Some(stmt), Some(ty))
+            }
+        }
+    }
+
+    /// A field of an aggregate (SPEC.md §7.28.2): not one of its
+    /// dimensions.
+    pub(super) fn aggregate_field(
+        &mut self,
+        scope: &Scope<'_>,
+        typed: Typed,
+        aggregate: &str,
+        field: &Name,
+    ) -> Typed {
+        let Some(declared) = self.declared.get(aggregate) else {
+            return Typed::failed();
+        };
+        let decl = declared.decl;
+        let Some(index) = decl.fields.iter().position(|f| f.name.text == field.text) else {
+            if !decl.has_broken_members {
+                self.report(
+                    Diagnostic::new(
+                        Code::UnknownField,
+                        scope.path,
+                        field.span,
+                        format!("`{aggregate}` has no field `{}`", field.text),
+                    )
+                    .with_expected(format!("a field of `{aggregate}`"))
+                    .with_found(field.text.clone())
+                    .with_fix(suggestion(
+                        field,
+                        decl.fields.iter().map(|f| f.name.text.as_str()),
+                    )),
+                );
+            }
+            return Typed::failed();
+        };
+        Typed {
+            ty: self.resolve(&decl.fields[index].ty),
+            expr: typed.expr.map(|of| Expr::AggregateField {
+                of: Box::new(of),
+                aggregate: aggregate.to_string(),
+                field: index,
+            }),
+        }
+    }
+
+    /// Whether a `let` value names the aggregate in another let: only a
+    /// constructor or a store gives one (SPEC.md §7.28.2).
+    pub(super) fn copies_aggregate(
+        &mut self,
+        scope: &Scope<'_>,
+        value: &ValueExpr,
+        ty: &Ty,
+    ) -> bool {
+        if mentions_aggregate(ty) {
+            self.aggregate_elsewhere(scope.path, value.span, ty);
+            return true;
+        }
+        false
+    }
+}

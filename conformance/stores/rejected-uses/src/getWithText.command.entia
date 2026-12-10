@@ -1,0 +1,7 @@
+command getWithText(id: String) {
+    uses {
+        FileDb
+    }
+
+    let order := FileDb.get(id)
+}

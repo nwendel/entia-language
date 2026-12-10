@@ -1,0 +1,6 @@
+import standard {
+    effect FileDb
+    type Identity
+    value Int
+    value String
+}

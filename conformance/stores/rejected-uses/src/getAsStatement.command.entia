@@ -1,0 +1,7 @@
+command getAsStatement(id: Identity<Order>) {
+    uses {
+        FileDb
+    }
+
+    FileDb.get(id)
+}

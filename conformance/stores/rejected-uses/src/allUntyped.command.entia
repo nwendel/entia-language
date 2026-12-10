@@ -1,0 +1,7 @@
+command allUntyped() {
+    uses {
+        FileDb
+    }
+
+    let orders := FileDb.all()
+}

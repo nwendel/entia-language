@@ -27,6 +27,11 @@ pub enum Ty {
     ValueRef(std::string::String),
     EntityRef(std::string::String),
     AggregateRef(std::string::String),
+    /// An aggregate itself, with its fields and states: what a `let` of a
+    /// command with effects holds after a constructor or a store gave it
+    /// (SPEC.md §7.28.2). Core and the run form of a command without
+    /// effects never have it.
+    Aggregate(std::string::String),
     /// A refinement (SPEC.md §7.23): its base with rules. Only the checker
     /// and the proofs see it; Core and the run form have the base.
     Refined {

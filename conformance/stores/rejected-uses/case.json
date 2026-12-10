@@ -1,0 +1,29 @@
+{
+  "milestone": "S1",
+  "spec": [
+    "7.28.2",
+    "7.28.3",
+    "7.28.9",
+    "7.26.4"
+  ],
+  "description": "How aggregates and stores may be used: `all` needs the type written as a `List` of an aggregate (`E0249`, `E0226`); `get` and `exists` take an `Identity` and give a value that must be named; `insert` takes a let that holds an aggregate and gives none; an action is called on a `let`, not a loop's name or an unknown name, and only a public one (`E0242`); a constructor must exist (`E0228` with a fix); an aggregate is not copied into another let, read as a dimension, held by a `var`, made in a function, or deleted yet (`E0900`); a store must be in `uses` (`E0276`).",
+  "verdict": "rejected",
+  "diagnostics": [
+    { "code": "E0226", "file": "actionOnLoopName.command.entia", "line": 8, "column": 9 },
+    { "code": "E0900", "file": "aggregateInFunction.function.entia", "line": 2, "column": 18 },
+    { "code": "E0249", "file": "allUntyped.command.entia", "line": 6, "column": 19 },
+    { "code": "E0226", "file": "allWrongType.command.entia", "line": 6, "column": 33 },
+    { "code": "E0226", "file": "copyAggregate.command.entia", "line": 7, "column": 18 },
+    { "code": "E0900", "file": "deletion.command.entia", "line": 7, "column": 11 },
+    { "code": "E0224", "file": "dimensionField.command.entia", "line": 7, "column": 25 },
+    { "code": "E0226", "file": "getAsStatement.command.entia", "line": 6, "column": 5 },
+    { "code": "E0226", "file": "getWithText.command.entia", "line": 6, "column": 29 },
+    { "code": "E0226", "file": "insertAsLet.command.entia", "line": 7, "column": 19 },
+    { "code": "E0226", "file": "insertText.command.entia", "line": 6, "column": 19 },
+    { "code": "E0276", "file": "notInUses.command.entia", "line": 8, "column": 5 },
+    { "code": "E0242", "file": "privateAction.command.entia", "line": 7, "column": 11 },
+    { "code": "E0228", "file": "unknownConstructor.command.entia", "line": 6, "column": 24 },
+    { "code": "E0240", "file": "unknownName.command.entia", "line": 6, "column": 5 },
+    { "code": "E0900", "file": "varOfAggregate.command.entia", "line": 6, "column": 18 }
+  ]
+}

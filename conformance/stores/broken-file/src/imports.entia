@@ -1,0 +1,6 @@
+import standard {
+    effect FileDb
+    effect MemoryDb
+    value Int
+    value String
+}

@@ -1,0 +1,8 @@
+command unknownConstructor() {
+    uses {
+        FileDb
+    }
+
+    let order := Order.crate("A")
+    let orders: List<Order> := FileDb.all()
+}

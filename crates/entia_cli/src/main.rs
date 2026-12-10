@@ -17,6 +17,7 @@
 //!   with an external executor of the run form instead of the compiled
 //!   module (the conformance suite uses this to run the Lean reference).
 
+mod stores;
 use entia_diagnostics::{Diagnostic, Report, Verdict};
 use entia_syntax::{ParsedFile, parse_source};
 use std::path::{Path, PathBuf};
@@ -345,10 +346,18 @@ fn run_run(
             ));
         }
         if let Some(external) = executor {
+            // Stores are not in the run form yet (SPEC.md §7.28.8).
+            if !entia_check::run::carried(effects) {
+                return Err(format!(
+                    "`{command}` uses aggregates or stores, which the run form does not carry \
+                     yet; an external executor cannot run it"
+                ));
+            }
             let input = serde_json::to_value(&program).expect("the run form serializes");
             return external_console(external, &input, command, arguments);
         }
-        return console(&module, command, arguments).map_err(|e| format!("cannot run: {e:?}"));
+        return console(&module, Path::new(dir), command, arguments)
+            .map_err(|e| format!("cannot run: {e:?}"));
     }
     if !arguments.is_empty() {
         return Err(format!(
@@ -407,6 +416,8 @@ struct Console {
     /// No line was read yet: a byte order mark before it is not part of
     /// it.
     first_line: bool,
+    /// The stores the command uses (SPEC.md §7.28).
+    stores: stores::Stores,
 }
 
 /// The text in memory from address 0.
@@ -457,7 +468,12 @@ fn put(console: &mut Console, text: &[u8]) -> wasmtime::Result<()> {
 /// what it writes goes to standard output, what it reads comes from
 /// standard input. `Ok(false)` when it failed; the failure is the last
 /// line written.
-fn console(module: &[u8], command: &str, arguments: &[&String]) -> wasmtime::Result<bool> {
+fn console(
+    module: &[u8],
+    dir: &Path,
+    command: &str,
+    arguments: &[&String],
+) -> wasmtime::Result<bool> {
     use wasmtime::{Caller, Config, Engine, Linker, Module, Store};
     let mut config = Config::new();
     config.wasm_gc(true).wasm_function_references(true);
@@ -520,18 +536,44 @@ fn console(module: &[u8], command: &str, arguments: &[&String]) -> wasmtime::Res
             write_memory(&mut caller, argument.as_bytes())
         },
     )?;
+    link_stores(&mut linker)?;
     let mut store = Store::new(
         &engine,
         Console {
             arguments: arguments.iter().map(|a| a.to_string()).collect(),
             at_line_start: true,
             first_line: true,
+            stores: stores::Stores::new(dir),
         },
     );
     let instance = linker.instantiate(&mut store, &module)?;
     let run = instance.get_typed_func::<(), i32>(&mut store, command)?;
-    let length = run.call(&mut store, ())?;
+    let length = match run.call(&mut store, ()) {
+        Ok(length) => length,
+        // A store that cannot be read fails the command and changes
+        // nothing (SPEC.md §7.28.6).
+        Err(error) => match store.data_mut().stores.broken.take() {
+            Some(reason) => {
+                let failure = serde_json::json!({
+                    "command": command,
+                    "result": "failed",
+                    "failure": { "name": "BrokenDatabase", "fields": { "reason": reason } },
+                });
+                let mut line = String::new();
+                if !store.data().at_line_start {
+                    line.push('\n');
+                }
+                line.push_str(&one_line(&failure.to_string()));
+                line.push('\n');
+                put(store.data_mut(), line.as_bytes())?;
+                return Ok(false);
+            }
+            None => return Err(error),
+        },
+    };
     if length == 0 {
+        // What the command did to its stores is kept (SPEC.md §7.28.4).
+        store.data_mut().stores.commit()?;
         return Ok(true);
     }
     let memory = instance
@@ -547,6 +589,104 @@ fn console(module: &[u8], command: &str, arguments: &[&String]) -> wasmtime::Res
     line.push('\n');
     put(store.data_mut(), line.as_bytes())?;
     Ok(false)
+}
+
+/// The imports of the stores and of the cursor (SPEC.md §7.28.7).
+fn link_stores(linker: &mut wasmtime::Linker<Console>) -> wasmtime::Result<()> {
+    use wasmtime::Caller;
+    type C<'c> = Caller<'c, Console>;
+    let text = |caller: &mut C<'_>, length: i32| -> wasmtime::Result<String> {
+        Ok(String::from_utf8_lossy(&read_memory(caller, length)?).into_owned())
+    };
+    for store in ["FileDb", "MemoryDb"] {
+        linker.func_wrap(
+            store,
+            "insert",
+            move |mut caller: C<'_>, length: i32| -> wasmtime::Result<i64> {
+                let ty = text(&mut caller, length)?;
+                caller.data_mut().stores.insert(store, &ty)
+            },
+        )?;
+        linker.func_wrap(
+            store,
+            "save",
+            move |mut caller: C<'_>, length: i32| -> wasmtime::Result<()> {
+                let json = read_memory(&mut caller, length)?;
+                caller.data_mut().stores.save(store, &json)
+            },
+        )?;
+        linker.func_wrap(
+            store,
+            "get",
+            move |mut caller: C<'_>, length: i32| -> wasmtime::Result<i32> {
+                let id = text(&mut caller, length)?;
+                caller.data_mut().stores.get(store, &id)
+            },
+        )?;
+        linker.func_wrap(
+            store,
+            "all",
+            move |mut caller: C<'_>, length: i32| -> wasmtime::Result<i32> {
+                let ty = text(&mut caller, length)?;
+                caller.data_mut().stores.all(store, &ty)
+            },
+        )?;
+    }
+    linker.func_wrap(
+        "entia",
+        "enter",
+        move |mut caller: C<'_>, length: i32| -> wasmtime::Result<()> {
+            let name = text(&mut caller, length)?;
+            caller.data_mut().stores.enter(&name)
+        },
+    )?;
+    linker.func_wrap(
+        "entia",
+        "item",
+        |mut caller: C<'_>, index: i32| -> wasmtime::Result<()> {
+            caller.data_mut().stores.item(index)
+        },
+    )?;
+    linker.func_wrap("entia", "leave", |mut caller: C<'_>| {
+        caller.data_mut().stores.leave();
+    })?;
+    linker.func_wrap("entia", "int", |mut caller: C<'_>| {
+        caller.data_mut().stores.int()
+    })?;
+    linker.func_wrap("entia", "bool", |mut caller: C<'_>| {
+        caller.data_mut().stores.boolean()
+    })?;
+    linker.func_wrap("entia", "isNull", |caller: C<'_>| {
+        caller.data().stores.is_null()
+    })?;
+    linker.func_wrap(
+        "entia",
+        "text",
+        |mut caller: C<'_>| -> wasmtime::Result<i32> {
+            let text = caller.data_mut().stores.text()?;
+            write_memory(&mut caller, text.as_bytes())
+        },
+    )?;
+    linker.func_wrap("entia", "count", |mut caller: C<'_>| {
+        caller.data_mut().stores.count()
+    })?;
+    linker.func_wrap("entia", "id", |caller: C<'_>| caller.data().stores.id())?;
+    linker.func_wrap(
+        "entia",
+        "reference",
+        move |mut caller: C<'_>, length: i32| -> wasmtime::Result<i64> {
+            let ty = text(&mut caller, length)?;
+            caller.data_mut().stores.reference(&ty)
+        },
+    )?;
+    linker.func_wrap(
+        "entia",
+        "broken",
+        |mut caller: C<'_>| -> wasmtime::Result<()> {
+            Err(caller.data_mut().stores.undeclared_state())
+        },
+    )?;
+    Ok(())
 }
 
 /// Compact JSON on one line with a space after `:` and `,` and inside

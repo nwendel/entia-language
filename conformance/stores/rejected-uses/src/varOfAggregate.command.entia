@@ -1,0 +1,8 @@
+command varOfAggregate() {
+    uses {
+        FileDb
+    }
+
+    var order := Order.create("A")
+    let orders: List<Order> := FileDb.all()
+}

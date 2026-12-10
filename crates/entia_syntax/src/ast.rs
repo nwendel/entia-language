@@ -828,6 +828,15 @@ pub enum ValueExprKind {
         /// The closing `)`.
         close: Span,
     },
+    /// `x.name(args)`: a call of an action of the aggregate in the let `x`
+    /// (SPEC.md §7.28.2).
+    ActionCall {
+        target: Name,
+        name: Name,
+        args: Vec<ValueExpr>,
+        /// The closing `)`.
+        close: Span,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -887,6 +896,13 @@ pub enum Statement {
         invariants: Vec<(Name, ValueExpr)>,
         body: Vec<Statement>,
     },
+    /// `for each name in list { body }` in a command with effects (SPEC.md
+    /// §7.28.3).
+    ForList {
+        name: Name,
+        list: ValueExpr,
+        body: Vec<Statement>,
+    },
     /// `else if` is an `otherwise` that holds one `If`.
     If {
         cond: ValueExpr,
@@ -925,6 +941,10 @@ impl Statement {
                     out.push(from);
                     out.push(to);
                     out.extend(invariants.iter().map(|(_, e)| e));
+                    Statement::exprs(body, out);
+                }
+                Statement::ForList { list, body, .. } => {
+                    out.push(list);
                     Statement::exprs(body, out);
                 }
                 Statement::If {
@@ -1719,6 +1739,23 @@ impl Lower<'_> {
                         _ => Statement::AssignMany { names, values },
                     })
                 }
+                SyntaxKind::FunctionFor
+                    if child
+                        .children()
+                        .filter(|n| n.kind() == SyntaxKind::ForBound)
+                        .count()
+                        == 1 =>
+                {
+                    // `for each x in list { ... }` (SPEC.md §7.28.3).
+                    let bound = child
+                        .children()
+                        .find(|n| n.kind() == SyntaxKind::ForBound)?;
+                    out.push(Statement::ForList {
+                        name: self.nth_name(&child, 2)?,
+                        list: self.value_expr(&bound.children().next()?)?,
+                        body: self.statements(&child)?,
+                    });
+                }
                 SyntaxKind::FunctionFor => {
                     let mut bounds = child
                         .children()
@@ -1853,6 +1890,25 @@ impl Lower<'_> {
                     .last()
                     .map(|t| self.index.span(t.text_range()))?,
             },
+            SyntaxKind::ActionCallExpr => {
+                let mut names = tokens(node).filter(|t| t.kind() == SyntaxKind::LowerName);
+                let mut name = || {
+                    let token = names.next()?;
+                    Some(Name {
+                        text: token.text().to_string(),
+                        span: self.index.span(token.text_range()),
+                    })
+                };
+                ValueExprKind::ActionCall {
+                    target: name()?,
+                    name: name()?,
+                    args: exprs()?,
+                    close: tokens(node)
+                        .filter(|t| t.kind() == SyntaxKind::RightParen)
+                        .last()
+                        .map(|t| self.index.span(t.text_range()))?,
+                }
+            }
             SyntaxKind::RecordExpr => ValueExprKind::Record {
                 name: self.name(node, SyntaxKind::UpperName)?,
                 fields: self.field_values(node)?,

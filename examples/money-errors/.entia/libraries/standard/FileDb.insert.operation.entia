@@ -1,0 +1,3 @@
+/// Puts a new aggregate into the store; it gets the next id of its type.
+intrinsic operation FileDb.insert(stored: Aggregate) {
+}

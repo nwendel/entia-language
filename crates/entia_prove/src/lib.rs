@@ -16,6 +16,7 @@ use entia_check::run::{
     ArithOp, Expr, FnStmt, Function, LoopInvariant, OrderOp, Program, Requires, declared_name,
     function_text,
 };
+use entia_check::standard::StoreOp;
 use entia_diagnostics::{Code, Diagnostic, ExampleValue, Rule, Span};
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -42,6 +43,9 @@ enum Sym {
     /// `Some`: the elements are known; `None`: a list about which nothing
     /// is known.
     List(Option<Vec<Sym>>),
+    /// An aggregate in a command with effects (SPEC.md §7.28.2): its
+    /// fields.
+    Aggregate(Vec<Sym>),
 }
 
 /// What an obligation is about, for the message.
@@ -170,7 +174,14 @@ fn assigned(block: &[FnStmt], out: &mut Vec<usize>) {
                 out.push(*slot);
                 assigned(body, out);
             }
-            FnStmt::Ask { slot, .. } => out.push(*slot),
+            FnStmt::Ask { slot, .. }
+            | FnStmt::Create { slot, .. }
+            | FnStmt::Act { slot, .. }
+            | FnStmt::Store { slot, .. } => out.push(*slot),
+            FnStmt::ForList { slot, body, .. } => {
+                out.push(*slot);
+                assigned(body, out);
+            }
             FnStmt::Return(_) | FnStmt::Write(_) | FnStmt::Stop => {}
         }
     }
@@ -247,6 +258,22 @@ impl<'p> Unit<'p> {
                 }
             }
             Ty::List(_) => Sym::List(None),
+            Ty::Aggregate(aggregate) => {
+                let fields = self
+                    .program
+                    .aggregates
+                    .iter()
+                    .find(|a| &a.name == aggregate)
+                    .expect("a declared aggregate")
+                    .fields
+                    .clone();
+                Sym::Aggregate(
+                    fields
+                        .iter()
+                        .map(|f| self.any(&f.ty, &format!("{name}.{}", f.name), show))
+                        .collect(),
+                )
+            }
             Ty::Refined { base, .. } => self.any(base, name, show),
             Ty::ValueRef(value) => {
                 let index = self.value_index(value);
@@ -423,6 +450,10 @@ impl<'p> Unit<'p> {
             Expr::List { items, .. } => Sym::List(Some(
                 items.iter().map(|i| self.eval(env, i, path)).collect(),
             )),
+            Expr::AggregateField { of, field, .. } => match self.eval(env, of, path) {
+                Sym::Aggregate(mut fields) => fields.swap_remove(*field),
+                other => unreachable!("a field of {other:?}"),
+            },
             Expr::Record { value, fields } => Sym::Record(
                 *value,
                 fields.iter().map(|f| self.eval(env, f, path)).collect(),
@@ -689,6 +720,12 @@ impl<'p> Unit<'p> {
                     .collect(),
             )),
             (Sym::List(_), Sym::List(_)) => Sym::List(None),
+            (Sym::Aggregate(a), Sym::Aggregate(b)) => Sym::Aggregate(
+                a.into_iter()
+                    .zip(b)
+                    .map(|(a, b)| self.choose(cond, a, b))
+                    .collect(),
+            ),
             (a, b) => unreachable!("chose between {a:?} and {b:?}"),
         }
     }
@@ -740,6 +777,50 @@ impl<'p> Unit<'p> {
                     last = Some(Sym::Bool("true".to_string()));
                     break;
                 }
+                // Aggregates and stores (SPEC.md §7.28): what an action or
+                // a store gives is valid and otherwise unknown.
+                FnStmt::Create {
+                    slot,
+                    aggregate,
+                    args,
+                    ..
+                }
+                | FnStmt::Act {
+                    slot,
+                    aggregate,
+                    args,
+                    ..
+                } => {
+                    for arg in args {
+                        self.eval(env, arg, facts.as_deref());
+                    }
+                    env.lets[*slot] = Some(self.answer(&Ty::Aggregate(aggregate.clone())));
+                    None
+                }
+                FnStmt::Store {
+                    op,
+                    slot,
+                    aggregate,
+                    id,
+                    ..
+                } => {
+                    if let Some(id) = id {
+                        self.eval(env, id, facts.as_deref());
+                    }
+                    let given = match op {
+                        StoreOp::Insert => None,
+                        StoreOp::Get => Some(Ty::Aggregate(aggregate.clone())),
+                        StoreOp::Exists => Some(Ty::Bool),
+                        StoreOp::All => Some(Ty::List(Box::new(Ty::Aggregate(aggregate.clone())))),
+                    };
+                    if let Some(ty) = given {
+                        env.lets[*slot] = Some(self.answer(&ty));
+                    }
+                    None
+                }
+                FnStmt::ForList {
+                    slot, list, body, ..
+                } => self.each(env, *slot, list, body, facts.as_deref()),
                 FnStmt::If {
                     cond,
                     then,
@@ -946,6 +1027,52 @@ impl<'p> Unit<'p> {
             let unknown = self.unknown("Bool");
             Ret {
                 cond: and(&ran, &unknown),
+                value: self.opaque(
+                    function.refined.result.as_ref().unwrap_or(&function.result),
+                    "returned in the loop",
+                ),
+            }
+        })
+    }
+
+    /// Reads `for each x in list` (SPEC.md §7.28.3): the body is read once,
+    /// for an element about which nothing is known but that it is valid;
+    /// the slots it assigns hold unknown valid values in that round and
+    /// after the loop.
+    fn each(
+        &mut self,
+        env: &mut Env<'p>,
+        slot: usize,
+        list: &Expr,
+        body: &[FnStmt],
+        path: Option<&[String]>,
+    ) -> Option<Ret> {
+        let function = env.function.expect("a loop is in a function");
+        self.eval(env, list, path);
+        let mut slots = Vec::new();
+        assigned(body, &mut slots);
+        slots.sort();
+        slots.dedup();
+        slots.retain(|s| env.lets[*s].is_some());
+        let before = env.lets.clone();
+        for &s in &slots {
+            env.lets[s] = Some(self.opaque(&function.refined.lets[s], "in the loop"));
+        }
+        let element = function.refined.lets[slot].clone();
+        env.lets[slot] = Some(self.answer(&element));
+        let returned = self.block(env, body, path);
+        env.lets = before;
+        for &s in &slots {
+            let after = self.opaque(&function.refined.lets[s], "after the loop");
+            let old = env.lets[s].take().expect("declared before the loop");
+            let unknown = self.unknown("Bool");
+            env.lets[s] = Some(self.choose(&unknown, after, old));
+        }
+        env.lets[slot] = None;
+        returned.map(|_| {
+            let unknown = self.unknown("Bool");
+            Ret {
+                cond: unknown,
                 value: self.opaque(
                     function.refined.result.as_ref().unwrap_or(&function.result),
                     "returned in the loop",

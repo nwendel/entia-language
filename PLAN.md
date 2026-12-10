@@ -579,6 +579,30 @@ yet; one milestone each:
         expression; shortcuts for ask-check-convert once the pattern has
         been written a few times; whether functions may fail (a try
         mechanism), to revisit after choices.
+- [x] S1 First databases: FileDb and MemoryDb (decided and built
+      2026-12-10; SPEC §7.28, CONTEXT "First databases"): two intrinsic
+      effects with `insert`, `get`, `exists` and `all`, no shared `Db`;
+      `Identity<Order>` ids (`Order/7`) as command parameters; in a
+      command with effects a constructor in a `let`, a public action on a
+      `let` (a stored one goes back to its store), `x.field`, and `for each
+      x in list`. `get` of a missing id fails with `NotFound`, a second
+      `insert` with `AlreadyStored`; `all` takes its type from the `let`.
+      FileDb is `db.json` in the program folder (pretty JSON, ids in order,
+      written to `db.json.next` and renamed only when the command ends
+      without failing), held for the whole run by an exclusive lock on
+      `db.json.lock` (blocking, so two runs on one folder wait for each
+      other); MemoryDb lives in the host. The module reads aggregates back
+      through a host cursor (`entia.enter/item/leave/int/...`); a file of
+      another form fails with `BrokenDatabase { reason }`. Prover: what a
+      store gives is valid and otherwise unknown. 7 conformance cases
+      (runner: `db`, `external`), examples/shop. Open:
+  - [ ] Stores in the run form and Lean (the external executor refuses
+        these commands with exit code 2); deleting (`FileDb.delete` with
+        `Deleted<T>`); queries; `x.id`; making entities in a command;
+        invariants checked on what a store gives; a host that keeps
+        MemoryDb across runs (the web server); finer or optimistic
+        locking; a command named `memory` clashes with the module's
+        exported memory.
 - [ ] B1 Deployables (decided 2026-12-10, spec written; SPEC §13,
       CONTEXT "Deployables"): `deployable guessTheNumber { kind := console
       / start := play }` in `guessTheNumber.deployable.entia`; `entia

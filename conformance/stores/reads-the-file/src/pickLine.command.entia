@@ -1,0 +1,9 @@
+command pickLine(id: Identity<Order>, lineId: String) {
+    uses {
+        FileDb
+    }
+
+    let order := FileDb.get(id)
+    order.pick(lineId, "Ada")
+    order.confirm(3)
+}

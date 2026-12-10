@@ -62,6 +62,7 @@ fn checker_with<'a>(library: &'static standard::Library) -> Checker<'a> {
         choices: Choices::new(),
         effects: None,
         effect_commands: Vec::new(),
+        loop_slots: HashSet::new(),
         out: Vec::new(),
     }
 }
@@ -71,6 +72,8 @@ fn checker_with<'a>(library: &'static standard::Library) -> Checker<'a> {
 pub(crate) fn typed_functions(files: &[File<'_>]) -> TypedProgram {
     let mut checker = checker();
     checker.declare(files);
+    // What a command with effects calls (SPEC.md §7.28.2).
+    checker.collect_siblings(files);
     let functions = checker.functions(files);
     let refinements = checker
         .refinement_order
@@ -272,6 +275,9 @@ struct Checker<'a> {
     effects: Option<functions::EffectScope>,
     /// The commands with effects in their typed form (SPEC.md §7.26).
     effect_commands: Vec<run::Function>,
+    /// The let slots of `for each` loops over a list in the command being
+    /// checked: their names cannot be given to an action (SPEC.md §7.28.2).
+    loop_slots: HashSet<usize>,
     out: Vec<Diagnostic>,
 }
 

@@ -1,0 +1,8 @@
+command dimensionField() {
+    uses {
+        Console
+    }
+
+    let order := Order.create("A")
+    Console.write(order.status)
+}

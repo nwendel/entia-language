@@ -1,0 +1,9 @@
+command showOrder(id: Identity<Order>) {
+    uses {
+        Console
+        FileDb
+    }
+
+    let order := FileDb.get(id)
+    Console.write(order.number)
+}

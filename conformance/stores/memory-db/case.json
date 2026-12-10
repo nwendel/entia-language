@@ -1,0 +1,24 @@
+{
+  "milestone": "S1",
+  "spec": [
+    "7.28.1",
+    "7.28.3",
+    "7.28.6"
+  ],
+  "description": "`MemoryDb` keeps aggregates in the memory of the host: within a run what a command reads is what it wrote, an action on a stored aggregate changes the store, and for `entia run` each run starts empty. `FileDb` is another store: it has none of them, and reading it writes no file.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "openTwo",
+      "stdout": "M-1\nM-2\n",
+      "db": null,
+      "external": false
+    },
+    {
+      "command": "countOrders",
+      "stdout": "counted\n",
+      "external": false
+    }
+  ]
+}

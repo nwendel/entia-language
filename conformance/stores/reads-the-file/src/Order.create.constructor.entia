@@ -1,0 +1,19 @@
+constructor Order.create(
+    number: String,
+    price: Decimal,
+    note: Option<String>,
+    tags: List<String>,
+    shipTo: Address,
+    customer: Customer,
+    lines: List<OrderLine>
+) {
+    return Order {
+        number := number
+        price := price
+        note := note
+        tags := tags
+        shipTo := shipTo
+        customer := customer
+        lines := lines
+    }
+}

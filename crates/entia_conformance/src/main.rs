@@ -10,9 +10,9 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
 const USAGE: &str = "usage: entia-conformance --impl \"<command> [args]\" [--through <milestone>] [--verbose] [<cases-dir>]";
-const MILESTONES: [&str; 26] = [
+const MILESTONES: [&str; 27] = [
     "E0", "E1", "E2", "E3", "E4", "E5", "W1", "E6", "X1", "X2", "X3", "X4", "X5", "X6", "X7", "X8",
-    "X10", "X12", "X13", "X14", "D1", "X15", "X16", "X17", "U1", "U2",
+    "X10", "X12", "X13", "X14", "D1", "X15", "X16", "X17", "U1", "U2", "S1",
 ];
 
 #[derive(Deserialize)]
@@ -49,6 +49,24 @@ struct Run {
     /// The exit code; by default 0 for an `ok` result and 1 otherwise.
     #[serde(default)]
     exit: Option<i32>,
+    /// What `db.json` in the program's folder holds after the run (SPEC.md
+    /// §7.28.6), compared as JSON; `null`: there is no such file.
+    #[serde(default, deserialize_with = "present")]
+    db: Option<Value>,
+    /// `false`: the run form does not carry what the command does yet
+    /// (SPEC.md §7.28.8), so an implementation that runs commands with an
+    /// external executor must refuse it (exit code 2).
+    #[serde(default = "yes")]
+    external: bool,
+}
+
+fn yes() -> bool {
+    true
+}
+
+/// A member that is there, `null` included.
+fn present<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Value>, D::Error> {
+    Value::deserialize(d).map(Some)
 }
 
 #[derive(Deserialize, Clone, PartialEq, Eq, PartialOrd, Ord, Debug)]
@@ -379,6 +397,31 @@ fn run_case(options: &Options, dir: &Path, case: &Case) -> Result<Result<(), Str
             command.arg("--trace");
         }
         let output = feed(command, &run.stdin)?;
+        let refused = !run.external && options.implementation.iter().any(|a| a == "--executor");
+        if refused {
+            if output.status.code() != Some(2) {
+                problems.push(format!(
+                    "  run {}: an external executor must refuse it (exit code 2), found {:?}",
+                    run.command,
+                    output.status.code()
+                ));
+            }
+            continue;
+        }
+        if let Some(expected) = &run.db {
+            let file = program.dir.join("db.json");
+            let actual = match std::fs::read(&file) {
+                Ok(bytes) => serde_json::from_slice::<Value>(&bytes)
+                    .unwrap_or_else(|e| Value::String(format!("not JSON: {e}"))),
+                Err(_) => Value::Null,
+            };
+            if actual != *expected {
+                problems.push(format!(
+                    "  run {}: db.json:\n    expected {expected}\n    found    {actual}",
+                    run.command
+                ));
+            }
+        }
         if let Some(stdout) = &run.stdout {
             let actual = String::from_utf8_lossy(&output.stdout);
             if actual != *stdout {

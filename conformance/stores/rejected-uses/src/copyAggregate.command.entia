@@ -1,0 +1,9 @@
+command copyAggregate() {
+    uses {
+        FileDb
+    }
+
+    let order := Order.create("A")
+    let again := order
+    FileDb.insert(order)
+}

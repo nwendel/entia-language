@@ -1,0 +1,7 @@
+command allWrongType() {
+    uses {
+        FileDb
+    }
+
+    let orders: List<String> := FileDb.all()
+}

@@ -1,0 +1,4 @@
+value Address {
+    street: String
+    zip: Int
+}

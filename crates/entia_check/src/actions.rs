@@ -183,6 +183,22 @@ fn uncarried<'d>(dimension: &'d Dimension, sources: &[Name], target: &Name) -> V
 impl<'a> Checker<'a> {
     // ---- action files (SPEC.md §7.12.9) --------------------------------
 
+    /// The actions by their file's stem, as `actions` gathers them, without
+    /// checking anything: for the typed form of an accepted program.
+    pub(crate) fn collect_siblings(&mut self, files: &[File<'a>]) {
+        for file in files {
+            let stem = file.path.strip_suffix(".entia").unwrap_or(file.path);
+            let stem = [".action", ".constructor", ".deletion"]
+                .iter()
+                .find_map(|c| stem.strip_suffix(c))
+                .unwrap_or(stem);
+            self.stems.insert(stem.to_string());
+            if let Some(action) = &file.syntax.action {
+                self.siblings.entry(stem.to_string()).or_insert(action);
+            }
+        }
+    }
+
     pub(crate) fn actions(&mut self, files: &[File<'a>]) {
         for file in files {
             // Kept without the concept: `sales/Order.confirm` for

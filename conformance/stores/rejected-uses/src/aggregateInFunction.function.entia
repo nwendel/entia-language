@@ -1,0 +1,4 @@
+function aggregateInFunction(): Int {
+    let order := Order.create("A")
+    return 1
+}

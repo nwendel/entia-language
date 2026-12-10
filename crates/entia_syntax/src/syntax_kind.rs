@@ -217,11 +217,14 @@ pub enum SyntaxKind {
     FunctionDo,
     /// `name is none` in an expression of a function (SPEC.md §7.27.3).
     IsNoneExpr,
+    /// `x.name(args)`: a call of an action of the aggregate in a let of a
+    /// command with effects (SPEC.md §7.28.2).
+    ActionCallExpr,
     /// A member or construct that holds a syntax error; dropped from checks.
     Error,
 }
 
-const ALL: [SyntaxKind; 130] = {
+const ALL: [SyntaxKind; 131] = {
     use SyntaxKind::*;
     [
         Whitespace,
@@ -353,6 +356,7 @@ const ALL: [SyntaxKind; 130] = {
         OperationCallExpr,
         FunctionDo,
         IsNoneExpr,
+        ActionCallExpr,
         Error,
     ]
 };

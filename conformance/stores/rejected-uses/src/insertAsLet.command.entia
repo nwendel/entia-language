@@ -1,0 +1,8 @@
+command insertAsLet() {
+    uses {
+        FileDb
+    }
+
+    let order := Order.create("A")
+    let stored := FileDb.insert(order)
+}

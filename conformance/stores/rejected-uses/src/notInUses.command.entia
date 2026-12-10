@@ -1,0 +1,9 @@
+command notInUses() {
+    uses {
+        Console
+    }
+
+    let order := Order.create("A")
+    Console.write(order.number)
+    FileDb.insert(order)
+}

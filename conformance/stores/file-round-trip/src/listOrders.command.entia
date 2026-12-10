@@ -1,0 +1,12 @@
+command listOrders() {
+    uses {
+        Console
+        FileDb
+    }
+
+    let orders: List<Order> := FileDb.all()
+    for each order in orders {
+        Console.write(order.number)
+    }
+    Console.write("done")
+}

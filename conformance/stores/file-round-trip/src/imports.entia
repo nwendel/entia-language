@@ -1,0 +1,8 @@
+import standard {
+    effect Console
+    effect FileDb
+    type Identity
+    type List
+    value Int
+    value String
+}

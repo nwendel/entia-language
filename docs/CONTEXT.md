@@ -1742,7 +1742,8 @@ test).
 ## First databases: FileDb and MemoryDb (decided 2026-12-10)
 
 Discussed with Niklas in the thread "Design the first database (FileDb)".
-Design only; nothing built yet, no SPEC section yet.
+Built as S1 on 2026-12-10 (SPEC §7.28, PLAN S1); the mechanics below are
+as built.
 
 Decided by Niklas:
 - The first databases are a super simple key-value store that runs in
@@ -1783,6 +1784,21 @@ own message; an `Identity<Order>` command parameter is written as
 `"Order/1"` on the command line and checked at the boundary; MemoryDb has
 the same operations and starts empty each run (what tests use). Both
 effects support the `console` kind for now (SPEC §13.4).
+
+Concurrency (Niklas: "we need some simple concurrency in them both if
+needed blocking concurrency is ok for now, but i want to be prepared for
+running this under a webserver"; "it doesn't need to support loadbalancing
+since everything runs on one laptop"): a command holds the store for its
+whole run. FileDb takes an exclusive OS lock on `db.json.lock` before its
+first use and keeps it until the run ends, so runs (also two `entia`
+processes) are one after the other and nothing changes under a command;
+the file is written to `db.json.next` and renamed. Each run works on a
+copy and keeps it only when it ends without failing, which is also what a
+web-server host keeping MemoryDb in memory needs. Built details: the
+insert operation's parameter is `stored` (`aggregate` and `value` are
+keywords); stores are not in the run form yet, so an external executor
+refuses those commands; the module reads aggregates back through a host
+cursor; a file of another form is `BrokenDatabase { reason }`.
 
 ## Client model
 

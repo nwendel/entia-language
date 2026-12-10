@@ -33,22 +33,57 @@ const FAILED_TOO_DEEP: i32 = 2;
 /// The failure global: no line was left to read (SPEC.md §7.26.5).
 const FAILED_END_OF_INPUT: i32 = 3;
 
-/// The functions a module may import (SPEC.md §7.26.6), in this order:
-/// module, name, parameters, results.
-const IMPORTS: [(&str, &str, &[ValType], &[ValType]); 4] = [
+mod stores;
+
+/// The functions a module may import (SPEC.md §7.26.6, §7.28.7), in this
+/// order: module, name, parameters, results.
+const IMPORTS: [(&str, &str, &[ValType], &[ValType]); 23] = [
     ("Console", "write", &[ValType::I32], &[]),
     ("Console", "prompt", &[ValType::I32], &[]),
     ("Console", "read", &[], &[ValType::I32]),
     ("entia", "argument", &[ValType::I32], &[ValType::I32]),
+    // The stores, in the order of `STORES`: insert, save, get, all.
+    ("FileDb", "insert", &[ValType::I32], &[ValType::I64]),
+    ("FileDb", "save", &[ValType::I32], &[]),
+    ("FileDb", "get", &[ValType::I32], &[ValType::I32]),
+    ("FileDb", "all", &[ValType::I32], &[ValType::I32]),
+    ("MemoryDb", "insert", &[ValType::I32], &[ValType::I64]),
+    ("MemoryDb", "save", &[ValType::I32], &[]),
+    ("MemoryDb", "get", &[ValType::I32], &[ValType::I32]),
+    ("MemoryDb", "all", &[ValType::I32], &[ValType::I32]),
+    // The cursor on what a store gave.
+    ("entia", "enter", &[ValType::I32], &[]),
+    ("entia", "item", &[ValType::I32], &[]),
+    ("entia", "leave", &[], &[]),
+    ("entia", "int", &[], &[ValType::I64]),
+    ("entia", "bool", &[], &[ValType::I32]),
+    ("entia", "isNull", &[], &[ValType::I32]),
+    ("entia", "text", &[], &[ValType::I32]),
+    ("entia", "count", &[], &[ValType::I32]),
+    ("entia", "id", &[], &[ValType::I64]),
+    ("entia", "reference", &[ValType::I32], &[ValType::I64]),
+    ("entia", "broken", &[], &[]),
 ];
 const WRITE: usize = 0;
 const PROMPT: usize = 1;
 const READ: usize = 2;
 const ARGUMENT: usize = 3;
+const STORE_IMPORTS: usize = 4;
+const IMPORT_ENTER: usize = 12;
+const IMPORT_ITEM: usize = 13;
+const IMPORT_LEAVE: usize = 14;
+const IMPORT_INT: usize = 15;
+const IMPORT_BOOL: usize = 16;
+const IMPORT_IS_NULL: usize = 17;
+const IMPORT_TEXT: usize = 18;
+const IMPORT_COUNT: usize = 19;
+const IMPORT_ID: usize = 20;
+const IMPORT_REFERENCE: usize = 21;
+const IMPORT_BROKEN: usize = 22;
 /// A call of import `k` is written `Call(IMPORTED + k)` until the module is
 /// finished: the imports come first in the index space, and only those
 /// used are imported.
-const IMPORTED: u32 = u32::MAX - 16;
+const IMPORTED: u32 = u32::MAX - 64;
 
 pub fn heap(index: u32) -> HeapType {
     HeapType::Concrete(index)
@@ -215,6 +250,10 @@ enum Helper {
     JsonAggregate(usize),
     /// The dimension `d` of an aggregate (`true`) or an entity, by index.
     JsonDim(bool, usize, usize),
+    /// Reads what the host's cursor is on (SPEC.md §7.28.7).
+    Read(Ty),
+    ReadAggregate(usize),
+    ReadDim(bool, usize, usize),
 }
 
 /// How an action function reports failure to its caller.
@@ -283,7 +322,13 @@ struct Gen<'p> {
     /// Per function of the program, its WebAssembly function.
     functions: Vec<u32>,
     /// The imports used so far, by their index in `IMPORTS`.
-    imports: [bool; 4],
+    imports: [bool; IMPORTS.len()],
+    /// In the command with effects being compiled, per let slot of an
+    /// aggregate: the locals that say whether it is stored and in which
+    /// store (SPEC.md §7.28.3).
+    stored_flags: Vec<Option<(u32, u32)>>,
+    /// The stores that command calls.
+    command_stores: Vec<String>,
     /// The function that copies text in from memory, once made.
     mem_in: Option<u32>,
     /// The function that reads a text as an `Int`, once made.
@@ -310,7 +355,9 @@ pub fn compile(program: &Program) -> Vec<u8> {
         creates: Vec::new(),
         actions: Vec::new(),
         functions: Vec::new(),
-        imports: [false; 4],
+        imports: [false; IMPORTS.len()],
+        stored_flags: Vec::new(),
+        command_stores: Vec::new(),
         mem_in: None,
         parse_int: None,
         rules: HashMap::new(),
@@ -495,6 +542,7 @@ impl Gen<'_> {
             }
             Ty::ValueRef(name) => rf(self.values[self.value_index(name)]),
             Ty::EntityRef(name) => rf(self.entities[self.entity_index(name)].ty),
+            Ty::Aggregate(name) => rf(self.aggregates[self.aggregate_index(name)].ty),
         }
     }
 
@@ -644,6 +692,20 @@ impl Gen<'_> {
                     vec![],
                 )
             }
+            Helper::Read(ty) => (format!("read {ty:?}"), vec![], vec![self.rep(ty)]),
+            Helper::ReadAggregate(a) => (
+                format!("read {}", self.program.aggregates[*a].name),
+                vec![],
+                vec![rf(self.aggregates[*a].ty)],
+            ),
+            Helper::ReadDim(aggregate, owner, d) => {
+                let shape = self.shape(*aggregate, *owner);
+                (
+                    format!("read {}", shape.dims[*d].name),
+                    vec![],
+                    vec![rf(shape.dim_base[*d])],
+                )
+            }
         };
         let index = self.funcs.len() as u32;
         self.funcs.push(Func {
@@ -670,6 +732,10 @@ impl Gen<'_> {
         match ty {
             Ty::Int => rt::PUT_I64,
             Ty::Decimal | Ty::String | Ty::Date | Ty::Instant => rt::PUT_STR,
+            Ty::Aggregate(name) => {
+                let a = self.aggregate_index(name);
+                self.helper_fn(Helper::JsonAggregate(a))
+            }
             _ => self.helper_fn(Helper::Json(ty.clone())),
         }
     }
@@ -689,6 +755,9 @@ impl Gen<'_> {
         match helper {
             Helper::Json(ty) => self.json(ty),
             Helper::Eq(ty) => self.eq(ty),
+            Helper::Read(_) | Helper::ReadAggregate(_) | Helper::ReadDim(..) => {
+                self.read_helper(helper)
+            }
             Helper::JsonAggregate(a) => {
                 let mut f = Fb::new(2);
                 let name = self.program.aggregates[*a].name.clone();
@@ -832,8 +901,8 @@ impl Gen<'_> {
                 self.members(&mut f, false, index, true);
                 self.put(&mut f, 0, "}");
             }
-            Ty::Int | Ty::Decimal | Ty::String | Ty::Date | Ty::Instant => {
-                unreachable!("written by a runtime function")
+            Ty::Int | Ty::Decimal | Ty::String | Ty::Date | Ty::Instant | Ty::Aggregate(_) => {
+                unreachable!("written by a runtime function or the aggregate's helper")
             }
         }
         f
@@ -920,8 +989,9 @@ impl Gen<'_> {
                 }
                 f.op(I::I32Const(1));
             }
-            // Entities are compared by key where they are looked up.
-            Ty::EntityRef(_) => f.op(I::I32Const(0)),
+            // Entities are compared by key where they are looked up;
+            // aggregates are not compared (SPEC.md §7.28.2).
+            Ty::EntityRef(_) | Ty::Aggregate(_) => f.op(I::I32Const(0)),
             Ty::Decimal | Ty::String | Ty::Date | Ty::Instant => {
                 unreachable!("compared by a runtime function")
             }
@@ -2000,7 +2070,9 @@ impl Gen<'_> {
                         .collect(),
                 }
             }
-            Ty::EntityRef(_) => unreachable!("functions do not return entities"),
+            Ty::EntityRef(_) | Ty::Aggregate(_) => {
+                unreachable!("functions do not return entities or aggregates")
+            }
         }
     }
 
@@ -2049,6 +2121,13 @@ impl Gen<'_> {
                 }
                 FnStmt::Ask { slot, question } => {
                     self.ask(f, function, lets, *slot, question);
+                }
+                // Aggregates and stores (SPEC.md §7.28).
+                FnStmt::Create { .. }
+                | FnStmt::Act { .. }
+                | FnStmt::Store { .. }
+                | FnStmt::ForList { .. } => {
+                    self.store_statement(f, function, lets, statement);
                 }
                 FnStmt::For {
                     slot,
@@ -2148,6 +2227,12 @@ impl Gen<'_> {
             Expr::At { of, .. } => self.expr_ty(function, of),
             Expr::Field { value, field, .. } => {
                 self.program.values[*value].fields[*field].ty.clone()
+            }
+            Expr::AggregateField {
+                aggregate, field, ..
+            } => {
+                let a = self.aggregate_index(aggregate);
+                self.program.aggregates[a].fields[*field].ty.clone()
             }
             Expr::Param(p) => function.params[*p].ty.clone(),
             Expr::Let(k) => function.let_types[*k].clone(),
@@ -2252,6 +2337,15 @@ impl Gen<'_> {
             Expr::Field { of, value, field } => {
                 self.expr(f, function, lets, of);
                 f.op(get(self.values[*value], *field as u32));
+            }
+            Expr::AggregateField {
+                of,
+                aggregate,
+                field,
+            } => {
+                let shape = self.aggregates[self.aggregate_index(aggregate)].clone();
+                self.expr(f, function, lets, of);
+                f.op(get(shape.ty, shape.field_slot(*field)));
             }
             Expr::Param(p) => f.op(I::LocalGet(*p as u32)),
             Expr::Let(k) => f.get(lets[*k]),
@@ -2788,6 +2882,10 @@ impl Gen<'_> {
                 self.text(f, b"false");
                 f.ops([I::Call(rt::BYTES_EQ), I::LocalGet(yes), I::I32Or]);
             }
+            Ty::AggregateRef(aggregate) => {
+                let aggregate = aggregate.clone();
+                self.parse_id(f, line, &aggregate);
+            }
             other => unreachable!("a readable type, not {other:?}"),
         }
     }
@@ -2868,6 +2966,17 @@ impl Gen<'_> {
                 f.local(rep)
             })
             .collect();
+        // Whether each let of an aggregate is stored, and where (SPEC.md
+        // §7.28.3).
+        self.stored_flags = command
+            .let_types
+            .iter()
+            .map(|ty| {
+                matches!(ty, Ty::Aggregate(_))
+                    .then(|| (f.local(ValType::I32), f.local(ValType::I32)))
+            })
+            .collect();
+        self.command_stores = stores::stores_in(&command.body);
         self.statements(&mut f, command, &lets, &command.body);
         // The end of the body ends the command.
         f.op(I::I32Const(0));
@@ -2882,6 +2991,7 @@ impl Gen<'_> {
         let broken = f.local(rf(BUF));
         let out = f.local(rf(BUF));
         let values: Vec<u32> = params.iter().map(|rep| f.local(*rep)).collect();
+        f.ops([I::RefNull(heap(BUF)), I::GlobalSet(FAIL)]);
         f.ops([I::I32Const(0), I::GlobalSet(self.overflow())]);
         f.ops([I::I32Const(1), I::GlobalSet(self.depth())]);
         f.ops([I::Call(rt::BUF_NEW), I::LocalSet(broken)]);
@@ -2925,7 +3035,12 @@ impl Gen<'_> {
             f.op(I::LocalSet(ok));
             f.set(values[p]);
             f.ops([I::LocalGet(ok), I::I32Eqz, I::If(BlockType::Empty)]);
-            entry(self, &mut f, readable_type_name(ty.plain()));
+            // An id that is not one breaks `Identity` (SPEC.md §7.28.7).
+            let invariant = match ty.plain() {
+                Ty::AggregateRef(_) => "Identity".to_string(),
+                plain => readable_type_name(plain),
+            };
+            entry(self, &mut f, &invariant);
             f.op(I::Else);
             self.check_rules(&mut f, values[p], ty, &mut |g, f, name| entry(g, f, name));
             f.op(I::End);
@@ -2958,6 +3073,27 @@ impl Gen<'_> {
             I::Return,
             I::End,
         ]);
+        // A failure of an action or a store: its JSON is in `FAIL`
+        // (SPEC.md §7.28.7).
+        f.ops([
+            I::GlobalGet(self.overflow()),
+            I::I32Const(stores::FAILED_STORE),
+            I::I32Eq,
+            I::If(BlockType::Empty),
+            I::Call(rt::BUF_NEW),
+            I::LocalSet(out),
+        ]);
+        self.put(
+            &mut f,
+            out,
+            &format!(
+                "{{\"command\":\"{}\",\"result\":\"failed\",\"failure\":{{",
+                command.name
+            ),
+        );
+        f.get(out);
+        f.ops([I::GlobalGet(FAIL), I::RefAsNonNull, I::Call(rt::PUT_BUF)]);
+        f.op(I::End);
         for (code, name) in [
             (1, "Overflow"),
             (FAILED_TOO_DEEP, "TooDeep"),

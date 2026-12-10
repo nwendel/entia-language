@@ -1,0 +1,8 @@
+command openInMemory(number: String) {
+    uses {
+        MemoryDb
+    }
+
+    let order := Order.create(number, 1)
+    MemoryDb.insert(order)
+}

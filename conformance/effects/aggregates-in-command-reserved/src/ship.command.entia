@@ -1,8 +1,0 @@
-command ship() {
-    uses {
-        Console
-    }
-
-    order.ship()
-    Console.write("Shipped.")
-}

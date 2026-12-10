@@ -1,0 +1,8 @@
+command unknownName() {
+    uses {
+        Console
+    }
+
+    order.confirm()
+    Console.write("never")
+}

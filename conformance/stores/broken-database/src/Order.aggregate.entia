@@ -1,0 +1,12 @@
+aggregate Order {
+    number: String
+    quantity: Int
+
+    status: state {
+        Draft {
+        }
+        Confirmed {
+            by: String
+        }
+    }
+}
