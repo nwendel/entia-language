@@ -379,6 +379,7 @@ operator_decl = "operator" String params ":" type            (* X6, §7.20.2 *)
 block         = { statement NL } ;                          (* X4, §7.17.2 *)
 statement     = let | "return" expression | if
               | "var" lowerName { "," lowerName } ":=" expression { "," expression }   (* X5 *)
+              | ( "let" | "var" ) lowerName ":" type ":=" expression                 (* X17 *)
               | lowerName { "," lowerName } ":=" expression { "," expression }
               | "for" "each" lowerName "in" expression "to" expression
                 "{" [ "invariants" "{" value_rule NL { value_rule NL } "}" NL ] block "}" ;
@@ -1318,6 +1319,16 @@ statement is
 - `let name := expression`, which names the value of its expression for
   the statements after it in its block, and in the blocks inside those;
 - `var name := expression` (X5), a let whose name can get a new value;
+- `let name: Type := expression` and `var name: Type := expression`
+  (X17; decided by Niklas, 2026-12-10), a let or var with its type
+  written: the type is that of the name, and the expression's place says
+  it (§7.17.5), as for a parameter. So `let xs: List<Int> := []` and `let
+  n: Option<Int> := none` have a type, `let n: PositiveInt := count` is
+  an obligation of `PositiveInt`'s rules (§7.23.3), and `let text:
+  TrimmedNotEmptyString := id` views a refinement as its base, the way to
+  mix siblings on purpose (§7.23.3). A type that does not resolve is
+  reported as for a parameter. Only one name has a type: `let a: Int, b
+  := x, y` is `E0100`. A `let` of a command has no type (§7.16);
 - `name := expression` (X5), which gives the `var` `name` in scope a new
   value of its type (`E0252 not-a-var`, at the name, for a let, a loop's
   name or a parameter; `E0240` for another name);
@@ -2081,15 +2092,15 @@ base. A sibling never fits where the other is expected, also inside a
 `List` or an `Option`, and not through the base they share: that is
 `E0226`, at the expression, naming the nearest shared base. Where a type
 parameter stands for one, the other does not fit it either (§7.22). To
-use one as the other on purpose, pass it to a parameter of the shared
-base: both fit there, and what such a function returns fits the other as
-any base does, as an obligation of the other's rules:
+use one as the other on purpose, give it to a `let` of the shared base
+(§7.17.2) or pass it to a parameter of that type; the base then fits the
+other as any base does, as an obligation of the other's rules:
 
 ```entia
-function sameText(a: TrimmedNotEmptyString, b: TrimmedNotEmptyString): Bool {
-    return a = b
+function sameAccount(name: UserName, id: ExternalId): Bool {
+    let text: TrimmedNotEmptyString := id
+    return name = text
 }
-// sameText(name, id) of a `UserName` and an `ExternalId`
 ```
 
 An obligation of a refinement that can be false is `E0310`, naming the

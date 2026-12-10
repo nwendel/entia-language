@@ -1,0 +1,9 @@
+import standard {
+    value Int
+    type List
+    type Option
+    operator "*"(Int, Int)
+    operator "+"(Int, Int)
+    operator "="(Item, Item)
+    operator ">"(Int, Int)
+}

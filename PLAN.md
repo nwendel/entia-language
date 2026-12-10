@@ -511,8 +511,13 @@ yet; one milestone each:
       assigned to each other, also inside a `List` or an `Option`, and
       not compared with `=`, `<>`, `<`, `<=`, `>`, `>=` (`E0226`, naming
       the shared base). Mixed on purpose through a parameter of the
-      base. 2 conformance cases. Next: a typed `let x: T := e` (Niklas's
-      pick over `as`).
+      base. 2 conformance cases.
+- [x] X17 Typed `let` (decided and built 2026-12-10; SPEC §7.17.2,
+      CONTEXT "Refinements"): `let name: Type := expression` and `var
+      name: Type := expression` in functions; the type is checked like a
+      parameter's and says the expression's type (`[]`, `none`,
+      refinement obligations, viewing a sibling as the base). One name
+      only (`E0100`). Niklas's pick over `as`. 3 conformance cases.
 - [x] Imports renamed (Niklas, 2026-12-10; SPEC §1.5, CONTEXT
       "Imports"): keyword `use` is now `import`, the files `uses.entia` /
       `uses.shared.entia` are now `imports.entia` / `imports.shared.entia`,

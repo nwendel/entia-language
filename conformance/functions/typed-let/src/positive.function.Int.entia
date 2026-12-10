@@ -1,0 +1,7 @@
+function positive(n: Int): Int {
+    if n > 0 {
+        let p: PositiveInt := n
+        return p * 2
+    }
+    return 1
+}

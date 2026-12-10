@@ -778,13 +778,16 @@ impl ValueExpr {
 /// A statement of a function body (SPEC.md §7.17.2).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Statement {
+    /// `let name := value`, or `let name: Type := value` (X17).
     Let {
         name: Name,
+        ty: Option<TypeRef>,
         value: ValueExpr,
     },
     /// `var name := value`: a name that can be assigned again.
     Var {
         name: Name,
+        ty: Option<TypeRef>,
         value: ValueExpr,
     },
     /// `name := value`.
@@ -1484,20 +1487,27 @@ impl Lower<'_> {
                         .skip(usize::from(var))
                         .map(|t| self.token_name(&t))
                         .collect();
+                    let ty = match child.children().find(|n| n.kind() == SyntaxKind::Type) {
+                        Some(n) => Some(self.type_ref(&n)?),
+                        None => None,
+                    };
                     let mut values = child
                         .children()
+                        .filter(|n| n.kind() != SyntaxKind::Type)
                         .map(|n| self.value_expr(&n))
                         .collect::<Option<Vec<_>>>()?;
-                    if names.len() != values.len() {
+                    if names.len() != values.len() || (ty.is_some() && names.len() != 1) {
                         return None;
                     }
                     out.push(match (names.len(), var) {
                         (1, true) => Statement::Var {
                             name: names.pop()?,
+                            ty,
                             value: values.pop()?,
                         },
                         (1, false) => Statement::Let {
                             name: names.pop()?,
+                            ty,
                             value: values.pop()?,
                         },
                         _ => Statement::LetMany { names, values, var },

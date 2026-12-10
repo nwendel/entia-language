@@ -1,0 +1,3 @@
+function demo(): Int {
+    return total([1]) + positive(3)
+}

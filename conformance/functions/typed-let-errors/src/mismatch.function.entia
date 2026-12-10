@@ -1,0 +1,4 @@
+function mismatch(): Int {
+    let flag: Bool := 1
+    return 1
+}

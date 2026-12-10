@@ -1,0 +1,4 @@
+function unknown(): Int {
+    let p: Positive := 1
+    return 1
+}

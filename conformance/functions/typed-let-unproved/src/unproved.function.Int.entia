@@ -1,0 +1,4 @@
+function unproved(n: Int): Int {
+    let p: PositiveInt := n
+    return p
+}

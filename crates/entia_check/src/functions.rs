@@ -316,7 +316,7 @@ fn sibling_note(s: &Siblings) -> String {
     let base = ty_text(&s.base);
     format!(
         "; `{}` and `{}` are different refinements of `{base}`, and neither refines the \
-         other; to use one as the other, pass it to a parameter of type `{base}`",
+         other; to use one as the other, view it as `{base}` first: `let name: {base} := ...`",
         ty_text(&s.found),
         ty_text(&s.expected),
     )
@@ -2084,8 +2084,23 @@ impl<'a> Checker<'a> {
                         })(),
                     );
                 }
-                Statement::Let { name, value } | Statement::Var { name, value } => {
-                    let typed = self.expr(cx, scope, value, Expect::Free);
+                Statement::Let { name, ty, value } | Statement::Var { name, ty, value } => {
+                    // With its type written, the place says the type
+                    // (SPEC.md §7.17.2, X17).
+                    let declared = ty.as_ref().map(|ty| {
+                        self.type_ref(scope.path, ty);
+                        self.resolve(ty)
+                    });
+                    let typed = match &declared {
+                        None => self.expr(cx, scope, value, Expect::Free),
+                        Some(Some(ty)) => self.expr(cx, scope, value, Expect::Type(ty)),
+                        Some(None) => self.expr(cx, scope, value, Expect::Unknown),
+                    };
+                    // A name of a type that did not resolve has no type.
+                    let typed = match declared {
+                        Some(None) => Typed::failed(),
+                        _ => typed,
+                    };
                     self.fresh_name(scope, first, name);
                     // A let that repeats a name is still in scope under its
                     // slot, so that later lets keep their slots.

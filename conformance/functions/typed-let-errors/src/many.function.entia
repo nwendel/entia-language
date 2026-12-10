@@ -1,0 +1,4 @@
+function many(): Int {
+    let a: Int, b := 1, 2
+    return a
+}

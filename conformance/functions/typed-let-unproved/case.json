@@ -1,0 +1,23 @@
+{
+  "milestone": "X17",
+  "spec": [
+    "7.17.2",
+    "7.23.3"
+  ],
+  "description": "A let or var of a refinement type is an obligation of its rules, at the let and at every later assignment of the var: `E0310` where a rule can be false.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "reassign.function.entia",
+      "line": 3,
+      "column": 10
+    },
+    {
+      "code": "E0310",
+      "file": "unproved.function.Int.entia",
+      "line": 2,
+      "column": 27
+    }
+  ]
+}

@@ -1,0 +1,20 @@
+{
+  "milestone": "X17",
+  "spec": [
+    "7.17.2"
+  ],
+  "description": "`let name: Type := expression` and `var name: Type := expression` give the name that type, and the expression's place says it: an empty list, `none`, and a base that becomes a refinement where its rules are proved.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "demo",
+      "trace": false,
+      "output": {
+        "function": "demo",
+        "result": "ok",
+        "value": 10
+      }
+    }
+  ]
+}

@@ -2252,8 +2252,17 @@ fn function_block(p: &mut Parser<'_>) -> bool {
 
 /// `a := x` or `a, b := x, y`: as many expressions as names (SPEC.md
 /// §7.17.2).
-fn names_and_values(p: &mut Parser<'_>) {
+fn names_and_values(p: &mut Parser<'_>, declares: bool) {
     p.expect_name(NameClass::Lower);
+    // `let name: Type := expression`: one name, with its type (SPEC.md
+    // §7.17.2, X17).
+    if declares && !p.failed() && p.at(TokenKind::Colon) {
+        p.bump();
+        type_ref(p);
+        p.expect_fill();
+        value_expr(p);
+        return;
+    }
     let mut names = 1;
     while !p.failed() && p.peek_kind() == Some(TokenKind::Comma) {
         p.bump();
@@ -2287,7 +2296,7 @@ fn function_member(p: &mut Parser<'_>) -> SyntaxKind {
     // `var name := expression`: a name that can be assigned again.
     if p.at_marker("var") && p.nth_kind(1) == Some(TokenKind::LowerName) {
         p.bump();
-        names_and_values(p);
+        names_and_values(p, true);
         return SyntaxKind::FunctionVar;
     }
     // `name := expression`: a new value for a `var`. Several at once are
@@ -2298,12 +2307,12 @@ fn function_member(p: &mut Parser<'_>) -> SyntaxKind {
             Some(TokenKind::ColonEquals | TokenKind::Comma)
         )
     {
-        names_and_values(p);
+        names_and_values(p, false);
         return SyntaxKind::FunctionAssign;
     }
     if p.at_keyword(Keyword::Let) {
         p.bump();
-        names_and_values(p);
+        names_and_values(p, true);
         return SyntaxKind::FunctionLet;
     }
     // `return expression` (SPEC.md §7.17.2).

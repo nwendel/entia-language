@@ -1,10 +1,11 @@
 {
-  "milestone": "X16",
+  "milestone": "X17",
   "spec": [
     "7.23.3",
-    "7.23.4"
+    "7.23.4",
+    "7.17.2"
   ],
-  "description": "A refinement mixes with everything up its own chain, both ways; siblings mix on purpose through a parameter of the base they share, and what comes back becomes the other sibling where its rules are proved. Arithmetic of siblings stays allowed.",
+  "description": "A refinement mixes with everything up its own chain, both ways; siblings mix on purpose through a typed `let` or a parameter of the base they share, and what comes back becomes the other sibling where its rules are proved. Arithmetic of siblings stays allowed.",
   "verdict": "accepted",
   "diagnostics": [],
   "run": [

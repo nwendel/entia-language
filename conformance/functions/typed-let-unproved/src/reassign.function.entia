@@ -1,0 +1,5 @@
+function reassign(): Int {
+    var n: PositiveInt := 1
+    n := 0
+    return n
+}

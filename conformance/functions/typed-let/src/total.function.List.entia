@@ -1,0 +1,11 @@
+function total(counts: List<Int>): Int {
+    let empty: List<Int> := []
+    var sum: Int := 0
+    for each k in 0 to 2 {
+        sum := sum + k
+    }
+    if counts = empty {
+        return sum
+    }
+    return sum + 1
+}

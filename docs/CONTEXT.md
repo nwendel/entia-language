@@ -1515,8 +1515,10 @@ Claude's picks (mechanics, each cheap to change):
   parameter of the shared base (`sameText(a: TrimmedNotEmptyString, b:
   TrimmedNotEmptyString)`). A shorter way: Niklas picked a typed `let
   other: TrimmedNotEmptyString := id` over `id as TrimmedNotEmptyString`
-  ("i expect this to be rare anyway"); it comes next, as its own
-  milestone. Arithmetic of siblings stays allowed (`net + tax`). Generic calls
+  ("i expect this to be rare anyway"); built in X17: `let name: Type :=
+  expression` and `var name: Type := expression` in functions, one name
+  only, the place says the type (so `[]`, `none` and refinement
+  obligations work there too). Commands keep untyped lets. Arithmetic of siblings stays allowed (`net + tax`). Generic calls
   already behaved this way (`largest(quantity, age)` binds `Item` to the
   first and rejects the second).
 

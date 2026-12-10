@@ -1,0 +1,4 @@
+function sameAccount(name: UserName, id: ExternalId): Bool {
+    let text: TrimmedNotEmptyString := id
+    return name = text
+}
