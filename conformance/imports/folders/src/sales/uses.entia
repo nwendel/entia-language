@@ -4,4 +4,6 @@ use pricing {
     operator "+"(Price, Price)
 }
 
-use standard value Int
+use standard {
+    value Int
+}

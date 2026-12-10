@@ -16,14 +16,14 @@
     {
       "code": "E0265",
       "file": "shop/deep/uses.entia",
-      "line": 1,
-      "column": 14
+      "line": 2,
+      "column": 5
     },
     {
       "code": "E0265",
       "file": "shop/uses.shared.entia",
-      "line": 1,
-      "column": 14
+      "line": 2,
+      "column": 5
     }
   ]
 }

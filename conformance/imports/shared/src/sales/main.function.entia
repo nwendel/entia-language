@@ -1,4 +1,6 @@
-use sales.pricing function price(Order)
+use sales.pricing {
+    function price(Order)
+}
 
 function main(): Int {
     let order := Order {

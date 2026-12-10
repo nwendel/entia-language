@@ -1,1 +1,3 @@
-use money value Money
+use money {
+    value Money
+}

@@ -1,1 +1,3 @@
-use standard operator "implies"(Bool, Bool)
+use standard {
+    operator "implies"(Bool, Bool)
+}

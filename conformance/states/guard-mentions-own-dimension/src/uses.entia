@@ -1,1 +1,3 @@
-use standard operator "and"(Bool, Bool)
+use standard {
+    operator "and"(Bool, Bool)
+}

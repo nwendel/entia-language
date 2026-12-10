@@ -1,4 +1,6 @@
-use sales value Order
+use sales {
+    value Order
+}
 
 use standard {
     value Int

@@ -665,8 +665,8 @@ impl Parser<'_> {
         self.finish_node();
     }
 
-    /// `use folder entry` or `use folder { entries }`, one entry per line
-    /// (SPEC.md §1.5.1). The folder's names are `lowerName`s joined by
+    /// `use folder { entries }`, one entry per line, also for a single
+    /// entry (SPEC.md §1.5.1). The folder's names are `lowerName`s joined by
     /// `.`; an entry is a concept and a name, and for a function or an
     /// operator the types of its parameters: `operator "+"(Int, Int)`.
     fn use_decl(&mut self) {
@@ -692,11 +692,9 @@ impl Parser<'_> {
                 if self.expect(TokenKind::RightBrace, "`}`") {
                     open = false;
                 }
-            } else if self.peek().is_some_and(|t| t.span.start.line == line) {
-                self.use_entry();
             } else {
                 self.error_unexpected(
-                    "what to import on the same line, as in `use standard value Int`, or `{`",
+                    "`{` and what to import, one entry per line, as in `use standard {` / `value Int` / `}`",
                 );
             }
         }

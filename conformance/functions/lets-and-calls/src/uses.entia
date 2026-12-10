@@ -1,4 +1,6 @@
-use math function square(Int)
+use math {
+    function square(Int)
+}
 
 use standard {
     value Int

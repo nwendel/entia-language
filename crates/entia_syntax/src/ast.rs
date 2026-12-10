@@ -924,9 +924,8 @@ pub struct SourceFile {
     pub uses: Vec<Use>,
 }
 
-/// One import: `value Int` of `use standard value Int`, or
-/// `operator "+"(Int, Int)` of `use standard { operator "+"(Int, Int) }`
-/// (SPEC.md §1.5.1). It names one declaration, as its file name does.
+/// One import: `operator "+"(Int, Int)` of `use standard {
+/// operator "+"(Int, Int) }` (SPEC.md §1.5.1). It names one declaration, as its file name does.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Use {
     /// The folder's names: `sales`, `pricing` of `sales.pricing`.
@@ -941,8 +940,7 @@ pub struct Use {
     pub params: Option<Vec<Name>>,
     /// The whole entry, from its concept to its end.
     pub span: Span,
-    /// What removing this import removes: the whole `use` line for a
-    /// single entry, else the entry's line in its block.
+    /// What removing this import removes: the entry's line in its block.
     pub removal: Span,
 }
 
@@ -1120,13 +1118,14 @@ impl Lower<'_> {
             },
             span: self.index.span(t.text_range()),
         };
-        let line = |first: Span, last: Span| Span {
+        // An entry's line in its block.
+        let line = |span: Span| Span {
             start: entia_diagnostics::Position {
-                line: first.start.line,
+                line: span.start.line,
                 column: 1,
             },
             end: entia_diagnostics::Position {
-                line: last.end.line + 1,
+                line: span.end.line + 1,
                 column: 1,
             },
         };
@@ -1139,26 +1138,7 @@ impl Lower<'_> {
             .children()
             .filter(|n| n.kind() == SyntaxKind::UseEntry)
             .collect();
-        let block = significant(node)
-            .iter()
-            .any(|t| t.kind() == SyntaxKind::LeftBrace);
         let token_span = |t: &SyntaxToken| self.index.span(t.text_range());
-        let whole = match (
-            node.descendants_with_tokens()
-                .filter_map(|e| e.into_token())
-                .find(|t| !t.kind().is_trivia()),
-            node.descendants_with_tokens()
-                .filter_map(|e| e.into_token())
-                .filter(|t| !t.kind().is_trivia())
-                .last(),
-        ) {
-            (Some(first), Some(last)) => Span {
-                start: token_span(&first).start,
-                end: token_span(&last).end,
-            },
-            _ => return Vec::new(),
-        };
-
         entries
             .iter()
             .filter_map(|entry| {
@@ -1182,11 +1162,7 @@ impl Lower<'_> {
                     name: name_of(name),
                     params,
                     span,
-                    removal: if block {
-                        line(span, span)
-                    } else {
-                        line(whole, whole)
-                    },
+                    removal: line(span),
                 })
             })
             .collect()

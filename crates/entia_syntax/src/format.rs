@@ -109,9 +109,8 @@ impl Writer {
     }
 }
 
-/// The `use` lines of a file: one line for a single entry of a folder,
-/// a block for several; folders and entries sorted, each entry once
-/// (SPEC.md §8.2).
+/// The `use` lines of a file: one block per folder, also for a single
+/// entry; folders and entries sorted, each entry once (SPEC.md §8.2).
 fn write_uses(out: &mut Writer, uses: &[SyntaxNode]) {
     use std::collections::{BTreeMap, BTreeSet};
     let mut groups: BTreeMap<String, BTreeSet<(usize, String, String)>> = BTreeMap::new();
@@ -148,26 +147,20 @@ fn write_uses(out: &mut Writer, uses: &[SyntaxNode]) {
             entry.insert((concept_rank(concept.text()), name.text().to_string(), text));
         }
     }
-    let mut previous_block: Option<bool> = None;
+    let mut first = true;
     for (folder, entries) in groups {
         if entries.is_empty() {
             continue;
         }
-        let block = entries.len() > 1;
-        if previous_block.is_some_and(|p| p || block) {
+        if !first {
             out.blank();
         }
-        if block {
-            out.line(0, format!("use {folder} {{"));
-            for (_, _, text) in entries {
-                out.line(1, text);
-            }
-            out.line(0, "}");
-        } else {
-            let (_, _, text) = entries.into_iter().next().expect("one entry");
-            out.line(0, format!("use {folder} {text}"));
+        first = false;
+        out.line(0, format!("use {folder} {{"));
+        for (_, _, text) in entries {
+            out.line(1, text);
         }
-        previous_block = Some(block);
+        out.line(0, "}");
     }
 }
 

@@ -161,8 +161,8 @@ Changed by Niklas later on 2026-12-09 (X14), replacing "import by name":
   }
   ```
 
-  No more "a name brings all its overloads". `E0262` names the exact line
-  to add (`use standard operator "+"(Int, Int)`).
+  No more "a name brings all its overloads". `E0262` names the exact entry
+  to add (`operator "+"(Int, Int)`).
 - **`uses.shared.entia`** (Niklas picked the name so it sorts next to
   `uses.entia`): its imports count for its folder and every folder below
   it; `uses.entia` stays "this folder only". Typically the root folder's
@@ -170,8 +170,9 @@ Changed by Niklas later on 2026-12-09 (X14), replacing "import by name":
   declaration imported in two places one file sees is `E0265`.
 
 Our mechanics picks for X14:
-- One entry on its own line is `use inventory aggregate StockItem`
-  (folder, then the entry as in a block); several are a block.
+- A `use` is always a block, also for one entry (Niklas, 2026-12-10:
+  "one consistent way to write uses"): `use inventory {` / `aggregate
+  StockItem` / `}`. A one-line `use folder entry` is a syntax error.
 - Concept words: `value`, `shape`, `entity`, `aggregate`, `type` (an
   `intrinsic type`: `List`, `Option`), `function`, `operator`. Parameter
   types by name alone, as in file names (`List`, a stand-in like `Item`);

@@ -104,10 +104,12 @@ even the standard library (§7.21).
 
 1.5.1 **`use`.** An import names a folder and one declaration in it. The
 folder is written from the program's root folder, its names joined by
-`.`: `use sales.pricing value Discount` imports the value `Discount` from
-the folder `sales/pricing`. The first name of a folder is a top folder of
-the program or the name of a library (§1.5.5); there is no relative form.
-Several declarations of one folder are one block, one entry per line:
+`.`, then a block of entries, one per line: `use sales.pricing { value
+Discount }` imports the value `Discount` from the folder `sales/pricing`.
+The first name of a folder is a top folder of the program or the name of
+a library (§1.5.5); there is no relative form. A `use` is always a block,
+also for one entry (decided 2026-12-10), so there is one way to write it
+and a second entry is one more line:
 
 ```entia
 use standard {
@@ -119,7 +121,9 @@ use standard {
     operator "<="(Int, Int)
 }
 
-use inventory aggregate StockItem
+use inventory {
+    aggregate StockItem
+}
 ```
 
 An entry is written as the declaration starts: its concept (`value`,
@@ -168,9 +172,11 @@ need no import. There is no renaming.
 1.5.4 **Checks.**
 - A use of a declaration of another folder or of a library that its file
   does not import is `E0262 not-imported`, at the name (at the operator
-  for an operator), once per declaration and file. Its `expected` is the
-  exact line to add, `use standard operator "+"(Int, Int)`, and its `fix`
-  adds that line at the top of the file.
+  for an operator), once per declaration and file. Its message names the
+  exact entry to add (`operator "+"(Int, Int)`), its `expected` is the
+  block that imports it as the formatter writes it (`use standard {`,
+  `    operator "+"(Int, Int)`, `}`), and its `fix` adds that block at the
+  top of the file (the formatter merges blocks of one folder).
 - An import that nothing in its scope uses is `E0263 unused-import`, at
   the entry; the `fix` removes it. For a `uses.shared.entia` its scope is
   its folder and every folder below it. Checked only in a program with no
@@ -188,7 +194,7 @@ need no import. There is no renaming.
 
 1.5.5 **Libraries.** A program's libraries are the folders of
 `.entia/libraries/` in its root folder; each library's folder name is the
-first name of its imports (`use standard value Int`). Files under
+first name of its imports (`use standard { value Int }`). Files under
 `.entia/` are not files of the program. A library name and a top folder
 of the program never meet, since a program's folder names cannot start
 with `.`. Today the one library is `standard` (§7.21): the `entia` tool
@@ -272,8 +278,7 @@ spaces never matter.
 ```ebnf
 file          = { use_line } declaration
               | { use_line } ;          (* uses.entia, uses.shared.entia, X13, §1.5 *)
-use_line      = "use" folder use_entry
-              | "use" folder "{" { use_entry NL } "}" ;
+use_line      = "use" folder "{" { use_entry NL } "}" ;        (* always a block, 2026-12-10 *)
 folder        = lowerName { "." lowerName } ;
 use_entry     = ( "value" | "shape" | "entity" | "aggregate" | "type" ) UpperName
               | "function" lowerName "(" [ UpperName { "," UpperName } ] ")"
@@ -1769,7 +1774,7 @@ program (§1.3.1, §7.20.2): `Int.value.entia`, `List.type.entia`,
 `plus.operator.Int.Int.entia`, `length.function.String.entia`. The files are part of the `entia` tool,
 which writes them into a program's `.entia/libraries/standard` (§1.5.5).
 Like any other declaration, a program sees what it imports: `use
-standard value Int`, `use standard operator "+"(Int, Int)` (§1.5).
+standard { value Int }`, `operator "+"(Int, Int)` in such a block (§1.5).
 
 7.21.1 **`intrinsic`.** A declaration that begins with the word
 `intrinsic` is provided by the compiler. It states the name and, for an
@@ -2278,13 +2283,13 @@ errors.
 8.2 Layout rules:
 
 - `use` lines come first, one blank line before the declaration. The
-  entries of one folder are merged: one entry is written on the line
-  `use folder value Money`, several are a block `use folder {` with one
-  entry per line and `}`. Folders are sorted by their characters; entries
+  entries of one folder are merged into one block `use folder {` with one
+  entry per line and `}`, also for a single entry. Folders are sorted by
+  their characters; entries
   by concept (`type`, `value`, `shape`, `entity`, `aggregate`, `function`,
   `operator`), then by name and parameter types; each entry once, its
-  parameter types written `(A, B)`. A block has a blank line before and
-  after it. Comments between `use` lines move before the declaration
+  parameter types written `(A, B)`. Blocks are separated by a blank
+  line. Comments between `use` lines move before the declaration
   (X13, §1.5).
 - Four-space indentation per brace level; `\n` line endings; no trailing
   whitespace; the file ends with exactly one newline.

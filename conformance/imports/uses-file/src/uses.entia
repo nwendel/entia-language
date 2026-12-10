@@ -1,4 +1,6 @@
-use standard value Int
+use standard {
+    value Int
+}
 
 value Money {
     cents: Int

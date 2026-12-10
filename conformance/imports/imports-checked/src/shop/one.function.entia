@@ -1,4 +1,6 @@
-use standard value Int
+use standard {
+    value Int
+}
 
 function one(): Int {
     return 1

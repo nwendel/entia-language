@@ -450,9 +450,10 @@ yet; one milestone each:
 - [x] X14 Imports name one declaration (2026-12-09; SPEC §1.5, CONTEXT
       "Imports"): an entry is the concept, the name and for functions and
       operators the parameter types (`operator "+"(Int, Int)`), mapping
-      one-to-one to a file name; `use folder entry` or a block;
+      one-to-one to a file name; always a block `use folder { ... }`, also
+      for one entry (2026-12-10);
       `uses.shared.entia` counts for its folder and every folder below;
-      `E0262` names the exact line to add; `E0264` suggests the declaration
+      `E0262` names the exact entry and block to add; `E0264` suggests the declaration
       of that name. The checker now records which standard operator each
       use picked (intrinsic, written in Entia, or written once for a
       shape). Front end only, no new Lean obligation. Every case, example

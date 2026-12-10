@@ -156,9 +156,15 @@ impl Target {
         entry_text(&self.concept, &self.name, params.as_deref())
     }
 
-    /// `use standard operator "+"(Int, Int)`.
-    fn line(&self) -> String {
-        format!("use {} {}", self.origin, self.entry())
+    /// The `use` block that imports it, as the formatter writes it:
+    /// `use standard {` / `    operator "+"(Int, Int)` / `}`.
+    fn block(&self) -> String {
+        format!("use {} {{\n    {}\n}}", self.origin, self.entry())
+    }
+
+    /// `operator "+"(Int, Int) of standard`.
+    fn named(&self) -> String {
+        format!("{} of {}", self.entry(), self.origin)
     }
 
     fn of_use(entry: &Use) -> Target {
@@ -615,7 +621,7 @@ pub fn check(
                         format!("`{}` of `{folder}` is imported already", target.entry()),
                     )
                     .with_expected("each declaration imported once")
-                    .with_found(target.line())
+                    .with_found(target.named())
                     .with_fix(remove_fix(entry)),
                 );
                 import.used.set(true);
@@ -698,7 +704,7 @@ pub fn check(
                 continue;
             }
             let entry = target.entry();
-            let line = target.line();
+            let block = target.block();
             let mut diagnostic = Diagnostic::new(
                 Code::NotImported,
                 path,
@@ -710,20 +716,21 @@ pub fn check(
                     )
                 } else {
                     format!(
-                        "`{entry}` of `{}` is not imported; add `{line}`",
-                        target.origin
+                        "`{entry}` of `{origin}` is not imported; add `{entry}` to a `use {origin} {{ }}` \
+                         block (in the folder's uses.entia, or at the top of this file)",
+                        origin = target.origin
                     )
                 },
             )
-            .with_expected(line.clone())
+            .with_expected(block.clone())
             .with_found(entry.clone());
             if !target.origin.is_empty() {
                 let start = Position { line: 1, column: 1 };
                 diagnostic = diagnostic.with_fix(Some(Fix {
-                    title: format!("add `{line}`"),
+                    title: format!("add `{entry}` of `{}`", target.origin),
                     edits: vec![Edit {
                         span: Span { start, end: start },
-                        text: format!("{line}\n"),
+                        text: format!("{block}\n"),
                     }],
                 }));
             }
@@ -760,7 +767,7 @@ pub fn check(
                     ),
                 )
                 .with_expected("an import that is used")
-                .with_found(target.line())
+                .with_found(target.named())
                 .with_fix(remove_fix(entry)),
             );
         }

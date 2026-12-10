@@ -1,1 +1,3 @@
-use standard value Int
+use standard {
+    value Int
+}

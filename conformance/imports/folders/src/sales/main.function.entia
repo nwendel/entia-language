@@ -1,4 +1,6 @@
-use standard operator "+"(Int, Int)
+use standard {
+    operator "+"(Int, Int)
+}
 
 function main(): Int {
     let first := Order {

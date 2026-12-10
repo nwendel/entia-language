@@ -1,1 +1,3 @@
-use standard value Decimal
+use standard {
+    value Decimal
+}

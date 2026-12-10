@@ -1,5 +1,10 @@
-use stndard value Int
-use standard value Strin
+use stndard {
+    value Int
+}
+
+use standard {
+    value Strin
+}
 
 use standard {
     value Int

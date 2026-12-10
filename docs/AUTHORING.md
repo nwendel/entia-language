@@ -36,15 +36,17 @@ with the milestone that implements it.
       operator "="(Item, Item)
   }
 
-  use inventory aggregate StockItem
+  use inventory {
+      aggregate StockItem
+  }
   ```
 
   `operator "+"(Int, Int)` does not bring `+` for `Decimal`; `=` and `<>`
   are written once for every value (`operator "="(Item, Item)`). An
   aggregate brings its actions. Literals (`1`, `"a"`, `true`, `none`,
   `[...]`) and words such as `if` and `is` need nothing. A missing import
-  is `E0262`; its `expected` is the exact line to add (`use standard
-  operator "+"(Int, Int)`); put it in the folder's `uses.entia`, or the
+  is `E0262`; its message names the exact entry to add (`operator
+  "+"(Int, Int)`) and its `expected` the block; put it in the folder's `uses.entia`, or the
   root's `uses.shared.entia` for something every folder uses. An unused
   import is `E0263` (its `fix` removes
   it); an unknown one `E0264`, a repeated one `E0265`. The root folder's

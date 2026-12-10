@@ -186,7 +186,7 @@ pub enum SyntaxKind {
     ValueLiteral,
     /// `(a)` in an expression of SPEC.md §7.17.3.
     GroupExpr,
-    /// `use folder value Name` or `use folder { entries }` (SPEC.md §1.5).
+    /// `use folder { entries }` (SPEC.md §1.5).
     UseDecl,
     /// One entry of a `use` line: `operator "+"(Int, Int)` (SPEC.md §1.5.1).
     UseEntry,

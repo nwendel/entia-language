@@ -1,1 +1,3 @@
-use standard value Bool
+use standard {
+    value Bool
+}
