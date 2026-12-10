@@ -1,0 +1,10 @@
+function proved(sized: Sized): Guess {
+    when sized {
+        is Small {
+            return sized.number
+        }
+        is Large {
+            return 50
+        }
+    }
+}

@@ -423,6 +423,8 @@ impl Gen<'_> {
         match ty {
             Ty::Int => f.op(self.import(IMPORT_INT)),
             Ty::Bool => f.op(self.import(IMPORT_BOOL)),
+            // A choice is not in an aggregate (SPEC.md §7.29.3).
+            Ty::Choice(_) => unreachable!("a store holds no choice"),
             Ty::Decimal | Ty::String | Ty::Date | Ty::Instant => {
                 f.op(self.import(IMPORT_TEXT));
                 f.op(I::Call(self.mem_in_fn()));

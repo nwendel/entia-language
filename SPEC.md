@@ -2794,8 +2794,7 @@ decimal is read back as itself (`readInt_decimal`, `toInt_decimal`).
 gives that number (`toInt_guarded`) and that after `is none` was false the
 name is what the option holds (`isNone_some`, `isNone_none`).
 
-7.27.7 **Not yet.** A test for a choice (`when x is Card`, PLAN X11) and
-the proof that every case is handled; `is none` on a field (`order.note is
+7.27.7 **Not yet.** (Choices and `when` came in C1, §7.29.) `is none` on a field (`order.note is
 none`) or on any expression; a way to say why text is not a number;
 other conversions of text (`Decimal`, `Bool`, dates).
 
@@ -3012,6 +3011,166 @@ place for the file; optimistic concurrency; making entities in a command
 (`OrderLine.create(...)` as an argument); a command named `memory`, which
 the module's exported memory already uses.
 
+7.29 **Choices (decided 2026-12-10, C1; PLAN X11 choices).** A **choice** is a value that
+holds exactly one of several other values, its **cases**. Discussed with
+Niklas in the thread "Add choices with exhaustive match". Decided by
+Niklas: each case is a value of its own, in its own file, and the choice
+lists them with `is ... or ...` ("we start with A since it is less work",
+over cases written inside a `choice Hint { ... }` block, which may be
+added on top later; his worry was that every case name is a name of the
+whole program). Code branches on a choice with a `when` block that names
+every case, and a missing case is a build error (Claude's recommendation;
+Niklas said "continue" with it on the table). The word **choice** is the
+docs' word; no keyword `choice` exists. The rest of this section is
+Claude's choices (mechanics).
+
+```entia
+// TooLow.value.entia
+value TooLow
+
+// Hint.value.entia
+value Hint is TooLow or TooHigh or Right
+
+// hintFor.function.Guess.Guess.entia
+function hintFor(guess: Guess, secret: Guess): Hint {
+    if guess < secret {
+        return TooLow
+    } else if guess > secret {
+        return TooHigh
+    }
+    return Right
+}
+
+// in a command
+let hint := hintFor(guess, secret)
+when hint {
+    is TooLow {
+        Console.write("Higher.")
+    }
+    is TooHigh {
+        Console.write("Lower.")
+    }
+    is Right {
+        Console.write("Right!")
+        return
+    }
+}
+```
+
+7.29.1 **A value without fields.** `value Name` with nothing after the
+name declares a value that has no fields and no invariants; `value Name
+{ }` means the same, and `entia format` writes `value Name`. Such a value
+is written as an expression by its name alone (`TooLow`), and `TooLow { }`
+means the same. A name that starts with a capital letter followed by `{`
+is a value written `Name { field := ... }` only when the `{` is followed
+by `}` or by `name :=`; otherwise the `{` opens a block, so `if hint =
+Right {` reads `Right` as the value. All values without fields of one type
+are equal.
+
+7.29.2 **The declaration.** `value Name is A or B or ...` declares the
+choice `Name`, with the cases in the order written. A choice has no body:
+no fields, no invariants, no braces. Each case is the name of a value
+declared with `value` (with fields or without) or one of the built-in
+types `Bool`, `Int`, `Decimal`, `String`, `Date` and `Instant`. It is
+`E0281 invalid-choice` (at the case, or at the name for the first rule):
+
+- a choice with fewer than two cases;
+- a case named twice;
+- a case that is a refinement (§7.23), a choice, a shape, an entity, an
+  aggregate, a `List`, an `Option` or a generic's type parameter;
+- the choice itself as a case.
+
+A case that is not declared is `E0201` as for any type, and a case must be
+imported like any type (§7.21). Importing the choice (`value Hint`) does
+not import its cases; code that names a case (a value without fields, a
+`Name { }`, an `is` in a `when`) imports it.
+
+7.29.3 **Where a choice is used.** A choice is a value: it is a type of a
+field of a value, of a parameter or the result of a function, of a `let`
+or `var`, of an element of a `List` or of an `Option`, and of a generic's
+type argument limited to `Type` or `Value`. In an aggregate or an entity,
+as a field or in a state, it is reserved (`E0900`, construct `choice in an
+aggregate`); so is a parameter of a command (`command parameter of type
+T`, §7.26.4).
+
+7.29.4 **A case where its choice is expected.** An expression whose type
+is a case of a choice may be given where that choice is expected: a
+`return` of a function with that result, a typed `let` or `var`, an
+assignment to a `var` of the choice, an argument, a field of a value, an
+element of a list of the choice. It becomes the choice holding that case.
+Nothing else turns into a choice: `let hint := TooLow` has the type
+`TooLow`. A value of a refinement of a built-in case, or of a value case,
+fits as that case (`let parsed: ParsedNumber := guess` with `guess:
+Guess` and a case `Int`). `=` and `<>` compare two values of one choice:
+equal when they hold the same case and those values are equal.
+
+7.29.5 **`when`.** In the body of a function or of a command with
+effects:
+
+```
+when name {
+    is Case {
+        statements
+    }
+    ...
+}
+```
+
+- `name` is a parameter, a `let` or a loop's name whose type is a choice
+  (`E0282 when-needs-a-choice`, at the name, for another type). A `var` is
+  reserved (`E0900`, construct `when on a var`), since its value can change
+  in a block, and so is anything but a name (`E0900`, construct `when on
+  an expression`).
+- Each `is` names one case of that choice by the name it is declared
+  with (`E0283 not-a-case`, at the name, for a type that is not one of its
+  cases, and for a case named a second time). The order is free.
+- Every case is named: a missing one is `E0284 missing-case` at `when`,
+  naming the cases that are missing, in declaration order. There is no
+  `else`.
+- Inside the block of `is Case`, `name` has the type `Case` and is the
+  value the choice holds, so `hint.text` reads a field of a case with
+  fields.
+- Exactly one block runs. A `when` returns (§7.17.2) when every block
+  returns; what follows a `when` runs when the block that ran did not
+  return.
+- `when` is a statement, not an expression. It is not part of an action
+  or a constructor.
+
+7.29.6 **When the program runs** a choice is its case's index (counted
+from 0 in the order of the declaration) and the case's value. `entia run`
+writes a choice as a JSON object with one member, named by the case:
+`{"TooLow":{}}`, `{"Int":5}`. Equality compares the index and then the
+values.
+
+7.29.7 **Proofs.** In the proofs (§7.19.3) a choice is its index, which
+is at least 0 and below the number of cases, and a value for every case,
+of which only the one at the index is meant; a valid choice is one whose
+case at the index is valid. Inside the block of `is Case`, the index is
+that case's, as a fact of the path. The invariants of a case are proved
+where its value is made, as for any value.
+
+7.29.8 **The run form, Core and Lean.** The run form (§11.3) lists the
+choices in `choices` (`{ "name", "cases": [Ty] }`, in path order) and has
+the type `{ "choice": "Hint" }`, the expressions `Case (choice, case, of)`
+(the choice holding `of` as case `case`) and `CaseOf (of, case)` (what the
+choice holds, where a `when` told that it holds that case), and the
+statement `Match (of, arms)` with one block per case, in the order of the
+declaration. `proofs/Entia/Core/Expr.lean` gives them their meaning
+(the value `.case index v`), and proves that `Match` on a value made by
+`Case` runs the arm of its case (`match_case`) and that `CaseOf` in that
+arm is the value (`caseOf_case`). The model checker and the external
+executor read them as the rest of the run form.
+
+7.29.9 **Not yet.** A test of one case as an expression (`if hint is Right
+{ }`); inline choices without a name (`Int or NotANumber` as a type, which
+would make two such types with the same cases the same type); `value
+None` in place of `Option` (`String or None`); cases written inside the
+choice (`choice Hint { TooLow TooHigh Right }`, `Hint.TooLow`); a choice
+in an aggregate or an entity, and of entities in owned lists (waits for
+the entity parity work); `when` on a `var`, a field or any expression;
+a refinement as a case; reading a choice from outside (a command
+parameter, a store).
+
 ## 8. Formatting
 
 8.1 `entia format [<path>...]` rewrites each `.entia` file (directories are
@@ -3166,7 +3325,9 @@ migration` (§13.2). U1 reserves `effect declared by a program`
 (§7.26.1), `operation inside an expression`, `aggregates in a command with
 effects` and `command parameter of type T` (§7.26.4); `command parameters`
 now means parameters of a command without a `uses` block. U2 reserves
-`is none on a var` and `is none on an expression` (§7.27.3).
+`is none on a var` and `is none on an expression` (§7.27.3). C1 reserves
+`when on a var`, `when on an expression` (§7.29.5) and `choice in an
+aggregate` (§7.29.3).
 Names
 declared by reserved concepts are not reported as unknown when used.
 
@@ -3321,6 +3482,10 @@ usage or I/O errors.
 | E0278 | answer-not-readable | 7.26.4 | retired in U2 |
 | E0279 | duplicate-effect | 7.26.3 | U1 |
 | E0280 | unused-effect | 7.26.3 | U1 |
+| E0281 | invalid-choice | 7.29.2 | C1 |
+| E0282 | when-needs-a-choice | 7.29.5 | C1 |
+| E0283 | not-a-case | 7.29.5 | C1 |
+| E0284 | missing-case | 7.29.5 | C1 |
 | E0300 | invariant-violated | 7.8 | E2 |
 | E0310 | rule-broken | 7.19.3 | X3 |
 | E0311 | cannot-prove | 7.19.3 | X3 |
@@ -3544,9 +3709,9 @@ Theorem statements (all proved; see `proofs/Entia/Core/StateGraph.lean` and
 
 11.3 **Run form (W1).** Core v3 leaves out the data that only execution
 needs. The **run form** adds it: `entia core <dir> --run` prints, for an
-accepted program, `{ "values", "entities", "aggregates", "commands",
-"functions", "effectCommands", "invariants" }` (`effectCommands` and
-`invariants` only when there are any) with
+accepted program, `{ "values", "choices", "entities", "aggregates", "commands",
+"functions", "effectCommands", "invariants" }` (`choices`, `effectCommands`
+and `invariants` only when there are any) with
 `values` and `entities` as in Core, and the shapes (§7.18) listed after
 the values, in path order, so that a ValueIndex can name one. It is what the code generator compiles
 (§12.5) and what the reference executor reads (§12.7). It is defined
@@ -3593,12 +3758,16 @@ Expr     ::= Bool b | Int n | Text s                    -- X1, §7.17; Text: Str
            | Remainder (left, right)                    -- U1, §7.26.7; called only with right > 0
            | IsInt Expr | ToInt Expr                    -- U2, §7.27.2; ToInt only where IsInt holds
            | IsNone Expr | Held Expr                    -- U2, §7.27.3-4; Held: what the option holds
+           | Case (choice : ChoiceIndex, case : CaseIndex, of : Expr)  -- C1, §7.29.4: the choice holding `of`
+           | CaseOf (of : Expr, case : CaseIndex)       -- C1, §7.29.5: what the choice holds, inside `is Case`
 Function ::= (name, params : [Field], result : Ty, requires : [(name, expr : Expr)], letTypes : [Ty], body : [FnStmt])
 FnStmt   ::= Let (slot : LetIndex, value : Expr)            -- X4, §7.17.2; slots are numbered in the order the lets, vars and loops are written; an assignment is a Let on the var's slot
            | For (slot : LetIndex, from, to : Expr, invariants : [(name, expr : Expr)], body : [FnStmt])   -- X5; invariants omitted when empty, not run
            | If (cond : Expr, then : [FnStmt], otherwise : [FnStmt])   -- `otherwise` is empty without an `else`
            | Return Expr
            | Write Expr | Ask (slot : LetIndex, question : Expr) | Stop   -- U1/U2, §7.26.4: only in a command with effects; Stop is `return` without a value
+           | Match (of : Expr, arms : [[FnStmt]])          -- C1, §7.29.5: one block per case, in the order of the choice's declaration
+Choice   ::= (name, cases : [Ty])                       -- C1, §7.29.8: listed in `choices`, in path order; a Ty may be { "choice": name }
 EffectCommand ::= (name, params : [BoundaryParam], uses : [Name], letTypes : [Ty], body : [FnStmt])   -- U1, §7.26
 BoundaryParam ::= (name, typeName, base : int | string | bool, rules : [(name, expr : Expr)])   -- §7.26.6: rules base-most refinement first; Param 0 is the value
 Invariant::= (value : ValueIndex, name, expr : Expr)   -- X3, §7.19.1; Param k is the value's field k

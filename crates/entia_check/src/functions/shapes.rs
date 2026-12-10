@@ -870,6 +870,7 @@ impl<'a> Checker<'a> {
             lets: Vec::new(),
             vars: Default::default(),
             known: Default::default(),
+            cases: Default::default(),
         };
         self.sites.clear();
         self.refine_sites.clear();

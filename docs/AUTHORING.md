@@ -736,6 +736,58 @@ function greeting(who: Named): String {
 - Inside the function the shape is read-only: read its fields, pass it
   on. No `with`, no `=`, no `Named { }`.
 
+## Choices: one of several values
+
+A **choice** holds exactly one of its cases (SPEC.md §7.29). Each case is a
+value of its own, in its own file; a value without fields has no braces:
+
+```
+// TooLow.value.entia
+value TooLow
+```
+
+```
+// Hint.value.entia
+value Hint is TooLow or TooHigh or Right
+```
+
+A case is given wherever its choice is asked for:
+
+```
+function hintFor(guess: Guess, secret: Guess): Hint {
+    if guess < secret {
+        return TooLow
+    } else if guess > secret {
+        return TooHigh
+    }
+    return Right
+}
+```
+
+Branch with `when`, naming every case once. There is no `else`: a missing
+case is `E0284 missing-case`, so a new case shows every place to update.
+Inside an arm the name has the type of that case.
+
+```
+when hint {
+    is TooLow {
+        Console.write("Higher.")
+    }
+    is TooHigh {
+        Console.write("Lower.")
+    }
+    is Right {
+        Console.write("Right!")
+        return
+    }
+}
+```
+
+Cases are program values (with or without fields) or `Bool`, `Int`,
+`Decimal`, `String`, `Date`, `Instant`, at least two, each once (`E0281`).
+`when` takes a parameter or a `let`; on a `var` or an expression, and a
+choice as an aggregate field, are `E0900` for now.
+
 ## Not yet available
 
 Parameters of commands without effects, `load`, `requires` and results of commands, queries, `key` and `unique` on values, screens, permissions, `requires`/`where` on

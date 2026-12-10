@@ -326,6 +326,19 @@ pub enum Expr {
         aggregate: String,
         field: usize,
     },
+    /// The choice `choice` holding `of` as its case `case` (SPEC.md
+    /// §7.29.4).
+    Case {
+        choice: usize,
+        case: usize,
+        of: Box<Expr>,
+    },
+    /// What the choice `of` holds, where a `when` told that it holds its
+    /// case `case` (SPEC.md §7.29.5).
+    CaseOf {
+        of: Box<Expr>,
+        case: usize,
+    },
 }
 
 impl Program {
@@ -523,6 +536,13 @@ pub enum FnStmt {
     /// `return` without a value: the command with effects ends (SPEC.md
     /// §7.26.4).
     Stop,
+    /// `when`: runs the block of the case the choice `of` holds, one block
+    /// per case in the order of the choice's declaration (SPEC.md §7.29.5);
+    /// what follows runs when that block did not return.
+    Match {
+        of: Expr,
+        arms: Vec<Vec<FnStmt>>,
+    },
     /// `let x := Aggregate.create(args)` in a command with effects (SPEC.md
     /// §7.28.2): the new aggregate, without an id, goes in slot `slot`.
     /// `create` indexes the aggregate's constructors in the run form.
@@ -667,6 +687,9 @@ pub struct Agreement {
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize)]
 pub struct Program {
     pub values: Vec<ValueDecl>,
+    /// The choices, in path order (SPEC.md §7.29.8).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub choices: Vec<core::ChoiceDecl>,
     pub entities: Vec<EntityDecl>,
     pub aggregates: Vec<Aggregate>,
     pub commands: Vec<RunCommand>,
@@ -708,6 +731,7 @@ pub fn elaborate(files: &[File<'_>]) -> Program {
     values.extend(elaborated.shapes);
     let mut program = Program {
         values,
+        choices: elaborated.choices,
         entities: core.entities,
         aggregates: Vec::new(),
         commands: Vec::new(),

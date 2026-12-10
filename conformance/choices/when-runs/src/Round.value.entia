@@ -1,0 +1,4 @@
+value Round {
+    number: Int
+    hint: Hint
+}

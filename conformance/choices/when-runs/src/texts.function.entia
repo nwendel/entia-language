@@ -1,0 +1,3 @@
+function texts(): List<String> {
+    return [describe(hintFor(1, 5)), describe(hintFor(9, 5)), describe(hintFor(5, 5))]
+}

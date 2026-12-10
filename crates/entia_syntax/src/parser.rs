@@ -979,6 +979,18 @@ impl Parser<'_> {
             self.bump();
             type_ref(self);
         }
+        // `value Hint is TooLow or TooHigh or Right`: a choice (SPEC.md
+        // §7.29.2).
+        if kind == SyntaxKind::ValueDecl && self.at_keyword(Keyword::Is) {
+            self.start_node(SyntaxKind::ChoiceCases);
+            self.bump();
+            type_ref(self);
+            while self.at_keyword(Keyword::Or) {
+                self.bump();
+                type_ref(self);
+            }
+            self.finish_node();
+        }
         // `shape Ordered<Item: Type>`: the type parameter that stands for
         // the type that fits the shape (SPEC.md §7.24.1).
         if kind == SyntaxKind::ShapeDecl {
@@ -988,7 +1000,10 @@ impl Parser<'_> {
         if let Some(scope) = self.scopes.last_mut() {
             scope.failed = false;
         }
-        if self.peek_kind() != Some(TokenKind::LeftBrace) {
+        // A value without fields and a choice need no body (SPEC.md
+        // §7.29.1, §7.29.2): the declaration ends with the file.
+        let bodiless = kind == SyntaxKind::ValueDecl && self.peek_kind().is_none();
+        if !bodiless && self.peek_kind() != Some(TokenKind::LeftBrace) {
             self.error_unexpected("`{`");
             self.start_node(SyntaxKind::Error);
             while self.peek_kind().is_some_and(|k| k != TokenKind::LeftBrace) {
@@ -2511,6 +2526,9 @@ fn function_member(p: &mut Parser<'_>) -> SyntaxKind {
     if p.at_marker("if") {
         return function_if(p);
     }
+    if p.at_keyword(Keyword::When) {
+        return function_when(p);
+    }
     if p.at_marker("for") && p.nth_token(1).is_some_and(|t| t.text == "each") {
         return function_for(p);
     }
@@ -2656,6 +2674,37 @@ fn function_if(p: &mut Parser<'_>) -> SyntaxKind {
     }
     p.statement_returns = returns;
     SyntaxKind::IfMember
+}
+
+/// `when name { is Case { statements } ... }` (SPEC.md §7.29.5). The
+/// statement returns when it has a case and every block returns.
+fn function_when(p: &mut Parser<'_>) -> SyntaxKind {
+    p.bump(); // when
+    p.start_node(SyntaxKind::IfCond);
+    value_expr(p);
+    p.finish_node();
+    let mut returns = true;
+    let mut arms = 0;
+    if p.expect(TokenKind::LeftBrace, "`{`") {
+        while !p.failed() && p.peek_kind().is_some_and(|k| k != TokenKind::RightBrace) {
+            if !p.at_keyword(Keyword::Is) {
+                p.error_unexpected("`is` and a case, or `}`");
+                break;
+            }
+            p.start_node(SyntaxKind::WhenArm);
+            p.bump(); // is
+            type_ref(p);
+            if p.expect(TokenKind::LeftBrace, "`{`") {
+                returns &= function_block(p);
+                p.close_brace();
+            }
+            p.finish_node();
+            arms += 1;
+        }
+        p.close_brace();
+    }
+    p.statement_returns = returns && arms > 0;
+    SyntaxKind::WhenStmt
 }
 
 /// `expression` of SPEC.md §3: `implies`, right-associative.
@@ -2866,6 +2915,18 @@ fn primary(p: &mut Parser<'_>) {
         }
         // `Effect.name(args)` (SPEC.md §7.26.4).
         Some(TokenKind::UpperName) if p.nth_kind(1) == Some(TokenKind::Dot) => operation_call(p),
+        // A value without fields written by its name alone (SPEC.md
+        // §7.29.1): `TooLow`, also where a block follows (`if x = TooLow {`).
+        Some(TokenKind::UpperName)
+            if p.nth_kind(1) != Some(TokenKind::LeftBrace)
+                || !(p.nth_kind(2) == Some(TokenKind::RightBrace)
+                    || (p.nth_kind(2) == Some(TokenKind::LowerName)
+                        && p.nth_kind(3) == Some(TokenKind::ColonEquals))) =>
+        {
+            p.start_node(SyntaxKind::RecordExpr);
+            p.bump();
+            p.finish_node();
+        }
         Some(TokenKind::UpperName) => {
             p.start_node(SyntaxKind::RecordExpr);
             p.bump();

@@ -1,0 +1,7 @@
+function notChoice(n: Int): Int {
+    when n {
+        is Int {
+            return 1
+        }
+    }
+}

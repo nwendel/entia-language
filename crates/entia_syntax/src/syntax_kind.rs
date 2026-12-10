@@ -220,11 +220,18 @@ pub enum SyntaxKind {
     /// `x.name(args)`: a call of an action of the aggregate in a let of a
     /// command with effects (SPEC.md §7.28.2).
     ActionCallExpr,
+    /// `is A or B or ...` after the name of a value: a choice (SPEC.md
+    /// §7.29.2).
+    ChoiceCases,
+    /// `when name { is Case { ... } ... }` (SPEC.md §7.29.5).
+    WhenStmt,
+    /// One `is Case { ... }` of a `when`.
+    WhenArm,
     /// A member or construct that holds a syntax error; dropped from checks.
     Error,
 }
 
-const ALL: [SyntaxKind; 131] = {
+const ALL: [SyntaxKind; 134] = {
     use SyntaxKind::*;
     [
         Whitespace,
@@ -357,6 +364,9 @@ const ALL: [SyntaxKind; 131] = {
         FunctionDo,
         IsNoneExpr,
         ActionCallExpr,
+        ChoiceCases,
+        WhenStmt,
+        WhenArm,
         Error,
     ]
 };

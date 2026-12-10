@@ -1,0 +1,7 @@
+function missing(hint: Hint): Int {
+    when hint {
+        is TooHigh {
+            return 2
+        }
+    }
+}

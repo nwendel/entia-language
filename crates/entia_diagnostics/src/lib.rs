@@ -101,6 +101,14 @@ pub enum Code {
     EffectInFunction,
     DuplicateEffect,
     UnusedEffect,
+    /// A choice that is not well declared (SPEC.md §7.29.2).
+    InvalidChoice,
+    /// `when` on something that is not a choice (SPEC.md §7.29.5).
+    WhenNeedsChoice,
+    /// `is` in a `when` naming what is not a case, or a case again.
+    NotACase,
+    /// A `when` that does not name every case.
+    MissingCase,
     InvariantViolated,
     RuleBroken,
     CannotProve,
@@ -200,6 +208,10 @@ impl Code {
             EffectInFunction => ("E0277", "effect-in-function"),
             DuplicateEffect => ("E0279", "duplicate-effect"),
             UnusedEffect => ("E0280", "unused-effect"),
+            InvalidChoice => ("E0281", "invalid-choice"),
+            WhenNeedsChoice => ("E0282", "when-needs-a-choice"),
+            NotACase => ("E0283", "not-a-case"),
+            MissingCase => ("E0284", "missing-case"),
             InvariantViolated => ("E0300", "invariant-violated"),
             RuleBroken => ("E0310", "rule-broken"),
             CannotProve => ("E0311", "cannot-prove"),

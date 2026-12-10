@@ -1,0 +1,11 @@
+{
+  "milestone": "C1",
+  "spec": ["7.29.7", "7.23.3", "7.19.3"],
+  "description": "Inside `is Small` the choice is a valid `Small`, so its invariants are facts and `return sized.number` as a `Guess` is proved; inside `is Large` nothing says that the number is in range, and both rules of `Guess` are broken (`E0310`). A case is checked where it is made, as any value (`E0310` for `Small { number := 0 }`).",
+  "verdict": "rejected",
+  "diagnostics": [
+    { "code": "E0310", "file": "made.function.entia", "line": 2, "column": 12 },
+    { "code": "E0310", "file": "unproved.function.Sized.entia", "line": 4, "column": 20 },
+    { "code": "E0310", "file": "unproved.function.Sized.entia", "line": 4, "column": 20 }
+  ]
+}

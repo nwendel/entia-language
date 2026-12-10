@@ -1,0 +1,16 @@
+function unknownCase(hint: Hint): Int {
+    when hint {
+        is TooLow {
+            return 1
+        }
+        is Wrong {
+            return 2
+        }
+        is TooHigh {
+            return 3
+        }
+        is Right {
+            return 4
+        }
+    }
+}

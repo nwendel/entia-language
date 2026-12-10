@@ -181,6 +181,12 @@ pub struct Decl {
     pub value_invariants: Vec<ValueInvariant>,
     /// `refines Base` after the name of a value (SPEC.md §7.23).
     pub refines: Option<TypeRef>,
+    /// `is A or B or ...` after the name of a value: the cases of a
+    /// choice (SPEC.md §7.29.2); empty for any other declaration.
+    pub cases: Vec<TypeRef>,
+    /// The `{` of the body of a choice, when it has one (an error,
+    /// SPEC.md §7.29.2); `None` for any other declaration.
+    pub body: Option<Span>,
     /// The operators and functions a shape asks for (SPEC.md §7.24.1).
     pub signatures: Vec<ShapeSignature>,
     /// `<Item: Type>` after the name of a shape: what stands for the type
@@ -915,6 +921,20 @@ pub enum Statement {
     /// `return` without an expression, which ends a command (SPEC.md
     /// §7.26.4).
     Stop(Span),
+    /// `when subject { is Case { body } ... }` (SPEC.md §7.29.5). `span`
+    /// is the word `when`.
+    When {
+        span: Span,
+        subject: ValueExpr,
+        arms: Vec<WhenArm>,
+    },
+}
+
+/// One `is Case { body }` of a `when` (SPEC.md §7.29.5).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WhenArm {
+    pub case: TypeRef,
+    pub body: Vec<Statement>,
 }
 
 impl Statement {
@@ -947,6 +967,12 @@ impl Statement {
                     out.push(list);
                     Statement::exprs(body, out);
                 }
+                Statement::When { subject, arms, .. } => {
+                    out.push(subject);
+                    for arm in arms {
+                        Statement::exprs(&arm.body, out);
+                    }
+                }
                 Statement::If {
                     cond,
                     then,
@@ -971,6 +997,9 @@ impl Statement {
                 otherwise: Some(otherwise),
                 ..
             } => Statement::block_returns(then) && Statement::block_returns(otherwise),
+            Statement::When { arms, .. } => {
+                !arms.is_empty() && arms.iter().all(|a| Statement::block_returns(&a.body))
+            }
             _ => false,
         }
     }
@@ -990,6 +1019,7 @@ impl Statement {
                     && otherwise.as_deref().is_none_or(Statement::well_formed)
             }
             Statement::For { body, .. } => Statement::well_formed(body),
+            Statement::When { arms, .. } => arms.iter().all(|a| Statement::well_formed(&a.body)),
             _ => true,
         });
         nested
@@ -1360,6 +1390,10 @@ impl Lower<'_> {
                 .children()
                 .find(|n| n.kind() == SyntaxKind::Type)
                 .and_then(|n| self.type_ref(&n)),
+            cases: Vec::new(),
+            body: tokens(node)
+                .find(|t| t.kind() == SyntaxKind::LeftBrace)
+                .map(|t| self.index.span(t.text_range())),
             signatures: Vec::new(),
             type_parameters: Vec::new(),
             has_broken_members: false,
@@ -1367,6 +1401,20 @@ impl Lower<'_> {
         match self.type_parameters(node) {
             Some(type_parameters) => decl.type_parameters = type_parameters,
             None => decl.has_broken_members = true,
+        }
+        if let Some(cases) = node
+            .children()
+            .find(|n| n.kind() == SyntaxKind::ChoiceCases)
+        {
+            for case in cases.children().filter(|n| n.kind() == SyntaxKind::Type) {
+                match self.type_ref(&case) {
+                    Some(case) => decl.cases.push(case),
+                    None => decl.has_broken_members = true,
+                }
+            }
+        } else {
+            // Only a choice's body means something on its own (§7.29.2).
+            decl.body = None;
         }
         // The rules of an `invariants` block are members like the others.
         let members = node.children().flat_map(|child| {
@@ -1634,6 +1682,8 @@ impl Lower<'_> {
                                 invariants: Vec::new(),
                                 value_invariants: Vec::new(),
                                 refines: None,
+                                cases: Vec::new(),
+                                body: None,
                                 signatures: Vec::new(),
                                 type_parameters: Vec::new(),
                                 has_broken_members: false,
@@ -1797,6 +1847,28 @@ impl Lower<'_> {
                     out.push(Statement::Do(self.value_expr(&child.children().next()?)?));
                 }
                 SyntaxKind::IfMember => out.push(self.function_if(&child)?),
+                SyntaxKind::WhenStmt => {
+                    let subject = child.children().find(|n| n.kind() == SyntaxKind::IfCond)?;
+                    let arms = child
+                        .children()
+                        .filter(|n| n.kind() == SyntaxKind::WhenArm)
+                        .map(|arm| {
+                            let case = arm.children().find(|n| n.kind() == SyntaxKind::Type)?;
+                            Some(WhenArm {
+                                case: self.type_ref(&case)?,
+                                body: self.statements(&arm)?,
+                            })
+                        })
+                        .collect::<Option<Vec<_>>>()?;
+                    let span = tokens(&child)
+                        .find(|t| t.kind() == SyntaxKind::Keyword && t.text() == "when")
+                        .map(|t| self.index.span(t.text_range()))?;
+                    out.push(Statement::When {
+                        span,
+                        subject: self.value_expr(&subject.children().next()?)?,
+                        arms,
+                    });
+                }
                 SyntaxKind::Error => return None,
                 _ => {}
             }

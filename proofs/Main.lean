@@ -42,6 +42,7 @@ partial def ty (j : Json) : Except String Ty :=
     (do return .valueRef (← str (← field j "valueRef"))) <|>
     (do return .entityRef (← str (← field j "entityRef"))) <|>
     (do return .aggregateRef (← str (← field j "aggregateRef"))) <|>
+    (do return .choice (← str (← field j "choice"))) <|>
     throw s!"not a Core type: {j.compress}"
 
 def fields (j : Json) : Except String (List Core.Field) := do
@@ -292,6 +293,9 @@ structure Input where
   actionParams : List (List (List Ty))
   /-- Per aggregate: its invariants, when the input has them (`--audit`). -/
   invariants : List (List (Core.Name × LExpr))
+  /-- Per choice: the names of its cases, as JSON writes them (SPEC.md
+  §7.29.6). -/
+  choices : List (List Core.Name) := []
 
 def shape (j : Json) (dims key : Bool) : Except String Shape := do
   return { name := ← str (← field j "name"), fields := ← fields (← field j "fields"),
@@ -331,7 +335,21 @@ def input (j : Json) : Except String Input := do
     | .ok list => (← arr list).mapM fun i => do
         return (← str (← field i "name"), ← lexpr (← field i "expr"))
     | .error _ => pure []
-  return { values, entities, shapes, aggregates, createParams, actionParams, invariants }
+  let caseName : Ty → Core.Name
+    | .valueRef name => name
+    | .bool => "Bool"
+    | .int => "Int"
+    | .decimal => "Decimal"
+    | .string => "String"
+    | .date => "Date"
+    | .instant => "Instant"
+    | _ => ""
+  let choices ← match j.getObjVal? "choices" with
+    | .ok list => (← arr list).mapM fun c => do
+        return (← (← arr (← field c "cases")).mapM ty).map caseName
+    | .error _ => pure []
+  return { values, entities, shapes, aggregates, createParams, actionParams, invariants,
+           choices }
 
 /-- A literal as the value of a parameter of type `t` (SPEC.md §7.16.3).
 `ids` gives, per let, its aggregate's name and the id it gets. -/
@@ -475,6 +493,13 @@ partial def expr (inp : Input) (j : Json) : Except String Expr :=
   (do return .toInt (← expr inp (← field j "toInt"))) <|>
   (do return .isNone (← expr inp (← field j "isNone"))) <|>
   (do return .held (← expr inp (← field j "held"))) <|>
+  (do
+    let c ← field j "case"
+    let choice ← nat (← field c "choice")
+    let index ← nat (← field c "case")
+    let name := ((inp.choices.getD choice []).getD index "")
+    return .inCase index name (← expr inp (← field c "of"))) <|>
+  (do return .caseOf (← expr inp (← field (← field j "caseOf") "of"))) <|>
   pair "remainder" .remainder <|>
   pair "and" .and <|> pair "or" .or <|> pair "implies" .implies <|>
   throw s!"not an expression: {j.compress}"
@@ -498,6 +523,10 @@ partial def block (inp : Input) : List Json → Except String Block
       let i ← field j "if"
       return .ifS (← expr inp (← field i "cond")) (← block inp (← arr (← field i "then")))
         (← block inp (← arr (← field i "otherwise"))) (← block inp rest)) <|>
+    (do
+      let m ← field j "match"
+      let arms ← (← arr (← field m "arms")).mapM fun a => do block inp (← arr a)
+      return matchS (← expr inp (← field m "of")) arms (← block inp rest)) <|>
     (do
       let f ← field j "for"
       return .loop (← nat (← field f "slot")) (← expr inp (← field f "from"))
@@ -570,6 +599,7 @@ partial def value (inp : Input) : Value → String
     | some e => object (members inp e fs ds)
     | none => "null"
   | .ref name id => text s!"{name}/{id}"
+  | .case name _ v => object [(name, value inp v)]
 
 partial def members (inp : Input) (sh : Shape) (fs : List Value) (ds : List DimVal) :
     List (String × String) :=

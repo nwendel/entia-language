@@ -41,6 +41,9 @@ inductive Value where
   | record (name : Name) (fields : List Value)
   | entity (name : Name) (fields : List Value) (dims : List (Nat × List Value))
   | ref (aggregate : Name) (id : Nat)
+  /-- A choice holding its case `index` (SPEC §7.29.6); `name` is the
+  case's name, as JSON writes it. -/
+  | case (name : Name) (index : Nat) (v : Value)
   deriving Repr, Inhabited
 
 /-- A dimension at run time: the index of its state and that state's fields. -/
@@ -66,6 +69,7 @@ def Value.eq : Value → Value → Bool
   | .list as, .list bs => Value.eqAll as bs
   | .record _ as, .record _ bs => Value.eqAll as bs
   | .ref _ a, .ref _ b => a == b
+  | .case _ i a, .case _ j b => i == j && Value.eq a b
   | _, _ => false
 
 def Value.eqAll : List Value → List Value → Bool

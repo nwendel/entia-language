@@ -1,0 +1,4 @@
+function values(): List<Hint> {
+    let round := Round { number := 3, hint := TooHigh }
+    return [TooLow, hintFor(5, 5), round.hint]
+}
