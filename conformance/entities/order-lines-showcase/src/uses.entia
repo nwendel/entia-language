@@ -1,7 +1,0 @@
-use standard {
-    type List
-    value Int
-    value String
-    operator "and"(Bool, Bool)
-    operator "implies"(Bool, Bool)
-}

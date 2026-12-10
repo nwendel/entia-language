@@ -19,16 +19,16 @@ with the milestone that implements it.
   (groups arrive later).
 - **Nothing is in scope by itself, not even the standard library**
   (SPEC.md §1.5). A file sees its own folder's declarations and what is
-  imported: in the folder's `uses.entia` (for every file there), in a
-  `uses.shared.entia` (for that folder and every folder below it; the
-  root's is the place for the basics), or in `use` lines at the top of the
+  imported: in the folder's `imports.entia` (for every file there), in an
+  `imports.shared.entia` (for that folder and every folder below it; the
+  root's is the place for the basics), or in `import` lines at the top of the
   file (for that file only). Each entry names one declaration as it is
   declared: its concept, its name, and for a function or an operator the
   types of its parameters (exactly its file name), with the folder
   written from the program's root:
 
   ```entia
-  use standard {
+  import standard {
       value Int
       value String
       function length(String)
@@ -36,7 +36,7 @@ with the milestone that implements it.
       operator "="(Item, Item)
   }
 
-  use inventory {
+  import inventory {
       aggregate StockItem
   }
   ```
@@ -46,8 +46,8 @@ with the milestone that implements it.
   aggregate brings its actions. Literals (`1`, `"a"`, `true`, `none`,
   `[...]`) and words such as `if` and `is` need nothing. A missing import
   is `E0262`; its message names the exact entry to add (`operator
-  "+"(Int, Int)`) and its `expected` the block; put it in the folder's `uses.entia`, or the
-  root's `uses.shared.entia` for something every folder uses. An unused
+  "+"(Int, Int)`) and its `expected` the block; put it in the folder's `imports.entia`, or the
+  root's `imports.shared.entia` for something every folder uses. An unused
   import is `E0263` (its `fix` removes
   it); an unknown one `E0264`, a repeated one `E0265`. The root folder's
   declarations cannot be imported from other folders. A program keeps its

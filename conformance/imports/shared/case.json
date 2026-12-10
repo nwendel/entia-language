@@ -4,7 +4,7 @@
     "1.5.2",
     "1.5.3"
   ],
-  "description": "A folder's uses.shared.entia counts for its files and for those of every folder below it, at any depth: the root's brings the basics to every folder, and one in sales brings Money to sales and sales/pricing.",
+  "description": "A folder's imports.shared.entia counts for its files and for those of every folder below it, at any depth: the root's brings the basics to every folder, and one in sales brings Money to sales and sales/pricing.",
   "verdict": "accepted",
   "diagnostics": [],
   "run": [

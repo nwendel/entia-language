@@ -1,0 +1,7 @@
+import standard {
+    value String
+    value TrimmedNotEmptyString
+    function length(String)
+    function trim(String)
+    operator ">"(Int, Int)
+}

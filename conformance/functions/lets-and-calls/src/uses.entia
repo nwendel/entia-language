@@ -1,9 +1,0 @@
-use math {
-    function square(Int)
-}
-
-use standard {
-    value Int
-    operator "+"(Int, Int)
-    operator "-"(Int, Int)
-}

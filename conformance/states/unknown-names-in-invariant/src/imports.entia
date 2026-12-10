@@ -1,0 +1,3 @@
+import standard {
+    operator "or"(Bool, Bool)
+}

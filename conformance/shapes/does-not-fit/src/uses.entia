@@ -1,7 +1,0 @@
-use standard {
-    type List
-    type Option
-    value Decimal
-    value Int
-    value String
-}

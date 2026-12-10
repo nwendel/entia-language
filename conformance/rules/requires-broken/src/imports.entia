@@ -1,0 +1,11 @@
+import standard {
+    value Bool
+    value Decimal
+    value Int
+    value String
+    operator "+"(Decimal, Decimal)
+    operator "="(Item, Item)
+    operator ">"(Int, Int)
+    operator ">="(Decimal, Decimal)
+    operator "or"(Bool, Bool)
+}

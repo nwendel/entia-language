@@ -1,7 +1,0 @@
-use standard {
-    value Int
-}
-
-value Money {
-    cents: Int
-}

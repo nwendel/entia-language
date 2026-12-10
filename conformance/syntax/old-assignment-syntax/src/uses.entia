@@ -1,4 +1,0 @@
-use standard {
-    type List
-    value String
-}

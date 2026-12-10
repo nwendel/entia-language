@@ -1,4 +1,0 @@
-use standard {
-    operator "implies"(Bool, Bool)
-    operator "or"(Bool, Bool)
-}

@@ -1,0 +1,8 @@
+import standard {
+    value Bool
+    value Int
+    operator "<"(Int, Int)
+    operator ">"(Int, Int)
+    operator ">="(Item, Item)
+    operator "and"(Bool, Bool)
+}

@@ -1,0 +1,6 @@
+import standard {
+    type List
+    value Int
+    value String
+    operator "and"(Bool, Bool)
+}

@@ -1,0 +1,14 @@
+import stndard {
+    value Int
+}
+
+import standard {
+    value Strin
+}
+
+import standard {
+    value Int
+    value Int
+    function length(Int)
+    shape Int
+}

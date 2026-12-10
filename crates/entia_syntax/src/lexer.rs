@@ -43,7 +43,7 @@ pub enum Keyword {
     Return,
     Using,
     May,
-    Use,
+    Import,
 }
 
 impl Keyword {
@@ -84,7 +84,7 @@ impl Keyword {
             "return" => Return,
             "using" => Using,
             "may" => May,
-            "use" => Use,
+            "import" => Import,
             _ => return None,
         })
     }

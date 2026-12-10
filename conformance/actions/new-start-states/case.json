@@ -16,7 +16,7 @@
       "column": 9,
       "path": [
         {
-          "action": "Task.import",
+          "action": "Task.load",
           "moves": [
             {
               "dimension": "lifecycle",

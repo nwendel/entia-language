@@ -1,9 +1,0 @@
-use sales {
-    value Order
-}
-
-use standard {
-    value Int
-    operator "*"(Int, Int)
-    operator "+"(Int, Int)
-}

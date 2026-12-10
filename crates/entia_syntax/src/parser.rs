@@ -595,23 +595,23 @@ impl Parser<'_> {
     fn source_file(&mut self) {
         self.builder
             .start_node(rowan::SyntaxKind(SyntaxKind::SourceFile as u16));
-        // `use` lines come first (SPEC.md §1.5.2).
-        while self.peek_kind() == Some(TokenKind::Keyword(Keyword::Use)) {
-            self.use_decl();
+        // `import` lines come first (SPEC.md §1.5.2).
+        while self.peek_kind() == Some(TokenKind::Keyword(Keyword::Import)) {
+            self.import_decl();
         }
         let file_name = self.file.rsplit('/').next();
-        let uses_file = matches!(file_name, Some("uses.entia" | "uses.shared.entia"));
+        let imports_file = matches!(file_name, Some("imports.entia" | "imports.shared.entia"));
         match self.peek_kind() {
-            // `uses.entia` holds nothing but `use` lines.
-            None if uses_file => {}
-            Some(_) if uses_file => {
+            // `imports.entia` holds nothing but `import` lines.
+            None if imports_file => {}
+            Some(_) if imports_file => {
                 let span = self.current_span();
                 self.out.push(Diagnostic::new(
                     Code::OneDeclarationPerFile,
                     self.file,
                     span,
                     format!(
-                        "`{}` holds only `use` lines; move this declaration to its own file",
+                        "`{}` holds only `import` lines; move this declaration to its own file",
                         file_name.unwrap_or_default()
                     ),
                 ));
@@ -665,15 +665,15 @@ impl Parser<'_> {
         self.finish_node();
     }
 
-    /// `use folder { entries }`, one entry per line, also for a single
+    /// `import folder { entries }`, one entry per line, also for a single
     /// entry (SPEC.md §1.5.1). The folder's names are `lowerName`s joined by
     /// `.`; an entry is a concept and a name, and for a function or an
     /// operator the types of its parameters: `operator "+"(Int, Int)`.
-    fn use_decl(&mut self) {
+    fn import_decl(&mut self) {
         let checkpoint = self.checkpoint();
         self.begin();
         let line = self.peek().map(|t| t.span.start.line).unwrap_or(0);
-        self.bump(); // use
+        self.bump(); // import
         let mut open = false;
         if self.expect_name(NameClass::Lower) {
             while self.at(TokenKind::Dot) {
@@ -687,14 +687,14 @@ impl Parser<'_> {
                 self.bump();
                 open = true;
                 while !self.failed() && self.peek().is_some() && !self.at(TokenKind::RightBrace) {
-                    self.use_entry();
+                    self.import_entry();
                 }
                 if self.expect(TokenKind::RightBrace, "`}`") {
                     open = false;
                 }
             } else {
                 self.error_unexpected(
-                    "`{` and what to import, one entry per line, as in `use standard {` / `value Int` / `}`",
+                    "`{` and what to import, one entry per line, as in `import standard {` / `value Int` / `}`",
                 );
             }
         }
@@ -726,14 +726,14 @@ impl Parser<'_> {
             if failed {
                 SyntaxKind::Error
             } else {
-                SyntaxKind::UseDecl
+                SyntaxKind::ImportDecl
             },
         );
     }
 
-    /// One entry of a `use` line: `value Int`, `function length(String)`,
+    /// One entry of an `import` line: `value Int`, `function length(String)`,
     /// `operator "+"(Int, Int)`, `function total()` (SPEC.md §1.5.1).
-    fn use_entry(&mut self) {
+    fn import_entry(&mut self) {
         let checkpoint = self.checkpoint();
         const EXPECTED: &str = "what to import: a concept (`value`, `shape`, `entity`, `aggregate`, \
                                 `type`, `function` or `operator`) and a name, as in `value Int`";
@@ -783,7 +783,7 @@ impl Parser<'_> {
             }
             self.expect(TokenKind::RightParen, "`,` and a type, or `)`");
         }
-        self.wrap(checkpoint, SyntaxKind::UseEntry);
+        self.wrap(checkpoint, SyntaxKind::ImportEntry);
     }
 
     /// Whether the `n`th significant token from here is the word `text`.

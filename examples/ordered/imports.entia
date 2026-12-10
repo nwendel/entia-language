@@ -1,0 +1,11 @@
+import standard {
+    value Bool
+    value Int
+    value String
+    shape Ordered
+    operator "<"(Int, Int)
+    operator "="(Item, Item)
+    operator ">"(Int, Int)
+    operator ">="(Item, Item)
+    operator "and"(Bool, Bool)
+}

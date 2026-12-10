@@ -195,10 +195,10 @@ pub enum SyntaxKind {
     ValueLiteral,
     /// `(a)` in an expression of SPEC.md §7.17.3.
     GroupExpr,
-    /// `use folder { entries }` (SPEC.md §1.5).
-    UseDecl,
-    /// One entry of a `use` line: `operator "+"(Int, Int)` (SPEC.md §1.5.1).
-    UseEntry,
+    /// `import folder { entries }` (SPEC.md §1.5).
+    ImportDecl,
+    /// One entry of an `import` line: `operator "+"(Int, Int)` (SPEC.md §1.5.1).
+    ImportEntry,
     /// A member or construct that holds a syntax error; dropped from checks.
     Error,
 }
@@ -324,8 +324,8 @@ const ALL: [SyntaxKind; 121] = {
         NameExpr,
         ValueLiteral,
         GroupExpr,
-        UseDecl,
-        UseEntry,
+        ImportDecl,
+        ImportEntry,
         Error,
     ]
 };

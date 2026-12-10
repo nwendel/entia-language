@@ -1,4 +1,0 @@
-use standard {
-    operator "and"(Bool, Bool)
-    operator "not"(Bool)
-}

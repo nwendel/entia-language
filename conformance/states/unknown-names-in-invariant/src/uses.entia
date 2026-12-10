@@ -1,3 +1,0 @@
-use standard {
-    operator "or"(Bool, Bool)
-}

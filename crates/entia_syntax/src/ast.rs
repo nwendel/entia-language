@@ -960,15 +960,15 @@ pub struct SourceFile {
     pub unsupported_name: Option<String>,
     /// `intrinsic type List<Item: Type> { }` (SPEC.md §7.21.1).
     pub intrinsic_type: Option<IntrinsicType>,
-    /// The names its `use` lines import, one entry per name, in source
+    /// The names its `import` lines import, one entry per name, in source
     /// order (SPEC.md §1.5).
-    pub uses: Vec<Use>,
+    pub imports: Vec<ImportEntry>,
 }
 
-/// One import: `operator "+"(Int, Int)` of `use standard {
+/// One import: `operator "+"(Int, Int)` of `import standard {
 /// operator "+"(Int, Int) }` (SPEC.md §1.5.1). It names one declaration, as its file name does.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Use {
+pub struct ImportEntry {
     /// The folder's names: `sales`, `pricing` of `sales.pricing`.
     pub folder: Vec<Name>,
     /// The concept: `value`, `shape`, `entity`, `aggregate`, `type`,
@@ -985,7 +985,7 @@ pub struct Use {
     pub removal: Span,
 }
 
-impl Use {
+impl ImportEntry {
     /// `sales.pricing`.
     pub fn folder_text(&self) -> String {
         self.folder
@@ -1005,7 +1005,7 @@ impl Use {
     }
 }
 
-/// An entry of a `use` line as it is written: `value Int`,
+/// An entry of an `import` line as it is written: `value Int`,
 /// `function length(String)`, `operator "+"(Int, Int)`.
 pub fn entry_text(concept: &str, name: &str, params: Option<&[&str]>) -> String {
     let name = if concept == "operator" {
@@ -1086,7 +1086,7 @@ pub fn lower_named(root: &SyntaxNode, text: &str, stem: &str, shared: &[String])
                     })
                 });
             }
-            SyntaxKind::UseDecl => file.uses.extend(lower.uses(&node)),
+            SyntaxKind::ImportDecl => file.imports.extend(lower.imports(&node)),
             SyntaxKind::UnsupportedDecl => {
                 file.unsupported_name = tokens(&node)
                     .find(|t| matches!(t.kind(), SyntaxKind::UpperName | SyntaxKind::LowerName))
@@ -1136,9 +1136,9 @@ struct Lower<'a> {
 }
 
 impl Lower<'_> {
-    /// The entries of a `use` line (SPEC.md §1.5.1); none when the line
+    /// The entries of an `import` line (SPEC.md §1.5.1); none when the line
     /// has a syntax error.
-    fn uses(&self, node: &SyntaxNode) -> Vec<Use> {
+    fn imports(&self, node: &SyntaxNode) -> Vec<ImportEntry> {
         if node.descendants().any(|n| n.kind() == SyntaxKind::Error)
             || node
                 .descendants_with_tokens()
@@ -1179,7 +1179,7 @@ impl Lower<'_> {
             .collect();
         let entries: Vec<SyntaxNode> = node
             .children()
-            .filter(|n| n.kind() == SyntaxKind::UseEntry)
+            .filter(|n| n.kind() == SyntaxKind::ImportEntry)
             .collect();
         let token_span = |t: &SyntaxToken| self.index.span(t.text_range());
         entries
@@ -1199,7 +1199,7 @@ impl Lower<'_> {
                     start: token_span(concept).start,
                     end: token_span(tokens.last()?).end,
                 };
-                Some(Use {
+                Some(ImportEntry {
                     folder: folder.clone(),
                     concept: name_of(concept),
                     name: name_of(name),

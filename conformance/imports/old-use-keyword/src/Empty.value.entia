@@ -1,0 +1,6 @@
+use standard {
+    value Int
+}
+
+value Empty {
+}

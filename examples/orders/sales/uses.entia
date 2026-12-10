@@ -1,8 +1,0 @@
-use standard {
-    type List
-    type Option
-    value Instant
-    value Int
-    value String
-    operator "implies"(Bool, Bool)
-}

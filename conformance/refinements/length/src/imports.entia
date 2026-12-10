@@ -1,0 +1,8 @@
+import standard {
+    value Int
+    value String
+    function length(String)
+    operator "*"(Int, Int)
+    operator "+"(Int, Int)
+    operator "<="(Int, Int)
+}

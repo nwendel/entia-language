@@ -105,7 +105,7 @@ shared/server/client placement.
 
 **Status (Niklas, 2026-12-09):** groups as described below are NOT settled;
 they are open for design and discussion. Imports (next section) do not
-depend on them: a `use` names a folder.
+depend on them: an `import` names a folder.
 
 - One declaration per file, plain text, path = identity, group derived from top-level
   folder. Git/GitHub native — no custom VCS (Unison's codebase store is the
@@ -136,9 +136,13 @@ SPEC.md §1.5.
 Decided by Niklas:
 - **All imports are explicit. Nothing is imported automatically, not even
   `standard`.** Replaces "a program has nothing to import" of §7.21.
-- The keyword is `use`; a folder's import file is `uses.entia` (the file is
-  named after the keyword). Imports go in `uses.entia` (every file of the
+- The keyword is `import`; a folder's import file is `imports.entia` (the file is
+  named after the keyword). Imports go in `imports.entia` (every file of the
   folder), at the top of a file (that file only), or both.
+- Renamed 2026-12-10 (Niklas): keyword `import`, files `imports.entia` /
+  `imports.shared.entia`, to free `uses` for effects (the keyword was
+  `use` and the files `uses.entia` / `uses.shared.entia` before). No
+  migration: an old `use` line is an ordinary syntax error.
 - No renaming (`as`) for now: two imports of one name are an error.
 - Paths always start at the program's root folder (no `..`, no relative
   form).
@@ -154,7 +158,7 @@ Changed by Niklas later on 2026-12-09 (X14), replacing "import by name":
   parameters, so an entry maps one-to-one to a file name:
 
   ```entia
-  use standard {
+  import standard {
       value Int
       value String
       function length(String)
@@ -164,16 +168,16 @@ Changed by Niklas later on 2026-12-09 (X14), replacing "import by name":
 
   No more "a name brings all its overloads". `E0262` names the exact entry
   to add (`operator "+"(Int, Int)`).
-- **`uses.shared.entia`** (Niklas picked the name so it sorts next to
-  `uses.entia`): its imports count for its folder and every folder below
-  it; `uses.entia` stays "this folder only". Typically the root folder's
+- **`imports.shared.entia`** (Niklas picked the name so it sorts next to
+  `imports.entia`): its imports count for its folder and every folder below
+  it; `imports.entia` stays "this folder only". Typically the root folder's
   holds the basics. A shared import nothing below uses is `E0263`; one
   declaration imported in two places one file sees is `E0265`.
 
 Our mechanics picks for X14:
-- A `use` is always a block, also for one entry (Niklas, 2026-12-10:
-  "one consistent way to write uses"): `use inventory {` / `aggregate
-  StockItem` / `}`. A one-line `use folder entry` is a syntax error.
+- An `import` is always a block, also for one entry (Niklas, 2026-12-10:
+  "one consistent way to write uses"): `import inventory {` / `aggregate
+  StockItem` / `}`. A one-line `import folder entry` is a syntax error.
 - Concept words: `value`, `shape`, `entity`, `aggregate`, `type` (an
   `intrinsic type`: `List`, `Option`), `function`, `operator`. Parameter
   types by name alone, as in file names (`List`, a stand-in like `Item`);
@@ -200,7 +204,7 @@ Earlier mechanics picks (X13, shown to Niklas, no objection):
   of the literal. `and`/`or`/`not`/`implies` are operators of `standard`, so
   they are imported too, also in state conditions (`"implies"`).
 - Unknown (`E0264`), repeated (`E0265`), unused (`E0263`, only in a program
-  without other errors) and missing (`E0262`, fix adds the `use` line to the
+  without other errors) and missing (`E0262`, fix adds the `import` line to the
   file) imports; `E0266` for a missing or different `standard` (compared
   file by file with the tool's copy, line endings aside) and for any other
   library (not supported yet).
@@ -1537,7 +1541,7 @@ value UserName refines TrimmedNotEmptyString {
 
 - `TrimmedNotEmptyString` is the first value of `standard` written in
   Entia (no `intrinsic`). A program has it as if one of its own files
-  declared it, imported like anything else (`use standard {` / `value
+  declared it, imported like anything else (`import standard {` / `value
   TrimmedNotEmptyString` / `}`); a program cannot declare the name.
 - `intrinsic function trim(text: String): String` removes spaces, tabs,
   line feeds and carriage returns at both ends (not a no-break space).

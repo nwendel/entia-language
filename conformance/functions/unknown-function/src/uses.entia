@@ -1,5 +1,0 @@
-use standard {
-    value Int
-    operator "+"(Decimal, Decimal)
-    operator "+"(Int, Int)
-}

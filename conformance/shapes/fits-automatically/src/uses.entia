@@ -1,6 +1,0 @@
-use standard {
-    type List
-    value Decimal
-    value String
-    operator "*"(Decimal, Decimal)
-}

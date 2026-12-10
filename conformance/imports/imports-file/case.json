@@ -1,0 +1,16 @@
+{
+  "milestone": "X13",
+  "spec": [
+    "1.5.2"
+  ],
+  "description": "A folder's imports.entia holds nothing but import lines.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0212",
+      "file": "imports.entia",
+      "line": 5,
+      "column": 1
+    }
+  ]
+}

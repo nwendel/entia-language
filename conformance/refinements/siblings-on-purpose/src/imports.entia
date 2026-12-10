@@ -1,0 +1,14 @@
+import standard {
+    value Bool
+    value Int
+    value String
+    value TrimmedNotEmptyString
+    function length(String)
+    operator "+"(Int, Int)
+    operator "<"(Int, Int)
+    operator "<="(Int, Int)
+    operator ">"(Int, Int)
+    operator "="(Item, Item)
+    operator "<>"(Item, Item)
+    operator "and"(Bool, Bool)
+}

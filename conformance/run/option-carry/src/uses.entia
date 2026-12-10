@@ -1,6 +1,0 @@
-use standard {
-    type Option
-    value Instant
-    value Int
-    value String
-}

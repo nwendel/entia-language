@@ -1,5 +1,0 @@
-use standard {
-    type Option
-    value String
-    operator "implies"(Bool, Bool)
-}

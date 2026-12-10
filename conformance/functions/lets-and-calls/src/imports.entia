@@ -1,0 +1,9 @@
+import math {
+    function square(Int)
+}
+
+import standard {
+    value Int
+    operator "+"(Int, Int)
+    operator "-"(Int, Int)
+}

@@ -513,6 +513,11 @@ yet; one milestone each:
       the shared base). Mixed on purpose through a parameter of the
       base. 2 conformance cases. Next: a typed `let x: T := e` (Niklas's
       pick over `as`).
+- [x] Imports renamed (Niklas, 2026-12-10; SPEC §1.5, CONTEXT
+      "Imports"): keyword `use` is now `import`, the files `uses.entia` /
+      `uses.shared.entia` are now `imports.entia` / `imports.shared.entia`,
+      to free `uses` for effects. Pure rename, no migration: an old `use`
+      line is an ordinary syntax error. All cases, examples and tests renamed.
 - [ ] X11 (future, not scheduled) Choices: `value PaymentMethod is Card
       or Invoice or Swish`, branched with `when payment is Card { } else
       when ...`, every case proved handled; a choice can be a field type

@@ -1,0 +1,9 @@
+import sales {
+    value Order
+}
+
+import standard {
+    value Int
+    operator "*"(Int, Int)
+    operator "+"(Int, Int)
+}

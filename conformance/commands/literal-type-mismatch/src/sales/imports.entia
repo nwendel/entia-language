@@ -1,0 +1,9 @@
+import standard {
+    type List
+    type Option
+    value Bool
+    value Date
+    value Decimal
+    value Int
+    value String
+}

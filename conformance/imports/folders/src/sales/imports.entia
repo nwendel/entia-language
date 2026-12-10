@@ -1,0 +1,9 @@
+import pricing {
+    value Price
+    function total(Order)
+    operator "+"(Price, Price)
+}
+
+import standard {
+    value Int
+}

@@ -1,8 +1,0 @@
-use standard {
-    type List
-    value Int
-    operator "-"(Decimal)
-    operator "-"(Decimal, Decimal)
-    operator "-"(Int)
-    operator "-"(Int, Int)
-}

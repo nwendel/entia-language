@@ -1,4 +1,4 @@
-use sales.pricing {
+import sales.pricing {
     function price(Order)
 }
 

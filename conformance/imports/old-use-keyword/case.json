@@ -1,0 +1,24 @@
+{
+  "milestone": "X14",
+  "spec": [
+    "1.5.1",
+    "1.5.2",
+    "2.4"
+  ],
+  "description": "The import keyword is `import` and a folder's import files are imports.entia and imports.shared.entia (renamed 2026-12-10). An old `use` line is an ordinary syntax error, at the top of a file and in an old uses.entia, which is not read as an import file.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0100",
+      "file": "Empty.value.entia",
+      "line": 1,
+      "column": 1
+    },
+    {
+      "code": "E0100",
+      "file": "uses.entia",
+      "line": 1,
+      "column": 1
+    }
+  ]
+}

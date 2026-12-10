@@ -19,27 +19,27 @@ pub fn format(root: &SyntaxNode) -> String {
     let mut newline_seen = true;
     let mut trailing: Option<String> = None;
     let mut rest = Vec::new();
-    let uses: Vec<SyntaxNode> = root
+    let imports: Vec<SyntaxNode> = root
         .children()
-        .filter(|n| n.kind() == SyntaxKind::UseDecl)
+        .filter(|n| n.kind() == SyntaxKind::ImportDecl)
         .collect();
-    let mut uses_written = false;
+    let mut imports_written = false;
     for element in root.children_with_tokens() {
         match element {
-            SyntaxElement::Node(node) if node.kind() == SyntaxKind::UseDecl => {
-                // All `use` lines are written once, merged per folder and
+            SyntaxElement::Node(node) if node.kind() == SyntaxKind::ImportDecl => {
+                // All `import` lines are written once, merged per folder and
                 // sorted (SPEC.md §8.2); their comments go before them.
                 leading.extend(comments_in(&node));
-                if !uses_written {
+                if !imports_written {
                     for comment in leading.drain(..) {
                         out.line(0, comment);
                     }
-                    write_uses(&mut out, &uses);
-                    uses_written = true;
+                    write_imports(&mut out, &imports);
+                    imports_written = true;
                 }
             }
             SyntaxElement::Node(node) => {
-                if uses_written && !out.lines.is_empty() {
+                if imports_written && !out.lines.is_empty() {
                     out.blank();
                 }
                 for comment in leading.drain(..) {
@@ -115,12 +115,12 @@ impl Writer {
     }
 }
 
-/// The `use` lines of a file: one block per folder, also for a single
+/// The `import` lines of a file: one block per folder, also for a single
 /// entry; folders and entries sorted, each entry once (SPEC.md §8.2).
-fn write_uses(out: &mut Writer, uses: &[SyntaxNode]) {
+fn write_imports(out: &mut Writer, imports: &[SyntaxNode]) {
     use std::collections::{BTreeMap, BTreeSet};
     let mut groups: BTreeMap<String, BTreeSet<(usize, String, String)>> = BTreeMap::new();
-    for node in uses {
+    for node in imports {
         let folder: Vec<String> = node
             .children_with_tokens()
             .filter_map(|e| e.into_token())
@@ -128,7 +128,10 @@ fn write_uses(out: &mut Writer, uses: &[SyntaxNode]) {
             .map(|t| t.text().to_string())
             .collect();
         let entry = groups.entry(folder.join(".")).or_default();
-        for item in node.children().filter(|n| n.kind() == SyntaxKind::UseEntry) {
+        for item in node
+            .children()
+            .filter(|n| n.kind() == SyntaxKind::ImportEntry)
+        {
             let tokens: Vec<SyntaxToken> = item
                 .children_with_tokens()
                 .filter_map(|e| e.into_token())
@@ -162,7 +165,7 @@ fn write_uses(out: &mut Writer, uses: &[SyntaxNode]) {
             out.blank();
         }
         first = false;
-        out.line(0, format!("use {folder} {{"));
+        out.line(0, format!("import {folder} {{"));
         for (_, _, text) in entries {
             out.line(1, text);
         }
@@ -170,7 +173,7 @@ fn write_uses(out: &mut Writer, uses: &[SyntaxNode]) {
     }
 }
 
-/// The order of the concepts in a `use` block: the types, from the most
+/// The order of the concepts in an `import` block: the types, from the most
 /// general, then functions and operators.
 fn concept_rank(concept: &str) -> usize {
     [

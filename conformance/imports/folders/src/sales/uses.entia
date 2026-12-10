@@ -1,9 +1,0 @@
-use pricing {
-    value Price
-    function total(Order)
-    operator "+"(Price, Price)
-}
-
-use standard {
-    value Int
-}

@@ -1,0 +1,6 @@
+import standard {
+    type Option
+    value Int
+    value String
+    operator "implies"(Bool, Bool)
+}

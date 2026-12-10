@@ -1,0 +1,4 @@
+import standard {
+    value Instant
+    value String
+}

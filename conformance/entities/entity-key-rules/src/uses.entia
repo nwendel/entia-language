@@ -1,7 +1,0 @@
-use standard {
-    type List
-    value Bool
-    value Date
-    value Int
-    value String
-}

@@ -1,6 +1,0 @@
-use standard {
-    type Option
-    value Date
-    value Int
-    value String
-}

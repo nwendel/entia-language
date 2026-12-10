@@ -6,7 +6,7 @@
     "1.5.3",
     "8.2"
   ],
-  "description": "A folder's uses.entia counts for its files and a file adds its own use lines; each entry names one declaration of another folder or of the standard library by its concept, name and parameter types, a folder sees its own declarations without imports, and folders may use each other.",
+  "description": "A folder's imports.entia counts for its files and a file adds its own import lines; each entry names one declaration of another folder or of the standard library by its concept, name and parameter types, a folder sees its own declarations without imports, and folders may use each other.",
   "verdict": "accepted",
   "diagnostics": [],
   "run": [

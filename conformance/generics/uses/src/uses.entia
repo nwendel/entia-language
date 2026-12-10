@@ -1,5 +1,0 @@
-use standard {
-    value Bool
-    value Int
-    value String
-}

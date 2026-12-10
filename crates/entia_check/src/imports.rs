@@ -1,11 +1,11 @@
-//! Imports (SPEC.md §1.5): which names each file sees, and the `use`
+//! Imports (SPEC.md §1.5): which names each file sees, and the `import`
 //! lines that are unknown, repeated or unused. Runs after the checker,
 //! from the syntax trees of the files and what the checker's uses of
 //! operators and functions picked ([`crate::Choices`]).
 
 use crate::{Choices, File, distance};
 use entia_diagnostics::{Code, Diagnostic, Edit, Fix, Position, Span};
-use entia_syntax::ast::{DeclKind, LineIndex, Use, entry_text};
+use entia_syntax::ast::{DeclKind, ImportEntry, LineIndex, entry_text};
 use entia_syntax::syntax_kind::SyntaxToken;
 use entia_syntax::{SyntaxKind, SyntaxNode};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -13,12 +13,12 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 /// The name of the standard library's folder in `.entia/libraries/`.
 pub const STANDARD: &str = "standard";
 
-/// The file of a folder whose `use` lines count for all its files.
-pub const USES_FILE: &str = "uses.entia";
+/// The file of a folder whose `import` lines count for all its files.
+pub const IMPORTS_FILE: &str = "imports.entia";
 
-/// The file of a folder whose `use` lines count for all its files and
+/// The file of a folder whose `import` lines count for all its files and
 /// for those of every folder below it.
-pub const SHARED_USES_FILE: &str = "uses.shared.entia";
+pub const SHARED_IMPORTS_FILE: &str = "imports.shared.entia";
 
 /// What a program's `.entia/libraries/` holds (SPEC.md §1.5.5).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -156,10 +156,10 @@ impl Target {
         entry_text(&self.concept, &self.name, params.as_deref())
     }
 
-    /// The `use` block that imports it, as the formatter writes it:
-    /// `use standard {` / `    operator "+"(Int, Int)` / `}`.
+    /// The `import` block that imports it, as the formatter writes it:
+    /// `import standard {` / `    operator "+"(Int, Int)` / `}`.
     fn block(&self) -> String {
-        format!("use {} {{\n    {}\n}}", self.origin, self.entry())
+        format!("import {} {{\n    {}\n}}", self.origin, self.entry())
     }
 
     /// `operator "+"(Int, Int) of standard`.
@@ -167,7 +167,7 @@ impl Target {
         format!("{} of {}", self.entry(), self.origin)
     }
 
-    fn of_use(entry: &Use) -> Target {
+    fn of_import(entry: &ImportEntry) -> Target {
         Target {
             origin: entry.folder_text(),
             concept: entry.concept.text.clone(),
@@ -467,12 +467,12 @@ fn references(source: &Source<'_>, declared: &Declared, choices: &Choices) -> Ve
     out
 }
 
-/// Where a `use` line is.
+/// Where an `import` line is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Place {
-    /// A folder's `uses.shared.entia`: for it and every folder below.
+    /// A folder's `imports.shared.entia`: for it and every folder below.
     Shared,
-    /// A folder's `uses.entia`: for its files.
+    /// A folder's `imports.entia`: for its files.
     Folder,
     /// The top of a file: for that file.
     File,
@@ -481,7 +481,7 @@ enum Place {
 /// One import with the file that has it.
 struct Import<'a> {
     path: &'a str,
-    entry: &'a Use,
+    entry: &'a ImportEntry,
     place: Place,
     used: std::cell::Cell<bool>,
 }
@@ -497,7 +497,7 @@ fn ancestors(folder: &str) -> Vec<&str> {
     out
 }
 
-fn remove_fix(entry: &Use) -> Option<Fix> {
+fn remove_fix(entry: &ImportEntry) -> Option<Fix> {
     Some(Fix {
         title: "remove this import".to_string(),
         edits: vec![Edit {
@@ -548,7 +548,7 @@ pub fn check(
             .with_found(other.clone()),
         );
     }
-    // The imports of each folder's `uses.shared.entia` and `uses.entia`,
+    // The imports of each folder's `imports.shared.entia` and `imports.entia`,
     // and of each file.
     let mut shared: BTreeMap<&str, Vec<Import<'_>>> = BTreeMap::new();
     let mut folder_imports: BTreeMap<&str, Vec<Import<'_>>> = BTreeMap::new();
@@ -556,14 +556,14 @@ pub fn check(
     for source in sources {
         let path = source.file.path;
         let place = match path.rsplit('/').next() {
-            Some(SHARED_USES_FILE) => Place::Shared,
-            Some(USES_FILE) => Place::Folder,
+            Some(SHARED_IMPORTS_FILE) => Place::Shared,
+            Some(IMPORTS_FILE) => Place::Folder,
             _ => Place::File,
         };
         let imports: Vec<Import<'_>> = source
             .file
             .syntax
-            .uses
+            .imports
             .iter()
             .map(|entry| Import {
                 path,
@@ -578,9 +578,9 @@ pub fn check(
             Place::File => file_imports.insert(path, imports),
         };
     }
-    // What each place sees above it: a file its folder's `uses.entia`,
-    // and every place the `uses.shared.entia` of its folder and of the
-    // folders above (a `uses.shared.entia` only those above it).
+    // What each place sees above it: a file its folder's `imports.entia`,
+    // and every place the `imports.shared.entia` of its folder and of the
+    // folders above (an `imports.shared.entia` only those above it).
     let above = |path: &str, place: Place| -> Vec<&Import<'_>> {
         let folder = folder_of(path);
         let mut seen: Vec<&Import<'_>> = Vec::new();
@@ -605,13 +605,13 @@ pub fn check(
         let mut seen: BTreeSet<Target> = BTreeSet::new();
         if let Some(first) = list.first() {
             for import in above(first.path, first.place) {
-                seen.insert(Target::of_use(import.entry));
+                seen.insert(Target::of_import(import.entry));
             }
         }
         for import in list {
             let entry = import.entry;
             let folder = entry.folder_text();
-            let target = Target::of_use(entry);
+            let target = Target::of_import(entry);
             if !seen.insert(target.clone()) {
                 out.push(
                     Diagnostic::new(
@@ -681,7 +681,10 @@ pub fn check(
     // The uses.
     for source in sources {
         let path = source.file.path;
-        if matches!(path.rsplit('/').next(), Some(USES_FILE | SHARED_USES_FILE)) {
+        if matches!(
+            path.rsplit('/').next(),
+            Some(IMPORTS_FILE | SHARED_IMPORTS_FILE)
+        ) {
             continue;
         }
         let folder = dotted(folder_of(path));
@@ -696,7 +699,10 @@ pub fn check(
             if target.origin == folder {
                 continue;
             }
-            if let Some(import) = visible.iter().find(|i| Target::of_use(i.entry) == target) {
+            if let Some(import) = visible
+                .iter()
+                .find(|i| Target::of_import(i.entry) == target)
+            {
                 import.used.set(true);
                 continue;
             }
@@ -716,8 +722,8 @@ pub fn check(
                     )
                 } else {
                     format!(
-                        "`{entry}` of `{origin}` is not imported; add `{entry}` to a `use {origin} {{ }}` \
-                         block (in the folder's uses.entia, or at the top of this file)",
+                        "`{entry}` of `{origin}` is not imported; add `{entry}` to an `import {origin} {{ }}` \
+                         block (in the folder's imports.entia, or at the top of this file)",
                         origin = target.origin
                     )
                 },
@@ -749,7 +755,7 @@ pub fn check(
                 continue;
             }
             let entry = import.entry;
-            let target = Target::of_use(entry);
+            let target = Target::of_import(entry);
             let scope = match import.place {
                 Place::Shared => "this folder or a folder below it",
                 Place::Folder => "this folder",
@@ -778,7 +784,12 @@ pub fn check(
 /// `E0264` for an entry its folder does not declare, with a fix to the
 /// declaration it most likely means: the one of the same name (another
 /// concept, other parameter types), else the closest name of its concept.
-fn unknown_entry(path: &str, entry: &Use, target: &Target, declared: &Declared) -> Diagnostic {
+fn unknown_entry(
+    path: &str,
+    entry: &ImportEntry,
+    target: &Target,
+    declared: &Declared,
+) -> Diagnostic {
     let of_folder: Vec<&Target> = declared
         .all
         .iter()

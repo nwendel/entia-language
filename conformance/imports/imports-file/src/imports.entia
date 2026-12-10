@@ -1,0 +1,7 @@
+import standard {
+    value Int
+}
+
+value Money {
+    cents: Int
+}

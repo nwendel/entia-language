@@ -1,0 +1,8 @@
+import standard {
+    type List
+    value Bool
+    operator "and"(Bool, Bool)
+    operator "implies"(Bool, Bool)
+    operator "not"(Bool)
+    operator "or"(Bool, Bool)
+}

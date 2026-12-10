@@ -1,6 +1,0 @@
-use standard {
-    type List
-    value Int
-    operator "="(Item, Item)
-    operator "implies"(Bool, Bool)
-}

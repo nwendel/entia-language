@@ -1,7 +1,0 @@
-use standard {
-    value Bool
-    value Int
-    value String
-    operator "="(Item, Item)
-    operator "and"(Bool, Bool)
-}

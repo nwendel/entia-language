@@ -1,6 +1,0 @@
-use standard {
-    value Bool
-    value String
-    operator "<>"(Item, Item)
-    operator "="(Item, Item)
-}

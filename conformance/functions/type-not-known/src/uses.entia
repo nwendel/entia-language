@@ -1,4 +1,0 @@
-use standard {
-    value Bool
-    operator "="(Item, Item)
-}

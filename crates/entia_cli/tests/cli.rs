@@ -111,8 +111,8 @@ fn copy_tree(from: &std::path::Path, to: &std::path::Path) {
 fn check_reports_json_and_exit_code() {
     let dir = scratch("check");
     std::fs::write(
-        dir.join("uses.entia"),
-        "use standard {\n    value Decimal\n}\n",
+        dir.join("imports.entia"),
+        "import standard {\n    value Decimal\n}\n",
     )
     .unwrap();
     std::fs::write(
@@ -258,8 +258,8 @@ fn core_run_prints_the_run_form() {
 fn run_escapes_strings_as_the_spec_says() {
     let dir = scratch("run-escapes");
     std::fs::write(
-        dir.join("uses.entia"),
-        "use standard {\n    value String\n}\n",
+        dir.join("imports.entia"),
+        "import standard {\n    value String\n}\n",
     )
     .unwrap();
     std::fs::write(
@@ -309,8 +309,8 @@ fn run_runs_a_function_without_parameters() {
     assert_eq!(entia(&["run", &money, "add"]).0, 2);
     let dir = scratch("run-overflow");
     std::fs::write(
-        dir.join("uses.entia"),
-        "use standard {\n    value Int\n    operator \"+\"(Int, Int)\n}\n",
+        dir.join("imports.entia"),
+        "import standard {\n    value Int\n    operator \"+\"(Int, Int)\n}\n",
     )
     .unwrap();
     std::fs::write(
@@ -369,8 +369,8 @@ fn new_and_library_write_the_standard_library() {
     assert_eq!(entia(&["library", "add", "payments", path]).0, 2);
     std::fs::write(&int, "intrinsic value Int {\n}\n// changed\n").unwrap();
     std::fs::write(
-        shop.join("uses.entia"),
-        "use standard {\n    value Int\n}\n",
+        shop.join("imports.entia"),
+        "import standard {\n    value Int\n}\n",
     )
     .unwrap();
     std::fs::write(

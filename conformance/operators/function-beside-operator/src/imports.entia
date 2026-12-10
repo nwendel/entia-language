@@ -1,0 +1,6 @@
+import standard {
+    value Decimal
+    value String
+    operator "+"(Decimal, Decimal)
+    operator ">="(Decimal, Decimal)
+}

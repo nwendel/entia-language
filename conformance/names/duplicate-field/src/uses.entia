@@ -1,4 +1,0 @@
-use standard {
-    value Date
-    value String
-}

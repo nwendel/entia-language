@@ -1,6 +1,0 @@
-use standard {
-    value Int
-    value String
-    function length(String)
-    operator "<="(Int, Int)
-}

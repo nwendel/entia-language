@@ -1,0 +1,4 @@
+import standard {
+    operator "not"(Bool)
+    value String
+}
