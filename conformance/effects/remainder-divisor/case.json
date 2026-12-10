@@ -1,0 +1,29 @@
+{
+  "milestone": "U1",
+  "spec": [
+    "7.26.7",
+    "7.19"
+  ],
+  "description": "`remainder` requires `positiveDivisor: b > 0`, proved at each call: a divisor of 0 or one about which nothing is known is `E0310` (with the example); a result that can break a refinement's rule is `E0310` too.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "byZero.function.Int.entia",
+      "line": 2,
+      "column": 12
+    },
+    {
+      "code": "E0310",
+      "file": "offByOne.function.Int.entia",
+      "line": 2,
+      "column": 12
+    },
+    {
+      "code": "E0310",
+      "file": "unknown.function.Int.Int.entia",
+      "line": 2,
+      "column": 12
+    }
+  ]
+}

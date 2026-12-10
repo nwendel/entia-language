@@ -1,0 +1,7 @@
+command c() {
+    uses {
+        Console
+    }
+
+    Console.write("c")
+}

@@ -1,0 +1,16 @@
+{
+  "milestone": "U1",
+  "spec": [
+    "7.26.3"
+  ],
+  "description": "An effect named twice in `uses` is `E0279`, at the second name, with the first in `related`.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0279",
+      "file": "hello.command.entia",
+      "line": 4,
+      "column": 9
+    }
+  ]
+}

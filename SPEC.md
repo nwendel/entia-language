@@ -284,7 +284,8 @@ import_line   = "import" folder "{" { import_entry NL } "}" ;        (* always a
 folder        = lowerName { "." lowerName } ;
 import_entry  = ( "value" | "shape" | "entity" | "aggregate" | "type" ) UpperName
               | "function" lowerName "(" [ UpperName { "," UpperName } ] ")"
-              | "operator" String "(" [ UpperName { "," UpperName } ] ")" ;  (* X14, §1.5.1 *)
+              | "operator" String "(" [ UpperName { "," UpperName } ] ")"   (* X14, §1.5.1 *)
+              | "effect" UpperName ;                            (* U1, §7.26.2 *)
 declaration   = value_decl | entity_decl | aggregate_decl | action_decl
               | command_decl                                    (* W1, §7.16 *)
               | function_decl                                   (* X1, §7.17 *)
@@ -295,7 +296,10 @@ deployable_decl = "deployable" lowerName "{" { lowerName ":=" lowerName NL } "}"
 (* X7, §7.21: in the standard library a value_decl, an operator_decl or a
    function_decl may begin with "intrinsic"; an intrinsic operator_decl
    or function_decl has an empty block. X8: there also
-   "intrinsic" "type" UpperName type_parameters "{" "}". *)
+   "intrinsic" "type" UpperName type_parameters "{" "}". U1, §7.26.1: there also
+   "intrinsic" "effect" UpperName "{" "supports" "{" { lowerName NL } "}" NL "}" and
+   "intrinsic" "operation" UpperName "." lowerName [ type_parameters ] params
+   [ ":" type ] "{" "}". *)
 
 value_decl    = "value" UpperName [ "refines" type ]           (* refines: X10, §7.23 *)
                 "{" { value_member NL } "}" ;
@@ -360,7 +364,9 @@ new_member    = lowerName ":=" lowerName                   (* field := param *)
               | lowerName ":" UpperName [ supplies ] ;     (* dimension: State *)
 supplies      = "{" { lowerName ":=" lowerName NL } "}" ; (* stateField := param *)
 
-command_decl  = "command" lowerName "(" ")" "{" { command_member NL } "}" ;
+command_decl  = "command" lowerName "(" ")" "{" { command_member NL } "}"
+              | "command" lowerName params "{" uses NL block "}" ;     (* U1, §7.26.3 *)
+uses          = "uses" "{" UpperName NL { UpperName NL } "}" ;
 command_member = "let" lowerName ":=" UpperName "." lowerName args  (* create *)
               | lowerName "." lowerName args ;                      (* call *)
 args          = "(" [ literal { "," literal } [ "," ] ] ")" ;
@@ -382,7 +388,9 @@ statement     = let | "return" expression | if
               | ( "let" | "var" ) lowerName ":" type ":=" expression                 (* X17 *)
               | lowerName { "," lowerName } ":=" expression { "," expression }
               | "for" "each" lowerName "in" expression "to" expression
-                "{" [ "invariants" "{" value_rule NL { value_rule NL } "}" NL ] block "}" ;
+                "{" [ "invariants" "{" value_rule NL { value_rule NL } "}" NL ] block "}"
+              | operation_call                  (* U1, §7.26.4: a statement of its own *)
+              | "return" ;                     (* U1, §7.26.4: in a command with effects *)
 if            = "if" expression "{" block "}"
                 [ "else" ( if | "{" block "}" ) ] ;
 requires      = "requires" "{" rule NL { rule NL } "}" ;   (* X3, §7.19.2 *)
@@ -402,8 +410,10 @@ postfix       = primary { "." lowerName
 primary       = Integer | Decimal | String | "true" | "false"
               | lowerName [ "(" [ expression { "," expression } [ "," ] ] ")" ]
               | UpperName "{" { lowerName ":=" expression NL } "}"
+              | operation_call                                  (* U1, §7.26.4 *)
               | "[" [ expression { "," expression } [ "," ] ] "]"
               | "(" expression ")" ;
+operation_call = UpperName "." lowerName "(" [ expression { "," expression } [ "," ] ] ")" ;
 
 tag_expr      = implies_expr ;
 implies_expr  = or_expr [ "implies" implies_expr ] ;      (* right-assoc *)
@@ -424,7 +434,11 @@ that name (the next token is `:`, `:=`, `=`, `.`, `(` or `[`); `else`, `each`,
 `key`, `fails`, `all`, `any` and `no` are markers only in the positions the
 grammar gives them. None of them is a keyword, so existing names stay
 valid. `shape` (X2) is a word with its meaning only as the first word of a
-file, before an UpperName. A `new_member`
+file, before an UpperName. `effect`, `operation`, `supports` and `uses`
+(U1, §7.26) are words with their meaning only in the positions the grammar
+gives them: `effect` as the first word of a file (after `intrinsic`) or of
+an import entry, `operation` after `intrinsic`, `supports` in an effect's
+body, `uses` as the first member of a command's body. A `new_member`
 written with `:=` sets a field; one written with `:` and an UpperName
 chooses a dimension's start state.
 
@@ -2406,6 +2420,233 @@ who may insert or delete an aggregate of another group; references to a
 deleted aggregate; private constructors and deletions; entity start
 states; whether values get named constructors.
 
+7.26 **Effects (decided 2026-12-10, U1).** An **effect** is something a
+command does outside the program: write to a terminal, read what a person
+types, later read and write the database or ask for the time. Functions
+never have effects (§7.17): they stay pure. A command says which effects it
+uses in a `uses` block, and calls an effect's **operations** by the
+effect's name. This milestone has one effect, `Console`, and the commands
+that use it. Decided by Niklas, 2026-12-10, in the thread "Design effects
+with guess-the-number example": the word `effect`; the `uses` block as the
+first member of a command's body (a block "for now", over a one-line list);
+calls by the effect's name (`Console.write(...)`); one file per effect and
+one per operation (`Console.effect.entia`, `Console.write.operation.entia`);
+randomness is not an effect yet; loops stay bounded (no `repeat until`).
+The rest are Claude's choices.
+
+```entia
+// guess/play.command.entia
+command play(seed: Int) {
+    uses {
+        Console
+    }
+
+    let secret := secretFrom(seed)
+    Console.write("I'm thinking of a number between 1 and 100.")
+    for each attempt in 1 to 10 {
+        let guess: Guess := Console.ask("Your guess?")
+        if guess < secret {
+            Console.write("Higher.")
+        } else if guess > secret {
+            Console.write("Lower.")
+        } else {
+            Console.write("Right!")
+            return
+        }
+    }
+    Console.write("Out of tries.")
+}
+```
+
+7.26.1 **Declaring an effect.** An effect and its operations are
+declared by the standard library only, each with `intrinsic` (§7.21.1),
+one per file:
+
+```entia
+// .entia/libraries/standard/Console.effect.entia
+/// Text in a terminal: what the program writes, what a person types.
+intrinsic effect Console {
+    supports {
+        console
+    }
+}
+
+// .entia/libraries/standard/Console.write.operation.entia
+/// Writes the text and a line break.
+intrinsic operation Console.write(text: String) {
+}
+
+// .entia/libraries/standard/Console.ask.operation.entia
+/// Writes the question and reads one line as an `Answer` (§7.26.5).
+intrinsic operation Console.ask<Answer: Type>(question: String): Answer {
+}
+```
+
+- `effect` and `operation` are words with this meaning only after
+  `intrinsic` (§2). An effect's file is `Name.effect.entia` and an
+  operation's `Effect.name.operation.entia`, beside its effect, in the same
+  folder (§1.3.1, `E0213`). An operation whose effect is not declared there
+  is `E0201`, at the effect's name.
+- An effect's body holds only its `supports` block (§13.4). An operation
+  has parameters, may have type parameters (§7.22.1) and a result type,
+  and has an empty body. An operation without a result type gives no value
+  (§7.26.3).
+- `effect` in a file of a program, with or without `intrinsic`, is
+  reserved (`E0900`, construct `effect declared by a program`, at the
+  word); `intrinsic` itself stays `E0256` (§7.21.2).
+- What the compiler provides is the meaning of `Console`, `Console.write`
+  and `Console.ask` (§7.21.4: the files and the compiler agree, checked by
+  the same test).
+
+7.26.2 **Importing an effect.** `effect Console` is an import entry
+(§1.5.1): `import standard {` / `effect Console` / `}`. It brings the
+effect and all its operations; an operation has no entry of its own. An
+effect that is imported and named in no `uses` block of the files the
+import serves is `E0263 unused-import` (§1.5.4), as for any import.
+
+7.26.3 **The `uses` block.** A command whose body begins with `uses {
+... }` is a **command with effects**. The block names one effect per line
+and nothing else; there is no comma between names, and an empty block is
+`E0100`. Each name must be an effect the file sees (§1.5): a name that is
+not imported is `E0262 not-imported`, one that names nothing is `E0201`,
+one that names something other than an effect is `E0226`, expecting an
+effect. An effect named twice is `E0279 duplicate-effect`, at the second,
+with the first in `related`. An effect named in `uses` that no call of the
+body uses is `E0280 unused-effect`, at its name, with a `fix` that removes
+its line. `uses` is a word only as the first member of a command's body
+(§2). The formatter keeps the names in the order written. A blank line
+follows the block.
+
+7.26.4 **The body of a command with effects** is a block of §7.17.2 (lets,
+typed lets, vars, assignments, `for each`, `if`) that may use the
+command's parameters, plus:
+
+- a **call of an operation**, `Effect.name(args)`: `Effect` must be named
+  in the command's `uses` block (`E0276 effect-not-in-uses`, at the
+  effect's name, with a `fix` that adds the line to the block, or adds the
+  block); `name` must be an operation of that effect (`E0228`, at the name,
+  with a `fix` to the closest operation); the arguments follow §7.17.5
+  against the parameters (`E0230` for the count, `E0226` for a type). An
+  operation **without a result** is called as a statement of its own. An
+  operation **with a result** is called only as the whole expression of a
+  `let`, `var` or assignment; such a call elsewhere is reserved (`E0900`,
+  construct `operation inside an expression`, at the effect's name), a
+  call of one without a result where a value is needed is `E0226`, and a
+  call of one with a result as a statement of its own is `E0226` at the
+  call, with `expected` saying its value must be named;
+- `return` without an expression, which ends the command. `return` with an
+  expression in a command, and `return` without one in a function, are
+  `E0100`. Unlike a function's body, a command's body need not end with a
+  `return`.
+
+A body begins after the `uses` block; `requires` is not allowed there yet
+(`E0100`). A command with effects does not create aggregates or call
+actions yet: a member of §7.16.2 in its body is reserved (`E0900`,
+construct `aggregates in a command with effects`). It calls functions as
+an expression does (§7.17.3).
+
+A call of an operation in the body of a function or an operator is `E0277
+effect-in-function`, at the effect's name: functions are pure.
+
+**Parameters.** A command with effects may have parameters (`command
+play(seed: Int)`); a command without a `uses` block still may not
+(§7.16.1). Each parameter's type is `Int`, `String`, `Bool` or a
+refinement of one of them (§7.23); another type is reserved (`E0900`,
+construct `command parameter of type T`, at the type). Their values come
+from outside the program (§7.26.6) and are checked there.
+
+**Types of answers.** The result type of `Console.ask` is its type
+parameter `Answer`, which the place of the call says (§7.17.5): the type of
+a typed `let` or `var` (X17), or the type of the `var` that an assignment
+changes. A `let` without a type gives it no type (`E0249 type-not-known`,
+at the call). `Answer` must be **readable**: `Int`, `String`, `Bool` or a
+refinement of one of them; another type is `E0278 answer-not-readable`, at
+the call, with those types in `expected`.
+
+**Proofs.** The value of a parameter and of an answer is known to be valid
+for its type (§7.23.5), as a function's parameters are: it was checked at
+the boundary (§7.26.6). The obligations of §7.19.3 arise in the body as in
+a function's.
+
+7.26.5 **What the operations do.**
+
+- `Console.write(text)` writes the text and a line break.
+- `Console.ask(question)` writes the question and one space, with no line
+  break, and reads one line (without its line break, `\n` or `\r\n`). The
+  line is read as the `Answer` type: for `String` the line as it is; for
+  `Int` the line without spaces around it must be an optional `-` and
+  decimal digits within the range of `Int`; for `Bool`, `true` or `false`;
+  for a refinement, first its base and then every rule of the refinement
+  and of the refinements it refines (§7.23.2). When the line is read, that
+  value is the call's value. When it is not, one line is written that says
+  why, and the question is asked again:
+  `Please answer with a whole number.` (`Int`), `Please answer true or
+  false.` (`Bool`), or `That answer breaks name.` with the names of every
+  broken rule, in the order declared (the rules of the refinement it
+  refines first), joined by `, ` (a refinement). When there is no line
+  left to read, the run fails with `EndOfInput`. A byte order mark before
+  the first line read is not part of it.
+
+7.26.6 **Running a command with effects.** `entia run [<dir>] <command>
+[<argument>...]` runs it with a console host: what the command writes goes
+to standard output, and what it reads comes from standard input. There is
+one argument per parameter, in order (another count is a usage error, exit
+code 2). Each argument is read as its parameter's type, as an answer is
+(§7.26.5); when one or more are not, the run does not start and fails with
+`BrokenInvariant` (CONTEXT "Outside input is checked at the boundary"),
+listing every broken invariant of every argument that was not read, in the
+order of the parameters and of §7.26.5: `{ "name": "BrokenInvariant",
+"broken": [ { "parameter": "seed", "type": "Int", "invariant": "Int" }
+] }`, where `invariant` is the name of a broken rule, or the base type's
+name when the text is not one of that type.
+
+When the command ends, by a `return` or at the end of its body, nothing
+more is printed and the exit code is 0. When it fails (`Overflow`,
+`TooDeep`, `EndOfInput`, `BrokenInvariant`), one more line is written to
+standard output, after a line break when the last text written did not end
+with one: the JSON object `{ "command": "play", "result": "failed",
+"failure": { "name": "EndOfInput" } }` (§12.8), and the exit code is 1.
+`--trace` is not supported for a command with effects (usage error).
+
+The compiled module (§12.5) then has imports, the first it has: those of
+the table below that its commands need (`Console.ask` is made of
+`prompt`, `read` and `write`), each in the import module named before the
+dot. A command with effects is exported under
+its name with the type `() -> i32`, returning 0 when it ended and, when it
+failed, the length of the failure's JSON, which lies in memory from
+address 0. Text crosses the boundary in
+memory from address 0, as UTF-8:
+
+| Import | Type | Meaning |
+|---|---|---|
+| `Console.write` | `(length: i32)` | write the text, then a line break |
+| `Console.prompt` | `(length: i32)` | write the text, then a space |
+| `Console.read` | `() -> i32` | read a line into memory, its length, or -1 at the end |
+| `entia.argument` | `(index: i32) -> i32` | copy argument `index` into memory, its length |
+
+The host makes sure memory is large enough before it writes into it.
+
+7.26.7 **Remainder (U1).** The standard library declares
+`intrinsic function remainder(a: Int, b: Int): Int` with `requires {
+positiveDivisor: b > 0 }`, in `remainder.function.Int.Int.entia`. Its
+value is the `r` with `0 <= r < b` such that `a - r` is a multiple of `b`,
+also when `a` is negative: `remainder(-1, 100)` is `99`. It never fails.
+The proofs know it exactly (the integer remainder of SMT-LIB, which agrees
+for `b > 0`), so `remainder(x, 100) + 1` proves a refinement for 1 to 100.
+Division stays out until rounding is decided (CONTEXT, X1).
+
+7.26.8 **Core and the external executor.** Commands with effects and
+`remainder` are not in Core v3 nor in the run form yet; `entia
+--executor ...` refuses a program that has them (usage error, exit code
+2). Their Lean semantics, and the statement of effect soundness (a run
+performs only operations of effects in the command's `uses` block),
+follow in PLAN 0.5/0.6 and are tracked as open.
+
+7.26.9 **Not yet.** Other effects (`Db`, `Time`, `Random`, `Http`, `Log`);
+effects in jobs, endpoints and queries; supplying a stand-in effect in a
+test (`using`); operations inside expressions; commands with effects that
+create aggregates; `requires` in a command; a loop without a bound.
+
 ## 8. Formatting
 
 8.1 `entia format [<path>...]` rewrites each `.entia` file (directories are
@@ -2534,7 +2775,8 @@ tested properties (PLAN.md: parser and formatter are tested, not proved).
 
 Any declaration of a reserved concept (`query`, `job`,
 `event`, `screen`, `component`, `permission`; `command` unless it has the
-form `command name()` of §7.16.1), and any aggregate clause `in`,
+form `command name()` of §7.16.1 or is a command with effects of
+§7.26), and any aggregate clause `in`,
 `rule`, `scope`, `audit`, or action clause `requires` / `where` (written
 after the parameter list), is reported as `E0900 not-yet-supported` with the
 construct's name, at its keyword. The parser skips the construct and
@@ -2555,7 +2797,10 @@ X3 reserves `value with invariants in a command` (§7.19.5). X10 reserves
 (§7.20.3). X8 reserves `type parameter limited to an entity`, `generic
 operator` and `call of itself with other types` (§7.22). B1 reserves
 `deployable kind server`, `deployable kind client` and `deployable kind
-migration` (§13.2).
+migration` (§13.2). U1 reserves `effect declared by a program`
+(§7.26.1), `operation inside an expression`, `aggregates in a command with
+effects` and `command parameter of type T` (§7.26.4); `command parameters`
+now means parameters of a command without a `uses` block.
 Names
 declared by reserved concepts are not reported as unknown when used.
 
@@ -2705,6 +2950,11 @@ usage or I/O errors.
 | E0273 | duplicate-setting | 13.1 | B1 |
 | E0274 | start-not-a-command | 13.2 | B1 |
 | E0275 | effect-not-supported | 13.4 | B1 |
+| E0276 | effect-not-in-uses | 7.26.4 | U1 |
+| E0277 | effect-in-function | 7.26.4 | U1 |
+| E0278 | answer-not-readable | 7.26.4 | U1 |
+| E0279 | duplicate-effect | 7.26.3 | U1 |
+| E0280 | unused-effect | 7.26.3 | U1 |
 | E0300 | invariant-violated | 7.8 | E2 |
 | E0310 | rule-broken | 7.19.3 | X3 |
 | E0311 | cannot-prove | 7.19.3 | X3 |

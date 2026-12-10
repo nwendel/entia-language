@@ -1,0 +1,17 @@
+{
+  "milestone": "U1",
+  "spec": [
+    "7.26.7",
+    "7.17.5"
+  ],
+  "description": "`remainder` takes two `Int` arguments: another count is `E0230`.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0230",
+      "file": "arguments.function.entia",
+      "line": 2,
+      "column": 23
+    }
+  ]
+}

@@ -1,0 +1,4 @@
+import standard {
+    effect Console
+    value Int
+}

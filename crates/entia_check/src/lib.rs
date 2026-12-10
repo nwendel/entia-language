@@ -60,6 +60,8 @@ fn checker_with<'a>(library: &'static standard::Library) -> Checker<'a> {
         instance_base: 0,
         standard: false,
         choices: Choices::new(),
+        effects: None,
+        effect_commands: Vec::new(),
         out: Vec::new(),
     }
 }
@@ -99,6 +101,7 @@ pub(crate) fn typed_functions(files: &[File<'_>]) -> TypedProgram {
         .collect();
     TypedProgram {
         functions,
+        effect_commands: std::mem::take(&mut checker.effect_commands),
         invariants: std::mem::take(&mut checker.invariants),
         agreements: std::mem::take(&mut checker.agreements),
         refinements,
@@ -109,6 +112,7 @@ pub(crate) fn typed_functions(files: &[File<'_>]) -> TypedProgram {
 /// What the checker gives the run form (SPEC.md §11.3).
 pub(crate) struct TypedProgram {
     pub(crate) functions: Vec<run::Function>,
+    pub(crate) effect_commands: Vec<run::Function>,
     pub(crate) invariants: Vec<run::Invariant>,
     pub(crate) agreements: Vec<run::Agreement>,
     pub(crate) refinements: Vec<core::Refinement>,
@@ -263,6 +267,11 @@ struct Checker<'a> {
     standard: bool,
     /// What the uses of operators and functions picked (SPEC.md §1.5.3).
     choices: Choices,
+    /// The effects that the body being checked may use: `None` in a
+    /// function, an operator or a rule (SPEC.md §7.26.4).
+    effects: Option<functions::EffectScope>,
+    /// The commands with effects in their typed form (SPEC.md §7.26).
+    effect_commands: Vec<run::Function>,
     out: Vec<Diagnostic>,
 }
 
@@ -437,6 +446,22 @@ impl<'a> Checker<'a> {
                 (None, Some(function)) => function.intrinsic,
                 _ => file.syntax.intrinsic_type.as_ref().map(|t| t.intrinsic),
             };
+            let span = span
+                .or_else(|| file.syntax.effect.as_ref().and_then(|e| e.intrinsic))
+                .or_else(|| file.syntax.operation.as_ref().map(|o| o.intrinsic));
+            // Effects are the standard library's (SPEC.md §7.26.1).
+            if let Some(effect) = &file.syntax.effect {
+                self.report(
+                    Diagnostic::new(
+                        Code::NotYetSupported,
+                        file.path,
+                        effect.word,
+                        "a program cannot declare an effect yet; the standard library declares \
+                         them",
+                    )
+                    .with_found("effect declared by a program"),
+                );
+            }
             if let Some(span) = span {
                 self.report(
                     Diagnostic::new(

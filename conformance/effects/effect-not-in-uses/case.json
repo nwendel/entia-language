@@ -1,0 +1,17 @@
+{
+  "milestone": "U1",
+  "spec": [
+    "7.26.3",
+    "7.26.4"
+  ],
+  "description": "A command whose body calls an operation is a command with effects; an effect its `uses` block does not name is `E0276`, at the effect's name, with a fix that adds the block (here there is none).",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0276",
+      "file": "hello.command.entia",
+      "line": 2,
+      "column": 5
+    }
+  ]
+}

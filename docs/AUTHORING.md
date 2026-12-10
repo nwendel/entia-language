@@ -362,6 +362,73 @@ command shipOrder() {
 - `entia run` without a command lists the commands; `entia build` writes
   the WebAssembly module itself, `<folder>.wasm` (or `-o file.wasm`).
 
+## Commands with effects: talking to a person
+
+A command whose body begins with a `uses` block is a **command with
+effects**: it may do things outside the program, by calling the
+**operations** of the effects it names (SPEC.md §7.26). There is one effect
+so far, `Console`, imported with `effect Console`:
+
+```
+// guess/imports.entia
+import standard {
+    effect Console
+    value Int
+    function remainder(Int, Int)
+    operator "<"(Int, Int)
+    operator ">"(Int, Int)
+}
+
+// guess/play.command.entia
+command play(seed: Int) {
+    uses {
+        Console
+    }
+
+    let secret := secretFrom(seed)
+    Console.write("I'm thinking of a number between 1 and 100.")
+    for each attempt in 1 to 10 {
+        let guess: Guess := Console.ask("Your guess?")
+        if guess < secret {
+            Console.write("Higher.")
+        } else if guess > secret {
+            Console.write("Lower.")
+        } else {
+            Console.write("Right!")
+            return
+        }
+    }
+    Console.write("Out of tries.")
+}
+```
+
+- `uses { ... }` comes first, one effect per line, then a blank line. Name
+  only the effects the body calls (`E0280` otherwise); a call of an effect
+  that is not named is `E0276`.
+- The body is a function body (lets, typed lets, `var`, `for each`, `if`,
+  calls of functions) plus calls of operations and `return` without a
+  value, which ends the command. It need not end with `return`.
+- `Console.write(text)` writes a line. `Console.ask(question)` writes the
+  question and reads a line as the type you write on the `let` or `var`:
+  `let n: Int := Console.ask("How many?")`. Only `Int`, `String`, `Bool` and
+  refinements of them can be read. A wrong answer is asked again, with the
+  broken rules named. The call is the whole expression of its `let`,
+  `var` or assignment; it cannot sit inside another expression.
+- Functions never call operations (`E0277`): compute in functions, talk in
+  the command.
+- Parameters (`Int`, `String`, `Bool` or refinements) are the command's
+  arguments: `entia run examples/guess play 42`. They are checked before the
+  command starts; a bad one fails the run with `BrokenInvariant`.
+- The run ends with exit code 0, or with a last line `{ "command": "play",
+  "result": "failed", "failure": { "name": "EndOfInput" } }` and exit
+  code 1 (`EndOfInput` when the input ended, `Overflow`, `TooDeep`).
+- `remainder(a, b)` from `standard` is the remainder in `0 <= r < b`, also
+  for a negative `a`; `b` must be proved above zero. Use it to bring a
+  number into a range: `remainder(seed * 37 + 11, 100) + 1` is a number
+  from 1 to 100, and the prover knows it.
+- Not yet: creating aggregates or calling actions in a command with
+  effects, `requires` in a command, other effects.
+
 ## Functions: computing with values
 
 A function computes a value from its parameters. One per file, named
@@ -638,7 +705,7 @@ function greeting(who: Named): String {
 
 ## Not yet available
 
-Command parameters, `load`, `requires` and results of commands, queries, `key` and `unique` on values, screens, permissions, `requires`/`where` on
+Parameters of commands without effects, `load`, `requires` and results of commands, queries, `key` and `unique` on values, screens, permissions, `requires`/`where` on
 actions, `in`, `rule`, `scope`, `audit`, nested state machines, expressions
 in action bodies, `private constructor` / `private deletion`, statements
 other than `return` and calls in constructors, an entity that owns a list of

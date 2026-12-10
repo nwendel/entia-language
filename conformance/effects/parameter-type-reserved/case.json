@@ -1,0 +1,17 @@
+{
+  "milestone": "U1",
+  "spec": [
+    "7.26.4",
+    "9"
+  ],
+  "description": "A parameter of a command with effects of a type other than `Int`, `String`, `Bool` or a refinement of one is reserved (`E0900`, construct `command parameter of type Decimal`, at the type).",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0900",
+      "file": "pay.command.entia",
+      "line": 1,
+      "column": 21
+    }
+  ]
+}

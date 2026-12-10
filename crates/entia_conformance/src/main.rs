@@ -10,9 +10,9 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
 const USAGE: &str = "usage: entia-conformance --impl \"<command> [args]\" [--through <milestone>] [--verbose] [<cases-dir>]";
-const MILESTONES: [&str; 24] = [
+const MILESTONES: [&str; 25] = [
     "E0", "E1", "E2", "E3", "E4", "E5", "W1", "E6", "X1", "X2", "X3", "X4", "X5", "X6", "X7", "X8",
-    "X10", "X12", "X13", "X14", "D1", "X15", "X16", "X17",
+    "X10", "X12", "X13", "X14", "D1", "X15", "X16", "X17", "U1",
 ];
 
 #[derive(Deserialize)]
@@ -34,7 +34,30 @@ struct Run {
     command: String,
     #[serde(default)]
     trace: bool,
-    output: Value,
+    /// The JSON result (SPEC.md §12.4); absent when `stdout` is given.
+    #[serde(default)]
+    output: Option<Value>,
+    /// The arguments after the command (SPEC.md §7.26.6).
+    #[serde(default)]
+    arguments: Vec<String>,
+    /// What standard input holds; empty when absent.
+    #[serde(default)]
+    stdin: String,
+    /// The exact standard output, compared as text instead of `output`.
+    #[serde(default)]
+    stdout: Option<String>,
+    /// The exit code; by default 0 for an `ok` result and 1 otherwise.
+    #[serde(default)]
+    exit: Option<i32>,
+    /// `false`: the run form does not carry what the command does (SPEC.md
+    /// §7.26.8), so an implementation that runs commands with an external
+    /// executor must refuse it (exit code 2).
+    #[serde(default = "yes")]
+    external: bool,
+}
+
+fn yes() -> bool {
+    true
 }
 
 #[derive(Deserialize, Clone, PartialEq, Eq, PartialOrd, Ord, Debug)]
@@ -359,16 +382,50 @@ fn run_case(options: &Options, dir: &Path, case: &Case) -> Result<Result<(), Str
             .arg("run")
             .arg(&program.dir)
             .arg(&run.command)
+            .args(&run.arguments)
             .arg("--compact");
         if run.trace {
             command.arg("--trace");
         }
-        let output = command
-            .output()
-            .map_err(|e| format!("cannot run implementation: {e}"))?;
+        let output = feed(command, &run.stdin)?;
+        let refused = !run.external && options.implementation.iter().any(|a| a == "--executor");
+        if refused {
+            if output.status.code() != Some(2) {
+                problems.push(format!(
+                    "  run {}: an external executor must refuse it (exit code 2), found {:?}",
+                    run.command,
+                    output.status.code()
+                ));
+            }
+            continue;
+        }
+        if let Some(stdout) = &run.stdout {
+            let actual = String::from_utf8_lossy(&output.stdout);
+            if actual != *stdout {
+                problems.push(format!(
+                    "  run {}:\n    expected stdout {stdout:?}\n    found           {actual:?}",
+                    run.command
+                ));
+            }
+            let expected_exit = run.exit.unwrap_or(0);
+            if output.status.code() != Some(expected_exit) {
+                problems.push(format!(
+                    "  run {}: exit code: expected {expected_exit}, found {:?}; stderr: {}",
+                    run.command,
+                    output.status.code(),
+                    String::from_utf8_lossy(&output.stderr)
+                ));
+            }
+            continue;
+        }
+        let expected_output = run.output.clone().unwrap_or(Value::Null);
         match serde_json::from_slice::<Value>(&output.stdout) {
-            Ok(actual) if actual == run.output => {
-                let expected_exit = if run.output["result"] == "ok" { 0 } else { 1 };
+            Ok(actual) if actual == expected_output => {
+                let expected_exit = run.exit.unwrap_or(if expected_output["result"] == "ok" {
+                    0
+                } else {
+                    1
+                });
                 if output.status.code() != Some(expected_exit) {
                     problems.push(format!(
                         "  run {}: exit code: expected {expected_exit}, found {:?}",
@@ -379,7 +436,7 @@ fn run_case(options: &Options, dir: &Path, case: &Case) -> Result<Result<(), Str
             }
             Ok(actual) => problems.push(format!(
                 "  run {}:\n    expected {}\n    found    {actual}",
-                run.command, run.output
+                run.command, expected_output
             )),
             Err(e) => problems.push(format!(
                 "  run {}: no JSON result ({e}); stderr: {}",
@@ -393,6 +450,30 @@ fn run_case(options: &Options, dir: &Path, case: &Case) -> Result<Result<(), Str
     } else {
         Err(problems.join("\n"))
     })
+}
+
+/// Runs the command with `stdin` as its standard input.
+fn feed(mut command: Command, stdin: &str) -> Result<std::process::Output, String> {
+    use std::io::Write;
+    use std::process::Stdio;
+    let mut child = command
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("cannot run implementation: {e}"))?;
+    let mut input = child.stdin.take().expect("piped stdin");
+    let text = stdin.to_string();
+    // Written beside the run, so that a command that stops reading early
+    // cannot block it.
+    let writer = std::thread::spawn(move || {
+        let _ = input.write_all(text.as_bytes());
+    });
+    let output = child
+        .wait_with_output()
+        .map_err(|e| format!("cannot run implementation: {e}"))?;
+    let _ = writer.join();
+    Ok(output)
 }
 
 /// Projects the report onto the fields the case pins down: column and path

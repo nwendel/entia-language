@@ -305,6 +305,81 @@ pub enum Expr {
     And(Box<Expr>, Box<Expr>),
     Or(Box<Expr>, Box<Expr>),
     Implies(Box<Expr>, Box<Expr>),
+    /// `remainder(a, b)` (SPEC.md §7.26.7): the `r` with `0 <= r < b` such
+    /// that `a - r` is a multiple of `b`. Called only with `b > 0`.
+    Remainder(Box<Expr>, Box<Expr>),
+}
+
+impl Expr {
+    /// Whether `remainder` is called in it (SPEC.md §7.26.8).
+    pub fn has_remainder(&self) -> bool {
+        match self {
+            Expr::Remainder(..) => true,
+            Expr::Bool(_) | Expr::Int(_) | Expr::Text(_) | Expr::Dec(_) | Expr::None { .. } => {
+                false
+            }
+            Expr::Param(_) | Expr::Let(_) => false,
+            Expr::Some(of)
+            | Expr::Shape { of, .. }
+            | Expr::At { of, .. }
+            | Expr::Field { of, .. }
+            | Expr::Neg { of, .. }
+            | Expr::Not(of)
+            | Expr::Length(of)
+            | Expr::Trim(of) => of.has_remainder(),
+            Expr::List { items: all, .. }
+            | Expr::Record { fields: all, .. }
+            | Expr::Call { args: all, .. } => all.iter().any(Expr::has_remainder),
+            Expr::With { base, fields, .. } => {
+                base.has_remainder() || fields.iter().any(|(_, e)| e.has_remainder())
+            }
+            Expr::Arith { left, right, .. }
+            | Expr::Order { left, right, .. }
+            | Expr::Equal { left, right, .. }
+            | Expr::And(left, right)
+            | Expr::Or(left, right)
+            | Expr::Implies(left, right) => left.has_remainder() || right.has_remainder(),
+        }
+    }
+}
+
+impl FnStmt {
+    /// Whether `remainder` is called in it (SPEC.md §7.26.8).
+    pub fn has_remainder(&self) -> bool {
+        match self {
+            FnStmt::Let { value: e, .. }
+            | FnStmt::Return(e)
+            | FnStmt::Write(e)
+            | FnStmt::Ask { question: e, .. } => e.has_remainder(),
+            FnStmt::For { from, to, body, .. } => {
+                from.has_remainder() || to.has_remainder() || body.iter().any(FnStmt::has_remainder)
+            }
+            FnStmt::If {
+                cond,
+                then,
+                otherwise,
+            } => cond.has_remainder() || then.iter().chain(otherwise).any(FnStmt::has_remainder),
+            FnStmt::Stop => false,
+        }
+    }
+}
+
+impl Program {
+    /// Whether the program has what the run form cannot carry yet:
+    /// commands with effects or calls of `remainder` (SPEC.md §7.26.8).
+    pub fn beyond_run_form(&self) -> bool {
+        !self.effect_commands.is_empty()
+            || self.functions.iter().any(|f| {
+                f.body.iter().any(FnStmt::has_remainder)
+                    || f.requires.iter().any(|r| r.expr.has_remainder())
+            })
+            || self.invariants.iter().any(|i| i.expr.has_remainder())
+    }
+}
+
+/// `remainder(a, b)` for `b > 0` (SPEC.md §7.26.7).
+pub fn remainder(a: i64, b: i64) -> i64 {
+    a.rem_euclid(b)
 }
 
 /// What `trim` gives (SPEC.md §7.23.8): the text without the spaces,
@@ -366,6 +441,19 @@ pub enum FnStmt {
         otherwise: Vec<FnStmt>,
     },
     Return(Expr),
+    /// `Console.write(text)` in a command with effects (SPEC.md §7.26.5).
+    Write(Expr),
+    /// `Console.ask(question)` whose answer goes in the let slot `slot`:
+    /// asked until a line is read as `ty`, with its refinements (SPEC.md
+    /// §7.26.5).
+    Ask {
+        slot: usize,
+        question: Expr,
+        ty: Ty,
+    },
+    /// `return` without a value: the command with effects ends (SPEC.md
+    /// §7.26.4).
+    Stop,
 }
 
 /// The name a function of the run form was declared with: a use of a
@@ -478,6 +566,12 @@ pub struct Program {
     pub aggregates: Vec<Aggregate>,
     pub commands: Vec<RunCommand>,
     pub functions: Vec<Function>,
+    /// The commands with effects (SPEC.md §7.26), each as a function
+    /// whose parameters are the command's and whose `result` means
+    /// nothing. Not part of the run form an external executor reads yet
+    /// (§7.26.8).
+    #[serde(skip)]
+    pub effect_commands: Vec<Function>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub invariants: Vec<Invariant>,
     /// The refinements, in path order (SPEC.md §7.23): only the proofs
@@ -510,6 +604,7 @@ pub fn elaborate(files: &[File<'_>]) -> Program {
         aggregates: Vec::new(),
         commands: Vec::new(),
         functions: Vec::new(),
+        effect_commands: Vec::new(),
         invariants: Vec::new(),
         agreements: Vec::new(),
         refinements: Vec::new(),
@@ -619,13 +714,14 @@ pub fn elaborate(files: &[File<'_>]) -> Program {
         });
     }
     for file in files {
-        if let Some(command) = &file.syntax.command {
+        if let Some(command) = file.syntax.command.as_ref().filter(|c| c.effects.is_none()) {
             let run = command_steps(&program, &constructors, command);
             program.commands.push(run);
         }
     }
     let typed = crate::typed_functions(files);
     program.functions = typed.functions;
+    program.effect_commands = typed.effect_commands;
     program.invariants = typed.invariants;
     program.agreements = typed.agreements;
     program.refinements = typed.refinements;

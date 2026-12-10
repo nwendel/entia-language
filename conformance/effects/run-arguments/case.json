@@ -1,0 +1,87 @@
+{
+  "milestone": "U1",
+  "spec": [
+    "7.26.4",
+    "7.26.6",
+    "12.8"
+  ],
+  "description": "Arguments of type `String`, `Bool` and a refinement of a refinement of `Int`, read as answers are; every broken invariant is listed, base-most refinement first, with the base type's name when the text is not one of that type. `Overflow` fails the run before anything more is written. A command without parameters takes no arguments.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "greet",
+      "arguments": [
+        "Ada",
+        "true",
+        "4"
+      ],
+      "stdout": "Ada\n!\nagain\nagain\nagain\nagain\n",
+      "external": false
+    },
+    {
+      "command": "greet",
+      "arguments": [
+        "Ada",
+        "maybe",
+        "11"
+      ],
+      "stdout": "{ \"command\": \"greet\", \"result\": \"failed\", \"failure\": { \"name\": \"BrokenInvariant\", \"broken\": [ { \"parameter\": \"loud\", \"type\": \"Bool\", \"invariant\": \"Bool\" }, { \"parameter\": \"times\", \"type\": \"Even\", \"invariant\": \"atMostTen\" }, { \"parameter\": \"times\", \"type\": \"Even\", \"invariant\": \"evenEnough\" } ] } }\n",
+      "exit": 1,
+      "external": false
+    },
+    {
+      "command": "greet",
+      "arguments": [
+        "Ada",
+        "false",
+        "-2"
+      ],
+      "stdout": "{ \"command\": \"greet\", \"result\": \"failed\", \"failure\": { \"name\": \"BrokenInvariant\", \"broken\": [ { \"parameter\": \"times\", \"type\": \"Even\", \"invariant\": \"notNegative\" } ] } }\n",
+      "exit": 1,
+      "external": false
+    },
+    {
+      "command": "greet",
+      "arguments": [
+        "Ada",
+        "false",
+        "x"
+      ],
+      "stdout": "{ \"command\": \"greet\", \"result\": \"failed\", \"failure\": { \"name\": \"BrokenInvariant\", \"broken\": [ { \"parameter\": \"times\", \"type\": \"Even\", \"invariant\": \"Int\" } ] } }\n",
+      "exit": 1,
+      "external": false
+    },
+    {
+      "command": "square",
+      "arguments": [
+        "9223372036854775807"
+      ],
+      "stdout": "{ \"command\": \"square\", \"result\": \"failed\", \"failure\": { \"name\": \"Overflow\" } }\n",
+      "exit": 1,
+      "external": false
+    },
+    {
+      "command": "square",
+      "arguments": [
+        "-3"
+      ],
+      "stdout": "never written when it overflows\n",
+      "external": false
+    },
+    {
+      "command": "hello",
+      "stdout": "Hello.\n",
+      "external": false
+    },
+    {
+      "command": "hello",
+      "arguments": [
+        "extra"
+      ],
+      "stdout": "",
+      "exit": 2,
+      "external": false
+    }
+  ]
+}

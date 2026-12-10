@@ -1,0 +1,24 @@
+{
+  "milestone": "U1",
+  "spec": [
+    "7.26.4",
+    "7.26.5"
+  ],
+  "description": "Answers of type `String` (the line as it is), `Bool` (`true` or `false`), a refinement of `String` (its rules named when broken) and `Int` (spaces around it allowed); a `var` gets an answer by assignment; lines end with `\\n` or `\\r\\n`. A command that ends at the end of its body prints nothing more and exits with 0.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "survey",
+      "stdin": "Ada Lovelace\r\nyes\nfalse\ntrue\n\nabcd\nab\n 17 \n",
+      "stdout": "Name? Ada Lovelace\nSure? Please answer true or false.\nSure? Really sure? Code? That answer breaks notEmpty.\nCode? That answer breaks atMostThree.\nCode? ab\nAge? ",
+      "external": false
+    },
+    {
+      "command": "survey",
+      "stdin": "Ada\nfalse\nfalse\n18\n",
+      "stdout": "Name? Ada\nSure? Really sure? Age? adult\n",
+      "external": false
+    }
+  ]
+}

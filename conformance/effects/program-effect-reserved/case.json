@@ -1,0 +1,29 @@
+{
+  "milestone": "U1",
+  "spec": [
+    "7.26.1",
+    "7.21.2"
+  ],
+  "description": "A program cannot declare an effect, with or without `intrinsic`: `E0900` (construct `effect declared by a program`) at the word `effect`; `intrinsic` stays `E0256`.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0900",
+      "file": "Clock.effect.entia",
+      "line": 1,
+      "column": 1
+    },
+    {
+      "code": "E0256",
+      "file": "Timer.effect.entia",
+      "line": 1,
+      "column": 1
+    },
+    {
+      "code": "E0900",
+      "file": "Timer.effect.entia",
+      "line": 1,
+      "column": 11
+    }
+  ]
+}

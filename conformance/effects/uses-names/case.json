@@ -1,0 +1,41 @@
+{
+  "milestone": "U1",
+  "spec": [
+    "7.26.3",
+    "1.5"
+  ],
+  "description": "A name in `uses` that names nothing is `E0201` (with a fix to the closest effect), one that names something other than an effect is `E0226`, and an effect that is not imported is `E0262`.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0201",
+      "file": "a.command.entia",
+      "line": 3,
+      "column": 9
+    },
+    {
+      "code": "E0276",
+      "file": "a.command.entia",
+      "line": 6,
+      "column": 5
+    },
+    {
+      "code": "E0226",
+      "file": "b.command.entia",
+      "line": 3,
+      "column": 9
+    },
+    {
+      "code": "E0276",
+      "file": "b.command.entia",
+      "line": 6,
+      "column": 5
+    },
+    {
+      "code": "E0262",
+      "file": "c.command.entia",
+      "line": 3,
+      "column": 9
+    }
+  ]
+}

@@ -1,0 +1,23 @@
+{
+  "milestone": "U1",
+  "spec": [
+    "7.26.4",
+    "7.17.2"
+  ],
+  "description": "`return` with an expression in a command, and `return` without one in a function, are `E0100`.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0100",
+      "file": "nothing.function.entia",
+      "line": 2,
+      "column": 11
+    },
+    {
+      "code": "E0100",
+      "file": "stop.command.entia",
+      "line": 7,
+      "column": 12
+    }
+  ]
+}

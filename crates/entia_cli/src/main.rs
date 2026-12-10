@@ -22,7 +22,7 @@ use entia_syntax::{ParsedFile, parse_source};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-const USAGE: &str = "usage: entia check [<dir>] [--format json|text]\n       entia run [<dir>] [<command>] [--trace] [--compact]\n       entia build [<dir>] [-o <file.wasm>]\n       entia format [--check] [<path>...]\n       entia new <folder>\n       entia library add|update standard [<dir>]\n       entia core [<dir>] [--run]\n       entia help | --version\n<dir> defaults to the current folder. Before the command: [--audit] [--model-checker \"<cmd>\"] [--executor \"<cmd>\"]";
+const USAGE: &str = "usage: entia check [<dir>] [--format json|text]\n       entia run [<dir>] [<command> [<argument>...]] [--trace] [--compact]\n       entia build [<dir>] [-o <file.wasm>]\n       entia format [--check] [<path>...]\n       entia new <folder>\n       entia library add|update standard [<dir>]\n       entia core [<dir>] [--run]\n       entia help | --version\n<dir> defaults to the current folder. Before the command: [--audit] [--model-checker \"<cmd>\"] [--executor \"<cmd>\"]";
 
 const HELP: &str = "entia: the Entia developer tool\n\n  entia check            check the program in the current folder\n  entia run              list the commands you can run\n  entia run <command>    run a command and print the result as JSON\n  entia build            write <folder>.wasm, the WebAssembly module\n  entia format           put every .entia file in the canonical layout\n  entia new <folder>     start a program, with the standard library\n  entia library update standard   replace the standard library with this entia's\n\nEvery command also takes a folder: `entia run examples/orders shipOrder`.\n";
 
@@ -258,18 +258,29 @@ fn run_run(
             _ => positional.push(arg),
         }
     }
-    // One argument is the folder when it names one, otherwise a command in
-    // the current folder.
-    let (dir, command) = match positional.as_slice() {
-        [] => (".", None),
-        [one] if Path::new(one.as_str()).is_dir() => (one.as_str(), None),
-        [command] => (".", Some(command.as_str())),
-        [dir, command] => (dir.as_str(), Some(command.as_str())),
-        _ => return Err(USAGE.to_string()),
+    // The first argument is the folder when it names one, otherwise a
+    // command in the current folder; the arguments of a command with
+    // effects follow it (SPEC.md §7.26.6).
+    let (dir, command, arguments) = match positional.as_slice() {
+        [] => (".", None, &[][..]),
+        [one] if Path::new(one.as_str()).is_dir() => (one.as_str(), None, &[][..]),
+        [dir, command, rest @ ..] if Path::new(dir.as_str()).is_dir() => {
+            (dir.as_str(), Some(command.as_str()), rest)
+        }
+        [command, rest @ ..] => (".", Some(command.as_str()), rest),
     };
     let Some((program, module)) = compile(Path::new(dir), model_checker)? else {
         return Ok(false);
     };
+    // The run form does not carry effects and `remainder` yet (SPEC.md
+    // §7.26.8).
+    if executor.is_some() && program.beyond_run_form() {
+        return Err(
+            "the external executor does not run commands with effects or `remainder` yet \
+             (SPEC.md §7.26.8)"
+                .to_string(),
+        );
+    }
     // What can be run: the commands, then the functions without parameters
     // (SPEC.md §12.8).
     let runnable = || -> Vec<&str> {
@@ -277,6 +288,7 @@ fn run_run(
             .commands
             .iter()
             .map(|c| c.name.as_str())
+            .chain(program.effect_commands.iter().map(|c| c.name.as_str()))
             .chain(
                 program
                     .functions
@@ -322,6 +334,32 @@ fn run_run(
             )
         });
     }
+    if let Some(effects) = program.effect_commands.iter().find(|c| c.name == command) {
+        if trace {
+            return Err(format!(
+                "`--trace` is not supported for `{command}`, a command with effects"
+            ));
+        }
+        if arguments.len() != effects.params.len() {
+            let names: Vec<&str> = effects.params.iter().map(|p| p.name.as_str()).collect();
+            return Err(format!(
+                "`{command}` takes {} argument(s){}, found {}\n{USAGE}",
+                names.len(),
+                if names.is_empty() {
+                    String::new()
+                } else {
+                    format!(" ({})", names.join(", "))
+                },
+                arguments.len()
+            ));
+        }
+        return console(&module, command, arguments).map_err(|e| format!("cannot run: {e:?}"));
+    }
+    if !arguments.is_empty() {
+        return Err(format!(
+            "`{command}` takes no arguments; only a command with effects does\n{USAGE}"
+        ));
+    }
     let output = match executor {
         Some(external) => {
             // The invariants are not part of the run form; an executor that
@@ -363,6 +401,203 @@ fn execute(module: &[u8], command: &str, trace: bool) -> wasmtime::Result<String
         .get_memory(&mut store, "memory")
         .expect("the module exports its memory");
     Ok(String::from_utf8_lossy(&memory.data(&store)[..length]).into_owned())
+}
+
+/// What the console host keeps while a command with effects runs.
+struct Console {
+    arguments: Vec<String>,
+    /// The last text written ended with a line break, or nothing was
+    /// written.
+    at_line_start: bool,
+    /// No line was read yet: a byte order mark before it is not part of
+    /// it.
+    first_line: bool,
+}
+
+/// The text in memory from address 0.
+fn read_memory(
+    caller: &mut wasmtime::Caller<'_, Console>,
+    length: i32,
+) -> wasmtime::Result<Vec<u8>> {
+    let memory = caller
+        .get_export("memory")
+        .and_then(|e| e.into_memory())
+        .ok_or_else(|| wasmtime::Error::msg("the module exports no memory"))?;
+    let length = usize::try_from(length)?;
+    Ok(memory
+        .data(&*caller)
+        .get(..length)
+        .ok_or_else(|| wasmtime::Error::msg("text beyond memory"))?
+        .to_vec())
+}
+
+/// Puts the text in memory from address 0, growing it when needed, and
+/// gives its length.
+fn write_memory(caller: &mut wasmtime::Caller<'_, Console>, text: &[u8]) -> wasmtime::Result<i32> {
+    let memory = caller
+        .get_export("memory")
+        .and_then(|e| e.into_memory())
+        .ok_or_else(|| wasmtime::Error::msg("the module exports no memory"))?;
+    let size = memory.data_size(&*caller);
+    if text.len() > size {
+        let pages = (text.len() - size).div_ceil(65536);
+        memory.grow(&mut *caller, pages as u64)?;
+    }
+    memory.data_mut(&mut *caller)[..text.len()].copy_from_slice(text);
+    Ok(i32::try_from(text.len())?)
+}
+
+fn put(console: &mut Console, text: &[u8]) -> wasmtime::Result<()> {
+    use std::io::Write;
+    let mut out = std::io::stdout().lock();
+    out.write_all(text)?;
+    out.flush()?;
+    if let Some(last) = text.last() {
+        console.at_line_start = *last == b'\n';
+    }
+    Ok(())
+}
+
+/// Runs a command with effects with the console host (SPEC.md §7.26.6):
+/// what it writes goes to standard output, what it reads comes from
+/// standard input. `Ok(false)` when it failed; the failure is the last
+/// line written.
+fn console(module: &[u8], command: &str, arguments: &[&String]) -> wasmtime::Result<bool> {
+    use wasmtime::{Caller, Config, Engine, Linker, Module, Store};
+    let mut config = Config::new();
+    config.wasm_gc(true).wasm_function_references(true);
+    let engine = Engine::new(&config)?;
+    let module = Module::new(&engine, module)?;
+    let mut linker: Linker<Console> = Linker::new(&engine);
+    linker.func_wrap(
+        "Console",
+        "write",
+        |mut caller: Caller<'_, Console>, length: i32| -> wasmtime::Result<()> {
+            let mut text = read_memory(&mut caller, length)?;
+            text.push(b'\n');
+            put(caller.data_mut(), &text)
+        },
+    )?;
+    linker.func_wrap(
+        "Console",
+        "prompt",
+        |mut caller: Caller<'_, Console>, length: i32| -> wasmtime::Result<()> {
+            let mut text = read_memory(&mut caller, length)?;
+            text.push(b' ');
+            put(caller.data_mut(), &text)
+        },
+    )?;
+    linker.func_wrap(
+        "Console",
+        "read",
+        |mut caller: Caller<'_, Console>| -> wasmtime::Result<i32> {
+            use std::io::BufRead;
+            let mut line = Vec::new();
+            if std::io::stdin().lock().read_until(b'\n', &mut line)? == 0 {
+                return Ok(-1);
+            }
+            if line.last() == Some(&b'\n') {
+                line.pop();
+                if line.last() == Some(&b'\r') {
+                    line.pop();
+                }
+            }
+            if std::mem::take(&mut caller.data_mut().first_line)
+                && line.starts_with(b"\xEF\xBB\xBF")
+            {
+                line.drain(..3);
+            }
+            // What was typed ended the line on the terminal.
+            caller.data_mut().at_line_start = true;
+            write_memory(&mut caller, &line)
+        },
+    )?;
+    linker.func_wrap(
+        "entia",
+        "argument",
+        |mut caller: Caller<'_, Console>, index: i32| -> wasmtime::Result<i32> {
+            let argument = caller
+                .data()
+                .arguments
+                .get(usize::try_from(index)?)
+                .cloned()
+                .unwrap_or_default();
+            write_memory(&mut caller, argument.as_bytes())
+        },
+    )?;
+    let mut store = Store::new(
+        &engine,
+        Console {
+            arguments: arguments.iter().map(|a| a.to_string()).collect(),
+            at_line_start: true,
+            first_line: true,
+        },
+    );
+    let instance = linker.instantiate(&mut store, &module)?;
+    let run = instance.get_typed_func::<(), i32>(&mut store, command)?;
+    let length = run.call(&mut store, ())?;
+    if length == 0 {
+        return Ok(true);
+    }
+    let memory = instance
+        .get_memory(&mut store, "memory")
+        .expect("the module exports its memory");
+    let failure =
+        String::from_utf8_lossy(&memory.data(&store)[..usize::try_from(length)?]).into_owned();
+    let mut line = String::new();
+    if !store.data().at_line_start {
+        line.push('\n');
+    }
+    line.push_str(&one_line(&failure));
+    line.push('\n');
+    put(store.data_mut(), line.as_bytes())?;
+    Ok(false)
+}
+
+/// Compact JSON on one line with a space after `:` and `,` and inside
+/// brackets: `{ "name": "EndOfInput" }` (SPEC.md §7.26.6).
+fn one_line(json: &str) -> String {
+    let mut out = String::new();
+    let mut in_string = false;
+    let mut escaped = false;
+    let mut chars = json.chars().peekable();
+    while let Some(c) = chars.next() {
+        if in_string {
+            out.push(c);
+            if escaped {
+                escaped = false;
+            } else if c == '\\' {
+                escaped = true;
+            } else if c == '"' {
+                in_string = false;
+            }
+            continue;
+        }
+        match c {
+            '"' => {
+                in_string = true;
+                out.push(c);
+            }
+            '{' | '[' => {
+                out.push(c);
+                let close = if c == '{' { '}' } else { ']' };
+                if chars.peek() == Some(&close) {
+                    out.push(close);
+                    chars.next();
+                } else {
+                    out.push(' ');
+                }
+            }
+            '}' | ']' => {
+                out.push(' ');
+                out.push(c);
+            }
+            ',' => out.push_str(", "),
+            ':' => out.push_str(": "),
+            _ => out.push(c),
+        }
+    }
+    out
 }
 
 /// Runs a command with an external executor (SPEC.md §12.7): the run form

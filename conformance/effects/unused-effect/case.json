@@ -1,0 +1,16 @@
+{
+  "milestone": "U1",
+  "spec": [
+    "7.26.3"
+  ],
+  "description": "An effect named in `uses` that no call of the body uses is `E0280`, at its name, with a fix that removes its line.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0280",
+      "file": "count.command.entia",
+      "line": 3,
+      "column": 9
+    }
+  ]
+}

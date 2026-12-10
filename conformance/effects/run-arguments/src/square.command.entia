@@ -1,0 +1,11 @@
+command square(n: Int) {
+    uses {
+        Console
+    }
+
+    let big := n * n
+    Console.write("never written when it overflows")
+    if big >= 0 {
+        return
+    }
+}

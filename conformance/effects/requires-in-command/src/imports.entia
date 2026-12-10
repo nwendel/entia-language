@@ -1,0 +1,5 @@
+import standard {
+    effect Console
+    value Int
+    operator ">"(Int, Int)
+}

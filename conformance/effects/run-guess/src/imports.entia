@@ -1,0 +1,11 @@
+import standard {
+    effect Console
+    value Int
+    function remainder(Int, Int)
+    operator "*"(Int, Int)
+    operator "+"(Int, Int)
+    operator "<"(Int, Int)
+    operator "<="(Int, Int)
+    operator ">"(Int, Int)
+    operator ">="(Int, Int)
+}

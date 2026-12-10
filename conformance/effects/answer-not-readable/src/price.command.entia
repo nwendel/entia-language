@@ -1,0 +1,7 @@
+command price() {
+    uses {
+        Console
+    }
+
+    let amount: Decimal := Console.ask("Price?")
+}

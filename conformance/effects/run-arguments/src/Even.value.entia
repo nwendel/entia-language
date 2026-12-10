@@ -1,0 +1,5 @@
+value Even refines Small {
+    invariants {
+        evenEnough: value * 2 <= 10
+    }
+}

@@ -1,0 +1,8 @@
+command stop(n: Int) {
+    uses {
+        Console
+    }
+
+    Console.write("Stopping.")
+    return n
+}

@@ -1,0 +1,3 @@
+function offByOne(x: Int): Percent {
+    return remainder(x, 101)
+}

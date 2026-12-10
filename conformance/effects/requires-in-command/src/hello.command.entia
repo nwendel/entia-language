@@ -1,0 +1,10 @@
+command hello(n: Int) {
+    uses {
+        Console
+    }
+
+    requires {
+        positive: n > 0
+    }
+    Console.write("Hello.")
+}

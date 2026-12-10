@@ -1,0 +1,3 @@
+function negativeMultiple(): Int {
+    return remainder(-10, 5)
+}

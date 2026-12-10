@@ -202,6 +202,8 @@ struct Declared {
     keys: HashMap<String, Target>,
     /// The functions (`false`) and operators (`true`) of each name.
     named: HashMap<(bool, String), Vec<Target>>,
+    /// The effects, by name (SPEC.md §7.26.2).
+    effects: HashMap<String, Target>,
 }
 
 /// What one file declares, as imports name it, with the keys the checker
@@ -231,6 +233,11 @@ fn declared_in(
     if let Some(of) = &syntax.intrinsic_type {
         return Some((target("type", &of.name.text, None), Vec::new()));
     }
+    // An effect brings its operations, which have no entries of their
+    // own (SPEC.md §7.26.2).
+    if let Some(effect) = &syntax.effect {
+        return Some((target("effect", &effect.name.text, None), Vec::new()));
+    }
     if let Some(function) = &syntax.function {
         let params: Vec<String> = function
             .params
@@ -256,6 +263,7 @@ impl Declared {
             types: HashMap::new(),
             keys: HashMap::new(),
             named: HashMap::new(),
+            effects: HashMap::new(),
         };
         for source in sources {
             let folder = dotted(folder_of(source.file.path));
@@ -277,6 +285,11 @@ impl Declared {
 
     fn add(&mut self, target: Target, keys: Vec<String>) {
         match target.params {
+            None if target.concept == "effect" => {
+                self.effects
+                    .entry(target.name.clone())
+                    .or_insert_with(|| target.clone());
+            }
             Some(_) => {
                 for key in keys {
                     self.keys.entry(key).or_insert_with(|| target.clone());
@@ -399,6 +412,17 @@ fn references(source: &Source<'_>, declared: &Declared, choices: &Choices) -> Ve
             | SyntaxKind::LetMember => {
                 if let Some(token) = first_token(&node, SyntaxKind::UpperName) {
                     type_name(&token, &mut out);
+                }
+            }
+            // An effect named in a `uses` block (SPEC.md §7.26.2).
+            SyntaxKind::UsesEntry => {
+                if let Some(token) = first_token(&node, SyntaxKind::UpperName)
+                    && let Some(target) = declared.effects.get(token.text())
+                {
+                    out.push(Reference {
+                        span: span_of(&index, &token),
+                        target: target.clone(),
+                    });
                 }
             }
             SyntaxKind::TypeParameter => {

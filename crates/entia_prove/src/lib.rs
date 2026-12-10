@@ -168,7 +168,8 @@ fn assigned(block: &[FnStmt], out: &mut Vec<usize>) {
                 out.push(*slot);
                 assigned(body, out);
             }
-            FnStmt::Return(_) => {}
+            FnStmt::Ask { slot, .. } => out.push(*slot),
+            FnStmt::Return(_) | FnStmt::Write(_) | FnStmt::Stop => {}
         }
     }
 }
@@ -520,7 +521,31 @@ impl<'p> Unit<'p> {
             Expr::And(left, right) => self.short(env, left, right, path, "and", false),
             Expr::Or(left, right) => self.short(env, left, right, path, "or", true),
             Expr::Implies(left, right) => self.short(env, left, right, path, "=>", false),
+            // SMT-LIB's `mod` is the remainder of SPEC.md §7.26.7 when the
+            // divisor is above zero, which every call proves.
+            Expr::Remainder(a, b) => match (self.eval(env, a, path), self.eval(env, b, path)) {
+                (Sym::Int(a), Sym::Int(b)) => Sym::Int(format!("(mod {a} {b})")),
+                other => unreachable!("the remainder of {other:?}"),
+            },
         }
+    }
+
+    /// An answer read from outside (SPEC.md §7.26.4): a valid value of its
+    /// type about which nothing else is known.
+    fn answer(&mut self, ty: &Ty) -> Sym {
+        self.fresh += 1;
+        let name = format!("answer {}", self.fresh);
+        let value = self.any(ty, &name, false);
+        let mut facts = Vec::new();
+        self.valid(ty, &value, &mut facts);
+        let reached = match self.guards.len() {
+            0 => "true".to_string(),
+            _ => format!("(and true {})", self.guards.join(" ")),
+        };
+        for fact in facts {
+            self.extra.push(format!("(=> {reached} {fact})"));
+        }
+        value
     }
 
     fn short(
@@ -652,6 +677,20 @@ impl<'p> Unit<'p> {
                 }
                 FnStmt::Return(value) => {
                     last = Some(self.eval(env, value, facts.as_deref()));
+                    break;
+                }
+                // A command with effects (SPEC.md §7.26.4).
+                FnStmt::Write(text) => {
+                    self.eval(env, text, facts.as_deref());
+                    None
+                }
+                FnStmt::Ask { slot, question, ty } => {
+                    self.eval(env, question, facts.as_deref());
+                    env.lets[*slot] = Some(self.answer(ty));
+                    None
+                }
+                FnStmt::Stop => {
+                    last = Some(Sym::Bool("true".to_string()));
                     break;
                 }
                 FnStmt::If {
@@ -893,6 +932,24 @@ impl<'p> Unit<'p> {
                 });
             }
             return built;
+        }
+        // The rule of `remainder` (SPEC.md §7.26.7).
+        if let Expr::Remainder(_, divisor) = of {
+            let value = self.eval(env, of, path);
+            let Sym::Int(divisor) = self.eval(env, divisor, None) else {
+                unreachable!("an Int divisor");
+            };
+            self.obligations.push(Obligation {
+                site,
+                goal: Goal::Requires {
+                    function: "remainder".to_string(),
+                    name: entia_check::standard::POSITIVE_DIVISOR.to_string(),
+                },
+                path: facts.to_vec(),
+                term: format!("(> {divisor} 0)"),
+                approximate: self.approximate,
+            });
+            return value;
         }
         if let Expr::Call { function, args } = of {
             let args: Vec<Sym> = args.iter().map(|a| self.eval(env, a, path)).collect();
@@ -1170,6 +1227,8 @@ enum Body<'p> {
     Expr(&'p Expr),
     /// The function with this index.
     Function(usize),
+    /// The command with effects with this index (SPEC.md §7.26.4).
+    Command(usize),
     /// A rule that is itself to be proved, at this site: an operator
     /// agrees with the one written for a shape (SPEC.md §7.24.4).
     Agrees {
@@ -1198,10 +1257,12 @@ fn prove_subject(program: &Program, subject: &Subject<'_>, out: &mut Vec<Diagnos
         lets: match subject.body {
             Body::Expr(_) | Body::Agrees { .. } => Vec::new(),
             Body::Function(k) => vec![None; program.functions[k].let_types.len()],
+            Body::Command(k) => vec![None; program.effect_commands[k].let_types.len()],
         },
         function: match subject.body {
             Body::Expr(_) | Body::Agrees { .. } => None,
             Body::Function(k) => Some(&program.functions[k]),
+            Body::Command(k) => Some(&program.effect_commands[k]),
         },
     };
     // What `requires` itself builds or calls is proved without it.
@@ -1243,6 +1304,9 @@ fn prove_subject(program: &Program, subject: &Subject<'_>, out: &mut Vec<Diagnos
                 &program.functions[k].name,
                 out,
             );
+        }
+        Body::Command(k) => {
+            unit.block(&mut env, &program.effect_commands[k].body, Some(&[]));
         }
     }
 
@@ -1376,6 +1440,24 @@ pub fn prove(program: &Program) -> Vec<Diagnostic> {
             requires: &function.requires,
             refine_sites: &function.refined.sites,
             body: Body::Function(index),
+        };
+        prove_subject(program, &subject, &mut out);
+    }
+    // The commands with effects: their parameters and answers are valid
+    // (SPEC.md §7.26.4).
+    for (index, command) in program.effect_commands.iter().enumerate() {
+        let subject = Subject {
+            path: &command.path,
+            sites: &command.sites,
+            params: command
+                .params
+                .iter()
+                .zip(&command.refined.params)
+                .map(|(p, ty)| (p.name.as_str(), ty))
+                .collect(),
+            requires: &[],
+            refine_sites: &command.refined.sites,
+            body: Body::Command(index),
         };
         prove_subject(program, &subject, &mut out);
     }

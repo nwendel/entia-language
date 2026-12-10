@@ -1,0 +1,7 @@
+command a() {
+    uses {
+        Consle
+    }
+
+    Console.write("a")
+}

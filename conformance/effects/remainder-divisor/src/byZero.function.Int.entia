@@ -1,0 +1,3 @@
+function byZero(x: Int): Int {
+    return remainder(x, 0)
+}

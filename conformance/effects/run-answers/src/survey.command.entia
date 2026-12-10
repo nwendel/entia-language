@@ -1,0 +1,18 @@
+command survey() {
+    uses {
+        Console
+    }
+
+    let name: String := Console.ask("Name?")
+    Console.write(name)
+    var sure: Bool := Console.ask("Sure?")
+    sure := Console.ask("Really sure?")
+    if sure {
+        let code: Short := Console.ask("Code?")
+        Console.write(code)
+    }
+    let age: Int := Console.ask("Age?")
+    if age >= 18 {
+        Console.write("adult")
+    }
+}

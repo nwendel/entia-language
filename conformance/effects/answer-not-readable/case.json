@@ -1,0 +1,16 @@
+{
+  "milestone": "U1",
+  "spec": [
+    "7.26.4"
+  ],
+  "description": "The type an answer is read as must be `Int`, `String`, `Bool` or a refinement of one of them: `Decimal` is `E0278`, at the call.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0278",
+      "file": "price.command.entia",
+      "line": 6,
+      "column": 28
+    }
+  ]
+}

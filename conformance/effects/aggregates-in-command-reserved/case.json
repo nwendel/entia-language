@@ -1,0 +1,17 @@
+{
+  "milestone": "U1",
+  "spec": [
+    "7.26.4",
+    "9"
+  ],
+  "description": "A command with effects does not call actions or create aggregates yet: a member of §7.16.2 in its body is reserved (`E0900`, construct `aggregates in a command with effects`).",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0900",
+      "file": "ship.command.entia",
+      "line": 6,
+      "column": 5
+    }
+  ]
+}

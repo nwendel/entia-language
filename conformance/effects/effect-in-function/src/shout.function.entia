@@ -1,0 +1,4 @@
+function shout(): Int {
+    Console.write("Hello.")
+    return 1
+}

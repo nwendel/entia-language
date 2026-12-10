@@ -9,9 +9,10 @@ use entia_check::run::{
 use std::collections::HashMap;
 use wasm_encoder::{
     BlockType, CodeSection, CompositeInnerType, CompositeType, ConstExpr, DataCountSection,
-    DataSection, ExportKind, ExportSection, FieldType, Function, FunctionSection, GlobalSection,
-    GlobalType, HeapType, Instruction as I, MemorySection, MemoryType, Module, NameMap,
-    NameSection, RefType, StorageType, StructType, SubType, TypeSection, ValType,
+    DataSection, EntityType, ExportKind, ExportSection, FieldType, Function, FunctionSection,
+    GlobalSection, GlobalType, HeapType, ImportSection, Instruction as I, MemArg, MemArgTarget,
+    MemorySection, MemoryType, Module, NameMap, NameSection, RefType, StorageType, StructType,
+    SubType, TypeSection, ValType,
 };
 
 /// `array (mut i8)`: text.
@@ -29,6 +30,25 @@ pub const CALL_DEPTH: i32 = 1000;
 /// The failure global: a number went out of range, or the calls nested
 /// too deep.
 const FAILED_TOO_DEEP: i32 = 2;
+/// The failure global: no line was left to read (SPEC.md §7.26.5).
+const FAILED_END_OF_INPUT: i32 = 3;
+
+/// The functions a module may import (SPEC.md §7.26.6), in this order:
+/// module, name, parameters, results.
+const IMPORTS: [(&str, &str, &[ValType], &[ValType]); 4] = [
+    ("Console", "write", &[ValType::I32], &[]),
+    ("Console", "prompt", &[ValType::I32], &[]),
+    ("Console", "read", &[], &[ValType::I32]),
+    ("entia", "argument", &[ValType::I32], &[ValType::I32]),
+];
+const WRITE: usize = 0;
+const PROMPT: usize = 1;
+const READ: usize = 2;
+const ARGUMENT: usize = 3;
+/// A call of import `k` is written `Call(IMPORTED + k)` until the module is
+/// finished: the imports come first in the index space, and only those
+/// used are imported.
+const IMPORTED: u32 = u32::MAX - 16;
 
 pub fn heap(index: u32) -> HeapType {
     HeapType::Concrete(index)
@@ -262,6 +282,15 @@ struct Gen<'p> {
     actions: Vec<Vec<u32>>,
     /// Per function of the program, its WebAssembly function.
     functions: Vec<u32>,
+    /// The imports used so far, by their index in `IMPORTS`.
+    imports: [bool; 4],
+    /// The function that copies text in from memory, once made.
+    mem_in: Option<u32>,
+    /// The function that reads a text as an `Int`, once made.
+    parse_int: Option<u32>,
+    /// Per refinement rule (by its index among the invariants) the
+    /// function that checks it, once made.
+    rules: HashMap<usize, u32>,
 }
 
 pub fn compile(program: &Program) -> Vec<u8> {
@@ -281,6 +310,10 @@ pub fn compile(program: &Program) -> Vec<u8> {
         creates: Vec::new(),
         actions: Vec::new(),
         functions: Vec::new(),
+        imports: [false; 4],
+        mem_in: None,
+        parse_int: None,
+        rules: HashMap::new(),
     };
     g.declare_types();
     for (name, params, results, body) in rt::functions() {
@@ -305,6 +338,10 @@ pub fn compile(program: &Program) -> Vec<u8> {
             let index = g.function_entry(k);
             exports.push((function.name.clone(), index));
         }
+    }
+    for k in 0..program.effect_commands.len() {
+        let index = g.effect_command(k);
+        exports.push((program.effect_commands[k].name.clone(), index));
     }
     while let Some((helper, index)) = g.pending.pop() {
         let body = g.helper(&helper);
@@ -1999,6 +2036,20 @@ impl Gen<'_> {
                     self.expr(f, function, lets, value);
                     f.op(I::Return);
                 }
+                // A command with effects (SPEC.md §7.26.4, §7.26.5).
+                FnStmt::Stop => f.ops([I::I32Const(0), I::Return]),
+                FnStmt::Write(text) => {
+                    let t = f.local(rf(BYTES));
+                    self.expr(f, function, lets, text);
+                    f.set(t);
+                    self.unless_failed(f, function, lets);
+                    f.get(t);
+                    self.text_out(f);
+                    f.op(self.import(WRITE));
+                }
+                FnStmt::Ask { slot, question, ty } => {
+                    self.ask(f, function, lets, *slot, question, ty);
+                }
                 FnStmt::For {
                     slot,
                     from,
@@ -2077,7 +2128,7 @@ impl Gen<'_> {
             | Expr::And(..)
             | Expr::Or(..)
             | Expr::Implies(..) => Ty::Bool,
-            Expr::Int(_) | Expr::Length(_) => Ty::Int,
+            Expr::Int(_) | Expr::Length(_) | Expr::Remainder(..) => Ty::Int,
             Expr::Text(_) | Expr::Trim(_) => Ty::String,
             Expr::Dec(_) => Ty::Decimal,
             Expr::None { of } => Ty::Option(Box::new(of.clone())),
@@ -2343,6 +2394,29 @@ impl Gen<'_> {
                 self.expr(f, function, lets, of);
                 f.op(I::Call(rt::TEXT_TRIM));
             }
+            // The divisor is above zero (proved at the call): the remainder
+            // of `i64.rem_s`, moved up by it when below zero (SPEC.md
+            // §7.26.7).
+            Expr::Remainder(a, b) => {
+                let r = f.local(ValType::I64);
+                let d = f.local(ValType::I64);
+                self.expr(f, function, lets, a);
+                self.expr(f, function, lets, b);
+                f.ops([
+                    I::LocalTee(d),
+                    I::I64RemS,
+                    I::LocalTee(r),
+                    I::I64Const(0),
+                    I::I64LtS,
+                    I::If(BlockType::Result(ValType::I64)),
+                    I::LocalGet(r),
+                    I::LocalGet(d),
+                    I::I64Add,
+                    I::Else,
+                    I::LocalGet(r),
+                    I::End,
+                ]);
+            }
             // The right side is not evaluated when the left side decides.
             Expr::And(left, right) => {
                 self.expr(f, function, lets, left);
@@ -2443,9 +2517,546 @@ impl Gen<'_> {
         f.ops([I::Call(rt::OUT), I::Return]);
     }
 
-    // ---- the module -------------------------------------------------------
+    // ---- commands with effects (SPEC.md §7.26) -------------------------------
 
-    fn finish(self, exports: &[(String, u32)]) -> Vec<u8> {
+    /// A call of import `k`.
+    fn import(&mut self, k: usize) -> I<'static> {
+        self.imports[k] = true;
+        I::Call(IMPORTED + k as u32)
+    }
+
+    /// Copies the text on the stack to memory from address 0 and leaves its
+    /// length.
+    fn text_out(&mut self, f: &mut Fb) {
+        let t = f.local(rf(BYTES));
+        f.set(t);
+        f.get(t);
+        f.get(t);
+        f.ops([I::ArrayLen, I::StructNew(BUF), I::Call(rt::OUT)]);
+    }
+
+    /// Writes a constant line.
+    fn write_line(&mut self, f: &mut Fb, text: &str) {
+        self.text(f, text.as_bytes());
+        self.text_out(f);
+        f.op(self.import(WRITE));
+    }
+
+    /// Leaves the function when a failure was recorded: nothing more
+    /// happens outside the program after it.
+    fn unless_failed(&mut self, f: &mut Fb, function: &RunFunction, lets: &[u32]) {
+        f.ops([I::GlobalGet(self.overflow()), I::If(BlockType::Empty)]);
+        self.leave(f, function, lets);
+        f.op(I::End);
+    }
+
+    /// `mem_in(length) -> text`: the bytes in memory from address 0.
+    fn mem_in_fn(&mut self) -> u32 {
+        if let Some(index) = self.mem_in {
+            return index;
+        }
+        let mut f = Fb::new(1);
+        let i = f.local(ValType::I32);
+        let res = f.local(rf(BYTES));
+        f.ops([I::LocalGet(0), I::ArrayNewDefault(BYTES), I::LocalSet(res)]);
+        count_loop(&mut f, i, 0, |f| {
+            f.get(res);
+            f.ops([
+                I::LocalGet(i),
+                I::LocalGet(i),
+                I::I32Load8U(MemArg {
+                    offset: 0,
+                    align: 0,
+                    target: MemArgTarget::Memory(0),
+                    ordering: None,
+                }),
+                I::ArraySet(BYTES),
+            ]);
+        });
+        f.get(res);
+        let index = self.funcs.len() as u32;
+        self.funcs.push(Func {
+            name: "mem_in".to_string(),
+            params: vec![ValType::I32],
+            results: vec![rf(BYTES)],
+            body: Some(f),
+        });
+        self.mem_in = Some(index);
+        index
+    }
+
+    /// `parse_int(text) -> (value, ok)`: an optional `-` and decimal digits
+    /// within the range of `Int` (SPEC.md §7.26.5).
+    fn parse_int_fn(&mut self) -> u32 {
+        if let Some(index) = self.parse_int {
+            return index;
+        }
+        let mut f = Fb::new(1);
+        let n = f.local(ValType::I32);
+        let i = f.local(ValType::I32);
+        let c = f.local(ValType::I32);
+        let acc = f.local(ValType::I64);
+        let neg = f.local(ValType::I32);
+        let not = [I::I64Const(0), I::I32Const(0), I::Return];
+        f.ops([I::LocalGet(0), I::ArrayLen, I::LocalSet(n)]);
+        f.ops([I::LocalGet(n), I::I32Eqz, I::If(BlockType::Empty)]);
+        f.ops(not.clone());
+        f.op(I::End);
+        f.ops([
+            I::LocalGet(0),
+            I::I32Const(0),
+            I::ArrayGetU(BYTES),
+            I::I32Const(45),
+            I::I32Eq,
+            I::If(BlockType::Empty),
+            I::I32Const(1),
+            I::LocalSet(neg),
+            I::I32Const(1),
+            I::LocalSet(i),
+            I::LocalGet(n),
+            I::I32Const(1),
+            I::I32Eq,
+            I::If(BlockType::Empty),
+        ]);
+        f.ops(not.clone());
+        f.ops([I::End, I::End]);
+        // The digits are gathered below zero, where the range is one
+        // larger.
+        f.ops([
+            I::Block(BlockType::Empty),
+            I::Loop(BlockType::Empty),
+            I::LocalGet(i),
+            I::LocalGet(n),
+            I::I32GeU,
+            I::BrIf(1),
+            I::LocalGet(0),
+            I::LocalGet(i),
+            I::ArrayGetU(BYTES),
+            I::I32Const(48),
+            I::I32Sub,
+            I::LocalTee(c),
+            I::I32Const(9),
+            I::I32GtU,
+            I::LocalGet(acc),
+            I::I64Const(i64::MIN / 10),
+            I::I64LtS,
+            I::I32Or,
+            I::If(BlockType::Empty),
+        ]);
+        f.ops(not.clone());
+        f.ops([
+            I::End,
+            I::LocalGet(acc),
+            I::I64Const(10),
+            I::I64Mul,
+            I::LocalTee(acc),
+            I::I64Const(i64::MIN),
+            I::LocalGet(c),
+            I::I64ExtendI32U,
+            I::I64Add,
+            I::I64LtS,
+            I::If(BlockType::Empty),
+        ]);
+        f.ops(not.clone());
+        f.ops([
+            I::End,
+            I::LocalGet(acc),
+            I::LocalGet(c),
+            I::I64ExtendI32U,
+            I::I64Sub,
+            I::LocalSet(acc),
+            I::LocalGet(i),
+            I::I32Const(1),
+            I::I32Add,
+            I::LocalSet(i),
+            I::Br(0),
+            I::End,
+            I::End,
+            I::LocalGet(neg),
+            I::I32Eqz,
+            I::If(BlockType::Empty),
+            I::LocalGet(acc),
+            I::I64Const(i64::MIN),
+            I::I64Eq,
+            I::If(BlockType::Empty),
+        ]);
+        f.ops(not);
+        f.ops([
+            I::End,
+            I::I64Const(0),
+            I::LocalGet(acc),
+            I::I64Sub,
+            I::LocalSet(acc),
+            I::End,
+            I::LocalGet(acc),
+            I::I32Const(1),
+        ]);
+        let index = self.funcs.len() as u32;
+        self.funcs.push(Func {
+            name: "parse_int".to_string(),
+            params: vec![rf(BYTES)],
+            results: vec![ValType::I64, ValType::I32],
+            body: Some(f),
+        });
+        self.parse_int = Some(index);
+        index
+    }
+
+    /// The rules a value of type `ty` must keep, base-most first, each in
+    /// the order declared: name and index among the invariants.
+    fn rule_chain(&self, ty: &Ty, out: &mut Vec<(String, usize)>) {
+        let Ty::Refined { name, .. } = ty else {
+            return;
+        };
+        let program = self.program;
+        let index = program
+            .refinements
+            .iter()
+            .position(|r| &r.name == name)
+            .expect("a declared refinement");
+        self.rule_chain(&program.refinements[index].base, out);
+        for (k, invariant) in program.invariants.iter().enumerate() {
+            if invariant.refinement && invariant.value == index {
+                out.push((invariant.name.clone(), k));
+            }
+        }
+    }
+
+    /// The function `(value) -> i32` that checks the refinement rule with
+    /// this index among the invariants.
+    fn rule_fn(&mut self, rule: usize) -> u32 {
+        if let Some(index) = self.rules.get(&rule) {
+            return *index;
+        }
+        let program = self.program;
+        let invariant = &program.invariants[rule];
+        let base = program.refinements[invariant.value].base.erased();
+        let function = RunFunction {
+            name: invariant.name.clone(),
+            params: vec![Field {
+                name: "value".to_string(),
+                ty: base.clone(),
+            }],
+            result: Ty::Bool,
+            requires: Vec::new(),
+            path: String::new(),
+            sites: Vec::new(),
+            let_types: Vec::new(),
+            body: vec![FnStmt::Return(invariant.expr.clone())],
+            refined: Default::default(),
+        };
+        let index = self.funcs.len() as u32;
+        let rep = self.rep(&base);
+        self.funcs.push(Func {
+            name: format!("rule {}", invariant.name),
+            params: vec![rep],
+            results: vec![ValType::I32],
+            body: None,
+        });
+        self.rules.insert(rule, index);
+        let mut f = Fb::new(1);
+        self.statements(&mut f, &function, &[], &function.body);
+        f.op(I::Unreachable);
+        self.funcs[index as usize].body = Some(f);
+        index
+    }
+
+    /// Reads the text in local `line` as a value of the plain type of `ty`
+    /// (SPEC.md §7.26.5): leaves the value and whether it was one.
+    fn parse(&mut self, f: &mut Fb, line: u32, ty: &Ty) {
+        match ty.plain() {
+            Ty::String => {
+                f.get(line);
+                f.op(I::I32Const(1));
+            }
+            Ty::Int => {
+                f.get(line);
+                f.op(I::Call(rt::TEXT_TRIM));
+                f.op(I::Call(self.parse_int_fn()));
+            }
+            Ty::Bool => {
+                let yes = f.local(ValType::I32);
+                f.get(line);
+                self.text(f, b"true");
+                f.ops([I::Call(rt::BYTES_EQ), I::LocalTee(yes)]);
+                f.get(line);
+                self.text(f, b"false");
+                f.ops([I::Call(rt::BYTES_EQ), I::LocalGet(yes), I::I32Or]);
+            }
+            other => unreachable!("a readable type, not {other:?}"),
+        }
+    }
+
+    /// The name of a readable type.
+    fn type_name(ty: &Ty) -> &str {
+        match ty {
+            Ty::Refined { name, .. } => name,
+            Ty::Int => "Int",
+            Ty::String => "String",
+            Ty::Bool => "Bool",
+            other => unreachable!("a readable type, not {other:?}"),
+        }
+    }
+
+    /// Checks the rules of `ty` on the value in local `value`: for each
+    /// broken one, `broken` runs with its name. A failure in a rule
+    /// leaves `function`, when given; otherwise it stays recorded.
+    fn check_rules(
+        &mut self,
+        f: &mut Fb,
+        function: Option<(&RunFunction, &[u32])>,
+        value: u32,
+        ty: &Ty,
+        broken: &mut dyn FnMut(&mut Self, &mut Fb, &str),
+    ) {
+        let mut chain = Vec::new();
+        self.rule_chain(ty, &mut chain);
+        for (name, rule) in chain {
+            let held = f.local(ValType::I32);
+            f.get(value);
+            f.ops([I::Call(self.rule_fn(rule)), I::LocalSet(held)]);
+            if let Some((function, lets)) = function {
+                self.unless_failed(f, function, lets);
+            }
+            f.ops([I::LocalGet(held), I::I32Eqz, I::If(BlockType::Empty)]);
+            broken(self, f, &name);
+            f.op(I::End);
+        }
+    }
+
+    /// `let slot: ty := Console.ask(question)` (SPEC.md §7.26.5): asks
+    /// until a line is read as the type, or fails with `EndOfInput`.
+    fn ask(
+        &mut self,
+        f: &mut Fb,
+        function: &RunFunction,
+        lets: &[u32],
+        slot: usize,
+        question: &Expr,
+        ty: &Ty,
+    ) {
+        let q = f.local(rf(BYTES));
+        let line = f.local(rf(BYTES));
+        let n = f.local(ValType::I32);
+        let ok = f.local(ValType::I32);
+        let any = f.local(ValType::I32);
+        let message = f.local(rf(BUF));
+        let rep = self.rep(&ty.erased());
+        let value = f.local(rep);
+        self.expr(f, function, lets, question);
+        f.set(q);
+        self.unless_failed(f, function, lets);
+        f.op(I::Loop(BlockType::Empty));
+        f.get(q);
+        self.text_out(f);
+        f.op(self.import(PROMPT));
+        f.op(self.import(READ));
+        f.ops([
+            I::LocalTee(n),
+            I::I32Const(0),
+            I::I32LtS,
+            I::If(BlockType::Empty),
+            I::I32Const(FAILED_END_OF_INPUT),
+            I::GlobalSet(self.overflow()),
+        ]);
+        self.leave(f, function, lets);
+        f.ops([I::End, I::LocalGet(n), I::Call(self.mem_in_fn())]);
+        f.set(line);
+        self.parse(f, line, ty);
+        f.op(I::LocalSet(ok));
+        f.set(value);
+        f.ops([I::LocalGet(ok), I::I32Eqz, I::If(BlockType::Empty)]);
+        match ty.plain() {
+            Ty::Int => self.write_line(f, "Please answer with a whole number."),
+            Ty::Bool => self.write_line(f, "Please answer true or false."),
+            _ => {}
+        }
+        f.ops([I::Br(1), I::End]);
+        f.ops([I::I32Const(0), I::LocalSet(any)]);
+        f.ops([I::Call(rt::BUF_NEW), I::LocalSet(message)]);
+        self.put(f, message, "That answer breaks ");
+        self.check_rules(f, Some((function, lets)), value, ty, &mut |g, f, name| {
+            f.ops([I::LocalGet(any), I::If(BlockType::Empty)]);
+            g.put(f, message, ", ");
+            f.op(I::End);
+            g.put(f, message, name);
+            f.ops([I::I32Const(1), I::LocalSet(any)]);
+        });
+        f.ops([I::LocalGet(any), I::If(BlockType::Empty)]);
+        self.put(f, message, ".");
+        f.get(message);
+        f.op(I::Call(rt::OUT));
+        f.op(self.import(WRITE));
+        f.ops([I::Br(1), I::End, I::End]);
+        f.get(value);
+        f.set(lets[slot]);
+    }
+
+    /// A command with effects: its body as a function, and the exported
+    /// `() -> i32` that reads its arguments, runs it and reports a failure
+    /// (SPEC.md §7.26.6).
+    fn effect_command(&mut self, k: usize) -> u32 {
+        let program = self.program;
+        let command = &program.effect_commands[k];
+        let params: Vec<ValType> = command.params.iter().map(|p| self.rep(&p.ty)).collect();
+        let inner = self.funcs.len() as u32;
+        self.funcs.push(Func {
+            name: format!("command {}", command.name),
+            params: params.clone(),
+            results: vec![ValType::I32],
+            body: None,
+        });
+        let mut f = Fb::new(params.len() as u32);
+        let lets: Vec<u32> = command
+            .let_types
+            .iter()
+            .map(|ty| {
+                let rep = self.rep(ty);
+                f.local(rep)
+            })
+            .collect();
+        self.statements(&mut f, command, &lets, &command.body);
+        // The end of the body ends the command.
+        f.op(I::I32Const(0));
+        self.funcs[inner as usize].body = Some(f);
+
+        // The exported function: the arguments are read and checked at
+        // the boundary, every broken one listed.
+        let mut f = Fb::new(0);
+        let line = f.local(rf(BYTES));
+        let ok = f.local(ValType::I32);
+        let any = f.local(ValType::I32);
+        let broken = f.local(rf(BUF));
+        let out = f.local(rf(BUF));
+        let values: Vec<u32> = params.iter().map(|rep| f.local(*rep)).collect();
+        f.ops([I::I32Const(0), I::GlobalSet(self.overflow())]);
+        f.ops([I::I32Const(1), I::GlobalSet(self.depth())]);
+        f.ops([I::Call(rt::BUF_NEW), I::LocalSet(broken)]);
+        let failure = |g: &mut Self, f: &mut Fb, head: String| {
+            f.ops([I::Call(rt::BUF_NEW), I::LocalSet(out)]);
+            g.put(
+                f,
+                out,
+                &format!(
+                    "{{\"command\":\"{}\",\"result\":\"failed\",\"failure\":{{\"name\":{head}",
+                    command.name
+                ),
+            );
+        };
+        for (p, (param, ty)) in command
+            .params
+            .iter()
+            .zip(&command.refined.params)
+            .enumerate()
+        {
+            let entry = |g: &mut Self, f: &mut Fb, invariant: &str| {
+                f.ops([I::LocalGet(any), I::If(BlockType::Empty)]);
+                g.put(f, broken, ",");
+                f.op(I::End);
+                g.put(
+                    f,
+                    broken,
+                    &format!(
+                        "{{\"parameter\":\"{}\",\"type\":\"{}\",\"invariant\":\"{invariant}\"}}",
+                        param.name,
+                        Self::type_name(ty)
+                    ),
+                );
+                f.ops([I::I32Const(1), I::LocalSet(any)]);
+            };
+            f.op(I::I32Const(p as i32));
+            f.op(self.import(ARGUMENT));
+            f.op(I::Call(self.mem_in_fn()));
+            f.set(line);
+            self.parse(&mut f, line, ty);
+            f.op(I::LocalSet(ok));
+            f.set(values[p]);
+            f.ops([I::LocalGet(ok), I::I32Eqz, I::If(BlockType::Empty)]);
+            entry(self, &mut f, Self::type_name(ty.plain()));
+            f.op(I::Else);
+            self.check_rules(&mut f, None, values[p], ty, &mut |g, f, name| {
+                entry(g, f, name)
+            });
+            f.op(I::End);
+        }
+        // A rule that failed while the arguments were checked (`Overflow`,
+        // `TooDeep`) fails the run like a failure of the body.
+        f.ops([
+            I::GlobalGet(self.overflow()),
+            I::I32Eqz,
+            I::If(BlockType::Empty),
+            I::LocalGet(any),
+            I::If(BlockType::Empty),
+        ]);
+        failure(self, &mut f, "\"BrokenInvariant\",\"broken\":[".to_string());
+        f.get(out);
+        f.get(broken);
+        f.op(I::Call(rt::PUT_BUF));
+        self.put(&mut f, out, "]}}");
+        f.get(out);
+        f.ops([I::Call(rt::OUT), I::Return, I::End]);
+        for value in &values {
+            f.get(*value);
+        }
+        f.ops([I::Call(inner), I::Drop, I::End]);
+        f.ops([
+            I::GlobalGet(self.overflow()),
+            I::I32Eqz,
+            I::If(BlockType::Empty),
+            I::I32Const(0),
+            I::Return,
+            I::End,
+        ]);
+        for (code, name) in [
+            (1, "Overflow"),
+            (FAILED_TOO_DEEP, "TooDeep"),
+            (FAILED_END_OF_INPUT, "EndOfInput"),
+        ] {
+            f.ops([
+                I::GlobalGet(self.overflow()),
+                I::I32Const(code),
+                I::I32Eq,
+                I::If(BlockType::Empty),
+            ]);
+            failure(self, &mut f, format!("\"{name}\""));
+            f.op(I::End);
+        }
+        self.put(&mut f, out, "}}");
+        f.get(out);
+        f.op(I::Call(rt::OUT));
+        let index = self.funcs.len() as u32;
+        self.funcs.push(Func {
+            name: command.name.clone(),
+            params: Vec::new(),
+            results: vec![ValType::I32],
+            body: Some(f),
+        });
+        index
+    }
+
+    // ---- the module -------------------------------------------------------
+    fn finish(mut self, exports: &[(String, u32)]) -> Vec<u8> {
+        // The imports come first in the index space (SPEC.md §7.26.6).
+        let used: Vec<usize> = (0..IMPORTS.len()).filter(|&k| self.imports[k]).collect();
+        let shift = used.len() as u32;
+        let remap = |index: u32| match index.checked_sub(IMPORTED) {
+            Some(k) => used
+                .iter()
+                .position(|&u| u == k as usize)
+                .expect("a used import") as u32,
+            None => index + shift,
+        };
+        for func in &mut self.funcs {
+            for instruction in &mut func.body.as_mut().expect("defined").code {
+                if let I::Call(index) = instruction {
+                    *index = remap(*index);
+                }
+            }
+        }
+        let exports: Vec<(String, u32)> = exports
+            .iter()
+            .map(|(name, index)| (name.clone(), *index + shift))
+            .collect();
         let mut module = Module::new();
         let mut types = TypeSection::new();
         let recursive: Vec<SubType> = self
@@ -2456,6 +3067,26 @@ impl Gen<'_> {
         let first_signature = recursive.len() as u32;
         types.ty().rec(recursive);
         let mut signatures: Vec<(Vec<ValType>, Vec<ValType>)> = Vec::new();
+        let mut imports = ImportSection::new();
+        for &k in &used {
+            let (from, name, params, results) = IMPORTS[k];
+            let signature = (params.to_vec(), results.to_vec());
+            let index = match signatures.iter().position(|s| *s == signature) {
+                Some(index) => index,
+                None => {
+                    types
+                        .ty()
+                        .function(signature.0.iter().copied(), signature.1.iter().copied());
+                    signatures.push(signature);
+                    signatures.len() - 1
+                }
+            };
+            imports.import(
+                from,
+                name,
+                EntityType::Function(first_signature + index as u32),
+            );
+        }
         let mut functions = FunctionSection::new();
         for func in &self.funcs {
             let signature = (func.params.clone(), func.results.clone());
@@ -2472,6 +3103,9 @@ impl Gen<'_> {
             functions.function(first_signature + index as u32);
         }
         module.section(&types);
+        if shift > 0 {
+            module.section(&imports);
+        }
         module.section(&functions);
 
         let mut memory = MemorySection::new();
@@ -2519,7 +3153,7 @@ impl Gen<'_> {
 
         let mut export = ExportSection::new();
         export.export("memory", ExportKind::Memory, 0);
-        for (name, index) in exports {
+        for (name, index) in &exports {
             export.export(name, ExportKind::Func, *index);
         }
         module.section(&export);
@@ -2527,8 +3161,12 @@ impl Gen<'_> {
 
         let mut code = CodeSection::new();
         let mut names = NameMap::new();
+        for (k, &import) in used.iter().enumerate() {
+            let (from, name, _, _) = IMPORTS[import];
+            names.append(k as u32, &format!("{from}.{name}"));
+        }
         for (index, func) in self.funcs.into_iter().enumerate() {
-            names.append(index as u32, &func.name);
+            names.append(index as u32 + shift, &func.name);
             let body = func.body.expect("every declared function is defined");
             let mut function = Function::new_with_locals_types(body.locals);
             for instruction in &body.code {

@@ -26,8 +26,11 @@ macro_rules! file {
 
 /// Every file of the standard library, in path order: its path and its
 /// text.
-pub const FILES: [(&str, &str); 37] = [
+pub const FILES: [(&str, &str); 41] = [
     file!("Bool.value.entia"),
+    file!("Console.ask.operation.entia"),
+    file!("Console.effect.entia"),
+    file!("Console.write.operation.entia"),
     file!("Date.value.entia"),
     file!("Decimal.value.entia"),
     file!("Instant.value.entia"),
@@ -61,6 +64,7 @@ pub const FILES: [(&str, &str); 37] = [
     file!("or.operator.Bool.Bool.entia"),
     file!("plus.operator.Decimal.Decimal.entia"),
     file!("plus.operator.Int.Int.entia"),
+    file!("remainder.function.Int.Int.entia"),
     file!("times.operator.Decimal.Decimal.entia"),
     file!("times.operator.Int.Int.entia"),
     file!("trim.function.String.entia"),
@@ -121,6 +125,20 @@ pub enum Kind {
         shape: String,
         result: Ty,
         template: Template,
+    },
+    /// `intrinsic effect Console { supports { console } }` (SPEC.md
+    /// §7.26.1): the deployable kinds that support it.
+    Effect {
+        supports: Vec<String>,
+    },
+    /// `intrinsic operation Console.ask<Answer: Type>(question: String):
+    /// Answer { }`: an operation of `effect`, named `Effect.name`.
+    Operation {
+        effect: String,
+        params: Vec<Ty>,
+        /// Whether it gives a value: its type parameter, which the place
+        /// of the call says (SPEC.md §7.26.4).
+        answers: bool,
     },
 }
 
@@ -224,6 +242,44 @@ impl Library {
         self.declarations.iter().filter_map(|d| match d.kind {
             Kind::Type(_) => Some((d.name.as_str(), 0)),
             Kind::TypeOf(_) => Some((d.name.as_str(), 1)),
+            _ => None,
+        })
+    }
+
+    /// Whether the standard library declares an effect of this name
+    /// (SPEC.md §7.26.1).
+    pub fn is_effect(&self, name: &str) -> bool {
+        self.get(name)
+            .is_some_and(|d| matches!(d.kind, Kind::Effect { .. }))
+    }
+
+    /// The effects the standard library declares.
+    pub fn effects(&self) -> impl Iterator<Item = &str> {
+        self.declarations
+            .iter()
+            .filter(|d| matches!(d.kind, Kind::Effect { .. }))
+            .map(|d| d.name.as_str())
+    }
+
+    /// The operation `name` of `effect`: its parameters, and whether it
+    /// gives a value.
+    pub fn operation(&self, effect: &str, name: &str) -> Option<(&[Ty], bool)> {
+        match &self.get(&format!("{effect}.{name}"))?.kind {
+            Kind::Operation {
+                effect: of,
+                params,
+                answers,
+            } if of == effect => Some((params.as_slice(), *answers)),
+            _ => None,
+        }
+    }
+
+    /// The names of the operations of `effect`.
+    pub fn operations<'s>(&'s self, effect: &'s str) -> impl Iterator<Item = &'s str> {
+        self.declarations.iter().filter_map(move |d| match &d.kind {
+            Kind::Operation { effect: of, .. } if of == effect => {
+                d.name.strip_prefix(effect)?.strip_prefix('.')
+            }
             _ => None,
         })
     }
@@ -455,7 +511,55 @@ fn provided_functions() -> Vec<(String, Vec<Ty>, Ty)> {
     vec![
         ("length".to_string(), vec![Ty::String], Ty::Int),
         ("trim".to_string(), vec![Ty::String], Ty::String),
+        // With `requires { positiveDivisor: b > 0 }` (SPEC.md §7.26.7).
+        ("remainder".to_string(), vec![Ty::Int, Ty::Int], Ty::Int),
     ]
+}
+
+/// The rule of `remainder` (SPEC.md §7.26.7): its name, and that its
+/// divisor, the second parameter, is above zero.
+pub const POSITIVE_DIVISOR: &str = "positiveDivisor";
+
+/// Whether the `requires` of an intrinsic function is the one the
+/// compiler provides with it: none, or for `remainder` `positiveDivisor: b
+/// > 0` over its second parameter.
+fn provided_requires(function: &entia_syntax::ast::Function) -> bool {
+    use entia_syntax::ast::BinaryOp;
+    if function.name.text != "remainder" {
+        return function.requires.is_empty();
+    }
+    let [(name, rule)] = function.requires.as_slice() else {
+        return false;
+    };
+    let Some(divisor) = function.params.get(1) else {
+        return false;
+    };
+    let ValueExprKind::Binary {
+        op: BinaryOp::Greater,
+        left,
+        right,
+        ..
+    } = &rule.kind
+    else {
+        return false;
+    };
+    name.text == POSITIVE_DIVISOR
+        && matches!(&left.kind, ValueExprKind::Name(n) if *n == divisor.name.text)
+        && matches!(&right.kind, ValueExprKind::Integer(digits) if digits == "0")
+}
+
+/// The effects the compiler provides (SPEC.md §7.26.5), each with its
+/// operations: the name, the parameters, and whether it gives a value.
+type ProvidedEffect = (&'static str, Vec<(&'static str, Vec<Ty>, bool)>);
+
+fn provided_effects() -> Vec<ProvidedEffect> {
+    vec![(
+        "Console",
+        vec![
+            ("write", vec![Ty::String], false),
+            ("ask", vec![Ty::String], true),
+        ],
+    )]
 }
 
 /// A type of the header of a declaration in `standard/`: one of the
@@ -616,6 +720,83 @@ pub fn read(files: &[(&'static str, &'static str)]) -> Library {
         let mut declare = |name: String, kind: Kind| {
             library.declarations.push(Declaration { path, name, kind });
         };
+        if let Some(effect) = &file.effect {
+            let known = provided_effects()
+                .into_iter()
+                .any(|(name, _)| name == effect.name.text);
+            if effect.intrinsic.is_none() || effect.has_broken_members {
+                problem(
+                    "an effect of the standard library is `intrinsic` with its `supports` block",
+                );
+            } else if format!("{}.effect", effect.name.text) != stem {
+                problem("the file is not named after its declaration");
+            } else if !known {
+                problem("the compiler provides no such effect");
+            } else {
+                declare(
+                    effect.name.text.clone(),
+                    Kind::Effect {
+                        supports: effect.supports.iter().map(|n| n.text.clone()).collect(),
+                    },
+                );
+            }
+            continue;
+        }
+        if let Some(operation) = &file.operation {
+            let effect = &operation.effect.text;
+            let declared = parsed.iter().any(|(_, _, f)| {
+                f.as_ref()
+                    .and_then(|f| f.effect.as_ref())
+                    .is_some_and(|e| e.name.text == *effect)
+            });
+            let params: Option<Vec<Ty>> = operation
+                .params
+                .iter()
+                .map(|p| scalar(&p.ty, &declared_types))
+                .collect();
+            // The result is the type parameter, when there is one: the
+            // place of the call says it (SPEC.md §7.26.4).
+            let answers = match (&operation.result, operation.type_parameters.as_slice()) {
+                (None, []) => Some(false),
+                (Some(result), [answer])
+                    if result.args.is_none()
+                        && result.name.text == answer.name.text
+                        && answer.limit.text == "Type" =>
+                {
+                    Some(true)
+                }
+                _ => None,
+            };
+            let known = provided_effects()
+                .into_iter()
+                .filter(|(name, _)| name == effect)
+                .flat_map(|(_, operations)| operations)
+                .find(|(name, ..)| *name == operation.name.text);
+            if format!("{effect}.{}.operation", operation.name.text) != stem {
+                problem("the file is not named after its declaration");
+            } else if !declared {
+                problem(&format!(
+                    "E0201 the effect `{effect}` of this operation is not declared in the folder"
+                ));
+            } else {
+                match (known, params, answers) {
+                    (Some((_, of, gives)), Some(params), Some(answers))
+                        if of == params && gives == answers =>
+                    {
+                        declare(
+                            format!("{effect}.{}", operation.name.text),
+                            Kind::Operation {
+                                effect: effect.clone(),
+                                params,
+                                answers,
+                            },
+                        );
+                    }
+                    _ => problem("the compiler provides no such operation"),
+                }
+            }
+            continue;
+        }
         if let Some(of) = &file.intrinsic_type {
             let one = matches!(of.type_parameters.as_slice(), [s] if s.limit.text == "Type");
             let which = match of.name.text.as_str() {
@@ -748,8 +929,11 @@ pub fn read(files: &[(&'static str, &'static str)]) -> Library {
                     problem("only intrinsic functions are read so far");
                 } else if function_file_name(&function.name.text, &function.params) != stem {
                     problem("the file is not named after its declaration");
-                } else if !function.requires.is_empty() || function.has_broken_members {
-                    problem("an intrinsic function has nothing between its braces yet");
+                } else if !provided_requires(function) || function.has_broken_members {
+                    problem(
+                        "an intrinsic function has nothing between its braces but the \
+                         `requires` the compiler provides with it",
+                    );
                 } else if known.is_none() {
                     problem("the compiler provides no function with these types");
                 } else {
@@ -849,6 +1033,17 @@ pub fn problems() -> Vec<String> {
         .chain(["List".to_string(), "Option".to_string()])
         .chain(provided_operators().into_iter().map(|(name, ..)| name))
         .chain(provided_functions().into_iter().map(|(name, ..)| name))
+        .chain(
+            provided_effects()
+                .into_iter()
+                .flat_map(|(effect, operations)| {
+                    std::iter::once(effect.to_string()).chain(
+                        operations
+                            .into_iter()
+                            .map(move |(name, ..)| format!("{effect}.{name}")),
+                    )
+                }),
+        )
         .chain([operator_name("=", &["Item", "Item"])])
         .filter(|name| library.get(name).is_none());
     for name in missing {

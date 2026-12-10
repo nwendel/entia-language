@@ -486,8 +486,9 @@ yet; one milestone each:
   - [ ] Statements in constructors (`requires`, `let`, `if`, `fail`,
         loops) and expressions as field values (`nickname := none`),
         with invariants proved on what is returned.
-  - [ ] Effects: `Db.insert(x)`, `Db.delete(Deleted<T>)`, `needs Db`;
-        a deletion returns `Deleted<T>`.
+  - [ ] Effects: `Db.insert(x)`, `Db.delete(Deleted<T>)`, `uses { Db }`
+        (the `uses` block of U1, SPEC §7.26.3); a deletion returns
+        `Deleted<T>`.
   - [ ] Prove a deletion's rules at each use instead of at run time.
   - [ ] `lines.append(OrderLine.create(...))` inside an action (needs
         expressions in actions); entity constructors picking start
@@ -523,6 +524,28 @@ yet; one milestone each:
       `uses.shared.entia` are now `imports.entia` / `imports.shared.entia`,
       to free `uses` for effects. Pure rename, no migration: an old `use`
       line is an ordinary syntax error. All cases, examples and tests renamed.
+- [x] U1 Effects: `Console` (decided and built 2026-12-10; SPEC §7.26,
+      CONTEXT "Effects"): `intrinsic effect` / `intrinsic operation` in
+      the standard library (`Console`, `Console.write`, `Console.ask`),
+      `effect Console` import entries, commands with effects (`uses {`
+      block first, parameters of `Int`/`String`/`Bool` or refinements,
+      operation calls, `return` without a value), answers read as the
+      type of a typed `let`/`var` and asked again with the broken rules
+      named, arguments checked at the boundary (`BrokenInvariant`),
+      `remainder` (Euclidean, `requires b > 0`, SMT `mod` in the prover).
+      WasmGC imports `Console.write`/`prompt`/`read` and `entia.argument`,
+      the console host in `entia run [<dir>] <command> [<argument>...]`.
+      New codes `E0276`–`E0280`. 23 conformance cases (run cases compare
+      stdin/stdout/exit code), examples/guess. Open:
+  - [ ] Commands with effects and `remainder` in Core and the run form,
+        their Lean semantics, the external executor (it refuses them now,
+        exit code 2), and the statement of effect soundness (a run
+        performs only operations of effects in its `uses` block) (0.5,
+        0.6).
+  - [ ] Other effects (`Db`, `Time`, `Random`, `Http`, `Log`), effects
+        in jobs/endpoints/queries, stand-in effects in tests, operations
+        inside expressions, aggregates in commands with effects,
+        `requires` in a command.
 - [ ] B1 Deployables (decided 2026-12-10, spec written; SPEC §13,
       CONTEXT "Deployables"): `deployable guessTheNumber { kind := console
       / start := play }` in `guessTheNumber.deployable.entia`; `entia
@@ -593,7 +616,8 @@ Goal: the three artifacts that let an unreviewed author be trusted.
       Partly done (E0–E5, W1, X1): Core v3 (SPEC §11) and the run form have
       values, aggregates with state dimensions and carried fields, entities,
       options, failures and expressions. Missing: exhaustive match (waits
-      for choices) and effects.
+      for choices) and effects (U1 built the `Console` effect in the
+      checker and WASM, outside Core and the run form so far).
 - [ ] 0.6 Lean 4 project (`proofs/`): Core syntax, typing and executable
       semantics; theorem statements for type and effect soundness (proofs may
       be `sorry`). The Lean semantics doubles as the reference interpreter.
@@ -615,7 +639,8 @@ Goal: one mini-app, end to end, proving every risky joint.
       one state dimension, command, query, screen, effects, groups (parse
       only). Partly done: values, aggregates (several dimensions), entities,
       actions, commands, functions, shapes, operators, imports (E1–E6, W1,
-      X1–X14, D1). Missing: query, screen, effects, groups.
+      X1–X14, D1, U1: the `Console` effect). Missing: query, screen,
+      effects other than `Console`, groups.
 - [ ] 1.3 Host interface v0 (WIT-ish): Db (RavenDB), Time, Log. Thin host
       prototype (Node or C#) implementing it.
 - [ ] 1.4 WASM spike: emit WasmGC for pure functions + one command; run in

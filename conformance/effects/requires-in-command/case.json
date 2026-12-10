@@ -1,0 +1,16 @@
+{
+  "milestone": "U1",
+  "spec": [
+    "7.26.4"
+  ],
+  "description": "A command with effects has no `requires` block yet: `E0100`.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0100",
+      "file": "hello.command.entia",
+      "line": 6,
+      "column": 5
+    }
+  ]
+}

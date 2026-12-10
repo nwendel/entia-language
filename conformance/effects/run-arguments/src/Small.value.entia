@@ -1,0 +1,6 @@
+value Small refines Int {
+    invariants {
+        notNegative: value >= 0
+        atMostTen: value <= 10
+    }
+}

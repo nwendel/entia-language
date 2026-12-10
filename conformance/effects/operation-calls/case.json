@@ -1,0 +1,41 @@
+{
+  "milestone": "U1",
+  "spec": [
+    "7.26.4",
+    "7.17.5"
+  ],
+  "description": "Calls of operations: an operation the effect does not have is `E0228` (with a fix to the closest); the arguments follow §7.17.5 (`E0230` for the count, `E0226` for a type); an operation with a result as a statement of its own, and one without a result where a value is needed, are `E0226`.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0228",
+      "file": "talk.command.entia",
+      "line": 6,
+      "column": 13
+    },
+    {
+      "code": "E0230",
+      "file": "talk.command.entia",
+      "line": 7,
+      "column": 27
+    },
+    {
+      "code": "E0226",
+      "file": "talk.command.entia",
+      "line": 8,
+      "column": 19
+    },
+    {
+      "code": "E0226",
+      "file": "talk.command.entia",
+      "line": 9,
+      "column": 5
+    },
+    {
+      "code": "E0226",
+      "file": "talk.command.entia",
+      "line": 10,
+      "column": 19
+    }
+  ]
+}

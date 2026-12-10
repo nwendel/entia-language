@@ -1,0 +1,7 @@
+command count(n: Int) {
+    uses {
+        Console
+    }
+
+    let twice := n + n
+}

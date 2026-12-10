@@ -1,0 +1,5 @@
+/// A type whose values are in an order: it has `<`. Every such type has
+/// `>`, `<=` and `>=` as well, written once for all of them.
+shape Ordered<Item: Type> {
+    operator "<"(a: Item, b: Item): Bool
+}

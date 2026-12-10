@@ -1,0 +1,22 @@
+{
+  "milestone": "U1",
+  "spec": [
+    "7.26.3"
+  ],
+  "description": "An empty `uses` block is `E0100`; the effect it does not name is then also missing for the call (`E0276`).",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0100",
+      "file": "hello.command.entia",
+      "line": 3,
+      "column": 5
+    },
+    {
+      "code": "E0276",
+      "file": "hello.command.entia",
+      "line": 5,
+      "column": 5
+    }
+  ]
+}

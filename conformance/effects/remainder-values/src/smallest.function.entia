@@ -1,0 +1,3 @@
+function smallest(): Int {
+    return remainder(-9223372036854775807 - 1, 3)
+}

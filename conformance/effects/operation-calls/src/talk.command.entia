@@ -1,0 +1,11 @@
+command talk(n: Int) {
+    uses {
+        Console
+    }
+
+    Console.writ("Hello.")
+    Console.write("a", "b")
+    Console.write(n)
+    Console.ask("Name?")
+    let x: Int := Console.write("x")
+}

@@ -1,0 +1,11 @@
+{
+  "milestone": "U1",
+  "spec": [
+    "7.26.7",
+    "7.19",
+    "7.23.3"
+  ],
+  "description": "The proofs know `remainder` exactly: `remainder(x, 100) + 1` is a refinement for 1 to 100, and a divisor that `requires` keeps above zero is proved.",
+  "verdict": "accepted",
+  "diagnostics": []
+}

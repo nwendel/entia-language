@@ -1,0 +1,13 @@
+command greet(name: String, loud: Bool, times: Even) {
+    uses {
+        Console
+    }
+
+    Console.write(name)
+    if loud {
+        Console.write("!")
+    }
+    for each round in 1 to times {
+        Console.write("again")
+    }
+}

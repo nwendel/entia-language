@@ -1,0 +1,7 @@
+command ask() {
+    uses {
+        Console
+    }
+
+    let answer := Console.ask("Number?")
+}

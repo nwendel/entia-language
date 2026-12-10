@@ -1,0 +1,17 @@
+{
+  "milestone": "U1",
+  "spec": [
+    "7.26.2",
+    "1.5.4"
+  ],
+  "description": "An imported effect that no `uses` block of the files the import serves names is `E0263 unused-import`.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0263",
+      "file": "imports.entia",
+      "line": 2,
+      "column": 5
+    }
+  ]
+}

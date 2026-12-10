@@ -1,0 +1,6 @@
+command hello() {
+    uses {
+    }
+
+    Console.write("Hello.")
+}

@@ -490,6 +490,56 @@ pub struct Command {
     pub members: Vec<CommandMember>,
     /// A member had a syntax error and was dropped.
     pub has_broken_members: bool,
+    /// The parameters, `uses` block and statements of a command with
+    /// effects (SPEC.md §7.26); `None` for a command of §7.16.
+    pub effects: Option<EffectBody>,
+}
+
+/// What a command with effects has (SPEC.md §7.26.3, §7.26.4).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EffectBody {
+    pub params: Vec<Param>,
+    /// `None` when the body does not begin with `uses`.
+    pub uses: Option<Uses>,
+    /// The statements after the `uses` block.
+    pub body: Vec<Statement>,
+    /// The `{` that opens the command's body.
+    pub open: Span,
+}
+
+/// `uses { Console }` (SPEC.md §7.26.3).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Uses {
+    pub names: Vec<Name>,
+    /// What removing each name removes: its line in the block.
+    pub removals: Vec<Span>,
+    /// The `}` of the block.
+    pub close: Span,
+}
+
+/// `intrinsic effect Console { supports { console } }` (SPEC.md §7.26.1).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EffectDecl {
+    pub intrinsic: Option<Span>,
+    /// The word `effect`.
+    pub word: Span,
+    pub name: Name,
+    /// The deployable kinds of its `supports` block (SPEC.md §13.4).
+    pub supports: Vec<Name>,
+    pub has_broken_members: bool,
+}
+
+/// `intrinsic operation Console.ask<Answer: Type>(question: String):
+/// Answer { }` (SPEC.md §7.26.1).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OperationDecl {
+    pub intrinsic: Span,
+    pub effect: Name,
+    pub name: Name,
+    pub type_parameters: Vec<TypeParameter>,
+    pub params: Vec<Param>,
+    /// `None` for an operation that gives no value.
+    pub result: Option<TypeRef>,
 }
 
 /// An operator with one operand (SPEC.md §7.17.3).
@@ -539,7 +589,7 @@ pub fn operator_of_word(word: &str) -> Option<(&'static str, usize)> {
 }
 
 /// The concepts as a file name has them (SPEC.md §1.3).
-pub const CONCEPTS: [&str; 11] = [
+pub const CONCEPTS: [&str; 13] = [
     "value",
     "shape",
     "aggregate",
@@ -551,6 +601,8 @@ pub const CONCEPTS: [&str; 11] = [
     "function",
     "operator",
     "type",
+    "effect",
+    "operation",
 ];
 
 /// The concept of an action-like declaration (SPEC.md §1.3, §7.25):
@@ -646,6 +698,15 @@ pub fn required_file_name(file: &SourceFile) -> Option<String> {
     }
     if let Some(of) = &file.intrinsic_type {
         return Some(format!("{}.type", of.name.text));
+    }
+    if let Some(effect) = &file.effect {
+        return Some(format!("{}.effect", effect.name.text));
+    }
+    if let Some(operation) = &file.operation {
+        return Some(format!(
+            "{}.{}.operation",
+            operation.effect.text, operation.name.text
+        ));
     }
     None
 }
@@ -757,6 +818,14 @@ pub enum ValueExprKind {
         right: Box<ValueExpr>,
     },
     Group(Box<ValueExpr>),
+    /// `Effect.name(args)`: a call of an operation (SPEC.md §7.26.4).
+    Operation {
+        effect: Name,
+        name: Name,
+        args: Vec<ValueExpr>,
+        /// The closing `)`.
+        close: Span,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -823,6 +892,11 @@ pub enum Statement {
         otherwise: Option<Vec<Statement>>,
     },
     Return(ValueExpr),
+    /// A call of an operation as a statement of its own (SPEC.md §7.26.4).
+    Do(ValueExpr),
+    /// `return` without an expression, which ends a command (SPEC.md
+    /// §7.26.4).
+    Stop(Span),
 }
 
 impl Statement {
@@ -833,7 +907,9 @@ impl Statement {
                 Statement::Let { value, .. }
                 | Statement::Var { value, .. }
                 | Statement::Assign { value, .. }
-                | Statement::Return(value) => out.push(value),
+                | Statement::Return(value)
+                | Statement::Do(value) => out.push(value),
+                Statement::Stop(_) => {}
                 Statement::AssignMany { values, .. } | Statement::LetMany { values, .. } => {
                     out.extend(values)
                 }
@@ -867,7 +943,7 @@ impl Statement {
     /// The statement returns on every path (SPEC.md §7.17.2).
     fn returns(&self) -> bool {
         match self {
-            Statement::Return(_) => true,
+            Statement::Return(_) | Statement::Stop(_) => true,
             Statement::If {
                 then,
                 otherwise: Some(otherwise),
@@ -877,13 +953,13 @@ impl Statement {
         }
     }
 
-    fn block_returns(block: &[Statement]) -> bool {
+    pub fn block_returns(block: &[Statement]) -> bool {
         block.last().is_some_and(Statement::returns)
     }
 
     /// Nothing follows a statement that returns, in this block and the
     /// blocks in it.
-    fn well_formed(block: &[Statement]) -> bool {
+    pub fn well_formed(block: &[Statement]) -> bool {
         let nested = block.iter().all(|s| match s {
             Statement::If {
                 then, otherwise, ..
@@ -963,6 +1039,10 @@ pub struct SourceFile {
     pub unsupported_name: Option<String>,
     /// `intrinsic type List<Item: Type> { }` (SPEC.md §7.21.1).
     pub intrinsic_type: Option<IntrinsicType>,
+    /// `intrinsic effect Console { ... }` (SPEC.md §7.26.1).
+    pub effect: Option<EffectDecl>,
+    /// `intrinsic operation Console.write(text: String) { }`.
+    pub operation: Option<OperationDecl>,
     /// The names its `import` lines import, one entry per name, in source
     /// order (SPEC.md §1.5).
     pub imports: Vec<ImportEntry>,
@@ -1089,6 +1169,8 @@ pub fn lower_named(root: &SyntaxNode, text: &str, stem: &str, shared: &[String])
                     })
                 });
             }
+            SyntaxKind::EffectDecl => file.effect = lower.effect(&node),
+            SyntaxKind::OperationDecl => file.operation = lower.operation(&node),
             SyntaxKind::ImportDecl => file.imports.extend(lower.imports(&node)),
             SyntaxKind::UnsupportedDecl => {
                 file.unsupported_name = tokens(&node)
@@ -1308,7 +1390,32 @@ impl Lower<'_> {
             name,
             members: Vec::new(),
             has_broken_members: false,
+            effects: None,
         };
+        // A command with effects has a parameter list (SPEC.md §7.26).
+        if node.children().any(|n| n.kind() == SyntaxKind::ParamList) {
+            let params = self.params(node);
+            let uses = node
+                .children()
+                .find(|n| n.kind() == SyntaxKind::Uses)
+                .map(|n| self.uses(&n));
+            let body = self.statements(node);
+            let open = tokens(node)
+                .find(|t| t.kind() == SyntaxKind::LeftBrace)
+                .map(|t| self.index.span(t.text_range()))?;
+            command.has_broken_members = params.is_none()
+                || body.is_none()
+                || body.as_deref().is_some_and(|b| !Statement::well_formed(b))
+                || uses.as_ref().is_some_and(|u| u.names.is_empty())
+                || node.children().any(|n| n.kind() == SyntaxKind::Error);
+            command.effects = Some(EffectBody {
+                params: params.unwrap_or_default(),
+                uses,
+                body: body.unwrap_or_default(),
+                open,
+            });
+            return Some(command);
+        }
         for child in node.children() {
             match child.kind() {
                 SyntaxKind::LetMember | SyntaxKind::CallMember => {
@@ -1322,6 +1429,83 @@ impl Lower<'_> {
             }
         }
         Some(command)
+    }
+
+    /// `uses { ... }`: its names, each with its line.
+    fn uses(&self, node: &SyntaxNode) -> Uses {
+        let names: Vec<Name> = node
+            .children()
+            .filter(|n| n.kind() == SyntaxKind::UsesEntry)
+            .filter_map(|n| self.name(&n, SyntaxKind::UpperName))
+            .collect();
+        let removals = names
+            .iter()
+            .map(|n| Span {
+                start: entia_diagnostics::Position {
+                    line: n.span.start.line,
+                    column: 1,
+                },
+                end: entia_diagnostics::Position {
+                    line: n.span.end.line + 1,
+                    column: 1,
+                },
+            })
+            .collect();
+        let close = tokens(node)
+            .filter(|t| t.kind() == SyntaxKind::RightBrace)
+            .last()
+            .map(|t| self.index.span(t.text_range()))
+            .unwrap_or_else(|| self.node_span(node));
+        Uses {
+            names,
+            removals,
+            close,
+        }
+    }
+
+    fn effect(&self, node: &SyntaxNode) -> Option<EffectDecl> {
+        let word = tokens(node)
+            .find(|t| t.kind() == SyntaxKind::LowerName && t.text() == "effect")
+            .map(|t| self.index.span(t.text_range()))?;
+        let mut supports = Vec::new();
+        let mut has_broken_members = false;
+        for child in node.children() {
+            match child.kind() {
+                SyntaxKind::Supports => {
+                    for kind in child.children() {
+                        match (kind.kind(), self.name(&kind, SyntaxKind::LowerName)) {
+                            (SyntaxKind::SupportsKind, Some(name)) => supports.push(name),
+                            _ => has_broken_members = true,
+                        }
+                    }
+                }
+                SyntaxKind::Error => has_broken_members = true,
+                _ => {}
+            }
+        }
+        Some(EffectDecl {
+            intrinsic: self.intrinsic(node),
+            word,
+            name: self.name(node, SyntaxKind::UpperName)?,
+            supports,
+            has_broken_members,
+        })
+    }
+
+    fn operation(&self, node: &SyntaxNode) -> Option<OperationDecl> {
+        let result = match node.children().find(|n| n.kind() == SyntaxKind::Type) {
+            Some(n) => Some(self.type_ref(&n)?),
+            None => None,
+        };
+        Some(OperationDecl {
+            intrinsic: self.intrinsic(node)?,
+            effect: self.name(node, SyntaxKind::UpperName)?,
+            // After the word `intrinsic` and the word `operation`.
+            name: self.nth_name(node, 2)?,
+            type_parameters: self.type_parameters(node)?,
+            params: self.params(node)?,
+            result,
+        })
     }
 
     fn function(&self, node: &SyntaxNode) -> Option<Function> {
@@ -1565,10 +1749,13 @@ impl Lower<'_> {
                         body: self.statements(&child)?,
                     })
                 }
-                SyntaxKind::FunctionResult => {
-                    out.push(Statement::Return(
-                        self.value_expr(&child.children().next()?)?,
-                    ));
+                SyntaxKind::FunctionResult => match child.children().next() {
+                    Some(value) => out.push(Statement::Return(self.value_expr(&value)?)),
+                    // `return` alone, in a command with effects (SPEC.md §7.26.4).
+                    None => out.push(Statement::Stop(self.node_span(&child))),
+                },
+                SyntaxKind::FunctionDo => {
+                    out.push(Statement::Do(self.value_expr(&child.children().next()?)?));
                 }
                 SyntaxKind::IfMember => out.push(self.function_if(&child)?),
                 SyntaxKind::Error => return None,
@@ -1648,6 +1835,15 @@ impl Lower<'_> {
                 }
             }
             SyntaxKind::CallExpr => ValueExprKind::Call {
+                name: self.name(node, SyntaxKind::LowerName)?,
+                args: exprs()?,
+                close: tokens(node)
+                    .filter(|t| t.kind() == SyntaxKind::RightParen)
+                    .last()
+                    .map(|t| self.index.span(t.text_range()))?,
+            },
+            SyntaxKind::OperationCallExpr => ValueExprKind::Operation {
+                effect: self.name(node, SyntaxKind::UpperName)?,
                 name: self.name(node, SyntaxKind::LowerName)?,
                 args: exprs()?,
                 close: tokens(node)

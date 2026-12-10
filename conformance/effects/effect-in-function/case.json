@@ -1,0 +1,17 @@
+{
+  "milestone": "U1",
+  "spec": [
+    "7.26.4",
+    "7.17"
+  ],
+  "description": "Functions are pure: a call of an operation in a function is `E0277`, at the effect's name.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0277",
+      "file": "shout.function.entia",
+      "line": 2,
+      "column": 5
+    }
+  ]
+}

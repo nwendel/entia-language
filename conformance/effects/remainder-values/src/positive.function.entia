@@ -1,0 +1,3 @@
+function positive(): Int {
+    return remainder(17, 5)
+}

@@ -1,0 +1,6 @@
+value Short refines String {
+    invariants {
+        notEmpty: length(value) >= 1
+        atMostThree: length(value) <= 3
+    }
+}

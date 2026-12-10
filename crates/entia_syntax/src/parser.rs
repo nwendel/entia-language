@@ -55,6 +55,7 @@ pub fn parse(file: &str, tokens: &[Token], truncated: bool) -> Parse {
         block_broken: false,
         member_start: 0,
         intrinsic: false,
+        in_command: false,
     };
     p.source_file();
     let mut diagnostics = p.out;
@@ -195,6 +196,9 @@ struct Parser<'a> {
     member_start: usize,
     /// The declaration being parsed starts with `intrinsic` (SPEC.md §7.21).
     intrinsic: bool,
+    /// The statements being parsed are the body of a command with effects
+    /// (SPEC.md §7.26.4).
+    in_command: bool,
 }
 
 type Item = fn(&mut Parser<'_>) -> SyntaxKind;
@@ -736,7 +740,8 @@ impl Parser<'_> {
     fn import_entry(&mut self) {
         let checkpoint = self.checkpoint();
         const EXPECTED: &str = "what to import: a concept (`value`, `shape`, `entity`, `aggregate`, \
-                                `type`, `function` or `operator`) and a name, as in `value Int`";
+                                `type`, `function`, `operator` or `effect`) and a name, as in \
+                                `value Int`";
         let concept = match self.peek() {
             Some(t) => match t.kind {
                 TokenKind::Keyword(Keyword::Value) => Some("value"),
@@ -746,6 +751,7 @@ impl Parser<'_> {
                 TokenKind::LowerName if t.text == "shape" => Some("shape"),
                 TokenKind::LowerName if t.text == "type" => Some("type"),
                 TokenKind::LowerName if t.text == "operator" => Some("operator"),
+                TokenKind::LowerName if t.text == "effect" => Some("effect"),
                 _ => None,
             },
             None => None,
@@ -820,10 +826,32 @@ impl Parser<'_> {
                 {
                     return self.type_decl();
                 }
+                // `effect` and `operation` are words with this meaning only
+                // after `intrinsic` (SPEC.md §7.26.1).
+                Some(TokenKind::LowerName)
+                    if self.nth_marker(1, "effect")
+                        && self.nth_kind(2) == Some(TokenKind::UpperName) =>
+                {
+                    self.intrinsic = true;
+                    return self.effect_decl();
+                }
+                Some(TokenKind::LowerName)
+                    if self.nth_marker(1, "operation")
+                        && self.nth_kind(2) == Some(TokenKind::UpperName) =>
+                {
+                    return self.operation_decl();
+                }
                 _ => {}
             }
         }
         match self.peek_kind() {
+            // `effect Name { ... }` without `intrinsic`: parsed as one, so
+            // that the checker reports it as reserved (SPEC.md §7.26.1).
+            Some(TokenKind::LowerName)
+                if self.at_marker("effect") && self.nth_kind(1) == Some(TokenKind::UpperName) =>
+            {
+                self.effect_decl()
+            }
             Some(TokenKind::Keyword(Keyword::Value)) => {
                 self.decl(SyntaxKind::ValueDecl, value_member)
             }
@@ -1172,6 +1200,60 @@ impl Parser<'_> {
         self.finish_node();
     }
 
+    /// `intrinsic effect Console { supports { console } }` (SPEC.md
+    /// §7.26.1); also without `intrinsic`, which the checker reports.
+    fn effect_decl(&mut self) {
+        self.start_node(SyntaxKind::EffectDecl);
+        self.begin();
+        if std::mem::take(&mut self.intrinsic) {
+            self.bump(); // intrinsic
+        }
+        self.bump(); // effect
+        self.expect_name(NameClass::Upper);
+        let open = self.expect(TokenKind::LeftBrace, "`{`");
+        if self.failed() {
+            while self.peek().is_some() {
+                self.bump();
+            }
+        }
+        self.end();
+        if open {
+            self.list(effect_member);
+            self.close_brace();
+        }
+        self.finish_node();
+    }
+
+    /// `intrinsic operation Console.ask<Answer: Type>(question: String):
+    /// Answer { }` (SPEC.md §7.26.1).
+    fn operation_decl(&mut self) {
+        self.start_node(SyntaxKind::OperationDecl);
+        self.begin();
+        self.bump(); // intrinsic
+        self.bump(); // operation
+        self.expect_name(NameClass::Upper);
+        self.expect(TokenKind::Dot, "`.`");
+        self.expect_name(NameClass::Lower);
+        self.type_parameters();
+        self.params();
+        if self.at(TokenKind::Colon) {
+            self.bump();
+            type_ref(self);
+        }
+        self.expect(TokenKind::LeftBrace, "`{`");
+        self.expect(
+            TokenKind::RightBrace,
+            "`}`: an operation has nothing between its braces",
+        );
+        if self.failed() {
+            while self.peek().is_some() {
+                self.bump();
+            }
+        }
+        self.end();
+        self.finish_node();
+    }
+
     /// `<Item: Type, Other: Value>`: the type parameters of a function or
     /// an operator, each with its limit (SPEC.md §7.22.1).
     fn type_parameters(&mut self) {
@@ -1250,6 +1332,9 @@ impl Parser<'_> {
     /// `command name() { members }` (SPEC.md §7.16). Parameters are
     /// reserved: the command is then skipped like a reserved kind.
     fn command_decl(&mut self) {
+        if self.command_has_effects() {
+            return self.effect_command_decl();
+        }
         if self.nth_kind(3) != Some(TokenKind::RightParen) {
             let span = self.nth_token(3).map(|t| t.span);
             let span = span.unwrap_or_else(|| self.current_span());
@@ -1290,6 +1375,78 @@ impl Parser<'_> {
             self.bump();
         } else {
             self.error_unexpected("`}`");
+        }
+        self.finish_node();
+    }
+
+    /// Whether the command's body begins with `uses {`, or with a call of
+    /// an operation (`Console.write(...)`, which then needs a `uses`
+    /// block): a command with effects (SPEC.md §7.26.3).
+    fn command_has_effects(&self) -> bool {
+        let mut depth = 0usize;
+        let mut n = 2;
+        while let Some(token) = self.nth_token(n) {
+            match token.kind {
+                TokenKind::LeftParen => depth += 1,
+                TokenKind::RightParen => depth = depth.saturating_sub(1),
+                TokenKind::LeftBrace if depth == 0 => {
+                    let kind = |k: usize| self.nth_kind(n + k);
+                    let uses =
+                        self.nth_marker(n + 1, "uses") && kind(2) == Some(TokenKind::LeftBrace);
+                    let call = kind(1) == Some(TokenKind::UpperName)
+                        && kind(2) == Some(TokenKind::Dot)
+                        && kind(3) == Some(TokenKind::LowerName)
+                        && kind(4) == Some(TokenKind::LeftParen);
+                    return uses || call;
+                }
+                TokenKind::RightBrace => return false,
+                _ => {}
+            }
+            n += 1;
+        }
+        false
+    }
+
+    /// `command name(params) { uses { Effect } statements }` (SPEC.md
+    /// §7.26.3, §7.26.4). A broken header drops the command.
+    fn effect_command_decl(&mut self) {
+        self.start_node(SyntaxKind::CommandDecl);
+        self.begin();
+        self.bump(); // command
+        self.bump(); // name
+        self.params();
+        if !self.failed() && !self.at(TokenKind::LeftBrace) {
+            self.error_unexpected("`{`");
+        }
+        let failed = self.failed();
+        if failed {
+            while self.peek_kind().is_some_and(|k| k != TokenKind::LeftBrace) {
+                self.bump();
+            }
+        }
+        self.end();
+        if failed {
+            self.start_node(SyntaxKind::Error);
+            self.finish_node();
+        }
+        if self.peek_kind() == Some(TokenKind::LeftBrace) {
+            self.bump();
+            self.block_broken = failed;
+            if self
+                .peek()
+                .is_some_and(|t| t.kind == TokenKind::LowerName && t.text == "uses")
+            {
+                self.member(uses_block);
+                self.block_broken |= self.member_failed;
+            }
+            self.in_command = true;
+            function_block(self);
+            self.in_command = false;
+            if self.peek_kind() == Some(TokenKind::RightBrace) {
+                self.bump();
+            } else {
+                self.error_unexpected("`}`");
+            }
         }
         self.finish_node();
     }
@@ -2160,6 +2317,70 @@ fn record_field(p: &mut Parser<'_>) -> SyntaxKind {
     SyntaxKind::RecordField
 }
 
+// ---- effects (SPEC.md §7.26) ---------------------------------------------------
+
+/// `supports { kinds }`, the one member of an effect (SPEC.md §7.26.1, §13.4).
+fn effect_member(p: &mut Parser<'_>) -> SyntaxKind {
+    if !p.at_marker("supports") {
+        p.error_unexpected("`supports { ... }`: the deployable kinds that support the effect");
+        return SyntaxKind::Error;
+    }
+    p.bump();
+    if p.expect(TokenKind::LeftBrace, "`{`") {
+        p.list(|p| {
+            p.expect_name(NameClass::Lower);
+            SyntaxKind::SupportsKind
+        });
+        p.close_brace();
+    }
+    SyntaxKind::Supports
+}
+
+/// `uses { Effect }`: one effect per line (SPEC.md §7.26.3).
+fn uses_block(p: &mut Parser<'_>) -> SyntaxKind {
+    p.bump(); // uses
+    if p.expect(TokenKind::LeftBrace, "`{`") {
+        let starts = p.list(|p| {
+            p.expect_name(NameClass::Upper);
+            SyntaxKind::UsesEntry
+        });
+        if starts.is_empty() && !p.failed() {
+            let found = p.found();
+            let diagnostic = Diagnostic::new(
+                Code::UnexpectedToken,
+                p.file,
+                p.current_span(),
+                format!("expected the name of an effect, as in `Console`, found {found}"),
+            )
+            .with_expected("the name of an effect")
+            .with_found(found);
+            p.push(diagnostic);
+        }
+        p.close_brace();
+    }
+    SyntaxKind::Uses
+}
+
+/// `Effect.name(args)`: a call of an operation (SPEC.md §7.26.4).
+fn operation_call(p: &mut Parser<'_>) {
+    p.start_node(SyntaxKind::OperationCallExpr);
+    p.bump(); // Effect
+    p.bump(); // .
+    p.expect_name(NameClass::Lower);
+    if p.expect(TokenKind::LeftParen, "`(` and the arguments") {
+        expressions(p, TokenKind::RightParen, "`,` or `)`");
+    }
+    p.finish_node();
+}
+
+fn at_operation_call(p: &Parser<'_>) -> bool {
+    !p.failed()
+        && p.peek_kind() == Some(TokenKind::UpperName)
+        && p.nth_kind(1) == Some(TokenKind::Dot)
+        && p.nth_kind(2) == Some(TokenKind::LowerName)
+        && p.nth_kind(3) == Some(TokenKind::LeftParen)
+}
+
 // ---- functions and expressions (SPEC.md §7.17) -------------------------------
 
 /// `requires { name: expression }` (SPEC.md §7.19.2).
@@ -2199,15 +2420,15 @@ fn function_block(p: &mut Parser<'_>) -> bool {
     while p.peek_kind().is_some_and(|k| k != TokenKind::RightBrace) {
         let span = p.current_span();
         if p.peek_kind() == Some(TokenKind::Keyword(Keyword::Requires)) {
+            let message = if p.in_command {
+                // Not yet (SPEC.md §7.26.4).
+                "a command with effects has no `requires` block yet"
+            } else {
+                "a function has at most one `requires` block, and it comes first in the body"
+            };
             p.push(
-                Diagnostic::new(
-                    Code::UnexpectedToken,
-                    p.file,
-                    span,
-                    "a function has at most one `requires` block, and it comes first in \
-                     the body",
-                )
-                .with_expected("a `let`, an `if` or a `return`"),
+                Diagnostic::new(Code::UnexpectedToken, p.file, span, message)
+                    .with_expected("a `let`, an `if` or a `return`"),
             );
             p.member(function_requires);
             p.block_broken = true;
@@ -2315,9 +2536,45 @@ fn function_member(p: &mut Parser<'_>) -> SyntaxKind {
         names_and_values(p, true);
         return SyntaxKind::FunctionLet;
     }
-    // `return expression` (SPEC.md §7.17.2).
+    // `Effect.name(args)` as a statement of its own (SPEC.md §7.26.4); in a
+    // function the checker reports it (`E0277`).
+    if at_operation_call(p) {
+        operation_call(p);
+        return SyntaxKind::FunctionDo;
+    }
+    // `x.name(args)` creates or changes aggregates: not in a command with
+    // effects yet (SPEC.md §7.26.4).
+    if p.in_command
+        && p.peek_kind() == Some(TokenKind::LowerName)
+        && p.nth_kind(1) == Some(TokenKind::Dot)
+        && p.nth_kind(2) == Some(TokenKind::LowerName)
+        && p.nth_kind(3) == Some(TokenKind::LeftParen)
+    {
+        let span = p.current_span();
+        p.reserved(
+            span,
+            "aggregates in a command with effects",
+            "a command with effects does not call actions yet",
+        );
+        if let Some(scope) = p.scopes.last_mut() {
+            scope.failed = true;
+        }
+        return SyntaxKind::Error;
+    }
+    // `return expression` (SPEC.md §7.17.2); in a command with effects
+    // `return` alone, which ends the command (SPEC.md §7.26.4).
     if p.at_keyword(Keyword::Return) {
         p.bump();
+        if p.in_command {
+            let ends = p.peek_kind().is_none_or(|k| k == TokenKind::RightBrace) || p.on_new_line();
+            if !ends {
+                p.error_unexpected(
+                    "the end of the line: `return` in a command ends it and has no value",
+                );
+            }
+            p.statement_returns = true;
+            return SyntaxKind::FunctionResult;
+        }
     } else {
         let found = p.found();
         let diagnostic = Diagnostic::new(
@@ -2591,6 +2848,8 @@ fn primary(p: &mut Parser<'_>) {
             p.bump();
             p.finish_node();
         }
+        // `Effect.name(args)` (SPEC.md §7.26.4).
+        Some(TokenKind::UpperName) if p.nth_kind(1) == Some(TokenKind::Dot) => operation_call(p),
         Some(TokenKind::UpperName) => {
             p.start_node(SyntaxKind::RecordExpr);
             p.bump();

@@ -1,0 +1,7 @@
+function digit(x: Int, base: Int): Int {
+    requires {
+        positiveBase: base >= 1
+    }
+
+    return remainder(x - 1, base)
+}

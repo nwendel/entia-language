@@ -1,0 +1,3 @@
+function negative(): Int {
+    return remainder(-1, 100)
+}

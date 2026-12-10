@@ -1,0 +1,7 @@
+command b() {
+    uses {
+        Int
+    }
+
+    Console.write("b")
+}

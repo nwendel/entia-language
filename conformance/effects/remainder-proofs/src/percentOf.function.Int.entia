@@ -1,0 +1,3 @@
+function percentOf(x: Int): Percent {
+    return remainder(x, 100) + 1
+}

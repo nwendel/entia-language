@@ -10,8 +10,8 @@ use crate::standard::Intrinsic;
 use crate::{Checker, File, commands, file_stem, strongly_connected, suggestion};
 use entia_diagnostics::{Code, Diagnostic, Span};
 use entia_syntax::ast::{
-    BinaryOp, DeclKind, Function, Name, Statement, TypeRef, UnaryOp, ValueExpr, ValueExprKind,
-    called_name, operator_word,
+    BinaryOp, Command, DeclKind, EffectBody, Function, Name, Statement, TypeRef, UnaryOp,
+    ValueExpr, ValueExprKind, called_name, operator_word,
 };
 use std::collections::{HashMap, HashSet};
 
@@ -171,7 +171,8 @@ fn typed_calls(e: &Expr, out: &mut Vec<usize>) {
         | Expr::Equal { left, right, .. }
         | Expr::And(left, right)
         | Expr::Or(left, right)
-        | Expr::Implies(left, right) => {
+        | Expr::Implies(left, right)
+        | Expr::Remainder(left, right) => {
             typed_calls(left, out);
             typed_calls(right, out);
         }
@@ -203,10 +204,32 @@ fn typed_block_calls(block: &[Stmt], out: &mut Vec<usize>) {
                 typed_block_calls(then, out);
                 typed_block_calls(otherwise, out);
             }
-            Stmt::Return(value) => typed_calls(value, out),
+            Stmt::Return(value) | Stmt::Write(value) => typed_calls(value, out),
+            Stmt::Ask { question, .. } => typed_calls(question, out),
+            Stmt::Stop => {}
         }
     }
 }
+
+/// The effects the body of a command with effects may use (SPEC.md
+/// §7.26.3, §7.26.4).
+pub(crate) struct EffectScope {
+    /// The effects its `uses` block names.
+    uses: Vec<String>,
+    /// Those a call of the body uses.
+    used: HashSet<String>,
+    /// Where a fix adds an effect to the `uses` block, and the text before
+    /// and after the effect's name.
+    add: Option<(Span, &'static str, &'static str)>,
+}
+
+/// Whether a line can be read as a value of this type (SPEC.md §7.26.4):
+/// `Int`, `String`, `Bool` or a refinement of one of them.
+fn readable(ty: &Ty) -> bool {
+    matches!(ty.plain(), Ty::Int | Ty::String | Ty::Bool)
+}
+
+const READABLE: &str = "`Int`, `String`, `Bool` or a refinement of one of them";
 
 /// What the place of an expression says about its type (SPEC.md §7.17.5).
 #[derive(Clone, Copy)]
@@ -944,6 +967,22 @@ impl<'a> Checker<'a> {
                 && let Some(typed) = typed
             {
                 out.push(typed);
+            }
+        }
+        // The commands with effects (SPEC.md §7.26), before the uses of
+        // generic functions, which their calls may add.
+        for file in files {
+            if let Some(command) = &file.syntax.command
+                && let Some(body) = &command.effects
+            {
+                let before = self.out.len();
+                let typed = self.effect_command(file.path, command, body, &cx);
+                if self.out.len() == before
+                    && !command.has_broken_members
+                    && let Some(typed) = typed
+                {
+                    self.effect_commands.push(typed);
+                }
             }
         }
         // Each use of a generic function, once for each list
@@ -1843,6 +1882,484 @@ impl<'a> Checker<'a> {
         })
     }
 
+    /// A command with effects (SPEC.md §7.26.3, §7.26.4): its parameters,
+    /// its `uses` block and its body, checked as a function's body without
+    /// a result.
+    fn effect_command(
+        &mut self,
+        path: &'a str,
+        command: &'a Command,
+        body: &'a EffectBody,
+        cx: &Cx<'_, 'a>,
+    ) -> Option<RunFunction> {
+        let mut seen: HashMap<&str, Span> = HashMap::new();
+        let mut params = Vec::new();
+        for param in &body.params {
+            match seen.get(param.name.text.as_str()) {
+                Some(first) => self.report(
+                    Diagnostic::new(
+                        Code::DuplicateParameter,
+                        path,
+                        param.name.span,
+                        format!("the parameter `{}` is declared twice", param.name.text),
+                    )
+                    .with_found(param.name.text.clone())
+                    .with_related(path, *first, "first declared here"),
+                ),
+                None => {
+                    seen.insert(&param.name.text, param.name.span);
+                }
+            }
+            self.type_ref(path, &param.ty);
+            let ty = self.resolve(&param.ty);
+            // Their values come from outside the program (SPEC.md §7.26.6).
+            if let Some(ty) = &ty
+                && !readable(ty)
+            {
+                let construct = format!("command parameter of type {}", ty_text(ty));
+                self.report(
+                    Diagnostic::new(
+                        Code::NotYetSupported,
+                        path,
+                        param.ty.name.span,
+                        format!(
+                            "a parameter of a command is {READABLE} so far; `{}` is not",
+                            ty_text(ty)
+                        ),
+                    )
+                    .with_expected(READABLE)
+                    .with_found(construct),
+                );
+            }
+            params.push((param.name.text.as_str(), ty.filter(readable)));
+        }
+        // The `uses` block (SPEC.md §7.26.3).
+        let mut uses: Vec<String> = Vec::new();
+        let mut named: HashMap<&str, Span> = HashMap::new();
+        for name in body.uses.iter().flat_map(|u| &u.names) {
+            if let Some(first) = named.get(name.text.as_str()) {
+                self.report(
+                    Diagnostic::new(
+                        Code::DuplicateEffect,
+                        path,
+                        name.span,
+                        format!("the effect `{}` is named twice in `uses`", name.text),
+                    )
+                    .with_found(name.text.clone())
+                    .with_related(path, *first, "first named here"),
+                );
+                continue;
+            }
+            named.insert(&name.text, name.span);
+            if self.library.is_effect(&name.text) {
+                uses.push(name.text.clone());
+            } else if self.declared.contains_key(name.text.as_str())
+                || self.library.get(&name.text).is_some()
+            {
+                self.report(
+                    Diagnostic::new(
+                        Code::TypeMismatch,
+                        path,
+                        name.span,
+                        format!(
+                            "expected an effect, found `{}`, which is not one",
+                            name.text
+                        ),
+                    )
+                    .with_expected("an effect")
+                    .with_found(name.text.clone()),
+                );
+            } else {
+                let effects: Vec<&str> = self.library.effects().collect();
+                self.report(
+                    Diagnostic::new(
+                        Code::UnknownType,
+                        path,
+                        name.span,
+                        format!("unknown effect `{}`", name.text),
+                    )
+                    .with_expected("an effect")
+                    .with_found(name.text.clone())
+                    .with_fix(suggestion(name, effects)),
+                );
+            }
+        }
+        let add = match &body.uses {
+            Some(u) => u.names.last().map(|last| {
+                if u.close.start.line > last.span.end.line {
+                    let start = entia_diagnostics::Position {
+                        line: u.close.start.line,
+                        column: 1,
+                    };
+                    (Span { start, end: start }, "        ", "\n")
+                } else {
+                    let end = last.span.end;
+                    (Span { start: end, end }, ", ", "")
+                }
+            }),
+            None => {
+                let end = body.open.end;
+                Some((
+                    Span { start: end, end },
+                    "\n    uses {\n        ",
+                    "\n    }\n",
+                ))
+            }
+        };
+        self.effects = Some(EffectScope {
+            uses,
+            used: HashSet::new(),
+            add,
+        });
+        let mut scope = Scope {
+            path,
+            names: "a parameter or an earlier let of this command",
+            params,
+            lets: Vec::new(),
+            vars: HashSet::new(),
+        };
+        self.sites.clear();
+        self.refine_sites.clear();
+        let mut first: HashMap<&str, Span> = body
+            .params
+            .iter()
+            .map(|p| (p.name.text.as_str(), p.name.span))
+            .collect();
+        let mut let_types = Vec::new();
+        let typed = self.block(cx, &mut scope, &mut first, &mut let_types, None, &body.body);
+        let effects = self.effects.take()?;
+        // An effect no call uses (SPEC.md §7.26.3).
+        if let Some(u) = &body.uses
+            && !command.has_broken_members
+        {
+            for (name, removal) in u.names.iter().zip(&u.removals) {
+                if effects.uses.contains(&name.text) && !effects.used.contains(&name.text) {
+                    self.report(
+                        Diagnostic::new(
+                            Code::UnusedEffect,
+                            path,
+                            name.span,
+                            format!(
+                                "no call of this command uses `{}`; remove it from `uses`",
+                                name.text
+                            ),
+                        )
+                        .with_expected("an effect that a call uses")
+                        .with_found(name.text.clone())
+                        .with_fix(Some(entia_diagnostics::Fix {
+                            title: format!("remove `{}` from `uses`", name.text),
+                            edits: vec![entia_diagnostics::Edit {
+                                span: *removal,
+                                text: String::new(),
+                            }],
+                        })),
+                    );
+                }
+            }
+        }
+        let let_types = let_types.into_iter().collect::<Option<Vec<_>>>()?;
+        let refined = crate::run::Refined {
+            params: scope
+                .params
+                .iter()
+                .map(|(_, ty)| ty.clone())
+                .collect::<Option<Vec<_>>>()?,
+            result: None,
+            lets: let_types.clone(),
+            sites: std::mem::take(&mut self.refine_sites),
+        };
+        Some(RunFunction {
+            name: command.name.text.clone(),
+            params: body
+                .params
+                .iter()
+                .zip(&scope.params)
+                .map(|(p, (_, ty))| {
+                    Some(crate::core::Field {
+                        name: p.name.text.clone(),
+                        ty: ty.as_ref()?.erased(),
+                    })
+                })
+                .collect::<Option<Vec<_>>>()?,
+            result: Ty::Bool,
+            requires: Vec::new(),
+            path: path.to_string(),
+            sites: std::mem::take(&mut self.sites),
+            let_types: let_types.iter().map(Ty::erased).collect(),
+            body: typed?,
+            refined,
+        })
+    }
+
+    /// The operation `effect.name` of a call (SPEC.md §7.26.4): its
+    /// parameters and whether it gives a value; `None` when it is
+    /// reported.
+    fn operation_of(
+        &mut self,
+        path: &str,
+        effect: &Name,
+        name: &Name,
+    ) -> Option<(&'static [Ty], bool)> {
+        let operation = format!("{}.{}", effect.text, name.text);
+        let Some(scope) = &self.effects else {
+            self.report(
+                Diagnostic::new(
+                    Code::EffectInFunction,
+                    path,
+                    effect.span,
+                    format!(
+                        "`{operation}` is an operation of the effect `{}`, and functions are \
+                         pure: call it in a command with `uses {{ {} }}`",
+                        effect.text, effect.text
+                    ),
+                )
+                .with_expected("a command with effects")
+                .with_found(operation),
+            );
+            return None;
+        };
+        if let Some(declared) = self.declared.get(effect.text.as_str())
+            && matches!(declared.kind, DeclKind::Aggregate | DeclKind::Entity)
+        {
+            self.report(
+                Diagnostic::new(
+                    Code::NotYetSupported,
+                    path,
+                    effect.span,
+                    "a command with effects does not create aggregates or call actions yet",
+                )
+                .with_found("aggregates in a command with effects"),
+            );
+            return None;
+        }
+        if !scope.uses.contains(&effect.text) {
+            let add = scope.add;
+            self.report(
+                Diagnostic::new(
+                    Code::EffectNotInUses,
+                    path,
+                    effect.span,
+                    format!(
+                        "`{operation}` uses the effect `{}`, which the `uses` block of this \
+                         command does not name",
+                        effect.text
+                    ),
+                )
+                .with_expected(format!("`{}` in `uses`", effect.text))
+                .with_found(operation)
+                .with_fix(add.map(|(span, before, after)| {
+                    entia_diagnostics::Fix {
+                        title: format!("add `{}` to `uses`", effect.text),
+                        edits: vec![entia_diagnostics::Edit {
+                            span,
+                            text: format!("{before}{}{after}", effect.text),
+                        }],
+                    }
+                })),
+            );
+            return None;
+        }
+        let library = self.library;
+        match library.operation(&effect.text, &name.text) {
+            Some(found) => {
+                if let Some(scope) = &mut self.effects {
+                    scope.used.insert(effect.text.clone());
+                }
+                Some(found)
+            }
+            None => {
+                let operations: Vec<&str> = library.operations(&effect.text).collect();
+                self.report(
+                    Diagnostic::new(
+                        Code::UnknownAction,
+                        path,
+                        name.span,
+                        format!(
+                            "the effect `{}` has no operation `{}`",
+                            effect.text, name.text
+                        ),
+                    )
+                    .with_expected(format!("an operation of `{}`", effect.text))
+                    .with_found(name.text.clone())
+                    .with_fix(suggestion(name, operations)),
+                );
+                None
+            }
+        }
+    }
+
+    /// The arguments of a call of an operation, checked against its
+    /// parameters (SPEC.md §7.17.5).
+    #[allow(clippy::too_many_arguments)]
+    fn operation_args(
+        &mut self,
+        cx: &Cx<'_, 'a>,
+        scope: &Scope<'_>,
+        effect: &Name,
+        name: &Name,
+        args: &[ValueExpr],
+        close: Span,
+        params: &[Ty],
+    ) -> Option<Vec<Expr>> {
+        if args.len() != params.len() {
+            self.report(
+                Diagnostic::new(
+                    Code::ArgumentCount,
+                    scope.path,
+                    close,
+                    format!(
+                        "`{}.{}` takes {} argument(s), found {}",
+                        effect.text,
+                        name.text,
+                        params.len(),
+                        args.len()
+                    ),
+                )
+                .with_expected(params.len().to_string())
+                .with_found(args.len().to_string()),
+            );
+            for arg in args {
+                self.infer(cx, scope, arg, true);
+            }
+            return None;
+        }
+        args.iter()
+            .zip(params)
+            .map(|(arg, ty)| self.check(cx, scope, arg, ty).expr)
+            .collect::<Vec<_>>()
+            .into_iter()
+            .collect()
+    }
+
+    /// A call of an operation as a statement of its own (SPEC.md §7.26.4).
+    fn operation_statement(
+        &mut self,
+        cx: &Cx<'_, 'a>,
+        scope: &Scope<'_>,
+        e: &ValueExpr,
+    ) -> Option<Stmt> {
+        let ValueExprKind::Operation {
+            effect,
+            name,
+            args,
+            close,
+        } = &e.kind
+        else {
+            self.infer(cx, scope, e, false);
+            return None;
+        };
+        let Some((params, answers)) = self.operation_of(scope.path, effect, name) else {
+            for arg in args {
+                self.infer(cx, scope, arg, true);
+            }
+            return None;
+        };
+        if answers {
+            let operation = format!("{}.{}", effect.text, name.text);
+            self.report(
+                Diagnostic::new(
+                    Code::TypeMismatch,
+                    scope.path,
+                    e.span,
+                    format!(
+                        "`{operation}` gives a value, and its value must be named: `let \
+                         answer: Type := {operation}(...)`"
+                    ),
+                )
+                .with_expected("a `let`, a `var` or an assignment that names the value")
+                .with_found(format!("{operation}(...) as a statement")),
+            );
+            for arg in args {
+                self.infer(cx, scope, arg, true);
+            }
+            return None;
+        }
+        let mut args = self.operation_args(cx, scope, effect, name, args, *close, params)?;
+        Some(Stmt::Write(args.pop()?))
+    }
+
+    /// A call of an operation that gives a value, as the whole expression
+    /// of a `let`, a `var` or an assignment whose type is `answer`
+    /// (`None`: the place gives no type; `Some(None)`: it was reported):
+    /// the question (SPEC.md §7.26.4).
+    fn answer(
+        &mut self,
+        cx: &Cx<'_, 'a>,
+        scope: &Scope<'_>,
+        e: &ValueExpr,
+        answer: Option<Option<&Ty>>,
+    ) -> Option<Expr> {
+        let ValueExprKind::Operation {
+            effect,
+            name,
+            args,
+            close,
+        } = &e.ungrouped().kind
+        else {
+            return None;
+        };
+        let Some((params, answers)) = self.operation_of(scope.path, effect, name) else {
+            for arg in args {
+                self.infer(cx, scope, arg, true);
+            }
+            return None;
+        };
+        let operation = format!("{}.{}", effect.text, name.text);
+        if !answers {
+            self.report(
+                Diagnostic::new(
+                    Code::TypeMismatch,
+                    scope.path,
+                    e.span,
+                    format!("`{operation}` gives no value; call it as a statement of its own"),
+                )
+                .with_expected("a value")
+                .with_found(format!("{operation}(...), which gives none")),
+            );
+            for arg in args {
+                self.infer(cx, scope, arg, true);
+            }
+            return None;
+        }
+        let mut args = self.operation_args(cx, scope, effect, name, args, *close, params)?;
+        match answer {
+            None => {
+                self.report(
+                    Diagnostic::new(
+                        Code::TypeNotKnown,
+                        scope.path,
+                        e.span,
+                        format!(
+                            "nothing here says which type `{operation}` reads; write it: `let \
+                             answer: Int := {operation}(...)`"
+                        ),
+                    )
+                    .with_expected(READABLE)
+                    .with_found(format!("{operation}(...)")),
+                );
+                None
+            }
+            Some(None) => None,
+            Some(Some(ty)) if !readable(ty) => {
+                self.report(
+                    Diagnostic::new(
+                        Code::AnswerNotReadable,
+                        scope.path,
+                        e.span,
+                        format!(
+                            "`{operation}` reads a line as {READABLE}; it cannot read a `{}`",
+                            ty_text(ty)
+                        ),
+                    )
+                    .with_expected(READABLE)
+                    .with_found(ty_text(ty)),
+                );
+                None
+            }
+            Some(Some(_)) => args.pop(),
+        }
+    }
+
     /// The slot of the `var` that `name` assigns; anything else is
     /// reported (SPEC.md §7.17.2).
     fn assigned(&mut self, scope: &Scope<'a>, name: &'a Name) -> Option<usize> {
@@ -1931,6 +2448,29 @@ impl<'a> Checker<'a> {
         };
         for statement in block {
             match statement {
+                Statement::Assign { name, value }
+                    if matches!(value.ungrouped().kind, ValueExprKind::Operation { .. }) =>
+                {
+                    // The answer has the type of the `var` (SPEC.md §7.26.4).
+                    let Some(slot) = self.assigned(scope, name) else {
+                        self.answer(cx, scope, value, Some(None));
+                        out = None;
+                        continue;
+                    };
+                    let ty = scope.lets[slot].1.clone();
+                    let question = self.answer(cx, scope, value, Some(ty.as_ref()));
+                    push(
+                        &mut out,
+                        question
+                            .zip(ty)
+                            .map(|(question, ty)| Stmt::Ask { slot, question, ty }),
+                    );
+                }
+                Statement::Do(value) => {
+                    let statement = self.operation_statement(cx, scope, value);
+                    push(&mut out, statement);
+                }
+                Statement::Stop(_) => push(&mut out, Some(Stmt::Stop)),
                 Statement::Assign { name, value } => {
                     let Some(slot) = self.assigned(scope, name) else {
                         self.expr(cx, scope, value, Expect::Unknown);
@@ -2091,6 +2631,27 @@ impl<'a> Checker<'a> {
                         self.type_ref(scope.path, ty);
                         self.resolve(ty)
                     });
+                    // A call of an operation whose answer it names (SPEC.md
+                    // §7.26.4): its type is the one written.
+                    if matches!(value.ungrouped().kind, ValueExprKind::Operation { .. }) {
+                        let place = declared.as_ref().map(|d| d.as_ref());
+                        let question = self.answer(cx, scope, value, place);
+                        let ty = declared.flatten();
+                        self.fresh_name(scope, first, name);
+                        let slot = scope.lets.len();
+                        if matches!(statement, Statement::Var { .. }) {
+                            scope.vars.insert(slot);
+                        }
+                        scope.lets.push((name.text.as_str(), ty.clone()));
+                        let_types.push(ty.clone());
+                        push(
+                            &mut out,
+                            question
+                                .zip(ty)
+                                .map(|(question, ty)| Stmt::Ask { slot, question, ty }),
+                        );
+                        continue;
+                    }
                     let typed = match &declared {
                         None => self.expr(cx, scope, value, Expect::Free),
                         Some(Some(ty)) => self.expr(cx, scope, value, Expect::Type(ty)),
@@ -2538,6 +3099,11 @@ impl<'a> Checker<'a> {
                 if name.text == "trim" && self.library.is_function("trim") =>
             {
                 Some(Ty::String)
+            }
+            ValueExprKind::Call { name, .. }
+                if name.text == "remainder" && self.library.is_function("remainder") =>
+            {
+                Some(Ty::Int)
             }
             ValueExprKind::Call { name, args, .. }
                 if !cx.signatures.contains_key(name.text.as_str())
@@ -3008,6 +3574,73 @@ impl<'a> Checker<'a> {
                     .with_fix(suggestion(&as_name, candidates)),
                 );
                 Typed::failed()
+            }
+            // A call of an operation inside an expression (SPEC.md §7.26.4).
+            ValueExprKind::Operation {
+                effect, name, args, ..
+            } => {
+                let found = self.operation_of(scope.path, effect, name);
+                for arg in args {
+                    self.infer(cx, scope, arg, true);
+                }
+                match found {
+                    Some((_, true)) => self.report(
+                        Diagnostic::new(
+                            Code::NotYetSupported,
+                            scope.path,
+                            effect.span,
+                            "a call of an operation that gives a value is the whole \
+                             expression of a `let`, a `var` or an assignment so far",
+                        )
+                        .with_found("operation inside an expression"),
+                    ),
+                    Some((_, false)) => {
+                        let operation = format!("{}.{}", effect.text, name.text);
+                        self.report(
+                            Diagnostic::new(
+                                Code::TypeMismatch,
+                                scope.path,
+                                e.span,
+                                format!("`{operation}` gives no value"),
+                            )
+                            .with_expected("a value")
+                            .with_found(format!("{operation}(...), which gives none")),
+                        )
+                    }
+                    None => {}
+                }
+                Typed::failed()
+            }
+            // `remainder` of the standard library (SPEC.md §7.26.7): its
+            // rule is proved at each call.
+            ValueExprKind::Call { name, args, close }
+                if name.text == "remainder" && self.library.is_function("remainder") =>
+            {
+                let [a, b] = args.as_slice() else {
+                    self.report(
+                        Diagnostic::new(
+                            Code::ArgumentCount,
+                            scope.path,
+                            *close,
+                            format!("`remainder` takes 2 argument(s), found {}", args.len()),
+                        )
+                        .with_expected("2")
+                        .with_found(args.len().to_string()),
+                    );
+                    for arg in args {
+                        self.infer(cx, scope, arg, true);
+                    }
+                    return Typed {
+                        ty: Some(Ty::Int),
+                        expr: None,
+                    };
+                };
+                let a = self.check(cx, scope, a, &Ty::Int).expr;
+                let b = self.check(cx, scope, b, &Ty::Int).expr;
+                let expr = a
+                    .zip(b)
+                    .map(|(a, b)| self.at(name.span, Expr::Remainder(Box::new(a), Box::new(b))));
+                Typed::of(Ty::Int, expr)
             }
             ValueExprKind::Call { name, args, close }
                 if matches!(name.text.as_str(), "length" | "trim")

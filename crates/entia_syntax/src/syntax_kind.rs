@@ -199,11 +199,27 @@ pub enum SyntaxKind {
     ImportDecl,
     /// One entry of an `import` line: `operator "+"(Int, Int)` (SPEC.md §1.5.1).
     ImportEntry,
+    /// `intrinsic effect Name { supports { kinds } }` (SPEC.md §7.26.1).
+    EffectDecl,
+    /// `supports { kinds }` in an effect (SPEC.md §13.4).
+    Supports,
+    /// One deployable kind in a `supports` block.
+    SupportsKind,
+    /// `intrinsic operation Effect.name(params): Type { }` (SPEC.md §7.26.1).
+    OperationDecl,
+    /// `uses { Effect }` as the first member of a command (SPEC.md §7.26.3).
+    Uses,
+    /// One effect in a `uses` block.
+    UsesEntry,
+    /// `Effect.name(args)`: a call of an operation (SPEC.md §7.26.4).
+    OperationCallExpr,
+    /// A call of an operation as a statement of its own (SPEC.md §7.26.4).
+    FunctionDo,
     /// A member or construct that holds a syntax error; dropped from checks.
     Error,
 }
 
-const ALL: [SyntaxKind; 121] = {
+const ALL: [SyntaxKind; 129] = {
     use SyntaxKind::*;
     [
         Whitespace,
@@ -326,6 +342,14 @@ const ALL: [SyntaxKind; 121] = {
         GroupExpr,
         ImportDecl,
         ImportEntry,
+        EffectDecl,
+        Supports,
+        SupportsKind,
+        OperationDecl,
+        Uses,
+        UsesEntry,
+        OperationCallExpr,
+        FunctionDo,
         Error,
     ]
 };

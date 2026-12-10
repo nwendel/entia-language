@@ -1,0 +1,17 @@
+{
+  "milestone": "U1",
+  "spec": [
+    "7.26.4",
+    "9"
+  ],
+  "description": "A call of an operation with a result is only the whole expression of a `let`, `var` or assignment; inside an expression it is reserved (`E0900`, construct `operation inside an expression`, at the effect's name).",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0900",
+      "file": "ask.command.entia",
+      "line": 6,
+      "column": 28
+    }
+  ]
+}

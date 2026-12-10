@@ -1655,6 +1655,53 @@ and `is ... and`. Not answered by Niklas.
   function is where context and User aggregate meet. Pure functions cannot see
   `user`.
 
+## Effects (decided 2026-12-10, U1; SPEC §7.26)
+
+Discussed with Niklas in the thread "Design effects with guess-the-number
+example". Driven by a console game, "guess the number between 1 and 100",
+meant to close PLAN 0.5 (effects, then choices with exhaustive match).
+
+Decided by Niklas:
+- "Effect" is the concept and the word (`effect Console`), over
+  capability, resource or device. Console I/O is an effect; randomness is
+  not one yet: the game takes a seed as a parameter and picks the secret
+  with a pure function using `remainder` (maybe `Random` later).
+- Imports were renamed to free the word: `use` became `import` and
+  `uses.entia` became `imports.entia` (commit 6651775).
+- A command declares its effects in a `uses` block, first in its body, one
+  effect per line ("block for now", after first choosing a one-line list
+  `uses Db, Console`); `uses` before `requires`.
+- Operations are called by the effect's name, `Console.write(...)`, over
+  passing the effect as a parameter or plain words like `write`.
+- One file per concept: `Console.effect.entia` (with the `supports` block
+  of SPEC §13.4, decided in the deployables thread) and one file per
+  operation, `Console.write.operation.entia`.
+- Loops stay bounded: the game gives 10 tries with `for each` and stops
+  early with `return`; no `repeat until`.
+- He was unsure the whole design is right ("we will see"): expect to
+  revisit the block form and whether effects need importing.
+
+Claude's choices (mechanics, change freely): only commands have effects
+(later jobs, endpoints, read-only ones in queries), functions never
+(`E0277`); `uses` imports nothing and an effect is imported like anything
+else, which brings its operations; effects are coarse (a finer permission
+becomes its own effect, like `DbRead`); a missing `uses` entry is `E0276`
+with a fix, an unused one `E0280`; an operation with a result is called
+only as the whole value of a `let`/`var`/assignment; `Console.ask` reads its
+`Answer` type from the typed let (X17) and asks again until the line is
+one, naming the broken rules; command parameters (only for commands with
+effects, of `Int`/`String`/`Bool` or refinements) come from the command
+line and are checked at the boundary (`BrokenInvariant`); `remainder` is
+Euclidean and requires a positive divisor. Not in Core or Lean yet (no
+`lake` on Niklas's machine when built): tracked as open in PLAN.
+
+Picked while building U1 (mechanics): rules are checked base-most
+refinement first; `BrokenInvariant` lists one entry per broken rule, so
+that a form can show them all, and an argument that is not of the base type
+once, with the base type's name; the console host drops a byte order mark
+before the first line (PowerShell pipes one); a failure computed before an
+operation (`Overflow`) stops the command before that operation runs.
+
 ## Client model
 
 - Elm's architecture, not its syntax or purity: per-screen model, closed

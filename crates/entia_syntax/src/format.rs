@@ -184,6 +184,7 @@ fn concept_rank(concept: &str) -> usize {
         "aggregate",
         "function",
         "operator",
+        "effect",
     ]
     .iter()
     .position(|c| *c == concept)
@@ -294,6 +295,7 @@ fn tok(token: &SyntaxToken) -> Tok {
                     SyntaxKind::ParamList
                         | SyntaxKind::ArgList
                         | SyntaxKind::CallExpr
+                        | SyntaxKind::OperationCallExpr
                         | SyntaxKind::Call
                 )
             ),
@@ -505,6 +507,10 @@ fn is_multi_line(kind: SyntaxKind) -> bool {
             | SyntaxKind::FunctionFor
             | SyntaxKind::ForEach
             | SyntaxKind::IfMember
+            | SyntaxKind::EffectDecl
+            | SyntaxKind::Supports
+            | SyntaxKind::OperationDecl
+            | SyntaxKind::Uses
     )
 }
 
@@ -625,11 +631,12 @@ fn members(
         }
         let g = group(item.node.kind());
         let kind = item.node.kind();
-        // A blank line follows a `requires` block (SPEC.md §8.2).
+        // A blank line follows a `requires` block (SPEC.md §8.2) and a
+        // `uses` block (§7.26.3).
         if after_block || reorder && previous_group.is_some_and(|p| p != g) {
             out.blank();
         }
-        after_block = kind == SyntaxKind::Requires;
+        after_block = matches!(kind, SyntaxKind::Requires | SyntaxKind::Uses);
         previous_group = Some(g);
         member(out, item, indent);
     }
@@ -935,6 +942,7 @@ fn member(out: &mut Writer, item: Item, indent: usize) {
                 | SyntaxKind::FunctionVar
                 | SyntaxKind::FunctionAssign
                 | SyntaxKind::FunctionResult
+                | SyntaxKind::FunctionDo
                 | SyntaxKind::LetMember
                 | SyntaxKind::CallMember
         );
@@ -1084,6 +1092,41 @@ function demo(a: Int, b: Money): Money {
 ";
         assert_eq!(fmt(input), expected);
         assert_eq!(fmt(expected), expected);
+    }
+
+    #[test]
+    fn effects_layout() {
+        let input = "command play(seed:Int,name : String){uses{Console\nConsole}\nlet secret:=f(seed)\n\
+            Console.write( \"a\" )\nfor each i in 1 to 3{let g:Guess:=Console.ask(\"b\",)\nif g<secret{return}}}";
+        let expected = "\
+command play(seed: Int, name: String) {
+    uses {
+        Console
+        Console
+    }
+
+    let secret := f(seed)
+    Console.write(\"a\")
+    for each i in 1 to 3 {
+        let g: Guess := Console.ask(\"b\")
+        if g < secret {
+            return
+        }
+    }
+}
+";
+        assert_eq!(fmt(input), expected);
+        assert_eq!(fmt(expected), expected);
+        let effect = "intrinsic  effect Console{supports{console}}";
+        assert_eq!(
+            fmt(effect),
+            "intrinsic effect Console {\n    supports {\n        console\n    }\n}\n"
+        );
+        let operation = "intrinsic operation Console.ask< Answer:Type >(question:String):Answer{}";
+        assert_eq!(
+            fmt(operation),
+            "intrinsic operation Console.ask<Answer: Type>(question: String): Answer {\n}\n"
+        );
     }
 
     #[test]
