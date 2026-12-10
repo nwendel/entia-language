@@ -237,6 +237,19 @@ Earlier mechanics picks (X13, shown to Niklas, no objection):
   diagnostics still carry a `fix` that describes the edit, and the author
   (in practice the AI) applies it. No new old-form diagnostics or migration
   tooling unless Niklas asks.
+- **Parameter and argument lists are laid out by width** (Niklas,
+  2026-12-10; SPEC §8.2). Both forms parsed already (a line goes on after
+  `(` or `,`), so the formatter decides: one line when it fits in 100
+  characters, otherwise one item per line with `)` on its own line, for
+  declarations and calls alike. Options put to him: A width decides
+  (picked: "lets start with A"), B count decides (one line up to 3), C
+  always one per line. He noted that **C might fit the language principles
+  better** (one way to write it, line-insertion-only diffs even when a list
+  grows past the width). Open idea, not built: revisit C if A's occasional
+  re-layout diffs bother him. Claude's mechanics: the list that is cut is
+  the first one outside any brackets whose items make the line too wide; a
+  line too wide because of a long expression stays as it is (expressions
+  are not broken).
 - Grouping related fields is done with a `value` (`shipping: ShippingInfo,`),
   not with a layout or `group` construct; the formatter keeps its fixed
   order (fields, states, invariants). Decided by Niklas 2026-12-03.
@@ -2243,7 +2256,8 @@ of the trusted definitions a human must review, and the trusted runtime base.
 - Decisions made while building E3 (2026-11-29; details my choice unless
   noted, all in SPEC §7.12 and open to Niklas's taste):
   - Parameters are `(name: Type, ...)` on one line (trailing comma allowed,
-    dropped by the formatter). `new` and `delete` are markers only after
+    dropped by the formatter; since 2026-12-10 a too-wide list goes one
+    per line, see "Syntax"). `new` and `delete` are markers only after
     the parameter list, not keywords; `action` is a keyword. `=` is a new
     token, for field assignment.
   - Bodies use parameters as values (no expressions yet): moves

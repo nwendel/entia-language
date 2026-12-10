@@ -1,4 +1,9 @@
-constructor Order.create(number: String, lines: List<OrderLine>, tags: List<String>, note: Option<String>) {
+constructor Order.create(
+    number: String,
+    lines: List<OrderLine>,
+    tags: List<String>,
+    note: Option<String>
+) {
     return Order {
         number := number
         lines := lines

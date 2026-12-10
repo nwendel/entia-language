@@ -16,12 +16,17 @@ fn sources(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
-/// Debug text of the lowered AST with every `Span { .. }` removed.
+/// Debug text of the lowered AST with every `Span { .. }` and
+/// `Position { .. }` removed: layout moves those (SPEC.md §8.2).
 fn shape(text: &str) -> String {
     let debug = format!("{:?}", parse_source("T.entia", text.as_bytes()).lower());
+    strip(&strip(&debug, "Span {"), "Position {")
+}
+
+fn strip(debug: &str, marker: &str) -> String {
     let mut out = String::new();
-    let mut rest = debug.as_str();
-    while let Some(i) = rest.find("Span {") {
+    let mut rest = debug;
+    while let Some(i) = rest.find(marker) {
         out.push_str(&rest[..i]);
         let mut depth = 0;
         let mut end = i;

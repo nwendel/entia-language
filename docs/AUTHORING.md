@@ -93,6 +93,9 @@ aggregate Customer {
   on one line: arguments `f(a, b)`, list items `[1, 2]`, names and values
   in `a, b := b, a + b`. A long expression may go on over a line break
   where it is not complete yet (after an operator or `,`, inside `( )`).
+- Parameter and argument lists: `entia format` keeps a list on one line
+  when the line fits in 100 characters, otherwise it writes one item per
+  line with `)` on its own line. Run it rather than choosing by hand.
 - Names: types and states `UpperCamel`, fields and dimensions `lowerCamel`,
   invariants `lowerCamel` too
   (`noShippingCancelled`). No hyphens, no underscores, no abbreviations.

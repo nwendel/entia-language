@@ -1,4 +1,11 @@
-action Board.prune(maybe: Option<Int>, word: Option<String>, tree: Tree, row: List<Int>, switch: Bool, friend: Empty) {
+action Board.prune(
+    maybe: Option<Int>,
+    word: Option<String>,
+    tree: Tree,
+    row: List<Int>,
+    switch: Bool,
+    friend: Empty
+) {
     maybe.remove(maybe)
     words.remove(word)
     trees.remove(tree)

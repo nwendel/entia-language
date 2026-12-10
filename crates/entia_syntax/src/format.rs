@@ -5,6 +5,11 @@ use crate::syntax_kind::{SyntaxElement, SyntaxKind, SyntaxNode, SyntaxToken};
 
 const INDENT: &str = "    ";
 
+/// The widest a line may be before its first parameter or argument list is
+/// laid out one item per line (SPEC.md §8.2). Indentation counts; comments
+/// after a line do not.
+const WIDTH: usize = 100;
+
 /// Formats a file. The caller guarantees the tree has no lexical or syntax
 /// errors.
 pub fn format(root: &SyntaxNode) -> String {
@@ -50,7 +55,8 @@ pub fn format(root: &SyntaxNode) -> String {
                     for comment in comments_in(&node) {
                         out.line(0, comment);
                     }
-                    out.line(0, join(&significant(&SyntaxElement::Node(node.clone()))));
+                    let tokens = significant(&SyntaxElement::Node(node.clone()));
+                    write_wrapped(&mut out, &tokens, 0, "");
                 }
                 after_decl = true;
                 newline_seen = false;
@@ -213,15 +219,23 @@ struct Tok {
     operator: bool,
     /// The `-` of a negation: no space after it.
     negation: bool,
+    /// The `(` of a parameter or argument list: one item per line when the
+    /// line is too wide (SPEC.md §8.2).
+    list: bool,
 }
 
 impl Tok {
     fn comma() -> Tok {
+        Tok::plain(SyntaxKind::Comma, ",")
+    }
+
+    fn plain(kind: SyntaxKind, text: &str) -> Tok {
         Tok {
-            kind: SyntaxKind::Comma,
-            text: ",".to_string(),
+            kind,
+            text: text.to_string(),
             operator: false,
             negation: false,
+            list: false,
         }
     }
 }
@@ -270,6 +284,16 @@ fn tok(token: &SyntaxToken) -> Tok {
         text: token.text().to_string(),
         operator: parent == Some(SyntaxKind::BinaryExpr),
         negation: parent == Some(SyntaxKind::UnaryExpr) && token.kind() == SyntaxKind::Minus,
+        list: token.kind() == SyntaxKind::LeftParen
+            && matches!(
+                parent,
+                Some(
+                    SyntaxKind::ParamList
+                        | SyntaxKind::ArgList
+                        | SyntaxKind::CallExpr
+                        | SyntaxKind::Call
+                )
+            ),
     }
 }
 
@@ -331,6 +355,117 @@ fn join(tokens: &[Tok]) -> String {
         after_negation = token.negation;
     }
     out
+}
+
+/// Lays out the tokens of one line at `indent` (SPEC.md §8.2): on one line
+/// when it fits in [`WIDTH`]. Otherwise the first parameter or argument
+/// list, outside any brackets, that makes the line too wide (the line fits
+/// once its items are taken out) is written one item per line, one level
+/// deeper, with `)` starting the line after the last item; each item is laid
+/// out the same way. A line that is too wide for another reason (a long
+/// expression) stays as it is. `lead` is the width of text the caller
+/// writes before the first line. Each line comes with its depth below
+/// `indent`.
+fn wrap(tokens: &[Tok], indent: usize, lead: usize) -> Vec<(usize, String)> {
+    let line = join(tokens);
+    let fits = |text: &str| indent * INDENT.len() + lead + text.chars().count() <= WIDTH;
+    if fits(&line) {
+        return vec![(0, line)];
+    }
+    let breakable = top_lists(tokens).into_iter().find(|&(open, close)| {
+        let mut without = tokens[..=open].to_vec();
+        without.extend_from_slice(&tokens[close..]);
+        fits(&join(&without))
+    });
+    let Some((open, close)) = breakable else {
+        return vec![(0, line)];
+    };
+    let mut lines = vec![(0, join(&tokens[..=open]))];
+    let items = list_items(&tokens[open + 1..close]);
+    let count = items.len();
+    for (i, mut item) in items.into_iter().enumerate() {
+        if i + 1 < count {
+            item.push(Tok::comma());
+        }
+        lines.extend(
+            wrap(&item, indent + 1, 0)
+                .into_iter()
+                .map(|(depth, text)| (depth + 1, text)),
+        );
+    }
+    lines.push((0, join(&tokens[close..])));
+    lines
+}
+
+/// The parameter and argument lists outside any brackets that have items
+/// and close on this line: the positions of their `(` and `)`.
+fn top_lists(tokens: &[Tok]) -> Vec<(usize, usize)> {
+    let mut lists = Vec::new();
+    let mut depth = 0usize;
+    let mut candidate: Option<usize> = None;
+    for (i, token) in tokens.iter().enumerate() {
+        if opens(token) {
+            if depth == 0 && token.list {
+                candidate = Some(i);
+            }
+            depth += 1;
+        } else if closes(token) {
+            depth = depth.saturating_sub(1);
+            if depth == 0
+                && let Some(open) = candidate.take()
+                && i > open + 1
+            {
+                lists.push((open, i));
+            }
+        }
+    }
+    lists
+}
+
+fn opens(token: &Tok) -> bool {
+    use SyntaxKind::{LeftAngle, LeftBrace, LeftBracket, LeftParen};
+    matches!(token.kind, LeftParen | LeftBracket | LeftBrace)
+        || token.kind == LeftAngle && !token.operator
+}
+
+fn closes(token: &Tok) -> bool {
+    use SyntaxKind::{RightAngle, RightBrace, RightBracket, RightParen};
+    matches!(token.kind, RightParen | RightBracket | RightBrace)
+        || token.kind == RightAngle && !token.operator
+}
+
+/// The items of a list, split at its own `,`; a trailing `,` is dropped.
+fn list_items(tokens: &[Tok]) -> Vec<Vec<Tok>> {
+    let mut items = vec![Vec::new()];
+    let mut depth = 0usize;
+    for token in tokens {
+        if opens(token) {
+            depth += 1;
+        } else if closes(token) {
+            depth = depth.saturating_sub(1);
+        }
+        if depth == 0 && token.kind == SyntaxKind::Comma {
+            items.push(Vec::new());
+        } else if let Some(item) = items.last_mut() {
+            item.push(token.clone());
+        }
+    }
+    if items.last().is_some_and(Vec::is_empty) {
+        items.pop();
+    }
+    items
+}
+
+/// Writes `tokens` as wrapped lines at `indent` (see [`wrap`]), with
+/// `suffix` after the last line.
+fn write_wrapped(out: &mut Writer, tokens: &[Tok], indent: usize, suffix: &str) {
+    let mut lines = wrap(tokens, indent, 0);
+    if let Some((_, last)) = lines.last_mut() {
+        last.push_str(suffix);
+    }
+    for (depth, line) in lines {
+        out.line(indent + depth, line);
+    }
 }
 
 /// One member of a braced body with the comments that travel with it.
@@ -524,12 +659,7 @@ fn invariants_block(out: &mut Writer, rules: Vec<Item>, indent: usize) {
             .take(1)
             .flat_map(|e| significant(&e))
             .collect();
-        tokens.push(Tok {
-            kind: SyntaxKind::Colon,
-            text: ":".to_string(),
-            operator: false,
-            negation: false,
-        });
+        tokens.push(Tok::plain(SyntaxKind::Colon, ":"));
         if let Some(condition) = rule
             .node
             .children()
@@ -540,12 +670,8 @@ fn invariants_block(out: &mut Writer, rules: Vec<Item>, indent: usize) {
         while ends_with_comma(&tokens) {
             tokens.pop();
         }
-        let mut line = join(&tokens);
-        if let Some(comment) = rule.trailing {
-            line.push(' ');
-            line.push_str(&comment);
-        }
-        out.line(indent + 1, line);
+        let comment = rule.trailing.map(|c| format!(" {c}")).unwrap_or_default();
+        write_wrapped(out, &tokens, indent + 1, &comment);
     }
     out.line(indent, "}");
 }
@@ -591,7 +717,7 @@ fn block(
     for comment in hoisted {
         out.line(indent, comment);
     }
-    let header = format!("{} ", join(&header));
+    header.push(Tok::plain(SyntaxKind::LeftBrace, "{"));
 
     let Body {
         items,
@@ -599,12 +725,11 @@ fn block(
         open_comment,
     } = body(&children[open + 1..close]);
     let open_suffix = open_comment.map(|c| format!(" {c}")).unwrap_or_default();
+    write_wrapped(out, &header, indent, &open_suffix);
     if items.is_empty() && pending.is_empty() && open_suffix.is_empty() {
         // An empty body is open, ready to be filled in (SPEC.md §8.2).
-        out.line(indent, format!("{header}{{"));
         out.line(indent, format!("}}{suffix}"));
     } else {
-        out.line(indent, format!("{header}{{{open_suffix}"));
         let reorder = matches!(
             node.kind(),
             SyntaxKind::AggregateDecl
@@ -659,7 +784,7 @@ fn if_chain(
             }
         }
         let open_suffix = open_comment.map(|c| format!(" {c}")).unwrap_or_default();
-        let header = join(&header);
+        header.push(Tok::plain(SyntaxKind::LeftBrace, "{"));
         if prefix.is_empty()
             && clause.is_none()
             && items.is_empty()
@@ -667,14 +792,23 @@ fn if_chain(
             && open_suffix.is_empty()
         {
             // An empty body is open, ready to be filled in (SPEC.md §8.2).
-            out.line(indent, format!("{header} {{"));
+            write_wrapped(out, &header, indent, "");
             out.line(indent, format!("}}{suffix}"));
             if let Some(comment) = trailing {
                 out.append_to_last(&comment);
             }
             return;
         }
-        out.line(indent, format!("{prefix}{header} {{{open_suffix}"));
+        let mut lines = wrap(&header, indent, prefix.len());
+        if let Some((_, first)) = lines.first_mut() {
+            first.insert_str(0, prefix);
+        }
+        if let Some((_, last)) = lines.last_mut() {
+            last.push_str(&open_suffix);
+        }
+        for (depth, line) in lines {
+            out.line(indent + depth, line);
+        }
         members(out, items, pending, indent + 1, false);
         let Some(clause) = clause else {
             break;
@@ -761,7 +895,8 @@ fn supplies_block(
         open_comment,
     } = body(&children[open + 1..close]);
     let open_suffix = open_comment.map(|c| format!(" {c}")).unwrap_or_default();
-    out.line(indent, format!("{} {{{open_suffix}", join(&header)));
+    header.push(Tok::plain(SyntaxKind::LeftBrace, "{"));
+    write_wrapped(out, &header, indent, &open_suffix);
     members(out, items, pending, indent + 1, false);
     out.line(indent, "}");
     if let Some(comment) = trailing {
@@ -785,9 +920,11 @@ fn member(out: &mut Writer, item: Item, indent: usize) {
         for comment in comments_in(&item.node) {
             out.line(indent, comment);
         }
+        // A member ends at the end of its line: the `,` that closes each
+        // member inside the formatter's token stream is not written (§3).
         let mut tokens = significant(&SyntaxElement::Node(item.node.clone()));
-        if !ends_with_comma(&tokens) {
-            tokens.push(Tok::comma());
+        while ends_with_comma(&tokens) {
+            tokens.pop();
         }
         let open_literals = matches!(
             item.node.kind(),
@@ -799,17 +936,10 @@ fn member(out: &mut Writer, item: Item, indent: usize) {
                 | SyntaxKind::CallMember
         );
         let mut lines = if open_literals {
-            literal_lines(&tokens)
+            literal_lines(&tokens, indent)
         } else {
-            vec![(0, join(&tokens))]
+            wrap(&tokens, indent, 0)
         };
-        // A member ends at the end of its line: the `,` that closes each
-        // member inside the formatter's token stream is not written (§3).
-        for (_, line) in &mut lines {
-            if line.ends_with(',') {
-                line.pop();
-            }
-        }
         if let (Some(comment), Some((_, last))) = (item.trailing, lines.last_mut()) {
             last.push(' ');
             last.push_str(&comment);
@@ -823,7 +953,9 @@ fn member(out: &mut Writer, item: Item, indent: usize) {
 /// The lines of a member of a function or command: every `Name { }` and
 /// `with { }` in it is written open, each field on its own line (SPEC.md
 /// §8.2). Each line comes with its depth inside those braces.
-fn literal_lines(tokens: &[Tok]) -> Vec<(usize, String)> {
+/// Each piece between the braces is laid out by width (see [`wrap`]); the
+/// `,` that ends a field is not written.
+fn literal_lines(tokens: &[Tok], indent: usize) -> Vec<(usize, String)> {
     use SyntaxKind::{
         Comma, LeftBrace, LeftBracket, LeftParen, RightBrace, RightBracket, RightParen,
     };
@@ -834,18 +966,25 @@ fn literal_lines(tokens: &[Tok]) -> Vec<(usize, String)> {
     let mut open: Vec<SyntaxKind> = Vec::new();
     let mut depth = 0;
     let braces = |open: &[SyntaxKind]| open.iter().filter(|k| **k == LeftBrace).count();
+    let piece = |lines: &mut Vec<(usize, String)>, depth: usize, tokens: &[Tok]| {
+        lines.extend(
+            wrap(tokens, indent + depth, 0)
+                .into_iter()
+                .map(|(inner, text)| (depth + inner, text)),
+        );
+    };
     for token in tokens {
         match token.kind {
             LeftBrace => {
                 current.push(token.clone());
-                lines.push((depth, join(&current)));
+                piece(&mut lines, depth, &current);
                 current.clear();
                 open.push(LeftBrace);
                 depth = braces(&open);
             }
             RightBrace => {
                 if !current.is_empty() {
-                    lines.push((depth, join(&current)));
+                    piece(&mut lines, depth, &current);
                     current.clear();
                 }
                 open.pop();
@@ -853,8 +992,7 @@ fn literal_lines(tokens: &[Tok]) -> Vec<(usize, String)> {
                 current.push(token.clone());
             }
             Comma if open.last() == Some(&LeftBrace) => {
-                current.push(token.clone());
-                lines.push((depth, join(&current)));
+                piece(&mut lines, depth, &current);
                 current.clear();
             }
             kind => {
@@ -870,7 +1008,7 @@ fn literal_lines(tokens: &[Tok]) -> Vec<(usize, String)> {
         }
     }
     if !current.is_empty() {
-        lines.push((depth, join(&current)));
+        piece(&mut lines, depth, &current);
     }
     lines
 }
@@ -1193,6 +1331,75 @@ action Order.ship(id: String) fails A | B when no lines.status is Open {
             fmt("operator  \"-\" (a: Money): Money { return a }\n"),
             "operator \"-\"(a: Money): Money {\n    return a\n}\n"
         );
+    }
+
+    #[test]
+    fn parameter_lists_are_laid_out_by_width() {
+        // Fits in 100 characters: one line, also when written spread out.
+        let short = "function make(name: String, amount: Int): Int {\n    return amount\n}\n";
+        assert_eq!(fmt(short), short);
+        assert_eq!(
+            fmt(
+                "function make(\n    name: String,\n    amount: Int,\n): Int {\n    return amount\n}\n"
+            ),
+            short
+        );
+        // Too wide: one parameter per line, `)` and what follows on the
+        // line after the last one.
+        let long = "\
+function makeAnOrderLine(customerName: String, shippingAddress: String, billingAddress: String): Int {
+    return 1
+}
+";
+        let expected = "\
+function makeAnOrderLine(
+    customerName: String,
+    shippingAddress: String,
+    billingAddress: String
+): Int {
+    return 1
+}
+";
+        assert_eq!(fmt(long), expected);
+        assert_eq!(fmt(expected), expected);
+    }
+
+    #[test]
+    fn argument_lists_are_laid_out_by_width() {
+        let short = "function f(a: Int): Int {\n    return add(a, add(a, 1))\n}\n";
+        assert_eq!(fmt(short), short);
+        // The outer list goes one per line first; an argument that is still
+        // too wide is laid out the same way, one level deeper.
+        let input = "function f(a: Int): Int {\n    return combine(firstQuiteLongArgumentName, secondQuiteLongArgumentName, add(thirdQuiteLongArgumentName, fourthQuiteLongArgumentName, fifthQuiteLongArgumentName, abcd))\n}\n";
+        let expected = "\
+function f(a: Int): Int {
+    return combine(
+        firstQuiteLongArgumentName,
+        secondQuiteLongArgumentName,
+        add(
+            thirdQuiteLongArgumentName,
+            fourthQuiteLongArgumentName,
+            fifthQuiteLongArgumentName,
+            abcd
+        )
+    )
+}
+";
+        assert_eq!(fmt(input), expected);
+        assert_eq!(fmt(expected), expected);
+        // A line that is too wide because of its expression, not because
+        // of one list, stays as it is.
+        let wide = format!(
+            "function f(a: Int): Bool {{\n    return {}\n}}\n",
+            ["same(a) = a"; 12].join(" and ")
+        );
+        assert_eq!(fmt(&wide), wide);
+        // Parentheses that group an expression are not a list.
+        let group = format!(
+            "function f(a: Int): Int {{\n    return ({})\n}}\n",
+            ["a"; 60].join(" + ")
+        );
+        assert_eq!(fmt(&group), group);
     }
 
     #[test]

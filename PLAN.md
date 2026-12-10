@@ -447,6 +447,12 @@ yet; one milestone each:
       remove it entirely rather than keep it for the import fixes; the
       `fix` stays in the JSON as a suggestion). The differential tests add
       the imports their generated programs need from those fixes.
+- [x] Layout by width, not a milestone (2026-12-10; SPEC §3.2.1, §8.2,
+      CONTEXT "Syntax"): `entia format` writes a parameter or argument list
+      one item per line when its line is wider than 100 characters, and on
+      one line otherwise. Unit tests in `format.rs`; the formatter
+      properties now also ignore positions. Examples and conformance
+      sources reformatted. Open idea (Niklas): always one per line.
 - [x] X14 Imports name one declaration (2026-12-09; SPEC §1.5, CONTEXT
       "Imports"): an entry is the concept, the name and for functions and
       operators the parameter types (`operator "+"(Int, Int)`), mapping

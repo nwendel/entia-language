@@ -434,7 +434,9 @@ in the order fields, state dimensions, invariants.
 3.2 Retired in E3: `E0214 duplicate-transitions-block`. The code is never
 reused (§10.3).
 
-3.2.1 Parameters are written on one line; a trailing comma after the last
+3.2.1 Parameters may be written on one line or spread over several lines
+(a line break after `(` or `,`, or before `)`, does not end the member);
+the formatter decides which by width (§8.2). A trailing comma after the last
 parameter is allowed and the formatter drops it. So is one after the last
 argument of a call and the last item of a `[ ]` list; these lists keep their
 `,` between items.
@@ -2383,13 +2385,14 @@ errors.
   (Every member on its own line, and every `{ }` open, keep diffs to the
   lines that changed: all code is AI-written, and diffs are what people
   read.)
-- One-line constructs: a field, a type, a parameter list, a transition (its
+- One-line constructs: a field, a type, a transition (its
   `when` guard included), a move or start state without supplied fields, a
   field edit, a tag expression, a command member with its arguments, and a
   `let`, `var`, assignment or `return` member of a function with its expression are written on
-  one line, except for the `Name { }` and `with { }` in them (next rule). A
-  function's header, with its parameters and result type, is one line
-  ending with `{`. A `requires` block is a multi-line construct
+  one line, except for the `Name { }` and `with { }` in them (next rule)
+  and for parameter and argument lists that are too wide (the rule after
+  it). A header (with its parameters, result type and `when` guard) is one
+  line ending with `{`, under the same width rule. A `requires` block is a multi-line construct
   (`requires {`, one rule `name: expression` per line, `}`) and one
   blank line follows it. An `if` and a `for each` in a function are
   multi-line constructs like those of an action; the `invariants` block
@@ -2412,6 +2415,39 @@ errors.
       quantity := 2
   })
   ```
+- Parameter and argument lists are laid out by width (Niklas, 2026-12-10).
+  A line, indentation included and a trailing comment not, of at most
+  100 characters stays on one line, also when the source spread it over
+  several. A wider line has its first parameter or argument list (a
+  declaration's `( )`, a call's `( )`; not a `( )` that groups an
+  expression, not `< >`, not `[ ]`) that is the cause written one item
+  per line: `(` ends the line, each item is on its own line one level
+  deeper with `,` after every item but the last, and `)` starts the next
+  line at the level of the `(` line, followed by the rest of the line
+  (`) {`, `): Money {`). A list is the cause when the line fits once the
+  list's items are taken out; the first such list outside any brackets is
+  chosen, and each item is laid out the same way, one level deeper. A
+  line that is too wide for another reason (a long expression) is left as
+  it is. Inside a `Name { }` or `with { }`, each line between the braces
+  is laid out this way on its own.
+
+  ```
+  constructor User.create(externalId: ExternalId, name: UserName) {
+  constructor Order.place(
+      customer: Identity<Customer>,
+      shipping: Address,
+      billing: Address,
+      lines: List<NewLine>
+  ) {
+  let order := Order.create(
+      "A-1001",
+      [OrderLine.create("L1", 3), OrderLine.create("L2", 1)],
+      ["web"],
+      none
+  )
+  ```
+  (The width rule keeps short lists like `add(a, b)` on one line; a list
+  that grows past the width changes layout, and so its diff, once.)
 - Spacing inside a line: one space between tokens, except none before `,`
   `:` `)` `<` `>` `.`, none after `(` `<` `.`, none before a `(` that follows
   a name or the quoted operator of a declaration (`Order.confirm(by: User)`,

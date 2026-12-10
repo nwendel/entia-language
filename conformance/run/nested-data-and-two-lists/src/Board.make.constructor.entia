@@ -1,4 +1,15 @@
-constructor Board.make(tree: Tree, maybe: List<Option<Int>>, words: List<Option<String>>, trees: List<Tree>, matrix: List<List<Int>>, switch: Option<Bool>, owner: Option<Empty>, friends: List<Empty>, tasks: List<Task>, notes: List<Note>) {
+constructor Board.make(
+    tree: Tree,
+    maybe: List<Option<Int>>,
+    words: List<Option<String>>,
+    trees: List<Tree>,
+    matrix: List<List<Int>>,
+    switch: Option<Bool>,
+    owner: Option<Empty>,
+    friends: List<Empty>,
+    tasks: List<Task>,
+    notes: List<Note>
+) {
     return Board {
         tree := tree
         maybe := maybe
