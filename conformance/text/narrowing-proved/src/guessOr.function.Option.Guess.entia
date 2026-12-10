@@ -1,0 +1,10 @@
+function guessOr(number: Option<Int>, fallback: Guess): Guess {
+    if number is none {
+        return fallback
+    } else if number < 1 or number > 100 {
+        return fallback
+    } else {
+        let guess: Guess := number
+        return guess
+    }
+}

@@ -1,0 +1,8 @@
+function afterElse(number: Option<Int>): Int {
+    if number is none {
+        let zero := 0
+    } else {
+        let known: Int := number
+    }
+    return number
+}

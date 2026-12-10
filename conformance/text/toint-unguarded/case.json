@@ -1,0 +1,14 @@
+{
+  "milestone": "U2",
+  "spec": ["7.27.2", "7.19.3"],
+  "description": "A call of `toInt` where nothing says that `isInt` is true of its text is refused, naming the rule `isNumber` (`E0311`): no test at all, a test of another text, the block where the test was false, and a text written in the program that is not a number. A tested text says some number, not which: given as a `Guess` without the range check, both rules stay unproved (`E0311`).",
+  "verdict": "rejected",
+  "diagnostics": [
+    { "code": "E0311", "file": "anyNumber.function.String.Guess.entia", "line": 3, "column": 16 },
+    { "code": "E0311", "file": "anyNumber.function.String.Guess.entia", "line": 3, "column": 16 },
+    { "code": "E0311", "file": "other.function.String.String.entia", "line": 3, "column": 16 },
+    { "code": "E0311", "file": "plain.function.String.entia", "line": 2, "column": 12 },
+    { "code": "E0311", "file": "word.function.entia", "line": 2, "column": 12 },
+    { "code": "E0311", "file": "wrongSide.function.String.entia", "line": 3, "column": 16 }
+  ]
+}

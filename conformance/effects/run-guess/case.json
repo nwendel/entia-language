@@ -1,47 +1,48 @@
 {
-  "milestone": "U1",
-  "spec": [
-    "7.26",
-    "7.26.5",
-    "7.26.6",
-    "7.26.7"
-  ],
-  "description": "The guessing game of SPEC.md §7.26 with the console host: a won game, a game out of tries, answers that are not a number or break a rule of `Guess` are asked again, `EndOfInput` when no line is left (after a line break), an argument that is not an `Int` (`BrokenInvariant`, the run does not start), and a wrong number of arguments (usage error, exit code 2). secretFrom(42) is 66, secretFrom(-1) is 75.",
+  "milestone": "U2",
+  "spec": ["7.27", "7.27.1", "7.27.2", "7.26.6"],
+  "description": "The guessing game of SPEC.md §7.27 with the console host: text that is not a number and a number outside 1 to 100 get the program's own messages and use up a try; a won game; a game out of tries (also when wrong answers used them up, and the next line is never read); spaces around a number; `EndOfInput` when no line is left (after a line break); an argument that is not an `Int` (`BrokenInvariant`, the run does not start), and a wrong number of arguments (usage error, exit code 2). secretFrom(42) is 66, secretFrom(-1) is 75.",
   "verdict": "accepted",
   "diagnostics": [],
   "run": [
     {
       "command": "play",
-      "arguments": [
-        "42"
-      ],
+      "arguments": ["42"],
+      "stdin": "abc\n150\n50\n75\n62\n68\n65\n66\n",
+      "stdout": "I'm thinking of a number between 1 and 100.\nYour guess? Please type a number.\nYour guess? Between 1 and 100, please.\nYour guess? Higher.\nYour guess? Lower.\nYour guess? Higher.\nYour guess? Lower.\nYour guess? Higher.\nYour guess? Right!\n",
+      "external": false
+    },
+    {
+      "command": "play",
+      "arguments": ["42"],
       "stdin": "50\n75\n62\n68\n65\n66\n",
       "stdout": "I'm thinking of a number between 1 and 100.\nYour guess? Higher.\nYour guess? Lower.\nYour guess? Higher.\nYour guess? Lower.\nYour guess? Higher.\nYour guess? Right!\n",
       "external": false
     },
     {
       "command": "play",
-      "arguments": [
-        "42"
-      ],
+      "arguments": ["42"],
       "stdin": "1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n",
       "stdout": "I'm thinking of a number between 1 and 100.\nYour guess? Higher.\nYour guess? Higher.\nYour guess? Higher.\nYour guess? Higher.\nYour guess? Higher.\nYour guess? Higher.\nYour guess? Higher.\nYour guess? Higher.\nYour guess? Higher.\nYour guess? Higher.\nOut of tries.\n",
       "external": false
     },
     {
       "command": "play",
-      "arguments": [
-        "-1"
-      ],
-      "stdin": "seventy\n0\n101\n 75 \r\n",
-      "stdout": "I'm thinking of a number between 1 and 100.\nYour guess? Please answer with a whole number.\nYour guess? That answer breaks atLeastOne.\nYour guess? That answer breaks atMostHundred.\nYour guess? Right!\n",
+      "arguments": ["42"],
+      "stdin": "x\n0\n101\n\n1.5\n5\n5\n5\n5\n5\n66\n",
+      "stdout": "I'm thinking of a number between 1 and 100.\nYour guess? Please type a number.\nYour guess? Between 1 and 100, please.\nYour guess? Between 1 and 100, please.\nYour guess? Please type a number.\nYour guess? Please type a number.\nYour guess? Higher.\nYour guess? Higher.\nYour guess? Higher.\nYour guess? Higher.\nYour guess? Higher.\nOut of tries.\n",
       "external": false
     },
     {
       "command": "play",
-      "arguments": [
-        "42"
-      ],
+      "arguments": ["-1"],
+      "stdin": "seventy\n 75 \r\n",
+      "stdout": "I'm thinking of a number between 1 and 100.\nYour guess? Please type a number.\nYour guess? Right!\n",
+      "external": false
+    },
+    {
+      "command": "play",
+      "arguments": ["42"],
       "stdin": "50\n",
       "stdout": "I'm thinking of a number between 1 and 100.\nYour guess? Higher.\nYour guess? \n{ \"command\": \"play\", \"result\": \"failed\", \"failure\": { \"name\": \"EndOfInput\" } }\n",
       "exit": 1,
@@ -49,9 +50,7 @@
     },
     {
       "command": "play",
-      "arguments": [
-        "forty-two"
-      ],
+      "arguments": ["forty-two"],
       "stdout": "{ \"command\": \"play\", \"result\": \"failed\", \"failure\": { \"name\": \"BrokenInvariant\", \"broken\": [ { \"parameter\": \"seed\", \"type\": \"Int\", \"invariant\": \"Int\" } ] } }\n",
       "exit": 1,
       "external": false
@@ -64,10 +63,7 @@
     },
     {
       "command": "play",
-      "arguments": [
-        "42",
-        "43"
-      ],
+      "arguments": ["42", "43"],
       "stdout": "",
       "exit": 2,
       "external": false

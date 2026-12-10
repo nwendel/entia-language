@@ -1,0 +1,8 @@
+import standard {
+    type List
+    value Bool
+    value Int
+    value String
+    function isInt(String)
+    function toInt(String)
+}

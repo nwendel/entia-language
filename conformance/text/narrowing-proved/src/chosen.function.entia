@@ -1,0 +1,3 @@
+function chosen(): Guess {
+    return guessOr(101, early(0, already(42)))
+}

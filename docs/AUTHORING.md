@@ -374,9 +374,13 @@ so far, `Console`, imported with `effect Console`:
 import standard {
     effect Console
     value Int
+    function isInt(String)
     function remainder(Int, Int)
+    function toInt(String)
     operator "<"(Int, Int)
     operator ">"(Int, Int)
+    operator "not"(Bool)
+    operator "or"(Bool, Bool)
 }
 
 // guess/play.command.entia
@@ -388,14 +392,24 @@ command play(seed: Int) {
     let secret := secretFrom(seed)
     Console.write("I'm thinking of a number between 1 and 100.")
     for each attempt in 1 to 10 {
-        let guess: Guess := Console.ask("Your guess?")
-        if guess < secret {
-            Console.write("Higher.")
-        } else if guess > secret {
-            Console.write("Lower.")
+        let text := Console.ask("Your guess?")
+        if not isInt(text) {
+            Console.write("Please type a number.")
         } else {
-            Console.write("Right!")
-            return
+            let number := toInt(text)
+            if number < 1 or number > 100 {
+                Console.write("Between 1 and 100, please.")
+            } else {
+                let guess: Guess := number
+                if guess < secret {
+                    Console.write("Higher.")
+                } else if guess > secret {
+                    Console.write("Lower.")
+                } else {
+                    Console.write("Right!")
+                    return
+                }
+            }
         }
     }
     Console.write("Out of tries.")
@@ -409,11 +423,30 @@ command play(seed: Int) {
   calls of functions) plus calls of operations and `return` without a
   value, which ends the command. It need not end with `return`.
 - `Console.write(text)` writes a line. `Console.ask(question)` writes the
-  question and reads a line as the type you write on the `let` or `var`:
-  `let n: Int := Console.ask("How many?")`. Only `Int`, `String`, `Bool` and
-  refinements of them can be read. A wrong answer is asked again, with the
-  broken rules named. The call is the whole expression of its `let`,
-  `var` or assignment; it cannot sit inside another expression.
+  question and reads one line. What a person types is text: the answer is
+  a `String`, whatever it says (`let text := Console.ask("How many?")`;
+  `let n: Int := Console.ask(...)` is `E0226`). Nothing is asked again for
+  you. The call is the whole expression of its `let`, `var` or assignment;
+  it cannot sit inside another expression.
+- Making a number of the text is the program's logic, with its own
+  messages (SPEC.md §7.27): check first, then convert. `isInt(text)` from
+  `standard` says whether the text is a whole number (spaces around it are
+  ignored); `toInt(text)` gives the number and requires `isInt(text)`. Call
+  `toInt` only where the check is known to be true: inside `if isInt(text)
+  { ... }`, in the `else` block of `if not isInt(text) { ... }`, or after
+  `if not isInt(text) { ...; return }`. Anywhere else the prover refuses
+  the call (`E0311`, the rule `isNumber` of `toInt`).
+- To give the number to a refinement (`let guess: Guess := number`), test
+  its rules yourself first (`if number < 1 or number > 100 { ... } else {
+  ... }`); the prover then accepts the typed `let`. Without the test it is
+  `E0311`.
+- An option (`Option<Int>`) is tested with `if number is none { ... }`. In
+  the `else` block, in every `else if` after it, and after an `if` whose
+  block returns, `number` is the `Int` itself: nothing is unwrapped. Only
+  a condition that is exactly `name is none` does this (not `not (name is
+  none)`, not `name is none or ...`), and the name must be a parameter or
+  a `let`, not a `var` or another expression: name the value with a `let`
+  first.
 - Functions never call operations (`E0277`): compute in functions, talk in
   the command.
 - Parameters (`Int`, `String`, `Bool` or refinements) are the command's

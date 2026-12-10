@@ -1,0 +1,3 @@
+function total(): Guess {
+    return guessOr(" 42 ", twice("x", guessOr("101", 7)))
+}

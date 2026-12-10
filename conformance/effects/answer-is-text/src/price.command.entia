@@ -1,0 +1,10 @@
+command price() {
+    uses {
+        Console
+    }
+
+    let amount: Decimal := Console.ask("Price?")
+    let count: Int := Console.ask("How many?")
+    var sure := true
+    sure := Console.ask("Sure?")
+}

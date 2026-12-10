@@ -1,0 +1,6 @@
+value Guess refines Int {
+    invariants {
+        atLeastOne: value >= 1
+        atMostHundred: value <= 100
+    }
+}

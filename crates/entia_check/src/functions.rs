@@ -155,7 +155,11 @@ fn typed_calls(e: &Expr, out: &mut Vec<usize>) {
         | Expr::Neg { of, .. }
         | Expr::Not(of)
         | Expr::Length(of)
-        | Expr::Trim(of) => typed_calls(of, out),
+        | Expr::Trim(of)
+        | Expr::IsInt(of)
+        | Expr::ToInt(of)
+        | Expr::IsNone(of)
+        | Expr::Held(of) => typed_calls(of, out),
         Expr::List { items, .. } => items.iter().for_each(|i| typed_calls(i, out)),
         Expr::Record { fields, .. } => fields.iter().for_each(|f| typed_calls(f, out)),
         Expr::With { base, fields, .. } => {
@@ -223,8 +227,9 @@ pub(crate) struct EffectScope {
     add: Option<(Span, &'static str, &'static str)>,
 }
 
-/// Whether a line can be read as a value of this type (SPEC.md §7.26.4):
-/// `Int`, `String`, `Bool` or a refinement of one of them.
+/// Whether an argument of a command can be read as a value of this type
+/// (SPEC.md §7.26.4): `Int`, `String`, `Bool` or a refinement of one of
+/// them.
 fn readable(ty: &Ty) -> bool {
     matches!(ty.plain(), Ty::Int | Ty::String | Ty::Bool)
 }
@@ -271,6 +276,51 @@ struct Scope<'s> {
     lets: Vec<(&'s str, Option<Ty>)>,
     /// The let slots that are a `var`.
     vars: HashSet<usize>,
+    /// The options that a test told to hold something, where the
+    /// expression is (SPEC.md §7.27.4): each is read as what it holds.
+    known: HashSet<Place>,
+}
+
+impl Scope<'_> {
+    /// The parameter or let that `name` names here, with its type as
+    /// declared.
+    fn named(&self, name: &str) -> Option<(Place, Option<Ty>)> {
+        if let Some(k) = self.lets.iter().rposition(|(n, _)| *n == name) {
+            return Some((Place::Let(k), self.lets[k].1.clone()));
+        }
+        let k = self.params.iter().position(|(n, _)| *n == name)?;
+        Some((Place::Param(k), self.params[k].1.clone()))
+    }
+}
+
+/// A parameter or a let slot of a scope.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum Place {
+    Param(usize),
+    Let(usize),
+}
+
+impl Place {
+    fn expr(self) -> Expr {
+        match self {
+            Place::Param(k) => Expr::Param(k),
+            Place::Let(k) => Expr::Let(k),
+        }
+    }
+}
+
+/// Whether a block ends with a statement that returns (SPEC.md §7.17.2;
+/// in a command, with a `return`).
+fn returns(block: &[Statement]) -> bool {
+    match block.last() {
+        Some(Statement::Return(_) | Statement::Stop(_)) => true,
+        Some(Statement::If {
+            then,
+            otherwise: Some(otherwise),
+            ..
+        }) => returns(then) && returns(otherwise),
+        _ => false,
+    }
 }
 
 pub(crate) fn ty_text(ty: &Ty) -> String {
@@ -1804,6 +1854,7 @@ impl<'a> Checker<'a> {
                 .collect(),
             lets: Vec::new(),
             vars: HashSet::new(),
+            known: HashSet::new(),
         };
         let result = no_entity(self.resolve(&function.result));
         self.sites.clear();
@@ -2017,6 +2068,7 @@ impl<'a> Checker<'a> {
             params,
             lets: Vec::new(),
             vars: HashSet::new(),
+            known: HashSet::new(),
         };
         self.sites.clear();
         self.refine_sites.clear();
@@ -2099,7 +2151,7 @@ impl<'a> Checker<'a> {
         path: &str,
         effect: &Name,
         name: &Name,
-    ) -> Option<(&'static [Ty], bool)> {
+    ) -> Option<(&'static [Ty], Option<&'static Ty>)> {
         let operation = format!("{}.{}", effect.text, name.text);
         let Some(scope) = &self.effects else {
             self.report(
@@ -2248,13 +2300,13 @@ impl<'a> Checker<'a> {
             self.infer(cx, scope, e, false);
             return None;
         };
-        let Some((params, answers)) = self.operation_of(scope.path, effect, name) else {
+        let Some((params, result)) = self.operation_of(scope.path, effect, name) else {
             for arg in args {
                 self.infer(cx, scope, arg, true);
             }
             return None;
         };
-        if answers {
+        if result.is_some() {
             let operation = format!("{}.{}", effect.text, name.text);
             self.report(
                 Diagnostic::new(
@@ -2263,7 +2315,7 @@ impl<'a> Checker<'a> {
                     e.span,
                     format!(
                         "`{operation}` gives a value, and its value must be named: `let \
-                         answer: Type := {operation}(...)`"
+                         answer := {operation}(...)`"
                     ),
                 )
                 .with_expected("a `let`, a `var` or an assignment that names the value")
@@ -2279,16 +2331,9 @@ impl<'a> Checker<'a> {
     }
 
     /// A call of an operation that gives a value, as the whole expression
-    /// of a `let`, a `var` or an assignment whose type is `answer`
-    /// (`None`: the place gives no type; `Some(None)`: it was reported):
-    /// the question (SPEC.md §7.26.4).
-    fn answer(
-        &mut self,
-        cx: &Cx<'_, 'a>,
-        scope: &Scope<'_>,
-        e: &ValueExpr,
-        answer: Option<Option<&Ty>>,
-    ) -> Option<Expr> {
+    /// of a `let`, a `var` or an assignment: its argument (the question)
+    /// and the type of its value (SPEC.md §7.26.4).
+    fn answer(&mut self, cx: &Cx<'_, 'a>, scope: &Scope<'_>, e: &ValueExpr) -> Option<(Expr, Ty)> {
         let ValueExprKind::Operation {
             effect,
             name,
@@ -2298,14 +2343,14 @@ impl<'a> Checker<'a> {
         else {
             return None;
         };
-        let Some((params, answers)) = self.operation_of(scope.path, effect, name) else {
+        let Some((params, result)) = self.operation_of(scope.path, effect, name) else {
             for arg in args {
                 self.infer(cx, scope, arg, true);
             }
             return None;
         };
         let operation = format!("{}.{}", effect.text, name.text);
-        if !answers {
+        let Some(result) = result else {
             self.report(
                 Diagnostic::new(
                     Code::TypeMismatch,
@@ -2320,43 +2365,46 @@ impl<'a> Checker<'a> {
                 self.infer(cx, scope, arg, true);
             }
             return None;
-        }
+        };
         let mut args = self.operation_args(cx, scope, effect, name, args, *close, params)?;
-        match answer {
-            None => {
-                self.report(
-                    Diagnostic::new(
-                        Code::TypeNotKnown,
-                        scope.path,
-                        e.span,
-                        format!(
-                            "nothing here says which type `{operation}` reads; write it: `let \
-                             answer: Int := {operation}(...)`"
-                        ),
-                    )
-                    .with_expected(READABLE)
-                    .with_found(format!("{operation}(...)")),
-                );
-                None
+        Some((args.pop()?, result.clone()))
+    }
+
+    /// `let name := Console.ask(...)`, with or without a type, or `name :=
+    /// Console.ask(...)` (SPEC.md §7.27.1): the answer, a `String`, goes
+    /// into `slot`, whose type is `ty` (`None`: it was reported). For a
+    /// type that is not the answer's own, the answer is first held in a
+    /// slot of its own and then given as any expression of its type is.
+    #[allow(clippy::too_many_arguments)]
+    fn ask_into(
+        &mut self,
+        scope: &mut Scope<'a>,
+        let_types: &mut Vec<Option<Ty>>,
+        value: &ValueExpr,
+        asked: Option<(Expr, Ty)>,
+        slot: usize,
+        ty: Option<&Ty>,
+        out: &mut Vec<Option<Stmt>>,
+    ) {
+        let Some((question, answer)) = asked else {
+            out.push(None);
+            return;
+        };
+        match ty {
+            None => out.push(None),
+            Some(ty) if *ty == answer => out.push(Some(Stmt::Ask { slot, question })),
+            Some(ty) => {
+                let holder = scope.lets.len();
+                scope.lets.push(("", Some(answer.clone())));
+                let_types.push(Some(answer.clone()));
+                out.push(Some(Stmt::Ask {
+                    slot: holder,
+                    question,
+                }));
+                let held = Typed::of(answer, Some(Expr::Let(holder)));
+                let typed = self.coerce(scope, value, held, ty);
+                out.push(typed.expr.map(|value| Stmt::Let { slot, value }));
             }
-            Some(None) => None,
-            Some(Some(ty)) if !readable(ty) => {
-                self.report(
-                    Diagnostic::new(
-                        Code::AnswerNotReadable,
-                        scope.path,
-                        e.span,
-                        format!(
-                            "`{operation}` reads a line as {READABLE}; it cannot read a `{}`",
-                            ty_text(ty)
-                        ),
-                    )
-                    .with_expected(READABLE)
-                    .with_found(ty_text(ty)),
-                );
-                None
-            }
-            Some(Some(_)) => args.pop(),
         }
     }
 
@@ -2441,6 +2489,7 @@ impl<'a> Checker<'a> {
         block: &'a [Statement],
     ) -> Option<Vec<Stmt>> {
         let start = scope.lets.len();
+        let mut told_here: Vec<Place> = Vec::new();
         let mut out = Some(Vec::new());
         let push = |out: &mut Option<Vec<Stmt>>, stmt: Option<Stmt>| match (out.as_mut(), stmt) {
             (Some(list), Some(stmt)) => list.push(stmt),
@@ -2451,20 +2500,16 @@ impl<'a> Checker<'a> {
                 Statement::Assign { name, value }
                     if matches!(value.ungrouped().kind, ValueExprKind::Operation { .. }) =>
                 {
-                    // The answer has the type of the `var` (SPEC.md §7.26.4).
+                    // The answer is given to the `var` (SPEC.md §7.27.1).
+                    let asked = self.answer(cx, scope, value);
                     let Some(slot) = self.assigned(scope, name) else {
-                        self.answer(cx, scope, value, Some(None));
                         out = None;
                         continue;
                     };
                     let ty = scope.lets[slot].1.clone();
-                    let question = self.answer(cx, scope, value, Some(ty.as_ref()));
-                    push(
-                        &mut out,
-                        question
-                            .zip(ty)
-                            .map(|(question, ty)| Stmt::Ask { slot, question, ty }),
-                    );
+                    let mut made = Vec::new();
+                    self.ask_into(scope, let_types, value, asked, slot, ty.as_ref(), &mut made);
+                    made.into_iter().for_each(|stmt| push(&mut out, stmt));
                 }
                 Statement::Do(value) => {
                     let statement = self.operation_statement(cx, scope, value);
@@ -2632,11 +2677,14 @@ impl<'a> Checker<'a> {
                         self.resolve(ty)
                     });
                     // A call of an operation whose answer it names (SPEC.md
-                    // §7.26.4): its type is the one written.
+                    // §7.26.4, §7.27.1): without a type written, the
+                    // name has the answer's.
                     if matches!(value.ungrouped().kind, ValueExprKind::Operation { .. }) {
-                        let place = declared.as_ref().map(|d| d.as_ref());
-                        let question = self.answer(cx, scope, value, place);
-                        let ty = declared.flatten();
+                        let asked = self.answer(cx, scope, value);
+                        let ty = match declared {
+                            Some(ty) => ty,
+                            None => asked.as_ref().map(|(_, answer)| answer.clone()),
+                        };
                         self.fresh_name(scope, first, name);
                         let slot = scope.lets.len();
                         if matches!(statement, Statement::Var { .. }) {
@@ -2644,12 +2692,9 @@ impl<'a> Checker<'a> {
                         }
                         scope.lets.push((name.text.as_str(), ty.clone()));
                         let_types.push(ty.clone());
-                        push(
-                            &mut out,
-                            question
-                                .zip(ty)
-                                .map(|(question, ty)| Stmt::Ask { slot, question, ty }),
-                        );
+                        let mut made = Vec::new();
+                        self.ask_into(scope, let_types, value, asked, slot, ty.as_ref(), &mut made);
+                        made.into_iter().for_each(|stmt| push(&mut out, stmt));
                         continue;
                     }
                     let typed = match &declared {
@@ -2679,11 +2724,32 @@ impl<'a> Checker<'a> {
                     otherwise,
                 } => {
                     let cond = self.expr(cx, scope, cond, Expect::Type(&Ty::Bool)).expr;
+                    // A condition that is exactly `name is none` tells
+                    // the `else` side, and what follows an `if` whose
+                    // block returns, that the option holds something
+                    // (SPEC.md §7.27.4).
+                    let tested = match &cond {
+                        Some(Expr::IsNone(of)) => match of.as_ref() {
+                            Expr::Param(k) => Some(Place::Param(*k)),
+                            Expr::Let(k) => Some(Place::Let(*k)),
+                            _ => None,
+                        },
+                        _ => None,
+                    };
+                    let then_returns = returns(then);
                     let then = self.block(cx, scope, first, let_types, result, then);
+                    let told = tested.filter(|place| scope.known.insert(*place));
                     let otherwise = match otherwise {
                         Some(block) => self.block(cx, scope, first, let_types, result, block),
                         None => Some(Vec::new()),
                     };
+                    match told {
+                        Some(place) if then_returns => told_here.push(place),
+                        Some(place) => {
+                            scope.known.remove(&place);
+                        }
+                        None => {}
+                    }
                     push(
                         &mut out,
                         (|| {
@@ -2704,6 +2770,10 @@ impl<'a> Checker<'a> {
                     push(&mut out, typed.expr.map(Stmt::Return));
                 }
             }
+        }
+        // What an `if` that returned told holds to the end of the block.
+        for place in told_here {
+            scope.known.remove(&place);
         }
         // The lets of the block are out of scope; their names are free
         // again.
@@ -2744,6 +2814,7 @@ impl<'a> Checker<'a> {
                 params: vec![("value", self.refined_base(&name.text))],
                 lets: Vec::new(),
                 vars: HashSet::new(),
+                known: HashSet::new(),
             },
             false => Scope {
                 path,
@@ -2755,6 +2826,7 @@ impl<'a> Checker<'a> {
                     .collect(),
                 lets: Vec::new(),
                 vars: HashSet::new(),
+                known: HashSet::new(),
             },
         };
         let mut first: HashMap<&str, Span> = HashMap::new();
@@ -3083,12 +3155,23 @@ impl<'a> Checker<'a> {
         match &e.kind {
             ValueExprKind::Group(inner) => self.peek(cx, scope, inner),
             ValueExprKind::Bool(_) => Some(Ty::Bool),
+            ValueExprKind::IsNone(_) => Some(Ty::Bool),
             ValueExprKind::Name(name) => {
-                if let Some(k) = scope.lets.iter().rposition(|(n, _)| n == name) {
-                    return scope.lets[k].1.clone();
+                let (place, ty) = scope.named(name)?;
+                match ty? {
+                    Ty::Option(inner) if scope.known.contains(&place) => Some(*inner),
+                    ty => Some(ty),
                 }
-                let k = scope.params.iter().position(|(n, _)| n == name)?;
-                scope.params[k].1.clone()
+            }
+            ValueExprKind::Call { name, .. }
+                if name.text == "toInt" && self.library.is_function("toInt") =>
+            {
+                Some(Ty::Int)
+            }
+            ValueExprKind::Call { name, .. }
+                if name.text == "isInt" && self.library.is_function("isInt") =>
+            {
+                Some(Ty::Bool)
             }
             ValueExprKind::Call { name, .. }
                 if name.text == "length" && self.library.is_function("length") =>
@@ -3539,17 +3622,74 @@ impl<'a> Checker<'a> {
                     }),
                 )
             }
-            ValueExprKind::Name(name) => {
-                if let Some(k) = scope.lets.iter().rposition(|(n, _)| n == name) {
-                    return Typed {
-                        ty: scope.lets[k].1.clone(),
-                        expr: Some(Expr::Let(k)),
-                    };
+            // `name is none` (SPEC.md §7.27.3).
+            ValueExprKind::IsNone(of) => {
+                let ValueExprKind::Name(name) = &of.kind else {
+                    self.infer(cx, scope, of, true);
+                    self.report(
+                        Diagnostic::new(
+                            Code::NotYetSupported,
+                            scope.path,
+                            of.span,
+                            "`is none` tests a parameter or a `let` by its name so far; name \
+                             the value with a `let` first",
+                        )
+                        .with_found("is none on an expression"),
+                    );
+                    return Typed::of(Ty::Bool, None);
+                };
+                let Some((place, ty)) = scope.named(name) else {
+                    // Reported as any unknown name is.
+                    self.infer(cx, scope, of, quiet);
+                    return Typed::of(Ty::Bool, None);
+                };
+                // A `var` can change after the test.
+                if matches!(place, Place::Let(k) if scope.vars.contains(&k)) {
+                    self.report(
+                        Diagnostic::new(
+                            Code::NotYetSupported,
+                            scope.path,
+                            of.span,
+                            format!(
+                                "`is none` on the `var` `{name}` is not supported yet: its \
+                                 value can change after the test; name it with a `let` first"
+                            ),
+                        )
+                        .with_found("is none on a var"),
+                    );
+                    return Typed::of(Ty::Bool, None);
                 }
-                if let Some(k) = scope.params.iter().position(|(n, _)| n == name) {
-                    return Typed {
-                        ty: scope.params[k].1.clone(),
-                        expr: Some(Expr::Param(k)),
+                match ty {
+                    Some(Ty::Option(_)) if !scope.known.contains(&place) => {
+                        Typed::of(Ty::Bool, Some(Expr::IsNone(Box::new(place.expr()))))
+                    }
+                    Some(ty) => {
+                        // Where a test told what it holds, it is that.
+                        let found = match (scope.known.contains(&place), &ty) {
+                            (true, Ty::Option(inner)) => format!(
+                                "`{}`: here `{name}` is known to hold something",
+                                ty_text(inner)
+                            ),
+                            _ => format!("`{}`", ty_text(&ty)),
+                        };
+                        self.type_mismatch(scope, of, "an option", &found);
+                        Typed::of(Ty::Bool, None)
+                    }
+                    None => Typed::of(Ty::Bool, None),
+                }
+            }
+            ValueExprKind::Name(name) => {
+                if let Some((place, ty)) = scope.named(name) {
+                    // After a test, an option is what it holds (SPEC.md
+                    // §7.27.4).
+                    return match ty {
+                        Some(Ty::Option(inner)) if scope.known.contains(&place) => {
+                            Typed::of(*inner, Some(Expr::Held(Box::new(place.expr()))))
+                        }
+                        ty => Typed {
+                            ty,
+                            expr: Some(place.expr()),
+                        },
                     };
                 }
                 let as_name = Name {
@@ -3584,7 +3724,7 @@ impl<'a> Checker<'a> {
                     self.infer(cx, scope, arg, true);
                 }
                 match found {
-                    Some((_, true)) => self.report(
+                    Some((_, Some(_))) => self.report(
                         Diagnostic::new(
                             Code::NotYetSupported,
                             scope.path,
@@ -3594,7 +3734,7 @@ impl<'a> Checker<'a> {
                         )
                         .with_found("operation inside an expression"),
                     ),
-                    Some((_, false)) => {
+                    Some((_, None)) => {
                         let operation = format!("{}.{}", effect.text, name.text);
                         self.report(
                             Diagnostic::new(
@@ -3643,15 +3783,15 @@ impl<'a> Checker<'a> {
                 Typed::of(Ty::Int, expr)
             }
             ValueExprKind::Call { name, args, close }
-                if matches!(name.text.as_str(), "length" | "trim")
+                if matches!(name.text.as_str(), "length" | "trim" | "isInt" | "toInt")
                     && self.library.is_function(&name.text) =>
             {
-                // `length` and `trim` of the standard library (SPEC.md
-                // §7.23.7, §7.23.8).
-                let result = if name.text == "length" {
-                    Ty::Int
-                } else {
-                    Ty::String
+                // `length`, `trim`, `isInt` and `toInt` of the standard
+                // library (SPEC.md §7.23.7, §7.23.8, §7.27.2).
+                let result = match name.text.as_str() {
+                    "length" | "toInt" => Ty::Int,
+                    "trim" => Ty::String,
+                    _ => Ty::Bool,
                 };
                 let [text] = args.as_slice() else {
                     self.report(
@@ -3673,12 +3813,15 @@ impl<'a> Checker<'a> {
                     };
                 };
                 let typed = self.check(cx, scope, text, &Ty::String);
-                let make = if name.text == "length" {
-                    Expr::Length
-                } else {
-                    Expr::Trim
-                };
-                Typed::of(result, typed.expr.map(|e| make(Box::new(e))))
+                let expr = typed.expr.map(|e| match name.text.as_str() {
+                    "length" => Expr::Length(Box::new(e)),
+                    "trim" => Expr::Trim(Box::new(e)),
+                    "isInt" => Expr::IsInt(Box::new(e)),
+                    // Its rule, `isNumber`, is proved at the call (SPEC.md
+                    // §7.27.2).
+                    _ => self.at(name.span, Expr::ToInt(Box::new(e))),
+                });
+                Typed::of(result, expr)
             }
             ValueExprKind::Call { name, args, close } => {
                 if let Some(typed) = self.limit_call(cx, scope, name, args) {

@@ -401,7 +401,8 @@ expression    = or_expr [ "implies" expression ] ;
 or_expr       = and_expr { "or" and_expr } ;
 and_expr      = not_expr { "and" not_expr } ;
 not_expr      = "not" not_expr | comparison ;
-comparison    = sum [ ( "=" | "<>" | "<" | "<=" | ">" | ">=" ) sum ] ;
+comparison    = sum [ ( "=" | "<>" | "<" | "<=" | ">" | ">=" ) sum ]
+              | sum "is" "none" ;                 (* U2, §7.27.3: sum is a name *)
 sum           = product { ( "+" | "-" ) product } ;
 product       = negation { "*" negation } ;
 negation      = "-" negation | postfix ;
@@ -2444,19 +2445,32 @@ command play(seed: Int) {
     let secret := secretFrom(seed)
     Console.write("I'm thinking of a number between 1 and 100.")
     for each attempt in 1 to 10 {
-        let guess: Guess := Console.ask("Your guess?")
-        if guess < secret {
-            Console.write("Higher.")
-        } else if guess > secret {
-            Console.write("Lower.")
+        let text := Console.ask("Your guess?")
+        if not isInt(text) {
+            Console.write("Please type a number.")
         } else {
-            Console.write("Right!")
-            return
+            let number := toInt(text)
+            if number < 1 or number > 100 {
+                Console.write("Between 1 and 100, please.")
+            } else {
+                let guess: Guess := number
+                if guess < secret {
+                    Console.write("Higher.")
+                } else if guess > secret {
+                    Console.write("Lower.")
+                } else {
+                    Console.write("Right!")
+                    return
+                }
+            }
         }
     }
     Console.write("Out of tries.")
 }
 ```
+
+What `Console.ask` gives, `isInt` and `toInt` are §7.27 (U2), which
+replaced the typed answers this section had in U1.
 
 7.26.1 **Declaring an effect.** An effect and its operations are
 declared by the standard library only, each with `intrinsic` (§7.21.1),
@@ -2477,8 +2491,8 @@ intrinsic operation Console.write(text: String) {
 }
 
 // .entia/libraries/standard/Console.ask.operation.entia
-/// Writes the question and reads one line as an `Answer` (§7.26.5).
-intrinsic operation Console.ask<Answer: Type>(question: String): Answer {
+/// Writes the question and reads one line, as the text it is.
+intrinsic operation Console.ask(question: String): String {
 }
 ```
 
@@ -2488,8 +2502,8 @@ intrinsic operation Console.ask<Answer: Type>(question: String): Answer {
   folder (§1.3.1, `E0213`). An operation whose effect is not declared there
   is `E0201`, at the effect's name.
 - An effect's body holds only its `supports` block (§13.4). An operation
-  has parameters, may have type parameters (§7.22.1) and a result type,
-  and has an empty body. An operation without a result type gives no value
+  has parameters, may have a result type, and has an empty body (it has
+  no type parameters, U2). An operation without a result type gives no value
   (§7.26.3).
 - `effect` in a file of a program, with or without `intrinsic`, is
   reserved (`E0900`, construct `effect declared by a program`, at the
@@ -2555,47 +2569,43 @@ refinement of one of them (§7.23); another type is reserved (`E0900`,
 construct `command parameter of type T`, at the type). Their values come
 from outside the program (§7.26.6) and are checked there.
 
-**Types of answers.** The result type of `Console.ask` is its type
-parameter `Answer`, which the place of the call says (§7.17.5): the type of
-a typed `let` or `var` (X17), or the type of the `var` that an assignment
-changes. A `let` without a type gives it no type (`E0249 type-not-known`,
-at the call). `Answer` must be **readable**: `Int`, `String`, `Bool` or a
-refinement of one of them; another type is `E0278 answer-not-readable`, at
-the call, with those types in `expected`.
+**Answers.** The result of `Console.ask` is a `String` (§7.27.1, U2; in U1
+the place of the call said a type the answer was read as). The `let`,
+`var` or assignment that names it is checked as for any expression of type
+`String` (§7.17.5, §7.23.3): a `let` without a type holds a `String`, a
+place of another type is `E0226`, at the call, and a place whose type
+refines `String` has the obligations of §7.23.3, which nothing proves for
+text from outside.
 
-**Proofs.** The value of a parameter and of an answer is known to be valid
-for its type (§7.23.5), as a function's parameters are: it was checked at
-the boundary (§7.26.6). The obligations of §7.19.3 arise in the body as in
-a function's.
+**Proofs.** The value of a parameter is known to be valid for its type
+(§7.23.5), as a function's parameters are: it was checked at the boundary
+(§7.26.6). An answer is a text about which nothing else is known. The
+obligations of §7.19.3 arise in the body as in a function's.
 
 7.26.5 **What the operations do.**
 
 - `Console.write(text)` writes the text and a line break.
 - `Console.ask(question)` writes the question and one space, with no line
   break, and reads one line (without its line break, `\n` or `\r\n`). The
-  line is read as the `Answer` type: for `String` the line as it is; for
-  `Int` the line without spaces around it must be an optional `-` and
-  decimal digits within the range of `Int`; for `Bool`, `true` or `false`;
-  for a refinement, first its base and then every rule of the refinement
-  and of the refinements it refines (§7.23.2). When the line is read, that
-  value is the call's value. When it is not, one line is written that says
-  why, and the question is asked again:
-  `Please answer with a whole number.` (`Int`), `Please answer true or
-  false.` (`Bool`), or `That answer breaks name.` with the names of every
-  broken rule, in the order declared (the rules of the refinement it
-  refines first), joined by `, ` (a refinement). When there is no line
-  left to read, the run fails with `EndOfInput`. A byte order mark before
-  the first line read is not part of it.
+  line, as it is, is the call's value (§7.27.1). Nothing is asked again
+  and no message is written. When there is no line left to read, the run
+  fails with `EndOfInput`. A byte order mark before the first line read is
+  not part of it.
 
 7.26.6 **Running a command with effects.** `entia run [<dir>] <command>
 [<argument>...]` runs it with a console host: what the command writes goes
 to standard output, and what it reads comes from standard input. There is
 one argument per parameter, in order (another count is a usage error, exit
-code 2). Each argument is read as its parameter's type, as an answer is
-(§7.26.5); when one or more are not, the run does not start and fails with
+code 2). Each argument is read as its parameter's type: for `String` the
+text as it is; for `Int` the text without spaces around it must be an
+optional `-` and decimal digits within the range of `Int`; for `Bool`,
+`true` or `false`; for a refinement, first its base and then every rule of
+the refinement and of the refinements it refines (§7.23.2). When one or
+more are not, the run does not start and fails with
 `BrokenInvariant` (CONTEXT "Outside input is checked at the boundary"),
 listing every broken invariant of every argument that was not read, in the
-order of the parameters and of §7.26.5: `{ "name": "BrokenInvariant",
+order of the parameters and, for one argument, in the order declared (the
+rules of the refinement it refines first): `{ "name": "BrokenInvariant",
 "broken": [ { "parameter": "seed", "type": "Int", "invariant": "Int" }
 ] }`, where `invariant` is the name of a broken rule, or the base type's
 name when the text is not one of that type.
@@ -2610,7 +2620,7 @@ with one: the JSON object `{ "command": "play", "result": "failed",
 
 The compiled module (§12.5) then has imports, the first it has: those of
 the table below that its commands need (`Console.ask` is made of
-`prompt`, `read` and `write`), each in the import module named before the
+`prompt` and `read`), each in the import module named before the
 dot. A command with effects is exported under
 its name with the type `() -> i32`, returning 0 when it ended and, when it
 failed, the length of the failure's JSON, which lies in memory from
@@ -2646,6 +2656,129 @@ follow in PLAN 0.5/0.6 and are tracked as open.
 effects in jobs, endpoints and queries; supplying a stand-in effect in a
 test (`using`); operations inside expressions; commands with effects that
 create aggregates; `requires` in a command; a loop without a bound.
+
+7.27 **Text from outside is text (decided 2026-12-10, U2).** Niklas,
+after seeing U1 run: the loop that `Console.ask` generated (reading a
+typed answer, asking again with messages of the language's own) "was way
+off". What a person types is text; making a number or a `Guess` of it is
+the program's own logic, with its own messages. This replaces the typed
+answers of §7.26.4 and §7.26.5. Decided by Niklas: text from outside is
+text, and **check first, then convert**: `isInt(text)` says whether the
+text is a number and `toInt(text)` gives it, the prover refusing a call
+that no check guards. He chose this ("i think it is better than the
+option<> solution") over `toInt` returning an `Option<Int>` (first
+accepted as "not ideal but might work here", then "not happy about it";
+built and dropped before it was committed) and over a choice `Int or
+NotANumber` (kept for cases with several outcomes, or where the "no"
+carries information, PLAN X11). Functions stay total: he asked whether
+functions should fail, with a try mechanism; Claude advised no for now,
+to be revisited after choices, and nothing else was decided. The names
+`isInt` and `toInt` and the rest are Claude's choices.
+
+```entia
+for each attempt in 1 to 10 {
+    let text := Console.ask("Your guess?")
+    if not isInt(text) {
+        Console.write("Please type a number.")
+    } else {
+        let number := toInt(text)
+        if number < 1 or number > 100 {
+            Console.write("Between 1 and 100, please.")
+        } else {
+            let guess: Guess := number
+            ...
+        }
+    }
+}
+```
+
+7.27.1 **`Console.ask` gives text.** The operation is `intrinsic operation
+Console.ask(question: String): String`, without a type parameter. It
+writes the question and one space, with no line break, reads one line
+(without its line break; a byte order mark before the first line read is
+dropped) and gives it as it is. When there is no line left to read, the
+run fails with `EndOfInput`. Nothing is asked again and no message is
+written. `E0278 answer-not-readable` is no longer reported (the code is
+not reused), and a `let` without a type holds the answer as a `String`.
+
+7.27.2 **`isInt` and `toInt`.** The standard library declares two
+intrinsic functions (§7.21.1), imported with `function isInt(String)` and
+`function toInt(String)`:
+
+```entia
+// .entia/libraries/standard/isInt.function.String.entia
+intrinsic function isInt(text: String): Bool {
+}
+
+// .entia/libraries/standard/toInt.function.String.entia
+intrinsic function toInt(text: String): Int {
+    requires {
+        isNumber: isInt(text)
+    }
+}
+```
+
+- `isInt(text)` is true exactly when the text, without the spaces, tabs
+  and line breaks around it, is an optional `-` and one or more decimal
+  digits, and the number is within the range of `Int`.
+- `toInt(text)` is that number. It never fails: its rule `isNumber` is an
+  obligation at each call, like any `requires` (§7.19.3), proved from the
+  facts of the path: inside `if isInt(text) { ... }`, after `if not
+  isInt(text) { ...; return }`, in the `else` block of `if not
+  isInt(text)`, on the right of `isInt(text) and`. A call that nothing
+  guards is not proved and the program is not built (`E0311`, naming
+  `isNumber` of `toInt`).
+- In the proofs both are functions of the text about which nothing else
+  is known, except that the same text gives the same result (so
+  `toInt(text)` written twice is one number), and that for a text written
+  in the program both are known exactly. An obligation that depends on
+  them and is not proved is `E0311`: a tested text says some number, not
+  which, so `let guess: Guess := toInt(text)` needs the program's own
+  range check first.
+
+7.27.3 **`is none`.** `name is none` is an expression of type `Bool`
+(§7.17.3, binding as a comparison does; it does not chain). `name` is a
+parameter, a `let` or a loop's name whose type is an `Option<T>` (`E0226`,
+at the name, for another type, expecting an option; also where §7.27.4
+already gave the name the type `T`). A `var` is reserved
+(`E0900`, construct `is none on a var`, at the name), since its value can
+change after the test, and so is anything but a name before `is` (`E0900`,
+construct `is none on an expression`, at that expression). It is true
+when the option holds nothing.
+`is` followed by anything but `none` in an expression of a function or a
+command is `E0100`.
+
+7.27.4 **What a test tells the rest.** When the condition of an `if` is
+exactly `name is none` (parentheses aside):
+
+- in the block of its `else`, and in the condition and blocks of every
+  `else if` that follows it in the same chain, `name` has the type `T`
+  and is the value the option holds;
+- when the block of the `if` returns (§7.17.2; in a command, when it ends
+  with a `return`), the same holds for the statements after the `if` in
+  its block.
+
+Inside the block of the `if` itself, `name` stays an `Option<T>`. So after
+the test no unwrapping is written. Any other condition (`not (name is
+none)`, `name is none or ...`, `name = none`) tells nothing: `name` stays
+an option. In the proofs (§7.19.3), where `name` has the type `T` it is a
+valid `T`, and the conditions of the chain are facts as before, so for a
+`number` of type `Option<Int>`, `let guess: Guess := number` after `number
+is none` and `number < 1 or number > 100` were false is proved.
+
+7.27.5 **When the program runs** `name is none` tests the option
+(§12.5: a null reference), and a use of `name` as a `T` reads what the
+option holds.
+
+7.27.6 **Core and the external executor.** `isInt`, `toInt` and `is none` are not
+in the run form or in Lean yet; `entia --executor ...` refuses a program
+that uses them (usage error, exit code 2), as for §7.26.8. Tracked in
+PLAN U2.
+
+7.27.7 **Not yet.** A test for a choice (`when x is Card`, PLAN X11) and
+the proof that every case is handled; `is none` on a field (`order.note is
+none`) or on any expression; a way to say why text is not a number;
+other conversions of text (`Decimal`, `Bool`, dates).
 
 ## 8. Formatting
 
@@ -2800,7 +2933,8 @@ operator` and `call of itself with other types` (§7.22). B1 reserves
 migration` (§13.2). U1 reserves `effect declared by a program`
 (§7.26.1), `operation inside an expression`, `aggregates in a command with
 effects` and `command parameter of type T` (§7.26.4); `command parameters`
-now means parameters of a command without a `uses` block.
+now means parameters of a command without a `uses` block. U2 reserves
+`is none on a var` and `is none on an expression` (§7.27.3).
 Names
 declared by reserved concepts are not reported as unknown when used.
 
@@ -2952,7 +3086,7 @@ usage or I/O errors.
 | E0275 | effect-not-supported | 13.4 | B1 |
 | E0276 | effect-not-in-uses | 7.26.4 | U1 |
 | E0277 | effect-in-function | 7.26.4 | U1 |
-| E0278 | answer-not-readable | 7.26.4 | U1 |
+| E0278 | answer-not-readable | 7.26.4 | retired in U2 |
 | E0279 | duplicate-effect | 7.26.3 | U1 |
 | E0280 | unused-effect | 7.26.3 | U1 |
 | E0300 | invariant-violated | 7.8 | E2 |
@@ -2968,7 +3102,8 @@ usage or I/O errors.
 
 `E0999` was a placeholder emitted by the E0 implementation after lexing
 succeeded. It was retired in E1 and is never reused. `E0214` was retired in
-E3 with the `transitions` block. `E0101 missing-trailing-comma` was retired
+E3 with the `transitions` block. `E0278 answer-not-readable` was retired in
+U2, when `Console.ask` started to give text (§7.27.1). `E0101 missing-trailing-comma` was retired
 on 2026-12-09, when a member started to end at the end of its line (§3).
 `E0102 old-invariant-form`, `E0103 comma-after-member` and `E0220
 transitions-removed` reported forms of earlier versions with fixes that

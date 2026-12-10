@@ -818,6 +818,8 @@ pub enum ValueExprKind {
         right: Box<ValueExpr>,
     },
     Group(Box<ValueExpr>),
+    /// `name is none` (SPEC.md §7.27.3): what is tested.
+    IsNone(Box<ValueExpr>),
     /// `Effect.name(args)`: a call of an operation (SPEC.md §7.26.4).
     Operation {
         effect: Name,
@@ -1865,6 +1867,7 @@ impl Lower<'_> {
             },
             SyntaxKind::ListExpr => ValueExprKind::List(exprs()?),
             SyntaxKind::GroupExpr => ValueExprKind::Group(Box::new(exprs()?.into_iter().next()?)),
+            SyntaxKind::IsNoneExpr => ValueExprKind::IsNone(Box::new(exprs()?.into_iter().next()?)),
             SyntaxKind::UnaryExpr => {
                 let token = token()?;
                 ValueExprKind::Unary {

@@ -1,0 +1,3 @@
+function flags(): List<Bool> {
+    return [missing(1), missing(none)]
+}

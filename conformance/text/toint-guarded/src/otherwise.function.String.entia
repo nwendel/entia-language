@@ -1,0 +1,8 @@
+function otherwise(text: String): Int {
+    if not isInt(text) {
+        return 0
+    } else {
+        let number := toInt(text)
+        return number
+    }
+}

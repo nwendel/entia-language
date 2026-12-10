@@ -1,0 +1,3 @@
+function missing(number: Option<Int>): Bool {
+    return number is none or not (number is none) and number is none
+}

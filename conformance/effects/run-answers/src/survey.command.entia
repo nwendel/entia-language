@@ -3,16 +3,16 @@ command survey() {
         Console
     }
 
-    let name: String := Console.ask("Name?")
+    let name := Console.ask("Name?")
     Console.write(name)
-    var sure: Bool := Console.ask("Sure?")
-    sure := Console.ask("Really sure?")
-    if sure {
-        let code: Short := Console.ask("Code?")
-        Console.write(code)
-    }
-    let age: Int := Console.ask("Age?")
-    if age >= 18 {
-        Console.write("adult")
+    let town: String := Console.ask("Town?")
+    Console.write(town)
+    var word := "none"
+    word := Console.ask("Word?")
+    Console.write(word)
+    let code := Console.ask("Code?")
+    if length(code) <= 3 {
+        let short: Short := code
+        Console.write(short)
     }
 }

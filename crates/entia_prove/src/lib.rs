@@ -120,6 +120,8 @@ struct Unit<'p> {
     uses_length: bool,
     /// `trim` of a text is read (SPEC.md §7.23.8).
     uses_trim: bool,
+    /// `isInt` or `toInt` of a text is read (SPEC.md §7.27.2).
+    uses_to_int: bool,
 }
 
 struct Env<'p> {
@@ -196,6 +198,7 @@ impl<'p> Unit<'p> {
             refine_sites,
             uses_length: false,
             uses_trim: false,
+            uses_to_int: false,
         }
     }
 
@@ -527,11 +530,55 @@ impl<'p> Unit<'p> {
                 (Sym::Int(a), Sym::Int(b)) => Sym::Int(format!("(mod {a} {b})")),
                 other => unreachable!("the remainder of {other:?}"),
             },
+            // `isInt` and `toInt` are functions of the integer that stands
+            // for a text, so the same text gives the same results: exact
+            // for a text written in the program, and otherwise not known
+            // further, so a model is not a counterexample (SPEC.md
+            // §7.27.2).
+            Expr::IsInt(of) => {
+                if let Expr::Text(text) = of.as_ref() {
+                    return Sym::Bool(entia_check::run::to_int(text).is_some().to_string());
+                }
+                match self.eval(env, of, path) {
+                    Sym::Text(text) => {
+                        self.uses_to_int = true;
+                        self.approximate = true;
+                        Sym::Bool(format!("(|isInt| {text})"))
+                    }
+                    other => unreachable!("isInt of {other:?}"),
+                }
+            }
+            Expr::ToInt(of) => {
+                if let Expr::Text(text) = of.as_ref()
+                    && let Some(number) = entia_check::run::to_int(text)
+                {
+                    return self.eval(env, &Expr::Int(number), None);
+                }
+                match self.eval(env, of, path) {
+                    Sym::Text(text) => {
+                        self.uses_to_int = true;
+                        self.approximate = true;
+                        Sym::Int(format!("(|toInt| {text})"))
+                    }
+                    other => unreachable!("toInt of {other:?}"),
+                }
+            }
+            // An option is whether it holds something, and what (SPEC.md
+            // §7.27.3, §7.27.4). Where it is read as what it holds, a test
+            // told that it holds something: that is a fact there.
+            Expr::IsNone(of) => match self.eval(env, of, path) {
+                Sym::Option { some, .. } => Sym::Bool(format!("(not {some})")),
+                other => unreachable!("is none on {other:?}"),
+            },
+            Expr::Held(of) => match self.eval(env, of, path) {
+                Sym::Option { value, .. } => *value,
+                other => unreachable!("what {other:?} holds"),
+            },
         }
     }
 
-    /// An answer read from outside (SPEC.md §7.26.4): a valid value of its
-    /// type about which nothing else is known.
+    /// An answer read from outside (SPEC.md §7.27.1): a value of its type,
+    /// a text, about which nothing else is known.
     fn answer(&mut self, ty: &Ty) -> Sym {
         self.fresh += 1;
         let name = format!("answer {}", self.fresh);
@@ -684,9 +731,9 @@ impl<'p> Unit<'p> {
                     self.eval(env, text, facts.as_deref());
                     None
                 }
-                FnStmt::Ask { slot, question, ty } => {
+                FnStmt::Ask { slot, question } => {
                     self.eval(env, question, facts.as_deref());
-                    env.lets[*slot] = Some(self.answer(ty));
+                    env.lets[*slot] = Some(self.answer(&Ty::String));
                     None
                 }
                 FnStmt::Stop => {
@@ -933,6 +980,23 @@ impl<'p> Unit<'p> {
             }
             return built;
         }
+        // The rule of `toInt` (SPEC.md §7.27.2): `isInt` is true of its
+        // text.
+        if let Expr::ToInt(text) = of {
+            let value = self.eval(env, of, path);
+            let term = self.boolean(env, &Expr::IsInt(text.clone()), None);
+            self.obligations.push(Obligation {
+                site,
+                goal: Goal::Requires {
+                    function: "toInt".to_string(),
+                    name: entia_check::standard::IS_NUMBER.to_string(),
+                },
+                path: facts.to_vec(),
+                term,
+                approximate: self.approximate,
+            });
+            return value;
+        }
         // The rule of `remainder` (SPEC.md §7.26.7).
         if let Expr::Remainder(_, divisor) = of {
             let value = self.eval(env, of, path);
@@ -1041,6 +1105,25 @@ impl<'p> Unit<'p> {
                         let n = trimmed.chars().count();
                         let _ = writeln!(out, "(assert (distinct (|trim| {code}) {code}))");
                         let _ = writeln!(out, "(assert (= (|length| (|trim| {code})) {n}))");
+                    }
+                }
+            }
+        }
+        if self.uses_to_int {
+            let _ = writeln!(out, "(declare-fun |isInt| (Int) Bool)");
+            let _ = writeln!(out, "(declare-fun |toInt| (Int) Int)");
+            for (text, code) in &self.texts {
+                match entia_check::run::to_int(text) {
+                    Some(n) => {
+                        let n = match n < 0 {
+                            true => format!("(- {})", n.unsigned_abs()),
+                            false => n.to_string(),
+                        };
+                        let _ = writeln!(out, "(assert (|isInt| {code}))");
+                        let _ = writeln!(out, "(assert (= (|toInt| {code}) {n}))");
+                    }
+                    None => {
+                        let _ = writeln!(out, "(assert (not (|isInt| {code})))");
                     }
                 }
             }

@@ -1,0 +1,9 @@
+function blockEnds(number: Option<Int>, flag: Bool): Int {
+    if flag {
+        if number is none {
+            return 0
+        }
+        let known: Int := number
+    }
+    return number
+}

@@ -1,0 +1,10 @@
+{
+  "milestone": "U2",
+  "spec": ["7.27.4", "7.23.3"],
+  "description": "Knowing that an option holds a number does not say which: without the range check, `let guess: Guess := number` breaks both rules of `Guess` (`E0310`, with a counterexample).",
+  "verdict": "rejected",
+  "diagnostics": [
+    { "code": "E0310", "file": "unchecked.function.Option.Guess.entia", "line": 5, "column": 29 },
+    { "code": "E0310", "file": "unchecked.function.Option.Guess.entia", "line": 5, "column": 29 }
+  ]
+}

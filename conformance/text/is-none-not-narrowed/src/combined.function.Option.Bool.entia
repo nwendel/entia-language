@@ -1,0 +1,7 @@
+function combined(number: Option<Int>, flag: Bool): Int {
+    if number is none or flag {
+        return 0
+    } else {
+        return number
+    }
+}

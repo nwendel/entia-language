@@ -1687,9 +1687,10 @@ Claude's choices (mechanics, change freely): only commands have effects
 else, which brings its operations; effects are coarse (a finer permission
 becomes its own effect, like `DbRead`); a missing `uses` entry is `E0276`
 with a fix, an unused one `E0280`; an operation with a result is called
-only as the whole value of a `let`/`var`/assignment; `Console.ask` reads its
-`Answer` type from the typed let (X17) and asks again until the line is
-one, naming the broken rules; command parameters (only for commands with
+only as the whole value of a `let`/`var`/assignment; `Console.ask` gives
+the line as a `String` (in U1 it read its `Answer` type from the typed
+let and asked again until the line was one, naming the broken rules;
+replaced in U2, below); command parameters (only for commands with
 effects, of `Int`/`String`/`Bool` or refinements) come from the command
 line and are checked at the boundary (`BrokenInvariant`); `remainder` is
 Euclidean and requires a positive divisor. Not in Core or Lean yet (no
@@ -1701,6 +1702,42 @@ that a form can show them all, and an argument that is not of the base type
 once, with the base type's name; the console host drops a byte order mark
 before the first line (PowerShell pipes one); a failure computed before an
 operation (`Overflow`) stops the command before that operation runs.
+
+Changed 2026-12-10 (U2, SPEC §7.27): Niklas, after seeing U1: the
+generated ask loop "was way off"; text from outside is text, converting is
+program logic with the program's own messages. He rejected a generated
+`Guess.from(...)` conversion ("not what i want"); a typed let with else
+and `x is Guess` were shown but not chosen. First the plain version with
+an option was built: `toInt(text): Option<Int>` tested with `if number is
+none` (the absence as none was "not ideal but might work here", then "not
+happy about it"). Before it was committed he chose **check first, then
+convert** instead ("i think it is better than the option<> solution"):
+`Console.ask` gives a `String`; `isInt(text): Bool` says whether it is a
+number; `toInt(text): Int` has `requires { isNumber: isInt(text) }`, so
+the prover refuses a call that no check guards; then ordinary ifs and a
+typed let (`let guess: Guess := number`) that the prover accepts after the
+program's own range check. A choice `Int or NotANumber` is kept for cases
+with several outcomes or where the "no" carries information (PLAN X11).
+Functions stay total: he asked whether functions should fail, with a try
+mechanism; Claude advised no for now, to revisit after choices; nothing
+else was decided. `is none` and what it tells the `else` side stayed in U2
+as a general feature for options. Shortcuts for ask-check-convert wait
+until the pattern has been written a few times. The names `isInt` and
+`toInt` are Claude's.
+
+Picked while building U2 (mechanics, Claude's choices): the prover treats
+`isInt` and `toInt` as functions of the text about which nothing else is
+known (the same text gives the same result; exact for a text written in
+the program), so what is not proved is `E0311`; `is none` tests only a
+parameter or `let` by its name (a `var` and any other expression are
+reserved, `E0900`); only a condition that is exactly `name is none` tells
+anything, to the `else` side of the chain and to what follows an `if`
+whose block returns; `E0278` is retired; an answer given to a place that
+refines `String` is an ordinary unproved obligation; arguments of
+commands keep the boundary check of U1. Found on the way: the formatter
+wrote an `if` that was a statement inside an `else { }` block as `else
+if` and dropped the block's other statements (fixed, with a regression
+test).
 
 ## Client model
 

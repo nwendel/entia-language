@@ -28,7 +28,7 @@ conformance/<area>/<case-name>/
 ```
 
 - `milestone`: the first milestone whose implementation must pass the case
-  (`E0`, `E1`, `E2`, `E3`, `E4`, `E5`, `W1`, `E6`, `X1`, `X2`, `X3`, `X4`, `X5`, `X6`, `X7`, `X8`, `X10`, `X12`, `X13`, `X14`, `D1`, `X15`, `X16`, `X17`, `U1`, in order). Cases rewritten for a later milestone
+  (`E0`, `E1`, `E2`, `E3`, `E4`, `E5`, `W1`, `E6`, `X1`, `X2`, `X3`, `X4`, `X5`, `X6`, `X7`, `X8`, `X10`, `X12`, `X13`, `X14`, `D1`, `X15`, `X16`, `X17`, `U1`, `U2`, in order). Cases rewritten for a later milestone
   (the E2 transition cases became action cases in E3) carry that milestone.
 - `spec`: the SPEC.md sections the case exercises.
 - `verdict`: `accepted` or `rejected` (SPEC.md §10.1).
@@ -60,7 +60,8 @@ exact standard output, compared as text instead of `output`), with
 `"exit"` (the exit code: default 0 with `stdout`, and with `output` 0 for
 `ok` and 1 otherwise). A usage error is `"stdout": "", "exit": 2`.
 `"external": false` marks a run that the run form cannot carry yet (a
-command with effects, a program that calls `remainder`, SPEC.md §7.26.8):
+command with effects, a program that calls `remainder`, `isInt` or
+`toInt` or tests `is none`, SPEC.md §7.26.8, §7.27.6):
 when the implementation's command line has `--executor`, the runner only
 checks that the run is refused with exit code 2.
 

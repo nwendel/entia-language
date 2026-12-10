@@ -1,0 +1,6 @@
+function pick(flag: Bool): Option<Int> {
+    if flag {
+        return 1
+    }
+    return none
+}

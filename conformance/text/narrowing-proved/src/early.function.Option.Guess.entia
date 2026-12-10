@@ -1,0 +1,9 @@
+function early(number: Option<Int>, fallback: Guess): Guess {
+    if number is none {
+        return fallback
+    }
+    if number < 1 or number > 100 {
+        return fallback
+    }
+    return number
+}

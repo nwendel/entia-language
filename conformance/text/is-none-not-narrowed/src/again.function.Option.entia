@@ -1,0 +1,6 @@
+function again(number: Option<Int>): Bool {
+    if number is none {
+        return true
+    }
+    return number is none
+}

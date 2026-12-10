@@ -1,0 +1,6 @@
+function negated(number: Option<Int>): Int {
+    if not (number is none) {
+        return number
+    }
+    return 0
+}

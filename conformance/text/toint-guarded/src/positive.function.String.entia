@@ -1,0 +1,3 @@
+function positive(text: String): Bool {
+    return isInt(text) and toInt(text) > 0
+}

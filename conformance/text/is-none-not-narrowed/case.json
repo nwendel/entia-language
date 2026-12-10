@@ -1,0 +1,15 @@
+{
+  "milestone": "U2",
+  "spec": ["7.27.4", "7.27.3"],
+  "description": "Only a condition that is exactly `name is none` tells something, and only to the `else` side and to what follows an `if` whose block returns, up to the end of that block: after `not (name is none)`, after `name is none or ...`, inside the block of the `if`, after an `if` that does not return, after the whole `if` with an `else`, and after the block that held the returning `if`, the name is still an option (`E0226` where an `Int` is needed). Where the name is known to hold something it is not an option, so `is none` on it is `E0226`.",
+  "verdict": "rejected",
+  "diagnostics": [
+    { "code": "E0226", "file": "afterElse.function.Option.entia", "line": 7, "column": 12 },
+    { "code": "E0226", "file": "again.function.Option.entia", "line": 5, "column": 12 },
+    { "code": "E0226", "file": "blockEnds.function.Option.Bool.entia", "line": 8, "column": 12 },
+    { "code": "E0226", "file": "combined.function.Option.Bool.entia", "line": 5, "column": 16 },
+    { "code": "E0226", "file": "goesOn.function.Option.entia", "line": 5, "column": 12 },
+    { "code": "E0226", "file": "inside.function.Option.entia", "line": 3, "column": 16 },
+    { "code": "E0226", "file": "negated.function.Option.entia", "line": 3, "column": 16 }
+  ]
+}

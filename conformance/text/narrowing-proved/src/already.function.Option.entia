@@ -1,0 +1,6 @@
+function already(guess: Option<Guess>): Guess {
+    if guess is none {
+        return 1
+    }
+    return guess
+}

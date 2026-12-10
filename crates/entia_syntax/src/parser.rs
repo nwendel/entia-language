@@ -2720,6 +2720,22 @@ fn at_comparison(p: &Parser<'_>) -> bool {
 fn comparison(p: &mut Parser<'_>) {
     let checkpoint = p.checkpoint();
     sum(p);
+    // `name is none` (SPEC.md §7.27.3): binds as a comparison does.
+    if p.at_keyword(Keyword::Is) {
+        p.bump();
+        if p.at_marker("none") {
+            p.bump();
+            p.wrap(checkpoint, SyntaxKind::IsNoneExpr);
+            if at_comparison(p) || p.at_keyword(Keyword::Is) {
+                p.error_unexpected(
+                    "`and`, `or` or the end of the expression (comparisons do not chain)",
+                );
+            }
+        } else {
+            p.error_unexpected("`none` (an expression tests an option with `name is none`)");
+        }
+        return;
+    }
     if !at_comparison(p) {
         return;
     }
@@ -2731,7 +2747,7 @@ fn comparison(p: &mut Parser<'_>) {
     p.bump();
     sum(p);
     p.wrap(checkpoint, SyntaxKind::BinaryExpr);
-    if at_comparison(p) {
+    if at_comparison(p) || p.at_keyword(Keyword::Is) {
         p.error_unexpected("`and`, `or` or the end of the expression (comparisons do not chain)");
     }
 }
@@ -3055,6 +3071,19 @@ mod tests {
                 LiteralExpr
             ]
         );
+    }
+
+    #[test]
+    fn is_none_in_a_function() {
+        let body = |e: &str| format!("function f(a: Option<Int>): Bool {{\n    return {e}\n}}");
+        assert_eq!(codes(&body("a is none")), []);
+        assert_eq!(codes(&body("not (a is none) or a is none")), []);
+        // Only `none` follows `is` here (SPEC.md §7.27.3).
+        assert_eq!(codes(&body("a is some")), [("E0100", 2, 17)]);
+        assert_eq!(codes(&body("a is Open")), [("E0100", 2, 17)]);
+        // It does not chain, as a comparison does not.
+        assert_eq!(codes(&body("a is none = true")), [("E0100", 2, 22)]);
+        assert_eq!(codes(&body("a = a is none")), [("E0100", 2, 18)]);
     }
 
     #[test]

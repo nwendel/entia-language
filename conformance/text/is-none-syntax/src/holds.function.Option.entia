@@ -1,0 +1,3 @@
+function holds(number: Option<Int>): Bool {
+    return number is some
+}

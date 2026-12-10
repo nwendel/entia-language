@@ -1,0 +1,3 @@
+function chained(number: Option<Int>): Bool {
+    return number is none = true
+}

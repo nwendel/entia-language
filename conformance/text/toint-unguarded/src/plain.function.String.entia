@@ -1,0 +1,3 @@
+function plain(text: String): Int {
+    return toInt(text)
+}

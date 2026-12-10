@@ -1,0 +1,8 @@
+function unchecked(number: Option<Int>, fallback: Guess): Guess {
+    if number is none {
+        return fallback
+    } else {
+        let guess: Guess := number
+        return guess
+    }
+}

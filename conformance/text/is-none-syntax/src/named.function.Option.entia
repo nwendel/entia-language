@@ -1,0 +1,3 @@
+function named(number: Option<Int>): Bool {
+    return number is Foo
+}

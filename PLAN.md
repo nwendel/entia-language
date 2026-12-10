@@ -531,7 +531,8 @@ yet; one milestone each:
       block first, parameters of `Int`/`String`/`Bool` or refinements,
       operation calls, `return` without a value), answers read as the
       type of a typed `let`/`var` and asked again with the broken rules
-      named, arguments checked at the boundary (`BrokenInvariant`),
+      named (replaced in U2: an answer is a `String`; `E0278` retired),
+      arguments checked at the boundary (`BrokenInvariant`),
       `remainder` (Euclidean, `requires b > 0`, SMT `mod` in the prover).
       WasmGC imports `Console.write`/`prompt`/`read` and `entia.argument`,
       the console host in `entia run [<dir>] <command> [<argument>...]`.
@@ -546,6 +547,33 @@ yet; one milestone each:
         in jobs/endpoints/queries, stand-in effects in tests, operations
         inside expressions, aggregates in commands with effects,
         `requires` in a command.
+- [x] U2 Text from outside is text (decided and built 2026-12-10; SPEC
+      §7.27, CONTEXT "Effects"): `Console.ask(question: String): String`
+      without the generated loop, typed answers and messages; check
+      first, then convert: `intrinsic function isInt(text: String): Bool`
+      and `intrinsic function toInt(text: String): Int` with `requires {
+      isNumber: isInt(text) }`, which the prover proves from the path
+      (`if isInt(text)`, or after `if not isInt(text) { ...; return }`)
+      and refuses otherwise (`E0311`); a version where `toInt` gave an
+      `Option<Int>` was built first and dropped before the commit. `name
+      is none` in the expressions of functions and commands stays as a
+      general feature for options: after it the `else` side of the chain,
+      and what follows an `if` that returns, read the name as what the
+      option holds (checker, WasmGC, prover). `E0278` retired.
+      examples/guess rewritten with its own messages; 13 conformance
+      cases (2 U1 cases rewritten, 2 replaced). Fixed on the way: the
+      formatter turned an `if` inside an `else { }` block into `else if`
+      and lost the block's other statements. Open:
+  - [ ] `isInt`, `toInt` and `is none` (and what the test tells) in Core
+        and the run form, their Lean semantics and theorem statements,
+        the external executor (it refuses them now, exit code 2) (0.5,
+        0.6).
+  - [ ] A choice (`Int or NotANumber`, X11) where the "no" carries
+        information, with a way to say why a text is not a number; other
+        conversions of text; `is none` on a `var`, a field or any
+        expression; shortcuts for ask-check-convert once the pattern has
+        been written a few times; whether functions may fail (a try
+        mechanism), to revisit after choices.
 - [ ] B1 Deployables (decided 2026-12-10, spec written; SPEC §13,
       CONTEXT "Deployables"): `deployable guessTheNumber { kind := console
       / start := play }` in `guessTheNumber.deployable.entia`; `entia

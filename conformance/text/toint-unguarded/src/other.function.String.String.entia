@@ -1,0 +1,6 @@
+function other(text: String, checked: String): Int {
+    if isInt(checked) {
+        return toInt(text)
+    }
+    return 0
+}

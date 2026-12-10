@@ -1,0 +1,3 @@
+function results(): List<Int> {
+    return [next(41), next(none), grade(none), grade(7), grade(55), grade(100), orZero(12), orZero(none), nested(none, true), nested(none, false), nested(-3, true)]
+}

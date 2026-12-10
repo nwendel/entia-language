@@ -824,10 +824,16 @@ fn if_chain(
             break;
         };
         let parts: Vec<SyntaxElement> = clause.children_with_tokens().collect();
-        let nested = parts.iter().find_map(|e| match e {
-            SyntaxElement::Node(n) if n.kind() == SyntaxKind::IfMember => Some(n.clone()),
-            _ => None,
-        });
+        // `else if ...` has no braces of its own; an `if` inside the braces
+        // of an `else` is a statement of that block like any other.
+        let braced = parts.iter().any(|e| e.kind() == SyntaxKind::LeftBrace);
+        let nested = parts
+            .iter()
+            .find_map(|e| match e {
+                SyntaxElement::Node(n) if n.kind() == SyntaxKind::IfMember => Some(n.clone()),
+                _ => None,
+            })
+            .filter(|_| !braced);
         if let Some(nested) = nested {
             for element in &parts {
                 if element.kind() != SyntaxKind::IfMember {
@@ -1365,6 +1371,26 @@ action Order.ship(id: String) fails A | B when no lines.status is Open {
         ] {
             assert!(once.contains(comment), "{comment} lost in:\n{once}");
         }
+    }
+
+    /// Regression: an `if` inside the braces of an `else` was written as
+    /// `else if`, and the other statements of that block were lost.
+    #[test]
+    fn an_if_inside_an_else_block_stays_a_statement_of_it() {
+        let text = "function f(a: Int): Int {\n    if a < 0 {\n        return 0\n    } else {\n        let b := a\n        if b < 1 {\n            return 1\n        }\n        return b\n    }\n}\n";
+        assert_eq!(fmt(text), text);
+        let action = "action O.a() {\n    if s is A {\n    } else {\n        t: A -> B\n        if s is B {\n            fail X\n        }\n    }\n}\n";
+        assert_eq!(fmt(action), action);
+    }
+
+    #[test]
+    fn is_none_is_spaced_as_words() {
+        assert_eq!(
+            fmt(
+                "function f(a: Option<Int>): Bool {\n    return not  (a  is  none) or a is none\n}\n"
+            ),
+            "function f(a: Option<Int>): Bool {\n    return not (a is none) or a is none\n}\n"
+        );
     }
 
     #[test]

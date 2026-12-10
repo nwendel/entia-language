@@ -2047,8 +2047,8 @@ impl Gen<'_> {
                     self.text_out(f);
                     f.op(self.import(WRITE));
                 }
-                FnStmt::Ask { slot, question, ty } => {
-                    self.ask(f, function, lets, *slot, question, ty);
+                FnStmt::Ask { slot, question } => {
+                    self.ask(f, function, lets, *slot, question);
                 }
                 FnStmt::For {
                     slot,
@@ -2127,8 +2127,14 @@ impl Gen<'_> {
             | Expr::Not(_)
             | Expr::And(..)
             | Expr::Or(..)
+            | Expr::IsNone(_)
+            | Expr::IsInt(_)
             | Expr::Implies(..) => Ty::Bool,
-            Expr::Int(_) | Expr::Length(_) | Expr::Remainder(..) => Ty::Int,
+            Expr::Held(of) => match self.expr_ty(function, of) {
+                Ty::Option(inner) => *inner,
+                other => unreachable!("what {other:?} holds"),
+            },
+            Expr::Int(_) | Expr::Length(_) | Expr::Remainder(..) | Expr::ToInt(_) => Ty::Int,
             Expr::Text(_) | Expr::Trim(_) => Ty::String,
             Expr::Dec(_) => Ty::Decimal,
             Expr::None { of } => Ty::Option(Box::new(of.clone())),
@@ -2394,6 +2400,31 @@ impl Gen<'_> {
                 self.expr(f, function, lets, of);
                 f.op(I::Call(rt::TEXT_TRIM));
             }
+            // Whether the text without the white space around it reads as
+            // an `Int`, and the number it reads as (SPEC.md §7.27.2). The
+            // number is asked for only where the text is proved to say one.
+            Expr::IsInt(of) | Expr::ToInt(of) => {
+                let ok = f.local(ValType::I32);
+                self.expr(f, function, lets, of);
+                f.op(I::Call(rt::TEXT_TRIM));
+                f.op(I::Call(self.parse_int_fn()));
+                match e {
+                    Expr::IsInt(_) => f.ops([I::LocalSet(ok), I::Drop, I::LocalGet(ok)]),
+                    _ => f.op(I::Drop),
+                }
+            }
+            // An option that holds nothing is a null reference (SPEC.md
+            // §7.27.5, §12.5).
+            Expr::IsNone(of) => {
+                self.expr(f, function, lets, of);
+                f.op(I::RefIsNull);
+            }
+            // A test told that it holds something (SPEC.md §7.27.4).
+            Expr::Held(of) => {
+                self.expr(f, function, lets, of);
+                let ty = self.expr_ty(function, e);
+                self.unwrap(f, &ty);
+            }
             // The divisor is above zero (proved at the call): the remainder
             // of `i64.rem_s`, moved up by it when below zero (SPEC.md
             // §7.26.7).
@@ -2535,13 +2566,6 @@ impl Gen<'_> {
         f.ops([I::ArrayLen, I::StructNew(BUF), I::Call(rt::OUT)]);
     }
 
-    /// Writes a constant line.
-    fn write_line(&mut self, f: &mut Fb, text: &str) {
-        self.text(f, text.as_bytes());
-        self.text_out(f);
-        f.op(self.import(WRITE));
-    }
-
     /// Leaves the function when a failure was recorded: nothing more
     /// happens outside the program after it.
     fn unless_failed(&mut self, f: &mut Fb, function: &RunFunction, lets: &[u32]) {
@@ -2586,7 +2610,7 @@ impl Gen<'_> {
     }
 
     /// `parse_int(text) -> (value, ok)`: an optional `-` and decimal digits
-    /// within the range of `Int` (SPEC.md §7.26.5).
+    /// within the range of `Int` (SPEC.md §7.26.6, §7.27.2).
     fn parse_int_fn(&mut self) -> u32 {
         if let Some(index) = self.parse_int {
             return index;
@@ -2761,8 +2785,9 @@ impl Gen<'_> {
         index
     }
 
-    /// Reads the text in local `line` as a value of the plain type of `ty`
-    /// (SPEC.md §7.26.5): leaves the value and whether it was one.
+    /// Reads the text in local `line`, an argument of a command, as a
+    /// value of the plain type of `ty` (SPEC.md §7.26.6): leaves the value
+    /// and whether it was one.
     fn parse(&mut self, f: &mut Fb, line: u32, ty: &Ty) {
         match ty.plain() {
             Ty::String => {
@@ -2800,11 +2825,10 @@ impl Gen<'_> {
 
     /// Checks the rules of `ty` on the value in local `value`: for each
     /// broken one, `broken` runs with its name. A failure in a rule
-    /// leaves `function`, when given; otherwise it stays recorded.
+    /// stays recorded.
     fn check_rules(
         &mut self,
         f: &mut Fb,
-        function: Option<(&RunFunction, &[u32])>,
         value: u32,
         ty: &Ty,
         broken: &mut dyn FnMut(&mut Self, &mut Fb, &str),
@@ -2815,17 +2839,15 @@ impl Gen<'_> {
             let held = f.local(ValType::I32);
             f.get(value);
             f.ops([I::Call(self.rule_fn(rule)), I::LocalSet(held)]);
-            if let Some((function, lets)) = function {
-                self.unless_failed(f, function, lets);
-            }
             f.ops([I::LocalGet(held), I::I32Eqz, I::If(BlockType::Empty)]);
             broken(self, f, &name);
             f.op(I::End);
         }
     }
 
-    /// `let slot: ty := Console.ask(question)` (SPEC.md §7.26.5): asks
-    /// until a line is read as the type, or fails with `EndOfInput`.
+    /// `slot := Console.ask(question)` (SPEC.md §7.27.1): writes the
+    /// question, reads one line and gives it as the text it is, or fails
+    /// with `EndOfInput` when no line is left.
     fn ask(
         &mut self,
         f: &mut Fb,
@@ -2833,20 +2855,12 @@ impl Gen<'_> {
         lets: &[u32],
         slot: usize,
         question: &Expr,
-        ty: &Ty,
     ) {
         let q = f.local(rf(BYTES));
-        let line = f.local(rf(BYTES));
         let n = f.local(ValType::I32);
-        let ok = f.local(ValType::I32);
-        let any = f.local(ValType::I32);
-        let message = f.local(rf(BUF));
-        let rep = self.rep(&ty.erased());
-        let value = f.local(rep);
         self.expr(f, function, lets, question);
         f.set(q);
         self.unless_failed(f, function, lets);
-        f.op(I::Loop(BlockType::Empty));
         f.get(q);
         self.text_out(f);
         f.op(self.import(PROMPT));
@@ -2861,34 +2875,6 @@ impl Gen<'_> {
         ]);
         self.leave(f, function, lets);
         f.ops([I::End, I::LocalGet(n), I::Call(self.mem_in_fn())]);
-        f.set(line);
-        self.parse(f, line, ty);
-        f.op(I::LocalSet(ok));
-        f.set(value);
-        f.ops([I::LocalGet(ok), I::I32Eqz, I::If(BlockType::Empty)]);
-        match ty.plain() {
-            Ty::Int => self.write_line(f, "Please answer with a whole number."),
-            Ty::Bool => self.write_line(f, "Please answer true or false."),
-            _ => {}
-        }
-        f.ops([I::Br(1), I::End]);
-        f.ops([I::I32Const(0), I::LocalSet(any)]);
-        f.ops([I::Call(rt::BUF_NEW), I::LocalSet(message)]);
-        self.put(f, message, "That answer breaks ");
-        self.check_rules(f, Some((function, lets)), value, ty, &mut |g, f, name| {
-            f.ops([I::LocalGet(any), I::If(BlockType::Empty)]);
-            g.put(f, message, ", ");
-            f.op(I::End);
-            g.put(f, message, name);
-            f.ops([I::I32Const(1), I::LocalSet(any)]);
-        });
-        f.ops([I::LocalGet(any), I::If(BlockType::Empty)]);
-        self.put(f, message, ".");
-        f.get(message);
-        f.op(I::Call(rt::OUT));
-        f.op(self.import(WRITE));
-        f.ops([I::Br(1), I::End, I::End]);
-        f.get(value);
         f.set(lets[slot]);
     }
 
@@ -2974,9 +2960,7 @@ impl Gen<'_> {
             f.ops([I::LocalGet(ok), I::I32Eqz, I::If(BlockType::Empty)]);
             entry(self, &mut f, Self::type_name(ty.plain()));
             f.op(I::Else);
-            self.check_rules(&mut f, None, values[p], ty, &mut |g, f, name| {
-                entry(g, f, name)
-            });
+            self.check_rules(&mut f, values[p], ty, &mut |g, f, name| entry(g, f, name));
             f.op(I::End);
         }
         // A rule that failed while the arguments were checked (`Overflow`,

@@ -1,0 +1,6 @@
+function after(text: String): Int {
+    if not isInt(text) {
+        return 0
+    }
+    return toInt(text)
+}

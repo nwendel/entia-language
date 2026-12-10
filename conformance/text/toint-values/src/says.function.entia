@@ -1,0 +1,3 @@
+function says(): List<Bool> {
+    return [isInt("42"), isInt(" -7 "), isInt("\t12\n"), isInt("007"), isInt("-0"), isInt("9223372036854775807"), isInt("-9223372036854775808")]
+}

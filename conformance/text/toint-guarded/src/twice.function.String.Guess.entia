@@ -1,0 +1,6 @@
+function twice(text: String, fallback: Guess): Guess {
+    if isInt(text) and toInt(text) >= 1 and toInt(text) <= 100 {
+        return toInt(text)
+    }
+    return fallback
+}

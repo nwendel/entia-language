@@ -1,0 +1,8 @@
+function next(given: Option<Int>): Int {
+    let number := given
+    if number is none {
+        return -1
+    } else {
+        return number + 1
+    }
+}

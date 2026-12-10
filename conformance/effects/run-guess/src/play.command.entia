@@ -6,14 +6,24 @@ command play(seed: Int) {
     let secret := secretFrom(seed)
     Console.write("I'm thinking of a number between 1 and 100.")
     for each attempt in 1 to 10 {
-        let guess: Guess := Console.ask("Your guess?")
-        if guess < secret {
-            Console.write("Higher.")
-        } else if guess > secret {
-            Console.write("Lower.")
+        let text := Console.ask("Your guess?")
+        if not isInt(text) {
+            Console.write("Please type a number.")
         } else {
-            Console.write("Right!")
-            return
+            let number := toInt(text)
+            if number < 1 or number > 100 {
+                Console.write("Between 1 and 100, please.")
+            } else {
+                let guess: Guess := number
+                if guess < secret {
+                    Console.write("Higher.")
+                } else if guess > secret {
+                    Console.write("Lower.")
+                } else {
+                    Console.write("Right!")
+                    return
+                }
+            }
         }
     }
     Console.write("Out of tries.")

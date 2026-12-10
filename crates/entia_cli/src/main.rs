@@ -272,12 +272,12 @@ fn run_run(
     let Some((program, module)) = compile(Path::new(dir), model_checker)? else {
         return Ok(false);
     };
-    // The run form does not carry effects and `remainder` yet (SPEC.md
-    // §7.26.8).
+    // The run form does not carry effects, `remainder`, `isInt`, `toInt`
+    // and `is none` yet (SPEC.md §7.26.8, §7.27.6).
     if executor.is_some() && program.beyond_run_form() {
         return Err(
-            "the external executor does not run commands with effects or `remainder` yet \
-             (SPEC.md §7.26.8)"
+            "the external executor does not run commands with effects, `remainder`, `isInt`, \
+             `toInt` or `is none` yet (SPEC.md §7.26.8, §7.27.6)"
                 .to_string(),
         );
     }

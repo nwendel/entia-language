@@ -1,0 +1,11 @@
+{
+  "milestone": "U2",
+  "spec": ["7.27.3", "7.27.4", "7.27.5"],
+  "description": "`name is none` on a `let` and on a parameter; in the `else` block, in the conditions and blocks of later `else if`, and after an `if` whose block returns (also through an inner `if` whose two blocks return), the name is the `Int` the option holds. `is none` is a `Bool` like any other under `not`, `and`, `or`. Not in the run form yet (§7.27.6).",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    { "command": "results", "output": { "function": "results", "result": "ok", "value": [42, -1, 0, 1, 55, 3, 12, 0, 1, 2, -3] }, "external": false },
+    { "command": "flags", "output": { "function": "flags", "result": "ok", "value": [false, true] }, "external": false }
+  ]
+}

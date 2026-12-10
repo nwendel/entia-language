@@ -1,11 +1,15 @@
 import standard {
     effect Console
     value Int
+    function isInt(String)
     function remainder(Int, Int)
+    function toInt(String)
     operator "*"(Int, Int)
     operator "+"(Int, Int)
     operator "<"(Int, Int)
     operator "<="(Int, Int)
     operator ">"(Int, Int)
     operator ">="(Int, Int)
+    operator "not"(Bool)
+    operator "or"(Bool, Bool)
 }

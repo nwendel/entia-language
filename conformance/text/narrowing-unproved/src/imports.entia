@@ -1,0 +1,6 @@
+import standard {
+    type Option
+    value Int
+    operator "<="(Int, Int)
+    operator ">="(Int, Int)
+}

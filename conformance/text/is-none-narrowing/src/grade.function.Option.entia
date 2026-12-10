@@ -1,0 +1,11 @@
+function grade(number: Option<Int>): Int {
+    if number is none {
+        return 0
+    } else if number < 10 {
+        return 1
+    } else if number < 100 {
+        return number
+    } else {
+        return 3
+    }
+}

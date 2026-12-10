@@ -1,0 +1,6 @@
+function anyNumber(text: String, fallback: Guess): Guess {
+    if isInt(text) {
+        return toInt(text)
+    }
+    return fallback
+}

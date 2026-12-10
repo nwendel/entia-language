@@ -1,0 +1,6 @@
+function goesOn(number: Option<Int>): Int {
+    if number is none {
+        let zero := 0
+    }
+    return number
+}

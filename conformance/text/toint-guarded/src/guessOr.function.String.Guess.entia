@@ -1,0 +1,10 @@
+function guessOr(text: String, fallback: Guess): Guess {
+    if not isInt(text) {
+        return fallback
+    }
+    let number := toInt(text)
+    if number < 1 or number > 100 {
+        return fallback
+    }
+    return number
+}

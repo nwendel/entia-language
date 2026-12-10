@@ -1,0 +1,7 @@
+function orZero(number: Option<Int>): Int {
+    if number is none {
+        return 0
+    }
+    let known: Int := number
+    return known
+}

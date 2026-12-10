@@ -1,0 +1,3 @@
+function unknown(): Bool {
+    return nothing is none
+}

@@ -1,0 +1,6 @@
+function wrongSide(text: String): Int {
+    if not isInt(text) {
+        return toInt(text)
+    }
+    return 0
+}

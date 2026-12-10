@@ -1,0 +1,8 @@
+command code() {
+    uses {
+        Console
+    }
+
+    let code: Short := Console.ask("Code?")
+    Console.write(code)
+}

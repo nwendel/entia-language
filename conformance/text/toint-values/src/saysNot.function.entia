@@ -1,0 +1,3 @@
+function saysNot(): List<Bool> {
+    return [isInt("abc"), isInt(""), isInt("   "), isInt("-"), isInt("+5"), isInt("1 2"), isInt("1.5"), isInt("9223372036854775808"), isInt("-9223372036854775809")]
+}

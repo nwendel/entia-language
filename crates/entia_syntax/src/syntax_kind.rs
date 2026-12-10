@@ -215,11 +215,13 @@ pub enum SyntaxKind {
     OperationCallExpr,
     /// A call of an operation as a statement of its own (SPEC.md §7.26.4).
     FunctionDo,
+    /// `name is none` in an expression of a function (SPEC.md §7.27.3).
+    IsNoneExpr,
     /// A member or construct that holds a syntax error; dropped from checks.
     Error,
 }
 
-const ALL: [SyntaxKind; 129] = {
+const ALL: [SyntaxKind; 130] = {
     use SyntaxKind::*;
     [
         Whitespace,
@@ -350,6 +352,7 @@ const ALL: [SyntaxKind; 129] = {
         UsesEntry,
         OperationCallExpr,
         FunctionDo,
+        IsNoneExpr,
         Error,
     ]
 };

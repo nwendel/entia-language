@@ -1,0 +1,6 @@
+import standard {
+    effect Console
+    value String
+    function length(String)
+    operator "<="(Int, Int)
+}

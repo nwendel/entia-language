@@ -1,0 +1,9 @@
+{
+  "milestone": "U2",
+  "spec": ["7.27.1", "7.26.4", "7.23.3"],
+  "description": "An answer is text about which nothing is known: giving it to a `let` whose type refines `String` leaves the refinement's rule unproved, at the call; nothing checks it when the program runs.",
+  "verdict": "rejected",
+  "diagnostics": [
+    { "code": "E0310", "file": "code.command.entia", "line": 6, "column": 24 }
+  ]
+}

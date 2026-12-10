@@ -26,7 +26,7 @@ macro_rules! file {
 
 /// Every file of the standard library, in path order: its path and its
 /// text.
-pub const FILES: [(&str, &str); 41] = [
+pub const FILES: [(&str, &str); 43] = [
     file!("Bool.value.entia"),
     file!("Console.ask.operation.entia"),
     file!("Console.effect.entia"),
@@ -67,6 +67,8 @@ pub const FILES: [(&str, &str); 41] = [
     file!("remainder.function.Int.Int.entia"),
     file!("times.operator.Decimal.Decimal.entia"),
     file!("times.operator.Int.Int.entia"),
+    file!("isInt.function.String.entia"),
+    file!("toInt.function.String.entia"),
     file!("trim.function.String.entia"),
 ];
 
@@ -131,14 +133,14 @@ pub enum Kind {
     Effect {
         supports: Vec<String>,
     },
-    /// `intrinsic operation Console.ask<Answer: Type>(question: String):
-    /// Answer { }`: an operation of `effect`, named `Effect.name`.
+    /// `intrinsic operation Console.ask(question: String): String { }`: an
+    /// operation of `effect`, named `Effect.name`.
     Operation {
         effect: String,
         params: Vec<Ty>,
-        /// Whether it gives a value: its type parameter, which the place
-        /// of the call says (SPEC.md §7.26.4).
-        answers: bool,
+        /// The type of the value it gives, when it gives one (SPEC.md
+        /// §7.26.4, §7.27.1).
+        result: Option<Ty>,
     },
 }
 
@@ -261,15 +263,15 @@ impl Library {
             .map(|d| d.name.as_str())
     }
 
-    /// The operation `name` of `effect`: its parameters, and whether it
-    /// gives a value.
-    pub fn operation(&self, effect: &str, name: &str) -> Option<(&[Ty], bool)> {
+    /// The operation `name` of `effect`: its parameters, and the type of
+    /// the value it gives, when it gives one.
+    pub fn operation(&self, effect: &str, name: &str) -> Option<(&[Ty], Option<&Ty>)> {
         match &self.get(&format!("{effect}.{name}"))?.kind {
             Kind::Operation {
                 effect: of,
                 params,
-                answers,
-            } if of == effect => Some((params.as_slice(), *answers)),
+                result,
+            } if of == effect => Some((params.as_slice(), result.as_ref())),
             _ => None,
         }
     }
@@ -513,6 +515,10 @@ fn provided_functions() -> Vec<(String, Vec<Ty>, Ty)> {
         ("trim".to_string(), vec![Ty::String], Ty::String),
         // With `requires { positiveDivisor: b > 0 }` (SPEC.md §7.26.7).
         ("remainder".to_string(), vec![Ty::Int, Ty::Int], Ty::Int),
+        // Whether a text says a whole number, and the number, with
+        // `requires { isNumber: isInt(text) }` (SPEC.md §7.27.2).
+        ("isInt".to_string(), vec![Ty::String], Ty::Bool),
+        ("toInt".to_string(), vec![Ty::String], Ty::Int),
     ]
 }
 
@@ -520,11 +526,33 @@ fn provided_functions() -> Vec<(String, Vec<Ty>, Ty)> {
 /// divisor, the second parameter, is above zero.
 pub const POSITIVE_DIVISOR: &str = "positiveDivisor";
 
+/// The rule of `toInt` (SPEC.md §7.27.2): its name, and that `isInt` is
+/// true of its text.
+pub const IS_NUMBER: &str = "isNumber";
+
 /// Whether the `requires` of an intrinsic function is the one the
-/// compiler provides with it: none, or for `remainder` `positiveDivisor: b
+/// compiler provides with it: none, for `toInt` the rule `isNumber` that
+/// calls `isInt` with its parameter, or for `remainder` `positiveDivisor: b
 /// > 0` over its second parameter.
 fn provided_requires(function: &entia_syntax::ast::Function) -> bool {
     use entia_syntax::ast::BinaryOp;
+    if function.name.text == "toInt" {
+        let [(name, rule)] = function.requires.as_slice() else {
+            return false;
+        };
+        let Some(text) = function.params.first() else {
+            return false;
+        };
+        let ValueExprKind::Call {
+            name: callee, args, ..
+        } = &rule.kind
+        else {
+            return false;
+        };
+        return name.text == IS_NUMBER
+            && callee.text == "isInt"
+            && matches!(args.as_slice(), [arg] if matches!(&arg.kind, ValueExprKind::Name(n) if *n == text.name.text));
+    }
     if function.name.text != "remainder" {
         return function.requires.is_empty();
     }
@@ -549,15 +577,17 @@ fn provided_requires(function: &entia_syntax::ast::Function) -> bool {
 }
 
 /// The effects the compiler provides (SPEC.md §7.26.5), each with its
-/// operations: the name, the parameters, and whether it gives a value.
-type ProvidedEffect = (&'static str, Vec<(&'static str, Vec<Ty>, bool)>);
+/// operations: the name, the parameters, and the type of the value it
+/// gives, when it gives one.
+type ProvidedEffect = (&'static str, Vec<(&'static str, Vec<Ty>, Option<Ty>)>);
 
 fn provided_effects() -> Vec<ProvidedEffect> {
     vec![(
         "Console",
         vec![
-            ("write", vec![Ty::String], false),
-            ("ask", vec![Ty::String], true),
+            ("write", vec![Ty::String], None),
+            // The line as the text it is (SPEC.md §7.27.1).
+            ("ask", vec![Ty::String], Some(Ty::String)),
         ],
     )]
 }
@@ -754,17 +784,10 @@ pub fn read(files: &[(&'static str, &'static str)]) -> Library {
                 .iter()
                 .map(|p| scalar(&p.ty, &declared_types))
                 .collect();
-            // The result is the type parameter, when there is one: the
-            // place of the call says it (SPEC.md §7.26.4).
-            let answers = match (&operation.result, operation.type_parameters.as_slice()) {
-                (None, []) => Some(false),
-                (Some(result), [answer])
-                    if result.args.is_none()
-                        && result.name.text == answer.name.text
-                        && answer.limit.text == "Type" =>
-                {
-                    Some(true)
-                }
+            // An operation has no type parameters (SPEC.md §7.27.1).
+            let result = match (&operation.result, operation.type_parameters.as_slice()) {
+                (None, []) => Some(None),
+                (Some(result), []) => scalar(result, &declared_types).map(Some),
                 _ => None,
             };
             let known = provided_effects()
@@ -779,16 +802,16 @@ pub fn read(files: &[(&'static str, &'static str)]) -> Library {
                     "E0201 the effect `{effect}` of this operation is not declared in the folder"
                 ));
             } else {
-                match (known, params, answers) {
-                    (Some((_, of, gives)), Some(params), Some(answers))
-                        if of == params && gives == answers =>
+                match (known, params, result) {
+                    (Some((_, of, gives)), Some(params), Some(result))
+                        if of == params && gives == result =>
                     {
                         declare(
                             format!("{effect}.{}", operation.name.text),
                             Kind::Operation {
                                 effect: effect.clone(),
                                 params,
-                                answers,
+                                result,
                             },
                         );
                     }

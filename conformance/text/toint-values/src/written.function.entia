@@ -1,0 +1,3 @@
+function written(): List<Int> {
+    return [toInt("42"), toInt(" -7 "), toInt("-9223372036854775808")]
+}

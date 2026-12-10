@@ -1,0 +1,10 @@
+{
+  "milestone": "U2",
+  "spec": ["7.27.2", "7.19.3"],
+  "description": "The rule `isNumber` of `toInt` is proved from the facts of the path: inside `if isInt(text)`, after `if not isInt(text)` whose block returns, in its `else` block, and on the right of `isInt(text) and`. The same text gives the same number, so `toInt(text)` tested against 1 and 100 is given as a `Guess`, also through a `let`. Not in the run form yet (§7.27.6).",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    { "command": "total", "output": { "function": "total", "result": "ok", "value": 42 }, "external": false }
+  ]
+}

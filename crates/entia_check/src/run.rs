@@ -308,13 +308,29 @@ pub enum Expr {
     /// `remainder(a, b)` (SPEC.md §7.26.7): the `r` with `0 <= r < b` such
     /// that `a - r` is a multiple of `b`. Called only with `b > 0`.
     Remainder(Box<Expr>, Box<Expr>),
+    /// `isInt(text)` (SPEC.md §7.27.2): whether the text says a whole
+    /// number.
+    IsInt(Box<Expr>),
+    /// `toInt(text)` (SPEC.md §7.27.2): the whole number the text says.
+    /// Called only where `isInt(text)` is proved.
+    ToInt(Box<Expr>),
+    /// `name is none` (SPEC.md §7.27.3): whether the option holds nothing.
+    IsNone(Box<Expr>),
+    /// What the option holds, where a test told that it holds something
+    /// (SPEC.md §7.27.4).
+    Held(Box<Expr>),
 }
 
 impl Expr {
-    /// Whether `remainder` is called in it (SPEC.md §7.26.8).
+    /// Whether it has what the run form cannot carry yet: `remainder`,
+    /// `isInt`, `toInt` or `is none` (SPEC.md §7.26.8, §7.27.6).
     pub fn has_remainder(&self) -> bool {
         match self {
-            Expr::Remainder(..) => true,
+            Expr::Remainder(..)
+            | Expr::IsInt(_)
+            | Expr::ToInt(_)
+            | Expr::IsNone(_)
+            | Expr::Held(_) => true,
             Expr::Bool(_) | Expr::Int(_) | Expr::Text(_) | Expr::Dec(_) | Expr::None { .. } => {
                 false
             }
@@ -344,7 +360,8 @@ impl Expr {
 }
 
 impl FnStmt {
-    /// Whether `remainder` is called in it (SPEC.md §7.26.8).
+    /// Whether it has what the run form cannot carry yet (SPEC.md §7.26.8,
+    /// §7.27.6).
     pub fn has_remainder(&self) -> bool {
         match self {
             FnStmt::Let { value: e, .. }
@@ -366,7 +383,8 @@ impl FnStmt {
 
 impl Program {
     /// Whether the program has what the run form cannot carry yet:
-    /// commands with effects or calls of `remainder` (SPEC.md §7.26.8).
+    /// commands with effects, calls of `remainder`, `isInt` or `toInt`,
+    /// or `is none` (SPEC.md §7.26.8, §7.27.6).
     pub fn beyond_run_form(&self) -> bool {
         !self.effect_commands.is_empty()
             || self.functions.iter().any(|f| {
@@ -380,6 +398,19 @@ impl Program {
 /// `remainder(a, b)` for `b > 0` (SPEC.md §7.26.7).
 pub fn remainder(a: i64, b: i64) -> i64 {
     a.rem_euclid(b)
+}
+
+/// The number a text says, when `isInt` is true of it (SPEC.md §7.27.2):
+/// the text without the spaces, tabs and line breaks around it is an
+/// optional `-` and one or more decimal digits, and the number is within
+/// the range of `Int`.
+pub fn to_int(text: &str) -> Option<i64> {
+    let text = text.trim_matches(is_trimmed_away);
+    let digits = text.strip_prefix('-').unwrap_or(text);
+    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    text.parse().ok()
 }
 
 /// What `trim` gives (SPEC.md §7.23.8): the text without the spaces,
@@ -443,13 +474,11 @@ pub enum FnStmt {
     Return(Expr),
     /// `Console.write(text)` in a command with effects (SPEC.md §7.26.5).
     Write(Expr),
-    /// `Console.ask(question)` whose answer goes in the let slot `slot`:
-    /// asked until a line is read as `ty`, with its refinements (SPEC.md
-    /// §7.26.5).
+    /// `Console.ask(question)` whose answer, the line read as the text it
+    /// is, goes in the let slot `slot` (SPEC.md §7.27.1).
     Ask {
         slot: usize,
         question: Expr,
-        ty: Ty,
     },
     /// `return` without a value: the command with effects ends (SPEC.md
     /// §7.26.4).
@@ -1208,5 +1237,35 @@ fn literal(
             )
         }
         _ => panic!("a literal of the wrong type in an accepted program"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::to_int;
+
+    #[test]
+    fn to_int_reads_what_the_compiled_program_reads() {
+        assert_eq!(to_int("42"), Some(42));
+        assert_eq!(to_int(" \t-7\r\n"), Some(-7));
+        assert_eq!(to_int("007"), Some(7));
+        assert_eq!(to_int("-0"), Some(0));
+        assert_eq!(to_int("9223372036854775807"), Some(i64::MAX));
+        assert_eq!(to_int("-9223372036854775808"), Some(i64::MIN));
+        for not_a_number in [
+            "",
+            "  ",
+            "-",
+            "+5",
+            "1 2",
+            "1.5",
+            "abc",
+            "--1",
+            "9223372036854775808",
+            "-9223372036854775809",
+            "\u{a0}1",
+        ] {
+            assert_eq!(to_int(not_a_number), None, "{not_a_number:?}");
+        }
     }
 }

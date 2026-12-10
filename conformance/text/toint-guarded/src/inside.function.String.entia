@@ -1,0 +1,6 @@
+function inside(text: String): Int {
+    if isInt(text) {
+        return toInt(text)
+    }
+    return 0
+}

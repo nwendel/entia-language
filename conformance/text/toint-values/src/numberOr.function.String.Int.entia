@@ -1,0 +1,6 @@
+function numberOr(text: String, fallback: Int): Int {
+    if isInt(text) {
+        return toInt(text)
+    }
+    return fallback
+}
