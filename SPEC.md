@@ -2704,6 +2704,7 @@ usage or I/O errors.
 | E0272 | missing-setting | 13.1 | B1 |
 | E0273 | duplicate-setting | 13.1 | B1 |
 | E0274 | start-not-a-command | 13.2 | B1 |
+| E0275 | effect-not-supported | 13.4 | B1 |
 | E0300 | invariant-violated | 7.8 | E2 |
 | E0310 | rule-broken | 7.19.3 | X3 |
 | E0311 | cannot-prove | 7.19.3 | X3 |
@@ -3393,7 +3394,37 @@ The whole program goes into every deployable: choosing parts of it
   gives the module `Console` (§7.16 then says how); until then running
   one prints its result as §12.4 says.
 
-13.4 **Not yet.** The kinds `server`, `client` and `migration`; settings
+13.4 **Which effects a kind provides** (decided by Niklas, 2026-12-10:
+"it should be declared on the effects"). Each kind of deployable runs on
+a host that provides some effects and not others: nobody sits at the
+terminal of a server, and a browser must not reach the database. An
+effect says which kinds it supports, with a `supports` block in its
+declaration, one kind per line:
+
+```entia
+// .entia/libraries/standard/Console.effect.entia
+effect Console {
+    supports {
+        console
+    }
+    ...
+}
+```
+
+The rest of an effect's declaration is the effects section's (PLAN 0.5);
+this section adds only `supports`. A word in `supports` is a kind of §13.2
+(`E0270` otherwise; a reserved kind is allowed there, so `standard` can say
+now that `Db` will be supported by `server`). An effect without a
+`supports` block supports no kind.
+
+Every effect in the `uses` block of a deployable's start command must
+support the deployable's kind. One that does not is `E0275
+effect-not-supported`, at the name after `start :=`, naming the effect and
+the kind, with the `uses` line of the effect in `related`. Later, the same
+check covers every endpoint and job a deployable includes. Running a
+command by its own name while developing (§13.3) is not checked this way.
+
+13.5 **Not yet.** The kinds `server`, `client` and `migration`; settings
 beyond `kind` and `start`; choosing groups per deployable (PLAN 5.9). A
 library is not a deployable: another program copies it into
 `.entia/libraries/` (§1.5.5).

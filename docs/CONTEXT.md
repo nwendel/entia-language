@@ -1920,6 +1920,12 @@ Decided by Niklas:
 - `:=`, not `:` (`:` gives types, §3.5).
 - No `name` setting: the declared name is also the output's name ("isn't
   the name duplicated there?").
+- Effects are limited per kind, and **the effect declares which kinds
+  support it** ("it should be declared on the effects"): a `supports {
+  console }` block in `effect Console { }` (SPEC §13.4). Claude's
+  mechanics: the start command's `uses` is checked against the kind
+  (`E0275`, at `start :=`); no `supports` means no kind; reserved kinds
+  may be listed already.
 
 Claude's mechanics, to change freely: settings are `word := word`, `kind`
 and `start` both required (`E0270`–`E0274`); `server`, `client`,
