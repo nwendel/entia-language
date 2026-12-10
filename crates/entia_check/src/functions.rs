@@ -154,7 +154,8 @@ fn typed_calls(e: &Expr, out: &mut Vec<usize>) {
         | Expr::Field { of, .. }
         | Expr::Neg { of, .. }
         | Expr::Not(of)
-        | Expr::Length(of) => typed_calls(of, out),
+        | Expr::Length(of)
+        | Expr::Trim(of) => typed_calls(of, out),
         Expr::List { items, .. } => items.iter().for_each(|i| typed_calls(i, out)),
         Expr::Record { fields, .. } => fields.iter().for_each(|f| typed_calls(f, out)),
         Expr::With { base, fields, .. } => {
@@ -2428,6 +2429,11 @@ impl<'a> Checker<'a> {
             {
                 Some(Ty::Int)
             }
+            ValueExprKind::Call { name, .. }
+                if name.text == "trim" && self.library.is_function("trim") =>
+            {
+                Some(Ty::String)
+            }
             ValueExprKind::Call { name, args, .. }
                 if !cx.signatures.contains_key(name.text.as_str())
                     || args.iter().any(|a| {
@@ -2896,16 +2902,23 @@ impl<'a> Checker<'a> {
                 Typed::failed()
             }
             ValueExprKind::Call { name, args, close }
-                if name.text == "length" && self.library.is_function("length") =>
+                if matches!(name.text.as_str(), "length" | "trim")
+                    && self.library.is_function(&name.text) =>
             {
-                // `length` of the standard library (SPEC.md §7.23.7).
+                // `length` and `trim` of the standard library (SPEC.md
+                // §7.23.7, §7.23.8).
+                let result = if name.text == "length" {
+                    Ty::Int
+                } else {
+                    Ty::String
+                };
                 let [text] = args.as_slice() else {
                     self.report(
                         Diagnostic::new(
                             Code::ArgumentCount,
                             scope.path,
                             *close,
-                            format!("`length` takes 1 argument(s), found {}", args.len()),
+                            format!("`{}` takes 1 argument(s), found {}", name.text, args.len()),
                         )
                         .with_expected("1")
                         .with_found(args.len().to_string()),
@@ -2914,12 +2927,17 @@ impl<'a> Checker<'a> {
                         self.infer(cx, scope, arg, true);
                     }
                     return Typed {
-                        ty: Some(Ty::Int),
+                        ty: Some(result),
                         expr: None,
                     };
                 };
                 let typed = self.check(cx, scope, text, &Ty::String);
-                Typed::of(Ty::Int, typed.expr.map(|e| Expr::Length(Box::new(e))))
+                let make = if name.text == "length" {
+                    Expr::Length
+                } else {
+                    Expr::Trim
+                };
+                Typed::of(result, typed.expr.map(|e| make(Box::new(e))))
             }
             ValueExprKind::Call { name, args, close } => {
                 if let Some(typed) = self.limit_call(cx, scope, name, args) {

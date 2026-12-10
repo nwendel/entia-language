@@ -10,3 +10,4 @@ import Entia.Core.Expr
 import Entia.Core.Tags
 import Entia.Core.Lowering
 import Entia.Core.RunProofs
+import Entia.Text.Trim

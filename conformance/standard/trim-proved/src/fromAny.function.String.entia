@@ -1,0 +1,7 @@
+function fromAny(raw: String): TrimmedNotEmptyString {
+    let text := trim(raw)
+    if length(text) > 0 {
+        return text
+    }
+    return "none"
+}

@@ -500,7 +500,16 @@ impl<'a> Checker<'a> {
                     Code::DuplicateDeclaration,
                     file.path,
                     name.span,
-                    format!("`{}` is already declared in {}", name.text, first.path),
+                    match first.path.strip_prefix(".entia/libraries/") {
+                        // A value of the standard library written in
+                        // Entia (SPEC.md §7.21.5).
+                        Some(standard) => format!(
+                            "`{}` is declared in the standard library ({standard}) and \
+                             cannot be declared again",
+                            name.text
+                        ),
+                        None => format!("`{}` is already declared in {}", name.text, first.path),
+                    },
                 )
                 .with_found(name.text.clone())
                 .with_related(

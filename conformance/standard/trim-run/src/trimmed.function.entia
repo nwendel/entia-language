@@ -1,0 +1,3 @@
+function trimmed(): String {
+    return cut("\t a b \n")
+}

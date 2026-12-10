@@ -1,0 +1,3 @@
+function cut(text: String): String {
+    return trim(text)
+}

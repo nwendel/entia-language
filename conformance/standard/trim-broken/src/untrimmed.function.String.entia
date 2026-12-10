@@ -1,0 +1,6 @@
+function untrimmed(raw: String): TrimmedNotEmptyString {
+    if length(raw) > 0 {
+        return raw
+    }
+    return "none"
+}

@@ -487,6 +487,17 @@ yet; one milestone each:
         states.
   - [ ] Moving or copying entities between aggregates (parked, options
         in CONTEXT "Moving entities").
+- [x] X15 `TrimmedNotEmptyString` and `trim` in `standard` (2026-12-10;
+      SPEC §7.21.5, §7.23.8, CONTEXT "`TrimmedNotEmptyString` and
+      `trim`"): `intrinsic function trim(text: String): String` in the
+      checker (`run::Expr::Trim`), the prover (an uninterpreted `|trim|`
+      with three facts, exact for written texts) and WASM (`text_trim`);
+      the facts proved in Lean (`Entia/Text/Trim.lean`, no `sorry`).
+      Values of `standard` written in Entia are checked and built as the
+      program's own (`standard::program_files`, path
+      `.entia/libraries/standard/...`). 4 conformance cases, examples/users.
+      Open: a command giving a refinement from a literal (X3 (d));
+      rewrite `length`/`trim` in Entia once text can be cut and indexed.
 - [ ] X11 (future, not scheduled) Choices: `value PaymentMethod is Card
       or Invoice or Swish`, branched with `when payment is Card { } else
       when ...`, every case proved handled; a choice can be a field type

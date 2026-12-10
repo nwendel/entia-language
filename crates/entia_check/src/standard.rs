@@ -26,7 +26,7 @@ macro_rules! file {
 
 /// Every file of the standard library, in path order: its path and its
 /// text.
-pub const FILES: [(&str, &str); 35] = [
+pub const FILES: [(&str, &str); 37] = [
     file!("Bool.value.entia"),
     file!("Date.value.entia"),
     file!("Decimal.value.entia"),
@@ -36,6 +36,7 @@ pub const FILES: [(&str, &str); 35] = [
     file!("Option.type.entia"),
     file!("Ordered.shape.entia"),
     file!("String.value.entia"),
+    file!("TrimmedNotEmptyString.value.entia"),
     file!("and.operator.Bool.Bool.entia"),
     file!("atLeast.operator.Decimal.Decimal.entia"),
     file!("atLeast.operator.Int.Int.entia"),
@@ -62,6 +63,7 @@ pub const FILES: [(&str, &str); 35] = [
     file!("plus.operator.Int.Int.entia"),
     file!("times.operator.Decimal.Decimal.entia"),
     file!("times.operator.Int.Int.entia"),
+    file!("trim.function.String.entia"),
 ];
 
 /// The types the compiler can provide for an `intrinsic value`
@@ -104,6 +106,10 @@ pub enum Kind {
         params: Vec<Ty>,
         result: Ty,
     },
+    /// A value written in Entia: `value TrimmedNotEmptyString refines
+    /// String { ... }`. A program has it as if one of its own files
+    /// declared it ([`program_files`], SPEC.md §7.21.5).
+    Value,
     /// `shape Ordered { operator "<"(a: Self, b: Self): Bool }`: what a
     /// type must have to fit (SPEC.md §7.24).
     Shape(Box<Decl>),
@@ -446,7 +452,10 @@ fn provided_operators() -> Vec<(String, &'static str, Vec<Ty>, Ty, Intrinsic)> {
 /// The functions the compiler provides for an `intrinsic function`
 /// (SPEC.md §7.23.7), with their parameter and result types.
 fn provided_functions() -> Vec<(String, Vec<Ty>, Ty)> {
-    vec![("length".to_string(), vec![Ty::String], Ty::Int)]
+    vec![
+        ("length".to_string(), vec![Ty::String], Ty::Int),
+        ("trim".to_string(), vec![Ty::String], Ty::String),
+    ]
 }
 
 /// A type of the header of a declaration in `standard/`: one of the
@@ -462,6 +471,22 @@ fn scalar(ty: &TypeRef, declared: &[&str]) -> Option<Ty> {
 }
 
 /// The standard library built into the compiler, read once.
+/// The files of the standard library that a program has as its own:
+/// the values written in Entia (SPEC.md §7.21.5), each with the path it
+/// has in the program, `.entia/libraries/standard/<file>`.
+pub fn program_files() -> impl Iterator<Item = (String, &'static str)> {
+    let library = load();
+    FILES
+        .iter()
+        .filter(|(path, _)| {
+            library
+                .declarations
+                .iter()
+                .any(|d| d.path == *path && d.kind == Kind::Value)
+        })
+        .map(|(path, text)| (format!(".entia/libraries/{path}"), *text))
+}
+
 pub fn load() -> &'static Library {
     static LIBRARY: OnceLock<Library> = OnceLock::new();
     LIBRARY.get_or_init(|| read(&FILES))
@@ -682,8 +707,16 @@ pub fn read(files: &[(&'static str, &'static str)]) -> Library {
             }
         } else if let Some(decl) = &file.decl {
             let name = decl.name.as_ref().map(|n| n.text.as_str()).unwrap_or("");
-            if decl.intrinsic.is_none() || decl.kind != DeclKind::Value {
-                problem("only `intrinsic value`, `intrinsic type` and operators are read so far");
+            if decl.intrinsic.is_none() && decl.kind == DeclKind::Value {
+                if format!("{name}.value") != stem {
+                    problem("the file is not named after its declaration");
+                } else if decl.refines.is_none() || !decl.fields.is_empty() {
+                    problem("a value of the standard library written in Entia refines a type");
+                } else {
+                    declare(name.to_string(), Kind::Value);
+                }
+            } else if decl.intrinsic.is_none() || decl.kind != DeclKind::Value {
+                problem("only values, `intrinsic type` and operators are read so far");
             } else if format!("{name}.value") != stem {
                 problem("the file is not named after its declaration");
             } else if !decl.fields.is_empty()
@@ -796,10 +829,10 @@ pub fn problems() -> Vec<String> {
                 .function
                 .as_ref()
                 .is_some_and(|f| f.intrinsic.is_none())
-                || syntax
-                    .decl
-                    .as_ref()
-                    .is_some_and(|d| d.kind == DeclKind::Shape)
+                || syntax.decl.as_ref().is_some_and(|d| {
+                    d.kind == DeclKind::Shape
+                        || (d.kind == DeclKind::Value && d.intrinsic.is_none())
+                })
         })
         .map(|(path, syntax)| crate::File { path, syntax })
         .collect();

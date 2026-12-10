@@ -1,4 +1,5 @@
 import Entia.Core.Run
+import Entia.Text.Trim
 
 /-!
 # Expressions and functions: the reference evaluator (SPEC.md §7.17, §11.3, §12.8, X1)
@@ -63,6 +64,8 @@ inductive Expr where
   | not (e : Expr)
   /-- The number of characters of a text (SPEC §7.23.7). -/
   | length (e : Expr)
+  /-- The text without blanks at its ends (SPEC §7.23.8, `Entia.Text.trim`). -/
+  | trim (e : Expr)
   | and (left right : Expr)
   | or (left right : Expr)
   | implies (left right : Expr)
@@ -254,6 +257,10 @@ def eval (call : Nat → List Value → Except Failure Value) (params lets : Lis
   | .length e => do
     match ← eval call params lets e with
     | .text s => return .int s.length
+    | _ => .error stuck
+  | .trim e => do
+    match ← eval call params lets e with
+    | .text s => return .text (String.mk (Entia.Text.trim s.toList))
     | _ => .error stuck
   -- The right side is not evaluated when the left side decides.
   | .and left right => do

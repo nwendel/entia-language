@@ -1,0 +1,3 @@
+/// Whether `a` is larger than or the same as `b`.
+intrinsic operator ">="(a: Int, b: Int): Bool {
+}

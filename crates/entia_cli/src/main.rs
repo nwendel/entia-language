@@ -486,7 +486,17 @@ impl FrontEnd {
 }
 
 fn front_end(dir: &Path) -> Result<FrontEnd, String> {
-    let mut parsed: Vec<(String, ParsedFile)> = Vec::new();
+    // The values of the standard library written in Entia are checked
+    // and built as the program's own (SPEC.md §7.21.5), first, so that a
+    // program's declaration of the same name is the one reported; the
+    // imports are about the program's files only.
+    let mut parsed: Vec<(String, ParsedFile)> = entia_check::standard::program_files()
+        .map(|(relative, text)| {
+            let file = parse_source(&relative, text.as_bytes());
+            (relative, file)
+        })
+        .collect();
+    let library = parsed.len();
     for (relative, path) in source_files(dir)? {
         let bytes =
             std::fs::read(&path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
@@ -516,6 +526,7 @@ fn front_end(dir: &Path) -> Result<FrontEnd, String> {
         .lowered
         .iter()
         .zip(&parsed)
+        .skip(library)
         .map(|((path, syntax), (_, file))| entia_check::imports::Source {
             file: entia_check::File { path, syntax },
             tree: file.syntax(),

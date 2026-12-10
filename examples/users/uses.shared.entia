@@ -1,0 +1,13 @@
+use standard {
+    value Int
+    value String
+    value TrimmedNotEmptyString
+    function length(String)
+    function trim(String)
+    operator "*"(Int, Int)
+    operator "+"(Int, Int)
+    operator "<="(Int, Int)
+    operator "="(Item, Item)
+    operator ">"(Int, Int)
+    operator "or"(Bool, Bool)
+}

@@ -470,6 +470,7 @@ partial def expr (inp : Input) (j : Json) : Except String Expr :=
     return .equal (← expr inp (← field e "left")) (← expr inp (← field e "right"))) <|>
   (do return .not (← expr inp (← field j "not"))) <|>
   (do return .length (← expr inp (← field j "length"))) <|>
+  (do return .trim (← expr inp (← field j "trim"))) <|>
   pair "and" .and <|> pair "or" .or <|> pair "implies" .implies <|>
   throw s!"not an expression: {j.compress}"
 

@@ -1,0 +1,3 @@
+function wider(text: TrimmedNotEmptyString): String {
+    return text
+}

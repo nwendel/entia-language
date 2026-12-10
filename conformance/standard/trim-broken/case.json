@@ -1,0 +1,35 @@
+{
+  "milestone": "X15",
+  "spec": [
+    "7.21.5",
+    "7.23.8"
+  ],
+  "description": "A text that may be empty, or may start or end with a space, is not a `TrimmedNotEmptyString`: `E0310` where the prover finds such a text, `E0311` where it cannot decide.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "empty.function.entia",
+      "line": 2,
+      "column": 12
+    },
+    {
+      "code": "E0311",
+      "file": "maybeEmpty.function.String.entia",
+      "line": 2,
+      "column": 12
+    },
+    {
+      "code": "E0310",
+      "file": "spaced.function.entia",
+      "line": 2,
+      "column": 12
+    },
+    {
+      "code": "E0310",
+      "file": "untrimmed.function.String.entia",
+      "line": 3,
+      "column": 16
+    }
+  ]
+}

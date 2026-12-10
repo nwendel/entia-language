@@ -118,6 +118,8 @@ struct Unit<'p> {
     refine_sites: &'p [(usize, usize)],
     /// `length` of a text is read (SPEC.md §7.23.7).
     uses_length: bool,
+    /// `trim` of a text is read (SPEC.md §7.23.8).
+    uses_trim: bool,
 }
 
 struct Env<'p> {
@@ -192,6 +194,7 @@ impl<'p> Unit<'p> {
             self_calls: Vec::new(),
             refine_sites,
             uses_length: false,
+            uses_trim: false,
         }
     }
 
@@ -496,6 +499,22 @@ impl<'p> Unit<'p> {
                 }
                 other => unreachable!("the length of {other:?}"),
             },
+            // `trim` is a function of the integer that stands for a text:
+            // exact for a text written in the program, and for every
+            // other text what holds of all of them (SPEC.md §7.23.8).
+            Expr::Trim(of) => {
+                if let Expr::Text(text) = of.as_ref() {
+                    return Sym::Text(self.text(&entia_check::run::trim(text)));
+                }
+                match self.eval(env, of, path) {
+                    Sym::Text(text) => {
+                        self.uses_length = true;
+                        self.uses_trim = true;
+                        Sym::Text(format!("(|trim| {text})"))
+                    }
+                    other => unreachable!("the trim of {other:?}"),
+                }
+            }
             // The right side is only reached when the left side does not
             // decide (SPEC.md §12.8): that is a fact there.
             Expr::And(left, right) => self.short(env, left, right, path, "and", false),
@@ -937,6 +956,36 @@ impl<'p> Unit<'p> {
             for (text, code) in &self.texts {
                 let n = text.chars().count();
                 let _ = writeln!(out, "(assert (= (|length| {code}) {n}))");
+            }
+        }
+        if self.uses_trim {
+            let _ = writeln!(out, "(declare-fun |trim| (Int) Int)");
+            // Trimming twice is trimming once.
+            let _ = writeln!(
+                out,
+                "(assert (forall ((t Int)) (! (= (|trim| (|trim| t)) (|trim| t)) \
+                 :pattern ((|trim| (|trim| t))))))"
+            );
+            // Trimming only takes characters away: a text is its own trim
+            // or longer than it.
+            let _ = writeln!(
+                out,
+                "(assert (forall ((t Int)) (! (and (<= (|length| (|trim| t)) (|length| t)) \
+                 (or (= (|trim| t) t) (< (|length| (|trim| t)) (|length| t)))) \
+                 :pattern ((|trim| t)))))"
+            );
+            for (text, code) in &self.texts {
+                let trimmed = entia_check::run::trim(text);
+                match self.texts.get(&trimmed) {
+                    Some(to) => {
+                        let _ = writeln!(out, "(assert (= (|trim| {code}) {to}))");
+                    }
+                    None => {
+                        let n = trimmed.chars().count();
+                        let _ = writeln!(out, "(assert (distinct (|trim| {code}) {code}))");
+                        let _ = writeln!(out, "(assert (= (|length| (|trim| {code})) {n}))");
+                    }
+                }
             }
         }
         for fact in assumed.iter().chain(&self.extra).chain(&obligation.path) {

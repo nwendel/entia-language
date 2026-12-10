@@ -1,0 +1,7 @@
+function makeName(raw: String): UserName {
+    let name := trim(raw)
+    if length(name) = 0 or length(name) > 100 {
+        return "unknown"
+    }
+    return name
+}

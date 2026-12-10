@@ -26,7 +26,8 @@ pub const DEC_MUL: u32 = 17;
 pub const DEC_NEG: u32 = 18;
 pub const DEC_CMP: u32 = 19;
 pub const TEXT_LEN: u32 = 20;
-pub const COUNT: u32 = 21;
+pub const TEXT_TRIM: u32 = 21;
+pub const COUNT: u32 = 22;
 
 const ARR: u32 = 0;
 const LEN: u32 = 1;
@@ -626,6 +627,86 @@ pub fn functions() -> Vec<(&'static str, Vec<ValType>, Vec<ValType>, Fb)> {
     });
     f.ops([I::LocalGet(count), I::I64ExtendI32U]);
     out.push(("text_len", vec![bytes], vec![ValType::I64], f));
+
+    // text_trim(s): s without the spaces, tabs, line feeds and carriage
+    // returns at its start and its end (SPEC.md §7.23.8). They are single
+    // bytes that never continue a character, so bytes are enough.
+    let mut f = Fb::new(1);
+    let start = f.local(i32t);
+    let end = f.local(i32t);
+    let res = f.local(bytes);
+    // Leaves on the stack whether the byte at the index `at` pushes is
+    // one that is trimmed away.
+    let blank = |f: &mut Fb, at: &[I<'static>]| {
+        let c = f.local(i32t);
+        f.op(I::LocalGet(0));
+        f.ops(at.iter().cloned());
+        f.ops([I::ArrayGetU(BYTES), I::LocalSet(c)]);
+        f.ops([I::LocalGet(c), I::I32Const(32), I::I32Eq]);
+        for code in [9, 10, 13] {
+            f.ops([I::LocalGet(c), I::I32Const(code), I::I32Eq, I::I32Or]);
+        }
+    };
+    f.ops([I::LocalGet(0), I::ArrayLen, I::LocalSet(end)]);
+    f.ops([
+        I::Block(BlockType::Empty),
+        I::Loop(BlockType::Empty),
+        I::LocalGet(start),
+        I::LocalGet(end),
+        I::I32GeU,
+        I::BrIf(1),
+    ]);
+    blank(&mut f, &[I::LocalGet(start)]);
+    f.ops([
+        I::I32Eqz,
+        I::BrIf(1),
+        I::LocalGet(start),
+        I::I32Const(1),
+        I::I32Add,
+        I::LocalSet(start),
+        I::Br(0),
+        I::End,
+        I::End,
+    ]);
+    f.ops([
+        I::Block(BlockType::Empty),
+        I::Loop(BlockType::Empty),
+        I::LocalGet(end),
+        I::LocalGet(start),
+        I::I32LeU,
+        I::BrIf(1),
+    ]);
+    blank(&mut f, &[I::LocalGet(end), I::I32Const(1), I::I32Sub]);
+    f.ops([
+        I::I32Eqz,
+        I::BrIf(1),
+        I::LocalGet(end),
+        I::I32Const(1),
+        I::I32Sub,
+        I::LocalSet(end),
+        I::Br(0),
+        I::End,
+        I::End,
+    ]);
+    f.ops([
+        I::LocalGet(end),
+        I::LocalGet(start),
+        I::I32Sub,
+        I::ArrayNewDefault(BYTES),
+        I::LocalSet(res),
+    ]);
+    f.get(res);
+    f.ops([
+        I::I32Const(0),
+        I::LocalGet(0),
+        I::LocalGet(start),
+        I::LocalGet(end),
+        I::LocalGet(start),
+        I::I32Sub,
+        copy(),
+    ]);
+    f.get(res);
+    out.push(("text_trim", vec![bytes], vec![bytes], f));
 
     debug_assert_eq!(out.len(), COUNT as usize);
     out

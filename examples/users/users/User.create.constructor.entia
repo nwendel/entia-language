@@ -1,0 +1,6 @@
+constructor User.create(externalId: ExternalId, name: UserName) {
+    return User {
+        externalId := externalId
+        name := name
+    }
+}

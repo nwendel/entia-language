@@ -1,0 +1,10 @@
+{
+  "milestone": "X15",
+  "spec": [
+    "7.21.5",
+    "7.23.8"
+  ],
+  "description": "`TrimmedNotEmptyString` of the standard library is a refinement of `String` a program imports and uses like its own; the prover knows the trim of a written text, that trimming twice is trimming once, and that a trim is never longer than its text.",
+  "verdict": "accepted",
+  "diagnostics": []
+}

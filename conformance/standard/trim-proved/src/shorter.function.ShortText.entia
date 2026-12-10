@@ -1,0 +1,3 @@
+function shorter(text: ShortText): ShortText {
+    return trim(text)
+}

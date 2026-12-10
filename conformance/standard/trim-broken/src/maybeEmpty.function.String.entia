@@ -1,0 +1,3 @@
+function maybeEmpty(raw: String): TrimmedNotEmptyString {
+    return trim(raw)
+}

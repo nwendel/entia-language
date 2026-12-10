@@ -1473,6 +1473,43 @@ Claude's picks (mechanics, each cheap to change):
   of the text that is at least 0 and known for texts written in the
   program.
 
+### `TrimmedNotEmptyString` and `trim` (decided and built 2026-12-10, X15)
+
+Niklas asked for a common text rule in the standard library:
+
+```entia
+value TrimmedNotEmptyString refines String {
+    invariants {
+        notEmpty: length(value) > 0
+        trimmed: trim(value) = value
+    }
+}
+
+value UserName refines TrimmedNotEmptyString {
+    invariants {
+        maxLength: length(value) <= 100
+    }
+}
+```
+
+- `TrimmedNotEmptyString` is the first value of `standard` written in
+  Entia (no `intrinsic`). A program has it as if one of its own files
+  declared it, imported like anything else (`use standard {` / `value
+  TrimmedNotEmptyString` / `}`); a program cannot declare the name.
+- `intrinsic function trim(text: String): String` removes spaces, tabs,
+  line feeds and carriage returns at both ends (not a no-break space).
+- **Rule (Niklas):** what is `intrinsic` now is provisional. `length` and
+  `trim` wait for ways to cut and index text; once those exist, rewrite
+  them in Entia and shrink the intrinsic core. standard/README.md keeps
+  the list.
+- Proofs: the trim of a written text is computed when building; for any
+  text the prover knows trimming twice is trimming once, and a trim is
+  the text itself or shorter. These three facts are Lean theorems
+  (`proofs/Entia/Text/Trim.lean`).
+- A command still cannot make a refinement from a literal (`E0900`), so
+  `User.create(...)` with an `ExternalId` cannot be called from a command
+  yet (examples/users shows the values, a function and the aggregate).
+
 ### Choices and combinations (future, not built; discussed 2026-12-09)
 
 Niklas asked in the project chat about `value A is B or C` and `value A is

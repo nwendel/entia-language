@@ -1,0 +1,29 @@
+{
+  "milestone": "X15",
+  "spec": [
+    "7.23.8"
+  ],
+  "description": "`trim` takes spaces, tabs, line feeds and carriage returns away at both ends of a text and keeps everything else, a no-break space too; an empty text stays empty.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "lengths",
+      "trace": false,
+      "output": {
+        "function": "lengths",
+        "result": "ok",
+        "value": 5200
+      }
+    },
+    {
+      "command": "trimmed",
+      "trace": false,
+      "output": {
+        "function": "trimmed",
+        "result": "ok",
+        "value": "a b"
+      }
+    }
+  ]
+}

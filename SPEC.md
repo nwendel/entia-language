@@ -1848,6 +1848,19 @@ As of X8, with type parameters (§7.22):
 As of X12 (§7.24): the shape `Ordered`, and `>`, `<=` and `>=` for every
 type that fits it, each with a body (§7.24.4).
 
+As of X10: the function `length(text: String): Int` (§7.23.7). As of
+X15: the function `trim(text: String): String` (§7.23.8), and the value
+`TrimmedNotEmptyString`, the first value written in Entia (§7.21.5):
+
+```entia
+value TrimmedNotEmptyString refines String {
+    invariants {
+        notEmpty: length(value) > 0
+        trimmed: trim(value) = value
+    }
+}
+```
+
 In the standard library an operator may have type parameters and may be
 `=` or `<>`; in a program neither (§7.22.2, §7.20.1).
 
@@ -1884,6 +1897,17 @@ without a diagnostic, is in the canonical layout (§8), asks only for
 what the compiler provides, with exactly those types; a body is checked
 as one of a program is (§7.22.3); and everything the compiler can
 provide has its file. A file that fails this declares nothing.
+
+7.21.5 **Values written in Entia (X15).** A value of the standard
+library without `intrinsic` is written as in a program; so far that is a
+refinement (§7.23). A program has it as if one of its own files declared
+it: it is checked with the program, its rules are proved where it is
+made, and it is built into the program's code. A file imports it like
+any declaration of the standard library (`use standard {` / `value
+TrimmedNotEmptyString` / `}`), and a program cannot declare a value of
+the same name (`E0200`). A diagnostic about it names its file in the
+program's copy of the library,
+`.entia/libraries/standard/TrimmedNotEmptyString.value.entia`.
 
 7.22 **Generics (decided 2026-12-09, X8).** A function can be
 written for types it does not name: a type parameter stands for the type
@@ -2081,7 +2105,21 @@ In the proofs, the length of a text written in the program is its number
 of characters, and every length is at least 0; nothing else is known of
 the length of a text that comes in.
 
-7.23.8 **Limits of this milestone.** A command cannot give a refinement
+7.23.8 **`trim`.** The standard library declares the function
+`trim(text: String): String`: the text without the spaces, tabs, line
+feeds and carriage returns at its start and its end. Other white space,
+such as a no-break space, stays. Like `length` it is `intrinsic` for now,
+until texts can be cut in Entia itself. A program cannot declare a
+function named `trim` (`E0200`).
+
+In the proofs, the trim of a text written in the program is worked out
+when the program is built. Of every text, three things are known:
+trimming twice is trimming once; the trim is no longer than the text;
+and a text is its own trim or longer than it. Each is a theorem in
+`proofs/Entia/Text/Trim.lean`, about a definition of `trim` that is this
+section.
+
+7.23.9 **Limits of this milestone.** A command cannot give a refinement
 from a literal (`E0900`, construct `refinement in a command`, at the
 literal), as for a value with invariants (§7.19.5). Text outside the program is not checked against a
 refinement yet (PLAN.md X3 (e)).
@@ -2418,7 +2456,7 @@ E5 reserves, with these construct names: `assign key` and `assign owned list` (�
 (§7.14.7), `call in if` and `expression` (a condition on data, §7.14.6),
 and `statement in a constructor` (§7.15.2). W1 reserves `command parameters` (§7.16.1).
 X3 reserves `value with invariants in a command` (§7.19.5). X10 reserves
-`refinement in a command` (§7.23.8). X1 reserves `ordering` (`<`, `<=`, `>`, `>=` on `String`, `Date` and
+`refinement in a command` (§7.23.9). X1 reserves `ordering` (`<`, `<=`, `>`, `>=` on `String`, `Date` and
 `Instant`, §7.17.5). X6 reserves `operator on a list or an option`
 (§7.20.3). X8 reserves `type parameter limited to an entity`, `generic
 operator` and `call of itself with other types` (§7.22).

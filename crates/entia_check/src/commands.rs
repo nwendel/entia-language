@@ -443,7 +443,7 @@ impl<'a> Checker<'a> {
     ) {
         let type_name = expected.name.text.as_str();
         // A refinement's rules are proved, and a command cannot prove yet
-        // (SPEC.md §7.23.8).
+        // (SPEC.md §7.23.9).
         if self
             .declared
             .get(type_name)

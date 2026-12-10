@@ -2078,7 +2078,7 @@ impl Gen<'_> {
             | Expr::Or(..)
             | Expr::Implies(..) => Ty::Bool,
             Expr::Int(_) | Expr::Length(_) => Ty::Int,
-            Expr::Text(_) => Ty::String,
+            Expr::Text(_) | Expr::Trim(_) => Ty::String,
             Expr::Dec(_) => Ty::Decimal,
             Expr::None { of } => Ty::Option(Box::new(of.clone())),
             Expr::Some(inner) => Ty::Option(Box::new(self.expr_ty(function, inner))),
@@ -2338,6 +2338,10 @@ impl Gen<'_> {
             Expr::Length(of) => {
                 self.expr(f, function, lets, of);
                 f.op(I::Call(rt::TEXT_LEN));
+            }
+            Expr::Trim(of) => {
+                self.expr(f, function, lets, of);
+                f.op(I::Call(rt::TEXT_TRIM));
             }
             // The right side is not evaluated when the left side decides.
             Expr::And(left, right) => {

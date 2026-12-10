@@ -23,7 +23,16 @@ What is here:
   once for it (SPEC.md §7.24.4). `Int` and `Decimal` keep their own
   intrinsic ones, which the compiler's tests prove equal to these;
 - the function `length(text: String): Int`, the number of characters
-  (SPEC.md §7.23.7).
+  (SPEC.md §7.23.7);
+- the function `trim(text: String): String`, the text without spaces,
+  tabs and line breaks at its ends (SPEC.md §7.23.8);
+- the value `TrimmedNotEmptyString`, a `String` with at least one
+  character and nothing to trim, the first value written in Entia: a
+  program has it as if it were one of its own files (SPEC.md §7.21.5).
+
+Intrinsic for now: `length` and `trim` are `intrinsic` only because a
+text cannot yet be cut or indexed in Entia. Once it can, they are to be
+rewritten here in Entia, and the intrinsic core gets smaller.
 
 The compiler has a test that these files and what it provides are the
 same, in both directions, and that the body of `<>` is what it makes of

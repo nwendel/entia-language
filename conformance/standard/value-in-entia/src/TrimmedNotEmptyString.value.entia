@@ -1,0 +1,5 @@
+value TrimmedNotEmptyString refines String {
+    invariants {
+        short: length(value) <= 3
+    }
+}

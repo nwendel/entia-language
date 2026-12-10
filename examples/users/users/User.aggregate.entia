@@ -1,0 +1,4 @@
+aggregate User {
+    externalId: ExternalId
+    name: UserName
+}

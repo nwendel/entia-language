@@ -1,0 +1,3 @@
+function spaced(): TrimmedNotEmptyString {
+    return " ok"
+}

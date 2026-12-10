@@ -1,0 +1,3 @@
+function main(): Int {
+    return length(makeName("  Ada Lovelace \n")) * 100 + length(makeName("   "))
+}

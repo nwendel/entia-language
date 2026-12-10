@@ -1,0 +1,5 @@
+value ExternalId refines TrimmedNotEmptyString {
+    invariants {
+        maxLength: length(value) <= 64
+    }
+}

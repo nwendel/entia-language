@@ -299,9 +299,23 @@ pub enum Expr {
     Not(Box<Expr>),
     /// The number of characters of a text (SPEC.md §7.23.7).
     Length(Box<Expr>),
+    /// The text without the white space at its start and end (SPEC.md
+    /// §7.23.8).
+    Trim(Box<Expr>),
     And(Box<Expr>, Box<Expr>),
     Or(Box<Expr>, Box<Expr>),
     Implies(Box<Expr>, Box<Expr>),
+}
+
+/// What `trim` gives (SPEC.md §7.23.8): the text without the spaces,
+/// tabs, line feeds and carriage returns at its start and its end.
+pub fn trim(text: &str) -> String {
+    text.trim_matches(is_trimmed_away).to_string()
+}
+
+/// Whether `trim` takes this character away at an end of a text.
+pub fn is_trimmed_away(c: char) -> bool {
+    matches!(c, ' ' | '\t' | '\n' | '\r')
 }
 
 /// `requires name: expression` (SPEC.md §7.19.2).

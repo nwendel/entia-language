@@ -1,0 +1,3 @@
+function lengths(): Int {
+    return length(cut(" h\u{E9}llo\u{D}\n")) * 1000 + length(cut("\u{A0}x ")) * 100 + length(cut("   ")) * 10 + length(cut(""))
+}
