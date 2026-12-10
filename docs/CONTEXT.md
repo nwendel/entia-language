@@ -1739,6 +1739,51 @@ wrote an `if` that was a statement inside an `else { }` block as `else
 if` and dropped the block's other statements (fixed, with a regression
 test).
 
+## First databases: FileDb and MemoryDb (decided 2026-12-10)
+
+Discussed with Niklas in the thread "Design the first database (FileDb)".
+Design only; nothing built yet, no SPEC section yet.
+
+Decided by Niklas:
+- The first databases are a super simple key-value store that runs in
+  memory (`MemoryDb`) or saves to disk to simulate a database (`FileDb`).
+  Only get by id and get all of one aggregate; querying comes later.
+- FileDb first, "since i can look at the db and see the json", and in
+  **a single file** to start with.
+- **No shared `Db` abstraction.** The code names the store as its own
+  effect, `uses { FileDb }` or `uses { MemoryDb }` ("i highly doubt there
+  will be the same abstractions over these"). This replaces the `Db.insert`
+  / `Db.delete` spelling used so far for these stores: `FileDb.insert(x)`.
+- **Getting a missing id is a failure**: `FileDb.get(id)` with an id that
+  is not there fails the command (`NotFound`) and nothing is saved.
+- **Get all reads its type from the `let`**: `let orders: List<Order> :=
+  FileDb.all()`. Niklas: "i don't like types used as regular arguments,
+  that is confusing", so no `FileDb.all(Order)`.
+
+```
+command confirmOrder(id: Identity<Order>) {
+    uses {
+        FileDb
+    }
+
+    let order := FileDb.get(id)
+    order.confirm()
+}
+```
+
+Claude's choices (mechanics, change freely): the file is one pretty-printed
+`db.json` in the program folder, an object per aggregate keyed by id
+(`{ "Order": { "Order/1": { ... } } }`, the shape of the W1 run result);
+it is written only when the whole command succeeds; changes to an
+aggregate after `get` are saved at the end of the command with no
+explicit update (change tracking, as in "Persistence"); inserting gives
+the next `Aggregate/n` id; deleting stays `FileDb.delete(Deleted<T>)`
+through a deletion; `FileDb.exists(id): Bool` for a program that wants its
+own message; an `Identity<Order>` command parameter is written as
+`"Order/1"` on the command line and checked at the boundary; MemoryDb has
+the same operations and starts empty each run (what tests use). Both
+effects support the `console` kind for now (SPEC §13.4).
+
 ## Client model
 
 - Elm's architecture, not its syntax or purity: per-screen model, closed
@@ -1789,51 +1834,6 @@ test).
 - Declarations are compile/cache units (content-hashed artifacts); groups are
   compile-time constructs only; the deployable is the link unit — one fused
   core module (component-model boundaries are shared-nothing/copy, so they
-## First databases: FileDb and MemoryDb (decided 2026-12-10)
-
-Discussed with Niklas in the thread "Design the first database (FileDb)".
-Design only; nothing built yet, no SPEC section yet.
-
-Decided by Niklas:
-- The first databases are a super simple key-value store that runs in
-  memory (`MemoryDb`) or saves to disk to simulate a database (`FileDb`).
-  Only get by id and get all of one aggregate; querying comes later.
-- FileDb first, "since i can look at the db and see the json", and in
-  **a single file** to start with.
-- **No shared `Db` abstraction.** The code names the store as its own
-  effect, `uses { FileDb }` or `uses { MemoryDb }` ("i highly doubt there
-  will be the same abstractions over these"). This replaces the `Db.insert`
-  / `Db.delete` spelling used so far for these stores: `FileDb.insert(x)`.
-- **Getting a missing id is a failure**: `FileDb.get(id)` with an id that
-  is not there fails the command (`NotFound`) and nothing is saved.
-- **Get all reads its type from the `let`**: `let orders: List<Order> :=
-  FileDb.all()`. Niklas: "i don't like types used as regular arguments,
-  that is confusing", so no `FileDb.all(Order)`.
-
-```
-command confirmOrder(id: Identity<Order>) {
-    uses {
-        FileDb
-    }
-
-    let order := FileDb.get(id)
-    order.confirm()
-}
-```
-
-Claude's choices (mechanics, change freely): the file is one pretty-printed
-`db.json` in the program folder, an object per aggregate keyed by id
-(`{ "Order": { "Order/1": { ... } } }`, the shape of the W1 run result);
-it is written only when the whole command succeeds; changes to an
-aggregate after `get` are saved at the end of the command with no
-explicit update (change tracking, as in "Persistence"); inserting gives
-the next `Aggregate/n` id; deleting stays `FileDb.delete(Deleted<T>)`
-through a deletion; `FileDb.exists(id): Bool` for a program that wants its
-own message; an `Identity<Order>` command parameter is written as
-`"Order/1"` on the command line and checked at the boundary; MemoryDb has
-the same operations and starts empty each run (what tests use). Both
-effects support the `console` kind for now (SPEC §13.4).
-
   exist only where that is already the declared semantics: between deployables
   (wire/events) and around untrusted per-customer modules).
 - Client: model/update/view logic in WASM; fixed thin JS runtime (evolved
