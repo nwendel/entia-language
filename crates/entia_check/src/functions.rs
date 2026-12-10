@@ -267,6 +267,61 @@ pub(crate) fn ty_text(ty: &Ty) -> String {
 
 /// A literal, `none`, a `[ ]` list, or arithmetic on only such: its type
 /// is said by its place (SPEC.md §7.17.5).
+/// Whether `found` fits `target` as it is: they are the same, or `found`
+/// is a refinement of it, also inside a `List` or an `Option` (SPEC.md
+/// §7.23.3).
+fn widens(found: &Ty, target: &Ty) -> bool {
+    found == target
+        || match (found, target) {
+            (Ty::Refined { base, .. }, _) => widens(base, target),
+            (Ty::List(a), Ty::List(b)) | (Ty::Option(a), Ty::Option(b)) => widens(a, b),
+            _ => false,
+        }
+}
+
+/// Two refinements of one base where neither refines the other
+/// (siblings, SPEC.md §7.23.3), also inside a `List` or an `Option`.
+struct Siblings {
+    found: Ty,
+    expected: Ty,
+    base: Ty,
+}
+
+/// `Some` when `found` and `expected` are siblings: they and the nearest
+/// base they share.
+fn siblings(found: &Ty, expected: &Ty) -> Option<Siblings> {
+    match (found, expected) {
+        (Ty::List(a), Ty::List(b)) | (Ty::Option(a), Ty::Option(b)) => siblings(a, b),
+        (a, b) if widens(a, b) || widens(b, a) || a.erased() != b.erased() => None,
+        (a, b) => {
+            let mut up = a;
+            while let Ty::Refined { base, .. } = up {
+                if widens(b, base) {
+                    return Some(Siblings {
+                        found: a.clone(),
+                        expected: b.clone(),
+                        base: (**base).clone(),
+                    });
+                }
+                up = base;
+            }
+            None
+        }
+    }
+}
+
+/// What a diagnostic adds for siblings: they do not mix, and how to mix
+/// them on purpose.
+fn sibling_note(s: &Siblings) -> String {
+    let base = ty_text(&s.base);
+    format!(
+        "; `{}` and `{}` are different refinements of `{base}`, and neither refines the \
+         other; to use one as the other, pass it to a parameter of type `{base}`",
+        ty_text(&s.found),
+        ty_text(&s.expected),
+    )
+}
+
 fn flexible(e: &ValueExpr) -> bool {
     match &e.kind {
         ValueExprKind::Integer(_)
@@ -420,20 +475,17 @@ impl<'a> Checker<'a> {
     /// its base does, also inside a `List` or an `Option`; a base becomes
     /// a refinement where its rules are proved.
     fn narrowing(&self, found: &Ty, target: &Ty) -> Option<Vec<usize>> {
-        fn widens(found: &Ty, target: &Ty) -> bool {
-            found == target
-                || match (found, target) {
-                    (Ty::Refined { base, .. }, _) => widens(base, target),
-                    (Ty::List(a), Ty::List(b)) | (Ty::Option(a), Ty::Option(b)) => widens(a, b),
-                    _ => false,
-                }
-        }
         if widens(found, target) {
             return Some(Vec::new());
         }
         let Ty::Refined { name, base } = target else {
             return None;
         };
+        // A refinement becomes another only along one chain: a sibling
+        // does not fit through the base they share (SPEC.md §7.23.3).
+        if matches!(found, Ty::Refined { .. }) && !widens(target, found) {
+            return None;
+        }
         let mut steps = self.narrowing(found, base)?;
         steps.push(self.refinement_index(name));
         Some(steps)
@@ -2207,10 +2259,45 @@ impl<'a> Checker<'a> {
                 _ => break,
             }
         }
+        let sibling = siblings(found, expected).map(|s| sibling_note(&s));
         let expected = format!("`{}`", ty_text(expected));
-        let found = format!("`{}`", ty_text(found));
+        let found = format!("`{}`{}", ty_text(found), sibling.unwrap_or_default());
         self.type_mismatch(scope, e, &expected, &found);
         Typed::failed()
+    }
+
+    /// `=`, `<>` or a comparison of two different refinements of one base
+    /// (SPEC.md §7.23.4): reported, and `Bool` without a typed form.
+    /// `None` for any other expression.
+    fn siblings_compared(
+        &mut self,
+        cx: &Cx<'_, 'a>,
+        scope: &Scope<'_>,
+        e: &ValueExpr,
+    ) -> Option<Typed> {
+        let ValueExprKind::Binary {
+            op:
+                BinaryOp::Equal
+                | BinaryOp::NotEqual
+                | BinaryOp::Less
+                | BinaryOp::LessEqual
+                | BinaryOp::Greater
+                | BinaryOp::GreaterEqual,
+            left,
+            right,
+            ..
+        } = &e.kind
+        else {
+            return None;
+        };
+        let (a, b) = (self.peek(cx, scope, left)?, self.peek(cx, scope, right)?);
+        let s = siblings(&b, &a)?;
+        self.infer(cx, scope, left, false);
+        self.infer(cx, scope, right, false);
+        let expected = format!("`{}` or what it refines", ty_text(&a));
+        let found = format!("`{}`{}", ty_text(&b), sibling_note(&s));
+        self.type_mismatch(scope, right, &expected, &found);
+        Some(Typed::of(Ty::Bool, None))
     }
 
     /// Checks an expression and gives its type and typed form.
@@ -2237,6 +2324,9 @@ impl<'a> Checker<'a> {
 
     /// An expression where its place says its type.
     fn check(&mut self, cx: &Cx<'_, 'a>, scope: &Scope<'_>, e: &ValueExpr, expected: &Ty) -> Typed {
+        if let Some(typed) = self.siblings_compared(cx, scope, e) {
+            return self.coerce(scope, e, typed, expected);
+        }
         if let Some((symbol, span, operands)) = operator_use(e)
             && let Some(template) = self.shape_template(cx, scope, symbol, &operands)
         {
@@ -2784,6 +2874,9 @@ impl<'a> Checker<'a> {
     /// would have said it, but that was reported already, so a literal that
     /// needs it is not reported.
     fn infer(&mut self, cx: &Cx<'_, 'a>, scope: &Scope<'_>, e: &ValueExpr, quiet: bool) -> Typed {
+        if let Some(typed) = self.siblings_compared(cx, scope, e) {
+            return typed;
+        }
         if let Some((symbol, span, operands)) = operator_use(e) {
             // What is written once for a shape, then what a type
             // parameter's shape asks for (SPEC.md §7.24.3, §7.24.4).

@@ -1,0 +1,3 @@
+function demo(): Bool {
+    return sameText(fromId("anna"), "anna") and fewer(2, 5)
+}

@@ -1,0 +1,3 @@
+function asText(text: TrimmedNotEmptyString): TrimmedNotEmptyString {
+    return text
+}

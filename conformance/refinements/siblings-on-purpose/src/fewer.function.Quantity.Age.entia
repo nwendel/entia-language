@@ -1,0 +1,3 @@
+function fewer(quantity: Quantity, age: Age): Bool {
+    return quantity < years(age) and quantity + age > 0
+}

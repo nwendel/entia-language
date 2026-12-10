@@ -1,0 +1,47 @@
+{
+  "milestone": "X16",
+  "spec": [
+    "7.23.3",
+    "7.23.4"
+  ],
+  "description": "Two refinements of one base where neither refines the other (siblings) do not mix: not as a result, not inside a list, not through a type parameter, and not in `=`, `<>` or `<`. Each is `E0226`, naming the base they share.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0226",
+      "file": "asName.function.ExternalId.entia",
+      "line": 2,
+      "column": 12
+    },
+    {
+      "code": "E0226",
+      "file": "differ.function.UserName.ExternalId.entia",
+      "line": 2,
+      "column": 20
+    },
+    {
+      "code": "E0226",
+      "file": "fewer.function.Quantity.Age.entia",
+      "line": 2,
+      "column": 23
+    },
+    {
+      "code": "E0226",
+      "file": "names.function.List.entia",
+      "line": 2,
+      "column": 12
+    },
+    {
+      "code": "E0226",
+      "file": "oldest.function.Quantity.Age.entia",
+      "line": 2,
+      "column": 30
+    },
+    {
+      "code": "E0226",
+      "file": "same.function.UserName.ExternalId.entia",
+      "line": 2,
+      "column": 19
+    }
+  ]
+}

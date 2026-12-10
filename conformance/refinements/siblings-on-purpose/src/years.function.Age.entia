@@ -1,0 +1,3 @@
+function years(age: Age): Int {
+    return age
+}

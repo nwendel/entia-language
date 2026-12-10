@@ -1,0 +1,3 @@
+function same(name: UserName, id: ExternalId): Bool {
+    return name = id
+}

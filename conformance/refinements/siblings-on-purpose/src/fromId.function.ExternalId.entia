@@ -1,0 +1,7 @@
+function fromId(id: ExternalId): UserName {
+    requires {
+        short: length(id) <= 100
+    }
+
+    return asText(id)
+}

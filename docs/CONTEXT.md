@@ -1497,6 +1497,24 @@ Claude's picks (mechanics, each cheap to change):
 - `length` counts Unicode characters. The prover treats it as a function
   of the text that is at least 0 and known for texts written in the
   program.
+- **Siblings do not mix (decided 2026-12-10, Niklas, option B of thread
+  "Compare sibling refinements").** Two refinements that share a base but
+  neither refines the other (`UserName` and `ExternalId`, both
+  `refines TrimmedNotEmptyString`) are different types, also when neither
+  adds a rule. Before, a sibling fit through the shared base: `name = id`
+  and `name < id` compiled, and an `ExternalId` passed as a `UserName`
+  with nothing to prove. That is sound but hides the mix-ups refinements
+  exist to catch. Now a sibling does not fit the other (`E0226`, naming the
+  shared base), and `=`, `<>`, `<`, `<=`, `>`, `>=` of siblings are
+  `E0226`. Up and down one chain is unchanged (`UserName` with
+  `TrimmedNotEmptyString` or `String`). On purpose: pass it to a
+  parameter of the shared base (`sameText(a: TrimmedNotEmptyString, b:
+  TrimmedNotEmptyString)`). A shorter way: Niklas picked a typed `let
+  other: TrimmedNotEmptyString := id` over `id as TrimmedNotEmptyString`
+  ("i expect this to be rare anyway"); it comes next, as its own
+  milestone. Arithmetic of siblings stays allowed (`net + tax`). Generic calls
+  already behaved this way (`largest(quantity, age)` binds `Item` to the
+  first and rejects the second).
 
 ### `TrimmedNotEmptyString` and `trim` (decided and built 2026-12-10, X15)
 

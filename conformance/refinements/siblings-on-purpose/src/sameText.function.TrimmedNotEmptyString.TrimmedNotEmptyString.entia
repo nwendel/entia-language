@@ -1,0 +1,3 @@
+function sameText(a: TrimmedNotEmptyString, b: TrimmedNotEmptyString): Bool {
+    return a = b
+}

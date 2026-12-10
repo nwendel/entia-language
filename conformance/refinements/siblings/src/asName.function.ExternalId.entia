@@ -1,0 +1,3 @@
+function asName(id: ExternalId): UserName {
+    return id
+}

@@ -2038,8 +2038,10 @@ shape, an entity or an aggregate as the base is `E0260
 invalid-refinement`, at the base; a field in a refinement is `E0260` at
 the field: a refinement has no fields of its own. Refinements that refine
 each other in a cycle, also through the fields of a value, are `E0208`
-(§5.3). The `invariants` block is optional; a refinement without it is
-another name for its base.
+(§5.3). The `invariants` block is optional; a refinement without it
+holds the same values as its base, but is still a type of its own
+(§7.23.3): `value UserName refines TrimmedNotEmptyString { }` and
+`value ExternalId refines TrimmedNotEmptyString { }` do not mix.
 
 7.23.2 **Rules.** The rules of a refinement are written as the
 invariants of a value (§7.19.1); their only name is `value`, the value
@@ -2054,7 +2056,7 @@ its type (§7.17.5):
 
 - a refinement fits wherever its base fits, as it is, also inside a
   `List` or an `Option` (`List<PositiveInt>` fits `List<Int>`);
-- an expression of the base type, or of a type that fits the base, fits
+- an expression of the base type, or of a type the base refines, fits
   where the refinement is expected, and that place is an **obligation**
   (§7.19.3): every own rule of each refinement between the type found and
   the refinement, of the value there. A literal and built-in arithmetic
@@ -2069,6 +2071,23 @@ its type (§7.17.5):
 - `.field` of a refinement of a value reads the base's field; a refinement
   of a value fits a shape as its base does (§7.18.3).
 
+**Siblings.** Two refinements are **siblings** when neither refines the
+other, directly or through refinements between them, though they share a
+base. A sibling never fits where the other is expected, also inside a
+`List` or an `Option`, and not through the base they share: that is
+`E0226`, at the expression, naming the nearest shared base. Where a type
+parameter stands for one, the other does not fit it either (§7.22). To
+use one as the other on purpose, pass it to a parameter of the shared
+base: both fit there, and what such a function returns fits the other as
+any base does, as an obligation of the other's rules:
+
+```entia
+function sameText(a: TrimmedNotEmptyString, b: TrimmedNotEmptyString): Bool {
+    return a = b
+}
+// sameText(name, id) of a `UserName` and an `ExternalId`
+```
+
 An obligation of a refinement that can be false is `E0310`, naming the
 rule and the refinement (`the invariant isPositive of PositiveInt does
 not hold here when n = 0`), at the expression; one neither proved nor
@@ -2079,7 +2098,11 @@ operator or of an operator of the program (§7.20.4) is matched as its
 base, and the result has the operator's result type: `n + n` of two
 `PositiveInt` is an `Int`, which becomes a `PositiveInt` only where the
 place asks for one and the obligation is proved. For `=`, `<>` and a
-comparison, the other side is read as the base. An operator with a
+comparison, the other side is read as the base, but two siblings
+(§7.23.3) are not compared: `name = id` of a `UserName` and an
+`ExternalId` is `E0226`, at the right side, as is `<>`, `<`, `<=`, `>`
+or `>=` of two siblings. Arithmetic of siblings is not limited: `net +
+tax` of two refinements of `Decimal` is a `Decimal`. An operator with a
 refinement as a parameter type is `E0254`, at the type.
 
 7.23.5 **What is known.** In the proofs of §7.19.3 a parameter, a field

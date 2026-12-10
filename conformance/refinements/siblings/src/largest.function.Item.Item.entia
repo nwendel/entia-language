@@ -1,0 +1,6 @@
+function largest<Item: Ordered>(a: Item, b: Item): Item {
+    if a >= b {
+        return a
+    }
+    return b
+}

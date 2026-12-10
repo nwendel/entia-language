@@ -1,0 +1,3 @@
+function names(ids: List<ExternalId>): List<UserName> {
+    return ids
+}

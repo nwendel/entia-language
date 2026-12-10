@@ -1,0 +1,5 @@
+value UserName refines TrimmedNotEmptyString {
+    invariants {
+        maxLength: length(value) <= 100
+    }
+}

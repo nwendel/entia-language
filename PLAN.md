@@ -505,6 +505,14 @@ yet; one milestone each:
       `.entia/libraries/standard/...`). 4 conformance cases, examples/users.
       Open: a command giving a refinement from a literal (X3 (d));
       rewrite `length`/`trim` in Entia once text can be cut and indexed.
+- [x] X16 Sibling refinements do not mix (decided and built 2026-12-10;
+      SPEC §7.23.1, §7.23.3, §7.23.4, CONTEXT "Refinements"): two
+      refinements of one base where neither refines the other are not
+      assigned to each other, also inside a `List` or an `Option`, and
+      not compared with `=`, `<>`, `<`, `<=`, `>`, `>=` (`E0226`, naming
+      the shared base). Mixed on purpose through a parameter of the
+      base. 2 conformance cases. Next: a typed `let x: T := e` (Niklas's
+      pick over `as`).
 - [ ] X11 (future, not scheduled) Choices: `value PaymentMethod is Card
       or Invoice or Swish`, branched with `when payment is Card { } else
       when ...`, every case proved handled; a choice can be a field type

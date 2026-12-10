@@ -1,0 +1,3 @@
+function oldest(quantity: Quantity, age: Age): Int {
+    return largest(quantity, age)
+}

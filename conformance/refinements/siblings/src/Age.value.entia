@@ -1,0 +1,2 @@
+value Age refines Int {
+}
