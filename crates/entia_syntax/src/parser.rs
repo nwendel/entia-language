@@ -951,6 +951,11 @@ impl Parser<'_> {
             self.bump();
             type_ref(self);
         }
+        // `shape Ordered<Item: Type>`: the type parameter that stands for
+        // the type that fits the shape (SPEC.md §7.24.1).
+        if kind == SyntaxKind::ShapeDecl {
+            self.type_parameters();
+        }
         // Resume normal mode for the body.
         if let Some(scope) = self.scopes.last_mut() {
             scope.failed = false;
@@ -1462,8 +1467,9 @@ fn shape_member(p: &mut Parser<'_>) -> SyntaxKind {
     }
 }
 
-/// `operator "<"(a: Self, b: Self): Bool` or `function name(of: Self):
-/// Type`: what a shape asks for, without a body (SPEC.md §7.24.1).
+/// `operator "<"(a: Item, b: Item): Bool` or `function name(of: Item):
+/// Type`, `Item` the shape's type parameter: what a shape asks for,
+/// without a body (SPEC.md §7.24.1).
 fn shape_signature(p: &mut Parser<'_>) -> SyntaxKind {
     if p.at_marker("operator") {
         p.bump(); // operator

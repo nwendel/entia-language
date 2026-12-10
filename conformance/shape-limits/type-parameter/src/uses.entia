@@ -1,0 +1,5 @@
+use standard {
+    value Bool
+    value Int
+    type List
+}

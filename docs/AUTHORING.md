@@ -572,8 +572,8 @@ A shape can also ask for operators and functions (SPEC.md §7.24), and
 then it is the limit of a type parameter:
 
 ```entia
-shape Ordered {
-    operator "<"(a: Self, b: Self): Bool
+shape Ordered<Item: Type> {
+    operator "<"(a: Item, b: Item): Bool
 }
 
 function largest<Item: Ordered>(a: Item, b: Item): Item {
@@ -589,15 +589,17 @@ function largest<Item: Ordered>(a: Item, b: Item): Item {
 - A value with `<` gets `>`, `<=` and `>=` for free. Declare one of them
   yourself only for a reason such as speed: it is then proved to give
   the same (`E0310` when it does not).
-- `Self` is the type that fits. Each operator or function in a shape
-  takes at least one `Self` (`E0261`).
+- `<Item: Type>` after the name stands for the type that fits; write the
+  limit, as for a function. Each operator or function in a shape takes
+  at least one `Item` (`E0261`), and a shape that asks for something
+  without it is `E0261` too.
 - Such a shape is only a limit: `function f(x: Ordered)` is `E0250`.
 - An operator that has `requires` does not fit a shape.
 - A type that does not fit is `E0226` at the call, saying what it lacks.
 - Several functions may share a name, one per parameter type, each in a
   file named after it: `describe.function.Money.entia`,
   `describe.function.Int.entia`. A
-  shape can then ask for `function describe(of: Self): String`.
+  shape `Described<Item: Type>` can then ask for `function describe(of: Item): String`.
 - See `examples/ordered`.
 
 ## Shapes: a function for anything with these fields

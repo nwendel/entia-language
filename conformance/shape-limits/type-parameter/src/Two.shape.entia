@@ -1,0 +1,3 @@
+shape Two<Item: Type, Other: Type> {
+    operator "<"(a: Item, b: Item): Bool
+}

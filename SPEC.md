@@ -166,7 +166,7 @@ shape (`operator ">"(Item, Item)`, §7.24.4) is the one picked where a
 type has no operator of its own. An operator that a type parameter's
 limit asks for needs no import (§7.24.3). Literals (`1`, `2.50`, `"text"`,
 `true`, `none`, `[...]`, and `-` before a number) and the words of the
-language (`if`, `for each`, `is`, the limits `Type` and `Value`, `Self`)
+language (`if`, `for each`, `is`, the limits `Type` and `Value`)
 need no import. There is no renaming.
 
 1.5.4 **Checks.**
@@ -298,7 +298,8 @@ value_decl    = "value" UpperName [ "refines" type ]           (* refines: X10, 
 value_member  = field
               | "invariants" "{" value_rule NL { value_rule NL } "}" ;  (* X3, §7.19.1 *)
 value_rule    = lowerName ":" expression ;
-shape_decl    = "shape" UpperName "{" { shape_member NL } "}" ;
+shape_decl    = "shape" UpperName [ type_parameters ]   (* type_parameters: §7.24.1 *)
+                "{" { shape_member NL } "}" ;
 shape_member  = field
               | "operator" String params ":" type                (* X12, §7.24.1 *)
               | "function" lowerName params ":" type ;           (* X12, §7.24.1 *)
@@ -2133,8 +2134,8 @@ function can use them on a type it does not name.
 
 ```entia
 // standard/Ordered.shape.entia
-shape Ordered {
-    operator "<"(a: Self, b: Self): Bool
+shape Ordered<Item: Type> {
+    operator "<"(a: Item, b: Item): Bool
 }
 
 // largest.entia
@@ -2151,13 +2152,32 @@ program that declares `operator "<"`. Nothing is declared on the type.
 
 7.24.1 **What a shape asks for.** A member of a shape is a field
 (§7.18.1), `operator "op"(params): Type`, or `function name(params):
-Type`; the last two have no body (`E0100` at a `{`). In their types
-`Self` is the type that fits; `Self` is a word only there, and only as a
-whole type (`List<Self>` is `E0900`, construct `Self inside another
-type`). The operator is one of §7.20.1 (`E0253`), with its number of
-operands (§7.20.3, `E0254`). At least one parameter is `Self`: otherwise
-`E0261 without-self`, at the quoted operator or the name. The other
-types follow §5.2.
+Type`; the last two have no body (`E0100` at a `{`). The operator is one
+of §7.20.1 (`E0253`), with its number of operands (§7.20.3, `E0254`).
+
+A shape that asks for an operator or a function names the type that fits
+it as a type parameter, written after its name as for a function
+(§7.22.1), its limit always written: `shape Ordered<Item: Type>` (Niklas,
+decided 2026-12-10; there is no special word for it). Without one it is
+`E0261 without-type-parameter`, at the name of the shape. So:
+
+- It has one type parameter: a second is `E0900`, construct `shape with
+  several type parameters`, at the second.
+- Its limit is `Type` or `Value` (as of X8 the two allow the same types,
+  §7.22.1). `Entity` and `Aggregate` are `E0900`, construct `type
+  parameter limited to an entity`; a shape is `E0900`, construct `shape
+  limited by a shape`; any other limit is `E0257`; each at the limit.
+- Its name follows §7.22.2 (`E0200`, at the name). It is known only in
+  the types of what the shape asks for, and only as a whole type
+  (`List<Item>` is `E0900`, construct `type parameter of a shape inside
+  another type`); in a field it is an unknown type.
+- Each operator and function the shape asks for has at least one
+  parameter of that type: otherwise `E0261`, at the quoted operator or the
+  name.
+- A shape with only fields has no type parameter: one is `E0258`, at its
+  name.
+
+The other types follow §5.2.
 
 7.24.2 **Only a limit.** A shape that asks for an operator or a
 function, and every shape of the standard library, is not the type of a
@@ -2169,8 +2189,8 @@ cannot declare a shape named like one of the standard library (`E0200`).
 7.24.3 **What fits, and what the body may do.** A type fits a shape when
 
 - it has every field of the shape, as in §7.18.3;
-- for every operator the shape asks for, with the type in place of
-  `Self`: the operator exists for those operand types (declared by the
+- for every operator the shape asks for, with the type in place of the
+  shape's type parameter: the operator exists for those operand types (declared by the
   program, declared by the standard library, or written once for a shape
   the type fits, §7.24.4), gives exactly the result type asked for, and
   states no `requires`;
@@ -2630,7 +2650,7 @@ usage or I/O errors.
 | E0257 | unknown-limit | 7.22.1 | X8 |
 | E0258 | type-parameter-not-in-parameters | 7.22.2 | X8 |
 | E0260 | invalid-refinement | 7.23.1 | X10 |
-| E0261 | without-self | 7.24.1 | X12 |
+| E0261 | without-type-parameter | 7.24.1 | X12 |
 | E0262 | not-imported | 1.5.4 | X13 |
 | E0263 | unused-import | 1.5.4 | X13 |
 | E0264 | unknown-import | 1.5.4 | X13 |

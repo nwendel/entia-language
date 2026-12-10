@@ -1,5 +1,5 @@
-shape NamedThing {
+shape NamedThing<Thing: Type> {
     name: String
 
-    function describe(of: Self): String
+    function describe(of: Thing): String
 }

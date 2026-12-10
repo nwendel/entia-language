@@ -183,6 +183,9 @@ pub struct Decl {
     pub refines: Option<TypeRef>,
     /// The operators and functions a shape asks for (SPEC.md §7.24.1).
     pub signatures: Vec<ShapeSignature>,
+    /// `<Item: Type>` after the name of a shape: what stands for the type
+    /// that fits it (SPEC.md §7.24.1).
+    pub type_parameters: Vec<TypeParameter>,
     /// Some member had a syntax error and was dropped.
     pub has_broken_members: bool,
 }
@@ -895,9 +898,9 @@ impl Statement {
     }
 }
 
-/// `operator "<"(a: Self, b: Self): Bool` or `function name(of: Self):
-/// Type` in a shape (SPEC.md §7.24.1). `Self` stands for the type that
-/// fits the shape.
+/// `operator "<"(a: Item, b: Item): Bool` or `function name(of: Item):
+/// Type` in a shape (SPEC.md §7.24.1). `Item`, the shape's type
+/// parameter, stands for the type that fits the shape.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ShapeSignature {
     /// `true` for an operator.
@@ -1251,8 +1254,13 @@ impl Lower<'_> {
                 .find(|n| n.kind() == SyntaxKind::Type)
                 .and_then(|n| self.type_ref(&n)),
             signatures: Vec::new(),
+            type_parameters: Vec::new(),
             has_broken_members: false,
         };
+        match self.type_parameters(node) {
+            Some(type_parameters) => decl.type_parameters = type_parameters,
+            None => decl.has_broken_members = true,
+        }
         // The rules of an `invariants` block are members like the others.
         let members = node.children().flat_map(|child| {
             if child.kind() == SyntaxKind::Invariants {
@@ -1418,6 +1426,7 @@ impl Lower<'_> {
                                 value_invariants: Vec::new(),
                                 refines: None,
                                 signatures: Vec::new(),
+                                type_parameters: Vec::new(),
                                 has_broken_members: false,
                             },
                             name,

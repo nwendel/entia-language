@@ -1,0 +1,3 @@
+shape Loose<Item: Thing> {
+    operator "<"(a: Item, b: Item): Bool
+}

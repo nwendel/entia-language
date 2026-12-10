@@ -1,0 +1,3 @@
+shape Named<Item: Type> {
+    name: Int
+}

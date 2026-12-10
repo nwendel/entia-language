@@ -1167,6 +1167,10 @@ value Money {
         let expected = "shape Named {\n    name: String\n}\n";
         assert_eq!(fmt("shape  Named{name:String}"), expected);
         assert_eq!(fmt("shape Nothing {}"), "shape Nothing {\n}\n");
+        assert_eq!(
+            fmt("shape Ordered <Item:Type>{operator \"<\"(a:Item,b:Item):Bool}"),
+            "shape Ordered<Item: Type> {\n    operator \"<\"(a: Item, b: Item): Bool\n}\n"
+        );
     }
 
     #[test]

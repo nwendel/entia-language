@@ -42,9 +42,10 @@ pub enum SyntaxKind {
     // Nodes.
     SourceFile,
     ValueDecl,
-    /// `shape Name { fields }` (SPEC.md §7.18).
+    /// `shape Name { fields }` (SPEC.md §7.18), or `shape Name<Item:
+    /// Type> { ... }` (§7.24.1).
     ShapeDecl,
-    /// `operator "<"(a: Self, b: Self): Bool` or `function name(of: Self):
+    /// `operator "<"(a: Item, b: Item): Bool` or `function name(of: Item):
     /// Type` in a shape (SPEC.md §7.24.1).
     ShapeSignature,
     AggregateDecl,

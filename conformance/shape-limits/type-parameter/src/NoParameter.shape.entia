@@ -1,0 +1,3 @@
+shape NoParameter {
+    operator "<"(a: Int, b: Int): Bool
+}

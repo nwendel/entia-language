@@ -1394,7 +1394,7 @@ taken as yes to both the step and the brackets. Claude's picks:
 functions (SPEC §7.24, `examples/ordered`). Decided by Niklas:
 
 - **A shape may list operators and functions**, like an interface:
-  `shape Ordered { operator "<"(a: Self, b: Self): Bool }`. Any type
+  `shape Ordered<Item: Type> { operator "<"(a: Item, b: Item): Bool }`. Any type
   with `<` fits; nothing is declared on the type. He chose this over
   naming the operator in the limit (`<Item: Value with "<">`).
 - **A shape is a limit of a type parameter**: `<Item: Ordered>`.
@@ -1405,12 +1405,12 @@ functions (SPEC §7.24, `examples/ordered`). Decided by Niklas:
   for that type and is proved to give what the one in `standard` gives.
 - **Functions may share a name**, each for other parameter types, the
   file named after them (his pick on a card), so that a shape can ask
-  for `function describe(of: Self): String`. The files are now named
+  for `function describe(of: Item): String`. The files are now named
   `describe.function.Money.entia` (see "File names" below).
 
 Claude's picks:
 
-- `Self` only as a whole type; at least one parameter is `Self`.
+- The type parameter only as a whole type; at least one parameter is of it.
 - A shape that asks for something is only a limit, never a parameter
   type: there the function would have to find the operator at run time.
 - An operator with `requires` does not fit (the shape cannot state the
@@ -1423,8 +1423,20 @@ Claude's picks:
 - A generic function limited by a shape is proved for each use, not for
   all types.
 - Not done: operators with type parameters in a program (`E0900`);
-  shapes with type parameters; `Self` inside `List<...>`; rules in
+  shapes with several type parameters; one inside `List<...>`; rules in
   shapes.
+
+**No `Self` in shapes (decided 2026-12-10, Niklas).** A shape names the
+type that fits it as a type parameter, like a generic function, with its
+limit written: `shape Ordered<Item: Type> { operator "<"(a: Item, b:
+Item): Bool }`. `Self` is gone, with no migration. Asked why it was not
+so from the start: `Self` was borrowed from Rust and Swift traits as a
+shortcut; the explicit type parameter reads like the rest of the
+language and leaves room for shapes over several types. Claude's picks:
+exactly one type parameter (a second is `E0900`); its limit `Type` or
+`Value` (a shape as its limit is `E0900`); a shape that asks for
+something without one is `E0261 without-type-parameter` at its name; a
+shape with only fields has none (`E0258`).
 
 ### Refinements: `refines` (decided 2026-12-09, implemented in X10)
 

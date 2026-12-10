@@ -1,0 +1,3 @@
+shape Inside<Item: Type> {
+    function all(of: Item, more: List<Item>): Bool
+}

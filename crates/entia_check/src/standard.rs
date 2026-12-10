@@ -110,7 +110,7 @@ pub enum Kind {
     /// String { ... }`. A program has it as if one of its own files
     /// declared it ([`program_files`], SPEC.md §7.21.5).
     Value,
-    /// `shape Ordered { operator "<"(a: Self, b: Self): Bool }`: what a
+    /// `shape Ordered<Item: Type> { operator "<"(a: Item, b: Item): Bool }`: what a
     /// type must have to fit (SPEC.md §7.24).
     Shape(Box<Decl>),
     /// `operator ">"<Item: Ordered>(a: Item, b: Item): Bool { ... }`: for

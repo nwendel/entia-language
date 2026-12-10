@@ -405,7 +405,7 @@ yet; one milestone each:
       `entia check standard` still treats the folder as a program; (d)
       numbered X11 because a parallel thread took X10 (refinements).
 - [x] X12 Shapes that ask for operators and functions (2026-12-09; SPEC
-      §7.24): `shape Ordered { operator "<"(a: Self, b: Self): Bool }`;
+      §7.24): `shape Ordered<Item: Type> { operator "<"(a: Item, b: Item): Bool }`;
       a shape is a limit of a type parameter (`<Item: Ordered>`), any
       type with what it asks for fits; `standard` has `Ordered` and
       writes `>`, `<=`, `>=` once for it; a type's own operator wins and
@@ -414,12 +414,13 @@ yet; one milestone each:
       functions that share a name by parameter types
       (then `describe.Money.entia`, now `describe.function.Money.entia`). All in the checker and the prover:
       nothing new reaches Core, no new Lean obligation. `E0261
-      without-self`. 6 conformance cases (`shape-limits`),
+      without-type-parameter` (named `without-self` until `Self` was
+      removed, 2026-12-10). 6 conformance cases (`shape-limits`),
       `examples/ordered`. Open: (a) an operator with `requires` does not
       fit a shape (shapes cannot state rules); (b) operators with type
       parameters in a program; (c) a generic function limited by a shape
-      is proved for each use only; (d) `Self` inside another type,
-      shapes with type parameters; (e) file names move to
+      is proved for each use only; (d) the type parameter inside another type,
+      shapes with several type parameters; (e) file names move to
       `name.concept.types.entia` in a separate piece of work; (f)
       numbered X12 because X9 is parked and X10, X11 are taken.
 - [x] X13 Imports (2026-12-09; SPEC §1.5, CONTEXT "Imports"): nothing is

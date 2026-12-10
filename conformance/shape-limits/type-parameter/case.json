@@ -1,0 +1,17 @@
+{
+  "milestone": "X12",
+  "spec": [
+    "7.24.1"
+  ],
+  "description": "A shape that asks for an operator or a function names the type that fits it as one type parameter with its limit written, `shape Ordered<Item: Type>`: without one it is `E0261` at the name; a second is `E0900`; inside another type it is `E0900`; limited by a shape it is `E0900`, by an unknown limit `E0257`; named like a type `E0200`. A shape with only fields has no type parameter (`E0258`).",
+  "verdict": "rejected",
+  "diagnostics": [
+    { "code": "E0200", "file": "Clash.shape.entia", "line": 1, "column": 13 },
+    { "code": "E0900", "file": "ByShape.shape.entia", "line": 1, "column": 21 },
+    { "code": "E0900", "file": "Inside.shape.entia", "line": 2, "column": 34 },
+    { "code": "E0257", "file": "Loose.shape.entia", "line": 1, "column": 19 },
+    { "code": "E0258", "file": "Named.shape.entia", "line": 1, "column": 13 },
+    { "code": "E0261", "file": "NoParameter.shape.entia", "line": 1, "column": 7 },
+    { "code": "E0900", "file": "Two.shape.entia", "line": 1, "column": 23 }
+  ]
+}

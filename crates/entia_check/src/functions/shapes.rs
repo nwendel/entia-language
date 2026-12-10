@@ -71,12 +71,18 @@ fn name_expr(name: &str, span: Span) -> ValueExpr {
     }
 }
 
-fn is_self(ty: &TypeRef) -> bool {
-    ty.name.text == "Self" && ty.args.is_none()
+/// The type parameter of a shape: what stands for the type that fits it
+/// (SPEC.md §7.24.1).
+fn stand_in(shape: &Decl) -> Option<&str> {
+    shape.type_parameters.first().map(|t| t.name.text.as_str())
 }
 
-fn mentions_self(ty: &TypeRef) -> bool {
-    ty.name.text == "Self" || ty.args.iter().flatten().any(mentions_self)
+fn is_stand_in(ty: &TypeRef, stand_in: Option<&str>) -> bool {
+    stand_in.is_some_and(|s| ty.name.text == s) && ty.args.is_none()
+}
+
+fn mentions(ty: &TypeRef, stand_in: &str) -> bool {
+    ty.name.text == stand_in || ty.args.iter().flatten().any(|t| mentions(t, stand_in))
 }
 
 /// What a shape asks for, as a message names it.
@@ -90,6 +96,8 @@ fn asked_text(signature: &ShapeSignature) -> String {
 impl<'a> Checker<'a> {
     /// What §7.24.1 asks of the operators and functions of a shape.
     pub(crate) fn shape_signatures(&mut self, path: &str, decl: &Decl) {
+        self.shape_type_parameters(path, decl);
+        let stand_in = stand_in(decl);
         for signature in &decl.signatures {
             let count = signature.params.len();
             if signature.operator {
@@ -128,19 +136,24 @@ impl<'a> Checker<'a> {
                     continue;
                 }
             }
-            if !signature.params.iter().any(|p| is_self(&p.ty)) {
+            if let Some(stand_in) = stand_in
+                && !signature
+                    .params
+                    .iter()
+                    .any(|p| is_stand_in(&p.ty, Some(stand_in)))
+            {
                 self.report(
                     Diagnostic::new(
-                        Code::WithoutSelf,
+                        Code::WithoutTypeParameter,
                         path,
                         signature.name.span,
                         format!(
-                            "{} takes no parameter of type `Self`, so it says nothing about \
-                             the type that fits the shape",
+                            "{} takes no parameter of type `{stand_in}`, so it says nothing \
+                             about the type that fits the shape",
                             asked_text(signature)
                         ),
                     )
-                    .with_expected("a parameter `name: Self`")
+                    .with_expected(format!("a parameter `name: {stand_in}`"))
                     .with_found(signature.name.text.clone()),
                 );
             }
@@ -150,16 +163,21 @@ impl<'a> Checker<'a> {
                 .map(|p| &p.ty)
                 .chain([&signature.result])
             {
-                if mentions_self(ty) {
-                    if !is_self(ty) {
+                if let Some(stand_in) = stand_in
+                    && mentions(ty, stand_in)
+                {
+                    if !is_stand_in(ty, Some(stand_in)) {
                         self.report(
                             Diagnostic::new(
                                 Code::NotYetSupported,
                                 path,
                                 ty.name.span,
-                                "`Self` inside another type is not supported yet",
+                                format!(
+                                    "the type parameter `{stand_in}` of a shape inside another \
+                                     type is not supported yet"
+                                ),
                             )
-                            .with_found("Self inside another type"),
+                            .with_found("type parameter of a shape inside another type"),
                         );
                     }
                     continue;
@@ -167,6 +185,101 @@ impl<'a> Checker<'a> {
                 self.type_ref(path, ty);
                 self.line_type_use(path, ty, false, false);
             }
+        }
+    }
+
+    /// What §7.24.1 asks of the type parameter of a shape: one, with a name
+    /// of its own and the limit `Type` or `Value`, exactly when the shape
+    /// asks for an operator or a function.
+    fn shape_type_parameters(&mut self, path: &str, decl: &Decl) {
+        let Some(first) = decl.type_parameters.first() else {
+            if let (Some(name), Some(signature)) = (&decl.name, decl.signatures.first()) {
+                self.report(
+                    Diagnostic::new(
+                        Code::WithoutTypeParameter,
+                        path,
+                        name.span,
+                        format!(
+                            "the shape asks for {}, but has no type parameter to stand for \
+                             the type that fits it",
+                            asked_text(signature)
+                        ),
+                    )
+                    .with_expected(format!("`shape {}<Item: Type>`", name.text))
+                    .with_found(name.text.clone()),
+                );
+            }
+            return;
+        };
+        let name = first.name.text.as_str();
+        let mut problems = Vec::new();
+        if decl.signatures.is_empty() {
+            problems.push((
+                Code::TypeParameterNotInParameters,
+                first.name.span,
+                format!(
+                    "the shape asks for no operator or function, so nothing says what \
+                     `{name}` stands for"
+                ),
+                name.to_string(),
+            ));
+        }
+        if self.declared.contains_key(name)
+            || self.library.is_type(name)
+            || matches!(name, "Type" | "Value" | "Entity" | "Aggregate")
+        {
+            problems.push((
+                Code::DuplicateDeclaration,
+                first.name.span,
+                format!(
+                    "`{name}` is already the name of a type; a type parameter needs a name of \
+                     its own"
+                ),
+                name.to_string(),
+            ));
+        }
+        let limit = &first.limit;
+        match limit.text.as_str() {
+            "Type" | "Value" => {}
+            "Entity" | "Aggregate" => problems.push((
+                Code::NotYetSupported,
+                limit.span,
+                format!(
+                    "a shape asks only of values yet, so `{name}` cannot be limited to `{}`; \
+                     write `Type` or `Value`",
+                    limit.text
+                ),
+                "type parameter limited to an entity".to_string(),
+            )),
+            shape if self.shape_decl(shape).is_some() => problems.push((
+                Code::NotYetSupported,
+                limit.span,
+                "the type parameter of a shape cannot be limited to a shape yet; write `Type` \
+                 or `Value`"
+                    .to_string(),
+                "shape limited by a shape".to_string(),
+            )),
+            other => problems.push((
+                Code::UnknownLimit,
+                limit.span,
+                format!(
+                    "`{other}` is not a limit of a type parameter of a shape; write `Type` (any \
+                     type) or `Value`"
+                ),
+                other.to_string(),
+            )),
+        }
+        if let Some(second) = decl.type_parameters.get(1) {
+            problems.push((
+                Code::NotYetSupported,
+                second.name.span,
+                "a shape has one type parameter, which stands for the type that fits it"
+                    .to_string(),
+                "shape with several type parameters".to_string(),
+            ));
+        }
+        for (code, span, message, found) in problems {
+            self.report(Diagnostic::new(code, path, span, message).with_found(found));
         }
     }
 
@@ -192,9 +305,9 @@ impl<'a> Checker<'a> {
             .is_some_and(|decl| !decl.signatures.is_empty())
     }
 
-    /// A type of what a shape asks for, with `this` for `Self`.
-    fn with_self(&self, ty: &TypeRef, this: &Ty) -> Option<Ty> {
-        match is_self(ty) {
+    /// A type of what `shape` asks for, with `this` for its type parameter.
+    fn with_stand_in(&self, shape: &Decl, ty: &TypeRef, this: &Ty) -> Option<Ty> {
+        match is_stand_in(ty, stand_in(shape)) {
             true => Some(this.clone()),
             false => self.resolve(ty),
         }
@@ -245,12 +358,12 @@ impl<'a> Checker<'a> {
             let Some(types) = signature
                 .params
                 .iter()
-                .map(|p| self.with_self(&p.ty, ty))
+                .map(|p| self.with_stand_in(shape, &p.ty, ty))
                 .collect::<Option<Vec<Ty>>>()
             else {
                 continue;
             };
-            let wanted = self.with_self(&signature.result, ty);
+            let wanted = self.with_stand_in(shape, &signature.result, ty);
             let found = match signature.operator {
                 true => self.find_operator(cx, &signature.name.text, &types, depth),
                 false => self.find_function(cx, &signature.name.text, &types),
@@ -292,7 +405,7 @@ impl<'a> Checker<'a> {
     }
 
     /// What a type parameter's shape says of `symbol` or of a function for
-    /// these types: `Self` is the type parameter.
+    /// these types: its type parameter is the type parameter of the function.
     fn asked_of_limit(&self, operator: bool, name: &str, types: &[Ty]) -> Option<Found> {
         for ty in types {
             let Ty::ValueRef(type_parameter) = ty.plain() else {
@@ -312,11 +425,11 @@ impl<'a> Checker<'a> {
                 let params: Option<Vec<Ty>> = signature
                     .params
                     .iter()
-                    .map(|p| self.with_self(&p.ty, &this))
+                    .map(|p| self.with_stand_in(shape, &p.ty, &this))
                     .collect();
                 if params.is_some_and(|p| p.iter().zip(types).all(|(p, t)| *p == t.erased())) {
                     return Some(Found {
-                        result: self.with_self(&signature.result, &this),
+                        result: self.with_stand_in(shape, &signature.result, &this),
                         requires: false,
                     });
                 }
@@ -556,13 +669,13 @@ impl<'a> Checker<'a> {
             let params: Vec<Ty> = signature
                 .params
                 .iter()
-                .map(|p| self.with_self(&p.ty, &this))
+                .map(|p| self.with_stand_in(shape, &p.ty, &this))
                 .collect::<Option<_>>()?;
             let fits = typed.iter().zip(&params).all(|(t, p)| match t {
                 Some(t) => t.ty.as_ref().map(Ty::erased).as_ref() == Some(p),
                 None => true,
             });
-            fits.then(|| (params, self.with_self(&signature.result, &this)))
+            fits.then(|| (params, self.with_stand_in(shape, &signature.result, &this)))
         });
         let Some((params, result)) = found else {
             let types: Vec<String> = typed

@@ -1,0 +1,3 @@
+shape ByShape<Item: Named> {
+    operator "<"(a: Item, b: Item): Bool
+}
