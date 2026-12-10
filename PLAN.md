@@ -542,25 +542,40 @@ actions, with `requires`/`where`).
 
 Goal: the three artifacts that let an unreviewed author be trusted.
 
-- [ ] 0.1 Repo layout: Rust workspace (crates: entia_syntax, entia_ast,
+- [x] 0.1 Repo layout: Rust workspace (crates: entia_syntax, entia_ast,
       entia_check, entia_codegen, entia_host_api, entia_cli), CI skeleton
       (build + test on push), rustfmt/clippy config.
-- [ ] 0.2 SPEC.md v0: lexical rules, grammar (EBNF) for the vertical-slice
+      Done in E0 (checked 2026-12-10): crates are made when first needed
+      (today entia_syntax, entia_check, entia_codegen, entia_cli,
+      entia_diagnostics, entia_conformance, entia_prove; no entia_ast or
+      entia_host_api yet); `.github/workflows/ci.yml` runs
+      `scripts/check.sh` on push and pull request, but the repository has
+      no remote yet, so it has never run.
+- [x] 0.2 SPEC.md v0: lexical rules, grammar (EBNF) for the vertical-slice
       subset, the kinds and their rules, semantics contract (integers,
       decimals, strings/code points, equality, ordering), diagnostics JSON
       format (code, location, expected/found, suggested fix, cascade
-      collapsing).
-- [ ] 0.3 Conformance harness: test = program + expected verdict/output,
+      collapsing). Done in E0 and grown since (SPEC §2, §3, §5, §10).
+- [x] 0.3 Conformance harness: test = program + expected verdict/output,
       implementation-agnostic format, golden-file runner, first trivial cases.
-- [ ] 0.4 AI authoring doc (SKILL.md style): how to write Entia, fed to agents.
-      Grows with every phase.
+      Done in E0 (`conformance/`, `entia-conformance`).
+- [x] 0.4 AI authoring doc (SKILL.md style): how to write Entia, fed to agents.
+      Grows with every phase. Done in E0 (`docs/AUTHORING.md`).
 - [ ] 0.5 Entia Core IR: a small, deliberately stable core calculus (values,
       aggregates with state-tagged data, Result/Option, exhaustive match,
       effects) that the surface language elaborates into. Surface syntax may
       churn; Core changes rarely, so proofs survive language evolution.
+      Partly done (E0–E5, W1, X1): Core v3 (SPEC §11) and the run form have
+      values, aggregates with state dimensions and carried fields, entities,
+      options, failures and expressions. Missing: exhaustive match (waits
+      for choices) and effects.
 - [ ] 0.6 Lean 4 project (`proofs/`): Core syntax, typing and executable
       semantics; theorem statements for type and effect soundness (proofs may
       be `sorry`). The Lean semantics doubles as the reference interpreter.
+      Partly done: Core syntax, the reference model checker and executor
+      (`Run.lean`, `Expr.lean`) are in Lean and run as the second
+      implementation. Missing: typing rules and the type and effect
+      soundness statements (also X1 obligation (a)).
 
 Exit: harness runs; spec covers the slice subset; a syntactically valid
 example parses on paper; Core IR v0 defined in SPEC.md and in Lean.
@@ -569,10 +584,13 @@ example parses on paper; Core IR v0 defined in SPEC.md and in Lean.
 
 Goal: one mini-app, end to end, proving every risky joint.
 
-- [ ] 1.1 Lexer + rowan-based error-tolerant parser + canonical formatter.
+- [x] 1.1 Lexer + rowan-based error-tolerant parser + canonical formatter.
+      Done in E0 and E1 (`entia format`).
 - [ ] 1.2 Name resolution + type checker for the subset: value, aggregate with
       one state dimension, command, query, screen, effects, groups (parse
-      only).
+      only). Partly done: values, aggregates (several dimensions), entities,
+      actions, commands, functions, shapes, operators, imports (E1–E6, W1,
+      X1–X14, D1). Missing: query, screen, effects, groups.
 - [ ] 1.3 Host interface v0 (WIT-ish): Db (RavenDB), Time, Log. Thin host
       prototype (Node or C#) implementing it.
 - [ ] 1.4 WASM spike: emit WasmGC for pure functions + one command; run in
@@ -581,6 +599,11 @@ Goal: one mini-app, end to end, proving every risky joint.
       (Wasm 3.0) semantics usable from Lean (WasmCert, SpecTec output, or
       write our own). Fallback path: emit C# against the same host interface
       (note: the C# path cannot be formally verified; see Phase F).
+      Partly done (W1, X1): `entia_codegen` emits WasmGC for functions and
+      commands and `entia run` runs it in Wasmtime; partial verdict in
+      CONTEXT "WASM spike verdict". Missing: running behind a host (1.3),
+      link latency at 5,000 declarations, debugging experience, and the
+      verdict on a WasmGC semantics usable from Lean.
 - [ ] 1.5 Client spike: one screen (model/message/update) compiled to WASM in
       the browser, thin JS patch applier, one wire call to the server query.
 - [ ] 1.6 Example app "mini-invoices": 1 aggregate (state dimension with carried
@@ -589,6 +612,11 @@ Goal: one mini-app, end to end, proving every risky joint.
       soundness (pure functions perform no effects; effects within declared
       set). Rust front end exports Core IR; conformance harness runs the Lean
       reference interpreter as a second implementation (differential test).
+      Partly done (E2, W1b, X1): Rust exports Core IR, the Lean model
+      checker and executor run every conformance case as the second
+      implementation, random differential tests; `exec_preserves_wf`,
+      `fail_unchanged`, `run_safe` proved. Missing: progress and
+      preservation against typing rules, and effect soundness.
 - [ ] 1.8 Kani harnesses for the semantics-contract primitives: integer and
       decimal/money arithmetic, overflow, string code-point handling.
 
@@ -602,18 +630,31 @@ is breadth, not risk.
 - [ ] 2.1 Group ownership + dependency DAG (acyclic, `may use`).
 - [ ] 2.2 Permission catalog: declarations, implication chains, dead-permission
       warnings, "what does X unlock" query.
-- [ ] 2.3 State reachability model checker: combination invariants proved over
-      the transition graph; counterexample paths in diagnostics.
+- [x] 2.3 State reachability model checker: combination invariants proved over
+      the transition graph; counterexample paths in diagnostics. Done in E2,
+      extended in E3–E6 (actions, private actions, owned lists, entity
+      invariants).
 - [ ] 2.4 Commands are all-or-nothing (decided 2026-11-30, CONTEXT "Commands
       coordinate across groups"): every action call returns a typed result,
       a failure aborts the command and nothing is saved. Tag guards (`when`)
       stay visible to clients as can-checks.
+      Partly done (E5, W1): declared failures, and a failing member ends the
+      command with no aggregates in the result (SPEC §12). Missing: a
+      database (so "nothing is saved" is only the run result), groups, and
+      can-checks for clients.
 - [ ] 2.5 Diagnostics v1: structured JSON, root-cause-first, cascades
       collapsed, one-click fixes; token-lean output mode.
-- [ ] 2.6 Proof: state abstraction soundness (commands change state only via
+      Partly done (E1 onward, SPEC §10): JSON with expected/found, related,
+      counterexample paths and examples; cascades collapsed; fixes as
+      suggested edits. Missing: a token-lean mode beyond `--format text`;
+      nothing applies fixes since `entia fix` was removed (an editor will,
+      4.1).
+- [x] 2.6 Proof: state abstraction soundness (commands change state only via
       declared transitions; data guards over-approximated) and model-checker
       correctness (accept => no reachable invariant violation; counterexamples
-      are real paths in the abstraction).
+      are real paths in the abstraction). Done in E2–W1b: `check_complete`,
+      `check_sound`, `counterexample_valid`, the lowering theorems and
+      `run_safe`, no `sorry`; open obligations listed under W1b.
 - [ ] 2.7 Proof: no partial write (a command commits all its action effects
       or none; every aggregate write happens after its permission check).
       Replaces "no mid-body rule failure" (2026-11-30).
@@ -623,6 +664,10 @@ is breadth, not risk.
 - [ ] 2.8 Verified checkers in Lean: Core type checker and invariant checker,
       run by `entia build` on the exported Core IR. A bug in the Rust checker
       can then never reach a production build.
+      Partly done (E2, W1b): the Lean model checker and executor exist and
+      `entia --audit` re-checks the run form with them. Missing: a Lean type
+      checker, a proof of the Lean invariant checker beyond the state
+      checks, and `entia build` using them by default.
 
 ## Phase 3 — The loop
 
