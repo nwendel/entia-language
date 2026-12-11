@@ -1,4 +1,4 @@
-constructor Order.create(number: String, quantity: Int, tags: List<String>) {
+constructor Order.place(number: String, quantity: Int, tags: List<String>) {
     return Order {
         number := number
         quantity := quantity

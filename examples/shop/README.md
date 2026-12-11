@@ -1,14 +1,14 @@
 # Shop: orders kept in a file
 
 Commands that keep their orders in `FileDb` (SPEC.md §7.28): `db.json` in
-this folder, plain JSON you can open and read. `openOrder` creates an order
+this folder, plain JSON you can open and read. `placeOrder` places an order
 and inserts it; `confirmOrder` gets one by its id and confirms it, and the
 file gets the change; `listOrders` writes the number of every order.
 
 ```
 cd examples/shop
-entia run openOrder A-1001 3
-entia run openOrder A-1002 5
+entia run placeOrder A-1001 3
+entia run placeOrder A-1002 5
 entia run confirmOrder Order/2 Ada
 entia run listOrders
 entia run confirmOrder Order/2 Bob    # NotEnabled: the file stays as it was
