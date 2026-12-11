@@ -1349,7 +1349,12 @@ the proposal "the rest is perfect"; "that magic is fine for now" (SPEC
   anyway"). Open idea, waits for a second use: a word form such as
   `value: identity of Item` (Niklas; `Item.IdentityValue` "doesn't look
   good"). `Deleted<T>` will not need it (it holds a `T`).
-- Aggregate ids (`Identity<Order>`) unchanged.
+- Aggregate ids behave the same (I3; Niklas: "i want aggregates and entity
+  ids to behave the same way!"): `id.value` is the number (`Int`),
+  `Identity<Order> { value := n }` or a literal number makes one, `{id}` in
+  texts is an error (write `"Order/{number}"`). Outside the program it is
+  still `Order/1`. In the run form an aggregate id keeps its own type;
+  `.value` / making one are explicit no-op conversions (`IdValue`, `IdOf`).
 
 **X6 as built (2026-12-09)** — Claude's picks where Niklas had not
 chosen; each is cheap to change:

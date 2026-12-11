@@ -2399,6 +2399,8 @@ impl Gen<'_> {
                 self.program.aggregates[a].fields[*field].ty.clone()
             }
             Expr::AggregateId { aggregate, .. } => Ty::AggregateRef(aggregate.clone()),
+            Expr::IdValue(_) => Ty::Int,
+            Expr::IdOf { aggregate, .. } => Ty::AggregateRef(aggregate.clone()),
             Expr::Param(p) => function.params[*p].ty.clone(),
             Expr::Let(k) => function.let_types[*k].clone(),
             Expr::Call {
@@ -2518,6 +2520,8 @@ impl Gen<'_> {
                 self.expr(f, function, lets, of);
                 f.op(get(shape.ty, 0));
             }
+            // An id and its number are the same `i64` (SPEC.md §7.14.9).
+            Expr::IdValue(of) | Expr::IdOf { of, .. } => self.expr(f, function, lets, of),
             Expr::Param(p) => f.op(I::LocalGet(*p as u32)),
             Expr::Let(k) => f.get(lets[*k]),
             Expr::Call {

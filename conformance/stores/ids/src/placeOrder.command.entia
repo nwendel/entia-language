@@ -6,6 +6,6 @@ command placeOrder(number: String) {
 
     let order := Order.place(number)
     FileDb.insert(order)
-    let id := order.id
-    Console.write("placed {id}")
+    let id := order.id.value
+    Console.write("placed Order/{id}")
 }

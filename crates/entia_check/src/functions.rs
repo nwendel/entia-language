@@ -164,7 +164,9 @@ fn typed_calls(e: &Expr, out: &mut Vec<usize>) {
         | Expr::Case { of, .. }
         | Expr::CaseOf { of, .. }
         | Expr::AggregateField { of, .. }
-        | Expr::AggregateId { of, .. } => typed_calls(of, out),
+        | Expr::AggregateId { of, .. }
+        | Expr::IdValue(of)
+        | Expr::IdOf { of, .. } => typed_calls(of, out),
         Expr::List { items, .. } | Expr::Join(items) => {
             items.iter().for_each(|i| typed_calls(i, out));
         }
@@ -367,7 +369,7 @@ pub(crate) fn ty_text(ty: &Ty) -> String {
         Ty::ValueRef(name) | Ty::EntityRef(name) | Ty::Aggregate(name) => name.clone(),
         // In a command with effects a reference is written as the id it
         // holds (SPEC.md §7.28.2).
-        Ty::AggregateRef(name) => name.clone(),
+        Ty::AggregateRef(name) => format!("Identity<{name}>"),
         Ty::Refined { name, .. } => name.clone(),
         Ty::Choice(name) => name.clone(),
         Ty::Identity { entity, .. } => format!("Identity<{entity}>"),
@@ -437,6 +439,17 @@ fn read_as(ty: &Ty) -> Ty {
 /// The one field of an identity: the value it holds (SPEC.md §7.14.9).
 const IDENTITY_VALUE: &str = "value";
 
+/// What an identity holds, its `.value`: the base of an entity's
+/// identity, the number of an aggregate's id (SPEC.md §7.14.9). `None`
+/// for a type that is not an identity.
+fn identity_base(ty: &Ty) -> Option<Ty> {
+    match ty {
+        Ty::Identity { base, .. } => Some((**base).clone()),
+        Ty::AggregateRef(_) => Some(Ty::Int),
+        _ => None,
+    }
+}
+
 /// What a diagnostic adds when an identity meets another type: it mixes
 /// only with an identity of its own entity (SPEC.md §7.14.9).
 fn identity_note(found: &Ty, expected: &Ty) -> Option<String> {
@@ -449,18 +462,23 @@ fn identity_note(found: &Ty, expected: &Ty) -> Option<String> {
                 ty_text(expected),
             ))
         }
-        (Ty::Identity { base, .. }, _) => Some(format!(
+        (Ty::AggregateRef(_), Ty::AggregateRef(_)) => None,
+        (Ty::Identity { .. } | Ty::AggregateRef(_), _) => Some(format!(
             "; an identity is never a `{}`; `.value` is the `{}` it holds",
             ty_text(expected),
-            ty_text(base),
+            ty_text(&identity_base(found)?),
         )),
-        (_, Ty::Identity { base, .. }) if widens(found, base) => Some(format!(
-            "; a `{}` never becomes an `{}`: make one with `{} {{ value := ... }}`, \
+        (_, Ty::Identity { .. } | Ty::AggregateRef(_))
+            if widens(found, &identity_base(expected)?) =>
+        {
+            Some(format!(
+                "; a `{}` never becomes an `{}`: make one with `{} {{ value := ... }}`, \
              or write a literal",
-            ty_text(found),
-            ty_text(expected),
-            ty_text(expected),
-        )),
+                ty_text(found),
+                ty_text(expected),
+                ty_text(expected),
+            ))
+        }
         _ => None,
     }
 }
@@ -3795,16 +3813,16 @@ impl<'a> Checker<'a> {
         let (a, b) = (self.peek(cx, scope, left)?, self.peek(cx, scope, right)?);
         // An identity is compared only with an identity of its own entity
         // or a literal (SPEC.md §7.14.9).
-        let identity = matches!(a, Ty::Identity { .. }) || matches!(b, Ty::Identity { .. });
+        let identity = identity_base(&a).is_some() || identity_base(&b).is_some();
         if identity {
             if a == b || flexible(left) || flexible(right) {
                 return None;
             }
             self.infer(cx, scope, left, false);
             self.infer(cx, scope, right, false);
-            let (expected, found, at) = match &a {
-                Ty::Identity { .. } => (&a, &b, right),
-                _ => (&b, &a, left),
+            let (expected, found, at) = match identity_base(&a) {
+                Some(_) => (&a, &b, right),
+                None => (&b, &a, left),
             };
             let note = identity_note(found, expected).unwrap_or_default();
             self.type_mismatch(
@@ -3897,6 +3915,18 @@ impl<'a> Checker<'a> {
                 Typed {
                     ty: typed.ty.map(|_| expected.clone()),
                     expr: typed.expr,
+                }
+            }
+            // A number for an aggregate's id is the id with that number
+            // (SPEC.md §7.14.9).
+            (ValueExprKind::Integer(_), Ty::AggregateRef(aggregate)) => {
+                let typed = self.check(cx, scope, e, &Ty::Int);
+                Typed {
+                    ty: typed.ty.map(|_| expected.clone()),
+                    expr: typed.expr.map(|of| Expr::IdOf {
+                        of: Box::new(of),
+                        aggregate: aggregate.clone(),
+                    }),
                 }
             }
             (ValueExprKind::None, Ty::Option(inner)) => done(Expr::None { of: inner.erased() }),
@@ -4132,6 +4162,9 @@ impl<'a> Checker<'a> {
                 // `id.value` (SPEC.md §7.14.9).
                 if let Ty::Identity { base, .. } = &of {
                     return (field.text == IDENTITY_VALUE).then(|| (**base).clone());
+                }
+                if matches!(of, Ty::AggregateRef(_)) {
+                    return (field.text == IDENTITY_VALUE).then_some(Ty::Int);
                 }
                 let (Ty::ValueRef(name) | Ty::Aggregate(name)) = of.plain().clone() else {
                     return None;
@@ -4530,14 +4563,12 @@ impl<'a> Checker<'a> {
                         }
                         _ => {}
                     }
-                    let in_command = self.effects.is_some();
                     // An identity is never a `String`: its `.value` is
                     // shown through a `let` (SPEC.md §7.14.9).
                     if let Some(ty) = &typed.ty
                         && !match ty.plain() {
-                            _ if matches!(ty, Ty::Identity { .. }) => false,
+                            _ if identity_base(ty).is_some() => false,
                             Ty::Int | Ty::String | Ty::Bool => true,
-                            Ty::AggregateRef(_) => in_command,
                             _ => false,
                         }
                     {
@@ -4545,13 +4576,9 @@ impl<'a> Checker<'a> {
                             self.type_mismatch(
                                 scope,
                                 part,
-                                if in_command {
-                                    "an `Int`, a `String`, a `Bool` or an `Identity`"
-                                } else {
-                                    "an `Int`, a `String` or a `Bool`"
-                                },
+                                "an `Int`, a `String` or a `Bool`",
                                 &match ty {
-                                    Ty::Identity { .. } => format!(
+                                    Ty::Identity { .. } | Ty::AggregateRef(_) => format!(
                                         "`{}`; an identity is never a `String`: name a `let` of \
                                          its `.value` instead",
                                         ty_text(ty)
@@ -5167,11 +5194,19 @@ impl<'a> Checker<'a> {
             ValueExprKind::Field { of, field } => {
                 let typed = self.infer(cx, scope, of, quiet);
                 // `id.value`: the value an identity holds (SPEC.md §7.14.9).
-                if let Some(Ty::Identity { base, .. }) = &typed.ty {
+                if let Some(ty) = &typed.ty
+                    && let Some(base) = identity_base(ty)
+                {
                     if field.text == IDENTITY_VALUE {
+                        // An aggregate's id and its number differ in the
+                        // run form; an entity's identity is its base there.
+                        let expr = match ty {
+                            Ty::AggregateRef(_) => typed.expr.map(|of| Expr::IdValue(Box::new(of))),
+                            _ => typed.expr,
+                        };
                         return Typed {
-                            ty: Some((**base).clone()),
-                            expr: typed.expr,
+                            ty: Some(base),
+                            expr,
                         };
                     }
                     let found = typed.ty.as_ref().map(ty_text).unwrap_or_default();
@@ -5449,19 +5484,22 @@ impl<'a> Checker<'a> {
             name: name.clone(),
             args: Some(args.to_vec()),
         };
-        let Some(ty @ Ty::Identity { .. }) = self.resolve(&written) else {
+        let Some(ty) = self
+            .resolve(&written)
+            .filter(|t| identity_base(t).is_some())
+        else {
             self.report(
                 Diagnostic::new(
                     Code::TypeMismatch,
                     scope.path,
                     name.span,
                     format!(
-                        "`{}` is not written `Name<...> {{ ... }}`; only the identity of an entity is: \
-                         `Identity<Entity> {{ value := ... }}`",
+                        "`{}` is not written `Name<...> {{ ... }}`; only an identity is: \
+                         `Identity<Order> {{ value := ... }}`",
                         crate::actions::type_text(&written)
                     ),
                 )
-                .with_expected("`Identity<Entity> { value := ... }`")
+                .with_expected("`Identity<Order> { value := ... }`")
                 .with_found(crate::actions::type_text(&written)),
             );
             for (_, value) in fields {
@@ -5469,10 +5507,7 @@ impl<'a> Checker<'a> {
             }
             return Typed::failed();
         };
-        let Ty::Identity { base, .. } = &ty else {
-            unreachable!("matched above")
-        };
-        let base = (**base).clone();
+        let base = identity_base(&ty).expect("an identity");
         let mut made: Option<Option<Expr>> = None;
         for (field, value) in fields {
             if field.text != IDENTITY_VALUE {
@@ -5509,7 +5544,16 @@ impl<'a> Checker<'a> {
             made = Some(self.check(cx, scope, value, &base).expr);
         }
         match made {
-            Some(expr) => Typed { ty: Some(ty), expr },
+            Some(expr) => {
+                let expr = match &ty {
+                    Ty::AggregateRef(aggregate) => expr.map(|of| Expr::IdOf {
+                        of: Box::new(of),
+                        aggregate: aggregate.clone(),
+                    }),
+                    _ => expr,
+                };
+                Typed { ty: Some(ty), expr }
+            }
             None => {
                 self.report(
                     Diagnostic::new(

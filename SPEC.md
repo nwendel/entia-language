@@ -1234,12 +1234,20 @@ field, as if it had generated `value Identity<OrderLine> { value: String }`
 for each entity. A general way to say it in Entia (an open idea:
 `value: identity of Item`) waits for a second use.
 
-`Identity<A>` of an aggregate `A` is the id of a stored aggregate
-(§7.28.2), a type of its own already; I2 does not change it. When the
-program runs an identity is its base: Core (§11) and the run form (§11.3)
-have the base, and `id.value` and `Identity<E> { value := x }` are `x`
-itself; nothing is checked at run time beyond reading a command's
-argument. That this changes nothing that runs, and that no type becomes an
+**Aggregate ids behave the same (I3, Niklas 2026-12-11: "i want
+aggregates and entity ids to behave the same way").** `Identity<A>` of an
+aggregate `A` is the id a store gives it (§7.28.2). Every rule above holds
+for it, with an `Int` as what it holds: `id.value` is its number (the `1`
+of `Order/1`); `Identity<Order> { value := n }` and a literal number where
+an id is expected (`id = 2`) make one; it is never a `String` or an `Int`
+on its own and is not named inside a text. Outside the program (command
+arguments, `db.json`, printed results) it is still written `Order/1`.
+
+When the program runs an entity's identity is its base: Core (§11) and the
+run form (§11.3) have the base, and `id.value` and `Identity<E> { value :=
+x }` are `x` itself. An aggregate's id keeps its own type in the run form;
+`id.value` and making one from a number are the same 64-bit number there.
+Nothing is checked at run time beyond reading a command's argument. That this changes nothing that runs, and that no type becomes an
 identity it was not already, is `proofs/Entia/Core/Identity.lean`.
 **[Lean]**
 
@@ -2975,8 +2983,10 @@ with effects (§7.26.4), which no longer reserves them:
   or `x` is the name of a `for each` over a list of aggregates (which only
   `all` gives). Otherwise it is `E0286 not-stored`, at `x`: an aggregate
   has no id before it is inserted, and after an `if` whose branch inserted
-  it, it may not have one. Named inside a text (§7.30) in a command with
-  effects, an id is written as `Order/7`.
+  it, it may not have one. An id follows the rules of every identity
+  (§7.14.9, I3): `x.id.value` is its number (an `Int`), and it is not named
+  inside a text (§7.30); write `"Order/{number}"` with a `let` of the
+  number.
 - An expression whose type is an aggregate is allowed only as such a let,
   as the receiver of an action, in `x.field`, and as the argument of
   `insert`: elsewhere it is `E0226`, expecting a value.
@@ -2986,7 +2996,7 @@ with effects (§7.26.4), which no longer reserves them:
 `Identity<Aggregate>` is the type of an aggregate's id. A command with
 effects may have a parameter of that type (§7.26.4); `Identity` takes one
 type argument, an aggregate (`E0209`, `E0226`). Ids are compared with `=`
-and `<>`.
+and `<>`, with an id of the same aggregate or a literal number (§7.14.9).
 
 7.28.3 **The operations.** Each is called as §7.26.4 says (one with a
 result only as the whole value of a `let`, `var` or assignment):
@@ -3292,9 +3302,8 @@ character.
 command where the string is: a parameter, a `let`, a `var`, the name of a
 `for each`, with what the path tells about it (§7.27.4, §7.29.5). A name
 that is none of these is reported as anywhere else (`E0240`), at the name.
-Its type is `Int`, `String` or `Bool`, a refinement of one of them, or,
-in a command with effects, an `Identity` of an aggregate (§7.28.2); the
-identity of an entity is not shown this way (§7.14.9);
+Its type is `Int`, `String` or `Bool`, or a refinement of one of them; an
+identity, of an entity or an aggregate, is not shown this way (§7.14.9);
 another type is `E0226 type-mismatch` at the name.
 
 7.30.3 **The value.** A string with names inside is an expression of type

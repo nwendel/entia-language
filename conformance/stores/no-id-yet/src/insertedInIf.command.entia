@@ -7,9 +7,9 @@ command insertedInIf(number: String, keep: Bool) {
     let order := Order.place(number)
     if keep {
         FileDb.insert(order)
-        let kept := order.id
-        Console.write("kept {kept}")
+        let kept := order.id.value
+        Console.write("kept Order/{kept}")
     }
-    let id := order.id
-    Console.write("placed {id}")
+    let id := order.id.value
+    Console.write("placed Order/{id}")
 }

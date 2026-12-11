@@ -1,20 +1,65 @@
 {
-  "milestone": "I2",
+  "milestone": "I3",
   "spec": [
     "7.14.9",
     "7.30.2"
   ],
-  "description": "An identity never turns into anything else: not a `String` let or parameter, not a name inside a text, not compared with a `String`. Its only field is `value`; `Identity<OrderLine> { }` gives exactly `value`, and only the identity of an entity is written that way. A constructor sets the identity field from an `Identity<OrderLine>`, not from its base.",
+  "description": "An identity never turns into anything else: not a `String` let or parameter, not a name inside a text, not compared with a `String`. Its only field is `value`; `Identity<OrderLine> { }` gives exactly `value`, and only the identity of an entity is written that way. A constructor sets the identity field from an `Identity<OrderLine>`, not from its base. The same holds for the id of an aggregate: `{id}` of an `Identity<Order>` is not a name inside a text.",
   "verdict": "rejected",
   "diagnostics": [
-    { "code": "E0226", "file": "OrderLine.create.constructor.entia", "line": 3, "column": 19 },
-    { "code": "E0226", "file": "misuse.command.entia", "line": 8, "column": 25 },
-    { "code": "E0226", "file": "misuse.command.entia", "line": 9, "column": 28 },
-    { "code": "E0226", "file": "misuse.command.entia", "line": 10, "column": 25 },
-    { "code": "E0224", "file": "misuse.command.entia", "line": 11, "column": 22 },
-    { "code": "E0223", "file": "misuse.command.entia", "line": 12, "column": 18 },
-    { "code": "E0224", "file": "misuse.command.entia", "line": 12, "column": 40 },
-    { "code": "E0226", "file": "misuse.command.entia", "line": 13, "column": 18 },
-    { "code": "E0226", "file": "misuse.command.entia", "line": 14, "column": 15 }
+    {
+      "code": "E0226",
+      "file": "OrderLine.create.constructor.entia",
+      "line": 3,
+      "column": 19
+    },
+    {
+      "code": "E0226",
+      "file": "misuse.command.entia",
+      "line": 8,
+      "column": 25
+    },
+    {
+      "code": "E0226",
+      "file": "misuse.command.entia",
+      "line": 9,
+      "column": 28
+    },
+    {
+      "code": "E0226",
+      "file": "misuse.command.entia",
+      "line": 10,
+      "column": 25
+    },
+    {
+      "code": "E0224",
+      "file": "misuse.command.entia",
+      "line": 11,
+      "column": 22
+    },
+    {
+      "code": "E0223",
+      "file": "misuse.command.entia",
+      "line": 12,
+      "column": 18
+    },
+    {
+      "code": "E0224",
+      "file": "misuse.command.entia",
+      "line": 12,
+      "column": 40
+    },
+    {
+      "code": "E0226",
+      "file": "misuse.command.entia",
+      "line": 13,
+      "column": 28
+    },
+    {
+      "code": "E0226",
+      "file": "misuse.command.entia",
+      "line": 14,
+      "column": 15
+    }
   ]
 }

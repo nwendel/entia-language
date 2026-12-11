@@ -6,8 +6,8 @@ command listOrders() {
 
     let orders: List<Order> := FileDb.all()
     for each order in orders {
-        let id := order.id
+        let id := order.id.value
         let number := order.number
-        Console.write("{id} {number}")
+        Console.write("Order/{id} {number}")
     }
 }

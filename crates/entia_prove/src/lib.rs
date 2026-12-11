@@ -523,6 +523,15 @@ impl<'p> Unit<'p> {
                 self.eval(env, of, path);
                 self.answer(&Ty::AggregateRef(aggregate.clone()))
             }
+            // An id is its number (SPEC.md §7.14.9).
+            Expr::IdValue(of) => match self.eval(env, of, path) {
+                Sym::Text(term) => Sym::Int(term),
+                other => unreachable!("an id is not {other:?}"),
+            },
+            Expr::IdOf { of, .. } => match self.eval(env, of, path) {
+                Sym::Int(term) => Sym::Text(term),
+                other => unreachable!("an id's number is not {other:?}"),
+            },
             Expr::Record { value, fields } => Sym::Record(
                 *value,
                 fields.iter().map(|f| self.eval(env, f, path)).collect(),

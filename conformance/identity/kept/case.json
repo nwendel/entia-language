@@ -1,11 +1,11 @@
 {
-  "milestone": "I2",
+  "milestone": "I3",
   "spec": [
     "7.14.9",
     "7.26.6",
     "7.30.2"
   ],
-  "description": "An identity comes from a command argument, a parameter, a literal written where one is expected (`order.pick(\"L1\")`, `return \"L1\"`, `line = \"L2\"`) or `Identity<OrderLine> { value := text }`; `.value` is the value it holds, shown in a text through a `let`. A text that is not an `Int` for an `Identity<Parcel>` whose identity is an `Int` breaks `Identity` at the boundary.",
+  "description": "An identity comes from a command argument, a parameter, a literal written where one is expected (`order.pick(\"L1\")`, `return \"L1\"`, `line = \"L2\"`) or `Identity<OrderLine> { value := text }`; `.value` is the value it holds, shown in a text through a `let`. A text that is not an `Int` for an `Identity<Parcel>` whose identity is an `Int` breaks `Identity` at the boundary. An aggregate's id works the same way: `id.value` is its number, `Identity<Order> { value := number }` makes one, and it is compared with an id or a literal.",
   "verdict": "accepted",
   "diagnostics": [],
   "run": [
@@ -15,7 +15,7 @@
         "Order/1",
         "L1"
       ],
-      "stdout": "picked L1\nline L1\nthe first line\nmade again from L1\n",
+      "stdout": "picked L1\nline L1\nthe first line\nmade again from L1\norder 1\n",
       "external": false
     },
     {
@@ -24,7 +24,7 @@
         "Order/2",
         "L2"
       ],
-      "stdout": "picked L2\nline L2\nand L1 too\nmade again from L2\n",
+      "stdout": "picked L2\nline L2\nand L1 too\nmade again from L2\norder 2\nthe second order\n",
       "external": false
     },
     {

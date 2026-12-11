@@ -10,7 +10,7 @@ command misuse(id: Identity<Order>, line: Identity<OrderLine>, code: String) {
     Console.write(shout(line))
     let name := line.name
     let wrong := Identity<OrderLine> { name := code }
-    let other := Identity<Order> { value := code }
+    Console.write("loaded {id}")
     if line = code {
         order.pick(line)
     }

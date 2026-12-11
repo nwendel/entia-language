@@ -6,9 +6,9 @@ command open(number: String) {
 
     let order := Order.create(number, 1)
     FileDb.insert(order)
-    let id := order.id
+    let id := order.id.value
     var count := 1
-    defer Console.write("Saved {id} as {count}.")
+    defer Console.write("Saved Order/{id} as {count}.")
     count := 2
     Console.write("Now {count}.")
     for each step in 1 to 2 {

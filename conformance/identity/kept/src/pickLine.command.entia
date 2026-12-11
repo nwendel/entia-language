@@ -20,4 +20,12 @@ command pickLine(id: Identity<Order>, line: Identity<OrderLine>) {
     if again = line {
         Console.write("made again from {text}")
     }
+    let number := id.value
+    let order2 := Identity<Order> { value := number }
+    if order2 = id {
+        Console.write("order {number}")
+    }
+    if id = 2 {
+        Console.write("the second order")
+    }
 }

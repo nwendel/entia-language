@@ -481,6 +481,10 @@ yet; one milestone each:
       constructors take `Identity<E>` for the identity field;
       `conformance/identity/never-string`; Lean `fits_ids_eq`,
       `identity_not_base`, `value_erases`.
+- [x] I3 Aggregate ids follow the same rules (Niklas 2026-12-11): `.value`
+      is the number, `Identity<Order> { value := n }` and number literals
+      make one, no `{id}` in texts; run form `IdValue`/`IdOf`; Lean
+      `aggregate_id_apart`.
 - [x] D1 Creating and deleting move out of actions (decided and built
       2026-12-09; SPEC §7.25, CONTEXT "Constructors", "Deleting is a
       database effect", "Moving entities"). Built: `constructor X.y(...)

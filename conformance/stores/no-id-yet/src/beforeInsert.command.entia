@@ -5,7 +5,7 @@ command beforeInsert(number: String) {
     }
 
     let order := Order.place(number)
-    let id := order.id
+    let id := order.id.value
     FileDb.insert(order)
-    Console.write("placed {id}")
+    Console.write("placed Order/{id}")
 }

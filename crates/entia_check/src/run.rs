@@ -322,6 +322,16 @@ pub enum Expr {
         of: Box<Expr>,
         aggregate: String,
     },
+    /// `id.value` of an aggregate's id (SPEC.md §7.14.9): the number it
+    /// holds, an `Int`.
+    IdValue(Box<Expr>),
+    /// `Identity<Order> { value := n }`, or a literal where an
+    /// `Identity<Order>` is expected (SPEC.md §7.14.9): the id with that
+    /// number.
+    IdOf {
+        of: Box<Expr>,
+        aggregate: String,
+    },
     /// The choice `choice` holding `of` as its case `case` (SPEC.md
     /// §7.29.4).
     Case {
