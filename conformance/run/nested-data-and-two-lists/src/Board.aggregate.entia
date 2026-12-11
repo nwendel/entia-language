@@ -12,7 +12,7 @@ aggregate Board {
     notes: List<Note>
 
     mode: state {
-        Calm {}
-        Busy {}
+        start Calm {}
+        start Busy {}
     }
 }

@@ -2,7 +2,7 @@ entity InState {
     identity lineId: Date
 
     status: state {
-        Open {
+        start Open {
             identity note: String
         }
     }

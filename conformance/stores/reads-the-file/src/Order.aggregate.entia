@@ -9,7 +9,7 @@ aggregate Order {
     lines: List<OrderLine>
 
     status: state {
-        Draft {
+        start Draft {
         }
         Confirmed {
             count: Option<Int>

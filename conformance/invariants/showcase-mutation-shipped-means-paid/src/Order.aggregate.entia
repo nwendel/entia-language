@@ -1,8 +1,8 @@
 aggregate Order {
     identity key: String
-    lifecycle: state { Draft {}, Confirmed {} }
-    payment: state { Unpaid {}, Captured {} }
-    fulfillment: state { NotShipped {}, Shipped {} }
+    lifecycle: state { start Draft {}, Confirmed {} }
+    payment: state { start Unpaid {}, Captured {} }
+    fulfillment: state { start NotShipped {}, Shipped {} }
 
     invariants {
         shippedMeansPaid: fulfillment is Shipped implies payment is Captured

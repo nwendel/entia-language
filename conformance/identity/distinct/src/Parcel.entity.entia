@@ -2,7 +2,7 @@ entity Parcel {
     identity parcelId: String
 
     status: state {
-        Waiting {
+        start Waiting {
         }
         Sent {
         }

@@ -6,7 +6,7 @@ aggregate Order {
     nested: List<List<OrderLine>>
 
     lifecycle: state {
-        Draft {}
+        start Draft {}
         Confirmed {
             picked: List<OrderLine>
         }

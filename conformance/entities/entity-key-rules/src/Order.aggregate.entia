@@ -4,7 +4,7 @@ aggregate Order {
     lines: List<OrderLine>
 
     lifecycle: state {
-        Draft {}
+        start Draft {}
         Confirmed {}
     }
 }

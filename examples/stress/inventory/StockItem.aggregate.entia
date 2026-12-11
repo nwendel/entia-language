@@ -9,7 +9,7 @@ aggregate StockItem {
     available: Int := onHand - reserved
 
     status: state {
-        Active {}
+        start Active {}
         Discontinued { since: Date }
     }
 

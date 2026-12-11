@@ -1,8 +1,8 @@
 aggregate Order {
     identity key: String
     note: Option<String>
-    lifecycle: state { Placed {}, Cancelled { reason: String } }
-    fulfillment: state { Picking {}, Packed {}, Stopped { note: String } }
+    lifecycle: state { start Placed {}, Cancelled { reason: String } }
+    fulfillment: state { start Picking {}, Packed {}, Stopped { note: String } }
     invariants {
         cancelledStops: lifecycle is Cancelled implies fulfillment is Stopped
     }

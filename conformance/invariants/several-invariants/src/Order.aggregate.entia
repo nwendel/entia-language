@@ -1,7 +1,7 @@
 aggregate Order {
     identity key: String
-    lifecycle: state { Draft {}, Confirmed {}, Cancelled {} }
-    payment: state { Unpaid {}, Captured {}, Refunded {} }
+    lifecycle: state { start Draft {}, Confirmed {}, Cancelled {} }
+    payment: state { start Unpaid {}, Captured {}, Refunded {} }
 
     invariants {
         refundedMeansCancelled: payment is Refunded implies lifecycle is Cancelled

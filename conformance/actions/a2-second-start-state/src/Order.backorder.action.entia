@@ -1,0 +1,3 @@
+action Order.backorder(line: Identity<OrderLine>) {
+    lines[line].status: Open -> Backordered
+}

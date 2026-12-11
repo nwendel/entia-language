@@ -1,0 +1,47 @@
+{
+  "milestone": "A2",
+  "spec": [
+    "7.1",
+    "7.12.4",
+    "12.3"
+  ],
+  "description": "A second `start` state: `Order.restore` starts `lifecycle` in `Imported` with its field, and the order is confirmed and paid from there.",
+  "verdict": "accepted",
+  "diagnostics": [
+    {
+      "code": "W0301",
+      "file": "Order.aggregate.entia",
+      "line": 6,
+      "column": 15
+    }
+  ],
+  "run": [
+    {
+      "command": "importAndConfirm",
+      "output": {
+        "command": "importAndConfirm",
+        "result": "ok",
+        "aggregates": [
+          {
+            "aggregate": "Order",
+            "key": "o1",
+            "lines": [
+              {
+                "lineId": "L1",
+                "status": {
+                  "state": "Backordered"
+                }
+              }
+            ],
+            "lifecycle": {
+              "state": "Confirmed"
+            },
+            "payment": {
+              "state": "Paid"
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

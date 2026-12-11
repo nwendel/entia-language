@@ -737,7 +737,15 @@ yet; one milestone each:
         with FileDb, not here.
   - [ ] Lean `Fail`/`Payload` (run form and Core v3 lowering) are no
         longer produced by Rust; remove them.
-  - [ ] Start states other than the first for entities.
+  - [x] `start` marks the states a dimension may start in (A2, Niklas
+        2026-12-11; SPEC §7.1, `E0290`, `E0291`). Aggregates start in any
+        `start` state.
+  - [ ] Entities with a `start` state other than the first (`E0900`):
+        needs `append` and the checker's counts (Core + Lean) to allow
+        several start tags.
+  - [ ] Nested states (a dimension inside a state), probably as separate
+        `state Payment { }` declarations (Niklas, 2026-12-11): skipped
+        for now.
 - [x] X18 Combinations (decided and built 2026-12-11; SPEC §7.31,
       CONTEXT "Combinations"): `value X is A and B` (no body),
       `value X refines A and B { invariants }`, fits each side, flat

@@ -4,7 +4,7 @@
     "7.25.1",
     "7.16.3"
   ],
-  "description": "An entity has constructors (a `String` argument fills an `Option<String>` field) but no actions (E0218); choosing a start state in an entity's constructor is reserved (E0900); a command makes an entity only with a constructor: a record literal of an entity is E0268, an unknown constructor E0228, a wrong argument count E0230.",
+  "description": "An entity has constructors (a `String` argument fills an `Option<String>` field) but no actions (E0218); an entity constructor may only name a `start` state (E0291); a command makes an entity only with a constructor: a record literal of an entity is E0268, an unknown constructor E0228, a wrong argument count E0230.",
   "verdict": "rejected",
   "diagnostics": [
     {
@@ -20,7 +20,7 @@
       "column": 8
     },
     {
-      "code": "E0900",
+      "code": "E0291",
       "file": "OrderLine.picked.constructor.entia",
       "line": 6,
       "column": 17

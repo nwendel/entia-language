@@ -322,7 +322,7 @@ field         = [ "identity" ] lowerName ":" type ;  (* A1: marker in front; `id
 type          = UpperName [ "<" type { "," type } ">" ] ;
 
 state_dim     = lowerName ":" "state" "{" { state_case NL } "}" ;
-state_case    = UpperName "{" { field NL } "}" ;
+state_case    = [ "start" ] UpperName "{" { field NL } "}" ;   (* `start`: A2, §7.1 *)
 state_set     = UpperName { "or" UpperName } ;               (* `or`: A1 *)
 
 invariants    = "invariants" "{" tag_rule NL { tag_rule NL } "}" ;
@@ -450,7 +450,7 @@ written with `:=` sets a field; one written with `:` and an UpperName
 chooses a dimension's start state.
 
 3.0 A state dimension is written like a field whose type is a `state { ... }`
-block (`lifecycle: state { Draft {}, Placed {} }`): a dimension is a property
+block (`lifecycle: state { start Draft {}, Placed {} }`): a dimension is a property
 of the aggregate whose value is one of its states. A member that starts with
 `name :` is a state dimension when the next token is `state`, otherwise a
 field.
@@ -592,8 +592,28 @@ milestone.
 ## 7. State dimensions, actions, invariants
 
 7.1 An aggregate has zero or more **state dimensions**. Each dimension has one
-or more **states** (`E0217 empty-dimension`). The **first listed state is the
-default start state** of the dimension (§7.12.4).
+or more **states** (`E0217 empty-dimension`). A state marked `start` is one
+the dimension may **start** in (decided 2026-12-11, A2, Niklas): a
+constructor names only `start` states (§7.12.4). Every dimension marks at
+least one (`E0290 no-start-state`, at the dimension's name); nothing is
+implied by the order of the states.
+
+```
+lifecycle: state {
+    start Draft {
+    }
+    start Imported {
+        source: String
+    }
+    Confirmed {
+    }
+}
+```
+
+An entity's dimension may mark only its first state for now (`E0900`,
+construct `start state of an entity`, at the marker), since `append` and
+the model checker take a new entity to be in its first states (§7.14.3,
+§7.14.7).
 
 7.2 Each state carries its own fields. A state's fields exist only while the
 aggregate is in that state; reading them requires matching the state (enforced
@@ -616,7 +636,7 @@ so neither is a step. **[Lean]**
 
 7.6 **Reachability.** The **initial abstract states** are the start states of
 the aggregate's constructors (§7.12.4), or, when it declares none, the one
-state that maps every dimension to its first listed state. The reachable
+state that maps every dimension to its first `start` state (§7.1). The reachable
 states are the closure of the initial states under the step relation.
 **[Lean]**
 
@@ -778,7 +798,9 @@ the constructor's name, so an `Option` field is set too, with no default;
 a repeated one `E0222`) and names the start state of every dimension
 exactly once (`d: State { field := param }`; `E0222` when repeated, and a
 dimension left out is `E0223` at the constructor's name, A1 2026-12-11:
-nothing is filled in, not even the first state). A start state's fields
+nothing is filled in, not even the first state). Each named state must be a
+`start` state of its dimension (`E0291 not-a-start-state`, at the state's
+name, with the start states in `expected`; A2, §7.1). A start state's fields
 must all be supplied, since nothing carries into a new aggregate (`E0223`
 at the state's name). A constructor has no rules (there is no prior
 state). The **start state** of a constructor is the
@@ -1037,7 +1059,7 @@ entity OrderLine {
     quantity: Int
 
     status: state {
-        Open {}
+        start Open {}
         Picked {}
         Shipped {}
         Cancelled {}
@@ -1049,11 +1071,11 @@ aggregate Order {
     lines: List<OrderLine>
 
     lifecycle: state {
-        Draft {}
+        start Draft {}
         Confirmed {}
     }
     fulfillment: state {
-        Pending {}
+        start Pending {}
         Shipped {}
     }
 
@@ -1258,8 +1280,8 @@ declare invariants, written like an aggregate's (§7.7, `E0216`):
 entity OrderLine {
     identity lineId: String
 
-    status: state { Open {}, Shipped {} }
-    payment: state { Unpaid {}, Paid {} }
+    status: state { start Open {}, Shipped {} }
+    payment: state { start Unpaid {}, Paid {} }
 
     invariants {
         shippedMeansPaid: status is Shipped implies payment is Paid
@@ -2598,9 +2620,9 @@ only through one of its deletions, `lines[line].drop()` (`E0269`,
 called in a command (`OrderLine.create("L1", 3)`) and reaches the action
 as an `append` parameter; `lines.append(OrderLine.create(sku, 2))` inside
 an action waits for expressions in actions. An entity constructor names
-every start state like an aggregate's (A1), but for now each must be the
-first state of its dimension (`E0900`, construct `start state of an
-entity`, at the state): `status: Open`. A deletion's rules are checked when it
+every start state like an aggregate's (A1); since only an entity's first
+state may be `start` for now (§7.1), that is its first state:
+`status: Open` (`E0291` for another). A deletion's rules are checked when it
 runs (`NotEnabled`), not proved at each use; the model checker treats
 the deletion as "may remove", which is sound.
 
@@ -3740,7 +3762,7 @@ aggregate Order {
     quantity: Int
 
     status: state {
-        Draft {
+        start Draft {
         }
         Confirmed {
         }
@@ -4178,7 +4200,8 @@ parameters and the body's `{` is `E0100`, §7.12.1.) `private constructor` and `
 deletion` (at the marker), a call in a constructor (at its name), and any
 other statement in a constructor are `E0900` as well (§7.13.1, §7.13.2,
 §7.25.1); they are not checked. D1 reserves `start state of an entity`
-(§7.25.3; since A1 only for a state other than the first).
+(since A2 a `start` marker on a state of an entity other than its first,
+§7.1).
 E5 reserves, with these construct names: `assign key` and `assign owned list` (§7.14.3), `more than 8 entity tags`
 (§7.14.7), `call in if`, and `statement in a constructor` (§7.25.1); the
 condition on data it reserved (`expression`) is allowed since A2 (§7.12.11),
@@ -4361,6 +4384,8 @@ usage or I/O errors.
 | E0287 | invalid-combination | 7.31 | X18 |
 | E0288 | defer-not-immediate | 7.32.3 | K1 |
 | E0289 | inserted-already | 7.34.4 | I5 |
+| E0290 | no-start-state | 7.1 | A2 |
+| E0291 | not-a-start-state | 7.12.4 | A2 |
 | E0300 | invariant-violated | 7.8 | E2 |
 | E0310 | rule-broken | 7.19.3 | X3 |
 | E0311 | cannot-prove | 7.19.3 | X3 |

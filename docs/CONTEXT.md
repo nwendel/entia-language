@@ -2015,6 +2015,17 @@ checker ignores rules on data (they may hold) and explores both ways of an
 `if` on data. Constructors, changes of entities, `for each` and private
 actions still take parameters only (`E0900`).
 
+**`start` states (A2, 2026-12-11, Niklas).** Niklas wanted the allowed
+start states declared on the state itself and picked the marker: `start
+Draft { }`. Every dimension marks at least one (`E0290`), a constructor
+names only `start` states (`E0291`), nothing follows from the order of the
+states. For now an entity may mark only its first state (`E0900`): an
+appended entity is in its first states for the checker. On `Option<State>`
+Niklas preferred a state inside another state; he then skipped nesting for
+now because the inner dimension would be declared again in every state,
+and noted the way out: state machines as their own declarations (`state
+Payment { start Unpaid { } Paid { } }`, used as `payment: Payment`).
+
 **`unique` dropped (Niklas, 2026-12-11).** "drop the unique stuff from the
 implementation for now, we need to discuss that in a design discussion
 later before we add it, it is more complex than saying a single value is

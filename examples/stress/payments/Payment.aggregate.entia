@@ -9,7 +9,7 @@ aggregate Payment {
     refunds: List<Refund> // owned lines (SPEC 7.14)
 
     status: state {
-        Pending {}
+        start Pending {}
         Authorized { pspReference: String, expiresAt: Instant }
         Declined { code: String }
         Captured { pspReference: String, capturedAt: Instant }

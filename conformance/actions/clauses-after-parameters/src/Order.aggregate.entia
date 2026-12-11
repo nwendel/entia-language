@@ -1,5 +1,5 @@
 aggregate Order {
     identity key: String
-    lifecycle: state { Draft {}, Placed {} }
-    payment: state { Unpaid {}, Paid {} }
+    lifecycle: state { start Draft {}, Placed {} }
+    payment: state { start Unpaid {}, Paid {} }
 }

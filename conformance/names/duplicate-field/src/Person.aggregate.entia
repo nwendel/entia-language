@@ -3,7 +3,7 @@ aggregate Person {
     name: String
     name: String
     membership: state {
-        Guest {}
+        start Guest {}
         Member { since: Date, since: Date }
     }
 }

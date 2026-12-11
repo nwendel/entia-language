@@ -117,6 +117,11 @@ pub enum Code {
     /// A use of an `Unidentified<...>` that was given to a store's
     /// `insert` before (SPEC.md §7.34.4).
     InsertedAlready,
+    /// A state dimension with no `start` state (SPEC.md §7.1).
+    NoStartState,
+    /// A constructor that starts a dimension in a state without `start`
+    /// (SPEC.md §7.12.4).
+    NotAStartState,
     InvariantViolated,
     RuleBroken,
     CannotProve,
@@ -221,6 +226,8 @@ impl Code {
             InvalidCombination => ("E0287", "invalid-combination"),
             DeferNotImmediate => ("E0288", "defer-not-immediate"),
             InsertedAlready => ("E0289", "inserted-already"),
+            NoStartState => ("E0290", "no-start-state"),
+            NotAStartState => ("E0291", "not-a-start-state"),
             InvariantViolated => ("E0300", "invariant-violated"),
             RuleBroken => ("E0310", "rule-broken"),
             CannotProve => ("E0311", "cannot-prove"),

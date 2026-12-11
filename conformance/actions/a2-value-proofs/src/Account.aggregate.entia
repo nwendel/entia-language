@@ -3,7 +3,7 @@ aggregate Account {
     balance: Positive
 
     status: state {
-        Open {
+        start Open {
         }
         Closed {
         }

@@ -5,7 +5,7 @@ aggregate Customer {
     marketingConsent: Bool
 
     status: state {
-        Active {}
+        start Active {}
         Suspended { reason: String, since: Instant }
         // GDPR erasure: the customer row stays (orders reference it), the
         // personal data goes. GAP G17: see Customer.anonymize.

@@ -5,7 +5,7 @@ aggregate Shipment {
     carrier: Carrier
 
     status: state {
-        Preparing {}
+        start Preparing {}
         Dispatched { trackingNumber: String, at: Instant }
         Delivered { trackingNumber: String, at: Instant }
         Lost { trackingNumber: String, reportedAt: Instant }

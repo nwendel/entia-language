@@ -6,12 +6,12 @@ aggregate Order {
     lines: List<OrderLine>
 
     lifecycle: state {
-        Draft {}
+        start Draft {}
         Confirmed { confirmedAt: Instant }
         Cancelled { reason: String }
     }
     fulfillment: state {
-        Pending {}
+        start Pending {}
         Shipped {}
     }
 

@@ -2,11 +2,11 @@ entity OrderLine {
     identity lineId: String
 
     status: state {
-        Open {}
+        start Open {}
         Shipped {}
     }
     payment: state {
-        Unpaid {}
+        start Unpaid {}
         Paid {}
     }
 

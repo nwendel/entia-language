@@ -1,0 +1,6 @@
+constructor OrderLine.create(lineId: Identity<OrderLine>) {
+    return OrderLine {
+        lineId := lineId
+        status: Open
+    }
+}

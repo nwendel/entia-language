@@ -1,6 +1,6 @@
 aggregate Task {
     identity key: String
-    lifecycle: state { Open {} }
+    lifecycle: state { start Open {} }
     invariants {
         alwaysHolds: true
         alwaysHolds: true

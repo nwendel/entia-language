@@ -3,7 +3,7 @@ entity OrderLine {
     quantity: Int
 
     status: state {
-        Open {}
+        start Open {}
         Picked {}
     }
 }

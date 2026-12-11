@@ -6,7 +6,7 @@ value Refund {
     reason: String
     requestedBy: User
     status: state {
-        Requested {}
+        start Requested {}
         Succeeded { pspReference: String, at: Instant }
         Failed { error: String, at: Instant }
     }

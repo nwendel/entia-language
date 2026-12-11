@@ -76,6 +76,8 @@ pub struct Field {
 pub struct StateCase {
     pub name: Name,
     pub fields: Vec<Field>,
+    /// The `start` marker in front (SPEC.md §7.1).
+    pub start: Option<Span>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -2858,7 +2860,15 @@ impl Lower<'_> {
                             .filter(|n| n.kind() == SyntaxKind::Field)
                             .filter_map(|n| self.field(&n))
                             .collect();
-                        dimension.states.push(StateCase { name, fields });
+                        let start = self
+                            .name(&child, SyntaxKind::LowerName)
+                            .filter(|n| n.text == "start")
+                            .map(|n| n.span);
+                        dimension.states.push(StateCase {
+                            name,
+                            fields,
+                            start,
+                        });
                     }
                 }
                 SyntaxKind::Error => dimension.has_broken_states = true,
@@ -2993,7 +3003,7 @@ mod tests {
     #[test]
     fn lowers_an_aggregate() {
         let file = lower_text(
-            "aggregate Order {\n    n: List<Int>\n    s: state { A {}, B { x: Int } }\n    invariants { g: not (t is C) and true, ij: s is A implies false }\n}\n",
+            "aggregate Order {\n    n: List<Int>\n    s: state { start A {}, B { x: Int } }\n    invariants { g: not (t is C) and true, ij: s is A implies false }\n}\n",
         );
         let decl = file.decl.unwrap();
         assert_eq!(decl.kind, DeclKind::Aggregate);
@@ -3009,8 +3019,9 @@ mod tests {
 
     #[test]
     fn broken_members_are_dropped_and_recorded() {
-        let file =
-            lower_text("aggregate T {\n    a Int\n    s: state { A {}, b {} }\n    c: Int\n}");
+        let file = lower_text(
+            "aggregate T {\n    a Int\n    s: state { start A {}, b {} }\n    c: Int\n}",
+        );
         let decl = file.decl.unwrap();
         assert!(decl.has_broken_members);
         assert_eq!(decl.fields.len(), 1);
@@ -3124,7 +3135,8 @@ mod tests {
         assert_eq!(a.body[0].span.start.column, 5);
         assert_eq!(a.body[0].span.end.column, 37);
 
-        let file = lower_text("value Line { identity id: String, n: Int, s: state { A {} } }");
+        let file =
+            lower_text("value Line { identity id: String, n: Int, s: state { start A {} } }");
         let decl = file.decl.unwrap();
         assert!(decl.fields[0].identity.is_some() && decl.fields[1].identity.is_none());
         assert_eq!(decl.fields[0].name.text, "id");

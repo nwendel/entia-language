@@ -4,7 +4,7 @@ aggregate Order {
     tags: List<String>
 
     lifecycle: state {
-        Draft {}
+        start Draft {}
         Confirmed {}
     }
 }

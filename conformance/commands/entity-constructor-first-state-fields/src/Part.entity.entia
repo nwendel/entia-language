@@ -2,7 +2,7 @@ entity Part {
     identity partId: Int
 
     status: state {
-        Checked { by: String }
+        start Checked { by: String }
         Used {}
     }
 }

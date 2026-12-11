@@ -1,7 +1,7 @@
 aggregate Order {
     identity key: String
-    lifecycle: state { Draft {}, Confirmed {}, Cancelled {} }
-    fulfillment: state { NotShipped {}, Shipped {} }
+    lifecycle: state { start Draft {}, Confirmed {}, Cancelled {} }
+    fulfillment: state { start NotShipped {}, Shipped {} }
 
     invariants {
         cancelledIsNotShipped: not (lifecycle is Cancelled and fulfillment is Shipped)

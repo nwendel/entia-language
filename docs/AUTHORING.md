@@ -112,12 +112,12 @@ aggregate Order {
     number: String
 
     lifecycle: state {
-        Draft {}
+        start Draft {}
         Placed { placement: Placement }
         Cancelled { placement: Placement, reason: String }
     }
     payment: state {
-        Unpaid {}
+        start Unpaid {}
         Captured { capturedAt: Instant }
     }
 
@@ -255,7 +255,7 @@ entity OrderLine {
     quantity: Int
 
     status: state {
-        Open {}
+        start Open {}
         Picked {}
         Shipped {}
     }

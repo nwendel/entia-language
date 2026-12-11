@@ -579,30 +579,6 @@ impl<'a> Checker<'a> {
                 let is_entity = decl.kind == DeclKind::Entity;
                 let mut started = Seen::new();
                 for start in &action.starts {
-                    // Reserved (SPEC.md §7.25.1): an entity starts in the
-                    // first state of every dimension, as with `append`; its
-                    // constructor names that state.
-                    let first = decl
-                        .dimensions
-                        .iter()
-                        .find(|d| d.name.text == start.dimension.text)
-                        .and_then(|d| d.states.first());
-                    if is_entity
-                        && let Some(first) = first
-                        && first.name.text != start.state.text
-                    {
-                        self.report(reserved(
-                            path,
-                            &start.state,
-                            "start state of an entity",
-                            &format!(
-                                "an entity starts in the first state of every dimension \
-                                 for now: `{}: {}`",
-                                start.dimension.text, first.name.text
-                            ),
-                        ));
-                        continue;
-                    }
                     if started.add(&start.dimension).is_some() {
                         body.conflict(self, &start.dimension, "dimension");
                         continue;
@@ -635,6 +611,33 @@ impl<'a> Checker<'a> {
                         .iter()
                         .find(|s| s.name.text == start.state.text)
                     {
+                        // Only a `start` state (SPEC.md §7.12.4).
+                        if state.start.is_none()
+                            && dimension.states.iter().any(|s| s.start.is_some())
+                        {
+                            let starts: Vec<String> = dimension
+                                .states
+                                .iter()
+                                .filter(|s| s.start.is_some())
+                                .map(|s| format!("`{}`", s.name.text))
+                                .collect();
+                            self.report(
+                                Diagnostic::new(
+                                    Code::NotAStartState,
+                                    path,
+                                    start.state.span,
+                                    format!(
+                                        "`{}` is not a `start` state of `{}`; it may start in {}",
+                                        start.state.text,
+                                        dimension.name.text,
+                                        starts.join(" or ")
+                                    ),
+                                )
+                                .with_expected(starts.join(" or "))
+                                .with_found(start.state.text.clone()),
+                            );
+                            continue;
+                        }
                         body.supplies(
                             self,
                             state,

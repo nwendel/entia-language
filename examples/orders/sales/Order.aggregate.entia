@@ -5,7 +5,7 @@ aggregate Order {
     lines: List<OrderLine>
 
     lifecycle: state {
-        Draft {
+        start Draft {
         }
         Confirmed {
             confirmedAt: Instant
@@ -16,7 +16,7 @@ aggregate Order {
         }
     }
     fulfillment: state {
-        Pending {
+        start Pending {
         }
         Shipped {
         }

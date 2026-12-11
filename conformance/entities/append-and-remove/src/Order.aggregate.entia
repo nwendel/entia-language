@@ -4,7 +4,7 @@ aggregate Order {
     parcels: List<Parcel>
 
     lifecycle: state {
-        Draft {}
+        start Draft {}
         Confirmed {}
     }
 }

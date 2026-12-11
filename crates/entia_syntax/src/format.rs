@@ -1090,13 +1090,13 @@ mod tests {
 
     #[test]
     fn canonical_layout() {
-        let input = "aggregate  Order{invariants{ab:not(s is A or B)}\ns :state{A{},B{x:List< Int >,y:Int}},n:String\nt: state {C{}}}";
+        let input = "aggregate  Order{invariants{ab:not(s is A or B)}\ns :state{start A{},B{x:List< Int >,y:Int}},n:String\nt: state {start C{}}}";
         let expected = "\
 aggregate Order {
     n: String
 
     s: state {
-        A {
+        start A {
         }
         B {
             x: List<Int>
@@ -1104,7 +1104,7 @@ aggregate Order {
         }
     }
     t: state {
-        C {
+        start C {
         }
     }
 
@@ -1353,9 +1353,8 @@ value Tag { // open
 
     #[test]
     fn comments_move_with_reordered_members() {
-        let input =
-            "aggregate T {\n    // about s\n    s: state { A {} }\n    // about n\n    n: Int\n}\n";
-        let expected = "aggregate T {\n    // about n\n    n: Int\n\n    // about s\n    s: state {\n        A {\n        }\n    }\n}\n";
+        let input = "aggregate T {\n    // about s\n    s: state { start A {} }\n    // about n\n    n: Int\n}\n";
+        let expected = "aggregate T {\n    // about n\n    n: Int\n\n    // about s\n    s: state {\n        start A {\n        }\n    }\n}\n";
         assert_eq!(fmt(input), expected);
     }
 
@@ -1443,8 +1442,8 @@ action Order.ship(id: String) {
         assert_eq!(fmt(input), expected);
         assert_eq!(fmt(expected), expected);
         assert_eq!(
-            fmt("value L{s:state{A{}},identity id:String}"),
-            "value L {\n    identity id: String\n\n    s: state {\n        A {\n        }\n    }\n}\n"
+            fmt("value L{s:state{start A{}},identity id:String}"),
+            "value L {\n    identity id: String\n\n    s: state {\n        start A {\n        }\n    }\n}\n"
         );
     }
 

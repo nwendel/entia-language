@@ -4,7 +4,7 @@ entity OrderLine {
     note: Option<String>
 
     status: state {
-        Open {
+        start Open {
         }
         Picked {
         }

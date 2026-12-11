@@ -2,7 +2,7 @@ entity OrderLine {
     identity lineId: String
 
     status: state {
-        Open {
+        start Open {
         }
         Shipped {
         }

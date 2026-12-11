@@ -3,11 +3,11 @@ aggregate Order {
     note: Option<String>
 
     lifecycle: state {
-        Placed {}
+        start Placed {}
         Cancelled { reason: String }
     }
     fulfillment: state {
-        Picking {}
+        start Picking {}
         Packed {}
         Stopped { note: String }
     }

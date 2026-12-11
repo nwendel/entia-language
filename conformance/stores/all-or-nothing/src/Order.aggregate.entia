@@ -4,7 +4,7 @@ aggregate Order {
     quantity: Int
 
     status: state {
-        Draft {
+        start Draft {
         }
         Confirmed {
             by: String

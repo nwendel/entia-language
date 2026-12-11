@@ -750,6 +750,19 @@ fn aggregate(
             }
         }
     }
+    // Without constructors an aggregate starts in the first `start` state
+    // of every dimension (SPEC.md §7.6); Core's default is the first state.
+    let firsts: Vec<usize> = decl
+        .dimensions
+        .iter()
+        .map(|d| d.states.iter().position(|s| s.start.is_some()).unwrap_or(0))
+        .collect();
+    if creates.is_empty() && firsts.iter().any(|&k| k != 0) {
+        creates.push(Create {
+            name: String::new(),
+            start: firsts,
+        });
+    }
     // After every declared action, so that calls keep their positions.
     for (action, span) in extra {
         core_actions.push(action);

@@ -22,7 +22,7 @@ the aggregate or entity it sits in:
 aggregate Order {
     total: Int
     lines: List<OrderLine>
-    lifecycle: state { Draft {}, Placed {}, Cancelled {} }
+    lifecycle: state { start Draft {}, Placed {}, Cancelled {} }
 
     invariants {
         totalMatchesLines: total = sum line in lines: line.price * line.quantity
@@ -34,7 +34,7 @@ entity OrderLine {
     identity lineId: String
     price: Int
     quantity: Int
-    status: state { Open {}, Shipped {} }
+    status: state { start Open {}, Shipped {} }
 
     invariants {
         positiveQuantity: quantity > 0

@@ -3,7 +3,7 @@ entity OrderLine {
     notes: List<String>
 
     status: state {
-        Open {
+        start Open {
         }
         Picked {
         }

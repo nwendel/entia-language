@@ -3,7 +3,7 @@ aggregate Order {
     customer: Customer
 
     status: state {
-        Draft {
+        start Draft {
         }
         Confirmed {
         }

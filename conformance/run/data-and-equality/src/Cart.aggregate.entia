@@ -11,14 +11,14 @@ aggregate Cart {
     items: List<Item>
 
     phase: state {
-        Open {}
+        start Open {}
         Review { reviewer: String, at: Instant }
         Approved { reviewer: String, at: Instant, note: String }
         Rejected { reviewer: String, at: Instant }
         Closed {}
     }
     billing: state {
-        Unbilled {}
+        start Unbilled {}
         Billed { total: Money }
     }
 }

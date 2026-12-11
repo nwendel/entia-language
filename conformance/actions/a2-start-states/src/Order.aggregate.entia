@@ -1,0 +1,20 @@
+aggregate Order {
+    identity key: String
+    lines: List<OrderLine>
+
+    lifecycle: state {
+        start Draft {
+        }
+        start Imported {
+            source: String
+        }
+        Confirmed {
+        }
+    }
+    payment: state {
+        Unpaid {
+        }
+        Paid {
+        }
+    }
+}

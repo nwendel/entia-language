@@ -1,6 +1,6 @@
 aggregate Order {
     identity key: String
-    lifecycle: state { Open {}, Closed {} }
+    lifecycle: state { start Open {}, Closed {} }
 
     invariants {
         neverClosed: lifecycle is Open

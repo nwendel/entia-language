@@ -3,7 +3,7 @@ entity OrderLine {
     parts: List<Part>
 
     status: state {
-        Open {}
+        start Open {}
         Shipped {}
     }
 

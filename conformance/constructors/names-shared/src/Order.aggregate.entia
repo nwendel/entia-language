@@ -3,7 +3,7 @@ aggregate Order {
     number: String
 
     lifecycle: state {
-        Draft {
+        start Draft {
         }
         Placed {
         }

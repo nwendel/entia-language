@@ -7,7 +7,7 @@ aggregate Order {
     note: Option<String>
 
     lifecycle: state {
-        Draft {
+        start Draft {
         }
         Placed {
             placement: Placement
@@ -22,7 +22,7 @@ aggregate Order {
         }
     }
     payment: state {
-        Unpaid {
+        start Unpaid {
         }
         Captured {
             capturedAt: Instant
@@ -32,7 +32,7 @@ aggregate Order {
         }
     }
     fulfillment: state {
-        NotShipped {
+        start NotShipped {
         }
         Shipped {
             shippedAt: Date

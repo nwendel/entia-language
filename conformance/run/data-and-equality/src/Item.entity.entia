@@ -4,7 +4,7 @@ entity Item {
     note: Option<String>
 
     status: state {
-        Open {}
+        start Open {}
         Held { reason: String }
         Done { reason: String }
     }

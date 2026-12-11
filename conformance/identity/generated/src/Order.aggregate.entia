@@ -3,7 +3,7 @@ aggregate Order {
     note: String
 
     status: state {
-        Draft {
+        start Draft {
         }
         Confirmed {
         }

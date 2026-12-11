@@ -5,7 +5,7 @@ entity OrderLine {
     quantity: Int
     unitPrice: Money
     status: state {
-        Open {}
+        start Open {}
         Reserved {}
         Shipped { shipment: Shipment }
         Cancelled {}

@@ -5,7 +5,7 @@ aggregate Order {
     lines: List<Line>
 
     lifecycle: state {
-        Draft {
+        start Draft {
         }
         Placed {
             at: String

@@ -933,6 +933,7 @@ impl<'a> Checker<'a> {
         }
         for dimension in &decl.dimensions {
             self.dimension(path, dimension, aggregate);
+            self.start_states(path, dimension, decl.kind == DeclKind::Entity);
         }
 
         let dimensions: HashMap<&str, &Dimension> = decl
@@ -1002,6 +1003,49 @@ impl<'a> Checker<'a> {
         }
     }
 
+    /// Every dimension marks the states it may start in with `start`
+    /// (SPEC.md §7.1); an entity only its first state, for now (§9).
+    fn start_states(&mut self, path: &str, dimension: &Dimension, entity: bool) {
+        if dimension.states.is_empty() || dimension.has_broken_states {
+            return;
+        }
+        if dimension.states.iter().all(|s| s.start.is_none()) {
+            let first = &dimension.states[0].name.text;
+            self.report(
+                Diagnostic::new(
+                    Code::NoStartState,
+                    path,
+                    dimension.name.span,
+                    format!(
+                        "state dimension `{}` has no `start` state; mark the states it may \
+                         start in, for example `start {first} {{ }}`",
+                        dimension.name.text
+                    ),
+                )
+                .with_expected(format!("start {first}")),
+            );
+        }
+        if entity {
+            for state in dimension.states.iter().skip(1) {
+                if let Some(span) = state.start {
+                    self.report(
+                        Diagnostic::new(
+                            Code::NotYetSupported,
+                            path,
+                            span,
+                            format!(
+                                "an entity starts in the first state of a dimension for now; \
+                                 only `{}` may be `start`",
+                                dimension.states[0].name.text
+                            ),
+                        )
+                        .with_found("start state of an entity"),
+                    );
+                }
+            }
+        }
+    }
+
     fn dimension(&mut self, path: &str, dimension: &Dimension, aggregate: bool) {
         if dimension.states.is_empty() && !dimension.has_broken_states {
             self.report(Diagnostic::new(
@@ -1009,7 +1053,7 @@ impl<'a> Checker<'a> {
                 path,
                 dimension.name.span,
                 format!(
-                    "state dimension `{}` has no states; list at least one (the first is the initial state)",
+                    "state dimension `{}` has no states; list at least one",
                     dimension.name.text
                 ),
             ));
@@ -1658,7 +1702,7 @@ mod tests {
         assert_eq!(
             codes(&[(
                 "T.aggregate.entia",
-                "aggregate T { p: state { A {} }, p: Int }"
+                "aggregate T { p: state { start A {} }, p: Int }"
             )]),
             ["E0204"]
         );
@@ -1698,7 +1742,7 @@ mod tests {
         assert_eq!(
             codes(&[(
                 "T.aggregate.entia",
-                "aggregate T { s: state { A {} }, invariants { i: s is A or t is A or s is B } }"
+                "aggregate T { s: state { start A {} }, invariants { i: s is A or t is A or s is B } }"
             )]),
             ["E0205", "E0206"]
         );
@@ -1708,7 +1752,10 @@ mod tests {
     fn unknown_dimension_skips_its_states() {
         assert_eq!(
             codes(&[
-                ("T.aggregate.entia", "aggregate T { s: state { A {} } }"),
+                (
+                    "T.aggregate.entia",
+                    "aggregate T { s: state { start A {} } }"
+                ),
                 ("T.go.action.entia", "action T.go() { x: Q -> R }"),
             ]),
             ["E0205"]
@@ -1747,8 +1794,8 @@ mod tests {
         number: String
         note: Option<String>
         lines: List<Int>
-        lifecycle: state { Draft {}, Placed { at: Date }, Confirmed { at: Date, by: String } }
-        payment: state { Unpaid {}, Paid {} }
+        lifecycle: state { start Draft {}, start Placed { at: Date }, Confirmed { at: Date, by: String } }
+        payment: state { start Unpaid {}, start Paid {} }
     }";
 
     fn with_order(path: &str, text: &str) -> Vec<(&'static str, String, u32, u32)> {
@@ -1958,7 +2005,7 @@ mod tests {
             codes(&[
                 (
                     "T.aggregate.entia",
-                    "aggregate T { s: state { A { x: Int }, B {} } }"
+                    "aggregate T { s: state { start A { x: Int }, B {} } }"
                 ),
                 (
                     "T.make.constructor.entia",

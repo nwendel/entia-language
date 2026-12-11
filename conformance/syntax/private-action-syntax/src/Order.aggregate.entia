@@ -2,7 +2,7 @@ aggregate Order {
     identity key: String
     private: Bool
     lifecycle: state {
-        Open {}
+        start Open {}
         Closed {}
     }
 }

@@ -5,12 +5,12 @@ aggregate Order {
     lines: List<Int>
 
     lifecycle: state {
-        Draft {}
+        start Draft {}
         Placed { placedOn: Date }
         Confirmed { placedOn: Date, confirmedBy: String }
     }
     payment: state {
-        Unpaid {}
+        start Unpaid {}
         Paid {}
     }
 }

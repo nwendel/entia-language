@@ -1,0 +1,10 @@
+constructor Order.restore(key: Identity<Order>, lines: List<OrderLine>, source: String) {
+    return Order {
+        key := key
+        lines := lines
+        lifecycle: Imported {
+            source := source
+        }
+        payment: Unpaid
+    }
+}

@@ -1,4 +1,4 @@
 aggregate Task {
     identity key: String
-    Lifecycle: state { Open {}, Done {} }
+    Lifecycle: state { start Open {}, Done {} }
 }

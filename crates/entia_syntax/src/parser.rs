@@ -1899,6 +1899,11 @@ fn state_dim(p: &mut Parser<'_>) -> SyntaxKind {
 }
 
 fn state_case(p: &mut Parser<'_>) -> SyntaxKind {
+    // `start` in front marks a state an aggregate or entity may start in
+    // (SPEC.md §7.1).
+    if p.at_marker("start") && p.nth_kind(1) == Some(TokenKind::UpperName) {
+        p.bump();
+    }
     p.expect_name(NameClass::Upper);
     if p.expect(TokenKind::LeftBrace, "`{`") {
         p.list(field_member);

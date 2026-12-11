@@ -4,12 +4,12 @@ entity Task {
     done: Option<Bool>
 
     progress: state {
-        Todo {}
+        start Todo {}
         Doing { since: Date }
         Done { since: Date }
     }
     review: state {
-        Unseen {}
+        start Unseen {}
         Seen {}
     }
 }

@@ -114,11 +114,14 @@ struct Gen<'g> {
     shape: &'g Shape,
 }
 
-fn dim_decl(d: &Dim) -> String {
+/// A dimension; `all_start`: every state is a `start` state, else only the
+/// first (an entity's, SPEC.md §7.1).
+fn dim_decl(d: &Dim, all_start: bool) -> String {
     let mut out = format!("    {}: state {{\n", d.name);
-    for (name, why) in &d.states {
+    for (k, (name, why)) in d.states.iter().enumerate() {
         let fields = if *why { " why: String " } else { "" };
-        let _ = writeln!(out, "        {name} {{{fields}}}");
+        let start = if all_start || k == 0 { "start " } else { "" };
+        let _ = writeln!(out, "        {start}{name} {{{fields}}}");
     }
     out.push_str("    }\n");
     out
@@ -558,7 +561,7 @@ fn program(rng: &mut Rng, dir: &Path) -> Vec<(String, Vec<String>)> {
     );
     for d in &shape.entity_dims {
         entity.push('\n');
-        entity.push_str(&dim_decl(d));
+        entity.push_str(&dim_decl(d, false));
     }
     entity.push_str("}\n");
     write("Line", entity);
@@ -595,7 +598,7 @@ fn program(rng: &mut Rng, dir: &Path) -> Vec<(String, Vec<String>)> {
     }
     for d in &shape.dims {
         aggregate.push('\n');
-        aggregate.push_str(&dim_decl(d));
+        aggregate.push_str(&dim_decl(d, true));
     }
     aggregate.push_str("}\n");
     write("Agg", aggregate);
