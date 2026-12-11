@@ -1,0 +1,3 @@
+aggregate Bad4 {
+    identity number: Empty
+}

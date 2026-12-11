@@ -1,0 +1,4 @@
+value LineCode {
+    shelf: String
+    slot: Int
+}

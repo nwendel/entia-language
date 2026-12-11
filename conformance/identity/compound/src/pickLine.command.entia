@@ -1,0 +1,25 @@
+command pickLine(year: Int, serial: Int, shelf: String, slot: Int) {
+    uses {
+        Console
+        FileDb
+    }
+
+    let number := OrderNumber {
+        year := year
+        serial := serial
+    }
+    let order := FileDb.get(Identity<Order> {
+        value := number
+    })
+    let code := LineCode {
+        shelf := shelf
+        slot := slot
+    }
+    order.pick(Identity<OrderLine> {
+        value := code
+    })
+    let note := order.note
+    let read := order.number.value
+    let y := read.year
+    defer Console.write("picked in {note} of {y}")
+}

@@ -1,0 +1,3 @@
+aggregate Counted {
+    generated identity number: OrderNumber
+}

@@ -1,0 +1,3 @@
+aggregate Bad2 {
+    identity number: Nested
+}

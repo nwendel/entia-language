@@ -1,0 +1,11 @@
+entity OrderLine {
+    identity code: LineCode
+    quantity: Int
+
+    status: state {
+        Open {
+        }
+        Picked {
+        }
+    }
+}

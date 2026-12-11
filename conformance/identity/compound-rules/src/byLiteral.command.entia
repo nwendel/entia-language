@@ -1,0 +1,24 @@
+command byLiteral(year: Int) {
+    uses {
+        Console
+        FileDb
+    }
+
+    let number := OrderNumber {
+        year := year
+        serial := 1
+    }
+    let first := FileDb.get(1)
+    let second := FileDb.get(number)
+    let third := FileDb.get(Identity<Order> {
+        value := year
+    })
+    let order := FileDb.get(Identity<Order> {
+        value := number
+    })
+    order.pick("A")
+    order.pick(Identity<OrderLine> {
+        value := number
+    })
+    Console.write("no")
+}

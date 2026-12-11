@@ -1,0 +1,660 @@
+{
+  "milestone": "I6",
+  "spec": [
+    "7.35.1",
+    "7.35.2",
+    "7.35.3"
+  ],
+  "description": "An identity may be a value whose fields are each a `String`, an `Int` or a `Date` (`identity number: OrderNumber`, `identity code: LineCode`), for an aggregate and for an entity alike. `Identity<Order> { value := number }` makes one from the value and `.value` gives the value back; two are equal when every field is. A store keeps the aggregate by the whole value: `AlreadyStored` and `NotFound` name it, `all` gives the aggregates ordered by the fields of the identity in the order declared (numbers by size, so 2 before 10), and `db.json` writes it as an object. An entity is found by its whole value too.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "placeOrder",
+      "arguments": [
+        "2026",
+        "2",
+        "second"
+      ],
+      "stdout": "placed second\n",
+      "db": {
+        "Order": [
+          {
+            "number": {
+              "year": 2026,
+              "serial": 1
+            },
+            "note": "first",
+            "lines": [
+              {
+                "code": {
+                  "shelf": "A",
+                  "slot": 1
+                },
+                "quantity": 2,
+                "status": {
+                  "state": "Open"
+                }
+              },
+              {
+                "code": {
+                  "shelf": "A",
+                  "slot": 2
+                },
+                "quantity": 1,
+                "status": {
+                  "state": "Open"
+                }
+              }
+            ]
+          },
+          {
+            "number": {
+              "year": 2026,
+              "serial": 2
+            },
+            "note": "second",
+            "lines": []
+          }
+        ]
+      },
+      "external": false
+    },
+    {
+      "command": "placeOrder",
+      "arguments": [
+        "2025",
+        "9",
+        "older"
+      ],
+      "stdout": "placed older\n",
+      "db": {
+        "Order": [
+          {
+            "number": {
+              "year": 2025,
+              "serial": 9
+            },
+            "note": "older",
+            "lines": []
+          },
+          {
+            "number": {
+              "year": 2026,
+              "serial": 1
+            },
+            "note": "first",
+            "lines": [
+              {
+                "code": {
+                  "shelf": "A",
+                  "slot": 1
+                },
+                "quantity": 2,
+                "status": {
+                  "state": "Open"
+                }
+              },
+              {
+                "code": {
+                  "shelf": "A",
+                  "slot": 2
+                },
+                "quantity": 1,
+                "status": {
+                  "state": "Open"
+                }
+              }
+            ]
+          },
+          {
+            "number": {
+              "year": 2026,
+              "serial": 2
+            },
+            "note": "second",
+            "lines": []
+          }
+        ]
+      },
+      "external": false
+    },
+    {
+      "command": "placeOrder",
+      "arguments": [
+        "2026",
+        "10",
+        "tenth"
+      ],
+      "stdout": "placed tenth\n",
+      "db": {
+        "Order": [
+          {
+            "number": {
+              "year": 2025,
+              "serial": 9
+            },
+            "note": "older",
+            "lines": []
+          },
+          {
+            "number": {
+              "year": 2026,
+              "serial": 1
+            },
+            "note": "first",
+            "lines": [
+              {
+                "code": {
+                  "shelf": "A",
+                  "slot": 1
+                },
+                "quantity": 2,
+                "status": {
+                  "state": "Open"
+                }
+              },
+              {
+                "code": {
+                  "shelf": "A",
+                  "slot": 2
+                },
+                "quantity": 1,
+                "status": {
+                  "state": "Open"
+                }
+              }
+            ]
+          },
+          {
+            "number": {
+              "year": 2026,
+              "serial": 2
+            },
+            "note": "second",
+            "lines": []
+          },
+          {
+            "number": {
+              "year": 2026,
+              "serial": 10
+            },
+            "note": "tenth",
+            "lines": []
+          }
+        ]
+      },
+      "external": false
+    },
+    {
+      "command": "placeOrder",
+      "arguments": [
+        "2026",
+        "1",
+        "clash"
+      ],
+      "stdout": "{ \"command\": \"placeOrder\", \"result\": \"failed\", \"failure\": { \"name\": \"AlreadyStored\", \"fields\": { \"id\": { \"year\": 2026, \"serial\": 1 } } } }\n",
+      "exit": 1,
+      "db": {
+        "Order": [
+          {
+            "number": {
+              "year": 2025,
+              "serial": 9
+            },
+            "note": "older",
+            "lines": []
+          },
+          {
+            "number": {
+              "year": 2026,
+              "serial": 1
+            },
+            "note": "first",
+            "lines": [
+              {
+                "code": {
+                  "shelf": "A",
+                  "slot": 1
+                },
+                "quantity": 2,
+                "status": {
+                  "state": "Open"
+                }
+              },
+              {
+                "code": {
+                  "shelf": "A",
+                  "slot": 2
+                },
+                "quantity": 1,
+                "status": {
+                  "state": "Open"
+                }
+              }
+            ]
+          },
+          {
+            "number": {
+              "year": 2026,
+              "serial": 2
+            },
+            "note": "second",
+            "lines": []
+          },
+          {
+            "number": {
+              "year": 2026,
+              "serial": 10
+            },
+            "note": "tenth",
+            "lines": []
+          }
+        ]
+      },
+      "external": false
+    },
+    {
+      "command": "listOrders",
+      "stdout": "older\nfirst\nsecond\ntenth\n",
+      "db": {
+        "Order": [
+          {
+            "number": {
+              "year": 2025,
+              "serial": 9
+            },
+            "note": "older",
+            "lines": []
+          },
+          {
+            "number": {
+              "year": 2026,
+              "serial": 1
+            },
+            "note": "first",
+            "lines": [
+              {
+                "code": {
+                  "shelf": "A",
+                  "slot": 1
+                },
+                "quantity": 2,
+                "status": {
+                  "state": "Open"
+                }
+              },
+              {
+                "code": {
+                  "shelf": "A",
+                  "slot": 2
+                },
+                "quantity": 1,
+                "status": {
+                  "state": "Open"
+                }
+              }
+            ]
+          },
+          {
+            "number": {
+              "year": 2026,
+              "serial": 2
+            },
+            "note": "second",
+            "lines": []
+          },
+          {
+            "number": {
+              "year": 2026,
+              "serial": 10
+            },
+            "note": "tenth",
+            "lines": []
+          }
+        ]
+      },
+      "external": false
+    },
+    {
+      "command": "pickLine",
+      "arguments": [
+        "2026",
+        "1",
+        "A",
+        "2"
+      ],
+      "stdout": "picked in first of 2026\n",
+      "db": {
+        "Order": [
+          {
+            "number": {
+              "year": 2025,
+              "serial": 9
+            },
+            "note": "older",
+            "lines": []
+          },
+          {
+            "number": {
+              "year": 2026,
+              "serial": 1
+            },
+            "note": "first",
+            "lines": [
+              {
+                "code": {
+                  "shelf": "A",
+                  "slot": 1
+                },
+                "quantity": 2,
+                "status": {
+                  "state": "Open"
+                }
+              },
+              {
+                "code": {
+                  "shelf": "A",
+                  "slot": 2
+                },
+                "quantity": 1,
+                "status": {
+                  "state": "Picked"
+                }
+              }
+            ]
+          },
+          {
+            "number": {
+              "year": 2026,
+              "serial": 2
+            },
+            "note": "second",
+            "lines": []
+          },
+          {
+            "number": {
+              "year": 2026,
+              "serial": 10
+            },
+            "note": "tenth",
+            "lines": []
+          }
+        ]
+      },
+      "external": false
+    },
+    {
+      "command": "pickLine",
+      "arguments": [
+        "2026",
+        "1",
+        "B",
+        "2"
+      ],
+      "stdout": "{ \"command\": \"pickLine\", \"result\": \"failed\", \"failure\": { \"name\": \"NotFound\", \"fields\": { \"key\": { \"shelf\": \"B\", \"slot\": 2 } } } }\n",
+      "exit": 1,
+      "db": {
+        "Order": [
+          {
+            "number": {
+              "year": 2025,
+              "serial": 9
+            },
+            "note": "older",
+            "lines": []
+          },
+          {
+            "number": {
+              "year": 2026,
+              "serial": 1
+            },
+            "note": "first",
+            "lines": [
+              {
+                "code": {
+                  "shelf": "A",
+                  "slot": 1
+                },
+                "quantity": 2,
+                "status": {
+                  "state": "Open"
+                }
+              },
+              {
+                "code": {
+                  "shelf": "A",
+                  "slot": 2
+                },
+                "quantity": 1,
+                "status": {
+                  "state": "Picked"
+                }
+              }
+            ]
+          },
+          {
+            "number": {
+              "year": 2026,
+              "serial": 2
+            },
+            "note": "second",
+            "lines": []
+          },
+          {
+            "number": {
+              "year": 2026,
+              "serial": 10
+            },
+            "note": "tenth",
+            "lines": []
+          }
+        ]
+      },
+      "external": false
+    },
+    {
+      "command": "pickLine",
+      "arguments": [
+        "2020",
+        "1",
+        "A",
+        "1"
+      ],
+      "stdout": "{ \"command\": \"pickLine\", \"result\": \"failed\", \"failure\": { \"name\": \"NotFound\", \"fields\": { \"id\": { \"year\": 2020, \"serial\": 1 } } } }\n",
+      "exit": 1,
+      "db": {
+        "Order": [
+          {
+            "number": {
+              "year": 2025,
+              "serial": 9
+            },
+            "note": "older",
+            "lines": []
+          },
+          {
+            "number": {
+              "year": 2026,
+              "serial": 1
+            },
+            "note": "first",
+            "lines": [
+              {
+                "code": {
+                  "shelf": "A",
+                  "slot": 1
+                },
+                "quantity": 2,
+                "status": {
+                  "state": "Open"
+                }
+              },
+              {
+                "code": {
+                  "shelf": "A",
+                  "slot": 2
+                },
+                "quantity": 1,
+                "status": {
+                  "state": "Picked"
+                }
+              }
+            ]
+          },
+          {
+            "number": {
+              "year": 2026,
+              "serial": 2
+            },
+            "note": "second",
+            "lines": []
+          },
+          {
+            "number": {
+              "year": 2026,
+              "serial": 10
+            },
+            "note": "tenth",
+            "lines": []
+          }
+        ]
+      },
+      "external": false
+    },
+    {
+      "command": "showOrder",
+      "arguments": [
+        "2026",
+        "1",
+        "1"
+      ],
+      "stdout": "found first\nthe same\nas kept\nother too\n",
+      "db": {
+        "Order": [
+          {
+            "number": {
+              "year": 2025,
+              "serial": 9
+            },
+            "note": "older",
+            "lines": []
+          },
+          {
+            "number": {
+              "year": 2026,
+              "serial": 1
+            },
+            "note": "first",
+            "lines": [
+              {
+                "code": {
+                  "shelf": "A",
+                  "slot": 1
+                },
+                "quantity": 2,
+                "status": {
+                  "state": "Open"
+                }
+              },
+              {
+                "code": {
+                  "shelf": "A",
+                  "slot": 2
+                },
+                "quantity": 1,
+                "status": {
+                  "state": "Picked"
+                }
+              }
+            ]
+          },
+          {
+            "number": {
+              "year": 2026,
+              "serial": 2
+            },
+            "note": "second",
+            "lines": []
+          },
+          {
+            "number": {
+              "year": 2026,
+              "serial": 10
+            },
+            "note": "tenth",
+            "lines": []
+          }
+        ]
+      },
+      "external": false
+    },
+    {
+      "command": "showOrder",
+      "arguments": [
+        "2026",
+        "1",
+        "3"
+      ],
+      "stdout": "found first\n",
+      "db": {
+        "Order": [
+          {
+            "number": {
+              "year": 2025,
+              "serial": 9
+            },
+            "note": "older",
+            "lines": []
+          },
+          {
+            "number": {
+              "year": 2026,
+              "serial": 1
+            },
+            "note": "first",
+            "lines": [
+              {
+                "code": {
+                  "shelf": "A",
+                  "slot": 1
+                },
+                "quantity": 2,
+                "status": {
+                  "state": "Open"
+                }
+              },
+              {
+                "code": {
+                  "shelf": "A",
+                  "slot": 2
+                },
+                "quantity": 1,
+                "status": {
+                  "state": "Picked"
+                }
+              }
+            ]
+          },
+          {
+            "number": {
+              "year": 2026,
+              "serial": 2
+            },
+            "note": "second",
+            "lines": []
+          },
+          {
+            "number": {
+              "year": 2026,
+              "serial": 10
+            },
+            "note": "tenth",
+            "lines": []
+          }
+        ]
+      },
+      "external": false
+    }
+  ]
+}

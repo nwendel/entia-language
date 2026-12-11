@@ -1,0 +1,32 @@
+command showOrder(year: Int, serial: Int, otherSerial: Int) {
+    uses {
+        Console
+        FileDb
+    }
+
+    let number := Identity<Order> {
+        value := OrderNumber {
+            year := year
+            serial := serial
+        }
+    }
+    let other := Identity<Order> {
+        value := OrderNumber {
+            year := year
+            serial := otherSerial
+        }
+    }
+    let order := FileDb.get(number)
+    let note := order.note
+    Console.write("found {note}")
+    if number = other {
+        Console.write("the same")
+    }
+    if same(other, order.number) {
+        Console.write("as kept")
+    }
+    let has := FileDb.exists(other)
+    if has {
+        Console.write("other too")
+    }
+}

@@ -1,0 +1,3 @@
+function same(a: Identity<Order>, b: Identity<Order>): Bool {
+    return a = b
+}

@@ -2207,7 +2207,7 @@ the aggregate is stored (after `get`, after `insert` in the same or an
 enclosing block, a loop over `all`), else `E0286 not-stored`; written as
 `Order/7` when named inside a text.
 
-## Declared identities and `Unidentified` (decided 2026-12-11; I4 and I5 built 2026-12-11)
+## Declared identities and `Unidentified` (decided 2026-12-11; I4 to I6 built 2026-12-11)
 
 Discussed with Niklas in the thread "Design declared aggregate
 identities" (SPEC §7.33, PLAN I4 to I8).
@@ -2312,6 +2312,15 @@ without a value in the identity slot, erased before Core and the run form
 change. Only in commands with effects; the type is not written anywhere
 but after `return`. Stores are outside the Lean executor, so the insert
 is tested on the Rust side only.
+
+**I6 as built (2026-12-11, Claude's proposal; Niklas asked 2026-12-11 how
+FileDb would handle a compound identity).** An identity may be a value
+whose fields are each `String`, `Int` or `Date` (`identity number:
+OrderNumber`), for entities and aggregates alike. Nothing new in the
+language: `Identity<Order>` simply holds the value. Stores keep and order
+by the whole value, field by field in the order declared; `db.json`
+writes it as an object. A command cannot take one as an argument yet (it
+takes the fields), and commands without effects cannot write one.
 
 ## Effects and failing commands (design decided 2026-12-11; K1 built 2026-12-11)
 

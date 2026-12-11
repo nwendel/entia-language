@@ -1,0 +1,85 @@
+{
+  "milestone": "I6",
+  "spec": [
+    "7.35.1",
+    "7.35.2",
+    "7.35.4",
+    "7.34.1"
+  ],
+  "description": "A value is the type of an identity only when it has a body of fields that are each a `String`, an `Int` or a `Date`: one with a `Bool`, with another value, a refinement, and one without fields are not, for an aggregate or an entity (E0233). A `generated` identity stays an `Int` (E0233). A command does not take an identity of several fields as a parameter (E0900). A store and an action take the `Identity<...>`, not the value or a literal, and `Identity<Order> { value := ... }` takes the value of that identity, not another one (E0226).",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0233",
+      "file": "Bad1.aggregate.entia",
+      "line": 2,
+      "column": 5
+    },
+    {
+      "code": "E0233",
+      "file": "Bad2.aggregate.entia",
+      "line": 2,
+      "column": 5
+    },
+    {
+      "code": "E0233",
+      "file": "Bad3.aggregate.entia",
+      "line": 2,
+      "column": 5
+    },
+    {
+      "code": "E0233",
+      "file": "Bad4.aggregate.entia",
+      "line": 2,
+      "column": 5
+    },
+    {
+      "code": "E0233",
+      "file": "BadLine.entity.entia",
+      "line": 2,
+      "column": 5
+    },
+    {
+      "code": "E0233",
+      "file": "Counted.aggregate.entia",
+      "line": 2,
+      "column": 5
+    },
+    {
+      "code": "E0900",
+      "file": "byArgument.command.entia",
+      "line": 1,
+      "column": 28
+    },
+    {
+      "code": "E0226",
+      "file": "byLiteral.command.entia",
+      "line": 11,
+      "column": 29
+    },
+    {
+      "code": "E0226",
+      "file": "byLiteral.command.entia",
+      "line": 12,
+      "column": 30
+    },
+    {
+      "code": "E0226",
+      "file": "byLiteral.command.entia",
+      "line": 14,
+      "column": 18
+    },
+    {
+      "code": "E0226",
+      "file": "byLiteral.command.entia",
+      "line": 19,
+      "column": 16
+    },
+    {
+      "code": "E0226",
+      "file": "byLiteral.command.entia",
+      "line": 21,
+      "column": 18
+    }
+  ]
+}

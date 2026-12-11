@@ -40,6 +40,14 @@ fn key_order(a: &Value, b: &Value) -> std::cmp::Ordering {
     match (a, b) {
         (Value::Number(x), Value::Number(y)) => x.as_i64().cmp(&y.as_i64()),
         (Value::String(x), Value::String(y)) => x.as_bytes().cmp(y.as_bytes()),
+        // A value of several fields: by its fields, in the order declared
+        // (SPEC.md §7.35.3).
+        (Value::Object(x), Value::Object(y)) => x
+            .values()
+            .zip(y.values())
+            .map(|(x, y)| key_order(x, y))
+            .find(|order| order.is_ne())
+            .unwrap_or_else(|| x.len().cmp(&y.len())),
         _ => a.to_string().cmp(&b.to_string()),
     }
 }

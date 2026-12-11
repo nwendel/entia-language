@@ -2348,10 +2348,20 @@ impl<'a> Checker<'a> {
                         Code::NotYetSupported,
                         path,
                         param.ty.name.span,
-                        format!(
-                            "a parameter of a command is {READABLE} so far; `{}` is not",
-                            ty_text(ty)
-                        ),
+                        match ty {
+                            // SPEC.md §7.35.4.
+                            Ty::Identity { .. } => format!(
+                                "`{}` is a value of several fields, which a command does \
+                                 not take as a parameter yet; take the fields and make it: \
+                                 `{} {{ value := ... }}`",
+                                ty_text(ty),
+                                ty_text(ty)
+                            ),
+                            _ => format!(
+                                "a parameter of a command is {READABLE} so far; `{}` is not",
+                                ty_text(ty)
+                            ),
+                        },
                     )
                     .with_expected(READABLE)
                     .with_found(construct),

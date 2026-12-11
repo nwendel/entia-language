@@ -1,0 +1,4 @@
+value Flagged {
+    year: Int
+    late: Bool
+}

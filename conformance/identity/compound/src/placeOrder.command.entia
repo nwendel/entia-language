@@ -1,0 +1,16 @@
+command placeOrder(year: Int, serial: Int, note: String) {
+    uses {
+        Console
+        FileDb
+    }
+
+    let number := OrderNumber {
+        year := year
+        serial := serial
+    }
+    let order := Order.create(Identity<Order> {
+        value := number
+    }, note, [])
+    FileDb.insert(order)
+    defer Console.write("placed {note}")
+}

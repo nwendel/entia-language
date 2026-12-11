@@ -1510,9 +1510,12 @@ impl Gen<'_> {
         f.get(list);
         f.ops([I::ArrayLen, I::LocalSet(n)]);
         let key_ty = shape.fields[key_field].ty.clone();
+        // An identity is a number, a text, or a value of those (SPEC.md
+        // §7.35.1).
         let equal = match key_ty {
             Ty::Int => I::I64Eq,
-            _ => I::Call(rt::BYTES_EQ),
+            Ty::String | Ty::Date => I::Call(rt::BYTES_EQ),
+            _ => I::Call(self.eq_fn(&key_ty)),
         };
         let mut read = Fb::new(0);
         self.element(&mut read, element);

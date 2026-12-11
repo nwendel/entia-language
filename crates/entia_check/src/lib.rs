@@ -696,6 +696,29 @@ impl<'a> Checker<'a> {
     /// `identity` marks the one identity field of an entity, which must
     /// have one (SPEC.md §7.14.1), or of an aggregate, which may (SPEC.md
     /// §7.33.1).
+    /// Whether an identity may be of this type (SPEC.md §7.14.1, §7.35.1):
+    /// `String`, `Int` or `Date`, or a value whose fields are each one of
+    /// those.
+    fn fits_identity(&self, ty: &entia_syntax::ast::TypeRef) -> bool {
+        let simple = |ty: &entia_syntax::ast::TypeRef| {
+            ty.args.is_none() && matches!(ty.name.text.as_str(), "String" | "Int" | "Date")
+        };
+        if simple(ty) {
+            return true;
+        }
+        ty.args.is_none()
+            && self.declared.get(ty.name.text.as_str()).is_some_and(|d| {
+                d.kind == DeclKind::Value
+                    && d.decl.intrinsic.is_none()
+                    && d.decl.refines.is_none()
+                    && d.decl.sides.is_empty()
+                    && d.decl.cases.is_empty()
+                    && d.decl.dimensions.is_empty()
+                    && !d.decl.fields.is_empty()
+                    && d.decl.fields.iter().all(|f| simple(&f.ty))
+            })
+    }
+
     fn keys(&mut self, path: &str, decl: &Decl) {
         let line = decl.kind == DeclKind::Entity;
         let keyed = line || decl.kind == DeclKind::Aggregate;
@@ -784,17 +807,16 @@ impl<'a> Checker<'a> {
                         "the identity is declared here",
                     ),
                 );
-            } else if field.ty.args.is_some()
-                || !matches!(field.ty.name.text.as_str(), "String" | "Int" | "Date")
-            {
+            } else if !self.fits_identity(&field.ty) {
                 self.report(
                     Diagnostic::new(
                         Code::InvalidKey,
                         path,
                         at,
-                        "an identity is of type `String`, `Int`, or `Date`",
+                        "an identity is a `String`, an `Int`, a `Date`, or a value whose fields \
+                         are each one of those",
                     )
-                    .with_expected("`String`, `Int`, or `Date`")
+                    .with_expected("`String`, `Int`, `Date`, or a value of those")
                     .with_found(actions::type_text(&field.ty)),
                 );
             }

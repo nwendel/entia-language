@@ -1004,7 +1004,8 @@ and zero or more state dimensions. Its dimensions follow §6.1 and §7.1–§7.2
 (`E0203`, `E0204`, `E0217`), and it may have invariants over them
 (§7.14.8). An entity has
 exactly one field marked `identity`, written in front of the field
-(`identity lineId: String`), of type `String`, `Int` or `Date`; identities
+(`identity lineId: String`), of type `String`, `Int` or `Date`, or a value
+of those (§7.35); identities
 are unique within one list (§7.15.1). A missing identity (at the entity's
 name), a second one (at the second `identity`, with the first in
 `related`), an identity of another type, and `identity` on a field of a
@@ -3664,7 +3665,7 @@ command placeOrder(number: Identity<Order>, quantity: Int) {
 
 7.33.1 **Declaring.** One field declared directly in an aggregate may be
 marked `identity`, written in front of it as for an entity (§7.14.1), of
-type `String`, `Int` or `Date`. A second one (at the second `identity`,
+type `String`, `Int` or `Date`, or a value of those (§7.35). A second one (at the second `identity`,
 with the first in `related`) and one of another type are `E0233
 invalid-key`, at `identity`. A constructor sets it like every field
 (§7.25.1), from a parameter of type `Identity<Aggregate>` (a parameter of
@@ -3753,8 +3754,7 @@ expected is `E0900`, construct `a let as a reference to an aggregate with
 an identity`. Its result (§12.4) still numbers the aggregates of the run
 in `id` (`Order/1`), beside the identity among the fields, until I8.
 
-7.33.8 **Not yet.** Identities that are values of several fields (I6);
-identities for entities that a store gives (I7); every aggregate declaring
+7.33.8 **Not yet.** Identities for entities that a store gives (I7); every aggregate declaring
 its identity (I8).
 
 7.34 **Identities a store gives (decided 2026-12-11, I5).** An aggregate
@@ -3848,6 +3848,48 @@ the number with `insert` and the name `Order/number` (§7.33.6).
 7.34.6 **Not yet.** Other types than `Int`; entities (I7); a parameter or
 a field of type `Unidentified<...>`; a store written in Entia that
 declares the second `insert` itself.
+
+7.35 **Identities of several fields (I6, Claude's proposal).** The
+identity of an entity or an aggregate may be a value of several fields:
+
+```
+value OrderNumber {
+    year: Int
+    serial: Int
+}
+
+aggregate Order {
+    identity number: OrderNumber
+}
+```
+
+7.35.1 **The type.** The value is declared with a body of fields, each a
+`String`, an `Int` or a `Date`, and at least one. A value with a field of
+another type (a `Bool`, a list, another value), a refinement, a choice or
+a combination as the type of an identity is `E0233`. The value may have
+invariants. A `generated` identity stays an `Int` (§7.34.1).
+
+7.35.2 **Using it.** Everything of §7.14.9 and §7.33 holds with the value
+as what the identity holds: `Identity<Order> { value := number }` makes
+one from an `OrderNumber`, `id.value` gives the `OrderNumber`, a
+constructor sets the field from an `Identity<Order>`, and two identities
+of one type are equal when every field is. No literal is such an identity
+(`E0226`).
+
+7.35.3 **Stores and owned lists.** A store keeps the aggregate by the
+whole value, and an entity is found in its list by the whole value.
+`NotFound`, `AlreadyStored` and `DuplicateKey` carry it as an object
+(`{ "year": 2026, "serial": 1 }`). The order of two such identities
+(§7.33.4) is that of their first field that differs, in the order the
+value declares its fields: numbers by size, texts by their bytes.
+`db.json` writes the identity as the object, in its place among the
+fields. The host is asked with the object after the field's name
+(`Order/number/{"year":2026,"serial":1}`).
+
+7.35.4 **Not yet.** A command does not take such an identity as a
+parameter (`E0900`): it takes the fields and makes it. A command without
+effects has no way to write one, so it does not create such an aggregate
+or entity.
 
 ## 8. Formatting
 

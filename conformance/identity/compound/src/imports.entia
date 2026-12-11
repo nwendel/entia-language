@@ -1,0 +1,10 @@
+import standard {
+    type Identity
+    type List
+    value Bool
+    value Int
+    value String
+    operator "="(Item, Item)
+    effect Console
+    effect FileDb
+}

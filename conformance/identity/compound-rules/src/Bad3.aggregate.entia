@@ -1,0 +1,3 @@
+aggregate Bad3 {
+    identity number: Short
+}

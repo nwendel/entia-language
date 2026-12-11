@@ -1,0 +1,7 @@
+command byArgument(number: Identity<Order>) {
+    uses {
+        Console
+    }
+
+    Console.write("no")
+}

@@ -1,0 +1,5 @@
+aggregate Order {
+    identity number: OrderNumber
+    note: String
+    lines: List<OrderLine>
+}

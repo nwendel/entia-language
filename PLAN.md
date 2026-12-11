@@ -505,8 +505,12 @@ yet; one milestone each:
       `insert` rejects the call" has no conformance case, because every
       effect with `insert` in `standard` has it and programs cannot
       declare effects.
-- [ ] I6 Identities that are values of several fields, for entities and
-      aggregates (Claude's proposal).
+- [x] I6 Identities that are values of several fields, for entities and
+      aggregates (Claude's proposal), SPEC §7.35.
+      `conformance/identity/compound`, `compound-rules`. Open: such an
+      identity as a command argument; writing one in a command without
+      effects; `DuplicateKey` with one has no case (an entity cannot be
+      appended in a command with effects yet).
 - [ ] I7 Generated identities for entities (Claude's proposal).
 - [ ] I8 Every aggregate declares its identity: all examples and
       conformance cases move over; `Order/1`, `order.id`, `E0286`, the
