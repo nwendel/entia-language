@@ -1,0 +1,7 @@
+constructor Order.numbered(number: Identity<Order>, note: String) {
+    return Unidentified<Order> {
+        number := number
+        note := note
+        status: Draft
+    }
+}

@@ -1,0 +1,97 @@
+{
+  "milestone": "I5",
+  "spec": [
+    "7.34.1",
+    "7.34.2",
+    "7.34.3",
+    "7.34.4"
+  ],
+  "description": "A `generated` identity is an `Int` (E0233), and of an aggregate: an entity's is reserved (E0900). `return Unidentified<A>` is only for an aggregate whose identity is `generated`, the wrapper is `Unidentified` and nothing else, and it does not set the identity (E0267). An `Unidentified<Order>` has no identity to read (E0224), takes no action, and its `insert` is named with a `let` (E0226). After `insert` it is not used again, and one made outside a loop is not inserted inside it (E0289). Its type is not written, a `var` does not hold it, and a command without effects does not make one (E0900).",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0267",
+      "file": "Basket.open.constructor.entia",
+      "line": 2,
+      "column": 12
+    },
+    {
+      "code": "E0900",
+      "file": "BasketLine.entity.entia",
+      "line": 2,
+      "column": 5
+    },
+    {
+      "code": "E0267",
+      "file": "Order.numbered.constructor.entia",
+      "line": 3,
+      "column": 9
+    },
+    {
+      "code": "E0267",
+      "file": "Order.wrapped.constructor.entia",
+      "line": 2,
+      "column": 12
+    },
+    {
+      "code": "E0233",
+      "file": "Text.aggregate.entia",
+      "line": 2,
+      "column": 5
+    },
+    {
+      "code": "E0289",
+      "file": "everyTurn.command.entia",
+      "line": 8,
+      "column": 36
+    },
+    {
+      "code": "E0900",
+      "file": "held.command.entia",
+      "line": 7,
+      "column": 25
+    },
+    {
+      "code": "E0900",
+      "file": "old.command.entia",
+      "line": 2,
+      "column": 31
+    },
+    {
+      "code": "E0224",
+      "file": "readsIdentity.command.entia",
+      "line": 7,
+      "column": 32
+    },
+    {
+      "code": "E0226",
+      "file": "readsIdentity.command.entia",
+      "line": 8,
+      "column": 5
+    },
+    {
+      "code": "E0226",
+      "file": "readsIdentity.command.entia",
+      "line": 9,
+      "column": 5
+    },
+    {
+      "code": "E0289",
+      "file": "usesAgain.command.entia",
+      "line": 8,
+      "column": 17
+    },
+    {
+      "code": "E0289",
+      "file": "usesAgain.command.entia",
+      "line": 9,
+      "column": 32
+    },
+    {
+      "code": "E0900",
+      "file": "written.command.entia",
+      "line": 7,
+      "column": 23
+    }
+  ]
+}

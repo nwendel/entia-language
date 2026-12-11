@@ -493,12 +493,18 @@ yet; one milestone each:
       type); `order.id` only for an aggregate without one.
       `conformance/identity/aggregate-declared`, `aggregate-rules`,
       `stores/kept-one-way`, `run/declared-identity`.
-- [ ] I5 `generated identity` and `Unidentified<Order>` (decided by Niklas
-      2026-12-11 except the word `generated`): a constructor returns
-      `Unidentified<Order> { ... }` without the identity; a store that
-      assigns identities has `insert(unidentified: Unidentified<Aggregate>):
-      Aggregate`; operations share a name per parameter types. FileDb
-      assigns the next number of the type.
+- [x] I5 `generated identity` and `Unidentified<Order>` (decided by Niklas
+      2026-12-11 except the word `generated`), SPEC §7.34: a constructor
+      returns `Unidentified<Order> { ... }` without the identity; `FileDb`
+      and `MemoryDb` declare `insert(unidentified:
+      Unidentified<Aggregate>): Aggregate` and give the next number of the
+      type; `E0289` for an `Unidentified<...>` used after its insert.
+      `conformance/identity/generated`, `generated-rules`. Open: the
+      number of a deleted highest aggregate is given again (a counter is
+      shared state of an effect); the rule "an effect without the second
+      `insert` rejects the call" has no conformance case, because every
+      effect with `insert` in `standard` has it and programs cannot
+      declare effects.
 - [ ] I6 Identities that are values of several fields, for entities and
       aggregates (Claude's proposal).
 - [ ] I7 Generated identities for entities (Claude's proposal).

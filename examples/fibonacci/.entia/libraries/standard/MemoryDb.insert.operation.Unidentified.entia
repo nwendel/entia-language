@@ -1,0 +1,5 @@
+/// Puts an aggregate without an identity into the store: it gets the next
+/// number of its type as its identity, and the aggregate with it is given
+/// back.
+intrinsic atomic operation MemoryDb.insert(unidentified: Unidentified<Aggregate>): Aggregate {
+}

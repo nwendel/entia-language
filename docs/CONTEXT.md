@@ -2207,7 +2207,7 @@ the aggregate is stored (after `get`, after `insert` in the same or an
 enclosing block, a loop over `all`), else `E0286 not-stored`; written as
 `Order/7` when named inside a text.
 
-## Declared identities and `Unidentified` (decided 2026-12-11; I4 built 2026-12-11)
+## Declared identities and `Unidentified` (decided 2026-12-11; I4 and I5 built 2026-12-11)
 
 Discussed with Niklas in the thread "Design declared aggregate
 identities" (SPEC §7.33, PLAN I4 to I8).
@@ -2234,7 +2234,7 @@ Decided by Niklas:
       }
   }
 
-  constructor Order.import(number: Identity<Order>, quantity: Int) {
+  constructor Order.restore(number: Identity<Order>, quantity: Int) {
       return Order {
           number := number
           quantity := quantity
@@ -2293,6 +2293,25 @@ aggregates; a type is kept one way, the other is `BrokenDatabase`. The
 host is asked with `Order/number/"A-1"` and `Order/number`, and `save`
 names the field in `identity`. A command without effects writes the
 identity as a literal and still numbers its result's aggregates in `id`.
+
+**I5 as built (2026-12-11).** `generated identity number: Int` marks an
+identity a store may give (the word `generated` is Claude's; Niklas has
+not confirmed it). The aggregate then has both kinds of constructor:
+`return Order { number := number ... }` and `return Unidentified<Order> {
+... }` without the identity. `let order := FileDb.insert(unidentified)`
+gives the `Order`; nothing is "upgraded", the `Unidentified<Order>` is
+simply not usable after the insert (`E0289`). `FileDb` and `MemoryDb`
+declare the second `insert(unidentified: Unidentified<Aggregate>):
+Aggregate` in `standard`; an effect without it rejects the call. The
+number is one more than the highest the store keeps of the type, so a
+number comes back after the highest one is deleted. A real counter is
+shared state of an effect, which needs its own design first (Niklas
+2026-12-11). In the compiler `Unidentified<Order>` is the aggregate
+without a value in the identity slot, erased before Core and the run form
+(the run form lists these constructors as `drafts`), so Lean needed no
+change. Only in commands with effects; the type is not written anywhere
+but after `return`. Stores are outside the Lean executor, so the insert
+is tested on the Rust side only.
 
 ## Effects and failing commands (design decided 2026-12-11; K1 built 2026-12-11)
 

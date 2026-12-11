@@ -1,0 +1,325 @@
+{
+  "milestone": "I5",
+  "spec": [
+    "7.34.1",
+    "7.34.2",
+    "7.34.3",
+    "7.34.4",
+    "7.34.5"
+  ],
+  "description": "An aggregate with a `generated identity number: Int` is made in two ways. A constructor that returns `Unidentified<Order>` leaves the identity out; `let order := FileDb.insert(unidentified)` has the store give the next number (one more than the highest it keeps of the type, 1 for the first) and gives the `Order` that has it, which takes actions and is saved by the command. A constructor that returns `Order` sets the identity itself, and the store keeps it (`AlreadyStored` when it is taken). Each turn of a loop inserts its own. `MemoryDb` assigns the same way, within one command.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "placeOrder",
+      "arguments": [
+        "first"
+      ],
+      "stdout": "placed 1: first\n",
+      "db": {
+        "Order": [
+          {
+            "number": 1,
+            "note": "first",
+            "status": {
+              "state": "Confirmed"
+            }
+          }
+        ]
+      },
+      "external": false
+    },
+    {
+      "command": "restoreOrder",
+      "arguments": [
+        "7",
+        "seventh"
+      ],
+      "stdout": "",
+      "db": {
+        "Order": [
+          {
+            "number": 1,
+            "note": "first",
+            "status": {
+              "state": "Confirmed"
+            }
+          },
+          {
+            "number": 7,
+            "note": "seventh",
+            "status": {
+              "state": "Draft"
+            }
+          }
+        ]
+      },
+      "external": false
+    },
+    {
+      "command": "placeOrder",
+      "arguments": [
+        "next"
+      ],
+      "stdout": "placed 8: next\n",
+      "db": {
+        "Order": [
+          {
+            "number": 1,
+            "note": "first",
+            "status": {
+              "state": "Confirmed"
+            }
+          },
+          {
+            "number": 7,
+            "note": "seventh",
+            "status": {
+              "state": "Draft"
+            }
+          },
+          {
+            "number": 8,
+            "note": "next",
+            "status": {
+              "state": "Confirmed"
+            }
+          }
+        ]
+      },
+      "external": false
+    },
+    {
+      "command": "restoreOrder",
+      "arguments": [
+        "8",
+        "clash"
+      ],
+      "stdout": "{ \"command\": \"restoreOrder\", \"result\": \"failed\", \"failure\": { \"name\": \"AlreadyStored\", \"fields\": { \"id\": 8 } } }\n",
+      "exit": 1,
+      "db": {
+        "Order": [
+          {
+            "number": 1,
+            "note": "first",
+            "status": {
+              "state": "Confirmed"
+            }
+          },
+          {
+            "number": 7,
+            "note": "seventh",
+            "status": {
+              "state": "Draft"
+            }
+          },
+          {
+            "number": 8,
+            "note": "next",
+            "status": {
+              "state": "Confirmed"
+            }
+          }
+        ]
+      },
+      "external": false
+    },
+    {
+      "command": "showOrder",
+      "arguments": [
+        "8"
+      ],
+      "stdout": "found next\n",
+      "db": {
+        "Order": [
+          {
+            "number": 1,
+            "note": "first",
+            "status": {
+              "state": "Confirmed"
+            }
+          },
+          {
+            "number": 7,
+            "note": "seventh",
+            "status": {
+              "state": "Draft"
+            }
+          },
+          {
+            "number": 8,
+            "note": "next",
+            "status": {
+              "state": "Confirmed"
+            }
+          }
+        ]
+      },
+      "external": false
+    },
+    {
+      "command": "placeThree",
+      "arguments": [
+        "many"
+      ],
+      "stdout": "placed 9\nplaced 10\nplaced 11\n",
+      "db": {
+        "Order": [
+          {
+            "number": 1,
+            "note": "first",
+            "status": {
+              "state": "Confirmed"
+            }
+          },
+          {
+            "number": 7,
+            "note": "seventh",
+            "status": {
+              "state": "Draft"
+            }
+          },
+          {
+            "number": 8,
+            "note": "next",
+            "status": {
+              "state": "Confirmed"
+            }
+          },
+          {
+            "number": 9,
+            "note": "many",
+            "status": {
+              "state": "Draft"
+            }
+          },
+          {
+            "number": 10,
+            "note": "many",
+            "status": {
+              "state": "Draft"
+            }
+          },
+          {
+            "number": 11,
+            "note": "many",
+            "status": {
+              "state": "Draft"
+            }
+          }
+        ]
+      },
+      "external": false
+    },
+    {
+      "command": "placeInMemory",
+      "arguments": [
+        "m"
+      ],
+      "stdout": "placed 1 and 6\n",
+      "db": {
+        "Order": [
+          {
+            "number": 1,
+            "note": "first",
+            "status": {
+              "state": "Confirmed"
+            }
+          },
+          {
+            "number": 7,
+            "note": "seventh",
+            "status": {
+              "state": "Draft"
+            }
+          },
+          {
+            "number": 8,
+            "note": "next",
+            "status": {
+              "state": "Confirmed"
+            }
+          },
+          {
+            "number": 9,
+            "note": "many",
+            "status": {
+              "state": "Draft"
+            }
+          },
+          {
+            "number": 10,
+            "note": "many",
+            "status": {
+              "state": "Draft"
+            }
+          },
+          {
+            "number": 11,
+            "note": "many",
+            "status": {
+              "state": "Draft"
+            }
+          }
+        ]
+      },
+      "external": false
+    },
+    {
+      "command": "showOrder",
+      "arguments": [
+        "2"
+      ],
+      "stdout": "{ \"command\": \"showOrder\", \"result\": \"failed\", \"failure\": { \"name\": \"NotFound\", \"fields\": { \"id\": 2 } } }\n",
+      "exit": 1,
+      "db": {
+        "Order": [
+          {
+            "number": 1,
+            "note": "first",
+            "status": {
+              "state": "Confirmed"
+            }
+          },
+          {
+            "number": 7,
+            "note": "seventh",
+            "status": {
+              "state": "Draft"
+            }
+          },
+          {
+            "number": 8,
+            "note": "next",
+            "status": {
+              "state": "Confirmed"
+            }
+          },
+          {
+            "number": 9,
+            "note": "many",
+            "status": {
+              "state": "Draft"
+            }
+          },
+          {
+            "number": 10,
+            "note": "many",
+            "status": {
+              "state": "Draft"
+            }
+          },
+          {
+            "number": 11,
+            "note": "many",
+            "status": {
+              "state": "Draft"
+            }
+          }
+        ]
+      },
+      "external": false
+    }
+  ]
+}

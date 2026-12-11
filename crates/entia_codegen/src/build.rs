@@ -327,6 +327,9 @@ struct Gen<'p> {
     texts: HashMap<Vec<u8>, u32>,
     /// Per aggregate: its `new` actions, then its change and delete actions.
     creates: Vec<Vec<u32>>,
+    /// Per aggregate, the functions of its constructors that make an
+    /// `Unidentified<...>` (SPEC.md §7.34.2).
+    drafts: Vec<Vec<u32>>,
     actions: Vec<Vec<u32>>,
     /// Per function of the program, its WebAssembly function.
     functions: Vec<u32>,
@@ -367,6 +370,7 @@ pub fn compile(program: &Program) -> Vec<u8> {
         data: Vec::new(),
         texts: HashMap::new(),
         creates: Vec::new(),
+        drafts: Vec::new(),
         actions: Vec::new(),
         functions: Vec::new(),
         imports: [false; IMPORTS.len()],
@@ -547,7 +551,7 @@ impl Gen<'_> {
     /// The WebAssembly type that holds a value of an Entia type.
     fn rep(&mut self, ty: &Ty) -> ValType {
         match ty {
-            Ty::Refined { .. } | Ty::Identity { .. } => {
+            Ty::Refined { .. } | Ty::Identity { .. } | Ty::Unidentified(_) => {
                 unreachable!("the run form has no refinements or identities (SPEC.md §7.23.6)")
             }
             Ty::Bool => ValType::I32,
@@ -915,7 +919,7 @@ impl Gen<'_> {
     fn json(&mut self, ty: &Ty) -> Fb {
         let mut f = Fb::new(2);
         match ty {
-            Ty::Refined { .. } | Ty::Identity { .. } => {
+            Ty::Refined { .. } | Ty::Identity { .. } | Ty::Unidentified(_) => {
                 unreachable!("the run form has no refinements or identities (SPEC.md §7.23.6)")
             }
             // `{"Case": value}` (SPEC.md §7.29.6).
@@ -1011,7 +1015,7 @@ impl Gen<'_> {
     fn eq(&mut self, ty: &Ty) -> Fb {
         let mut f = Fb::new(2);
         match ty {
-            Ty::Refined { .. } | Ty::Identity { .. } => {
+            Ty::Refined { .. } | Ty::Identity { .. } | Ty::Unidentified(_) => {
                 unreachable!("the run form has no refinements or identities (SPEC.md §7.23.6)")
             }
             // The same case, and equal values (SPEC.md §7.29.6).
@@ -1155,6 +1159,18 @@ impl Gen<'_> {
                     body: None,
                 });
             }
+            let mut drafts = Vec::new();
+            for create in &aggregate.drafts {
+                drafts.push(self.funcs.len() as u32);
+                let params = params(self, &create.params, false);
+                self.funcs.push(Func {
+                    name: format!("{}.{}", aggregate.name, create.name),
+                    params,
+                    results: vec![rf(ty)],
+                    body: None,
+                });
+            }
+            self.drafts.push(drafts);
             let mut actions = Vec::new();
             for action in &aggregate.actions {
                 actions.push(self.funcs.len() as u32);
@@ -1180,8 +1196,13 @@ impl Gen<'_> {
         let program = self.program;
         for (a, aggregate) in program.aggregates.iter().enumerate() {
             for (k, create) in aggregate.creates.iter().enumerate() {
-                let body = self.create(a, create);
+                let body = self.create(a, create, None);
                 let index = self.creates[a][k];
+                self.funcs[index as usize].body = Some(body);
+            }
+            for (k, create) in aggregate.drafts.iter().enumerate() {
+                let body = self.create(a, create, aggregate.key);
+                let index = self.drafts[a][k];
                 self.funcs[index as usize].body = Some(body);
             }
             for (k, action) in aggregate.actions.iter().enumerate() {
@@ -1193,7 +1214,9 @@ impl Gen<'_> {
     }
 
     /// A `new` action: the next id, every field, every start state.
-    fn create(&mut self, a: usize, create: &Create) -> Fb {
+    /// `without`: the identity's field, which an `Unidentified<...>`
+    /// leaves to a store (SPEC.md §7.34.2); it holds 0 until then.
+    fn create(&mut self, a: usize, create: &Create, without: Option<usize>) -> Fb {
         let shape = self.aggregates[a].clone();
         let mut f = Fb::new(create.params.len() as u32);
         let counter = 1 + a as u32;
@@ -1204,7 +1227,13 @@ impl Gen<'_> {
             I::GlobalSet(counter),
             I::GlobalGet(counter),
         ]);
-        for (field, value) in shape.fields.iter().zip(&create.fields) {
+        let mut values = create.fields.iter();
+        for (k, field) in shape.fields.iter().enumerate() {
+            if without == Some(k) {
+                f.op(I::I64Const(0));
+                continue;
+            }
+            let value = values.next().expect("a value for every field set");
             match value {
                 Val::Param(p) => f.op(I::LocalGet(*p as u32)),
                 Val::Some(p) => {
@@ -2169,7 +2198,7 @@ impl Gen<'_> {
     /// where nothing reads it.
     fn placeholder(&self, ty: &Ty) -> Expr {
         match ty {
-            Ty::Refined { .. } | Ty::Identity { .. } => {
+            Ty::Refined { .. } | Ty::Identity { .. } | Ty::Unidentified(_) => {
                 unreachable!("the run form has no refinements or identities (SPEC.md §7.23.6)")
             }
             Ty::Bool => Expr::Bool(false),

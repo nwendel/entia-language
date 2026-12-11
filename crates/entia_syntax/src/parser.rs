@@ -1758,6 +1758,14 @@ fn field(p: &mut Parser<'_>) -> SyntaxKind {
     // `identity name: Type` (SPEC.md §7.14.1): the marker comes first.
     // `identity` is a marker, not a keyword: a field may be called
     // `identity`.
+    // `generated identity name: Type` (SPEC.md §7.34.1): a store may give
+    // the identity. `generated` is a marker too.
+    if p.at_marker("generated")
+        && p.nth_kind(1) == Some(TokenKind::LowerName)
+        && p.nth_kind(2) == Some(TokenKind::LowerName)
+    {
+        p.bump();
+    }
     if p.at_marker("identity") && p.nth_kind(1) == Some(TokenKind::LowerName) {
         p.bump();
     }
@@ -2112,6 +2120,12 @@ fn constructor_member(p: &mut Parser<'_>) -> SyntaxKind {
     if p.at_keyword(Keyword::Return) {
         p.bump();
         p.expect_name(NameClass::Upper);
+        // `return Unidentified<Order> { ... }` (SPEC.md §7.34.2).
+        if p.at(TokenKind::LeftAngle) {
+            p.bump();
+            p.expect_name(NameClass::Upper);
+            p.expect(TokenKind::RightAngle, "`>`");
+        }
         if p.expect(TokenKind::LeftBrace, "`{`") {
             p.list(new_member);
             p.close_brace();

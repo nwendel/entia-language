@@ -279,7 +279,7 @@ impl<'p> Unit<'p> {
                 }
             }
             Ty::List(_) => Sym::List(None),
-            Ty::Aggregate(aggregate) => {
+            Ty::Aggregate(aggregate) | Ty::Unidentified(aggregate) => {
                 let fields = self
                     .program
                     .aggregates
@@ -940,7 +940,7 @@ impl<'p> Unit<'p> {
                     }
                     let given = match op {
                         StoreOp::Insert => None,
-                        StoreOp::Get => Some(Ty::Aggregate(aggregate.clone())),
+                        StoreOp::Get | StoreOp::Assign => Some(Ty::Aggregate(aggregate.clone())),
                         StoreOp::Exists => Some(Ty::Bool),
                         StoreOp::All => Some(Ty::List(Box::new(Ty::Aggregate(aggregate.clone())))),
                     };

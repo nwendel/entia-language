@@ -1,0 +1,8 @@
+command written(number: Identity<Order>, note: String) {
+    uses {
+        FileDb
+    }
+
+    let stored := FileDb.get(number)
+    let unidentified: Unidentified<Order> := Order.place(note)
+}

@@ -454,6 +454,49 @@ impl<'a> Checker<'a> {
             ActionKind::New => {
                 // `return Type { ... }`: the type is the constructor's own
                 // (SPEC.md §7.25.1).
+                // `return Unidentified<Order> { ... }` (SPEC.md §7.34.2):
+                // of an aggregate whose identity is `generated`.
+                let generated = decl
+                    .fields
+                    .iter()
+                    .find(|f| f.identity.is_some() && f.generated.is_some())
+                    .filter(|_| decl.kind == DeclKind::Aggregate);
+                if let Some(wrapper) = &action.wrapper {
+                    if wrapper.text != "Unidentified" {
+                        self.report(
+                            Diagnostic::new(
+                                Code::ConstructorReturn,
+                                path,
+                                wrapper.span,
+                                format!(
+                                    "a constructor of `{0}` returns a `{0}` or an \
+                                     `Unidentified<{0}>`, not a `{1}<...>`",
+                                    action.aggregate.text, wrapper.text
+                                ),
+                            )
+                            .with_expected(format!("Unidentified<{}>", action.aggregate.text))
+                            .with_found(wrapper.text.clone())
+                            .with_fix(Some(Fix::replace(wrapper.span, "Unidentified"))),
+                        );
+                    } else if generated.is_none() {
+                        self.report(
+                            Diagnostic::new(
+                                Code::ConstructorReturn,
+                                path,
+                                wrapper.span,
+                                format!(
+                                    "only an aggregate with a `generated identity` has an \
+                                     `Unidentified<...>`; `{}` is made with its identity: \
+                                     `return {} {{ ... }}`",
+                                    action.aggregate.text, action.aggregate.text
+                                ),
+                            )
+                            .with_expected(action.aggregate.text.clone())
+                            .with_found(format!("Unidentified<{}>", action.aggregate.text)),
+                        );
+                    }
+                }
+                let unidentified = action.wrapper.is_some().then_some(generated).flatten();
                 match &action.returned {
                     Some(returned) if returned.text != action.aggregate.text => {
                         self.report(
@@ -495,6 +538,25 @@ impl<'a> Checker<'a> {
                 for init in &action.inits {
                     if set.add(&init.field).is_some() {
                         body.conflict(self, &init.field, "field");
+                        continue;
+                    }
+                    // An `Unidentified<...>` has no identity to set.
+                    if let Some(identity) = unidentified
+                        && identity.name.text == init.field.text
+                    {
+                        self.report(
+                            Diagnostic::new(
+                                Code::ConstructorReturn,
+                                path,
+                                init.field.span,
+                                format!(
+                                    "an `Unidentified<{0}>` has no `{1}`: a store gives it; \
+                                     to set it here, `return {0} {{ ... }}`",
+                                    action.aggregate.text, init.field.text
+                                ),
+                            )
+                            .with_found(init.field.text.clone()),
+                        );
                         continue;
                     }
                     body.field_init(self, init);
@@ -574,6 +636,8 @@ impl<'a> Checker<'a> {
                         .iter()
                         .map(|f| f.name.text.as_str())
                         .filter(|f| !action.inits.iter().any(|i| i.field.text == *f))
+                        // An `Unidentified<...>` leaves the identity out.
+                        .filter(|f| unidentified.is_none_or(|i| i.name.text != *f))
                         .collect();
                     // Every dimension is given its start state (SPEC.md
                     // §7.25.1); none is filled in.

@@ -1,0 +1,6 @@
+constructor Order.wrapped(note: String) {
+    return List<Order> {
+        note := note
+        status: Draft
+    }
+}

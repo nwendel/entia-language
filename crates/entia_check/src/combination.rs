@@ -193,6 +193,7 @@ impl<'f> Expander<'f> {
                         },
                         ty: side.clone(),
                         identity: None,
+                        generated: None,
                     }]
                 }
                 Side::Fields(given) => given,

@@ -139,6 +139,10 @@ pub struct Aggregate {
     /// The owned lists, as indices into `fields`.
     pub lists: Vec<usize>,
     pub creates: Vec<Create>,
+    /// The constructors that make an `Unidentified<...>` (SPEC.md §7.34.2):
+    /// `fields` has every field but the identity (`key`), in order.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub drafts: Vec<Create>,
     /// The public change and delete actions, in action order.
     pub actions: Vec<Action>,
 }
@@ -836,6 +840,7 @@ pub fn elaborate(files: &[File<'_>]) -> Program {
             deletions: &deletions,
         };
         let mut creates = Vec::new();
+        let mut drafts = Vec::new();
         let mut run_actions = Vec::new();
         for action in &actions {
             let params = cx.params(action);
@@ -846,6 +851,9 @@ pub fn elaborate(files: &[File<'_>]) -> Program {
                 .map(|(i, p)| (p.name.text.as_str(), i))
                 .collect();
             match action.kind {
+                ActionKind::New if action.wrapper.is_some() => {
+                    drafts.push(cx.create(action, params, &env))
+                }
                 ActionKind::New => creates.push(cx.create(action, params, &env)),
                 _ if action.private.is_some() => {}
                 kind => {
@@ -870,6 +878,7 @@ pub fn elaborate(files: &[File<'_>]) -> Program {
             dims: aggregate.dims.clone(),
             lists,
             creates,
+            drafts,
             actions: run_actions,
         });
     }
@@ -1055,13 +1064,11 @@ impl Cx<'_> {
         let fields = self
             .fields
             .iter()
-            .map(|f| {
-                let init: &FieldInit = action
-                    .inits
-                    .iter()
-                    .find(|i| i.field.text == f.name)
-                    .expect("a `new` action sets every field");
-                Self::val(&f.ty, env[init.param.text.as_str()], &params)
+            .filter_map(|f| {
+                // Only an `Unidentified<...>` leaves a field out: its
+                // identity (SPEC.md §7.34.2).
+                let init: &FieldInit = action.inits.iter().find(|i| i.field.text == f.name)?;
+                Some(Self::val(&f.ty, env[init.param.text.as_str()], &params))
             })
             .collect();
         let start = self

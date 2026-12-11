@@ -1,0 +1,17 @@
+command placeInMemory(note: String) {
+    uses {
+        Console
+        MemoryDb
+    }
+
+    let first := Order.place(note)
+    let one := MemoryDb.insert(first)
+    let kept := Order.restore(5, note)
+    MemoryDb.insert(kept)
+    let second := Order.place(note)
+    let two := MemoryDb.insert(second)
+    two.confirm()
+    let a := one.number.value
+    let b := two.number.value
+    defer Console.write("placed {a} and {b}")
+}

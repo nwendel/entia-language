@@ -414,6 +414,18 @@ fn references(source: &Source<'_>, declared: &Declared, choices: &Choices) -> Ve
                     type_name(&token, &mut out);
                 }
             }
+            // `return Unidentified<Order> { ... }` names the type
+            // `Unidentified` (SPEC.md §7.34.2).
+            SyntaxKind::ConstructorReturn
+                if node
+                    .children_with_tokens()
+                    .filter_map(|e| e.into_token())
+                    .any(|t| t.kind() == SyntaxKind::LeftAngle) =>
+            {
+                if let Some(token) = first_token(&node, SyntaxKind::UpperName) {
+                    type_name(&token, &mut out);
+                }
+            }
             // An effect named in a `uses` block (SPEC.md §7.26.2).
             SyntaxKind::UsesEntry => {
                 if let Some(token) = first_token(&node, SyntaxKind::UpperName)

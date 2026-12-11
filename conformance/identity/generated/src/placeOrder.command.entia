@@ -1,0 +1,13 @@
+command placeOrder(note: String) {
+    uses {
+        Console
+        FileDb
+    }
+
+    let unidentified := Order.place(note)
+    let shown := unidentified.note
+    let order := FileDb.insert(unidentified)
+    order.confirm()
+    let number := order.number.value
+    defer Console.write("placed {number}: {shown}")
+}

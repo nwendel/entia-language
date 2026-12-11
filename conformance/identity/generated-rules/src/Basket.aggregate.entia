@@ -1,0 +1,4 @@
+aggregate Basket {
+    identity number: Int
+    lines: List<BasketLine>
+}

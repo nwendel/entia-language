@@ -1,0 +1,6 @@
+constructor Basket.open(number: Identity<Basket>, lines: List<BasketLine>) {
+    return Unidentified<Basket> {
+        number := number
+        lines := lines
+    }
+}

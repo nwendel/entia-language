@@ -48,6 +48,10 @@ pub enum Ty {
         entity: std::string::String,
         base: Box<Ty>,
     },
+    /// `Unidentified<Order>` (SPEC.md §7.34): an aggregate whose
+    /// constructor left its identity to a store. Only the checker sees it;
+    /// the run form has the aggregate, with nothing yet in its identity.
+    Unidentified(std::string::String),
 }
 
 impl Ty {
@@ -56,6 +60,7 @@ impl Ty {
     pub fn erased(&self) -> Ty {
         match self {
             Ty::Refined { base, .. } | Ty::Identity { base, .. } => base.erased(),
+            Ty::Unidentified(name) => Ty::Aggregate(name.clone()),
             Ty::List(inner) => Ty::List(Box::new(inner.erased())),
             Ty::Option(inner) => Ty::Option(Box::new(inner.erased())),
             other => other.clone(),

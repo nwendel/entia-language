@@ -1,0 +1,10 @@
+command usesAgain(note: String) {
+    uses {
+        FileDb
+    }
+
+    let unidentified := Order.place(note)
+    let order := FileDb.insert(unidentified)
+    let late := unidentified.note
+    let again := FileDb.insert(unidentified)
+}

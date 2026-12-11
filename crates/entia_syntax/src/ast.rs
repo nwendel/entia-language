@@ -67,6 +67,9 @@ pub struct Field {
     pub ty: TypeRef,
     /// The span of the `identity` marker, when present (SPEC.md §7.14.1).
     pub identity: Option<Span>,
+    /// The span of the `generated` marker in front of `identity`, when
+    /// present (SPEC.md §7.34.1).
+    pub generated: Option<Span>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -367,8 +370,12 @@ pub struct Action {
     pub body: Vec<Stmt>,
     /// Fields set by a constructor's `return`.
     pub inits: Vec<FieldInit>,
-    /// The type after a constructor's `return` (SPEC.md §7.25.1).
+    /// The type after a constructor's `return` (SPEC.md §7.25.1); for
+    /// `return Unidentified<Order> { ... }` the type in the brackets.
     pub returned: Option<Name>,
+    /// The name in front of the brackets of `return Unidentified<Order>`
+    /// (SPEC.md §7.34.2).
+    pub wrapper: Option<Name>,
     /// The `requires` rules of an action or a deletion; `guard` is their
     /// conjunction (SPEC.md §7.12.1, §7.25.2).
     pub requires: Vec<Invariant>,
@@ -2345,10 +2352,25 @@ impl Lower<'_> {
                 Some(before) => Expr::And(Box::new(before), Box::new(rule.expr.clone())),
             });
         }
-        let returned = node
+        // `return Order {` or `return Unidentified<Order> {`: the upper
+        // names written directly in the `return`.
+        let upper: Vec<Name> = node
             .children()
             .find(|n| n.kind() == SyntaxKind::ConstructorReturn)
-            .and_then(|n| self.name(&n, SyntaxKind::UpperName));
+            .map(|n| {
+                let wrapped = tokens(&n).any(|t| t.kind() == SyntaxKind::LeftAngle);
+                tokens(&n)
+                    .filter(|t| t.kind() == SyntaxKind::UpperName)
+                    .take(if wrapped { 2 } else { 1 })
+                    .map(|t| self.token_name(&t))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let (wrapper, returned) = match upper.as_slice() {
+            [wrapper, returned] => (Some(wrapper.clone()), Some(returned.clone())),
+            [returned] => (None, Some(returned.clone())),
+            _ => (None, None),
+        };
         let private = node
             .children()
             .find(|n| n.kind() == SyntaxKind::PrivateMarker)
@@ -2361,6 +2383,7 @@ impl Lower<'_> {
         self.broken.set(false);
         let mut action = Action {
             returned,
+            wrapper,
             requires,
             dotted: Span {
                 start: aggregate.span.start,
@@ -2643,18 +2666,29 @@ impl Lower<'_> {
         let lower: Vec<SyntaxToken> = tokens(node)
             .filter(|t| t.kind() == SyntaxKind::LowerName)
             .collect();
-        let (identity, name) = match lower.as_slice() {
+        let (generated, identity, name) = match lower.as_slice() {
+            [first, marker, name, ..]
+                if first.text() == "generated" && marker.text() == "identity" =>
+            {
+                (
+                    Some(self.index.span(first.text_range())),
+                    Some(self.index.span(marker.text_range())),
+                    self.token_name(name),
+                )
+            }
             [marker, name, ..] if marker.text() == "identity" => (
+                None,
                 Some(self.index.span(marker.text_range())),
                 self.token_name(name),
             ),
-            [name, ..] => (None, self.token_name(name)),
+            [name, ..] => (None, None, self.token_name(name)),
             [] => return None,
         };
         Some(Field {
             name,
             ty: self.type_ref(&node.children().find(|n| n.kind() == SyntaxKind::Type)?)?,
             identity,
+            generated,
         })
     }
 

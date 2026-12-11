@@ -1,0 +1,6 @@
+constructor Order.place(note: String) {
+    return Unidentified<Order> {
+        note := note
+        status: Draft
+    }
+}

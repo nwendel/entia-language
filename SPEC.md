@@ -3753,10 +3753,101 @@ expected is `E0900`, construct `a let as a reference to an aggregate with
 an identity`. Its result (§12.4) still numbers the aggregates of the run
 in `id` (`Order/1`), beside the identity among the fields, until I8.
 
-7.33.8 **Not yet.** An identity the store assigns when the constructor
-leaves it out (`generated identity`, `Unidentified<Order>`; decided, PLAN
-I5); identities that are values of several fields (I6); the same for
-entities (I7); every aggregate declaring its identity (I8).
+7.33.8 **Not yet.** Identities that are values of several fields (I6);
+identities for entities that a store gives (I7); every aggregate declaring
+its identity (I8).
+
+7.34 **Identities a store gives (decided 2026-12-11, I5).** An aggregate
+whose identity is `generated` is made in two ways: with its identity, as
+every aggregate of §7.33, or without one, as an `Unidentified<Order>` that
+a store gives the identity when it is inserted.
+
+```
+aggregate Order {
+    generated identity number: Int
+    note: String
+}
+
+constructor Order.place(note: String) {
+    return Unidentified<Order> {
+        note := note
+    }
+}
+
+command placeOrder(note: String) {
+    uses {
+        FileDb
+    }
+
+    let unidentified := Order.place(note)
+    let order := FileDb.insert(unidentified)
+    order.confirm()
+}
+```
+
+7.34.1 **Declaring.** `generated` is written in front of `identity`
+(`generated identity number: Int`), and only there. The field is an `Int`:
+another type is `E0233`. A `generated` identity of an entity is reserved
+(`E0900`, construct `generated identity of an entity`, I7). Everything of
+§7.33 holds for the aggregate: a constructor that returns `Order` sets the
+identity from an `Identity<Order>`, and a store keeps it by that.
+`generated` is not a reserved word elsewhere.
+
+7.34.2 **A constructor that leaves the identity out** returns
+`Unidentified<Order> { ... }`: every field of `Order` but the identity,
+and its start states. The name in front of `<` is `Unidentified`
+(anything else is `E0267`, with a `fix`), and it is imported like every
+type of `standard` (`type Unidentified`). `Unidentified<A>` of an
+aggregate `A` without a `generated identity` is `E0267`, and so is setting
+the identity inside one. `Unidentified<Item>` is declared in `standard`
+(`intrinsic type Unidentified<Item: Entity>`); that it has the fields of
+`Item` but the identity is filled in by the compiler, as the held type of
+`Identity<Item>` is (§7.14.9). Both are noted as open in PLAN.md: the
+language may get a general way to say them.
+
+7.34.3 **A store that gives identities** declares a second `insert`:
+
+```
+intrinsic atomic operation FileDb.insert(unidentified: Unidentified<Aggregate>): Aggregate {
+}
+```
+
+in `FileDb.insert.operation.Unidentified.entia`: the file names the type
+of the parameter after `operation`, as the file of a function that shares
+its name does (§7.24.5). This second `insert` is the one pair of
+operations that share a name so far. `FileDb` and
+`MemoryDb` declare it. Giving an `Unidentified<...>` to the `insert` of an
+effect without it is `E0226`. Which of the two a call means follows from
+the type of its argument.
+
+7.34.4 **In a command with effects.** A `let` holds the result of such a
+constructor; its type is not written (`E0900`, construct `Unidentified as
+a written type`) and a `var` does not hold it. Its fields but the identity
+are read (`unidentified.note`); the identity is `E0224`. It takes no
+action and is not saved by the command. `let order :=
+Store.insert(unidentified)` gives the `Order`: the same fields with the
+identity the store chose. It is stored, so it takes actions and is saved
+as every stored aggregate (§7.28.2). `insert` of an `Unidentified<...>` as
+a statement, without the `let`, is `E0226`. After the `insert` the
+`Unidentified<...>` is not used again, and one made outside a loop is not
+inserted inside it: both are `E0289 inserted-already`. A command without
+effects does not call such a constructor (`E0900`, construct `an
+unidentified aggregate in a command without effects`).
+
+7.34.5 **The number.** `FileDb` and `MemoryDb` give one more than the
+highest identity the store keeps of the type at that moment, counting what
+the command inserted before, and 1 when it keeps none or none above 0. An
+identity set by a constructor is kept as it is, so the two ways mix: after
+`7` is inserted with its identity, the next given is `8`. A number is
+given again once the aggregate that had the highest one is deleted; a
+store that remembers what it gave waits for shared state of effects
+(CONTEXT.md). No number left above the highest is `BrokenDatabase`. In
+`db.json` the aggregate is listed as §7.33.5 says. The host is asked for
+the number with `insert` and the name `Order/number` (§7.33.6).
+
+7.34.6 **Not yet.** Other types than `Int`; entities (I7); a parameter or
+a field of type `Unidentified<...>`; a store written in Entia that
+declares the second `insert` itself.
 
 ## 8. Formatting
 
@@ -4076,6 +4167,7 @@ usage or I/O errors.
 | E0286 | not-stored | 7.28.2 | S2 |
 | E0287 | invalid-combination | 7.31 | X18 |
 | E0288 | defer-not-immediate | 7.32.3 | K1 |
+| E0289 | inserted-already | 7.34.4 | I5 |
 | E0300 | invariant-violated | 7.8 | E2 |
 | E0310 | rule-broken | 7.19.3 | X3 |
 | E0311 | cannot-prove | 7.19.3 | X3 |

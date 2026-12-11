@@ -66,6 +66,8 @@ fn checker_with<'a>(library: &'static standard::Library) -> Checker<'a> {
         effect_commands: Vec::new(),
         loop_slots: HashSet::new(),
         stored_slots: HashSet::new(),
+        inserted_slots: HashSet::new(),
+        loop_floor: 0,
         out: Vec::new(),
     }
 }
@@ -299,6 +301,12 @@ struct Checker<'a> {
     /// command: after `get` or `insert`, and a loop over `all`. Only these
     /// have an id, `x.id` (SPEC.md §7.28.2).
     stored_slots: HashSet<usize>,
+    /// The let slots of an `Unidentified<...>` that were given to a
+    /// store's `insert` before this point (SPEC.md §7.34.4).
+    inserted_slots: HashSet<usize>,
+    /// The number of lets there were where the body of the innermost loop
+    /// around this point began; 0 outside a loop.
+    loop_floor: usize,
     out: Vec<Diagnostic>,
 }
 
@@ -717,6 +725,33 @@ impl<'a> Checker<'a> {
         if !keyed {
             return;
         }
+        // `generated` leaves the identity to a store (SPEC.md §7.34.1): of
+        // an aggregate, and a number.
+        for field in keys.iter().filter(|f| f.generated.is_some()) {
+            let at = field.generated.expect("filtered");
+            if line {
+                self.report(
+                    Diagnostic::new(
+                        Code::NotYetSupported,
+                        path,
+                        at,
+                        "a `generated` identity of an entity is not supported yet",
+                    )
+                    .with_found("generated identity of an entity"),
+                );
+            } else if field.ty.args.is_some() || field.ty.name.text != "Int" {
+                self.report(
+                    Diagnostic::new(
+                        Code::InvalidKey,
+                        path,
+                        at,
+                        "a `generated` identity is an `Int`: the store gives the next number",
+                    )
+                    .with_expected("`Int`")
+                    .with_found(actions::type_text(&field.ty)),
+                );
+            }
+        }
         let what = if line { "entity" } else { "aggregate" };
         let Some(first) = keys.first() else {
             if line && let (Some(name), false) = (&decl.name, decl.has_broken_members) {
@@ -1131,6 +1166,21 @@ impl<'a> Checker<'a> {
                     .with_found(name.text.clone())
                     .with_fix(fix),
                 );
+            }
+            // Only a constructor's `return` writes it so far (SPEC.md
+            // §7.34.6).
+            Some(_) if name.text == "Unidentified" => {
+                self.report(
+                    Diagnostic::new(
+                        Code::NotYetSupported,
+                        path,
+                        name.span,
+                        "`Unidentified<...>` is written only after `return` in a constructor \
+                         for now; a `let` gets the type from the constructor",
+                    )
+                    .with_found("Unidentified as a written type"),
+                );
+                return;
             }
             Some(expected) => {
                 if self.is_shape(&name.text) && !self.limits.contains_key(&name.text) {

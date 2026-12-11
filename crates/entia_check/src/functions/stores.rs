@@ -14,7 +14,7 @@ use entia_syntax::ast::{Action, ActionKind, DeclKind, Name, ValueExpr, ValueExpr
 /// Whether a type has an aggregate itself in it (SPEC.md §7.28.2).
 pub(super) fn mentions_aggregate(ty: &Ty) -> bool {
     match ty {
-        Ty::Aggregate(_) => true,
+        Ty::Aggregate(_) | Ty::Unidentified(_) => true,
         Ty::List(inner) | Ty::Option(inner) => mentions_aggregate(inner),
         _ => false,
     }
@@ -42,7 +42,7 @@ impl<'a> Checker<'a> {
                      {name}.create(...)`, `let x := FileDb.get(id)`); here `{}` is not allowed",
                     ty_text(ty),
                     name = match ty {
-                        Ty::Aggregate(name) => name.as_str(),
+                        Ty::Aggregate(name) | Ty::Unidentified(name) => name.as_str(),
                         _ => "Order",
                     }
                 ),
@@ -158,7 +158,17 @@ impl<'a> Checker<'a> {
         else {
             unreachable!("a constructor call");
         };
-        let ty = Ty::Aggregate(aggregate.text.clone());
+        // A constructor that leaves the identity to a store makes an
+        // `Unidentified<...>` (SPEC.md §7.34.2).
+        let unidentified = self
+            .declared
+            .get(aggregate.text.as_str())
+            .and_then(|d| self.action_of(d.path, &aggregate.text, &name.text).ok())
+            .is_some_and(|action| action.wrapper.is_some());
+        let ty = match unidentified {
+            true => Ty::Unidentified(aggregate.text.clone()),
+            false => Ty::Aggregate(aggregate.text.clone()),
+        };
         let skip = |checker: &mut Self| {
             for arg in args {
                 checker.infer(cx, scope, arg, true);
@@ -236,6 +246,22 @@ impl<'a> Checker<'a> {
         };
         match (slot, ty) {
             (Some(k), Ty::Aggregate(aggregate)) => Some((k, aggregate)),
+            (_, Ty::Unidentified(aggregate)) => {
+                self.report(
+                    Diagnostic::new(
+                        Code::TypeMismatch,
+                        scope.path,
+                        target.span,
+                        format!(
+                            "an `Unidentified<{aggregate}>` takes no action before a store \
+                             holds it; use the `{aggregate}` that `insert` gives"
+                        ),
+                    )
+                    .with_expected(format!("a `{aggregate}`"))
+                    .with_found(format!("`Unidentified<{aggregate}>`")),
+                );
+                None
+            }
             (_, ty) => {
                 self.report(
                     Diagnostic::new(
@@ -441,6 +467,25 @@ impl<'a> Checker<'a> {
             skip(self);
             return None;
         };
+        // An `Unidentified<...>` comes back as the aggregate, which is
+        // named (SPEC.md §7.34.3).
+        if let Some(Ty::Unidentified(name)) = self.peek(cx, scope, aggregate) {
+            self.report(
+                Diagnostic::new(
+                    Code::TypeMismatch,
+                    scope.path,
+                    value.span,
+                    format!(
+                        "`{operation}` of an `Unidentified<{name}>` gives the `{name}` with \
+                         its identity; name it: `let x := {operation}(...)`"
+                    ),
+                )
+                .with_expected("a `let` that names the aggregate")
+                .with_found(format!("{operation}(...) as a statement")),
+            );
+            skip(self);
+            return None;
+        }
         let (slot, aggregate) = self.aggregate_let(cx, scope, aggregate)?;
         self.stored_slots.insert(slot);
         Some(Stmt::Store {
@@ -497,7 +542,86 @@ impl<'a> Checker<'a> {
             );
         };
         match op {
-            StoreOp::Insert => {
+            // `let order := FileDb.insert(unidentified)` (SPEC.md §7.34.3).
+            StoreOp::Insert | StoreOp::Assign
+                if let [given] = args.as_slice()
+                    && let Some(Ty::Unidentified(aggregate)) = self.peek(cx, scope, given) =>
+            {
+                let ty = Ty::Aggregate(aggregate.clone());
+                let typed = self.infer(cx, scope, given, false);
+                let Some(Expr::Let(source)) = typed.expr else {
+                    return (None, Some(ty));
+                };
+                if !self.library.store_assigns(&effect.text) {
+                    self.report(
+                        Diagnostic::new(
+                            Code::TypeMismatch,
+                            scope.path,
+                            given.span,
+                            format!(
+                                "`{}` gives no identities: `{operation}` takes an aggregate \
+                                 that has its identity, not an `Unidentified<{aggregate}>`",
+                                effect.text
+                            ),
+                        )
+                        .with_expected(format!("`{aggregate}`"))
+                        .with_found(format!("`Unidentified<{aggregate}>`")),
+                    );
+                    return (None, Some(ty));
+                }
+                if let Some(Some(written)) = &declared
+                    && self.identity_of_aggregate(written).as_deref() != Some(aggregate.as_str())
+                {
+                    mismatch(self, format!("`{aggregate}`"), written);
+                    return (None, Some(written.clone()));
+                }
+                if var {
+                    self.reserved_here(
+                        scope.path,
+                        effect.span,
+                        "an aggregate is held by a `let` so far, not a `var`".to_string(),
+                        "a var of an aggregate",
+                    );
+                    return (None, Some(ty));
+                }
+                // It is inserted once: not again, and not on every turn of
+                // a loop around its `let` (SPEC.md §7.34.4).
+                let again = self.inserted_slots.contains(&source);
+                if again || source < self.loop_floor {
+                    let name = scope.lets[source].0;
+                    self.report(
+                        Diagnostic::new(
+                            Code::InsertedAlready,
+                            scope.path,
+                            given.span,
+                            if again {
+                                format!(
+                                    "`{name}` was given to `insert` before; the aggregate it \
+                                     became is the one to use"
+                                )
+                            } else {
+                                format!(
+                                    "`{name}` is made outside this loop and would be inserted \
+                                     on every turn; make it inside the loop"
+                                )
+                            },
+                        )
+                        .with_found(name.to_string()),
+                    );
+                    return (None, Some(ty));
+                }
+                self.inserted_slots.insert(source);
+                self.stored_slots.insert(slot);
+                let stmt = Stmt::Store {
+                    store: effect.text.clone(),
+                    op: StoreOp::Assign,
+                    slot,
+                    aggregate,
+                    id: Some(Expr::Let(source)),
+                };
+                (Some(stmt), Some(ty))
+            }
+            StoreOp::Insert | StoreOp::Assign => {
                 self.report(
                     Diagnostic::new(
                         Code::TypeMismatch,
@@ -665,7 +789,51 @@ impl<'a> Checker<'a> {
             return Typed::failed();
         };
         let decl = declared.decl;
-        let Some(index) = decl.fields.iter().position(|f| f.name.text == field.text) else {
+        let unidentified = matches!(typed.ty, Some(Ty::Unidentified(_)));
+        // What was given to `insert` is not used again (SPEC.md §7.34.4).
+        if unidentified
+            && let Some(Expr::Let(k)) = typed.expr
+            && self.inserted_slots.contains(&k)
+        {
+            let name = scope.lets[k].0;
+            self.report(
+                Diagnostic::new(
+                    Code::InsertedAlready,
+                    scope.path,
+                    of.span,
+                    format!(
+                        "`{name}` was given to `insert` before; the aggregate it became is \
+                         the one to use"
+                    ),
+                )
+                .with_found(name.to_string()),
+            );
+            return Typed::failed();
+        }
+        let position = decl.fields.iter().position(|f| f.name.text == field.text);
+        // An `Unidentified<...>` has every field but the identity (SPEC.md
+        // §7.34.4).
+        if unidentified
+            && let Some(index) = position
+            && decl.fields[index].identity.is_some()
+        {
+            self.report(
+                Diagnostic::new(
+                    Code::UnknownField,
+                    scope.path,
+                    field.span,
+                    format!(
+                        "an `Unidentified<{aggregate}>` has no `{}` yet: a store gives it, \
+                         and `insert` gives the `{aggregate}` that has it",
+                        field.text
+                    ),
+                )
+                .with_expected(format!("a field of `Unidentified<{aggregate}>`"))
+                .with_found(field.text.clone()),
+            );
+            return Typed::failed();
+        }
+        let Some(index) = position else {
             if !decl.has_broken_members {
                 self.report(
                     Diagnostic::new(

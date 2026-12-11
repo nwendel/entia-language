@@ -1,0 +1,10 @@
+command showOrder(number: Identity<Order>) {
+    uses {
+        Console
+        FileDb
+    }
+
+    let order := FileDb.get(number)
+    let note := order.note
+    defer Console.write("found {note}")
+}

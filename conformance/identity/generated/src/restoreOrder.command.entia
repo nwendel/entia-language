@@ -1,0 +1,8 @@
+command restoreOrder(number: Identity<Order>, note: String) {
+    uses {
+        FileDb
+    }
+
+    let order := Order.restore(number, note)
+    FileDb.insert(order)
+}

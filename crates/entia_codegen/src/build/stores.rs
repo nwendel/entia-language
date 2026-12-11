@@ -183,15 +183,22 @@ impl Gen<'_> {
                 args,
             } => {
                 let a = self.aggregate_index(aggregate);
-                let k = self.program.aggregates[a]
-                    .creates
-                    .iter()
-                    .position(|c| c.name == *create)
-                    .expect("a constructor of the aggregate");
+                let declared = &self.program.aggregates[a];
+                let named =
+                    |list: &[entia_check::run::Create]| list.iter().position(|c| c.name == *create);
+                // One that makes the aggregate, or an `Unidentified<...>`
+                // (SPEC.md §7.34.2).
+                let made = match named(&declared.creates) {
+                    Some(k) => self.creates[a][k],
+                    None => {
+                        let k = named(&declared.drafts).expect("a constructor of the aggregate");
+                        self.drafts[a][k]
+                    }
+                };
                 for arg in args {
                     self.expr(f, function, lets, arg);
                 }
-                f.op(I::Call(self.creates[a][k]));
+                f.op(I::Call(made));
                 f.set(lets[*slot]);
                 self.unless_failed(f, function, lets);
                 f.ops([I::I32Const(0), I::LocalSet(self.stored(*slot))]);
@@ -302,6 +309,33 @@ impl Gen<'_> {
                             f.ops([I::I32Const(1), I::LocalSet(self.stored(*slot))]);
                             f.ops([I::I32Const(s), I::LocalSet(self.store_of(*slot))]);
                         }
+                    }
+                    // An `Unidentified<...>` gets the next number of its
+                    // type as its identity (SPEC.md §7.34.3).
+                    StoreOp::Assign => {
+                        let (k, _) = keyed.clone().expect("a generated identity");
+                        let Some(entia_check::run::Expr::Let(source)) = id else {
+                            unreachable!("the let of an `Unidentified<...>`");
+                        };
+                        let number = f.local(ValType::I64);
+                        let asked =
+                            format!("{aggregate}/{}", self.program.aggregates[a].fields[k].name);
+                        self.name_out(f, &asked);
+                        f.op(self.store_import(store, StoreImport::Insert));
+                        f.op(I::LocalSet(number));
+                        for slot_k in 0..shape.slots() {
+                            if slot_k == shape.field_slot(k) {
+                                f.op(I::LocalGet(number));
+                            } else {
+                                f.get(lets[*source]);
+                                f.op(get(shape.ty, slot_k));
+                            }
+                        }
+                        f.op(I::StructNew(shape.ty));
+                        f.set(lets[*slot]);
+                        f.ops([I::I32Const(1), I::LocalSet(self.stored(*slot))]);
+                        f.ops([I::I32Const(s), I::LocalSet(self.store_of(*slot))]);
+                        self.save(f, store, a, lets[*slot]);
                     }
                     StoreOp::Insert => {
                         // A stored aggregate is not inserted again.
@@ -613,7 +647,7 @@ impl Gen<'_> {
                 self.read_members(f, false, index);
                 f.op(I::StructNew(self.entities[index].ty));
             }
-            Ty::Aggregate(_) | Ty::Refined { .. } | Ty::Identity { .. } => {
+            Ty::Aggregate(_) | Ty::Unidentified(_) | Ty::Refined { .. } | Ty::Identity { .. } => {
                 unreachable!("not a field of an aggregate: {ty:?}")
             }
         }

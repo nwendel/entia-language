@@ -373,6 +373,7 @@ pub(crate) fn ty_text(ty: &Ty) -> String {
         Ty::Refined { name, .. } => name.clone(),
         Ty::Choice(name) => name.clone(),
         Ty::Identity { entity, .. } => format!("Identity<{entity}>"),
+        Ty::Unidentified(name) => format!("Unidentified<{name}>"),
     }
 }
 
@@ -966,7 +967,7 @@ impl<'a> Checker<'a> {
             },
             Ty::List(inner) | Ty::Option(inner) => self.not_compared(inner),
             // Compare their ids or fields (SPEC.md §7.28.2).
-            Ty::Aggregate(_) => {
+            Ty::Aggregate(_) | Ty::Unidentified(_) => {
                 Some("an aggregate is not compared, compare its fields".to_string())
             }
             _ => None,
@@ -2440,6 +2441,8 @@ impl<'a> Checker<'a> {
             .collect();
         self.loop_slots.clear();
         self.stored_slots.clear();
+        self.inserted_slots.clear();
+        self.loop_floor = 0;
         self.effects = Some(EffectScope {
             uses,
             used: HashSet::new(),
@@ -3075,7 +3078,9 @@ impl<'a> Checker<'a> {
                     if matches!(element, Some(Ty::Aggregate(_))) {
                         self.stored_slots.insert(slot);
                     }
+                    let floor = std::mem::replace(&mut self.loop_floor, scope.lets.len());
                     let body = self.block(cx, scope, first, let_types, result, body);
+                    self.loop_floor = floor;
                     first.remove(name.text.as_str());
                     scope.lets[slot].0 = "";
                     push(
@@ -3239,7 +3244,9 @@ impl<'a> Checker<'a> {
                             _ => kept = None,
                         }
                     }
+                    let floor = std::mem::replace(&mut self.loop_floor, scope.lets.len());
                     let body = self.block(cx, scope, first, let_types, result, body);
+                    self.loop_floor = floor;
                     // The loop's name is out of scope after it.
                     first.remove(name.text.as_str());
                     scope.lets[slot].0 = "";
@@ -3274,6 +3281,7 @@ impl<'a> Checker<'a> {
                             if let Some(Some(written)) = &declared
                                 && self.identity_of_aggregate(written).as_deref()
                                     != Some(effect.text.as_str())
+                                && !matches!(written, Ty::Unidentified(_))
                             {
                                 let found = format!("`{}`", ty_text(written));
                                 self.type_mismatch(
@@ -4199,11 +4207,17 @@ impl<'a> Checker<'a> {
                 if matches!(of, Ty::AggregateRef(_)) {
                     return (field.text == IDENTITY_VALUE).then_some(Ty::Int);
                 }
-                let (Ty::ValueRef(name) | Ty::Aggregate(name)) = of.plain().clone() else {
+                let (Ty::ValueRef(name) | Ty::Aggregate(name) | Ty::Unidentified(name)) =
+                    of.plain().clone()
+                else {
                     return None;
                 };
                 let decl = self.declared.get(name.as_str())?.decl;
                 let field = decl.fields.iter().find(|f| f.name.text == field.text)?;
+                // An `Unidentified<...>` has no identity (SPEC.md §7.34.4).
+                if field.identity.is_some() && matches!(of, Ty::Unidentified(_)) {
+                    return None;
+                }
                 let ty = self.resolve(&field.ty)?;
                 // An aggregate's identity reads as its `Identity` (SPEC.md
                 // §7.33.2).
@@ -5265,7 +5279,9 @@ impl<'a> Checker<'a> {
                     return Typed::failed();
                 }
                 // A field of an aggregate (SPEC.md §7.28.2).
-                if let Some(Ty::Aggregate(aggregate)) = typed.ty.clone() {
+                if let Some(Ty::Aggregate(aggregate) | Ty::Unidentified(aggregate)) =
+                    typed.ty.clone()
+                {
                     return self.aggregate_field(scope, typed, &aggregate, of, field);
                 }
                 let Some((name, decl)) = self.value_of(scope, of, &typed) else {

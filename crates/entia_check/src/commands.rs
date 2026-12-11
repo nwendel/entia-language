@@ -297,6 +297,25 @@ impl<'a> Checker<'a> {
             );
             return;
         }
+        // An `Unidentified<...>` gets its identity from a store (SPEC.md
+        // §7.34.6).
+        if creating && action.wrapper.is_some() {
+            self.report(
+                Diagnostic::new(
+                    Code::NotYetSupported,
+                    path,
+                    member.action.span,
+                    format!(
+                        "`{}` makes an `Unidentified<{}>`, which a store gives its identity; \
+                         a command without effects has no store",
+                        action.dotted_name(),
+                        action.aggregate.text
+                    ),
+                )
+                .with_found("an unidentified aggregate in a command without effects"),
+            );
+            return;
+        }
         if (action.kind == ActionKind::New) != creating {
             let (message, expected) = if creating {
                 (

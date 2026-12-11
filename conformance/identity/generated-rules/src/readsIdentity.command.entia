@@ -1,0 +1,10 @@
+command readsIdentity(note: String) {
+    uses {
+        FileDb
+    }
+
+    let unidentified := Order.place(note)
+    let number := unidentified.number
+    unidentified.confirm()
+    FileDb.insert(unidentified)
+}

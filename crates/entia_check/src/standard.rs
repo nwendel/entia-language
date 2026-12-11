@@ -26,7 +26,7 @@ macro_rules! file {
 
 /// Every file of the standard library, in path order: its path and its
 /// text.
-pub const FILES: [(&str, &str); 58] = [
+pub const FILES: [(&str, &str); 61] = [
     file!("Bool.value.entia"),
     file!("Console.ask.operation.entia"),
     file!("Console.effect.entia"),
@@ -37,6 +37,7 @@ pub const FILES: [(&str, &str); 58] = [
     file!("FileDb.effect.entia"),
     file!("FileDb.exists.operation.entia"),
     file!("FileDb.get.operation.entia"),
+    file!("FileDb.insert.operation.Unidentified.entia"),
     file!("FileDb.insert.operation.entia"),
     file!("Identity.type.entia"),
     file!("Instant.value.entia"),
@@ -46,6 +47,7 @@ pub const FILES: [(&str, &str); 58] = [
     file!("MemoryDb.effect.entia"),
     file!("MemoryDb.exists.operation.entia"),
     file!("MemoryDb.get.operation.entia"),
+    file!("MemoryDb.insert.operation.Unidentified.entia"),
     file!("MemoryDb.insert.operation.entia"),
     file!("Option.type.entia"),
     file!("Ordered.shape.entia"),
@@ -55,6 +57,7 @@ pub const FILES: [(&str, &str); 58] = [
     file!("StructuredStringPlaceholder.value.entia"),
     file!("StructuredStringTemplate.value.entia"),
     file!("TrimmedNotEmptyString.value.entia"),
+    file!("Unidentified.type.entia"),
     file!("and.operator.Bool.Bool.entia"),
     file!("atLeast.operator.Decimal.Decimal.entia"),
     file!("atLeast.operator.Int.Int.entia"),
@@ -179,14 +182,28 @@ pub enum StoreOp {
     Get,
     Exists,
     All,
+    /// `insert` of an `Unidentified<...>`: the store gives the identity
+    /// and gives the aggregate back (SPEC.md §7.34.3).
+    Assign,
 }
+
+/// What follows the name of a store's operation in the name the library
+/// keeps it under, and in its file's name, when a second operation shares
+/// the name (SPEC.md §7.34.3).
+const ASSIGN_SUFFIX: &str = ".Unidentified";
 
 /// The effects that are stores (SPEC.md §7.28.1).
 pub const STORES: [&str; 2] = ["FileDb", "MemoryDb"];
 
 /// Each operation of a store: its name, what it does, and its header as
 /// the file writes it after the name.
-const STORE_OPERATIONS: [(&str, StoreOp, OperationKind, &str); 4] = [
+const STORE_OPERATIONS: [(&str, StoreOp, OperationKind, &str); 5] = [
+    (
+        "insert",
+        StoreOp::Assign,
+        OperationKind::Atomic,
+        "(unidentified: Unidentified<Aggregate>): Aggregate",
+    ),
     (
         "insert",
         StoreOp::Insert,
@@ -220,6 +237,9 @@ pub enum Of {
     Option,
     /// `Identity<Order>`: the id of an aggregate (SPEC.md §7.28.2).
     Identity,
+    /// `Unidentified<Order>`: an aggregate without its identity (SPEC.md
+    /// §7.34).
+    Unidentified,
 }
 
 /// What a use of an operator of the standard library means.
@@ -356,6 +376,13 @@ impl Library {
         }
     }
 
+    /// Whether the store `effect` has an `insert` that takes an
+    /// `Unidentified<...>` and gives it an identity (SPEC.md §7.34.3).
+    pub fn store_assigns(&self, effect: &str) -> bool {
+        self.get(&format!("{effect}.insert{ASSIGN_SUFFIX}"))
+            .is_some_and(|d| matches!(d.kind, Kind::StoreOperation { .. }))
+    }
+
     /// What the operation `name` of `effect` does: the word in front of
     /// `operation` in its file (SPEC.md §7.32.1).
     pub fn operation_kind(&self, effect: &str, name: &str) -> Option<OperationKind> {
@@ -388,7 +415,9 @@ impl Library {
             Kind::Operation { effect: of, .. } | Kind::StoreOperation { effect: of, .. }
                 if of == effect =>
             {
-                d.name.strip_prefix(effect)?.strip_prefix('.')
+                let name = d.name.strip_prefix(effect)?.strip_prefix('.')?;
+                // The second `insert` has the name of the first.
+                (!name.ends_with(ASSIGN_SUFFIX)).then_some(name)
             }
             _ => None,
         })
@@ -940,10 +969,21 @@ pub fn read(files: &[(&'static str, &'static str)]) -> Library {
                 None => format!("({})", params.join(", ")),
                 Some(result) => format!("({}): {}", params.join(", "), type_text(result)),
             };
+            // Two operations of one name differ in what they take; the
+            // second names it in its file (SPEC.md §7.34.3).
             let known = STORE_OPERATIONS
                 .iter()
-                .find(|(name, ..)| *name == operation.name.text);
-            if format!("{effect}.{}.operation", operation.name.text) != stem {
+                .find(|(name, _, _, written)| *name == operation.name.text && *written == header)
+                .or_else(|| {
+                    STORE_OPERATIONS
+                        .iter()
+                        .find(|(name, ..)| *name == operation.name.text)
+                });
+            let suffix = match known {
+                Some((_, StoreOp::Assign, ..)) => ASSIGN_SUFFIX,
+                _ => "",
+            };
+            if format!("{effect}.{}.operation{suffix}", operation.name.text) != stem {
                 problem("the file is not named after its declaration");
             } else {
                 match (known, operation.kind) {
@@ -955,7 +995,7 @@ pub fn read(files: &[(&'static str, &'static str)]) -> Library {
                             problem(&kind_differs(*does, kind));
                         }
                         declare(
-                            format!("{effect}.{}", operation.name.text),
+                            format!("{effect}.{}{suffix}", operation.name.text),
                             Kind::StoreOperation {
                                 effect: effect.clone(),
                                 op: *op,
@@ -1026,12 +1066,13 @@ pub fn read(files: &[(&'static str, &'static str)]) -> Library {
                 "List" => Some(Of::List),
                 "Option" => Some(Of::Option),
                 "Identity" => Some(Of::Identity),
+                "Unidentified" => Some(Of::Unidentified),
                 _ => None,
             };
             // `Identity` is for entities, aggregates included (SPEC.md
             // §7.14.3, §7.28.2).
             let limit = match which {
-                Some(Of::Identity) => "Entity",
+                Some(Of::Identity | Of::Unidentified) => "Entity",
                 _ => "Type",
             };
             let one = matches!(of.type_parameters.as_slice(), [s] if s.limit.text == limit);
@@ -1291,11 +1332,13 @@ pub fn problems() -> Vec<String> {
             "List".to_string(),
             "Option".to_string(),
             "Identity".to_string(),
+            "Unidentified".to_string(),
         ])
         .chain(STORES.iter().flat_map(|store| {
-            STORE_OPERATIONS
-                .iter()
-                .map(move |(name, ..)| format!("{store}.{name}"))
+            STORE_OPERATIONS.iter().map(move |(name, op, ..)| match op {
+                StoreOp::Assign => format!("{store}.{name}{ASSIGN_SUFFIX}"),
+                _ => format!("{store}.{name}"),
+            })
         }))
         .chain(provided_operators().into_iter().map(|(name, ..)| name))
         .chain(provided_functions().into_iter().map(|(name, ..)| name))

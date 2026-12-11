@@ -97,6 +97,21 @@ impl Data {
             + 1)
     }
 
+    /// One more than the highest number the identity `field` has among
+    /// the aggregates of the type, and 1 at least.
+    fn next_identity(&self, ty: &str, field: &str) -> Result<i64, String> {
+        let highest = self
+            .listed(ty)?
+            .iter()
+            .filter_map(|item| item.get(field)?.as_i64())
+            .max()
+            .unwrap_or(0);
+        highest
+            .max(0)
+            .checked_add(1)
+            .ok_or_else(|| format!("`{ty}` has no number left for a new `{field}`"))
+    }
+
     fn slot(&mut self, ty: &str, empty: Kept) -> &mut Kept {
         let index = match self.types.iter().position(|(name, _)| name == ty) {
             Some(index) => index,
@@ -379,8 +394,16 @@ impl Stores {
 
     // ---- the operations (SPEC.md §7.28.7) ---------------------------------
 
+    /// The next number of a type: of its ids when the store gives them,
+    /// or of the identity field named after the type (`Order/number`) when
+    /// the store gives a `generated` identity (SPEC.md §7.34.5).
     pub fn insert(&mut self, store: &str, ty: &str) -> Result<i64, Trap> {
-        let next = self.db(store)?.working.next(ty);
+        let asked = asked(ty);
+        let working = &self.db(store)?.working;
+        let next = match asked.field {
+            None => working.next(asked.ty),
+            Some(field) => working.next_identity(asked.ty, field),
+        };
         next.map_err(|reason| self.broken(reason))
     }
 
