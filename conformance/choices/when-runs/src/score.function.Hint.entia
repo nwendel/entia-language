@@ -1,0 +1,15 @@
+function score(hint: Hint): Int {
+    var points := 0
+    when hint {
+        is TooLow {
+            points := 1
+        }
+        is TooHigh {
+            points := 2
+        }
+        is Right {
+            points := 10
+        }
+    }
+    return points + 100
+}

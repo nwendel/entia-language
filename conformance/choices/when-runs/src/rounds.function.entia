@@ -1,0 +1,3 @@
+function rounds(): List<Round> {
+    return [Round { number := 1, hint := hintFor(1, 2) }]
+}

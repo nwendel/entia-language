@@ -1,0 +1,3 @@
+function maybe(): List<Option<Parsed>> {
+    return [parse("x"), none, 5]
+}

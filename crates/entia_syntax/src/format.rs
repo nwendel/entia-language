@@ -512,6 +512,8 @@ fn is_multi_line(kind: SyntaxKind) -> bool {
             | SyntaxKind::Supports
             | SyntaxKind::OperationDecl
             | SyntaxKind::Uses
+            | SyntaxKind::WhenStmt
+            | SyntaxKind::WhenArm
     )
 }
 
@@ -713,6 +715,21 @@ fn block(
         return if_chain(out, node, indent, suffix, trailing);
     }
     let children: Vec<SyntaxElement> = node.children_with_tokens().collect();
+    // A value without fields and a choice have no body (SPEC.md §7.29.1).
+    if !children.iter().any(|e| e.kind() == SyntaxKind::LeftBrace) {
+        let mut header = Vec::new();
+        for element in &children {
+            for comment in element_comments(element) {
+                out.line(indent, comment);
+            }
+            header.extend(significant(element));
+        }
+        write_wrapped(out, &header, indent, suffix);
+        if let Some(comment) = trailing {
+            out.append_to_last(&comment);
+        }
+        return;
+    }
     let (open, close) = braces(&children);
 
     // Comments in the header or after `}` move before the construct (§8.3).
@@ -736,6 +753,23 @@ fn block(
         open_comment,
     } = body(&children[open + 1..close]);
     let open_suffix = open_comment.map(|c| format!(" {c}")).unwrap_or_default();
+    if items.is_empty()
+        && pending.is_empty()
+        && open_suffix.is_empty()
+        && node.kind() == SyntaxKind::ValueDecl
+        && !header.iter().any(|t| t.text == "intrinsic")
+        && !children.iter().any(|e| e.kind() == SyntaxKind::ChoiceCases)
+    {
+        // `value Name { }` is `value Name` (SPEC.md §7.29.1): written
+        // without its braces; an intrinsic one keeps them (SPEC.md §7.21),
+        // and so does a choice, whose body is an error to report (§7.29.2).
+        header.pop();
+        write_wrapped(out, &header, indent, suffix);
+        if let Some(comment) = trailing {
+            out.append_to_last(&comment);
+        }
+        return;
+    }
     write_wrapped(out, &header, indent, &open_suffix);
     if items.is_empty() && pending.is_empty() && open_suffix.is_empty() {
         // An empty body is open, ready to be filled in (SPEC.md §8.2).
@@ -1228,8 +1262,39 @@ value Money {
 
     #[test]
     fn empty_bodies() {
-        assert_eq!(fmt("value A{}"), "value A {\n}\n");
+        assert_eq!(fmt("value A{}"), "value A\n");
         assert_eq!(fmt("aggregate A{}"), "aggregate A {\n}\n");
+    }
+
+    #[test]
+    fn choices_and_when() {
+        assert_eq!(fmt("value  TooLow"), "value TooLow\n");
+        assert_eq!(
+            fmt("value Hint is TooLow  or TooHigh or Right"),
+            "value Hint is TooLow or TooHigh or Right\n"
+        );
+        let expected = "\
+function f(hint: Hint): Int {
+    when hint {
+        is TooLow {
+            return 1
+        }
+        is TooHigh {
+            return 2
+        }
+        is Right {
+            return 3
+        }
+    }
+}
+";
+        assert_eq!(
+            fmt(
+                "function f(hint:Hint):Int{when hint{is TooLow{return 1}\nis TooHigh{return 2}\nis Right{return 3}}}"
+            ),
+            expected
+        );
+        assert_eq!(fmt(expected), expected);
     }
 
     #[test]

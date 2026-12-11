@@ -1,0 +1,13 @@
+function describe(hint: Hint): String {
+    when hint {
+        is TooLow {
+            return "Higher."
+        }
+        is Right {
+            return "Right!"
+        }
+        is TooHigh {
+            return "Lower."
+        }
+    }
+}

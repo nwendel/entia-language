@@ -309,6 +309,9 @@ struct Gen<'p> {
     arrays: HashMap<ValType, u32>,
     boxes: HashMap<ValType, u32>,
     values: Vec<u32>,
+    /// Per choice, its struct: the index of its case, then per case an
+    /// option of the case's value (SPEC.md §7.29.6).
+    choices: Vec<u32>,
     entities: Vec<Shape>,
     aggregates: Vec<Shape>,
     funcs: Vec<Func>,
@@ -345,6 +348,7 @@ pub fn compile(program: &Program) -> Vec<u8> {
         arrays: HashMap::new(),
         boxes: HashMap::new(),
         values: Vec::new(),
+        choices: Vec::new(),
         entities: Vec::new(),
         aggregates: Vec::new(),
         funcs: Vec::new(),
@@ -420,6 +424,7 @@ impl Gen<'_> {
         debug_assert_eq!(self.types.len() as u32, FIXED_TYPES);
         // Indices first: types refer to each other in any order.
         self.values = program.values.iter().map(|_| self.reserve()).collect();
+        self.choices = program.choices.iter().map(|_| self.reserve()).collect();
         let dims = |g: &mut Self, dims: &[Dimension]| -> Vec<u32> {
             dims.iter()
                 .map(|d| {
@@ -457,6 +462,13 @@ impl Gen<'_> {
         for (value, index) in program.values.iter().zip(self.values.clone()) {
             let fields = value.fields.iter().map(|f| (self.rep(&f.ty), false));
             let fields = fields.collect();
+            self.types[index as usize] = Some(struct_type(fields, None, true));
+        }
+        for (choice, index) in program.choices.iter().zip(self.choices.clone()) {
+            let mut fields = vec![(ValType::I32, false)];
+            for case in &choice.cases {
+                fields.push((self.rep(&Ty::Option(Box::new(case.clone()))), false));
+            }
             self.types[index as usize] = Some(struct_type(fields, None, true));
         }
         for shape in self
@@ -541,9 +553,42 @@ impl Gen<'_> {
                 }
             }
             Ty::ValueRef(name) => rf(self.values[self.value_index(name)]),
+            Ty::Choice(name) => rf(self.choices[self.choice_index(name)]),
             Ty::EntityRef(name) => rf(self.entities[self.entity_index(name)].ty),
             Ty::Aggregate(name) => rf(self.aggregates[self.aggregate_index(name)].ty),
         }
+    }
+
+    fn choice_index(&self, name: &str) -> usize {
+        let found = self.program.choices.iter().position(|c| c.name == name);
+        found.expect("a declared choice")
+    }
+
+    /// Makes the choice `choice` holding the value on the stack as its
+    /// case `case` (SPEC.md §7.29.6).
+    fn make_case(&mut self, f: &mut Fb, choice: usize, case: usize) {
+        let cases = self.program.choices[choice].cases.clone();
+        let value = f.local(self.rep(&cases[case]));
+        f.set(value);
+        f.op(I::I32Const(case as i32));
+        for (k, ty) in cases.iter().enumerate() {
+            let option = self.rep(&Ty::Option(Box::new(ty.clone())));
+            if k == case {
+                f.get(value);
+                self.wrap(f, ty);
+            } else {
+                f.op(I::RefNull(heap_of(option)));
+            }
+        }
+        f.op(I::StructNew(self.choices[choice]));
+    }
+
+    /// Replaces the choice `choice` on the stack by the value of its case
+    /// `case`, which it holds.
+    fn take_case(&mut self, f: &mut Fb, choice: usize, case: usize) {
+        let ty = self.program.choices[choice].cases[case].clone();
+        f.op(get(self.choices[choice], 1 + case as u32));
+        self.unwrap(f, &ty);
     }
 
     fn value_index(&self, name: &str) -> usize {
@@ -838,6 +883,26 @@ impl Gen<'_> {
         let mut f = Fb::new(2);
         match ty {
             Ty::Refined { .. } => unreachable!("the run form has no refinements (SPEC.md §7.23.6)"),
+            // `{"Case": value}` (SPEC.md §7.29.6).
+            Ty::Choice(name) => {
+                let choice = self.choice_index(name);
+                let cases = self.program.choices[choice].cases.clone();
+                for (k, case) in cases.iter().enumerate() {
+                    f.ops([
+                        I::LocalGet(1),
+                        get(self.choices[choice], 0),
+                        I::I32Const(k as i32),
+                        I::I32Eq,
+                        I::If(BlockType::Empty),
+                    ]);
+                    self.put(&mut f, 0, &format!("{{\"{}\":", case_name(case)));
+                    f.ops([I::LocalGet(0), I::LocalGet(1)]);
+                    self.take_case(&mut f, choice, k);
+                    f.op(I::Call(self.json_fn(case)));
+                    self.put(&mut f, 0, "}");
+                    f.op(I::End);
+                }
+            }
             Ty::Bool => {
                 f.ops([I::LocalGet(1), I::If(BlockType::Empty)]);
                 self.put(&mut f, 0, "true");
@@ -912,6 +977,38 @@ impl Gen<'_> {
         let mut f = Fb::new(2);
         match ty {
             Ty::Refined { .. } => unreachable!("the run form has no refinements (SPEC.md §7.23.6)"),
+            // The same case, and equal values (SPEC.md §7.29.6).
+            Ty::Choice(name) => {
+                let choice = self.choice_index(name);
+                let ty = self.choices[choice];
+                let cases = self.program.choices[choice].cases.clone();
+                f.ops([
+                    I::LocalGet(0),
+                    get(ty, 0),
+                    I::LocalGet(1),
+                    get(ty, 0),
+                    I::I32Ne,
+                    I::If(BlockType::Empty),
+                    I::I32Const(0),
+                    I::Return,
+                    I::End,
+                ]);
+                for (k, case) in cases.iter().enumerate() {
+                    f.ops([
+                        I::LocalGet(0),
+                        get(ty, 0),
+                        I::I32Const(k as i32),
+                        I::I32Eq,
+                        I::If(BlockType::Empty),
+                    ]);
+                    for side in 0..2 {
+                        f.op(I::LocalGet(side));
+                        self.take_case(&mut f, choice, k);
+                    }
+                    f.ops([I::Call(self.eq_fn(case)), I::Return, I::End]);
+                }
+                f.op(I::I32Const(0));
+            }
             Ty::Bool => f.ops([I::LocalGet(0), I::LocalGet(1), I::I32Eq]),
             Ty::Int | Ty::AggregateRef(_) => f.ops([I::LocalGet(0), I::LocalGet(1), I::I64Eq]),
             Ty::List(element) => {
@@ -2070,6 +2167,15 @@ impl Gen<'_> {
                         .collect(),
                 }
             }
+            // The choice holding its first case.
+            Ty::Choice(name) => {
+                let choice = self.choice_index(name);
+                Expr::Case {
+                    choice,
+                    case: 0,
+                    of: Box::new(self.placeholder(&self.program.choices[choice].cases[0])),
+                }
+            }
             Ty::EntityRef(_) | Ty::Aggregate(_) => {
                 unreachable!("functions do not return entities or aggregates")
             }
@@ -2107,6 +2213,37 @@ impl Gen<'_> {
                 FnStmt::Return(value) => {
                     self.expr(f, function, lets, value);
                     f.op(I::Return);
+                }
+                // The block of the case the choice holds (SPEC.md
+                // §7.29.6): a chain of tests of its index, the last case
+                // untested.
+                FnStmt::Match { of, arms } => {
+                    let Ty::Choice(name) = self.expr_ty(function, of) else {
+                        unreachable!("`when` on a choice");
+                    };
+                    let choice = self.choice_index(&name);
+                    let tag = f.local(ValType::I32);
+                    self.expr(f, function, lets, of);
+                    f.op(get(self.choices[choice], 0));
+                    f.op(I::LocalSet(tag));
+                    let last = arms.len() - 1;
+                    for (k, arm) in arms.iter().enumerate() {
+                        if k < last {
+                            f.ops([
+                                I::LocalGet(tag),
+                                I::I32Const(k as i32),
+                                I::I32Eq,
+                                I::If(BlockType::Empty),
+                            ]);
+                            self.statements(f, function, lets, arm);
+                            f.op(I::Else);
+                        } else {
+                            self.statements(f, function, lets, arm);
+                        }
+                    }
+                    for _ in 0..last {
+                        f.op(I::End);
+                    }
                 }
                 // A command with effects (SPEC.md §7.26.4, §7.26.5).
                 FnStmt::Stop => f.ops([I::I32Const(0), I::Return]),
@@ -2212,6 +2349,13 @@ impl Gen<'_> {
             Expr::Held(of) => match self.expr_ty(function, of) {
                 Ty::Option(inner) => *inner,
                 other => unreachable!("what {other:?} holds"),
+            },
+            Expr::Case { choice, .. } => Ty::Choice(self.program.choices[*choice].name.clone()),
+            Expr::CaseOf { of, case } => match self.expr_ty(function, of) {
+                Ty::Choice(name) => {
+                    self.program.choices[self.choice_index(&name)].cases[*case].clone()
+                }
+                other => unreachable!("a case of {other:?}"),
             },
             Expr::Int(_) | Expr::Length(_) | Expr::Remainder(..) | Expr::ToInt(_) => Ty::Int,
             Expr::Text(_) | Expr::Trim(_) => Ty::String,
@@ -2512,6 +2656,20 @@ impl Gen<'_> {
             Expr::IsNone(of) => {
                 self.expr(f, function, lets, of);
                 f.op(I::RefIsNull);
+            }
+            // A choice holding a case, and the case a `when` told it
+            // holds (SPEC.md §7.29.6).
+            Expr::Case { choice, case, of } => {
+                self.expr(f, function, lets, of);
+                self.make_case(f, *choice, *case);
+            }
+            Expr::CaseOf { of, case } => {
+                let Ty::Choice(name) = self.expr_ty(function, of) else {
+                    unreachable!("a case of a choice");
+                };
+                let choice = self.choice_index(&name);
+                self.expr(f, function, lets, of);
+                self.take_case(f, choice, *case);
             }
             // A test told that it holds something (SPEC.md §7.27.4).
             Expr::Held(of) => {
@@ -3272,5 +3430,20 @@ impl Gen<'_> {
         name_section.functions(&names);
         module.section(&name_section);
         module.finish()
+    }
+}
+
+/// The name of a case of a choice in JSON (SPEC.md §7.29.6): the name of
+/// its value, or of its built-in type.
+fn case_name(ty: &Ty) -> String {
+    match ty {
+        Ty::ValueRef(name) => name.clone(),
+        Ty::Bool => "Bool".to_string(),
+        Ty::Int => "Int".to_string(),
+        Ty::Decimal => "Decimal".to_string(),
+        Ty::String => "String".to_string(),
+        Ty::Date => "Date".to_string(),
+        Ty::Instant => "Instant".to_string(),
+        other => unreachable!("a case is a value, not {other:?}"),
     }
 }

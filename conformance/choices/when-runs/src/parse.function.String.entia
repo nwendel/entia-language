@@ -1,0 +1,6 @@
+function parse(text: String): Parsed {
+    if isInt(text) {
+        return toInt(text)
+    }
+    return NotANumber { text := text }
+}

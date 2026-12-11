@@ -1,0 +1,10 @@
+function unproved(sized: Sized): Guess {
+    when sized {
+        is Large {
+            return sized.number
+        }
+        is Small {
+            return 50
+        }
+    }
+}

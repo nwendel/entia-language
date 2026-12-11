@@ -1,0 +1,3 @@
+function same(a: Hint, b: Hint): Bool {
+    return a = b
+}

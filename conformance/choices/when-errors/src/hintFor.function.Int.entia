@@ -1,0 +1,3 @@
+function hintFor(n: Int): Hint {
+    return Right
+}

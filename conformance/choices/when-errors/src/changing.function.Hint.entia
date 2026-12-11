@@ -1,0 +1,14 @@
+function changing(hint: Hint): Int {
+    var current := hint
+    when current {
+        is TooLow {
+            return 1
+        }
+        is TooHigh {
+            return 2
+        }
+        is Right {
+            return 3
+        }
+    }
+}

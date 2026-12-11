@@ -38,6 +38,8 @@ pub enum Ty {
         name: std::string::String,
         base: Box<Ty>,
     },
+    /// A choice (SPEC.md §7.29): one of its cases.
+    Choice(std::string::String),
 }
 
 impl Ty {
@@ -76,6 +78,13 @@ pub struct Field {
     pub name: String,
     #[serde(rename = "type")]
     pub ty: Ty,
+}
+
+/// A choice (SPEC.md §7.29.2): its cases, in the order declared.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ChoiceDecl {
+    pub name: String,
+    pub cases: Vec<Ty>,
 }
 
 /// A value.
@@ -278,6 +287,9 @@ pub struct Elaborated {
     /// The shapes, in path order (SPEC.md §7.18): not part of Core; the
     /// run form lists them after the values.
     pub shapes: Vec<ValueDecl>,
+    /// The choices, in path order (SPEC.md §7.29.8): the run form lists
+    /// them.
+    pub choices: Vec<ChoiceDecl>,
     pub sources: Vec<AggregateSource>,
 }
 
@@ -300,6 +312,11 @@ pub fn elaborate(files: &[File<'_>]) -> Elaborated {
         let name = decl.name.as_ref().expect("accepted program").text.clone();
         // A refinement is not part of Core (SPEC.md §7.23.6).
         if decl.refines.is_some() {
+            continue;
+        }
+        if !decl.cases.is_empty() {
+            let cases = decl.cases.iter().map(|c| ty(&declared, c)).collect();
+            out.choices.push(ChoiceDecl { name, cases });
             continue;
         }
         let fields = fields(&declared, &decl.fields);
@@ -372,6 +389,7 @@ pub(crate) fn ty(declared: &Declared<'_>, t: &TypeRef) -> Ty {
             Some((DeclKind::Value, d)) if d.refines.is_some() => {
                 ty(declared, d.refines.as_ref().expect("a refinement"))
             }
+            Some((DeclKind::Value, d)) if !d.cases.is_empty() => Ty::Choice(name.to_string()),
             Some((DeclKind::Value | DeclKind::Shape, _)) => Ty::ValueRef(name.to_string()),
             Some((DeclKind::Entity, _)) => Ty::EntityRef(name.to_string()),
             Some((DeclKind::Aggregate, _)) => Ty::AggregateRef(name.to_string()),

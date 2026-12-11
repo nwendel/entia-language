@@ -11,7 +11,7 @@ use crate::{Checker, File, commands, file_stem, strongly_connected, suggestion};
 use entia_diagnostics::{Code, Diagnostic, Span};
 use entia_syntax::ast::{
     BinaryOp, Command, DeclKind, EffectBody, Function, Name, Statement, TypeRef, UnaryOp,
-    ValueExpr, ValueExprKind, called_name, operator_word,
+    ValueExpr, ValueExprKind, WhenArm, called_name, operator_word,
 };
 use std::collections::{HashMap, HashSet};
 
@@ -161,6 +161,8 @@ fn typed_calls(e: &Expr, out: &mut Vec<usize>) {
         | Expr::ToInt(of)
         | Expr::IsNone(of)
         | Expr::Held(of)
+        | Expr::Case { of, .. }
+        | Expr::CaseOf { of, .. }
         | Expr::AggregateField { of, .. } => typed_calls(of, out),
         Expr::List { items, .. } => items.iter().for_each(|i| typed_calls(i, out)),
         Expr::Record { fields, .. } => fields.iter().for_each(|f| typed_calls(f, out)),
@@ -220,6 +222,10 @@ fn typed_block_calls(block: &[Stmt], out: &mut Vec<usize>) {
             Stmt::ForList { list, body, .. } => {
                 typed_calls(list, out);
                 typed_block_calls(body, out);
+            }
+            Stmt::Match { of, arms } => {
+                typed_calls(of, out);
+                arms.iter().for_each(|arm| typed_block_calls(arm, out));
             }
         }
     }
@@ -293,6 +299,10 @@ struct Scope<'s> {
     /// The options that a test told to hold something, where the
     /// expression is (SPEC.md §7.27.4): each is read as what it holds.
     known: HashSet<Place>,
+    /// The choices that a `when` told to hold one case, where the
+    /// expression is (SPEC.md §7.29.5): the index of the case and its
+    /// type. Each is read as that case.
+    cases: HashMap<Place, (usize, Ty)>,
 }
 
 impl Scope<'_> {
@@ -333,6 +343,9 @@ fn returns(block: &[Statement]) -> bool {
             otherwise: Some(otherwise),
             ..
         }) => returns(then) && returns(otherwise),
+        Some(Statement::When { arms, .. }) => {
+            !arms.is_empty() && arms.iter().all(|a| returns(&a.body))
+        }
         _ => false,
     }
 }
@@ -352,6 +365,7 @@ pub(crate) fn ty_text(ty: &Ty) -> String {
         // holds (SPEC.md §7.28.2).
         Ty::AggregateRef(name) => name.clone(),
         Ty::Refined { name, .. } => name.clone(),
+        Ty::Choice(name) => name.clone(),
     }
 }
 
@@ -512,6 +526,9 @@ impl<'a> Checker<'a> {
             },
             name => {
                 let declared = self.declared.get(name)?;
+                if declared.kind == DeclKind::Value && !declared.decl.cases.is_empty() {
+                    return plain(Ty::Choice(name.to_string()));
+                }
                 if declared.kind == DeclKind::Value && declared.decl.refines.is_some() {
                     return plain(Ty::Refined {
                         name: name.to_string(),
@@ -526,6 +543,36 @@ impl<'a> Checker<'a> {
                 })
             }
         }
+    }
+
+    /// The index of a choice in the run form (SPEC.md §7.29.8).
+    pub(crate) fn choice_index(&self, name: &str) -> usize {
+        self.choice_order
+            .iter()
+            .position(|c| *c == name)
+            .expect("a declared choice")
+    }
+
+    /// The cases of a choice, as types, in the order declared; `None` for
+    /// one that does not resolve (reported where it is declared).
+    pub(crate) fn choice_cases(&self, name: &str) -> Vec<Option<Ty>> {
+        let Some(declared) = self.declared.get(name) else {
+            return Vec::new();
+        };
+        declared
+            .decl
+            .cases
+            .iter()
+            .map(|case| self.resolve(case))
+            .collect()
+    }
+
+    /// The case of the choice `choice` that a value of type `found` is:
+    /// its index (SPEC.md §7.29.4).
+    fn case_of(&self, found: &Ty, choice: &str) -> Option<usize> {
+        self.choice_cases(choice)
+            .iter()
+            .position(|case| case.as_ref().is_some_and(|case| widens(found, case)))
     }
 
     /// The base of a refinement, as a type (SPEC.md §7.23.1); `None` when
@@ -1876,6 +1923,7 @@ impl<'a> Checker<'a> {
             lets: Vec::new(),
             vars: HashSet::new(),
             known: HashSet::new(),
+            cases: HashMap::new(),
         };
         let result = no_entity(self.resolve(&function.result));
         self.sites.clear();
@@ -2099,6 +2147,7 @@ impl<'a> Checker<'a> {
             lets: Vec::new(),
             vars: HashSet::new(),
             known: HashSet::new(),
+            cases: HashMap::new(),
         };
         self.sites.clear();
         self.refine_sites.clear();
@@ -2648,6 +2697,14 @@ impl<'a> Checker<'a> {
                     );
                 }
                 Statement::Stop(_) => push(&mut out, Some(Stmt::Stop)),
+                Statement::When {
+                    span,
+                    subject,
+                    arms,
+                } => {
+                    let stmt = self.when(cx, scope, first, let_types, result, *span, subject, arms);
+                    push(&mut out, stmt);
+                }
                 Statement::Assign { name, value } => {
                     let Some(slot) = self.assigned(scope, name) else {
                         self.expr(cx, scope, value, Expect::Unknown);
@@ -2954,6 +3011,181 @@ impl<'a> Checker<'a> {
         out
     }
 
+    /// `when name { is Case { ... } ... }` (SPEC.md §7.29.5): one block
+    /// per case, in the order of the choice's declaration.
+    #[allow(clippy::too_many_arguments)]
+    fn when(
+        &mut self,
+        cx: &Cx<'_, 'a>,
+        scope: &mut Scope<'a>,
+        first: &mut HashMap<&'a str, Span>,
+        let_types: &mut Vec<Option<Ty>>,
+        result: Option<&Ty>,
+        span: Span,
+        subject: &'a ValueExpr,
+        arms: &'a [WhenArm],
+    ) -> Option<Stmt> {
+        // The blocks are checked whatever the subject, so that what is
+        // wrong in them is reported too.
+        let unchecked = |this: &mut Self,
+                         scope: &mut Scope<'a>,
+                         first: &mut HashMap<&'a str, Span>,
+                         let_types: &mut Vec<Option<Ty>>| {
+            for arm in arms {
+                this.block(cx, scope, first, let_types, result, &arm.body);
+            }
+            None
+        };
+        let ValueExprKind::Name(name) = &subject.ungrouped().kind else {
+            self.infer(cx, scope, subject, true);
+            self.report(
+                Diagnostic::new(
+                    Code::NotYetSupported,
+                    scope.path,
+                    subject.span,
+                    "`when` on an expression is not supported yet; name it with `let` first",
+                )
+                .with_found("when on an expression"),
+            );
+            return unchecked(self, scope, first, let_types);
+        };
+        let Some((place, declared)) = scope.named(name) else {
+            self.infer(cx, scope, subject, false);
+            return unchecked(self, scope, first, let_types);
+        };
+        if let Place::Let(k) = place
+            && scope.vars.contains(&k)
+        {
+            self.report(
+                Diagnostic::new(
+                    Code::NotYetSupported,
+                    scope.path,
+                    subject.span,
+                    format!(
+                        "`when` on a `var` is not supported yet, since `{name}` can change in a \
+                         block; name its value with `let` first"
+                    ),
+                )
+                .with_found("when on a var"),
+            );
+            return unchecked(self, scope, first, let_types);
+        }
+        let ty = match scope.cases.get(&place) {
+            Some((_, case)) => Some(case.clone()),
+            None => declared,
+        };
+        let choice = match ty {
+            Some(Ty::Choice(choice)) => choice,
+            Some(other) => {
+                self.report(
+                    Diagnostic::new(
+                        Code::WhenNeedsChoice,
+                        scope.path,
+                        subject.span,
+                        format!(
+                            "`when` branches on a choice; `{name}` has the type `{}`",
+                            ty_text(&other)
+                        ),
+                    )
+                    .with_expected("a choice")
+                    .with_found(ty_text(&other)),
+                );
+                return unchecked(self, scope, first, let_types);
+            }
+            None => return unchecked(self, scope, first, let_types),
+        };
+        let decl = self.declared[choice.as_str()].decl;
+        let names: Vec<&str> = decl.cases.iter().map(|c| c.name.text.as_str()).collect();
+        let types = self.choice_cases(&choice);
+        let mut blocks: Vec<Option<Option<Vec<Stmt>>>> = vec![None; names.len()];
+        let mut broken = false;
+        for arm in arms {
+            let written = arm.case.name.text.as_str();
+            let index = names.iter().position(|n| *n == written);
+            let (Some(k), None) = (index, &arm.case.args) else {
+                let list: Vec<String> = names.iter().map(|n| format!("`{n}`")).collect();
+                self.report(
+                    Diagnostic::new(
+                        Code::NotACase,
+                        scope.path,
+                        arm.case.name.span,
+                        format!(
+                            "`{written}` is not a case of `{choice}`; its cases are {}",
+                            list.join(", ")
+                        ),
+                    )
+                    .with_expected(names.join(", "))
+                    .with_found(written.to_string()),
+                );
+                self.block(cx, scope, first, let_types, result, &arm.body);
+                broken = true;
+                continue;
+            };
+            if blocks[k].is_some() {
+                self.report(
+                    Diagnostic::new(
+                        Code::NotACase,
+                        scope.path,
+                        arm.case.name.span,
+                        format!("`{written}` is named already in this `when`"),
+                    )
+                    .with_found(written.to_string()),
+                );
+                self.block(cx, scope, first, let_types, result, &arm.body);
+                broken = true;
+                continue;
+            }
+            let Some(case_ty) = types[k].clone() else {
+                self.block(cx, scope, first, let_types, result, &arm.body);
+                broken = true;
+                continue;
+            };
+            let before = scope.cases.insert(place, (k, case_ty));
+            let body = self.block(cx, scope, first, let_types, result, &arm.body);
+            match before {
+                Some(before) => scope.cases.insert(place, before),
+                None => scope.cases.remove(&place),
+            };
+            blocks[k] = Some(body);
+        }
+        let missing: Vec<&str> = names
+            .iter()
+            .zip(&blocks)
+            .filter(|(_, b)| b.is_none())
+            .map(|(n, _)| *n)
+            .collect();
+        if !missing.is_empty() && !broken {
+            let list: Vec<String> = missing.iter().map(|n| format!("`{n}`")).collect();
+            self.report(
+                Diagnostic::new(
+                    Code::MissingCase,
+                    scope.path,
+                    span,
+                    format!(
+                        "this `when` on `{name}` must name every case of `{choice}`; missing: {}",
+                        list.join(", ")
+                    ),
+                )
+                .with_expected(missing.join(", ")),
+            );
+        }
+        if broken || !missing.is_empty() {
+            return None;
+        }
+        let of = match scope.cases.get(&place) {
+            Some((case, _)) => Expr::CaseOf {
+                of: Box::new(place.expr()),
+                case: *case,
+            },
+            None => place.expr(),
+        };
+        let arms = blocks
+            .into_iter()
+            .map(|b| b.flatten())
+            .collect::<Option<Vec<_>>>()?;
+        Some(Stmt::Match { of, arms })
+    }
+
     /// Marks a place where something is proved (SPEC.md §7.19.3).
     fn at(&mut self, span: Span, of: Expr) -> Expr {
         self.sites.push(span);
@@ -2985,6 +3217,7 @@ impl<'a> Checker<'a> {
                 lets: Vec::new(),
                 vars: HashSet::new(),
                 known: HashSet::new(),
+                cases: HashMap::new(),
             },
             false => Scope {
                 path,
@@ -2997,6 +3230,7 @@ impl<'a> Checker<'a> {
                 lets: Vec::new(),
                 vars: HashSet::new(),
                 known: HashSet::new(),
+                cases: HashMap::new(),
             },
         };
         let mut first: HashMap<&str, Span> = HashMap::new();
@@ -3064,6 +3298,21 @@ impl<'a> Checker<'a> {
         loop {
             if let Some(steps) = self.narrowing(found, target) {
                 let mut expr = typed.expr.map(|of| self.refine(e.span, of, steps));
+                for _ in 0..layers {
+                    expr = expr.map(|e| Expr::Some(Box::new(e)));
+                }
+                return Typed::of(expected.clone(), expr);
+            }
+            // A case where its choice is expected (SPEC.md §7.29.4).
+            if let Ty::Choice(choice) = target
+                && let Some(case) = self.case_of(found, choice)
+            {
+                let choice = self.choice_index(choice);
+                let mut expr = typed.expr.map(|of| Expr::Case {
+                    choice,
+                    case,
+                    of: Box::new(of),
+                });
                 for _ in 0..layers {
                     expr = expr.map(|e| Expr::Some(Box::new(e)));
                 }
@@ -3185,6 +3434,12 @@ impl<'a> Checker<'a> {
                 }
             }
             (ValueExprKind::None, Ty::Option(inner)) => done(Expr::None { of: inner.erased() }),
+            // A literal for a choice is the case its type is (SPEC.md
+            // §7.29.4).
+            (_, Ty::Choice(_)) if flexible(e) && !matches!(e.kind, ValueExprKind::None) => {
+                let typed = self.infer(cx, scope, e, false);
+                self.coerce(scope, e, typed, expected)
+            }
             // A literal for an option is the option that holds it.
             (_, Ty::Option(inner)) if flexible(e) => {
                 let typed = self.check(cx, scope, e, inner);
@@ -3328,6 +3583,9 @@ impl<'a> Checker<'a> {
             ValueExprKind::IsNone(_) => Some(Ty::Bool),
             ValueExprKind::Name(name) => {
                 let (place, ty) = scope.named(name)?;
+                if let Some((_, case)) = scope.cases.get(&place) {
+                    return Some(case.clone());
+                }
                 match ty? {
                     Ty::Option(inner) if scope.known.contains(&place) => Some(*inner),
                     ty => Some(ty),
@@ -3852,6 +4110,17 @@ impl<'a> Checker<'a> {
             }
             ValueExprKind::Name(name) => {
                 if let Some((place, ty)) = scope.named(name) {
+                    // Inside `is Case { }` a choice is that case (SPEC.md
+                    // §7.29.5).
+                    if let Some((case, ty)) = scope.cases.get(&place) {
+                        return Typed::of(
+                            ty.clone(),
+                            Some(Expr::CaseOf {
+                                of: Box::new(place.expr()),
+                                case: *case,
+                            }),
+                        );
+                    }
                     // After a test, an option is what it holds (SPEC.md
                     // §7.27.4).
                     return match ty {
@@ -4176,6 +4445,32 @@ impl<'a> Checker<'a> {
                 let decl = declared.decl;
                 if decl.refines.is_some() {
                     return self.refined_record(cx, scope, e, name, fields, quiet);
+                }
+                if !decl.cases.is_empty() {
+                    let cases: Vec<&str> =
+                        decl.cases.iter().map(|c| c.name.text.as_str()).collect();
+                    self.report(
+                        Diagnostic::new(
+                            Code::TypeMismatch,
+                            scope.path,
+                            name.span,
+                            format!(
+                                "`{}` is a choice; give one of its cases: {}",
+                                name.text,
+                                cases
+                                    .iter()
+                                    .map(|c| format!("`{c}`"))
+                                    .collect::<Vec<_>>()
+                                    .join(", ")
+                            ),
+                        )
+                        .with_expected(cases.join(", "))
+                        .with_found(name.text.clone()),
+                    );
+                    for (_, value) in fields {
+                        self.infer(cx, scope, value, true);
+                    }
+                    return Typed::failed();
                 }
                 if declared.kind != DeclKind::Value {
                     let kind = match declared.kind {

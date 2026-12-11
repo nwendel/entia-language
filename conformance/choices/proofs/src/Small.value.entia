@@ -1,0 +1,7 @@
+value Small {
+    number: Int
+    invariants {
+        atLeastOne: number >= 1
+        atMostHundred: number <= 100
+    }
+}

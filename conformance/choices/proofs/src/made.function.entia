@@ -1,0 +1,3 @@
+function made(): Sized {
+    return Small { number := 0 }
+}

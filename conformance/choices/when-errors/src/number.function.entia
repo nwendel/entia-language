@@ -1,0 +1,3 @@
+function number(): Hint {
+    return 5
+}

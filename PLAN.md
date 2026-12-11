@@ -610,12 +610,18 @@ yet; one milestone each:
       <deployable>` runs its start command. To build: parser, checks
       `E0270`–`E0274`, build/run, conformance cases. Build after the
       `Console` effect (0.5) so the game is the first deployable.
-- [ ] X11 (future, not scheduled) Choices: `value PaymentMethod is Card
-      or Invoice or Swish`, branched with `when payment is Card { } else
-      when ...`, every case proved handled; a choice can be a field type
-      anywhere (`owner: Identity<Person> or Identity<Company>`). Values
-      only; a choice of entities in owned lists waits for entity parity.
-      See CONTEXT "Choices and combinations".
+- [x] X11 / C1 Choices (decided and built 2026-12-10; SPEC §7.29, CONTEXT
+      "Choices as built"): each case its own value (`value TooLow`),
+      `value Hint is TooLow or TooHigh or Right`, `return TooLow`, branched
+      with `when hint { is TooLow { } ... }` naming every case (`E0284`
+      otherwise); `E0281`–`E0284`; run form, WASM, prover, Lean
+      (`match_case`); 5 conformance cases; examples/guess uses `Hint`.
+      Open:
+  - [ ] `when` on a `var` or an expression; a choice as an aggregate or
+        entity field (`owner: Identity<Person> or Identity<Company>`);
+        inline `A or B`; choices of entities (waits for entity parity);
+        a `choice Hint { }` block as sugar (Niklas's namespace worry);
+        `value None` in place of `Option`.
 - [ ] X12 (future, not scheduled) Combinations: `value Employee is Person
       and Contact { employeeNo: Int }`, all fields of both, both
       invariant sets apply, the same field name with different types is
@@ -666,15 +672,15 @@ Goal: the three artifacts that let an unreviewed author be trusted.
       Done in E0 (`conformance/`, `entia-conformance`).
 - [x] 0.4 AI authoring doc (SKILL.md style): how to write Entia, fed to agents.
       Grows with every phase. Done in E0 (`docs/AUTHORING.md`).
-- [ ] 0.5 Entia Core IR: a small, deliberately stable core calculus (values,
+- [x] 0.5 Entia Core IR: a small, deliberately stable core calculus (values,
       aggregates with state-tagged data, Result/Option, exhaustive match,
       effects) that the surface language elaborates into. Surface syntax may
       churn; Core changes rarely, so proofs survive language evolution.
       Partly done (E0–E5, W1, X1): Core v3 (SPEC §11) and the run form have
       values, aggregates with state dimensions and carried fields, entities,
-      options, failures and expressions. Missing: exhaustive match (waits
-      for choices) and effects (U1 built the `Console` effect in the
-      checker and WASM, outside Core and the run form so far).
+      options, failures and expressions. Done 2026-12-10: effects
+      (`effectCommands` in the run form and Lean, U1/U2) and exhaustive
+      match (choices, C1: `match` in the run form, `matchS` in Lean).
 - [ ] 0.6 Lean 4 project (`proofs/`): Core syntax, typing and executable
       semantics; theorem statements for type and effect soundness (proofs may
       be `sorry`). The Lean semantics doubles as the reference interpreter.

@@ -45,6 +45,7 @@ fn checker_with<'a>(library: &'static standard::Library) -> Checker<'a> {
         siblings: HashMap::new(),
         stems: HashSet::new(),
         value_order: Vec::new(),
+        choice_order: Vec::new(),
         shape_order: Vec::new(),
         refinement_order: Vec::new(),
         sites: Vec::new(),
@@ -225,6 +226,9 @@ struct Checker<'a> {
     stems: HashSet<String>,
     /// The declared values, in path order: their indices in Core.
     value_order: Vec<&'a str>,
+    /// The declared choices, in path order (SPEC.md §7.29.8): their
+    /// indices in the run form.
+    choice_order: Vec<&'a str>,
     /// The declared shapes, in path order: in the run form they follow
     /// the values.
     shape_order: Vec<&'a str>,
@@ -567,6 +571,7 @@ impl<'a> Checker<'a> {
                     DeclKind::Value if decl.refines.is_some() => {
                         self.refinement_order.push(&name.text)
                     }
+                    DeclKind::Value if !decl.cases.is_empty() => self.choice_order.push(&name.text),
                     DeclKind::Value => self.value_order.push(&name.text),
                     DeclKind::Shape => self.shape_order.push(&name.text),
                     _ => {}
@@ -775,6 +780,9 @@ impl<'a> Checker<'a> {
         if let Some(base) = &decl.refines {
             self.refinement(path, decl, base);
         }
+        if decl.kind == DeclKind::Value && !decl.cases.is_empty() {
+            self.choice(path, decl);
+        }
         for dimension in &decl.dimensions {
             self.dimension(path, dimension, aggregate);
         }
@@ -948,6 +956,95 @@ impl<'a> Checker<'a> {
                 .with_expected("a value")
                 .with_found(base.name.text.clone()),
             );
+        }
+    }
+
+    /// `value Name is A or B or ...` (SPEC.md §7.29.2).
+    fn choice(&mut self, path: &str, decl: &Decl) {
+        let Some(name) = &decl.name else {
+            return;
+        };
+        let invalid = |span: Span, message: String| {
+            Diagnostic::new(Code::InvalidChoice, path, span, message).with_found(name.text.clone())
+        };
+        if let Some(body) = decl.body {
+            self.report(invalid(
+                body,
+                format!(
+                    "`{}` is a choice and has no body: no fields, no invariants; the data \
+                     lives in its cases",
+                    name.text
+                ),
+            ));
+        }
+        if decl.refines.is_some() {
+            self.report(invalid(
+                name.span,
+                format!("`{}` cannot be both a refinement and a choice", name.text),
+            ));
+        }
+        if decl.cases.len() < 2 {
+            self.report(invalid(
+                name.span,
+                format!(
+                    "a choice has at least two cases: `value {} is A or B`",
+                    name.text
+                ),
+            ));
+        }
+        let mut seen: Vec<&str> = Vec::new();
+        for case in &decl.cases {
+            let text = case.name.text.as_str();
+            if seen.contains(&text) {
+                self.report(invalid(
+                    case.name.span,
+                    format!("`{text}` is a case of `{}` already", name.text),
+                ));
+                continue;
+            }
+            seen.push(text);
+            if text == name.text {
+                self.report(invalid(
+                    case.name.span,
+                    format!("`{}` cannot be a case of itself", name.text),
+                ));
+                continue;
+            }
+            self.type_ref(path, case);
+            let builtin = matches!(
+                text,
+                "Bool" | "Int" | "Decimal" | "String" | "Date" | "Instant"
+            );
+            let reason = match self.declared.get(text) {
+                _ if builtin && case.args.is_none() => None,
+                Some(d) if d.kind == DeclKind::Value && d.decl.refines.is_some() => {
+                    Some("a refinement")
+                }
+                Some(d) if d.kind == DeclKind::Value && !d.decl.cases.is_empty() => {
+                    Some("a choice")
+                }
+                Some(d) if d.kind == DeclKind::Value && case.args.is_none() => None,
+                Some(d) if d.kind == DeclKind::Shape => Some("a shape"),
+                Some(d) if d.kind == DeclKind::Entity => Some("an entity"),
+                Some(d) if d.kind == DeclKind::Aggregate => Some("an aggregate"),
+                Some(_) => Some("a type that takes types"),
+                None if self.library.is_type(text) => Some("a type that takes types"),
+                // Not declared: reported by `type_ref`.
+                None => None,
+            };
+            if let Some(reason) = reason {
+                self.report(
+                    invalid(
+                        case.name.span,
+                        format!(
+                            "`{text}` is {reason}; a case of a choice is a value of the \
+                             program or one of `Bool`, `Int`, `Decimal`, `String`, `Date` and \
+                             `Instant`"
+                        ),
+                    )
+                    .with_expected("a value"),
+                );
+            }
         }
     }
 

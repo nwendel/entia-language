@@ -43,6 +43,12 @@ enum Sym {
     /// `Some`: the elements are known; `None`: a list about which nothing
     /// is known.
     List(Option<Vec<Sym>>),
+    /// A choice (SPEC.md §7.29.7): the index of its case, and a value for
+    /// every case, of which only the one at the index is meant.
+    Choice {
+        tag: String,
+        cases: Vec<Sym>,
+    },
     /// An aggregate in a command with effects (SPEC.md §7.28.2): its
     /// fields.
     Aggregate(Vec<Sym>),
@@ -182,9 +188,24 @@ fn assigned(block: &[FnStmt], out: &mut Vec<usize>) {
                 out.push(*slot);
                 assigned(body, out);
             }
+            FnStmt::Match { arms, .. } => arms.iter().for_each(|arm| assigned(arm, out)),
             FnStmt::Return(_) | FnStmt::Write(_) | FnStmt::Stop => {}
         }
     }
+}
+
+/// A branch of an `if` or of a `when`.
+enum Branch<'a> {
+    Block(&'a [FnStmt]),
+    Arms(Arms<'a>),
+}
+
+/// The blocks of a `when` from the case `from` on (SPEC.md §7.29.7):
+/// read as a chain of tests of the index, the last case untested.
+struct Arms<'a> {
+    tag: String,
+    arms: &'a [Vec<FnStmt>],
+    from: usize,
 }
 
 fn quoted(name: &str) -> String {
@@ -275,6 +296,18 @@ impl<'p> Unit<'p> {
                 )
             }
             Ty::Refined { base, .. } => self.any(base, name, show),
+            Ty::Choice(choice) => {
+                let cases = self.choice(choice).cases.clone();
+                let tag = format!("{name} case");
+                Sym::Choice {
+                    tag: self.constant(&tag, "Int", show.then_some(tag.as_str())),
+                    cases: cases
+                        .iter()
+                        .enumerate()
+                        .map(|(k, case)| self.any(case, &format!("{name} as case {k}"), show))
+                        .collect(),
+                }
+            }
             Ty::ValueRef(value) => {
                 let index = self.value_index(value);
                 let fields = self.program.values[index].fields.clone();
@@ -287,6 +320,15 @@ impl<'p> Unit<'p> {
                 )
             }
         }
+    }
+
+    fn choice(&self, name: &str) -> &'p entia_check::core::ChoiceDecl {
+        let program = self.program;
+        program
+            .choices
+            .iter()
+            .find(|c| c.name == name)
+            .expect("a declared choice")
     }
 
     fn value_index(&self, name: &str) -> usize {
@@ -323,6 +365,18 @@ impl<'p> Unit<'p> {
                 self.valid(inner_ty, value, &mut inner);
                 for fact in inner {
                     out.push(format!("(=> {some} {fact})"));
+                }
+            }
+            // Its index is one of its cases', and that case is valid.
+            (Ty::Choice(choice), Sym::Choice { tag, cases }) => {
+                let types = self.choice(choice).cases.clone();
+                out.push(format!("(and (<= 0 {tag}) (< {tag} {}))", types.len()));
+                for (k, (ty, case)) in types.iter().zip(cases).enumerate() {
+                    let mut inner = Vec::new();
+                    self.valid(ty, case, &mut inner);
+                    for fact in inner {
+                        out.push(format!("(=> (= {tag} {k}) {fact})"));
+                    }
                 }
             }
             // Nothing reads the elements of a list (SPEC.md §7.17.3).
@@ -395,6 +449,14 @@ impl<'p> Unit<'p> {
             }
             (Sym::List(Some(a)), Sym::List(Some(b))) if a.len() == b.len() => self.all_equal(a, b),
             (Sym::List(Some(_)), Sym::List(Some(_))) => "false".to_string(),
+            (Sym::Choice { tag: a, cases: x }, Sym::Choice { tag: b, cases: y }) => {
+                let parts: Vec<String> = x.iter().zip(y).map(|(x, y)| self.equal(x, y)).collect();
+                let mut same = "false".to_string();
+                for (k, part) in parts.iter().enumerate().rev() {
+                    same = format!("(ite (= {a} {k}) {part} {same})");
+                }
+                format!("(and (= {a} {b}) {same})")
+            }
             (Sym::List(_), Sym::List(_)) => self.unknown("Bool"),
             (a, b) => unreachable!("compared {a:?} with {b:?}"),
         }
@@ -605,6 +667,32 @@ impl<'p> Unit<'p> {
                 Sym::Option { value, .. } => *value,
                 other => unreachable!("what {other:?} holds"),
             },
+            // The other cases hold values that mean nothing (SPEC.md
+            // §7.29.7).
+            Expr::Case { choice, case, of } => {
+                let value = self.eval(env, of, path);
+                let types = self.program.choices[*choice].cases.clone();
+                let cases = types
+                    .iter()
+                    .enumerate()
+                    .map(|(k, ty)| match k == *case {
+                        true => value.clone(),
+                        false => {
+                            self.fresh += 1;
+                            let name = format!("unused {}", self.fresh);
+                            self.any(ty, &name, false)
+                        }
+                    })
+                    .collect();
+                Sym::Choice {
+                    tag: case.to_string(),
+                    cases,
+                }
+            }
+            Expr::CaseOf { of, case } => match self.eval(env, of, path) {
+                Sym::Choice { cases, .. } => cases[*case].clone(),
+                other => unreachable!("a case of {other:?}"),
+            },
         }
     }
 
@@ -726,6 +814,14 @@ impl<'p> Unit<'p> {
                     .map(|(a, b)| self.choose(cond, a, b))
                     .collect(),
             ),
+            (Sym::Choice { tag: a, cases: x }, Sym::Choice { tag: b, cases: y }) => Sym::Choice {
+                tag: ite(&a, &b),
+                cases: x
+                    .into_iter()
+                    .zip(y)
+                    .map(|(x, y)| self.choose(cond, x, y))
+                    .collect(),
+            },
             (a, b) => unreachable!("chose between {a:?} and {b:?}"),
         }
     }
@@ -827,45 +923,23 @@ impl<'p> Unit<'p> {
                     otherwise,
                 } => {
                     let cond = self.boolean(env, cond, facts.as_deref());
-                    let not = format!("(not {cond})");
-                    let before = env.lets.clone();
-                    self.guards.push(cond.clone());
-                    let a = self.block(env, then, with(&facts, &[&cond]).as_deref());
-                    self.guards.pop();
-                    let after_then = std::mem::replace(&mut env.lets, before);
-                    self.guards.push(not.clone());
-                    let b = self.block(env, otherwise, with(&facts, &[&not]).as_deref());
-                    self.guards.pop();
-                    // A slot is what the block that ran left in it.
-                    let after_else = std::mem::take(&mut env.lets);
-                    env.lets = after_then
-                        .into_iter()
-                        .zip(after_else)
-                        .map(|slots| match slots {
-                            (Some(a), Some(b)) if a == b => Some(a),
-                            (Some(a), Some(b)) => Some(self.choose(&cond, a, b)),
-                            (a, b) => a.or(b),
-                        })
-                        .collect();
-                    match (a, b) {
-                        (None, None) => None,
-                        (Some(a), None) => Some(Ret {
-                            cond: and(&cond, &a.cond),
-                            value: a.value,
-                        }),
-                        (None, Some(b)) => Some(Ret {
-                            cond: and(&not, &b.cond),
-                            value: b.value,
-                        }),
-                        (Some(a), Some(b)) => Some(Ret {
-                            cond: match (a.cond.as_str(), b.cond.as_str()) {
-                                ("true", "true") => "true".to_string(),
-                                (a, b) => format!("(ite {cond} {a} {b})"),
-                            },
-                            value: self.choose(&cond, a.value, b.value),
-                        }),
-                    }
+                    self.fork(
+                        env,
+                        &cond,
+                        Branch::Block(then),
+                        Branch::Block(otherwise),
+                        facts.as_deref(),
+                    )
                 }
+                // A chain of tests of the index (SPEC.md §7.29.7).
+                FnStmt::Match { of, arms } => match self.eval(env, of, facts.as_deref()) {
+                    Sym::Choice { tag, .. } => self.branch(
+                        env,
+                        Branch::Arms(Arms { tag, arms, from: 0 }),
+                        facts.as_deref(),
+                    ),
+                    other => unreachable!("`when` on {other:?}"),
+                },
                 FnStmt::For {
                     slot,
                     from,
@@ -911,6 +985,94 @@ impl<'p> Unit<'p> {
             value = self.choose(&ret.cond, ret.value, value);
         }
         Some(Ret { cond, value })
+    }
+
+    /// Reads `then` where `cond` holds and `otherwise` where it does not
+    /// (SPEC.md §7.19.3): the slots are what the branch that ran left.
+    fn fork(
+        &mut self,
+        env: &mut Env<'p>,
+        cond: &str,
+        then: Branch<'_>,
+        otherwise: Branch<'_>,
+        path: Option<&[String]>,
+    ) -> Option<Ret> {
+        let facts: Option<Vec<String>> = path.map(<[String]>::to_vec);
+        let with = |facts: &Option<Vec<String>>, new: &[&str]| {
+            facts.as_ref().map(|facts| {
+                let mut facts = facts.clone();
+                facts.extend(new.iter().map(|f| f.to_string()));
+                facts
+            })
+        };
+        let cond = cond.to_string();
+        let not = format!("(not {cond})");
+        let before = env.lets.clone();
+        self.guards.push(cond.clone());
+        let a = self.branch(env, then, with(&facts, &[&cond]).as_deref());
+        self.guards.pop();
+        let after_then = std::mem::replace(&mut env.lets, before);
+        self.guards.push(not.clone());
+        let b = self.branch(env, otherwise, with(&facts, &[&not]).as_deref());
+        self.guards.pop();
+        // A slot is what the block that ran left in it.
+        let after_else = std::mem::take(&mut env.lets);
+        env.lets = after_then
+            .into_iter()
+            .zip(after_else)
+            .map(|slots| match slots {
+                (Some(a), Some(b)) if a == b => Some(a),
+                (Some(a), Some(b)) => Some(self.choose(&cond, a, b)),
+                (a, b) => a.or(b),
+            })
+            .collect();
+        match (a, b) {
+            (None, None) => None,
+            (Some(a), None) => Some(Ret {
+                cond: and(&cond, &a.cond),
+                value: a.value,
+            }),
+            (None, Some(b)) => Some(Ret {
+                cond: and(&not, &b.cond),
+                value: b.value,
+            }),
+            (Some(a), Some(b)) => Some(Ret {
+                cond: match (a.cond.as_str(), b.cond.as_str()) {
+                    ("true", "true") => "true".to_string(),
+                    (a, b) => format!("(ite {cond} {a} {b})"),
+                },
+                value: self.choose(&cond, a.value, b.value),
+            }),
+        }
+    }
+
+    /// Reads a branch of an `if` or of a `when`.
+    fn branch(
+        &mut self,
+        env: &mut Env<'p>,
+        branch: Branch<'_>,
+        path: Option<&[String]>,
+    ) -> Option<Ret> {
+        match branch {
+            Branch::Block(block) => self.block(env, block, path),
+            Branch::Arms(Arms { arms, from, .. }) if from + 1 == arms.len() => {
+                self.block(env, &arms[from], path)
+            }
+            Branch::Arms(Arms { tag, arms, from }) => {
+                let cond = format!("(= {tag} {from})");
+                self.fork(
+                    env,
+                    &cond,
+                    Branch::Block(&arms[from]),
+                    Branch::Arms(Arms {
+                        tag: tag.clone(),
+                        arms,
+                        from: from + 1,
+                    }),
+                    path,
+                )
+            }
+        }
     }
 
     /// Reads a loop (SPEC.md §7.19.7): its body is read once, for a round

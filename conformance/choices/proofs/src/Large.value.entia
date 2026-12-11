@@ -1,0 +1,3 @@
+value Large {
+    number: Int
+}

@@ -1609,10 +1609,11 @@ comes from an external service".
   work; command parameters of refinement types also need `E0900`
   (refinement in a command) lifted.
 
-### Choices and combinations (future, not built; discussed 2026-12-09)
+### Choices and combinations (discussed 2026-12-09; choices built 2026-12-10 as C1)
 
 Niklas asked in the project chat about `value A is B or C` and `value A is
-B and C`. Recorded for later; no milestone is started.
+B and C`. Choices are built (see "Choices as built" below, which replaces
+the `else when` form sketched here); combinations are not started.
 
 The docs call them **choices** (`or`) and **combinations** (`and`). Other
 languages call them union types (or sum types, discriminated unions in F#)
@@ -1679,6 +1680,80 @@ value Employee is Person and Contact {
 **Open:** whether `is` should replace `refines`, so a refinement reads
 `value PositiveInt is Int { invariants { ... } }`, in line with `is ... or`
 and `is ... and`. Not answered by Niklas.
+
+### Choices as built (decided and built 2026-12-10, milestone C1)
+
+Built for the guess-the-number game (PLAN 0.5, exhaustive match), in the
+thread "Add choices with exhaustive match". SPEC §7.29.
+
+**Each case is its own value** (Niklas, 2026-12-10, option A, "since it is
+less work"):
+
+```
+value TooLow
+value TooHigh
+value Right
+value Hint is TooLow or TooHigh or Right
+```
+
+- One declaration per file: `TooLow.value.entia`, ..., `Hint.value.entia`.
+  A value without fields is written without braces.
+- Making one: `return TooLow`; a case goes wherever its choice is asked for.
+- Cases are ordinary values, so they can be reused in other choices, and
+  this opens a later `value None` with `String or None` in place of
+  `Option`.
+- Niklas's worry: A puts every case into the program-wide namespace
+  (`TooLow`, `Right`). Option B, a block `choice Hint { TooLow ... }` with
+  cases written `Hint.TooLow`, may be added on top later as sugar.
+- The word: "choice" is kept (over union, enum, variant, oneof). Under A it
+  is only a docs word; there is no `choice` keyword.
+
+**Branching** (Niklas said "continue" on the card where this was the
+recommended form):
+
+```
+when hint {
+    is TooLow {
+        Console.write("Higher.")
+    }
+    is TooHigh {
+        Console.write("Lower.")
+    }
+    is Right {
+        return
+    }
+}
+```
+
+- Every case is named once; a missing case is a build error (`E0284`).
+  There is no `else` arm, so adding a case to a choice points at every
+  `when` that must handle it.
+- Inside an arm, the name has the type of that case (`is Money { ... }`
+  reads `hint.amount`).
+
+Claude's choices (mechanics, change freely):
+
+- A case is a program value (with or without fields) or `Bool`, `Int`,
+  `Decimal`, `String`, `Date`, `Instant`; not a refinement, choice, shape,
+  entity, aggregate, `List` or `Option` (`E0281`). At least two cases, no
+  repeats, no body.
+- `when` takes a parameter or a `let` (`when` on a `var` or on an
+  expression is `E0900`, as is a choice as an aggregate field);
+  `E0282` when the name is not a choice, `E0283` for an arm naming no case
+  (or one twice).
+- Run form: `{"choice": "Hint"}` types, `Program.choices`, expressions
+  `case` and `caseOf`, statement `match` with arms in declaration order.
+  JSON output of a case: `{"TooLow": {}}`, `{"Int": 5}`.
+- WASM: a struct with the case number and one optional slot per case; the
+  last arm is not tested.
+- Prover: the case number is between 0 and the number of cases, and the
+  facts of the case it names hold; `match` is a chain of branches.
+- Lean: `Value.case`, `matchS` lowered to a chain of `if`s; theorem
+  `match_case` (the arm run is the arm of the case held), no `sorry`.
+
+**Not built yet:** `when` on a `var` or expression, choices as aggregate
+or entity fields, inline `A or B` without a name, choices of entities,
+option B, `value None` replacing `Option`.
 
 ## Permissions and identity
 

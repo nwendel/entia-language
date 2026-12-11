@@ -14,14 +14,18 @@ command play(seed: Int) {
             if number < 1 or number > 100 {
                 Console.write("Between 1 and 100, please.")
             } else {
-                let guess: Guess := number
-                if guess < secret {
-                    Console.write("Higher.")
-                } else if guess > secret {
-                    Console.write("Lower.")
-                } else {
-                    Console.write("Right!")
-                    return
+                let hint := hintFor(number, secret)
+                when hint {
+                    is TooLow {
+                        Console.write("Higher.")
+                    }
+                    is TooHigh {
+                        Console.write("Lower.")
+                    }
+                    is Right {
+                        Console.write("Right!")
+                        return
+                    }
                 }
             }
         }

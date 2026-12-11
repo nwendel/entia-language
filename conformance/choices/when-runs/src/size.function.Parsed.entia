@@ -1,0 +1,10 @@
+function size(parsed: Parsed): Int {
+    when parsed {
+        is Int {
+            return parsed + 1
+        }
+        is NotANumber {
+            return length(parsed.text)
+        }
+    }
+}

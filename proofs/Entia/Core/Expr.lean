@@ -81,6 +81,15 @@ inductive Expr where
   /-- What an option holds, where a test told that it holds something
   (SPEC §7.27.4). -/
   | held (e : Expr)
+  /-- The choice holding `e` as its case `index`, named `name` (SPEC
+  §7.29.4). -/
+  | inCase (index : Nat) (name : Name) (e : Expr)
+  /-- Whether the choice `e` holds its case `index` (how `Match` is read,
+  `matchS`). -/
+  | isCase (index : Nat) (e : Expr)
+  /-- What the choice `e` holds, where a `when` told that it holds a case
+  (SPEC §7.29.5). -/
+  | caseOf (e : Expr)
   deriving Repr, Inhabited
 
 /-- The statements of a function body, in order (SPEC §7.17.2, §11.3):
@@ -312,6 +321,15 @@ def eval (call : Nat → List Value → Except Failure Value) (params lets : Lis
     match ← eval call params lets e with
     | .some v => return v
     | _ => .error stuck
+  | .inCase index name e => do return .case name index (← eval call params lets e)
+  | .isCase index e => do
+    match ← eval call params lets e with
+    | .case _ i _ => return .bool (i == index)
+    | _ => .error stuck
+  | .caseOf e => do
+    match ← eval call params lets e with
+    | .case _ _ v => return v
+    | _ => .error stuck
   -- The right side is not evaluated when the left side decides.
   | .and left right => do
     match ← eval call params lets left with
@@ -432,6 +450,17 @@ def callFn (fns : List RFunction) : Nat → Nat → List Value → Except Failur
 /-- Running a function without parameters (SPEC §12.8). -/
 def runFunction (fns : List RFunction) (i : Nat) : Except Failure Value :=
   callFn fns callDepth i []
+
+/-- `Match (of, arms)` of the run form (SPEC §7.29.5) as a block: a chain
+of tests of the case, the last case untested, followed by `rest`. A
+choice has at least two cases; `go i arms rest` reads `arms` as the cases
+from `i` on. -/
+def matchS.go (e : Expr) : Nat → List Block → Block → Block
+  | _, [], rest => rest
+  | _, [a], rest => .ifS (.bool true) a .done rest
+  | i, a :: b :: more, rest => .ifS (.isCase i e) a (matchS.go e (i + 1) (b :: more) .done) rest
+
+def matchS (e : Expr) (arms : List Block) (rest : Block) : Block := matchS.go e 0 arms rest
 
 /-! ## What is proved -/
 
@@ -624,6 +653,13 @@ theorem isNone_some (call : Nat → List Value → Except Failure Value) (params
       eval call params lets (.held e) = .ok v := by
   simp [eval, h, bind, Except.bind, pure, Except.pure]
 
+/-- A case where its choice is expected becomes the choice holding it, and
+a `when` (`CaseOf`) reads it back (SPEC §7.29.4, §7.29.5). -/
+theorem caseOf_case (call : Nat → List Value → Except Failure Value) (params lets : List Value)
+    (e : Expr) (i : Nat) (name : Name) (v : Value) (h : eval call params lets e = .ok v) :
+    eval call params lets (.caseOf (.inCase i name e)) = .ok v := by
+  simp [eval, h, bind, Except.bind, pure, Except.pure]
+
 theorem isNone_none (call : Nat → List Value → Except Failure Value) (params lets : List Value)
     (e : Expr) (h : eval call params lets e = .ok .none) :
     eval call params lets (.isNone e) = .ok (.bool true) := by
@@ -641,5 +677,70 @@ theorem toInt_guarded (call : Nat → List Value → Except Failure Value) (para
 /-- A call nested deeper than the depth allowed fails with `TooDeep`. -/
 theorem call_too_deep (fns : List RFunction) (i : Nat) (args : List Value) :
     callFn fns 0 i args = .error tooDeep := rfl
+
+
+/-! ## Choices (SPEC §7.29) -/
+
+/-- Running `a`, then `rest` when `a` did not return. -/
+def seqRun (call : Nat → List Value → Except Failure Value) (params lets : List Value)
+    (a rest : Block) : Except Failure Flow := do
+  match ← evalBlock call params lets a with
+  | .returned v => return .returned v
+  | .next lets => evalBlock call params lets rest
+
+theorem seqRun_done (call : Nat → List Value → Except Failure Value) (params lets : List Value)
+    (a rest : Block) :
+    (do
+      match ← seqRun call params lets a .done with
+      | .returned v => return .returned v
+      | .next lets => evalBlock call params lets rest : Except Failure Flow) =
+      seqRun call params lets a rest := by
+  unfold seqRun
+  cases h : evalBlock call params lets a with
+  | error f => simp [bind, Except.bind]
+  | ok flow =>
+    cases flow <;> simp [bind, Except.bind, pure, Except.pure, evalBlock]
+
+theorem matchS_go (call : Nat → List Value → Except Failure Value) (params lets : List Value)
+    (e : Expr) (name : Name) (v : Value) :
+    ∀ (arms : List Block) (i j : Nat) (rest : Block),
+      eval call params lets e = .ok (.case name (i + j) v) → (hj : j < arms.length) →
+      evalBlock call params lets (matchS.go e i arms rest) =
+        seqRun call params lets (arms[j]'hj) rest := by
+  intro arms
+  induction arms with
+  | nil => intro i j rest _ hj; simp at hj
+  | cons a more ih =>
+    intro i j rest h hj
+    cases more with
+    | nil =>
+      have : j = 0 := by simp at hj; omega
+      subst this
+      simp [matchS.go, evalBlock, eval, seqRun, bind, Except.bind, pure, Except.pure]
+    | cons b more' =>
+      cases j with
+      | zero =>
+        simp [matchS.go, evalBlock, eval, h, seqRun, bind, Except.bind, pure, Except.pure]
+      | succ j =>
+        have h' : eval call params lets e = .ok (.case name ((i + 1) + j) v) := by
+          rw [h]; congr 2; omega
+        have hj' : j < (b :: more').length := by simp at hj ⊢; omega
+        have step := ih (i + 1) j .done h' hj'
+        have hne : (i + (j + 1) == i) = false := by simp
+        simp only [matchS.go, evalBlock]
+        simp only [eval, h, bind, Except.bind, pure, Except.pure, hne]
+        rw [← seqRun_done]
+        simp only [bind, Except.bind, pure, Except.pure] at step ⊢
+        rw [step]
+        rfl
+
+/-- **Exhaustive match** (SPEC §7.29.5): on a choice that holds its case
+`k`, `Match` runs the block of case `k` and then what follows it. The
+checker gives one block per case, so `k` is below their number. -/
+theorem match_case (call : Nat → List Value → Except Failure Value) (params lets : List Value)
+    (e : Expr) (arms : List Block) (rest : Block) (name : Name) (k : Nat) (v : Value)
+    (h : eval call params lets e = .ok (.case name k v)) (hk : k < arms.length) :
+    evalBlock call params lets (matchS e arms rest) = seqRun call params lets (arms[k]'hk) rest :=
+  matchS_go call params lets e name v arms 0 k rest (by rw [h, Nat.zero_add]) hk
 
 end Entia.Run

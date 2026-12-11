@@ -1,0 +1,3 @@
+function numbers(): List<Int> {
+    return [size(parse("41")), size(parse("abc")), score(TooLow), score(hintFor(5, 5))]
+}

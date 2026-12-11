@@ -1,0 +1,8 @@
+function hintFor(guess: Int, secret: Int): Hint {
+    if guess < secret {
+        return TooLow
+    } else if guess > secret {
+        return TooHigh
+    }
+    return Right
+}
