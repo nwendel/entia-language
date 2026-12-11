@@ -1,5 +1,5 @@
 entity Parcel {
-    parcelId: String key
+    identity parcelId: String
 
     status: state {
         Packed {}

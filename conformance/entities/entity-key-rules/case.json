@@ -10,19 +10,19 @@
       "code": "E0233",
       "file": "BadKey.entity.entia",
       "line": 2,
-      "column": 18
+      "column": 5
     },
     {
       "code": "E0233",
       "file": "InState.entity.entia",
       "line": 6,
-      "column": 26
+      "column": 13
     },
     {
       "code": "E0233",
       "file": "Money.value.entia",
       "line": 2,
-      "column": 17
+      "column": 5
     },
     {
       "code": "E0233",
@@ -34,13 +34,13 @@
       "code": "E0233",
       "file": "Order.aggregate.entia",
       "line": 2,
-      "column": 20
+      "column": 5
     },
     {
       "code": "E0233",
       "file": "TwoKeys.entity.entia",
       "line": 3,
-      "column": 16
+      "column": 5
     }
   ]
 }

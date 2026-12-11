@@ -1,5 +1,5 @@
 aggregate Customer {
-    email: String unique
+    unique email: String
     name: String
     addresses: List<Address>
     marketingConsent: Bool

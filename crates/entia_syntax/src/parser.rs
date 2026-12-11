@@ -1550,6 +1550,7 @@ fn at_fill(p: &Parser<'_>) -> bool {
 /// point to `entity` (`E0239`, SPEC.md §7.14.1).
 fn value_member(p: &mut Parser<'_>) -> SyntaxKind {
     match p.peek_kind() {
+        Some(TokenKind::Keyword(Keyword::Unique)) => field(p),
         _ if at_state_dim(p) => state_dim(p),
         Some(TokenKind::Keyword(Keyword::Invariants)) => invariants(p, value_rule),
         Some(k) if is_name(k) => field(p),
@@ -1564,6 +1565,7 @@ fn value_member(p: &mut Parser<'_>) -> SyntaxKind {
 /// A shape's members: fields (SPEC.md §7.18.1) and operators (§7.23.1).
 fn shape_member(p: &mut Parser<'_>) -> SyntaxKind {
     match p.peek_kind() {
+        Some(TokenKind::Keyword(Keyword::Unique)) => field(p),
         _ if at_state_dim(p) => state_dim(p),
         Some(TokenKind::LowerName)
             if p.at_marker("operator") && p.nth_kind(1) == Some(TokenKind::String) =>
@@ -1648,10 +1650,11 @@ fn tag_rule(p: &mut Parser<'_>) -> SyntaxKind {
     SyntaxKind::Invariant
 }
 
-/// An entity's members: fields (one marked `key`), state dimensions
+/// An entity's members: fields (one marked `identity`), state dimensions
 /// (SPEC.md §7.14.1) and invariants (SPEC.md §7.14.8).
 fn entity_member(p: &mut Parser<'_>) -> SyntaxKind {
     match p.peek_kind() {
+        Some(TokenKind::Keyword(Keyword::Unique)) => field(p),
         _ if at_state_dim(p) => state_dim(p),
         Some(TokenKind::Keyword(Keyword::Invariants)) => invariants(p, tag_rule),
         Some(k) if is_name(k) => field(p),
@@ -1670,6 +1673,7 @@ fn at_state_dim(p: &Parser<'_>) -> bool {
 
 fn aggregate_member(p: &mut Parser<'_>) -> SyntaxKind {
     match p.peek_kind() {
+        Some(TokenKind::Keyword(Keyword::Unique)) => field(p),
         _ if at_state_dim(p) => state_dim(p),
         Some(TokenKind::LowerName) => field(p),
         _ if at_field(p) => field(p),
@@ -1698,13 +1702,17 @@ fn unsupported_member(p: &mut Parser<'_>) -> SyntaxKind {
 }
 
 fn field(p: &mut Parser<'_>) -> SyntaxKind {
+    // `unique name: Type` or `identity name: Type` (SPEC.md §5.4, §7.14.1):
+    // the marker comes first. `identity` is a marker, not a keyword: a
+    // field may be called `identity`.
+    if p.at_keyword(Keyword::Unique)
+        || p.at_marker("identity") && p.nth_kind(1) == Some(TokenKind::LowerName)
+    {
+        p.bump();
+    }
     p.expect_name(NameClass::Lower);
     p.expect(TokenKind::Colon, "`:`");
     type_ref(p);
-    // `key` is a marker, not a keyword (SPEC.md §7.14.1).
-    if (p.at_keyword(Keyword::Unique) || p.at_marker("key")) && !p.on_new_line() {
-        p.bump();
-    }
     SyntaxKind::Field
 }
 
@@ -2998,7 +3006,7 @@ mod tests {
 
     #[test]
     fn lossless() {
-        let text = "/// doc\naggregate T { // c\n  a: List<Int> unique\n  s: state {\n    A {}\n    B { x: Int }\n  }\n  invariants {\n    ij: true implies false\n      or true\n  }\n}\n";
+        let text = "/// doc\naggregate T { // c\n  unique a: List<Int>\n  s: state {\n    A {}\n    B { x: Int }\n  }\n  invariants {\n    ij: true implies false\n      or true\n  }\n}\n";
         let (root, diagnostics) = parse_text(text);
         assert!(diagnostics.is_empty(), "{diagnostics:?}");
         assert_eq!(root.text().to_string(), text);
@@ -3082,8 +3090,21 @@ mod tests {
         );
         // Two members on one line.
         assert_eq!(codes("value T { a: Int b: Int }"), [("E0100", 1, 18)]);
-        // `key` on the next line is the next member, not a marker.
-        assert_eq!(codes("value T {\n    a: Int\n    key: Int\n}"), []);
+        // A field may be called `identity`; the marker comes first.
+        assert_eq!(codes("value T {\n    a: Int\n    identity: Int\n}"), []);
+        assert_eq!(
+            codes("entity T {\n    identity id: String\n    unique code: Int\n}"),
+            []
+        );
+        // After the type, `key` or `unique` is no marker.
+        assert_eq!(
+            codes("entity T {\n    id: String key\n}"),
+            [("E0100", 2, 16)]
+        );
+        assert_eq!(
+            codes("entity T {\n    id: String unique\n}"),
+            [("E0100", 2, 16)]
+        );
     }
 
     #[test]

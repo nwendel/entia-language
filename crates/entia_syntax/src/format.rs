@@ -1086,10 +1086,10 @@ mod tests {
 
     #[test]
     fn canonical_layout() {
-        let input = "aggregate  Order{invariants{ab:not(s is A or B)}\ns :state{A{},B{x:List< Int >,y:Int}},n:String unique\nt: state {C{}}}";
+        let input = "aggregate  Order{invariants{ab:not(s is A or B)}\ns :state{A{},B{x:List< Int >,y:Int}},unique n:String\nt: state {C{}}}";
         let expected = "\
 aggregate Order {
-    n: String unique
+    unique n: String
 
     s: state {
         A {
@@ -1419,8 +1419,8 @@ action Order.ship(id: String) {
         assert_eq!(fmt(input), expected);
         assert_eq!(fmt(expected), expected);
         assert_eq!(
-            fmt("value L{s:state{A{}},id:String key}"),
-            "value L {\n    id: String key\n\n    s: state {\n        A {\n        }\n    }\n}\n"
+            fmt("value L{s:state{A{}},identity id:String}"),
+            "value L {\n    identity id: String\n\n    s: state {\n        A {\n        }\n    }\n}\n"
         );
     }
 

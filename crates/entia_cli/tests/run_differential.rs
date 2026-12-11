@@ -556,7 +556,7 @@ fn program(rng: &mut Rng, dir: &Path) -> Vec<(String, Vec<String>)> {
     );
     let key = key_type(shape.key);
     let mut entity = format!(
-        "entity Line {{\n    id: {key} key\n    qty: Int\n    note: Option<String>\n    price: Decimal\n    limit: Option<Int>\n"
+        "entity Line {{\n    identity id: {key}\n    qty: Int\n    note: Option<String>\n    price: Decimal\n    limit: Option<Int>\n"
     );
     for d in &shape.entity_dims {
         entity.push('\n');

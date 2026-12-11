@@ -1,4 +1,4 @@
 aggregate Customer {
     name: String
-    email: String unique
+    unique email: String
 }

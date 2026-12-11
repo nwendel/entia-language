@@ -1,5 +1,5 @@
 aggregate Order {
-    number: OrderNumber unique // GAP G19: generated sequence; G22: unique on a value
+    unique number: OrderNumber // GAP G19: generated sequence; G22: unique on a value
     customer: Customer
     currency: Currency
     shippingAddress: Address

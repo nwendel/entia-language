@@ -10,13 +10,13 @@
       "code": "E0211",
       "file": "Money.value.entia",
       "line": 2,
-      "column": 21
+      "column": 5
     },
     {
       "code": "E0211",
       "file": "Order.aggregate.entia",
       "line": 2,
-      "column": 21
+      "column": 5
     }
   ]
 }

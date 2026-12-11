@@ -1,5 +1,5 @@
 entity Task {
-    due: Date key
+    identity due: Date
     owner: Option<String>
     done: Option<Bool>
 

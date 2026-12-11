@@ -773,7 +773,7 @@ impl<'a> Checker<'a> {
     }
 
     fn duplicate_keys(&mut self, path: &str, entity: &Decl, items: &[Literal]) {
-        let Some(key) = entity.fields.iter().find(|f| f.key.is_some()) else {
+        let Some(key) = entity.fields.iter().find(|f| f.identity.is_some()) else {
             return;
         };
         let entity_name = entity.name.as_ref().map(|n| n.text.as_str()).unwrap_or("");

@@ -327,7 +327,7 @@ pub fn elaborate(files: &[File<'_>]) -> Elaborated {
                 key: decl
                     .fields
                     .iter()
-                    .position(|f| f.key.is_some())
+                    .position(|f| f.identity.is_some())
                     .expect("accepted program"),
                 fields,
                 dims: dimensions(&declared, decl),

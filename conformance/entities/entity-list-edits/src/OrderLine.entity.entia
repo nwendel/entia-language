@@ -1,5 +1,5 @@
 entity OrderLine {
-    lineId: String key
+    identity lineId: String
     notes: List<String>
 
     status: state {

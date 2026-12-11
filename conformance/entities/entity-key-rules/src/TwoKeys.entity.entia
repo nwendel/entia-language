@@ -1,4 +1,4 @@
 entity TwoKeys {
-    lineId: String key
-    other: Int key
+    identity lineId: String
+    identity other: Int
 }

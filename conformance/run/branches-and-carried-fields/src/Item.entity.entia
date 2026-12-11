@@ -1,5 +1,5 @@
 entity Item {
-    sku: Int key
+    identity sku: Int
     price: Money
     note: Option<String>
 

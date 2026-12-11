@@ -543,7 +543,7 @@ mod tests {
 
     #[test]
     fn lossless() {
-        let text = "aggregate Order {\n  // c\n  number: String unique,\n}\n";
+        let text = "aggregate Order {\n  // c\n  unique number: String,\n}\n";
         let (tokens, _) = lex("t.entia", text);
         let joined: String = tokens.iter().map(|t| t.text.as_str()).collect();
         assert_eq!(joined, text);

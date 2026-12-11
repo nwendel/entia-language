@@ -650,7 +650,7 @@ impl<'a> Checker<'a> {
             .is_some_and(|d| d.kind == DeclKind::Shape)
     }
 
-    /// `key` marks the one key field of an entity (SPEC.md §7.14.1).
+    /// `identity` marks the one identity field of an entity (SPEC.md §7.14.1).
     fn keys(&mut self, path: &str, decl: &Decl) {
         let line = decl.kind == DeclKind::Entity;
         let state_fields = decl
@@ -658,17 +658,21 @@ impl<'a> Checker<'a> {
             .iter()
             .flat_map(|d| &d.states)
             .flat_map(|s| &s.fields);
-        let mut misplaced: Vec<Span> = state_fields.filter_map(|f| f.key).collect();
-        let keys: Vec<&Field> = decl.fields.iter().filter(|f| f.key.is_some()).collect();
+        let mut misplaced: Vec<Span> = state_fields.filter_map(|f| f.identity).collect();
+        let keys: Vec<&Field> = decl
+            .fields
+            .iter()
+            .filter(|f| f.identity.is_some())
+            .collect();
         if !line {
-            misplaced.extend(keys.iter().filter_map(|f| f.key));
+            misplaced.extend(keys.iter().filter_map(|f| f.identity));
         }
         for at in misplaced {
             self.report(Diagnostic::new(
                 Code::InvalidKey,
                 path,
                 at,
-                "`key` marks the key of an entity: a field declared directly in an `entity`",
+                "`identity` marks the identity of an entity: a field declared directly in an `entity`",
             ));
         }
         if !line {
@@ -681,8 +685,8 @@ impl<'a> Checker<'a> {
                     path,
                     name.span,
                     format!(
-                        "entity `{}` needs exactly one field marked `key` \
-                         (`lineId: String key`)",
+                        "entity `{}` needs exactly one field marked `identity` \
+                         (`identity lineId: String`)",
                         name.text
                     ),
                 ));
@@ -690,11 +694,20 @@ impl<'a> Checker<'a> {
             return;
         };
         for field in &keys {
-            let at = field.key.expect("filtered");
+            let at = field.identity.expect("filtered");
             if !std::ptr::eq(*field, *first) {
                 self.report(
-                    Diagnostic::new(Code::InvalidKey, path, at, "an entity has exactly one key")
-                        .with_related(path, first.name.span, "the key is declared here"),
+                    Diagnostic::new(
+                        Code::InvalidKey,
+                        path,
+                        at,
+                        "an entity has exactly one identity",
+                    )
+                    .with_related(
+                        path,
+                        first.name.span,
+                        "the identity is declared here",
+                    ),
                 );
             } else if field.ty.args.is_some()
                 || !matches!(field.ty.name.text.as_str(), "String" | "Int" | "Date")
@@ -704,7 +717,7 @@ impl<'a> Checker<'a> {
                         Code::InvalidKey,
                         path,
                         at,
-                        "a key is of type `String`, `Int`, or `Date`",
+                        "an identity is of type `String`, `Int`, or `Date`",
                     )
                     .with_expected("`String`, `Int`, or `Date`")
                     .with_found(actions::type_text(&field.ty)),
@@ -1526,7 +1539,7 @@ mod tests {
         assert_eq!(
             codes(&[(
                 "T.aggregate.entia",
-                "aggregate T { a: Int unique, b: Date unique, c: Option<String> unique, s: state { A { d: String unique } } }"
+                "aggregate T { unique a: Int, unique b: Date, unique c: Option<String>, s: state { A { unique d: String } } }"
             )]),
             ["E0211", "E0211"]
         );

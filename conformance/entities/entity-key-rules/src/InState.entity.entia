@@ -1,9 +1,9 @@
 entity InState {
-    lineId: Date key
+    identity lineId: Date
 
     status: state {
         Open {
-            note: String key
+            identity note: String
         }
     }
 }

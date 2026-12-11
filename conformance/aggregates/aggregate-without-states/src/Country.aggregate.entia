@@ -1,4 +1,4 @@
 aggregate Country {
-    code: String unique
+    unique code: String
     name: String
 }

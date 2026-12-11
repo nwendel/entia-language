@@ -2,7 +2,7 @@ aggregate Payment {
     order: Order
     amount: Money
     method: PaymentMethod
-    idempotencyKey: String unique // GAP G11: the PSP retries; so do we
+    unique idempotencyKey: String // GAP G11: the PSP retries; so do we
     captured: Money
     refunded: Money
 

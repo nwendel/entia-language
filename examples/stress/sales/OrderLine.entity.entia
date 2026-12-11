@@ -1,6 +1,6 @@
 // An entity (SPEC 7.14.1): a keyed part of Order with its own states.
 entity OrderLine {
-    lineId: String key
+    identity lineId: String
     sku: Sku
     quantity: Int
     unitPrice: Money

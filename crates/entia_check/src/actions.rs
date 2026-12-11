@@ -646,7 +646,7 @@ impl<'b> Body<'b> {
                         continue;
                     };
                     // The key is a parameter of the key's type.
-                    let key_field = line.fields.iter().find(|f| f.key.is_some());
+                    let key_field = line.fields.iter().find(|f| f.identity.is_some());
                     if let (Some(ty), Some(field)) = (self.param(checker, key), key_field)
                         && !same_type(ty, &field.ty)
                     {
@@ -972,12 +972,12 @@ impl<'b> Body<'b> {
         let Some(declared) = self.line_field(checker, line, field) else {
             return;
         };
-        if declared.key.is_some() {
+        if declared.identity.is_some() {
             checker.report(reserved(
                 self.path,
                 field,
                 "assign key",
-                "changing the key of an entity is not supported yet; remove it and \
+                "changing the identity of an entity is not supported yet; remove it and \
                  append a new one",
             ));
             return;
@@ -1365,7 +1365,7 @@ impl<'b> Body<'b> {
                 // An owned list removes by key (SPEC.md §7.14.3).
                 let key = owned
                     .filter(|_| operation.text == "remove")
-                    .and_then(|line| line.fields.iter().find(|f| f.key.is_some()));
+                    .and_then(|line| line.fields.iter().find(|f| f.identity.is_some()));
                 let (required, what) = match key {
                     Some(key) => (&key.ty, " (the key of the entity)"),
                     None => (element, ""),

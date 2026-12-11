@@ -1,4 +1,4 @@
 entity OrderLine {
-    lineId: String key
+    identity lineId: String
     quantity: Int
 }

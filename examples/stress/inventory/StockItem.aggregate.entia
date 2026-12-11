@@ -1,7 +1,7 @@
 /// Stock of one SKU in one warehouse. Reservations are counted here; which
 /// order holds which reservation lives on the order lines (another group).
 aggregate StockItem {
-    sku: Sku unique // GAP G22: E0211 today, unique on a value type
+    unique sku: Sku // GAP G22: E0211 today, unique on a value type
     warehouse: Warehouse
     onHand: Int
     reserved: Int

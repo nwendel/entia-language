@@ -67,8 +67,8 @@ pub struct Field {
     pub ty: TypeRef,
     /// The span of the `unique` keyword, when present.
     pub unique: Option<Span>,
-    /// The span of the `key` marker, when present (SPEC.md §7.14.1).
-    pub key: Option<Span>,
+    /// The span of the `identity` marker, when present (SPEC.md §7.14.1).
+    pub identity: Option<Span>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -2506,17 +2506,23 @@ impl Lower<'_> {
         let unique = tokens(node)
             .find(|t| t.kind() == SyntaxKind::Keyword && t.text() == "unique")
             .map(|t| self.index.span(t.text_range()));
-        // `key` is a lowerName after the type; the field's name comes first.
-        let key = tokens(node)
+        // `identity` is a lowerName before the field's name.
+        let lower: Vec<SyntaxToken> = tokens(node)
             .filter(|t| t.kind() == SyntaxKind::LowerName)
-            .nth(1)
-            .filter(|t| t.text() == "key")
-            .map(|t| self.index.span(t.text_range()));
+            .collect();
+        let (identity, name) = match lower.as_slice() {
+            [marker, name, ..] if marker.text() == "identity" => (
+                Some(self.index.span(marker.text_range())),
+                self.token_name(name),
+            ),
+            [name, ..] => (None, self.token_name(name)),
+            [] => return None,
+        };
         Some(Field {
-            name: self.name(node, SyntaxKind::LowerName)?,
+            name,
             ty: self.type_ref(&node.children().find(|n| n.kind() == SyntaxKind::Type)?)?,
             unique,
-            key,
+            identity,
         })
     }
 
@@ -2651,7 +2657,7 @@ mod tests {
     #[test]
     fn lowers_an_aggregate() {
         let file = lower_text(
-            "aggregate Order {\n    n: List<Int> unique\n    s: state { A {}, B { x: Int } }\n    invariants { g: not (t is C) and true, ij: s is A implies false }\n}\n",
+            "aggregate Order {\n    unique n: List<Int>\n    s: state { A {}, B { x: Int } }\n    invariants { g: not (t is C) and true, ij: s is A implies false }\n}\n",
         );
         let decl = file.decl.unwrap();
         assert_eq!(decl.kind, DeclKind::Aggregate);
@@ -2783,9 +2789,10 @@ mod tests {
         assert_eq!(a.body[0].span.start.column, 5);
         assert_eq!(a.body[0].span.end.column, 37);
 
-        let file = lower_text("value Line { id: String key, n: Int, s: state { A {} } }");
+        let file = lower_text("value Line { identity id: String, n: Int, s: state { A {} } }");
         let decl = file.decl.unwrap();
-        assert!(decl.fields[0].key.is_some() && decl.fields[1].key.is_none());
+        assert!(decl.fields[0].identity.is_some() && decl.fields[1].identity.is_none());
+        assert_eq!(decl.fields[0].name.text, "id");
         assert_eq!(decl.dimensions.len(), 1);
     }
 
