@@ -884,7 +884,10 @@ X1, V1 to V5 in PLAN.md.
 - Values (decided 2026-12-08, "Values"): value invariants are assumed
   wherever a value appears, proved wherever one is built (literal, `with`
   copy, function result); a function's `requires` is proved at each call;
-  outside input is checked once at the command edge by generated code.
+  outside input is checked once at the command edge by generated code
+  (widened 2026-12-10 to every process boundary, failure
+  `BrokenInvariant`; see "Functions never fail; invariants are checked at
+  process boundaries").
 - Supersedes the runtime fallback for data rules in "Guarantee levels and
   data rules". Levels 2 and 3 are unchanged.
 - "Can't prove" is always a compile error (Niklas, 2026-12-08, decision
@@ -1558,6 +1561,53 @@ value UserName refines TrimmedNotEmptyString {
 - A command still cannot make a refinement from a literal (`E0900`), so
   `User.create(...)` with an `ExternalId` cannot be called from a command
   yet (examples/users shows the values, a function and the aggregate).
+
+### Functions never fail; invariants are checked at process boundaries (decided 2026-12-10, not built)
+
+Discussed with Niklas (thread "how functions can fail by design"). The
+question was how to make a refined value such as a `UserName` from text
+that may break its rules. Options put to him: `fail` in functions with a
+`fails` list (like actions), a `Result` value, a checked conversion
+`input as UserName else fail X`, and `requires` only. Niklas: "i am not
+sure we are doing failures in functions", then picked checking at the
+edges, "invariant checks at process boundaries user input would then be
+seen as a process boundary, similar to a webrequest or somthing which
+comes from an external service".
+
+- **Functions are total.** No `fail` in functions, no `fails` list; the
+  only run-time stop in a function stays the built-in `Overflow`, a fault
+  rather than something an author plans for. Failure, with rollback,
+  lives in actions and commands only.
+- **Process boundaries** are every place data enters the process: a
+  command called by a user or client, an incoming web request or queue
+  message, the reply of an external service the program calls. Each is
+  treated the same way.
+- **At a boundary the invariants are checked at run time**, once, by
+  generated code, for every value against its type's rules (refinements
+  included). These are the only run-time checks of invariants; inside the
+  boundary everything is proved when building, and "can't prove is a
+  build error" still holds there.
+- **The author writes only types**: `command RenameUser(userId:
+  Identity<User>, newName: UserName)` with `newName = "   "` never runs.
+- **The failure is the built-in `BrokenInvariant`** (Niklas's name; he
+  wanted it named after what was checked, over Claude's `InvalidInput`
+  and `InvariantBroken`). It lists every broken invariant, not only the
+  first, each with the field, the value type and the invariant's name
+  (`newName`, `UserName`, `notEmpty`), so a form can show them all.
+- Claude's picks (mechanics): a bad reply from an external service fails
+  that call with `BrokenInvariant`, handled by the calling action like any
+  listed failure, or the command rolls back. Data the program saved itself
+  is not a boundary (it was proved when written); migrations that change
+  rules are a later question.
+- Settles "parsing inside the program": text that should be a `UserName`
+  is typed as one at the boundary. If an in-program conversion is ever
+  needed, a function returning `Option<T>` plus an `else` unwrap in the
+  action is the fallback (the `x else fail NotSet` form under open
+  questions); not decided.
+- Builds on, and widens, "outside input is checked once at the command
+  edge" (Values, 2026-12-08). Waits for the web request and external-call
+  work; command parameters of refinement types also need `E0900`
+  (refinement in a command) lifted.
 
 ### Choices and combinations (future, not built; discussed 2026-12-09)
 
