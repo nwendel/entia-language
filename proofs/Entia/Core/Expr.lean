@@ -12,6 +12,7 @@ function of the conformance suite and on random expressions.
 
 TRUSTED DEFINITIONS: `Expr`, `stuck`, `unproved`, `RFunction`, `inRange`, `remainder`, `intArith`, `decUnits`,
 `decScale`, `decMake`, `decArith`, `decNeg`, `decOrder`, `replaceFields`,
+`partText`, `joinTexts`,
 `pickFields`,
 `Block`, `Flow`, `setSlot`, `eval`, `iterate`, `evalBlock`, `runBody`, `callDepth`, `callFn`
 and `runFunction`. They are the meaning of §12.8; review them like spec
@@ -92,6 +93,9 @@ inductive Expr where
   /-- What the choice `e` holds, where a `when` told that it holds its case
   `index` (SPEC §7.29.5). -/
   | caseOf (index : Nat) (e : Expr)
+  /-- A text with names inside (SPEC §7.30.3): the parts, each a text, an
+  `Int` or a `Bool`, written one after the other (`joinTexts`). -/
+  | join (parts : List Expr)
   deriving Repr, Inhabited
 
 /-- The statements of a function body, in order (SPEC §7.17.2, §11.3):
@@ -218,6 +222,23 @@ def decOrder (op : OrderOp) (a b : String) : Except Failure Bool := do
 
 /-! ## Evaluation (SPEC §12.8) -/
 
+/-- How a value is written inside a text (SPEC §7.30.3): a text as itself,
+an `Int` in decimal with `-` below zero (`Entia.Text.decimal`), a `Bool` as
+`true` or `false`. Any other value has no text here. -/
+def partText : Value → Option (List Char)
+  | .text s => some s.toList
+  | .int n => some (Entia.Text.decimal n)
+  | .bool b => some (if b then ['t', 'r', 'u', 'e'] else ['f', 'a', 'l', 's', 'e'])
+  | _ => none
+
+/-- The parts of a text with names inside, written one after the other. -/
+def joinTexts : List Value → Option (List Char)
+  | [] => some []
+  | v :: vs =>
+    match partText v, joinTexts vs with
+    | some a, some b => some (a ++ b)
+    | _, _ => none
+
 /-- The fields a shape names, in the shape's order (SPEC §7.18.5). -/
 def pickFields (fields : List Value) : List Nat → Option (List Value)
   | [] => some []
@@ -343,6 +364,10 @@ def eval (call : Nat → List Value → Except Failure Value) (params lets : Lis
     match ← eval call params lets e with
     | .case _ i v => if i == index then return v else .error unproved
     | _ => .error stuck
+  | .join parts => do
+    match joinTexts (← evalAll call params lets parts) with
+    | .some cs => return .text (String.mk cs)
+    | .none => .error stuck
   -- The right side is not evaluated when the left side decides.
   | .and left right => do
     match ← eval call params lets left with
@@ -686,6 +711,24 @@ theorem toInt_guarded (call : Nat → List Value → Except Failure Value) (para
     eval call params lets (.toInt e) = .ok (.int (Entia.Text.toInt s.toList)) := by
   simp [eval, h, bind, Except.bind, pure, Except.pure] at hi ⊢
   rw [Entia.Text.toInt_of_isInt _ hi]
+
+/-- A name of type `Int` inside a text is written in decimal (SPEC
+§7.30.3), the text that `toInt` reads back as the same number
+(`Entia.Text.readInt_decimal`). -/
+theorem join_int (call : Nat → List Value → Except Failure Value) (params lets : List Value)
+    (e : Expr) (n : Int) (h : eval call params lets e = .ok (.int n)) :
+    eval call params lets (.join [e]) = .ok (.text (String.mk (Entia.Text.decimal n))) := by
+  simp [eval, evalAll, h, joinTexts, partText, bind, Except.bind, pure, Except.pure]
+
+/-- The parts of a text with names inside, one after the other (SPEC
+§7.30.3): the sentence of examples/guess. -/
+theorem join_guesses (call : Nat → List Value → Except Failure Value) (lets : List Value) :
+    eval call [.int 7, .bool false] lets
+        (.join [.text "It took ", .param 0, .text " guesses, ", .param 1, .text "."]) =
+      .ok (.text "It took 7 guesses, false.") := by
+  simp only [eval, evalAll, joinTexts, partText, bind, Except.bind, pure, Except.pure,
+    List.getElem?_cons_zero, List.getElem?_cons_succ]
+  rfl
 
 /-- A call nested deeper than the depth allowed fails with `TooDeep`. -/
 theorem call_too_deep (fns : List RFunction) (i : Nat) (args : List Value) :

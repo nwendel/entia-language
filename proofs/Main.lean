@@ -499,6 +499,7 @@ partial def expr (inp : Input) (j : Json) : Except String Expr :=
   (do return .toInt (← expr inp (← field j "toInt"))) <|>
   (do return .isNone (← expr inp (← field j "isNone"))) <|>
   (do return .held (← expr inp (← field j "held"))) <|>
+  (do return .join (← (← arr (← field j "join")).mapM (expr inp))) <|>
   (do
     let c ← field j "case"
     let choice ← nat (← field c "choice")

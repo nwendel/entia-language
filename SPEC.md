@@ -3211,7 +3211,13 @@ expected, its rules are proved from what the path tests (`if length(text)
 <= 10`), or stay unproved. In the run form (§11.3) it is the expression
 `Join (parts)`, each part an expression of type `String`, `Int` or `Bool`
 (a text between names is a `Text`). The WASM writes the parts into a
-buffer and takes the text of it.
+buffer and takes the text of it. In Lean (`proofs/Entia/Core/Expr.lean`)
+`Join` is `Expr.join`, its parts written by `partText` (an `Int` by
+`Entia.Text.decimal`, so `toInt` reads it back, `readInt_decimal`) and put
+together by `joinTexts`; its typing rule is `ExprTy.join`
+(`proofs/Entia/Core/Types.lean`): each part `String`, `Int` or `Bool`
+(`Printable`), the whole a `String`. Type soundness covers it, so the
+audit (`--audit`) accepts it and the external executor runs it.
 
 7.30.5 **Not yet.** Anything but a name between the braces (an
 expression, a field `{order.total}`, a call); a `Decimal`, a `Date`, an
@@ -3219,8 +3225,7 @@ expression, a field `{order.total}`, a call); a `Decimal`, a `Date`, an
 how a value is written (width, digits). Names inside the text of an
 action, a constructor, an invariant of an aggregate, or a command without
 effects, where texts are literals: `E0900`, construct `name in a text`,
-at the string. `Join` in Lean (its meaning, its typing rule, the external
-executor).
+at the string.
 
 ## 8. Formatting
 

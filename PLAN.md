@@ -587,9 +587,12 @@ yet; one milestone each:
       `Join`, in the checker, the WASM (`buf_text`) and the prover (a text
       about which nothing is known). examples/guess tells how many guesses
       it took. 5 conformance cases. Open:
-  - [ ] `Join` in Lean: its meaning (with `Entia.Text.decimal`), its
-        typing rule and type soundness, the audit and the external
-        executor. Until then the run cases of U3 fail on the Lean side.
+  - [x] `Join` in Lean (2026-12-11): `Expr.join` with `partText` and
+        `joinTexts` (an `Int` by `Entia.Text.decimal`), the reader in
+        `Main.lean`, the typing rule `ExprTy.join` (each part `Printable`:
+        `String`, `Int` or `Bool`) with `partsTy` in the checker;
+        `type_soundness` and `checkProgram_sound` cover it, no `sorry`.
+        The run cases of U3 pass on the Lean side with `--audit`.
   - [ ] Expressions and fields between the braces, other types
         (`Decimal`, `Date`, options, values), formatting; names inside the
         texts of actions, constructors and commands without effects
