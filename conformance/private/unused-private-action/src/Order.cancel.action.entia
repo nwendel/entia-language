@@ -1,4 +1,4 @@
 action Order.cancel(reason: String) {
     lifecycle: Placed -> Cancelled { reason := reason }
-    fulfillment: Picking | Packed -> Stopped { note := reason }
+    fulfillment: Picking or Packed -> Stopped { note := reason }
 }

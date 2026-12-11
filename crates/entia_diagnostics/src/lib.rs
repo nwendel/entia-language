@@ -65,9 +65,6 @@ pub enum Code {
     InvalidKey,
     SeveralEntitiesAddressed,
     NotAllowedInForEach,
-    ReservedFailureName,
-    FailureShapeMismatch,
-    UndeclaredFailure,
     StateInValue,
     UnknownName,
     DuplicateLet,
@@ -117,7 +114,6 @@ pub enum Code {
     UnreachableState,
     DeadAction,
     UnusedPrivateAction,
-    UnusedFailure,
     NotYetSupported,
 }
 
@@ -173,9 +169,6 @@ impl Code {
             InvalidKey => ("E0233", "invalid-key"),
             SeveralEntitiesAddressed => ("E0234", "several-entities-addressed"),
             NotAllowedInForEach => ("E0235", "not-allowed-in-for-each"),
-            ReservedFailureName => ("E0236", "reserved-failure-name"),
-            FailureShapeMismatch => ("E0237", "failure-shape-mismatch"),
-            UndeclaredFailure => ("E0238", "undeclared-failure"),
             StateInValue => ("E0239", "state-in-value"),
             UnknownName => ("E0240", "unknown-name"),
             DuplicateLet => ("E0241", "duplicate-let"),
@@ -221,17 +214,15 @@ impl Code {
             UnreachableState => ("W0301", "unreachable-state"),
             DeadAction => ("W0302", "dead-action"),
             UnusedPrivateAction => ("W0303", "unused-private-action"),
-            UnusedFailure => ("W0304", "unused-failure"),
             NotYetSupported => ("E0900", "not-yet-supported"),
         }
     }
 
     pub fn severity(self) -> Severity {
         match self {
-            Code::UnreachableState
-            | Code::DeadAction
-            | Code::UnusedPrivateAction
-            | Code::UnusedFailure => Severity::Warning,
+            Code::UnreachableState | Code::DeadAction | Code::UnusedPrivateAction => {
+                Severity::Warning
+            }
             _ => Severity::Error,
         }
     }

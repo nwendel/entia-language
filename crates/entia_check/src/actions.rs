@@ -2,23 +2,12 @@
 //! §7.12.1–§7.12.4.
 
 use crate::{Checker, File, Resolver, Seen, not_a_loop_line, suggestion};
-use entia_diagnostics::{Code, Diagnostic, Fix, Position};
+use entia_diagnostics::{Code, Diagnostic, Fix};
 use entia_syntax::ast::{
-    Action, ActionKind, Call, Decl, DeclKind, DeletionUse, Dimension, Fail, Field, FieldEdit,
-    FieldInit, LineChange, Move, Name, Param, StateCase, Stmt, StmtKind, TypeRef, action_concept,
+    Action, ActionKind, Call, Decl, DeclKind, DeletionUse, Dimension, Field, FieldEdit, FieldInit,
+    LineChange, Move, Name, Param, StateCase, Stmt, StmtKind, TypeRef, action_concept,
 };
-use std::cell::RefCell;
-use std::collections::{BTreeMap, HashMap, HashSet};
-
-/// The failures every action has without declaring them (SPEC.md §7.15.1).
-pub(crate) const BUILT_IN_FAILURES: [&str; 3] = ["NotEnabled", "NotFound", "DuplicateKey"];
-
-/// The payload of a `fail`: its fields with their types, sorted by name;
-/// `None` when a value did not resolve.
-pub(crate) type Shape = Option<Vec<(String, String)>>;
-
-/// The shape of every `fail` of an action, by the position of its name.
-pub(crate) type Raised = BTreeMap<Position, Shape>;
+use std::collections::{HashMap, HashSet};
 
 /// What a branch path has changed so far (SPEC.md §7.12.3, §7.14.6).
 #[derive(Clone, Default)]
@@ -244,14 +233,13 @@ impl<'a> Checker<'a> {
         for file in files {
             if let Some(action) = &file.syntax.action {
                 let before = self.out.len();
-                if let Some(raised) = self.action(file.path, action) {
+                if self.action(file.path, action) {
                     checked.push(crate::expansion::Checked {
                         path: file.path,
                         action,
                         sound: self.out.len() == before
                             && !action.has_broken_members
                             && !action.has_broken_supplies(),
-                        raised,
                     });
                 }
             }
@@ -259,9 +247,9 @@ impl<'a> Checker<'a> {
         self.expansions(&checked);
     }
 
-    /// Checks an action. Returns `None` when a file check failed (the body
-    /// is then not checked), otherwise the shapes of the body's `fail`s.
-    fn action(&mut self, path: &str, action: &Action) -> Option<Raised> {
+    /// Checks an action. Returns `false` when a file check failed (the body
+    /// is then not checked).
+    fn action(&mut self, path: &str, action: &Action) -> bool {
         let dotted = action.dotted_name();
         let stem = crate::file_stem(path);
         let concept = action_concept(action.kind);
@@ -274,7 +262,7 @@ impl<'a> Checker<'a> {
                 stem,
                 &required,
             ));
-            return None;
+            return false;
         }
         let aggregate = &action.aggregate;
         // An entity has constructors and deletions, but no actions: it
@@ -289,7 +277,7 @@ impl<'a> Checker<'a> {
             .map(|d| (d.path, d.decl));
         let Some((aggregate_path, decl)) = declared else {
             if self.unknown_ok.contains(&aggregate.text) {
-                return None;
+                return false;
             }
             let aggregates: Vec<&str> = self
                 .declared
@@ -317,7 +305,7 @@ impl<'a> Checker<'a> {
                     .with_found(aggregate.text.clone())
                     .with_fix(suggestion(aggregate, aggregates)),
             );
-            return None;
+            return false;
         };
         if directory(aggregate_path) != directory(path) {
             let required = in_directory(
@@ -341,14 +329,15 @@ impl<'a> Checker<'a> {
                     "the aggregate is declared here",
                 ),
             );
-            return None;
+            return false;
         }
-        Some(self.action_body(path, action, decl))
+        self.action_body(path, action, decl);
+        true
     }
 
     // ---- action bodies (SPEC.md §7.12.1–§7.12.4) ------------------------
 
-    fn action_body(&mut self, path: &str, action: &Action, decl: &Decl) -> Raised {
+    fn action_body(&mut self, path: &str, action: &Action, decl: &Decl) {
         // Parameters (§7.12.1).
         let mut seen = Seen::new();
         for param in &action.params {
@@ -366,12 +355,6 @@ impl<'a> Checker<'a> {
             }
             self.type_ref(path, &param.ty);
             self.line_type_use(path, &param.ty, true, true);
-        }
-        // Built-in failures are never declared (SPEC.md §7.15.1).
-        for name in &action.fails {
-            if BUILT_IN_FAILURES.contains(&name.text.as_str()) {
-                self.report(reserved_failure(path, name));
-            }
         }
         let mut params: HashMap<&str, &Param> = HashMap::new();
         for param in action.params.iter().rev() {
@@ -403,7 +386,6 @@ impl<'a> Checker<'a> {
             params: &params,
             complete,
             lists: &lists,
-            raised: RefCell::new(Raised::new()),
         };
 
         // Every dimension some branch path moves (SPEC.md §7.12.3).
@@ -459,7 +441,7 @@ impl<'a> Checker<'a> {
                             )
                             .with_expected(format!("return {} {{ ... }}", action.aggregate.text)),
                         );
-                        return body.raised.into_inner();
+                        return;
                     }
                     _ => {}
                 }
@@ -586,21 +568,7 @@ impl<'a> Checker<'a> {
             }
             ActionKind::Delete => {}
         }
-        body.raised.into_inner()
     }
-}
-
-fn reserved_failure(path: &str, name: &Name) -> Diagnostic {
-    Diagnostic::new(
-        Code::ReservedFailureName,
-        path,
-        name.span,
-        format!(
-            "`{}` is a built-in failure; it is never declared or raised by hand",
-            name.text
-        ),
-    )
-    .with_found(name.text.clone())
 }
 
 fn reserved(path: &str, at: &Name, construct: &str, message: &str) -> Diagnostic {
@@ -616,8 +584,6 @@ struct Body<'b> {
     complete: bool,
     /// The aggregate's owned lists with their entities.
     lists: &'b [(String, &'b Decl)],
-    /// The shape of every `fail` checked so far.
-    raised: RefCell<Raised>,
 }
 
 impl<'b> Body<'b> {
@@ -824,7 +790,6 @@ impl<'b> Body<'b> {
                     changed.merge(then);
                     changed.merge(otherwise);
                 }
-                StmtKind::Fail(fail) => self.fail(checker, fail, None),
             }
         }
     }
@@ -911,7 +876,6 @@ impl<'b> Body<'b> {
                     changed.merge(then);
                     changed.merge(otherwise);
                 }
-                StmtKind::Fail(fail) => self.fail(checker, fail, Some(line)),
                 _ => checker.report(Diagnostic::new(
                     Code::NotAllowedInForEach,
                     self.path,
@@ -1019,75 +983,6 @@ impl<'b> Body<'b> {
             return;
         }
         self.assign(checker, declared, param);
-    }
-
-    /// `fail Name { field: value }` (SPEC.md §7.15.2). `line` is the loop
-    /// line of the enclosing `for each` and its entity.
-    fn fail(&self, checker: &mut Checker<'_>, fail: &Fail, line: Option<(&Name, &Decl)>) {
-        if BUILT_IN_FAILURES.contains(&fail.name.text.as_str()) {
-            checker.report(reserved_failure(self.path, &fail.name));
-        }
-        let mut shape: Shape = Some(Vec::new());
-        let mut seen = Seen::new();
-        for payload in &fail.payload {
-            if let Some(first) = seen.add(&payload.field) {
-                checker.report(
-                    Diagnostic::new(
-                        Code::ConflictingChange,
-                        self.path,
-                        payload.field.span,
-                        format!(
-                            "payload field `{}` is given twice; give it once",
-                            payload.field.text
-                        ),
-                    )
-                    .with_found(payload.field.text.clone())
-                    .with_related(self.path, first, "first given here"),
-                );
-                shape = None;
-                continue;
-            }
-            let ty: Option<String> = match (&payload.of, line) {
-                (None, _) => self.param(checker, &payload.value).map(type_text),
-                (Some(field), Some((name, decl))) if name.text == payload.value.text => {
-                    let declared = decl.fields.iter().find(|f| f.name.text == field.text);
-                    if declared.is_none() && !decl.has_broken_members {
-                        let of = decl.name.as_ref().map_or("", |n| n.text.as_str());
-                        checker.report(
-                            Diagnostic::new(
-                                Code::UnknownField,
-                                self.path,
-                                field.span,
-                                format!("`{}` is not a field of entity `{of}`", field.text),
-                            )
-                            .with_expected(format!("a field of `{of}`"))
-                            .with_found(field.text.clone())
-                            .with_fix(suggestion(
-                                field,
-                                decl.fields.iter().map(|f| f.name.text.as_str()),
-                            )),
-                        );
-                    }
-                    declared.map(|f| type_text(&f.ty))
-                }
-                (Some(_), _) => {
-                    checker.report(not_a_loop_line(
-                        self.path,
-                        &payload.value,
-                        line.map(|(name, _)| name.text.as_str()),
-                    ));
-                    None
-                }
-            };
-            match (ty, &mut shape) {
-                (Some(ty), Some(fields)) => fields.push((payload.field.text.clone(), ty)),
-                _ => shape = None,
-            }
-        }
-        if let Some(fields) = &mut shape {
-            fields.sort();
-        }
-        self.raised.borrow_mut().insert(fail.name.span.start, shape);
     }
 
     /// A call `name(arg, ...)` of a private action of the same aggregate

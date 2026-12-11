@@ -42,7 +42,7 @@ aggregate Order {
     }
 
     invariants {
-        noShippingCancelled: not (fulfillment is Shipped | Delivered and lifecycle is Cancelled)
-        shippedMeansPaid: fulfillment is Shipped | Delivered implies payment is Captured
+        noShippingCancelled: not (fulfillment is Shipped or Delivered and lifecycle is Cancelled)
+        shippedMeansPaid: fulfillment is Shipped or Delivered implies payment is Captured
     }
 }

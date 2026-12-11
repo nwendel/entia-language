@@ -6,7 +6,7 @@
     "7.12.3",
     "7.15.2"
   ],
-  "description": "`if` / `else if` / `else` choose by the state before; a target state's fields are carried from whichever source the dimension is in; a `fail` gives its payload.",
+  "description": "`if` / `else if` / `else` choose by the state before; a target state's fields are carried from whichever source the dimension is in; a rule of `requires` that does not hold fails the action with NotEnabled.",
   "verdict": "accepted",
   "diagnostics": [],
   "run": [
@@ -52,10 +52,7 @@
         "failure": {
           "step": 5,
           "action": "Cart.decide",
-          "name": "TooManyHeld",
-          "fields": {
-            "note": "no"
-          }
+          "name": "NotEnabled"
         },
         "aggregates": []
       }
@@ -68,14 +65,7 @@
         "failure": {
           "step": 4,
           "action": "Cart.checkAll",
-          "name": "ItemHeld",
-          "fields": {
-            "sku": 2,
-            "price": {
-              "amount": "2.5",
-              "currency": "EUR"
-            }
-          }
+          "name": "NotEnabled"
         },
         "aggregates": []
       }

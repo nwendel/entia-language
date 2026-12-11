@@ -1,4 +1,0 @@
-action Order.listed() fails Blocked {
-    guard()
-    fulfillment: Pending -> Shipped
-}

@@ -65,7 +65,6 @@ pub enum SyntaxKind {
     StateDim,
     StateCase,
     StateSet,
-    Guard,
     /// An aggregate or action clause that is not supported yet (SPEC.md §9).
     UnsupportedClause,
     Invariant,
@@ -100,7 +99,6 @@ pub enum SyntaxKind {
     /// `d: State { ... }` in a `new` action.
     StartState,
     /// `fails A | B` after an action's parameters (SPEC.md §7.15.3).
-    FailsClause,
     /// `lines[key].` followed by a `Move` or an `Assign` (SPEC.md §7.14.3).
     LineMember,
     /// `line.` followed by a `Move` or an `Assign`, in `for each`.
@@ -116,9 +114,7 @@ pub enum SyntaxKind {
     /// `else { ... }` or `else if ...`.
     ElseClause,
     /// `fail Name [{ field: value }]` (SPEC.md §7.15.2).
-    Fail,
     /// `field: value` in a `fail` payload; the value is `param` or `line.field`.
-    PayloadField,
     /// `all | any | no list.dimension is States` (SPEC.md §7.14.5).
     QuantExpr,
     /// `line.dimension is States`, in `for each`.
@@ -231,7 +227,7 @@ pub enum SyntaxKind {
     Error,
 }
 
-const ALL: [SyntaxKind; 134] = {
+const ALL: [SyntaxKind; 130] = {
     use SyntaxKind::*;
     [
         Whitespace,
@@ -282,7 +278,6 @@ const ALL: [SyntaxKind; 134] = {
         StateDim,
         StateCase,
         StateSet,
-        Guard,
         UnsupportedClause,
         Invariant,
         ActionDecl,
@@ -301,7 +296,6 @@ const ALL: [SyntaxKind; 134] = {
         Assign,
         ListEdit,
         StartState,
-        FailsClause,
         LineMember,
         EachMember,
         ForEach,
@@ -309,8 +303,6 @@ const ALL: [SyntaxKind; 134] = {
         IfMember,
         IfCond,
         ElseClause,
-        Fail,
-        PayloadField,
         QuantExpr,
         LineIsExpr,
         Condition,

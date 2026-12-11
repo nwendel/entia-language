@@ -5,14 +5,14 @@
 // arithmetic over fields.
 // The new line starts in Requested (first state, SPEC 7.14.3).
 action Payment.requestRefund(refund: Refund)
-    fails CurrencyMismatch | InvalidAmount | RefundExceedsCapture
+    fails CurrencyMismatch or InvalidAmount or RefundExceedsCapture
     when status is Captured
 {
     if refund.amount.currency != captured.currency {
         fail CurrencyMismatch { left := captured.currency, right := refund.amount.currency }
     } else if refund.amount.amount <= 0 {
         fail InvalidAmount { amount := refund.amount }
-    } else if sum(line in refunds where line.status is Requested | Succeeded: line.amount.amount) + refund.amount.amount
+    } else if sum(line in refunds where line.status is Requested or Succeeded: line.amount.amount) + refund.amount.amount
               > captured.amount {
         fail RefundExceedsCapture { requested := refund.amount, refundable := refundable(this) }
     }

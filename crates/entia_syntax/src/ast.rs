@@ -284,23 +284,6 @@ pub enum LineChange {
     },
 }
 
-/// `field: value` in a `fail` payload; the value is a parameter, or
-/// `line.field` inside `for each` (SPEC.md §7.15.2).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Payload {
-    pub field: Name,
-    pub value: Name,
-    /// The field after the dot of `line.field`.
-    pub of: Option<Name>,
-}
-
-/// `fail Name { field: value }`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Fail {
-    pub name: Name,
-    pub payload: Vec<Payload>,
-}
-
 /// `for each line in lines [where c] { ... }` (SPEC.md §7.14.4).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ForEach {
@@ -337,7 +320,6 @@ pub enum StmtKind {
     },
     ForEach(ForEach),
     If(If),
-    Fail(Fail),
 }
 
 /// A member of a change action's body (SPEC.md §3 `change_member`). Bodies
@@ -370,8 +352,7 @@ pub struct Action {
     pub kind: ActionKind,
     /// The position right after the `)` of the parameter list.
     pub params_end: Position,
-    /// The failures listed after `fails` (SPEC.md §7.15.3).
-    pub fails: Vec<Name>,
+    /// The conjunction of the `requires` rules (SPEC.md §7.12.1, §7.25.2).
     pub guard: Option<Expr>,
     /// The body of a change action.
     pub body: Vec<Stmt>,
@@ -379,8 +360,8 @@ pub struct Action {
     pub inits: Vec<FieldInit>,
     /// The type after a constructor's `return` (SPEC.md §7.25.1).
     pub returned: Option<Name>,
-    /// A deletion's `requires` rules; `guard` is their conjunction
-    /// (SPEC.md §7.25.2).
+    /// The `requires` rules of an action or a deletion; `guard` is their
+    /// conjunction (SPEC.md §7.12.1, §7.25.2).
     pub requires: Vec<Invariant>,
     pub starts: Vec<StartState>,
     /// A body member (at any depth) had a syntax error and was dropped.
@@ -2213,12 +2194,9 @@ impl Lower<'_> {
             SyntaxKind::DeletionDecl => ActionKind::Delete,
             _ => ActionKind::Change,
         };
-        let mut guard = match node.children().find(|n| n.kind() == SyntaxKind::Guard) {
-            Some(guard) => Some(self.expr(&guard.children().find(|n| n.kind().is_expr())?)?),
-            None => None,
-        };
-        // A deletion's `requires` rules all must hold: they are its guard
-        // (SPEC.md §7.25.2).
+        let mut guard = None;
+        // The `requires` rules of an action or a deletion all must hold:
+        // they are its guard (SPEC.md §7.12.1, §7.25.2).
         let mut requires = Vec::new();
         for block in node.children().filter(|n| n.kind() == SyntaxKind::Requires) {
             for rule in block.children() {
@@ -2250,11 +2228,6 @@ impl Lower<'_> {
             .children()
             .find(|n| n.kind() == SyntaxKind::ParamList)
             .map(|n| self.index.position(n.text_range().end()))?;
-        let fails = node
-            .children()
-            .find(|n| n.kind() == SyntaxKind::FailsClause)
-            .map(|n| self.state_set(&n))
-            .unwrap_or_default();
         let broken_rules = self.broken.get();
         self.broken.set(false);
         let mut action = Action {
@@ -2270,7 +2243,6 @@ impl Lower<'_> {
             params,
             kind,
             params_end,
-            fails,
             guard,
             body: Vec::new(),
             inits: Vec::new(),
@@ -2443,36 +2415,6 @@ impl Lower<'_> {
                     }))
                 })(),
                 SyntaxKind::IfMember => self.if_stmt(&child).map(StmtKind::If),
-                SyntaxKind::Fail => (|| {
-                    let mut payload = Vec::new();
-                    if let Some(supplies) =
-                        child.children().find(|n| n.kind() == SyntaxKind::Supplies)
-                    {
-                        for field in supplies.children() {
-                            match (field.kind(), self.lower_names(&field).as_slice()) {
-                                (SyntaxKind::PayloadField, [name, value]) => {
-                                    payload.push(Payload {
-                                        field: name.clone(),
-                                        value: value.clone(),
-                                        of: None,
-                                    })
-                                }
-                                (SyntaxKind::PayloadField, [name, value, of]) => {
-                                    payload.push(Payload {
-                                        field: name.clone(),
-                                        value: value.clone(),
-                                        of: Some(of.clone()),
-                                    })
-                                }
-                                _ => self.broken.set(true),
-                            }
-                        }
-                    }
-                    Some(StmtKind::Fail(Fail {
-                        name: self.name(&child, SyntaxKind::UpperName)?,
-                        payload,
-                    }))
-                })(),
                 SyntaxKind::Error => {
                     self.broken.set(true);
                     continue;
@@ -2746,13 +2688,14 @@ mod tests {
     #[test]
     fn lowers_actions() {
         let file = lower_text(
-            "action Order.confirm(by: User) when p is A {\n    s: A | B -> C { f := by }\n    n := by\n    lines.append(by)\n}\n",
+            "action Order.confirm(by: User) {\n    requires {\n        isA: p is A\n    }\n    s: A or B -> C { f := by }\n    n := by\n    lines.append(by)\n}\n",
         );
         let a = file.action.unwrap();
         assert_eq!(a.dotted_name(), "Order.confirm");
         assert_eq!(a.kind, ActionKind::Change);
         assert_eq!(a.params[0].ty.name.text, "User");
         assert!(a.guard.is_some());
+        assert_eq!(a.requires[0].name.text, "isA");
         assert_eq!(a.moves()[0].sources.len(), 2);
         assert_eq!(a.moves()[0].target.text, "C");
         assert_eq!(a.moves()[0].supplies[0].param.text, "by");
@@ -2789,13 +2732,12 @@ mod tests {
     }
 
     #[test]
-    fn lowers_lines_logic_and_failure() {
+    fn lowers_lines_and_logic() {
         let file = lower_text(
-            "action Order.ship(id: String) fails NotReady | Empty when no lines.status is Open {\n    lines[id].status: Open -> Picked\n    lines[id].quantity := id\n    for each line in lines where line.status is Picked {\n        line.status: Picked -> Shipped\n        if line.status is Open { fail NotReady { lineId := line.lineId, by := id } }\n    }\n    if all lines.status is Shipped { s: A -> B } else if s is C { fail Empty } else { t: A -> B }\n}\n",
+            "action Order.ship(id: String) {\n    requires {\n        noneOpen: no lines.status is Open\n    }\n    lines[id].status: Open -> Picked\n    lines[id].quantity := id\n    for each line in lines where line.status is Picked {\n        line.status: Picked -> Shipped\n        if line.status is Open { line.quantity := id }\n    }\n    if all lines.status is Shipped { s: A -> B } else if s is C { t: B -> C } else { t: A -> B }\n}\n",
         );
         let a = file.action.unwrap();
         assert!(!a.has_broken_members);
-        assert_eq!(a.fails.len(), 2);
         assert!(matches!(
             a.guard,
             Some(Expr::Quant {
@@ -2826,12 +2768,7 @@ mod tests {
         let StmtKind::If(inner) = &each.body[1].kind else {
             panic!("if in for each");
         };
-        let StmtKind::Fail(fail) = &inner.then[0].kind else {
-            panic!("fail");
-        };
-        assert_eq!(fail.payload.len(), 2);
-        assert_eq!(fail.payload[0].of.as_ref().unwrap().text, "lineId");
-        assert!(fail.payload[1].of.is_none());
+        assert!(matches!(&inner.then[0].kind, StmtKind::Each { .. }));
         let StmtKind::If(top) = &a.body[3].kind else {
             panic!("if");
         };
@@ -2839,9 +2776,9 @@ mod tests {
         let StmtKind::If(second) = &top.otherwise[0].kind else {
             panic!("else if");
         };
-        assert!(matches!(&second.then[0].kind, StmtKind::Fail(_)));
+        assert!(matches!(&second.then[0].kind, StmtKind::Move(_)));
         assert!(matches!(&second.otherwise[0].kind, StmtKind::Move(_)));
-        assert_eq!(a.moves().len(), 2);
+        assert_eq!(a.moves().len(), 3);
         // The span of a member ends before its comma.
         assert_eq!(a.body[0].span.start.column, 5);
         assert_eq!(a.body[0].span.end.column, 37);

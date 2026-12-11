@@ -41,14 +41,14 @@ aggregate Order {
     // Tag invariants: what E2/E3 prove today.
     invariants {
         draftIsUntouched: lifecycle is Draft implies payment is Unpaid and fulfillment is NotStarted
-        noShippingUnpaid: fulfillment is PartiallyShipped | Shipped | Delivered implies payment is Captured | PartiallyRefunded | Refunded
+        noShippingUnpaid: fulfillment is PartiallyShipped or Shipped or Delivered implies payment is Captured or PartiallyRefunded or Refunded
         cancelledShipsNothing: lifecycle is Cancelled implies fulfillment is NotStarted
-        cancelledHoldsNoMoney: lifecycle is Cancelled implies payment is Unpaid | Voided | Refunded
+        cancelledHoldsNoMoney: lifecycle is Cancelled implies payment is Unpaid or Voided or Refunded
         completedIsDelivered: lifecycle is Completed implies fulfillment is Delivered
         // Quantifiers over line states (SPEC 7.14.5, capped counts).
-        shippedMeansNoOpenLines: fulfillment is Shipped | Delivered implies no lines.status is Open | Reserved
+        shippedMeansNoOpenLines: fulfillment is Shipped or Delivered implies no lines.status is Open or Reserved
         cancelledReleasesLines: lifecycle is Cancelled implies no lines.status is Reserved
-        placedHasLines: lifecycle is Placed | Confirmed implies any lines.status is Reserved | Shipped
+        placedHasLines: lifecycle is Placed or Confirmed implies any lines.status is Reserved or Shipped
     }
 
     // GAP G3: data rules over fields of lines. 7.14.5 quantifiers read tags

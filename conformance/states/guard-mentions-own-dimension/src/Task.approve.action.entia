@@ -1,4 +1,8 @@
-action Task.approve() when lifecycle is Done and review is Pending {
+action Task.approve() {
+    requires {
+        allowed: lifecycle is Done and review is Pending
+    }
+
     lifecycle: Done -> Done
     review: Pending -> Approved
 }

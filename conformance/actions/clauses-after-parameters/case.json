@@ -1,0 +1,16 @@
+{
+  "milestone": "A1",
+  "spec": [
+    "7.12.1"
+  ],
+  "description": "Nothing comes between an action's parameters and its `{`: an action's rules go in a `requires` block at the start of its body, so `requires`, `where`, `when` or `fails` after the parameters are E0100.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0100",
+      "file": "Order.place.action.entia",
+      "line": 1,
+      "column": 22
+    }
+  ]
+}

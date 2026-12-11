@@ -1,5 +1,0 @@
-private action Order.guard(count: Int) fails Late {
-    if fulfillment is Shipped {
-        fail Late { count := count }
-    }
-}

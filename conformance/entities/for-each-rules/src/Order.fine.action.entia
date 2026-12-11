@@ -1,5 +1,5 @@
 action Order.fine(quantity: Int) {
-    for each line in lines where line.status is Open | Picked {
+    for each line in lines where line.status is Open or Picked {
         line.status: Picked -> Shipped
         line.status: Open -> Cancelled
         line.quantity := quantity

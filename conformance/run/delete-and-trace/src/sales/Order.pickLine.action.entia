@@ -1,3 +1,7 @@
-action Order.pickLine(lineId: String) when lifecycle is Confirmed {
+action Order.pickLine(lineId: String) {
+    requires {
+        isConfirmed: lifecycle is Confirmed
+    }
+
     lines[lineId].status: Open -> Picked
 }

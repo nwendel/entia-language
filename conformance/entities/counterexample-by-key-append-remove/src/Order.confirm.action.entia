@@ -1,3 +1,7 @@
-action Order.confirm() when any lines.status is Open {
+action Order.confirm() {
+    requires {
+        anyOpen: any lines.status is Open
+    }
+
     lifecycle: Draft -> Confirmed
 }

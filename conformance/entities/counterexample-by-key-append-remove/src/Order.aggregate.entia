@@ -12,6 +12,6 @@ aggregate Order {
 
     invariants {
         neverPickedInDraft: lifecycle is Draft implies no lines.status is Picked
-        neverEmptyAgain: lifecycle is Confirmed implies any lines.status is Open | Picked
+        neverEmptyAgain: lifecycle is Confirmed implies any lines.status is Open or Picked
     }
 }

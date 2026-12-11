@@ -1,4 +1,8 @@
-private action Order.halt(why: String) when lifecycle is Placed {
+private action Order.halt(why: String) {
+    requires {
+        isPlaced: lifecycle is Placed
+    }
+
     stopFulfillment(why)
     note := why
 }

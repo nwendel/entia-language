@@ -41,15 +41,6 @@ pub enum Fill {
     CarryOption,
 }
 
-/// A failure payload value (SPEC.md §7.15.2).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub enum Payload {
-    Param(usize),
-    /// A field of the loop's entity, by index.
-    Entity(usize),
-}
-
 /// A member of an expanded body. Inside `ForEach`, `Move` and `Set` change
 /// the loop's entity and a `Move` is a filter (SPEC.md §7.14.4). `list`
 /// indexes the aggregate's owned lists; `field` its fields (in `At` and
@@ -105,10 +96,6 @@ pub enum Stmt {
         then: Vec<Stmt>,
         #[serde(rename = "else")]
         otherwise: Vec<Stmt>,
-    },
-    Fail {
-        name: String,
-        payload: Vec<(String, Payload)>,
     },
 }
 
@@ -1246,23 +1233,6 @@ impl Cx<'_> {
                     cond: self.names.expr(&i.cond, line),
                     then: self.body(&i.then, env, params, guards, line),
                     otherwise: self.body(&i.otherwise, env, params, guards, line),
-                }),
-                StmtKind::Fail(f) => out.push(Stmt::Fail {
-                    name: f.name.text.clone(),
-                    payload: f
-                        .payload
-                        .iter()
-                        .map(|p| {
-                            let value = match (&p.of, line) {
-                                (Some(field), Some(list)) => Payload::Entity(core::position(
-                                    self.entity(list).fields.iter().map(|f| &f.name),
-                                    &field.text,
-                                )),
-                                _ => Payload::Param(env[p.value.text.as_str()]),
-                            };
-                            (p.field.text.clone(), value)
-                        })
-                        .collect(),
                 }),
             }
         }

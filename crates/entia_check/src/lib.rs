@@ -1696,9 +1696,9 @@ mod tests {
             c("{ lifecycle: Placed -> Confirmed { by := s } }"),
             Vec::<&str>::new()
         );
-        // Draft | Placed -> Confirmed: `at` does not carry from Draft.
+        // Draft or Placed -> Confirmed: `at` does not carry from Draft.
         assert_eq!(
-            c("{ lifecycle: Draft | Placed -> Confirmed { by := s } }"),
+            c("{ lifecycle: Draft or Placed -> Confirmed { by := s } }"),
             ["E0223"]
         );
         assert_eq!(c("{ lifecycle: Draft -> Placed { at := s } }"), ["E0226"]);
@@ -1720,11 +1720,15 @@ mod tests {
             Vec::<&str>::new()
         );
         assert_eq!(
-            c("when payment is Paid { lifecycle: Draft -> Placed { at := d } }"),
+            c(
+                "{\n    requires {\n        paid: payment is Paid\n    }\n    lifecycle: Draft -> Placed { at := d }\n}"
+            ),
             Vec::<&str>::new()
         );
         assert_eq!(
-            c("when lifecycle is Draft { lifecycle: Draft -> Placed { at := d } }"),
+            c(
+                "{\n    requires {\n        draft: lifecycle is Draft\n    }\n    lifecycle: Draft -> Placed { at := d }\n}"
+            ),
             ["E0207"]
         );
         assert_eq!(c("{ lifecycl: Draft -> Placed }"), ["E0205"]);

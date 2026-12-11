@@ -1,3 +1,7 @@
-action Order.cancel(reason: String) when fulfillment is Picking | Packed {
+action Order.cancel(reason: String) {
+    requires {
+        isPickingOrPacked: fulfillment is Picking or Packed
+    }
+
     lifecycle: Placed -> Cancelled { reason := reason }
 }

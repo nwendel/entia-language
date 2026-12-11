@@ -1,3 +1,7 @@
-action Order.hold(why: String) when fulfillment is Picking and lifecycle is Placed {
+action Order.hold(why: String) {
+    requires {
+        allowed: fulfillment is Picking and lifecycle is Placed
+    }
+
     stopFulfillment(why)
 }

@@ -1,4 +1,0 @@
-action Order.viaCall() {
-    guard()
-    lifecycle: Draft -> Confirmed
-}

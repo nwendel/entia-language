@@ -368,7 +368,6 @@ impl<'a> Lowering<'a> {
                 ));
                 out
             }
-            Stmt::Fail(_) => Vec::new(),
         }
     }
 
@@ -729,7 +728,6 @@ fn run(list: &ListLayout, body: &[Stmt], tag: usize, mut current: usize) -> Opti
                 };
                 current = run(list, branch, tag, current)?;
             }
-            Stmt::Fail(_) => return None,
             _ => {}
         }
     }

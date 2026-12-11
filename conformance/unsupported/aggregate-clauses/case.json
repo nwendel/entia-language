@@ -3,7 +3,7 @@
   "spec": [
     "9"
   ],
-  "description": "in, rule, scope, audit, requires, where are E0900; the rest of the aggregate and the action are still checked.",
+  "description": "`in` and `audit` in an aggregate are E0900; the rest of the aggregate and the action are still checked.",
   "verdict": "rejected",
   "diagnostics": [
     {
@@ -11,12 +11,6 @@
       "file": "Order.aggregate.entia",
       "line": 2,
       "column": 5
-    },
-    {
-      "code": "E0900",
-      "file": "Order.place.action.entia",
-      "line": 1,
-      "column": 22
     },
     {
       "code": "E0900",

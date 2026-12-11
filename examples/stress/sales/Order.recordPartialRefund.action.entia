@@ -2,5 +2,5 @@
 // the Payment aggregate. The Order cannot see them (G1), so the caller picks
 // the action, and the checker must assume either can fire after any refund.
 action Order.recordPartialRefund() {
-    payment: Captured | PartiallyRefunded -> PartiallyRefunded
+    payment: Captured or PartiallyRefunded -> PartiallyRefunded
 }

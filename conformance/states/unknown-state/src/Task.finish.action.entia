@@ -1,3 +1,7 @@
-action Task.finish() when review is Done {
+action Task.finish() {
+    requires {
+        isDone: review is Done
+    }
+
     lifecycle: Open -> Done
 }

@@ -1,5 +1,9 @@
 // SPEC 7.14.3: `lines[lineId]` fails with the built-in NotFound when absent.
-action Order.changeQuantity(lineId: String, quantity: Int) fails InvalidQuantity when lifecycle is Draft {
+action Order.changeQuantity(lineId: String, quantity: Int) {
+    requires {
+        isDraft: lifecycle is Draft
+    }
+
     if quantity <= 0 {
         fail InvalidQuantity { quantity := quantity } // GAP G6: data condition
     }

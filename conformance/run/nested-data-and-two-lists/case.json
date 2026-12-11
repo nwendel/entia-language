@@ -8,7 +8,7 @@
     "7.14.3",
     "7.14.4"
   ],
-  "description": "Recursive values, lists of options and of lists, references, an aggregate without members, two owned lists changed by key in one action, and `if` / `else if` / `else` with moves, sets and `fail` inside `for each`.",
+  "description": "Recursive values, lists of options and of lists, references, an aggregate without members, two owned lists changed by key in one action, and `if` / `else if` / `else` with moves and sets inside `for each`.",
   "verdict": "accepted",
   "diagnostics": [],
   "run": [
@@ -123,24 +123,6 @@
             }
           }
         ]
-      }
-    },
-    {
-      "command": "stuck",
-      "output": {
-        "command": "stuck",
-        "result": "failed",
-        "failure": {
-          "step": 9,
-          "action": "Board.sweep",
-          "name": "Stuck",
-          "fields": {
-            "due": "2026-01-01",
-            "limit": 4,
-            "who": "carl"
-          }
-        },
-        "aggregates": []
       }
     }
   ]

@@ -12,7 +12,7 @@ aggregate Order {
         notOwned: all tags.status is Open
         unknownList: any rows.status is Open
         unknownDimension: no lines.phase is Open
-        unknownState: all lines.status is Open | Lost
+        unknownState: all lines.status is Open or Lost
         fine: no lines.status is Open or any lines.status is Open
     }
 }

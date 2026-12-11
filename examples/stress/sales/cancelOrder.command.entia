@@ -9,7 +9,7 @@ command cancelOrder(order: Order.id, note: String) -> Result<Order, CancelFailur
 {
     let order := load(order)?
     match order.payment {
-        Unpaid | Voided => {}
+        Unpaid or Voided => {}
         Authorized { payment } => {
             emit VoidRequested { order := order, payment := payment }
             return order

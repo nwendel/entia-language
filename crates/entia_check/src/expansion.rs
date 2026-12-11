@@ -4,9 +4,9 @@
 //! calls: a dimension moves at most once and a field is edited at most once
 //! (`E0222`), and no guard mentions a dimension the step moves (`E0207`).
 
-use crate::actions::{BUILT_IN_FAILURES, Raised, Shape, directory, in_directory};
+use crate::actions::{directory, in_directory};
 use crate::{Checker, strongly_connected};
-use entia_diagnostics::{Code, Diagnostic, Edit, Fix, Severity, Span};
+use entia_diagnostics::{Code, Diagnostic, Severity, Span};
 use entia_syntax::ast::{Action, ActionKind, Stmt, StmtKind};
 use std::collections::{BTreeMap, HashMap, VecDeque};
 
@@ -16,8 +16,6 @@ pub(crate) struct Checked<'a> {
     pub action: &'a Action,
     /// Its header and body were checked without an error.
     pub sound: bool,
-    /// The payload shape of every `fail` of its body (SPEC.md §7.15.2).
-    pub raised: Raised,
 }
 
 /// What an expansion changes and reads, by name.
@@ -29,11 +27,9 @@ struct Expansion {
     lists: Vec<String>,
     /// The dimensions its guards mention.
     guarded: Vec<String>,
-    /// The failures it can raise, with the shape of the first `fail`.
-    failures: Vec<(String, Shape)>,
 }
 
-/// A change or a `fail` an action's body writes, at any depth.
+/// A change an action's body writes, at any depth.
 enum Written<'a> {
     Change {
         name: &'a str,
@@ -41,10 +37,6 @@ enum Written<'a> {
         what: &'static str,
     },
     Call(usize),
-    Fail {
-        name: &'a str,
-        span: Span,
-    },
 }
 
 /// Everything a body writes, in body order. Calls are top-level members.
@@ -74,10 +66,6 @@ fn written<'a>(body: &'a [Stmt], calls: &mut usize, out: &mut Vec<Written<'a>>) 
                 written(&branch.then, calls, out);
                 written(&branch.otherwise, calls, out);
             }
-            StmtKind::Fail(fail) => out.push(Written::Fail {
-                name: &fail.name.text,
-                span: fail.name.span,
-            }),
         }
     }
 }
@@ -207,7 +195,6 @@ impl<'a> Checker<'a> {
             path,
             action,
             sound,
-            ref raised,
         } = group[i];
         let mut parts: Vec<Option<Expansion>> = Vec::new();
         for callee in &callees[i] {
@@ -230,8 +217,6 @@ impl<'a> Checker<'a> {
         let mut all = Vec::new();
         written(&action.body, &mut 0, &mut all);
         let calls = action.calls();
-        // The first `fail` of every failure, and where it was written.
-        let mut failures: Vec<(&str, Origin)> = Vec::new();
         for member in &all {
             let (changes, origin): (Vec<(&str, &str)>, Origin) = match *member {
                 Written::Change { name, span, what } => (vec![(name, what)], Origin::Own(span)),
@@ -245,106 +230,7 @@ impl<'a> Checker<'a> {
                         .collect(),
                     Origin::Call(c),
                 ),
-                Written::Fail { .. } => (Vec::new(), Origin::Call(0)),
             };
-            // §7.15.2–§7.15.3: one shape per failure, and every failure listed.
-            let raises: Vec<(&str, &Shape, Origin)> = match *member {
-                Written::Fail { name, span } => raised
-                    .get(&span.start)
-                    .map(|shape| (name, shape, Origin::Own(span)))
-                    .into_iter()
-                    .collect(),
-                Written::Call(c) => parts[c]
-                    .failures
-                    .iter()
-                    .map(|(name, shape)| (name.as_str(), shape, Origin::Call(c)))
-                    .collect(),
-                Written::Change { .. } => Vec::new(),
-            };
-            for (name, shape, origin) in raises {
-                let at = match origin {
-                    Origin::Own(span) => span,
-                    Origin::Call(c) => calls[c].span,
-                };
-                let known = expansion.failures.iter().position(|(n, _)| n == name);
-                match known {
-                    None => {
-                        expansion.failures.push((name.to_string(), shape.clone()));
-                        failures.push((name, origin));
-                    }
-                    Some(k) => {
-                        let (first, first_origin) = (&expansion.failures[k].1, failures[k].1);
-                        if let (Some(a), Some(b)) = (first, shape)
-                            && a != b
-                        {
-                            let text = |fields: &[(String, String)]| {
-                                let fields: Vec<String> =
-                                    fields.iter().map(|(f, t)| format!("{f}: {t}")).collect();
-                                format!("{{ {} }}", fields.join(", "))
-                            };
-                            let first_at = match first_origin {
-                                Origin::Own(span) => span,
-                                Origin::Call(c) => calls[c].span,
-                            };
-                            self.report(
-                                Diagnostic::new(
-                                    Code::FailureShapeMismatch,
-                                    path,
-                                    at,
-                                    format!(
-                                        "every `fail {name}` of one action has the same \
-                                         payload; this one differs from the first"
-                                    ),
-                                )
-                                .with_expected(text(a))
-                                .with_found(text(b))
-                                .with_related(
-                                    path,
-                                    first_at,
-                                    "the first",
-                                ),
-                            );
-                        }
-                        if first.is_none() {
-                            expansion.failures[k].1 = shape.clone();
-                        }
-                    }
-                }
-                let listed = action.fails.iter().any(|f| f.text == name);
-                // One report per `fail`, and per call the first time.
-                let again = known.is_some() && matches!(origin, Origin::Call(_));
-                if !listed && !again && !BUILT_IN_FAILURES.contains(&name) {
-                    let (edit_at, text) = match action.fails.last() {
-                        Some(last) => (last.span.end, format!(" | {name}")),
-                        None => (action.params_end, format!(" fails {name}")),
-                    };
-                    let message = match origin {
-                        Origin::Own(_) => format!(
-                            "`{}` raises `{name}` but does not list it after `fails`",
-                            action.name.text
-                        ),
-                        Origin::Call(c) => format!(
-                            "the called `{}` can fail with `{name}`, which `{}` does not \
-                             list after `fails`",
-                            calls[c].name.text, action.name.text
-                        ),
-                    };
-                    self.report(
-                        Diagnostic::new(Code::UndeclaredFailure, path, at, message)
-                            .with_found(name.to_string())
-                            .with_fix(Some(Fix {
-                                title: format!("add `{name}` to the failures of the action"),
-                                edits: vec![Edit {
-                                    span: Span {
-                                        start: edit_at,
-                                        end: edit_at,
-                                    },
-                                    text,
-                                }],
-                            })),
-                    );
-                }
-            }
             for (name, what) in changes {
                 let is_dimension = what == "dimension";
                 let seen = if is_dimension {
@@ -449,25 +335,6 @@ impl<'a> Checker<'a> {
                         ),
                     ));
                 }
-            }
-        }
-
-        // §7.15.3: a listed failure that nothing raises.
-        for listed in &action.fails {
-            let raised = expansion.failures.iter().any(|(n, _)| *n == listed.text);
-            if !raised && !BUILT_IN_FAILURES.contains(&listed.text.as_str()) {
-                self.report(
-                    Diagnostic::new(
-                        Code::UnusedFailure,
-                        path,
-                        listed.span,
-                        format!(
-                            "`{}` lists the failure `{}` but nothing raises it",
-                            action.name.text, listed.text
-                        ),
-                    )
-                    .with_found(listed.text.clone()),
-                );
             }
         }
 

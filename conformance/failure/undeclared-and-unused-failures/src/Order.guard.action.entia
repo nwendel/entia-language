@@ -1,5 +1,0 @@
-private action Order.guard() fails Blocked {
-    if fulfillment is Shipped {
-        fail Blocked
-    }
-}

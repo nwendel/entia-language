@@ -1,3 +1,7 @@
-action Order.pickLine(lineId: String) when fulfillment is Pending {
+action Order.pickLine(lineId: String) {
+    requires {
+        isPending: fulfillment is Pending
+    }
+
     lines[lineId].status: Open -> Picked
 }

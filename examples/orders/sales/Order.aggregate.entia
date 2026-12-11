@@ -23,6 +23,6 @@ aggregate Order {
     }
 
     invariants {
-        shippedMeansLinesDone: fulfillment is Shipped implies all lines.status is Shipped | Cancelled
+        shippedMeansLinesDone: fulfillment is Shipped implies all lines.status is Shipped or Cancelled
     }
 }

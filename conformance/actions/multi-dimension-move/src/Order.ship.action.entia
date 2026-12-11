@@ -1,3 +1,7 @@
-action Order.ship() when lifecycle is Open {
+action Order.ship() {
+    requires {
+        isOpen: lifecycle is Open
+    }
+
     fulfillment: NotShipped -> Shipped
 }

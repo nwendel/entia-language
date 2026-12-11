@@ -2,6 +2,6 @@
 // dangling references, and bookkeeping law keeps orders for 7 years.
 deletion Order.purge() {
     requires {
-        allowed: lifecycle is Cancelled and payment is Unpaid | Voided
+        allowed: lifecycle is Cancelled and payment is Unpaid or Voided
     }
 }

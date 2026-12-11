@@ -1,6 +1,6 @@
 //! Differential test of running commands (PLAN.md W1b): random programs
 //! with values, entities, owned lists, moves with supplied and carried
-//! fields, field and list edits, changes by key, `for each`, `if`, `fail`,
+//! fields, field and list edits, changes by key, `for each`, `if`, `requires`,
 //! private actions and deletions, each with random commands, are run
 //! on WebAssembly (`entia run`) and, when `ENTIA_REF` names the Lean
 //! reference program (`proofs/.lake/build/bin/entia-ref`), by the Lean
@@ -90,7 +90,6 @@ struct Used {
     keyed: Vec<(usize, BTreeSet<usize>, BTreeSet<&'static str>)>,
     /// Dimensions any branch moves: a `when` must not mention them.
     moved: BTreeSet<usize>,
-    fails: Vec<String>,
 }
 
 impl Used {
@@ -101,11 +100,6 @@ impl Used {
         // After an `if`, a list a branch changed by key is closed too.
         self.lists.extend(other.keyed.iter().map(|k| k.0));
         self.moved.extend(&other.moved);
-        for f in &other.fails {
-            if !self.fails.contains(f) {
-                self.fails.push(f.clone());
-            }
-        }
     }
 
     fn list_free(&self, l: usize) -> bool {
@@ -118,7 +112,6 @@ const PARAMS: &str = "s: String, n: Int, d: Decimal, m: Money, line: Line, o: Op
 struct Gen<'g> {
     rng: &'g mut Rng,
     shape: &'g Shape,
-    fail_count: usize,
 }
 
 fn dim_decl(d: &Dim) -> String {
@@ -133,7 +126,7 @@ fn dim_decl(d: &Dim) -> String {
 
 fn states(d: &Dim, of: &[usize]) -> String {
     let names: Vec<&str> = of.iter().map(|s| d.states[*s].0.as_str()).collect();
-    names.join(" | ")
+    names.join(" or ")
 }
 
 impl Gen<'_> {
@@ -214,18 +207,6 @@ impl Gen<'_> {
         }
     }
 
-    fn fail(&mut self, used: &mut Used, entity: bool) -> String {
-        let name = format!("F{}", self.fail_count);
-        self.fail_count += 1;
-        used.fails.push(name.clone());
-        match (entity, self.rng.below(3)) {
-            (true, 0) => format!("fail {name} {{ id := x.id, qty := x.qty }}"),
-            (true, 1) => format!("fail {name} {{ price := x.price, note := x.note, s := s }}"),
-            (_, 0) => format!("fail {name}"),
-            _ => format!("fail {name} {{ s := s, m := m, o := o }}"),
-        }
-    }
-
     /// The members of a `for each` body: `dims` and `fields` are what the
     /// branch path has changed of the entity.
     fn each_body(
@@ -266,11 +247,6 @@ impl Gen<'_> {
                     let _ = writeln!(out, "{indent}}}");
                     dims.extend(d1.iter().chain(&d2));
                     fields.extend(f1.iter().chain(&f2));
-                }
-                5 if depth < 2 && self.rng.chance(40) => {
-                    let fail = self.fail(used, true);
-                    let _ = writeln!(out, "{indent}{fail}");
-                    return out;
                 }
                 _ => {}
             }
@@ -405,12 +381,7 @@ impl Gen<'_> {
                     if self.rng.chance(60) {
                         let _ = writeln!(out, "{indent}}} else {{");
                         let mut branch = used.clone();
-                        if self.rng.chance(25) {
-                            let fail = self.fail(&mut branch, false);
-                            let _ = writeln!(out, "{inner}{fail}");
-                        } else {
-                            out.push_str(&self.body(&mut branch, depth - 1, &inner, &[]));
-                        }
+                        out.push_str(&self.body(&mut branch, depth - 1, &inner, &[]));
                         branches.push(branch);
                     }
                     let _ = writeln!(out, "{indent}}}");
@@ -439,7 +410,8 @@ impl Gen<'_> {
         out
     }
 
-    /// A guard that mentions no dimension the expansion moves (`E0207`).
+    /// A `requires` block whose rule mentions no dimension the expansion
+    /// moves (`E0207`), with the blank line after it; empty for none.
     fn guard(&mut self, used: &Used) -> String {
         let shape = self.shape;
         let free: Vec<usize> = (0..shape.dims.len())
@@ -450,7 +422,11 @@ impl Gen<'_> {
         }
         let d = &shape.dims[free[self.rng.below(free.len())]];
         let of = self.rng.subset(d.states.len());
-        format!(" when {} is {}", d.name, states(d, &of))
+        format!(
+            "    requires {{\n        allowed: {} is {}\n    }}\n\n",
+            d.name,
+            states(d, &of)
+        )
     }
 }
 
@@ -639,18 +615,7 @@ fn program(rng: &mut Rng, dir: &Path) -> Vec<(String, Vec<String>)> {
     create.push_str("    }\n}\n");
     write("Agg.create", create);
 
-    let mut g = Gen {
-        rng,
-        shape: &shape,
-        fail_count: 0,
-    };
-    let fails = |used: &Used| {
-        if used.fails.is_empty() {
-            String::new()
-        } else {
-            format!(" fails {}", used.fails.join(" | "))
-        }
-    };
+    let mut g = Gen { rng, shape: &shape };
     let mut helpers = Vec::new();
     for h in 0..g.rng.below(3) {
         let name = format!("helper{h}");
@@ -659,10 +624,7 @@ fn program(rng: &mut Rng, dir: &Path) -> Vec<(String, Vec<String>)> {
         let guard = g.guard(&used);
         write(
             &format!("Agg.{name}"),
-            format!(
-                "private action Agg.{name}({PARAMS}, k: {key}){}{guard} {{\n{body}}}\n",
-                fails(&used)
-            ),
+            format!("private action Agg.{name}({PARAMS}, k: {key}) {{\n{guard}{body}}}\n"),
         );
         helpers.push(Helper { name, used });
     }
@@ -673,18 +635,14 @@ fn program(rng: &mut Rng, dir: &Path) -> Vec<(String, Vec<String>)> {
         let guard = g.guard(&used);
         write(
             &format!("Agg.act{a}"),
-            format!(
-                "action Agg.act{a}({PARAMS}, k: {key}){}{guard} {{\n{body}}}\n",
-                fails(&used)
-            ),
+            format!("action Agg.act{a}({PARAMS}, k: {key}) {{\n{guard}{body}}}\n"),
         );
     }
     let wipe_guard = g.guard(&Used::default());
-    let wipe = match wipe_guard.strip_prefix(" when ") {
-        Some(rule) => format!(
-            "deletion Agg.wipe() {{\n    requires {{\n        allowed: {rule}\n    }}\n}}\n"
-        ),
-        None => "deletion Agg.wipe() {\n}\n".to_string(),
+    let wipe = if wipe_guard.is_empty() {
+        "deletion Agg.wipe() {\n}\n".to_string()
+    } else {
+        format!("deletion Agg.wipe() {{\n{}\n}}\n", wipe_guard.trim_end())
     };
     write("Agg.wipe", wipe);
 
@@ -823,11 +781,7 @@ fn webassembly_and_reference_executor_agree() {
                 runs += 1;
                 if failed {
                     let name = result["failure"]["name"].as_str().expect("a failure name");
-                    failures.insert(if name.starts_with('F') {
-                        "declared".to_string()
-                    } else {
-                        name.to_string()
-                    });
+                    failures.insert(name.to_string());
                 } else {
                     ok += 1;
                     steps += members.len();

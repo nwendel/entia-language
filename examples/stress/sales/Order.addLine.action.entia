@@ -1,7 +1,11 @@
 // SPEC 7.14.3: append starts the line in its first states (Open); an existing
 // key fails with the built-in DuplicateKey.
 // GAP G6: both checks are data conditions.
-action Order.addLine(line: OrderLine) fails InvalidQuantity | CurrencyMismatch when lifecycle is Draft {
+action Order.addLine(line: OrderLine) {
+    requires {
+        isDraft: lifecycle is Draft
+    }
+
     if line.quantity <= 0 {
         fail InvalidQuantity { quantity := line.quantity }
     } else if line.unitPrice.currency != currency {

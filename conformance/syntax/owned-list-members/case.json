@@ -7,7 +7,7 @@
     "7.14.6",
     "7.15.2"
   ],
-  "description": "Syntax errors in the E5 body members are E0100 and the rest of the file still parses: `for` without `each`, a missing key, an `if` without a condition, a `fail` without an UpperName, `fails` without a name.",
+  "description": "Syntax errors in the E5 body members are E0100 and the rest of the file still parses: `for` without `each`, a missing key, an `if` without a condition.",
   "verdict": "rejected",
   "diagnostics": [
     {
@@ -15,18 +15,6 @@
       "file": "Order.elseAlone.action.entia",
       "line": 2,
       "column": 5
-    },
-    {
-      "code": "E0100",
-      "file": "Order.failNoName.action.entia",
-      "line": 3,
-      "column": 14
-    },
-    {
-      "code": "E0100",
-      "file": "Order.failsNoName.action.entia",
-      "line": 1,
-      "column": 34
     },
     {
       "code": "E0100",

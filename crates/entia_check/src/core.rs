@@ -191,7 +191,6 @@ pub enum Stmt {
         #[serde(rename = "else")]
         otherwise: Vec<Stmt>,
     },
-    Fail(String),
 }
 
 /// A change action (`delete` false) or a delete action (SPEC.md §7.12), as
@@ -558,7 +557,6 @@ impl Names<'_> {
                     then: self.body(&i.then, line, calls),
                     otherwise: self.body(&i.otherwise, line, calls),
                 }),
-                StmtKind::Fail(f) => out.push(Stmt::Fail(f.name.text.clone())),
             }
         }
         out

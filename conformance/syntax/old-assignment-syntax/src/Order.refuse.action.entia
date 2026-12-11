@@ -1,4 +1,4 @@
-action Order.refuse(at: String) fails Refused {
+action Order.refuse(at: String) {
     fail Refused {
         at: at
     }

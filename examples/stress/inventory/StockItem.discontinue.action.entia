@@ -1,4 +1,4 @@
-action StockItem.discontinue(since: Date) fails StillReserved {
+action StockItem.discontinue(since: Date) {
     if reserved > 0 {
         fail StillReserved { reserved := reserved }
     }

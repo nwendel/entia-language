@@ -1,8 +1,0 @@
-action Order.raises() {
-    if lifecycle is Confirmed {
-        fail NotEnabled
-    } else if fulfillment is Shipped {
-        fail DuplicateKey
-    }
-    lifecycle: Draft -> Confirmed
-}

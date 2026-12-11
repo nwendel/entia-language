@@ -1,3 +1,7 @@
-action Order.recordCapture() when lifecycle is Confirmed {
+action Order.recordCapture() {
+    requires {
+        isConfirmed: lifecycle is Confirmed
+    }
+
     payment: Authorized -> Captured
 }

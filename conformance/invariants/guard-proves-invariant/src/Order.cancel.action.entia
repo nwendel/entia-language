@@ -1,3 +1,7 @@
-action Order.cancel() when fulfillment is NotShipped {
-    lifecycle: Draft | Confirmed -> Cancelled
+action Order.cancel() {
+    requires {
+        isNotShipped: fulfillment is NotShipped
+    }
+
+    lifecycle: Draft or Confirmed -> Cancelled
 }

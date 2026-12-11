@@ -1,3 +1,7 @@
-private action Door.arm(code: String) when power is Mains {
+private action Door.arm(code: String) {
+    requires {
+        isMains: power is Mains
+    }
+
     alarm: Off -> On { code := code }
 }

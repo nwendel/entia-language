@@ -18,14 +18,14 @@ aggregate Payment {
     }
 
     invariants {
-        refundsOnlyWhenCaptured: any refunds.status is Requested | Succeeded | Failed implies status is Captured
+        refundsOnlyWhenCaptured: any refunds.status is Requested or Succeeded or Failed implies status is Captured
     }
 
     // GAP G3 + G9 + G14: the money rules. Comparisons of Money need a
     // currency check; the sums range over owned items filtered by state.
     rule captureWithinAuthorized { captured.amount <= amount.amount }
     rule refundsWithinCapture {
-        sum(refund in refunds where refund.status is Requested | Succeeded: refund.amount.amount)
+        sum(refund in refunds where refund.status is Requested or Succeeded: refund.amount.amount)
             <= captured.amount
     }
     rule refundedIsSucceededSum {

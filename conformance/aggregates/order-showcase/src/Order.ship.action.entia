@@ -1,4 +1,8 @@
-action Order.ship(on: Date) when lifecycle is Confirmed and payment is Captured {
+action Order.ship(on: Date) {
+    requires {
+        allowed: lifecycle is Confirmed and payment is Captured
+    }
+
     fulfillment: NotShipped -> Shipped {
         shippedAt := on
     }

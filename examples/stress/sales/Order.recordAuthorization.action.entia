@@ -1,3 +1,7 @@
-action Order.recordAuthorization(payment: Payment) when lifecycle is Placed {
+action Order.recordAuthorization(payment: Payment) {
+    requires {
+        isPlaced: lifecycle is Placed
+    }
+
     payment: Unpaid -> Authorized { payment := payment }
 }

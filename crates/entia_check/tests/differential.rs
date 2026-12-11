@@ -1,9 +1,9 @@
 //! Differential test of the state model checker (PLAN.md E2, actions since
-//! E3, private actions and calls since E4, owned lists, `if`, `for each`
-//! and `fail` since E5): random Core aggregates, with multi-dimension moves,
+//! E3, private actions and calls since E4, owned lists, `if` and `for each`
+//! since E5): random Core aggregates, with multi-dimension moves,
 //! delete actions, several start states, private actions and acyclic calls,
-//! owned lists changed by key, `append`, `remove` and `for each`, branches
-//! and failures, are checked by the Rust checker and, when `ENTIA_REF` names the
+//! owned lists changed by key, `append`, `remove` and `for each`, and branches
+//! are checked by the Rust checker and, when `ENTIA_REF` names the
 //! Lean reference program (`proofs/.lake/build/bin/entia-ref`), by the Lean
 //! checker too; the results must be identical. `scripts/check.sh` sets
 //! `ENTIA_REF`. Without it, only implementation-independent properties of
@@ -137,7 +137,7 @@ impl Rng {
     }
 
     /// The body of a `for each` over list `l`: filter moves of line
-    /// dimensions not yet moved on this path, `if` and `fail`.
+    /// dimensions not yet moved on this path, and `if`.
     fn each_body(
         &mut self,
         shape: &Shape,
@@ -162,7 +162,6 @@ impl Rng {
                     });
                     free.retain(|d| then.contains(d) && otherwise.contains(d));
                 }
-                1 if depth < 2 => out.push(Stmt::Fail("F".into())),
                 _ if !free.is_empty() => {
                     let dim = self.take(free);
                     let size = shape.lists[l][dim];
@@ -201,7 +200,6 @@ impl Rng {
                     free.lists
                         .retain(|l| then.lists.contains(l) && otherwise.lists.contains(l));
                 }
-                2 if depth < 2 => out.push(Stmt::Fail("F".into())),
                 3..=5 if !free.lists.is_empty() => {
                     let l = self.take(&mut free.lists);
                     let mut dims: Vec<usize> = (0..shape.lists[l].len()).collect();
@@ -452,7 +450,7 @@ enum ListOp<'a> {
 }
 
 /// The changes of a body in `state`, calls pasted in; `None` when a callee's
-/// guard is false or the run reaches `fail`.
+/// guard is false.
 fn collect<'a>(
     e: &'a AggregateDecl,
     lists: &Lists,
@@ -501,13 +499,12 @@ fn collect<'a>(
                 };
                 collect(e, lists, branch, state, moves, ops)?;
             }
-            Stmt::Fail(_) => return None,
         }
     }
     Some(())
 }
 
-/// One line through a `for each` body: its new states, or `None` on `fail`.
+/// One line through a `for each` body: its new states.
 fn map_line(
     lists: &Lists,
     l: usize,
@@ -535,7 +532,6 @@ fn map_line(
                 };
                 map_line(lists, l, branch, state, before, after)?;
             }
-            Stmt::Fail(_) => return None,
             other => panic!("generated {other:?} inside for each"),
         }
     }
@@ -845,7 +841,6 @@ fn rust_and_reference_checkers_agree() {
         all(&|s| matches!(s, Stmt::Remove(_))),
         all(&|s| matches!(s, Stmt::ForEach { .. })),
         all(&|s| matches!(s, Stmt::If { .. })),
-        all(&|s| matches!(s, Stmt::Fail(_))),
     ];
     assert!(seen.iter().all(|&n| n > 50), "{seen:?}");
     let Ok(reference) = std::env::var("ENTIA_REF") else {

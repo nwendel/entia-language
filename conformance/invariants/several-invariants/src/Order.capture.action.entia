@@ -1,3 +1,7 @@
-action Order.capture() when lifecycle is Confirmed {
+action Order.capture() {
+    requires {
+        isConfirmed: lifecycle is Confirmed
+    }
+
     payment: Unpaid -> Captured
 }

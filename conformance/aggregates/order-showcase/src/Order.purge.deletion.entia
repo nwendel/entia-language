@@ -1,5 +1,5 @@
 deletion Order.purge() {
     requires {
-        allowed: lifecycle is Cancelled and payment is Unpaid | Refunded
+        allowed: lifecycle is Cancelled and payment is Unpaid or Refunded
     }
 }

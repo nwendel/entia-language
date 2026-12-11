@@ -3,7 +3,7 @@
 // reappear; the real system must accept it and the rule `reservedWithinStock`
 // is then false. Rules over physical reality need an "oversold" state, not
 // a failure. Written here the naive way, which is wrong:
-action StockItem.adjust(counted: Int, reason: String) fails InvalidQuantity | StockBelowReserved {
+action StockItem.adjust(counted: Int, reason: String) {
     if counted < 0 {
         fail InvalidQuantity { quantity := counted }
     } else if counted < reserved {

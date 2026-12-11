@@ -1,3 +1,7 @@
-action Task.approve() when lifecycle is Open and lifecycle is Done {
+action Task.approve() {
+    requires {
+        allowed: lifecycle is Open and lifecycle is Done
+    }
+
     review: Pending -> Approved
 }

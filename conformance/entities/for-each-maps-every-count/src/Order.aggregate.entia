@@ -11,7 +11,7 @@ aggregate Order {
     }
 
     invariants {
-        closedOut: fulfillment is Shipped implies no lines.status is Open | Picked
+        closedOut: fulfillment is Shipped implies no lines.status is Open or Picked
         cancelledStays: lifecycle is Draft implies no lines.status is Shipped
     }
 }

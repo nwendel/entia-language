@@ -1,3 +1,7 @@
-action Order.refund() when lifecycle is Cancelled {
+action Order.refund() {
+    requires {
+        isCancelled: lifecycle is Cancelled
+    }
+
     payment: Captured -> Refunded
 }

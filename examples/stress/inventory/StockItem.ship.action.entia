@@ -1,5 +1,5 @@
 // Goods leave the building: both counters go down together.
-action StockItem.ship(quantity: Int) fails InvalidQuantity {
+action StockItem.ship(quantity: Int) {
     if quantity <= 0 or quantity > reserved {
         fail InvalidQuantity { quantity := quantity }
     }

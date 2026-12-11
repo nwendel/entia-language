@@ -1053,52 +1053,10 @@ impl Parser<'_> {
         self.expect(TokenKind::Dot, "`.`");
         self.expect_name(NameClass::Lower);
         self.params();
-        let mut guard = false;
-        let mut fails = false;
-        loop {
-            if self.failed() {
-                break;
-            }
-            let Some(token) = self.peek().cloned() else {
-                break;
-            };
-            match token.kind {
-                TokenKind::Keyword(Keyword::Requires | Keyword::Where) => {
-                    self.not_supported("action clause");
-                    self.start_node(SyntaxKind::UnsupportedClause);
-                    self.bump();
-                    self.skip_clause();
-                    self.finish_node();
-                }
-                // `fails A | B` (SPEC.md §7.15.3): a marker, not a keyword.
-                TokenKind::LowerName if !guard && !fails && token.text == "fails" => {
-                    self.start_node(SyntaxKind::FailsClause);
-                    self.bump();
-                    self.expect_name(NameClass::Upper);
-                    while self.at(TokenKind::Pipe) {
-                        self.bump();
-                        self.expect_name(NameClass::Upper);
-                    }
-                    self.finish_node();
-                    fails = true;
-                }
-                TokenKind::Keyword(Keyword::When) if !guard => {
-                    self.start_node(SyntaxKind::Guard);
-                    self.bump();
-                    expr(self);
-                    self.finish_node();
-                    guard = true;
-                }
-                _ => break,
-            }
-        }
-        if !self.at(TokenKind::LeftBrace) {
-            let expected = match guard {
-                false if !fails => "`{`, `fails`, or `when`",
-                false => "`{` or `when`",
-                true => "`{`",
-            };
-            self.error_unexpected(expected);
+        // An action's rules are a `requires` block at the start of its
+        // body (SPEC.md §7.12.1); nothing follows the parameters but `{`.
+        if !self.failed() && !self.at(TokenKind::LeftBrace) {
+            self.error_unexpected("`{`");
         }
         let failed = self.failed();
         if failed {
@@ -1113,6 +1071,11 @@ impl Parser<'_> {
         }
         if self.peek_kind() == Some(TokenKind::LeftBrace) {
             self.bump();
+            // An optional `requires { name: condition }` block first
+            // (SPEC.md §7.12.1), then the changes.
+            if self.at_keyword(Keyword::Requires) {
+                self.member(deletion_member);
+            }
             self.list(change_member);
             if self.peek_kind() == Some(TokenKind::RightBrace) {
                 self.bump();
@@ -1320,28 +1283,6 @@ impl Parser<'_> {
         }
         self.expect(TokenKind::RightParen, "`,` or `)`");
         self.finish_node();
-    }
-
-    /// Skips an unsupported action clause up to the next `{`, `when`,
-    /// `requires` or `where` at depth 0 (SPEC.md §9).
-    fn skip_clause(&mut self) {
-        let mut depth = 0usize;
-        while let Some(token) = self.peek() {
-            let stop = matches!(
-                token.kind,
-                TokenKind::LeftBrace
-                    | TokenKind::Keyword(Keyword::When | Keyword::Requires | Keyword::Where)
-            );
-            if depth == 0 && stop {
-                return;
-            }
-            match token.kind {
-                TokenKind::LeftParen => depth += 1,
-                TokenKind::RightParen => depth = depth.saturating_sub(1),
-                _ => {}
-            }
-            self.bump();
-        }
     }
 
     /// `command name() { members }` (SPEC.md §7.16). Parameters are
@@ -1813,7 +1754,9 @@ fn state_set(p: &mut Parser<'_>) {
     }
     p.start_node(SyntaxKind::StateSet);
     p.expect_name(NameClass::Upper);
-    while p.at(TokenKind::Pipe) {
+    // `Draft or Confirmed` (SPEC.md §7.12): `or` before a state name
+    // continues the list; `or` before anything else is the operator.
+    while p.at_keyword(Keyword::Or) && p.nth_kind(1) == Some(TokenKind::UpperName) {
         p.bump();
         p.expect_name(NameClass::Upper);
     }
@@ -1845,7 +1788,6 @@ fn change_member(p: &mut Parser<'_>) -> SyntaxKind {
         _ if lower && text == "for" && p.nth_token(1).is_some_and(|t| t.text == "each") => {
             for_each(p)
         }
-        _ if lower && text == "fail" && second.is_some_and(is_name) => fail_member(p),
         _ if at_field(p) => move_member(p),
         Some(TokenKind::LowerName)
             if matches!(second, Some(TokenKind::ColonEquals | TokenKind::Equals)) =>
@@ -1912,7 +1854,7 @@ fn change_member(p: &mut Parser<'_>) -> SyntaxKind {
         _ => {
             p.error_unexpected(
                 "a move `dimension: From -> To`, `field := param`, `field.append(param)`, \
-                 a call `name(param)`, `if`, `for each`, or `fail`",
+                 a call `name(param)`, `if`, or `for each`",
             );
             SyntaxKind::Error
         }
@@ -2054,35 +1996,6 @@ fn for_each(p: &mut Parser<'_>) -> SyntaxKind {
     SyntaxKind::ForEach
 }
 
-/// `fail Name [{ field := value }]` (SPEC.md §7.15.2).
-fn fail_member(p: &mut Parser<'_>) -> SyntaxKind {
-    p.bump(); // fail
-    p.expect_name(NameClass::Upper);
-    if p.at(TokenKind::LeftBrace) {
-        p.start_node(SyntaxKind::Supplies);
-        p.bump();
-        p.list(payload_field);
-        p.close_brace();
-        p.finish_node();
-    }
-    SyntaxKind::Fail
-}
-
-fn payload_field(p: &mut Parser<'_>) -> SyntaxKind {
-    if !at_fill(p) {
-        p.error_unexpected("a field `name := param` or `name := line.field`");
-        return SyntaxKind::Error;
-    }
-    p.expect_name(NameClass::Lower);
-    p.expect_fill();
-    p.expect_name(NameClass::Lower);
-    if p.at(TokenKind::Dot) {
-        p.bump();
-        p.expect_name(NameClass::Lower);
-    }
-    SyntaxKind::PayloadField
-}
-
 /// `name(arg, ...)`: a call of a private action (SPEC.md §7.13.2). A
 /// trailing comma is allowed, as in a parameter list.
 fn call(p: &mut Parser<'_>) -> SyntaxKind {
@@ -2188,16 +2101,6 @@ fn new_member(p: &mut Parser<'_>) -> SyntaxKind {
         .with_found("call in constructor");
         p.push(diagnostic);
         return call(p);
-    }
-    if p.at_marker("fail") && p.nth_kind(1).is_some_and(is_name) {
-        // Reserved (SPEC.md §7.15.2).
-        let span = p.current_span();
-        p.reserved(
-            span,
-            "statement in a constructor",
-            "`fail` in a constructor is not supported yet",
-        );
-        return fail_member(p);
     }
     if !at_fill(p) {
         p.error_unexpected("a field `name := param` or a start state `dimension: State`");
@@ -3239,7 +3142,7 @@ mod tests {
         );
         assert_eq!(
             codes("action T.a() where x and y requires z when s is A { }"),
-            [("E0900", 1, 14), ("E0900", 1, 28)]
+            [("E0100", 1, 14)]
         );
     }
 
@@ -3266,14 +3169,23 @@ mod tests {
 
     #[test]
     fn actions() {
-        let text = "action Order.confirm(by: User, n: List<Int>,) when s is A {\n    s: A | B -> C { f := by }\n    t: X -> Y\n    n := m\n    lines.append(line)\n}\n";
+        let text = "action Order.confirm(by: User, n: List<Int>,) {\n    requires {\n        isA: s is A\n    }\n\n    s: A or B -> C { f := by }\n    t: X -> Y\n    n := m\n    lines.append(line)\n}\n";
         let (root, diagnostics) = parse_text(text);
         assert!(diagnostics.is_empty(), "{diagnostics:?}");
         assert_eq!(root.text().to_string(), text);
         let kinds: Vec<SyntaxKind> = root.descendants().map(|n| n.kind()).collect();
         use SyntaxKind::*;
         for kind in [
-            ActionDecl, ParamList, Param, Guard, Move, Supplies, FieldInit, Assign, ListEdit,
+            ActionDecl,
+            ParamList,
+            Param,
+            Requires,
+            RequiresRule,
+            Move,
+            Supplies,
+            FieldInit,
+            Assign,
+            ListEdit,
         ] {
             assert!(kinds.contains(&kind), "{kind:?}");
         }

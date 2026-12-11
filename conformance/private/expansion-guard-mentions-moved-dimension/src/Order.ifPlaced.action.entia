@@ -1,3 +1,7 @@
-private action Order.ifPlaced(text: String) when lifecycle is Placed {
+private action Order.ifPlaced(text: String) {
+    requires {
+        isPlaced: lifecycle is Placed
+    }
+
     note := text
 }

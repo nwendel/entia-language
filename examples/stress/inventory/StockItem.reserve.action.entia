@@ -5,7 +5,11 @@
 // That is a local proof obligation, not something the state-graph BFS sees.
 // GAP G13: `OutOfStock` is only known by trying (SPEC 7.15.1). The client
 // cannot grey out "Buy" for an empty shelf from the action's contract.
-action StockItem.reserve(quantity: Int) fails InvalidQuantity | OutOfStock when status is Active {
+action StockItem.reserve(quantity: Int) {
+    requires {
+        isActive: status is Active
+    }
+
     if quantity <= 0 {
         fail InvalidQuantity { quantity := quantity }
     } else if available < quantity {

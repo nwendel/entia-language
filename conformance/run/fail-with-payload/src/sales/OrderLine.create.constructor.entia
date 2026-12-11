@@ -1,6 +1,0 @@
-constructor OrderLine.create(lineId: String, quantity: Int) {
-    return OrderLine {
-        lineId := lineId
-        quantity := quantity
-    }
-}

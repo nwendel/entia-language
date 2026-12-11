@@ -1,3 +1,7 @@
-action Order.addLine(line: OrderLine) when lifecycle is Draft {
+action Order.addLine(line: OrderLine) {
+    requires {
+        isDraft: lifecycle is Draft
+    }
+
     lines.append(line)
 }

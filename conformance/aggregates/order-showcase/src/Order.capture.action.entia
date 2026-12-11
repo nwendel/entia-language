@@ -1,4 +1,8 @@
-action Order.capture(at: Instant) when lifecycle is Placed | Confirmed {
+action Order.capture(at: Instant) {
+    requires {
+        isPlacedOrConfirmed: lifecycle is Placed or Confirmed
+    }
+
     payment: Unpaid -> Captured {
         capturedAt := at
     }

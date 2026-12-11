@@ -1,4 +1,8 @@
-action Order.ship() when lifecycle is Confirmed and no lines.status is Open {
+action Order.ship() {
+    requires {
+        allowed: lifecycle is Confirmed and no lines.status is Open
+    }
+
     for each line in lines {
         line.status: Picked -> Shipped
     }

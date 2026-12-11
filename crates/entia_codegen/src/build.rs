@@ -4,7 +4,7 @@ use crate::runtime::{self as rt, count_loop};
 use entia_check::core::{Dimension, Field, TagExpr, Ty};
 use entia_check::run::{
     Action, Aggregate, ArithOp, Create, Expr, Fill, FnStmt, Function as RunFunction, Lit, OrderOp,
-    Payload, Program, Step, Stmt, Val, readable_type_name,
+    Program, Step, Stmt, Val, readable_type_name,
 };
 use std::collections::HashMap;
 use wasm_encoder::{
@@ -296,7 +296,6 @@ impl<'m> MoveOf<'m> {
 
 struct ActionCx<'a> {
     aggregate: &'a Aggregate,
-    params: &'a [Field],
     /// The local of parameter 0.
     param_base: u32,
     returns: Returns,
@@ -1199,7 +1198,6 @@ impl Gen<'_> {
         f.ops([I::LocalGet(0), I::LocalSet(cur)]);
         let cx = ActionCx {
             aggregate,
-            params: &action.params,
             param_base: 1,
             returns: if action.delete {
                 Returns::Flag
@@ -1887,35 +1885,6 @@ impl Gen<'_> {
                     self.stmts(f, cx, otherwise, entity);
                 }
                 f.op(I::End);
-            }
-            Stmt::Fail { name, payload } => {
-                let buf = f.local(rf(BUF));
-                f.ops([I::Call(rt::BUF_NEW), I::LocalSet(buf)]);
-                self.put(f, buf, &format!("\"name\":\"{name}\""));
-                for (k, (field, value)) in payload.iter().enumerate() {
-                    let open = if k == 0 { ",\"fields\":{" } else { "," };
-                    self.put(f, buf, &format!("{open}\"{field}\":"));
-                    f.get(buf);
-                    let ty = match value {
-                        Payload::Param(p) => {
-                            f.op(I::LocalGet(Self::param(cx, *p)));
-                            cx.params[*p].ty.clone()
-                        }
-                        Payload::Entity(field) => {
-                            let entity = entity.expect("a loop entity");
-                            f.get(entity.old);
-                            f.op(get(entity.shape.ty, entity.shape.field_slot(*field)));
-                            entity.shape.fields[*field].ty.clone()
-                        }
-                    };
-                    f.op(I::Call(self.json_fn(&ty)));
-                }
-                if !payload.is_empty() {
-                    self.put(f, buf, "}");
-                }
-                f.get(buf);
-                f.op(I::GlobalSet(FAIL));
-                Self::fail_return(f, cx);
             }
         }
     }

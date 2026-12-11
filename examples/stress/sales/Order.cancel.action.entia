@@ -4,8 +4,8 @@
 // first, in an earlier transaction; a real model needs a CancelRequested
 // state for the window in between.
 action Order.cancel(reason: CancelReason, at: Instant)
-    when payment is Unpaid | Voided
+    when payment is Unpaid or Voided
 {
-    lifecycle: Draft | Placed | Confirmed -> Cancelled { reason := reason, cancelledAt := at }
+    lifecycle: Draft or Placed or Confirmed -> Cancelled { reason := reason, cancelledAt := at }
     releaseLines()
 }

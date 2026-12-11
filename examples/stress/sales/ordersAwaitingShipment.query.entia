@@ -7,7 +7,7 @@ query ordersAwaitingShipment(olderThan: Duration, page: Page) -> Paged<AwaitingR
     from Order as order
     where order.lifecycle is Confirmed
       and order.payment is Captured
-      and order.fulfillment is Reserved | PartiallyShipped
+      and order.fulfillment is Reserved or PartiallyShipped
       and order.lifecycle.confirmedAt < now() - olderThan
     order by order.lifecycle.confirmedAt
     select AwaitingRow {
