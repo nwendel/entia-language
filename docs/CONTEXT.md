@@ -1283,8 +1283,7 @@ settled.
 - **`Identity<OrderLine>` is its own type** (Niklas, decided on a card): a
   plain `String` or a `Identity<Customer>` does not fit where a
   `Identity<OrderLine>` is expected, so ids of different entities cannot be mixed
-  up. **Open** (mechanics, with the entity work): how key fields and
-  references are typed, and how a literal or outside text becomes a key.
+  up. Built as I1 (2026-12-11), see "Identity as built (I1)" below.
 - **What may be a key** (Niklas, confirmed): `String`, `Int`, `Date`, or a
   value made only of those, as decided 2026-12-08. An `Option` of such a
   type may be part of a compound key (`none` equals `none`), but the key
@@ -1300,7 +1299,30 @@ settled.
 - Values with type parameters (`value Pair<Left: Value, Right: Value>`): follows
   naturally, not asked for yet. A value can hold only values; to pair a
   value with an entity, hold the entity's `Identity<...>`.
-- The `Identity` mechanics above, and the name `Plain`.
+- The name `Plain`.
+
+**Identity as built (I1, 2026-12-11)** — Niklas: "yes Identity<T :
+Entity>"; the type stays `intrinsic type Identity<Item: Entity>` in
+`standard`. Claude's picks (mechanics, SPEC §7.14.9):
+
+- `Identity<OrderLine>` is a type of its own over its **base**, the type
+  of the entity's `identity` field. It fits wherever the base fits, like a
+  refinement (written in a text, passed to a `String` parameter, `line =
+  "L1"`), but nothing of the base becomes one: a `String` parameter, `let`
+  or function result where an identity is expected is `E0226`, and two
+  identities of different entities never mix, whatever their bases.
+- Identities come from a literal written where one is expected
+  (`order.pick("L1")`), from a parameter, and from a command argument (read
+  as the base; an `Int` identity that is not a number is `BrokenInvariant`
+  `"Identity"`, like `Order/x`).
+- At run time it is its base; Core and the run form never see it.
+  `Identity<Order>` (aggregate ids, `Order/1`) was already its own type.
+- Magic, flagged: the compiler knows what `Identity<E>` holds (the type of
+  `E`'s `identity` field). That cannot be written in Entia today, as for
+  `List` and `Option`; it would need a way to name "the type of the field
+  marked `identity`" in a declaration.
+- Lean: `proofs/Entia/Core/Identity.lean` (fitting never changes what
+  runs; nothing becomes an identity it was not already).
 
 **X6 as built (2026-12-09)** — Claude's picks where Niklas had not
 chosen; each is cheap to change:

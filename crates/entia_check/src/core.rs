@@ -40,6 +40,14 @@ pub enum Ty {
     },
     /// A choice (SPEC.md §7.29): one of its cases.
     Choice(std::string::String),
+    /// `Identity<OrderLine>`, the identity of an entity (SPEC.md §7.14.9):
+    /// a type of its own over the type of the entity's `identity` field.
+    /// Like a refinement, only the checker and the proofs see it; Core and
+    /// the run form have the base.
+    Identity {
+        entity: std::string::String,
+        base: Box<Ty>,
+    },
 }
 
 impl Ty {
@@ -47,7 +55,7 @@ impl Ty {
     /// program has when it runs (SPEC.md §7.23.6).
     pub fn erased(&self) -> Ty {
         match self {
-            Ty::Refined { base, .. } => base.erased(),
+            Ty::Refined { base, .. } | Ty::Identity { base, .. } => base.erased(),
             Ty::List(inner) => Ty::List(Box::new(inner.erased())),
             Ty::Option(inner) => Ty::Option(Box::new(inner.erased())),
             other => other.clone(),
@@ -58,7 +66,7 @@ impl Ty {
     /// `PositiveInt`, `Money` for a refinement of `Money`.
     pub fn plain(&self) -> &Ty {
         match self {
-            Ty::Refined { base, .. } => base.plain(),
+            Ty::Refined { base, .. } | Ty::Identity { base, .. } => base.plain(),
             other => other,
         }
     }

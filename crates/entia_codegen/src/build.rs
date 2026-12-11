@@ -544,7 +544,9 @@ impl Gen<'_> {
     /// The WebAssembly type that holds a value of an Entia type.
     fn rep(&mut self, ty: &Ty) -> ValType {
         match ty {
-            Ty::Refined { .. } => unreachable!("the run form has no refinements (SPEC.md §7.23.6)"),
+            Ty::Refined { .. } | Ty::Identity { .. } => {
+                unreachable!("the run form has no refinements or identities (SPEC.md §7.23.6)")
+            }
             Ty::Bool => ValType::I32,
             Ty::Int | Ty::AggregateRef(_) => ValType::I64,
             Ty::Decimal | Ty::String | Ty::Date | Ty::Instant => rf(BYTES),
@@ -890,7 +892,9 @@ impl Gen<'_> {
     fn json(&mut self, ty: &Ty) -> Fb {
         let mut f = Fb::new(2);
         match ty {
-            Ty::Refined { .. } => unreachable!("the run form has no refinements (SPEC.md §7.23.6)"),
+            Ty::Refined { .. } | Ty::Identity { .. } => {
+                unreachable!("the run form has no refinements or identities (SPEC.md §7.23.6)")
+            }
             // `{"Case": value}` (SPEC.md §7.29.6).
             Ty::Choice(name) => {
                 let choice = self.choice_index(name);
@@ -984,7 +988,9 @@ impl Gen<'_> {
     fn eq(&mut self, ty: &Ty) -> Fb {
         let mut f = Fb::new(2);
         match ty {
-            Ty::Refined { .. } => unreachable!("the run form has no refinements (SPEC.md §7.23.6)"),
+            Ty::Refined { .. } | Ty::Identity { .. } => {
+                unreachable!("the run form has no refinements or identities (SPEC.md §7.23.6)")
+            }
             // The same case, and equal values (SPEC.md §7.29.6).
             Ty::Choice(name) => {
                 let choice = self.choice_index(name);
@@ -2140,7 +2146,9 @@ impl Gen<'_> {
     /// where nothing reads it.
     fn placeholder(&self, ty: &Ty) -> Expr {
         match ty {
-            Ty::Refined { .. } => unreachable!("the run form has no refinements (SPEC.md §7.23.6)"),
+            Ty::Refined { .. } | Ty::Identity { .. } => {
+                unreachable!("the run form has no refinements or identities (SPEC.md §7.23.6)")
+            }
             Ty::Bool => Expr::Bool(false),
             Ty::Int | Ty::AggregateRef(_) => Expr::Int(0),
             Ty::Decimal => Expr::Dec("0".to_string()),
@@ -3265,6 +3273,7 @@ impl Gen<'_> {
             // An id that is not one breaks `Identity` (SPEC.md §7.28.7).
             let invariant = match ty.plain() {
                 Ty::AggregateRef(_) => "Identity".to_string(),
+                _ if matches!(ty, Ty::Identity { .. }) => "Identity".to_string(),
                 plain => readable_type_name(plain),
             };
             entry(self, &mut f, &invariant);

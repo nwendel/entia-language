@@ -15,3 +15,4 @@ import Entia.Text.Int
 import Entia.Core.Effects
 import Entia.Core.Types
 import Entia.Core.Combination
+import Entia.Core.Identity

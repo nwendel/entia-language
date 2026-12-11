@@ -1,0 +1,60 @@
+{
+  "milestone": "I1",
+  "spec": [
+    "7.14.9",
+    "7.26.6",
+    "7.30.2"
+  ],
+  "description": "An identity comes from a command argument, a parameter or a literal written where one is expected (`order.pick(\"L1\")`, `return \"L1\"`). It fits where its base does: a `String` let, a text with names, `=` with a literal. A text that is not an `Int` for an `Identity<Parcel>` whose identity is an `Int` breaks `Identity` at the boundary.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "pickLine",
+      "arguments": [
+        "Order/1",
+        "L1"
+      ],
+      "stdout": "picked L1, L1\nline L1\nthe first line\n",
+      "external": false
+    },
+    {
+      "command": "pickLine",
+      "arguments": [
+        "Order/2",
+        "L2"
+      ],
+      "stdout": "picked L2, L2\nline L2\nand L1 too\n",
+      "external": false
+    },
+    {
+      "command": "pickLine",
+      "arguments": [
+        "Order/1",
+        "L9"
+      ],
+      "stdout": "{ \"command\": \"pickLine\", \"result\": \"failed\", \"failure\": { \"name\": \"NotFound\", \"fields\": { \"key\": \"L9\" } } }\n",
+      "exit": 1,
+      "external": false
+    },
+    {
+      "command": "sendParcel",
+      "arguments": [
+        "Order/1",
+        "7"
+      ],
+      "stdout": "sent parcel 7\n",
+      "external": false
+    },
+    {
+      "command": "sendParcel",
+      "arguments": [
+        "Order/1",
+        "abc"
+      ],
+      "stdout": "{ \"command\": \"sendParcel\", \"result\": \"failed\", \"failure\": { \"name\": \"BrokenInvariant\", \"broken\": [ { \"parameter\": \"parcel\", \"type\": \"Identity<Parcel>\", \"invariant\": \"Identity\" } ] } }\n",
+      "exit": 1,
+      "external": false
+    }
+  ]
+}

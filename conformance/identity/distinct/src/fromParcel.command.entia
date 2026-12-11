@@ -1,0 +1,9 @@
+command fromParcel(id: Identity<Order>, parcel: Identity<Parcel>, line: Identity<OrderLine>) {
+    uses {
+        MemoryDb
+    }
+
+    let order := MemoryDb.get(id)
+    order.pick(parcel)
+    let same: Bool := line = parcel
+}

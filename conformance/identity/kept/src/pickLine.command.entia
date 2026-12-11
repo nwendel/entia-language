@@ -1,0 +1,19 @@
+command pickLine(id: Identity<Order>, line: Identity<OrderLine>) {
+    uses {
+        Console
+        FileDb
+    }
+
+    let order := FileDb.get(id)
+    order.pick(line)
+    let text: String := line
+    Console.write("picked {line}, {text}")
+    Console.write(describe(line))
+    if isFirst(line) {
+        Console.write("the first line")
+    }
+    if line = "L2" {
+        order.pick("L1")
+        Console.write("and L1 too")
+    }
+}

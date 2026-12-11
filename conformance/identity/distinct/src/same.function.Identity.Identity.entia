@@ -1,0 +1,3 @@
+function same(line: Identity<OrderLine>, parcel: Identity<Parcel>): Bool {
+    return line <> parcel
+}

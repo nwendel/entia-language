@@ -496,7 +496,7 @@ impl Gen<'_> {
                 self.read_members(f, false, index);
                 f.op(I::StructNew(self.entities[index].ty));
             }
-            Ty::Aggregate(_) | Ty::Refined { .. } => {
+            Ty::Aggregate(_) | Ty::Refined { .. } | Ty::Identity { .. } => {
                 unreachable!("not a field of an aggregate: {ty:?}")
             }
         }

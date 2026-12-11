@@ -370,6 +370,7 @@ impl Program {
 pub fn readable_type_name(ty: &Ty) -> String {
     match ty {
         Ty::Refined { name, .. } => name.clone(),
+        Ty::Identity { entity, .. } => format!("Identity<{entity}>"),
         Ty::Int => "Int".to_string(),
         Ty::String => "String".to_string(),
         Ty::Bool => "Bool".to_string(),

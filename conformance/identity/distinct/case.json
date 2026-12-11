@@ -1,0 +1,18 @@
+{
+  "milestone": "I1",
+  "spec": [
+    "7.14.9",
+    "7.23.3",
+    "7.23.4"
+  ],
+  "description": "`Identity<OrderLine>` is a type of its own: a `String` parameter, a text with names or a function's `String` does not become one, and the identity of another entity (`Identity<Parcel>`, also a `String` underneath) is neither given where it is expected nor compared with it.",
+  "verdict": "rejected",
+  "diagnostics": [
+    { "code": "E0226", "file": "fromParcel.command.entia", "line": 7, "column": 16 },
+    { "code": "E0226", "file": "fromParcel.command.entia", "line": 8, "column": 30 },
+    { "code": "E0226", "file": "fromText.command.entia", "line": 7, "column": 16 },
+    { "code": "E0226", "file": "fromText.command.entia", "line": 8, "column": 16 },
+    { "code": "E0226", "file": "make.function.String.entia", "line": 2, "column": 12 },
+    { "code": "E0226", "file": "same.function.Identity.Identity.entia", "line": 2, "column": 20 }
+  ]
+}

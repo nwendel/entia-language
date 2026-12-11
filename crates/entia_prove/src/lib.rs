@@ -295,7 +295,7 @@ impl<'p> Unit<'p> {
                         .collect(),
                 )
             }
-            Ty::Refined { base, .. } => self.any(base, name, show),
+            Ty::Refined { base, .. } | Ty::Identity { base, .. } => self.any(base, name, show),
             Ty::Choice(choice) => {
                 let cases = self.choice(choice).cases.clone();
                 let tag = format!("{name} case");
@@ -344,6 +344,7 @@ impl<'p> Unit<'p> {
     /// rules of the refinements (SPEC.md §7.23.5).
     fn valid(&mut self, ty: &Ty, sym: &Sym, out: &mut Vec<String>) {
         match (ty, sym) {
+            (Ty::Identity { base, .. }, _) => self.valid(base, sym, out),
             (Ty::Refined { name, base }, _) => {
                 self.valid(base, sym, out);
                 let index = self.refinement_index(name);

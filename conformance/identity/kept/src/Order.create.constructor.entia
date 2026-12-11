@@ -1,0 +1,7 @@
+constructor Order.create(number: String, lines: List<OrderLine>, parcels: List<Parcel>) {
+    return Order {
+        number := number
+        lines := lines
+        parcels := parcels
+    }
+}

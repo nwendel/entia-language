@@ -1,0 +1,9 @@
+command fromText(id: Identity<Order>, text: String) {
+    uses {
+        MemoryDb
+    }
+
+    let order := MemoryDb.get(id)
+    order.pick(text)
+    order.pick("{text}")
+}

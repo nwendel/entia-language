@@ -1,0 +1,3 @@
+action Order.send(parcel: Identity<Parcel>) {
+    parcels[parcel].status: Waiting -> Sent
+}

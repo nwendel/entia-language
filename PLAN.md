@@ -467,8 +467,12 @@ yet; one milestone each:
       use picked (intrinsic, written in Entia, or written once for a
       shape). Front end only, no new Lean obligation. Every case, example
       and test got exact entries.
-- [ ] X9 `Identity<Item>` as its own type, with the entity work (parked by
-      Niklas 2026-12-09).
+- [x] X9 / I1 `Identity<Item>` as its own type (parked 2026-12-09, built
+      2026-12-11; SPEC §7.14.9, CONTEXT "Identity as built (I1)"):
+      `Identity<OrderLine>` fits where its base fits, nothing of the base
+      becomes one except a literal, identities of different entities never
+      mix; erased before Core; `conformance/identity`; Lean
+      `Entia/Core/Identity.lean`.
 - [x] D1 Creating and deleting move out of actions (decided and built
       2026-12-09; SPEC §7.25, CONTEXT "Constructors", "Deleting is a
       database effect", "Moving entities"). Built: `constructor X.y(...)
@@ -666,8 +670,7 @@ yet; one milestone each:
   - [ ] Full function statements and expressions in actions (`let`,
         `if` on data, calls, expressions in `requires`): Claude's pick,
         not built.
-  - [ ] Distinct `Identity<T>` types in functions and commands: today an
-        `Identity<OrderLine>` there is its identity field's type.
+  - [x] Distinct `Identity<T>` types in functions and commands (I1).
   - [ ] `order.id` (a stored aggregate's `Identity<Order>`) is built
         with FileDb, not here.
   - [ ] Lean `Fail`/`Payload` (run form and Core v3 lowering) are no

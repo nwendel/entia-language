@@ -638,8 +638,17 @@ impl<'a> Checker<'a> {
 
     /// An entity may be named only as the element of an owned list or in
     /// an action parameter (SPEC.md §7.14.1). `direct`: it may be named
-    /// here; `in_list`: a `List` of it may be.
-    pub(crate) fn line_type_use(&mut self, path: &str, ty: &TypeRef, direct: bool, in_list: bool) {
+    /// here; `in_list`: a `List` of it may be; `identities`: an
+    /// `Identity<Entity>` may be, at any depth (a function or a command,
+    /// SPEC.md §7.14.9).
+    pub(crate) fn line_type_use(
+        &mut self,
+        path: &str,
+        ty: &TypeRef,
+        direct: bool,
+        in_list: bool,
+        identities: bool,
+    ) {
         if !direct && ty.args.is_none() && self.line_decl(&ty.name.text).is_some() {
             self.report(
                 Diagnostic::new(
@@ -659,12 +668,13 @@ impl<'a> Checker<'a> {
         for arg in ty.args.iter().flatten() {
             // `Identity<OrderLine>` names an entity where the entity itself
             // may be named (SPEC.md §7.14.1).
-            let identity = ty.name.text == "Identity" && direct;
+            let identity = ty.name.text == "Identity" && (direct || identities);
             self.line_type_use(
                 path,
                 arg,
                 identity || in_list && ty.name.text == "List",
                 false,
+                identities,
             );
         }
     }
@@ -946,7 +956,7 @@ impl<'a> Checker<'a> {
             ));
         }
         self.type_ref(path, &field.ty);
-        self.line_type_use(path, &field.ty, false, aggregate && top_level);
+        self.line_type_use(path, &field.ty, false, aggregate && top_level, false);
     }
 
     /// A refinement (SPEC.md §7.23.1): no fields of its own, and a base

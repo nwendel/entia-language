@@ -1,4 +1,6 @@
 /// The identity of an aggregate or an entity: `Order/1` for an aggregate in a
-/// store, the value of its `identity` field for an entity (`"L1"`).
+/// store, the value of its `identity` field for an entity (`"L1"`). A type of
+/// its own: it fits where that value's type fits, but a `String` never becomes
+/// an `Identity<OrderLine>`, and identities of different entities never mix.
 intrinsic type Identity<Item: Entity> {
 }

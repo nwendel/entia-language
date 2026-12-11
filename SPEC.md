@@ -1194,6 +1194,40 @@ its message names the invariant with the list (`lines.shippedMeansPaid`),
 and its path and `found` are the aggregate's (§7.8.1). An entity that no
 aggregate owns is not checked. **[Lean]**
 
+7.14.9 **`Identity<Entity>` is a type of its own (decided 2026-12-09,
+built 2026-12-11, I1).** `Identity<E>` of an entity `E` is the type of
+`E`'s identity. Its values are those of the type of `E`'s `identity` field,
+its **base** (`String` for `identity lineId: String`), but it is a type of
+its own, in functions, commands and actions alike:
+
+- an identity fits wherever its base fits, as a refinement does
+  (§7.23.3): it is passed to a parameter of its base, named inside a text
+  (§7.30.2), and compared with `=` and `<>` with its base or another
+  identity of the same entity (`line = "L1"`);
+- no expression of its base becomes an identity: a `String` parameter,
+  `let`, function result or text with names where an `Identity<OrderLine>`
+  is expected is `E0226 type-mismatch`, at the expression, also inside a
+  `List` or an `Option`;
+- the identities of two different entities never fit each other and are
+  not compared, whatever their bases (`E0226`, at the expression, or at the
+  right side of `=`, `<>` or a comparison, §7.23.4);
+- an identity comes from a **literal** of its base written where the
+  identity is expected (`order.pick("L1", "Ada")`, as a command without
+  effects passes one, §7.14.3), from a parameter of that type, and, for a
+  command with effects, from its argument (§7.26.6): the text is read as
+  the base, and one that is not (`abc` for an `Int` identity) is a
+  `BrokenInvariant` with `invariant` `"Identity"`.
+
+`Identity<A>` of an aggregate `A` is the id of a stored aggregate
+(§7.28.2), a type of its own already. The standard library declares the
+type as `intrinsic type Identity<Item: Entity>`; what it holds is given
+by the compiler, as for `List` and `Option`. When the program runs an
+identity is its base: Core (§11) and the run form (§11.3) have the base,
+and nothing is checked at run time beyond reading a command's argument.
+That fitting changes nothing that runs, and that no type becomes an
+identity it was not already, is `proofs/Entia/Core/Identity.lean`.
+**[Lean]**
+
 7.15 **Failure (decided 2026-11-30, E5; changed 2026-12-11, A1).** An
 action either **succeeds**, making all its changes as one step, or
 **fails**, making no change at all and returning one failure to its caller
@@ -2600,8 +2634,9 @@ effect-in-function`, at the effect's name: functions are pure.
 
 **Parameters.** A command with effects may have parameters (`command
 play(seed: Int)`); a command without a `uses` block still may not
-(§7.16.1). Each parameter's type is `Int`, `String`, `Bool` or a
-refinement of one of them (§7.23); another type is reserved (`E0900`,
+(§7.16.1). Each parameter's type is `Int`, `String`, `Bool`, a
+refinement of one of them (§7.23), the identity of an entity (§7.14.9) or
+of an aggregate (§7.28.2); another type is reserved (`E0900`,
 construct `command parameter of type T`, at the type). Their values come
 from outside the program (§7.26.6) and are checked there.
 
@@ -3242,8 +3277,9 @@ character.
 command where the string is: a parameter, a `let`, a `var`, the name of a
 `for each`, with what the path tells about it (§7.27.4, §7.29.5). A name
 that is none of these is reported as anywhere else (`E0240`), at the name.
-Its type is `Int`, `String` or `Bool`, or a refinement of one of them,
-or, in a command with effects, an `Identity` of an aggregate (§7.28.2);
+Its type is `Int`, `String` or `Bool`, a refinement of one of them, the
+identity of an entity (§7.14.9, written as its base), or, in a command
+with effects, an `Identity` of an aggregate (§7.28.2);
 another type is `E0226 type-mismatch` at the name.
 
 7.30.3 **The value.** A string with names inside is an expression of type

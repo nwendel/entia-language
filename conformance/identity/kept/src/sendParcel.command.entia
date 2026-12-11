@@ -1,0 +1,10 @@
+command sendParcel(id: Identity<Order>, parcel: Identity<Parcel>) {
+    uses {
+        Console
+        FileDb
+    }
+
+    let order := FileDb.get(id)
+    order.send(parcel)
+    Console.write("sent parcel {parcel}")
+}

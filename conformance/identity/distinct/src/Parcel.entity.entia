@@ -1,0 +1,10 @@
+entity Parcel {
+    identity parcelId: String
+
+    status: state {
+        Waiting {
+        }
+        Sent {
+        }
+    }
+}
