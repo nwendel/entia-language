@@ -252,6 +252,33 @@ impl Gen<'_> {
                     f.op(I::End);
                 }
             }
+            // The `Unidentified<...>` in `source` with its identity (SPEC.md
+            // §7.34.7); not stored.
+            FnStmt::Identify {
+                slot,
+                source,
+                aggregate,
+                identity,
+            } => {
+                let a = self.aggregate_index(aggregate);
+                let (k, key_ty) = self.key_of(a).expect("a generated identity");
+                let shape = self.aggregates[a].clone();
+                let given = f.local(self.rep(&key_ty));
+                self.expr(f, function, lets, identity);
+                f.set(given);
+                self.unless_failed(f, function, lets);
+                for slot_k in 0..shape.slots() {
+                    if slot_k == shape.field_slot(k) {
+                        f.get(given);
+                    } else {
+                        f.get(lets[*source]);
+                        f.op(get(shape.ty, slot_k));
+                    }
+                }
+                f.op(I::StructNew(shape.ty));
+                f.set(lets[*slot]);
+                f.ops([I::I32Const(0), I::LocalSet(self.stored(*slot))]);
+            }
             FnStmt::Store {
                 store,
                 op,

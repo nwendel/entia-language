@@ -501,6 +501,122 @@ impl<'a> Checker<'a> {
     /// `all()` (SPEC.md §7.28.3): the statement and the let's type.
     /// `declared`: the type written, `Some(None)` when it did not resolve.
     #[allow(clippy::too_many_arguments)]
+    /// `let order := withIdentity(unidentified, identity)` (SPEC.md
+    /// §7.34.7): the aggregate the `Unidentified<...>` becomes with the
+    /// identity given. It is not in a store.
+    pub(super) fn identify_let(
+        &mut self,
+        cx: &Cx<'_, 'a>,
+        scope: &Scope<'_>,
+        value: &ValueExpr,
+        declared: Option<Option<Ty>>,
+        slot: usize,
+        var: bool,
+    ) -> (Option<Stmt>, Option<Ty>) {
+        let ValueExprKind::Call { name, args, close } = &value.ungrouped().kind else {
+            unreachable!("a call");
+        };
+        let [given, identity] = args.as_slice() else {
+            self.argument_count(scope.path, &name.text, *close, 2, args.len());
+            for arg in args {
+                self.infer(cx, scope, arg, true);
+            }
+            return (None, declared.flatten());
+        };
+        let Some(Ty::Unidentified(aggregate)) = self.peek(cx, scope, given) else {
+            let found = self.infer(cx, scope, given, false).ty;
+            if let Some(found) = found {
+                self.report(
+                    Diagnostic::new(
+                        Code::TypeMismatch,
+                        scope.path,
+                        given.span,
+                        format!(
+                            "`{}` takes an `Unidentified<...>`, not `{}`",
+                            name.text,
+                            ty_text(&found)
+                        ),
+                    )
+                    .with_expected("an `Unidentified<...>`")
+                    .with_found(format!("`{}`", ty_text(&found))),
+                );
+            }
+            self.infer(cx, scope, identity, true);
+            return (None, declared.flatten());
+        };
+        let ty = Ty::Aggregate(aggregate.clone());
+        let typed = self.infer(cx, scope, given, false);
+        let expected = self
+            .declared_identity(&aggregate)
+            .and_then(|field| self.resolve(&field.ty))
+            .map(|base| match base {
+                identity @ Ty::Identity { .. } => identity,
+                base => Ty::Identity {
+                    entity: aggregate.clone(),
+                    base: Box::new(base),
+                },
+            });
+        let id = match expected {
+            Some(expected) => self.check(cx, scope, identity, &expected).expr,
+            None => None,
+        };
+        let Some(Expr::Let(source)) = typed.expr else {
+            return (None, Some(ty));
+        };
+        if let Some(Some(written)) = &declared
+            && self.identity_of_aggregate(written).as_deref() != Some(aggregate.as_str())
+        {
+            let found = format!("`{}`", ty_text(written));
+            self.type_mismatch(scope, value, &format!("`{aggregate}`"), &found);
+            return (None, Some(written.clone()));
+        }
+        if var {
+            self.reserved_here(
+                scope.path,
+                name.span,
+                "an aggregate is held by a `let` so far, not a `var`".to_string(),
+                "a var of an aggregate",
+            );
+            return (None, Some(ty));
+        }
+        // It becomes one aggregate: not a second, and not one on every
+        // turn of a loop around its `let` (SPEC.md §7.34.4).
+        let again = self.inserted_slots.contains(&source);
+        if again || source < self.loop_floor {
+            let held = scope.lets[source].0;
+            self.report(
+                Diagnostic::new(
+                    Code::InsertedAlready,
+                    scope.path,
+                    given.span,
+                    if again {
+                        format!(
+                            "`{held}` got its identity before; the aggregate it became is the \
+                             one to use"
+                        )
+                    } else {
+                        format!(
+                            "`{held}` is made outside this loop and would get an identity on \
+                             every turn; make it inside the loop"
+                        )
+                    },
+                )
+                .with_found(held.to_string()),
+            );
+            return (None, Some(ty));
+        }
+        if id.is_some() {
+            self.inserted_slots.insert(source);
+        }
+        let stmt = id.map(|identity| Stmt::Identify {
+            slot,
+            source,
+            aggregate,
+            identity,
+        });
+        (stmt, Some(ty))
+    }
+
     pub(super) fn store_let(
         &mut self,
         cx: &Cx<'_, 'a>,

@@ -3845,6 +3845,29 @@ store that remembers what it gave waits for shared state of effects
 `db.json` the aggregate is listed as §7.33.5 says. The host is asked for
 the number with `insert` and the name `Order/number` (§7.33.6).
 
+7.34.7 **`withIdentity`.** `standard` declares
+
+```
+intrinsic function withIdentity<Item: Entity>(unidentified: Unidentified<Item>, identity: Identity<Item>): Item {
+}
+```
+
+in `withIdentity.function.Unidentified.Identity.entia`, imported as
+`function withIdentity(Unidentified, Identity)`. `let order :=
+withIdentity(unidentified, number)` gives the aggregate the
+`Unidentified<Order>` becomes with that identity: the same fields, and the
+identity. It is not in a store: `Store.insert(order)` keeps it as any
+`Order` made with its identity. It is what a store's second `insert` does
+once it has chosen the identity (a store written in Entia will call it),
+and how a program chooses the identity itself for an aggregate a
+constructor left unidentified. It is called as the whole value of a `let`
+in a command with effects. The first argument is a `let` of an
+`Unidentified<...>` and the second fits the `Identity<...>` of its
+aggregate (`E0226`); another number of arguments is `E0230`. The
+`Unidentified<...>` is used up as by `insert` (§7.34.4, `E0289`). Like the
+fields of `Unidentified<Item>`, what the function does is filled in by the
+compiler.
+
 7.34.6 **Not yet.** Other types than `Int`; entities (I7); a parameter or
 a field of type `Unidentified<...>`; a store written in Entia that
 declares the second `insert` itself.

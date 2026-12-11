@@ -2313,6 +2313,13 @@ change. Only in commands with effects; the type is not written anywhere
 but after `return`. Stores are outside the Lean executor, so the insert
 is tested on the Rust side only.
 
+**`withIdentity` (Niklas 2026-12-11).** He asked for an intrinsic function
+in `standard` that makes a `T` from an `Unidentified<T>` and an
+`Identity<T>`, because a `MemoryDb` written in pure Entia over a
+`MemoryCache` needs it to give the identity it chose. Built as
+`withIdentity(unidentified, identity)` (he doubted `identify`; "with is
+fine"). A program can use it too, to choose the identity itself.
+
 **I6 as built (2026-12-11, Claude's proposal; Niklas asked 2026-12-11 how
 FileDb would handle a compound identity).** An identity may be a value
 whose fields are each `String`, `Int` or `Date` (`identity number:

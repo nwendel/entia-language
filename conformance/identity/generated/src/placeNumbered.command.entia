@@ -1,0 +1,13 @@
+command placeNumbered(number: Identity<Order>, note: String) {
+    uses {
+        Console
+        FileDb
+    }
+
+    let unidentified := Order.place(note)
+    let order := withIdentity(unidentified, number)
+    order.confirm()
+    FileDb.insert(order)
+    let shown := order.number.value
+    defer Console.write("placed {shown}")
+}

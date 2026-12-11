@@ -225,6 +225,7 @@ fn typed_block_calls(block: &[Stmt], out: &mut Vec<usize>) {
                 args.iter().for_each(|a| typed_calls(a, out));
             }
             Stmt::Store { id, .. } => id.iter().for_each(|i| typed_calls(i, out)),
+            Stmt::Identify { identity, .. } => typed_calls(identity, out),
             Stmt::ForList { list, body, .. } => {
                 typed_calls(list, out);
                 typed_block_calls(body, out);
@@ -3283,6 +3284,22 @@ impl<'a> Checker<'a> {
                     // A constructor or an operation of a store (SPEC.md
                     // §7.28.2, §7.28.3).
                     let var = matches!(statement, Statement::Var { .. });
+                    // `withIdentity(unidentified, identity)` (SPEC.md
+                    // §7.34.7).
+                    let identifies = matches!(&value.ungrouped().kind,
+                        ValueExprKind::Call { name, .. }
+                            if name.text == crate::standard::IDENTIFY
+                                && self.library.identifies());
+                    if identifies {
+                        let slot = scope.lets.len();
+                        let (stmt, ty) =
+                            self.identify_let(cx, scope, value, declared.clone(), slot, var);
+                        self.fresh_name(scope, first, name);
+                        scope.lets.push((name.text.as_str(), ty.clone()));
+                        let_types.push(ty);
+                        push(&mut out, stmt);
+                        continue;
+                    }
                     if let ValueExprKind::Operation { effect, .. } = &value.ungrouped().kind
                         && (self.is_aggregate(&effect.text) || self.library.is_store(&effect.text))
                     {

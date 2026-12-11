@@ -407,6 +407,7 @@ pub fn carried(command: &Function) -> bool {
             FnStmt::Create { .. }
             | FnStmt::Act { .. }
             | FnStmt::Store { .. }
+            | FnStmt::Identify { .. }
             | FnStmt::ForList { .. } => false,
             FnStmt::If {
                 then, otherwise, ..
@@ -590,6 +591,15 @@ pub enum FnStmt {
         slot: usize,
         aggregate: String,
         id: Option<Expr>,
+    },
+    /// `let x := withIdentity(unidentified, identity)` (SPEC.md §7.34.7):
+    /// the aggregate in slot `source`, which has no identity, with
+    /// `identity` as its identity goes in slot `slot`; it is not stored.
+    Identify {
+        slot: usize,
+        source: usize,
+        aggregate: String,
+        identity: Expr,
     },
     /// `for each x in list { body }` (SPEC.md §7.28.3): the element in
     /// slot `slot`.

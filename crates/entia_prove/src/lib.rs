@@ -183,6 +183,7 @@ fn assigned(block: &[FnStmt], out: &mut Vec<usize>) {
             FnStmt::Ask { slot, .. }
             | FnStmt::Create { slot, .. }
             | FnStmt::Act { slot, .. }
+            | FnStmt::Identify { slot, .. }
             | FnStmt::Store { slot, .. } => out.push(*slot),
             FnStmt::ForList { slot, body, .. } => {
                 out.push(*slot);
@@ -925,6 +926,16 @@ impl<'p> Unit<'p> {
                     for arg in args {
                         self.eval(env, arg, facts.as_deref());
                     }
+                    env.lets[*slot] = Some(self.answer(&Ty::Aggregate(aggregate.clone())));
+                    None
+                }
+                FnStmt::Identify {
+                    slot,
+                    aggregate,
+                    identity,
+                    ..
+                } => {
+                    self.eval(env, identity, facts.as_deref());
                     env.lets[*slot] = Some(self.answer(&Ty::Aggregate(aggregate.clone())));
                     None
                 }

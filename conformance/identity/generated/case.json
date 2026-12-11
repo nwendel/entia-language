@@ -5,9 +5,10 @@
     "7.34.2",
     "7.34.3",
     "7.34.4",
-    "7.34.5"
+    "7.34.5",
+    "7.34.7"
   ],
-  "description": "An aggregate with a `generated identity number: Int` is made in two ways. A constructor that returns `Unidentified<Order>` leaves the identity out; `let order := FileDb.insert(unidentified)` has the store give the next number (one more than the highest it keeps of the type, 1 for the first) and gives the `Order` that has it, which takes actions and is saved by the command. A constructor that returns `Order` sets the identity itself, and the store keeps it (`AlreadyStored` when it is taken). Each turn of a loop inserts its own. `MemoryDb` assigns the same way, within one command.",
+  "description": "An aggregate with a `generated identity number: Int` is made in two ways. A constructor that returns `Unidentified<Order>` leaves the identity out; `let order := FileDb.insert(unidentified)` has the store give the next number (one more than the highest it keeps of the type, 1 for the first) and gives the `Order` that has it, which takes actions and is saved by the command. A constructor that returns `Order` sets the identity itself, and the store keeps it (`AlreadyStored` when it is taken). Each turn of a loop inserts its own. `MemoryDb` assigns the same way, within one command. `withIdentity(unidentified, number)` gives the `Order` with an identity the program chose; it is inserted as any `Order`.",
   "verdict": "accepted",
   "diagnostics": [],
   "run": [
@@ -126,6 +127,89 @@
       "external": false
     },
     {
+      "command": "placeNumbered",
+      "arguments": [
+        "20",
+        "given"
+      ],
+      "stdout": "placed 20\n",
+      "external": false,
+      "db": {
+        "Order": [
+          {
+            "number": 1,
+            "note": "first",
+            "status": {
+              "state": "Confirmed"
+            }
+          },
+          {
+            "number": 7,
+            "note": "seventh",
+            "status": {
+              "state": "Draft"
+            }
+          },
+          {
+            "number": 8,
+            "note": "next",
+            "status": {
+              "state": "Confirmed"
+            }
+          },
+          {
+            "number": 20,
+            "note": "given",
+            "status": {
+              "state": "Confirmed"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "command": "placeNumbered",
+      "arguments": [
+        "20",
+        "taken"
+      ],
+      "stdout": "{ \"command\": \"placeNumbered\", \"result\": \"failed\", \"failure\": { \"name\": \"AlreadyStored\", \"fields\": { \"id\": 20 } } }\n",
+      "external": false,
+      "db": {
+        "Order": [
+          {
+            "number": 1,
+            "note": "first",
+            "status": {
+              "state": "Confirmed"
+            }
+          },
+          {
+            "number": 7,
+            "note": "seventh",
+            "status": {
+              "state": "Draft"
+            }
+          },
+          {
+            "number": 8,
+            "note": "next",
+            "status": {
+              "state": "Confirmed"
+            }
+          },
+          {
+            "number": 20,
+            "note": "given",
+            "status": {
+              "state": "Confirmed"
+            }
+          }
+        ]
+      },
+      "exit": 1
+    },
+    {
       "command": "showOrder",
       "arguments": [
         "8"
@@ -153,6 +237,13 @@
             "status": {
               "state": "Confirmed"
             }
+          },
+          {
+            "number": 20,
+            "note": "given",
+            "status": {
+              "state": "Confirmed"
+            }
           }
         ]
       },
@@ -163,7 +254,7 @@
       "arguments": [
         "many"
       ],
-      "stdout": "placed 9\nplaced 10\nplaced 11\n",
+      "stdout": "placed 21\nplaced 22\nplaced 23\n",
       "db": {
         "Order": [
           {
@@ -188,21 +279,28 @@
             }
           },
           {
-            "number": 9,
+            "number": 20,
+            "note": "given",
+            "status": {
+              "state": "Confirmed"
+            }
+          },
+          {
+            "number": 21,
             "note": "many",
             "status": {
               "state": "Draft"
             }
           },
           {
-            "number": 10,
+            "number": 22,
             "note": "many",
             "status": {
               "state": "Draft"
             }
           },
           {
-            "number": 11,
+            "number": 23,
             "note": "many",
             "status": {
               "state": "Draft"
@@ -242,21 +340,28 @@
             }
           },
           {
-            "number": 9,
+            "number": 20,
+            "note": "given",
+            "status": {
+              "state": "Confirmed"
+            }
+          },
+          {
+            "number": 21,
             "note": "many",
             "status": {
               "state": "Draft"
             }
           },
           {
-            "number": 10,
+            "number": 22,
             "note": "many",
             "status": {
               "state": "Draft"
             }
           },
           {
-            "number": 11,
+            "number": 23,
             "note": "many",
             "status": {
               "state": "Draft"
@@ -297,21 +402,28 @@
             }
           },
           {
-            "number": 9,
+            "number": 20,
+            "note": "given",
+            "status": {
+              "state": "Confirmed"
+            }
+          },
+          {
+            "number": 21,
             "note": "many",
             "status": {
               "state": "Draft"
             }
           },
           {
-            "number": 10,
+            "number": 22,
             "note": "many",
             "status": {
               "state": "Draft"
             }
           },
           {
-            "number": 11,
+            "number": 23,
             "note": "many",
             "status": {
               "state": "Draft"

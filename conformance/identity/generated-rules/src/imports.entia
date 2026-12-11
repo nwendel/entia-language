@@ -4,6 +4,7 @@ import standard {
     type Unidentified
     value Int
     value String
+    function withIdentity(Unidentified, Identity)
     effect Console
     effect FileDb
 }

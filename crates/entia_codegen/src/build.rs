@@ -2338,6 +2338,7 @@ impl Gen<'_> {
                 FnStmt::Create { .. }
                 | FnStmt::Act { .. }
                 | FnStmt::Store { .. }
+                | FnStmt::Identify { .. }
                 | FnStmt::ForList { .. } => {
                     self.store_statement(f, function, lets, statement);
                 }

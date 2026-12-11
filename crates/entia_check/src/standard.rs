@@ -26,7 +26,7 @@ macro_rules! file {
 
 /// Every file of the standard library, in path order: its path and its
 /// text.
-pub const FILES: [(&str, &str); 61] = [
+pub const FILES: [(&str, &str); 62] = [
     file!("Bool.value.entia"),
     file!("Console.ask.operation.entia"),
     file!("Console.effect.entia"),
@@ -86,6 +86,7 @@ pub const FILES: [(&str, &str); 61] = [
     file!("times.operator.Decimal.Decimal.entia"),
     file!("times.operator.Int.Int.entia"),
     file!("isInt.function.String.entia"),
+    file!("withIdentity.function.Unidentified.Identity.entia"),
     file!("toInt.function.String.entia"),
     file!("trim.function.String.entia"),
 ];
@@ -130,6 +131,9 @@ pub enum Kind {
         params: Vec<Ty>,
         result: Ty,
     },
+    /// `withIdentity`: an `Unidentified<Item>` and an `Identity<Item>` give the
+    /// `Item` (SPEC.md §7.34.7).
+    Identify,
     /// A value written in Entia: `value TrimmedNotEmptyString refines
     /// String { ... }`. A program has it as if one of its own files
     /// declared it ([`program_files`], SPEC.md §7.21.5).
@@ -423,6 +427,12 @@ impl Library {
         })
     }
 
+    /// Whether the standard library declares `withIdentity` (SPEC.md §7.34.7).
+    pub fn identifies(&self) -> bool {
+        self.get(IDENTIFY)
+            .is_some_and(|d| matches!(d.kind, Kind::Identify))
+    }
+
     /// Whether the standard library declares a function of this name.
     pub fn is_function(&self, name: &str) -> bool {
         self.get(name)
@@ -646,6 +656,10 @@ fn provided_operators() -> Vec<(String, &'static str, Vec<Ty>, Ty, Intrinsic)> {
     }
     out
 }
+
+/// The function that gives an `Unidentified<...>` its identity (SPEC.md
+/// §7.34.7).
+pub const IDENTIFY: &str = "withIdentity";
 
 /// The functions the compiler provides for an `intrinsic function`
 /// (SPEC.md §7.23.7), with their parameter and result types.
@@ -1182,6 +1196,40 @@ pub fn read(files: &[(&'static str, &'static str)]) -> Library {
             } else {
                 problem("the compiler provides no such type");
             }
+        } else if let Some(function) = &file.function
+            && function.operator.is_none()
+            && function.name.text == IDENTIFY
+        {
+            // `withIdentity<Item: Entity>(unidentified: Unidentified<Item>,
+            // identity: Identity<Item>): Item` (SPEC.md §7.34.7): for every
+            // aggregate with a `generated` identity.
+            let of = |ty: &TypeRef, wrapper: &str| {
+                ty.name.text == wrapper
+                    && matches!(ty.args.as_deref(), Some([arg]) if arg.args.is_none() && arg.name.text == "Item")
+            };
+            let stand_in = matches!(
+                function.type_parameters.as_slice(),
+                [s] if s.name.text == "Item" && s.limit.text == "Entity"
+            );
+            let fits = stand_in
+                && matches!(function.params.as_slice(), [a, b]
+                    if of(&a.ty, "Unidentified") && of(&b.ty, "Identity"))
+                && function.result.args.is_none()
+                && function.result.name.text == "Item";
+            if function.intrinsic.is_none() {
+                problem("only intrinsic functions are read so far");
+            } else if function_file_name(&function.name.text, &function.params) != stem {
+                problem("the file is not named after its declaration");
+            } else if !function.requires.is_empty()
+                || !function.body.is_empty()
+                || function.has_broken_members
+            {
+                problem("an intrinsic function has nothing between its braces");
+            } else if !fits {
+                problem("the compiler provides no function with these types");
+            } else {
+                declare(function.name.text.clone(), Kind::Identify);
+            }
         } else if let Some(function) = &file.function {
             let params: Option<Vec<Ty>> = function
                 .params
@@ -1342,6 +1390,7 @@ pub fn problems() -> Vec<String> {
         }))
         .chain(provided_operators().into_iter().map(|(name, ..)| name))
         .chain(provided_functions().into_iter().map(|(name, ..)| name))
+        .chain([IDENTIFY.to_string()])
         .chain(
             provided_effects()
                 .into_iter()
