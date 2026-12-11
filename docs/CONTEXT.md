@@ -1755,6 +1755,71 @@ Claude's choices (mechanics, change freely):
 or entity fields, inline `A or B` without a name, choices of entities,
 option B, `value None` replacing `Option`.
 
+### Actions aligned with values and functions (decided 2026-12-11, A1; not built)
+
+Niklas reviewed action, entity and constructor syntax against the
+values/functions decisions and said "yes to all" to these seven changes:
+
+1. **`when` on an action becomes a `requires` block**, the first member of
+   the body, like functions and deletions. `when` is then only for
+   choices. A rule that does not hold when a command calls the action
+   fails the command, naming the rule.
+
+   ```
+   action Order.confirm(at: Instant) {
+       requires {
+           hasOpenLine: any lines.status is Open
+       }
+
+       lifecycle: Draft -> Confirmed {
+           confirmedAt := at
+       }
+   }
+   ```
+
+2. **`|` in state lists becomes `or`**, the word choices use:
+   `lifecycle: Draft or Confirmed -> Cancelled`,
+   `all lines.status is Shipped or Cancelled`.
+3. **`key` becomes `identity`, written in front** (decided 2026-12-09,
+   now part of this work); `unique` moves to the front too. Actions take
+   the entity's own type; a command still passes a literal.
+
+   ```
+   entity OrderLine {
+       identity lineId: String
+       quantity: Int
+       ...
+   }
+
+   action Order.pickLine(line: Identity<OrderLine>) {
+       requires {
+           isConfirmed: lifecycle is Confirmed
+       }
+
+       lines[line].status: Open -> Picked
+   }
+   ```
+
+   `unique number: String`; `order.pickLine("L1")` in a command.
+4. **Constructors name every start state** (`lifecycle: Draft`); the
+   first case is no longer filled in silently. Matches "every field
+   explicit, no defaults" (2026-12-09).
+5. **Actions lose `fails` and `fail`.** `requires` is the only way an
+   action refuses, as with functions; the failure lists every broken
+   rule, like `BrokenInvariant`. `Order.ship` becomes
+   `requires { allPicked: all lines.status is Picked or Cancelled }`.
+   Revisit after 3–4 real cases, as for functions.
+6. **An action parameter may not have the name of a field** of what it
+   changes (build error): `note := newNote`, not `note := note`.
+7. **Removing an owned entity is `lines[line].drop()`**, calling its
+   deletion, instead of `lines.remove(lines[line].drop())`.
+
+Claude's picks, not put to Niklas: actions get the same statements and
+expressions as functions (`let`, `if`, calls, full expressions) in place
+of the restricted change grammar; only commands have `uses { }`; actions
+have no type parameters; the `invariants { }` block already matches.
+No migrations: examples, conformance cases and tests are changed directly.
+
 ## Permissions and identity
 
 - Permission-based, never role-based in code. Permissions are declarations

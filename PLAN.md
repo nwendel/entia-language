@@ -622,6 +622,14 @@ yet; one milestone each:
         inline `A or B`; choices of entities (waits for entity parity);
         a `choice Hint { }` block as sugar (Niklas's namespace worry);
         `value None` in place of `Option`.
+- [ ] A1 Actions aligned with values and functions (decided 2026-12-11,
+      CONTEXT "Actions aligned with values and functions"): `requires`
+      block replaces `when`; `or` replaces `|` in state lists; `identity`
+      and `unique` in front, `Identity<OrderLine>` parameters; explicit
+      start states in constructors; no `fails`/`fail` in actions;
+      parameter names may not shadow fields; `lines[line].drop()`; full
+      function statements and expressions in actions. Spec, checks,
+      examples, conformance, run form and Lean to follow.
 - [ ] X12 (future, not scheduled) Combinations: `value Employee is Person
       and Contact { employeeNo: Int }`, all fields of both, both
       invariant sets apply, the same field name with different types is
