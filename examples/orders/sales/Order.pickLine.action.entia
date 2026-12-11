@@ -1,7 +1,7 @@
-action Order.pickLine(lineId: String) {
+action Order.pickLine(line: Identity<OrderLine>) {
     requires {
         isConfirmed: lifecycle is Confirmed
     }
 
-    lines[lineId].status: Open -> Picked
+    lines[line].status: Open -> Picked
 }

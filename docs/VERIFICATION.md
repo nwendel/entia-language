@@ -31,7 +31,7 @@ aggregate Order {
 }
 
 entity OrderLine {
-    lineId: String key
+    identity lineId: String
     price: Int
     quantity: Int
     status: state { Open {}, Shipped {} }
@@ -108,13 +108,12 @@ pass:
 
 | Core statement | In the formula |
 | --- | --- |
-| `when` guard, invariants before | assumptions |
+| `requires` rules, invariants before | assumptions |
 | field edit `f := e` | `f' = e` (e reads the state before the step, as everywhere in an action) |
 | state move `d: A -> B { x := e }` | `d = A` on the path, `d' = B`, carried fields per §7.12.3 |
 | `if c { ... } else { ... }` | both branches, with `c` / `not c` as path conditions |
-| `fail` | that path is dropped: a failed action changes nothing |
 | `lines.append(x)` | `lines' = lines ++ [x]` |
-| `lines.remove(k)` | `lines'` = `lines` without the element whose key is `k` |
+| `lines[k].drop()` | `lines'` = `lines` without the element whose identity is `k` |
 | `lines[k].f := e` | element with key `k` changed, every other element unchanged; missing key is `NotFound`, a failure |
 | `for each x in lines { body }` | `length lines' = length lines` and for every `i`, `lines'[i] = body(lines[i])`; elements in other states are unchanged (the move filters) |
 | call to a private action | its body, pasted in (as today) |
@@ -182,7 +181,7 @@ Values carry their own invariants and are always valid (CONTEXT "Values
 So a rule on a value type is the way to state "valid from here on": the
 check happens once at the edge and every proof after it can rely on it.
 A rule that relates a value to the aggregate (`line.unitPrice.currency =
-currency`) still belongs in an `if ... fail` in the action, and the proof
+currency`) still belongs in a `requires` rule of the action, and the proof
 forces it to be there.
 
 Nested entities follow the per-level rule Niklas picked on 2026-12-04: an
@@ -199,19 +198,20 @@ All examples use the `Order` and `OrderLine` above.
 ### 3.1 Proved without help
 
 ```entia
-action Order.addLine(line: OrderLine) fails InvalidQuantity | NegativePrice when lifecycle is Draft {
-    if line.quantity <= 0 {
-        fail InvalidQuantity { quantity := line.quantity }
-    } else if line.price < 0 {
-        fail NegativePrice { price := line.price }
+action Order.addLine(line: OrderLine) {
+    requires {
+        isDraft: lifecycle is Draft
+        positiveQuantity: line.quantity > 0
+        noNegativePrice: line.price >= 0
     }
+
     lines.append(line)
     total := total + line.price * line.quantity
 }
 ```
 
 `positiveQuantity` and `noNegativePrice` for the new line follow from the
-two failed checks. For the old lines, they were true before and the
+two `requires` rules. For the old lines, they were true before and the
 lines are unchanged. `totalMatchesLines` needs `sum (lines ++ [line]) =
 sum lines + line.price * line.quantity`. That is a library fact (section
 5): the compiler adds it, so the solver proves the action in a few
@@ -221,7 +221,7 @@ so the solver treats it as one term.
 
 ### 3.2 Broken: a compile error with a counterexample
 
-Remove the first `if` and keep only the append:
+Remove the rule `positiveQuantity` and keep only the append:
 
 ```text
 error[E0310]: Order.addLine can break invariant OrderLine.positiveQuantity
@@ -235,7 +235,7 @@ error[E0310]: Order.addLine can break invariant OrderLine.positiveQuantity
        input:   line = { lineId := "a", price := 0, quantity := 0, status: Open }
        after:   lines = [{ lineId := "a", quantity := 0, ... }]
    = the invariant is in sales/OrderLine.entity.entia:6:5
-   = help: fail the action when `line.quantity <= 0`
+   = help: add a rule `positiveQuantity: line.quantity > 0`
 ```
 
 Every counterexample is **run** through the Rust executor before it is
@@ -247,10 +247,12 @@ counterexample is never a solver or encoding mistake.
 A real bug that tests rarely catch, rounding:
 
 ```entia
-action Order.discount(percent: Int) fails InvalidPercent when lifecycle is Draft {
-    if percent < 0 or percent > 100 {
-        fail InvalidPercent { percent := percent }
+action Order.discount(percent: Int) {
+    requires {
+        isDraft: lifecycle is Draft
+        validPercent: percent >= 0 and percent <= 100
     }
+
     for each line in lines {
         line.price := line.price * (100 - percent) / 100
     }
@@ -271,10 +273,12 @@ error[E0310]: Order.discount can break invariant Order.totalMatchesLines
 Raise every price by a whole factor:
 
 ```entia
-action Order.raisePrices(factor: Int) fails InvalidFactor when lifecycle is Draft {
-    if factor < 1 {
-        fail InvalidFactor { factor := factor }
+action Order.raisePrices(factor: Int) {
+    requires {
+        isDraft: lifecycle is Draft
+        atLeastOne: factor >= 1
     }
+
     for each line in lines {
         line.price := line.price * factor
     }
@@ -323,10 +327,12 @@ lemma sumTimes(lines: List<OrderLine>, factor: Int) by induction on lines {
 
 ```entia
 // sales/Order.raisePrices.entia
-action Order.raisePrices(factor: Int) fails InvalidFactor when lifecycle is Draft {
-    if factor < 1 {
-        fail InvalidFactor { factor := factor }
+action Order.raisePrices(factor: Int) {
+    requires {
+        isDraft: lifecycle is Draft
+        atLeastOne: factor >= 1
     }
+
     for each line in lines {
         line.price := line.price * factor
     }

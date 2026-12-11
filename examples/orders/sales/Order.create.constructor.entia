@@ -9,5 +9,7 @@ constructor Order.create(
         lines := lines
         tags := tags
         note := note
+        lifecycle: Draft
+        fulfillment: Pending
     }
 }

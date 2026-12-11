@@ -1,6 +1,6 @@
 ---
 name: entia-authoring
-description: How to write Entia code. Read before writing or changing any .entia file. Covers the aggregates track (values, entities, aggregates, state dimensions, actions with if / for each / fail, invariants) and commands that run them.
+description: How to write Entia code. Read before writing or changing any .entia file. Covers the aggregates track (values, entities, aggregates, state dimensions, actions with requires / if / for each, invariants) and commands that run them.
 ---
 
 # Writing Entia (aggregates track, v0, through W1)
@@ -72,22 +72,23 @@ value Money {
 
 aggregate Customer {
     name: String
-    email: String unique
+    unique email: String
 }
 ```
 
 - `value`: immutable, compared by content, embedded where it is used. No
-  states, no key (`E0239`, `E0233`).
+  states, no identity (`E0239`, `E0233`).
 - `aggregate`: the unit that is loaded, saved and checked as a whole. Has
   identity (an implicit `id`; never declare one), its own actions and
   invariants. A field whose type is an aggregate is always a reference.
   (Until E5 this kind was written `entity`.)
-- `entity`: a keyed part of an aggregate with its own states, such as an
+- `entity`: a part with an `identity` field of an aggregate with its own states, such as an
   order line. It lives only inside its aggregate; see "Entities" below.
 - Types: `Bool Int Decimal String Date Instant List<T> Option<T>`, plus your
   values, entities (only where they are allowed) and aggregates. There is
   no null: use `Option<T>`.
-- `unique` only on top-level aggregate fields of type `String`, `Int`, `Date`.
+- `unique` (written in front: `unique email: String`) only on top-level
+  aggregate fields of type `String`, `Int`, `Date`.
 - A member ends at the end of its line: no `,` or `;` after fields, rules,
   statements or `}` (a syntax error, `E0100`, if there is one). Commas only separate items
   on one line: arguments `f(a, b)`, list items `[1, 2]`, names and values
@@ -108,7 +109,7 @@ only exists in some states inside those states.
 ```
 // sales/Order.aggregate.entia
 aggregate Order {
-    number: String unique
+    unique number: String
 
     lifecycle: state {
         Draft {}
@@ -152,6 +153,8 @@ comparisons:
 constructor Order.open(number: String) {
     return Order {
         number := number
+        lifecycle: Draft
+        payment: Unpaid
     }
 }
 
@@ -163,14 +166,22 @@ action Order.place(placement: Placement) {
 }
 
 // sales/Order.cancel.action.entia
-action Order.cancel(reason: String) when payment is Unpaid {
+action Order.cancel(reason: String) {
+    requires {
+        isUnpaid: payment is Unpaid
+    }
+
     lifecycle: Placed -> Cancelled {
         reason := reason
     }
 }
 
 // sales/Order.capture.action.entia
-action Order.capture(at: Instant) when lifecycle is Placed {
+action Order.capture(at: Instant) {
+    requires {
+        isPlaced: lifecycle is Placed
+    }
+
     payment: Unpaid -> Captured {
         capturedAt := at
     }
@@ -187,10 +198,16 @@ deletion Order.purge() {
 - The file name is the dotted name: `Order.cancel.action.entia` holds
   `action Order.cancel` (`E0213` otherwise), the aggregate must exist (`E0218`)
   and its file must be in the same folder (`E0219`).
-- A change action holds moves (`dimension: From | Other -> To`) and field
+- An action's rules come first in its body, in a `requires { name:
+  condition }` block, like a function's. When a rule does not hold the
+  action fails with `NotEnabled`; that is the only way an action refuses
+  (there is no `fail` in actions). Nothing goes between the parameters and
+  `{` (`E0100`).
+- A change action holds moves (`dimension: From or Other -> To`) and field
   edits (`field := param`, `list.append(param)`, `list.remove(param)`). It may
-  move several dimensions at once, but each only once. Its `when` guard may
-  only talk about dimensions it does not move (`E0207`).
+  move several dimensions at once, but each only once. Its rules may
+  only talk about dimensions it does not move (`E0207`). A parameter may not
+  have the name of a field (`E0285`): write `note := newNote`.
 - Fields of the target state that exist with the same name and type in
   every source state carry over (`Cancelled` keeps `placement` above). Every
   other target field must be supplied from a parameter:
@@ -198,11 +215,11 @@ deletion Order.purge() {
 - Values in a body are parameters only, of a fitting type (`E0225`,
   `E0226`); expressions come later.
 - A constructor's body is one `return Aggregate { ... }` (`E0267`
-  otherwise) that sets every top-level field, Option fields too, and may
-  pick a start state per dimension (`lifecycle: Placed { placement := p }`);
-  unmentioned dimensions start in their first state. Field values are
+  otherwise) that sets every top-level field, Option fields too, and names
+  the start state of every dimension (`lifecycle: Placed { placement := p }`;
+  `E0223` for a missing one). Field values are
   parameters. Anything else in a constructor (`requires`, `let`, `if`,
-  `fail`, calls) is not available yet (`E0900`). The model checker starts
+  calls) is not available yet (`E0900`). The model checker starts
   from the start states of all constructors (or the first states if there
   are none).
 - A deletion's body is only a `requires { name: condition }` block (or
@@ -224,7 +241,7 @@ deletion Order.purge() {
   `moves` (`dimension`, `from`, `to`); the first step is the constructor
   when there is one (its moves have no `from`). `found` is the state
   that breaks the rule. Pick the step that should not have been allowed and
-  guard its action with `when` (or split the action), rather than weakening
+  add a `requires` rule to its action (or split the action), rather than weakening
   the invariant.
 - Warnings for unreachable states (`W0301`) and actions that can never fire
   (`W0302`) usually mean a missing action or a contradictory guard.
@@ -234,7 +251,7 @@ deletion Order.purge() {
 ```
 // sales/OrderLine.entity.entia
 entity OrderLine {
-    lineId: String key
+    identity lineId: String
     quantity: Int
 
     status: state {
@@ -254,54 +271,59 @@ aggregate Order {
 }
 
 // sales/Order.pickLine.action.entia
-action Order.pickLine(lineId: String) when lifecycle is Confirmed {
-    lines[lineId].status: Open -> Picked
+action Order.pickLine(line: Identity<OrderLine>) {
+    requires {
+        isConfirmed: lifecycle is Confirmed
+    }
+
+    lines[line].status: Open -> Picked
 }
 
 // sales/Order.ship.action.entia
-action Order.ship(clerk: String) fails LineNotReady when lifecycle is Confirmed {
+action Order.ship() {
+    requires {
+        isConfirmed: lifecycle is Confirmed
+        allPicked: no lines.status is Open
+    }
+
     for each line in lines {
-        if line.status is Open {
-            fail LineNotReady {
-                lineId := line.lineId
-                by := clerk
-            }
-        }
         line.status: Picked -> Shipped
     }
     fulfillment: Pending -> Shipped
 }
 ```
 
-- An entity has exactly one `key` field (`String`, `Int` or `Date`) and any
-  number of state dimensions (`E0233`). Use it only as `List<Entity>` in a
+- An entity has exactly one `identity` field (`identity lineId: String`;
+  `String`, `Int` or `Date`) and any number of state dimensions (`E0233`). Use it only as `List<Entity>` in a
   field declared directly in an aggregate (an owned list) or as an action
   parameter (`E0232` anywhere else). Keep entities small: an aggregate's
   owned lists may have at most 8 entity tags together (the product of the
   state counts of the entity's dimensions; `E0900` beyond that).
-- One entity by key: `lines[key].dimension: From -> To`,
-  `lines[key].field := param`, and on a list field of the entity
-  `lines[key].field.append(param)` / `.remove(param)`. One key per list per
-  action (`E0234`).
+- One entity by identity: the parameter is `line: Identity<OrderLine>` (a
+  command passes the identity's value, `order.pickLine("L1")`), then
+  `lines[line].dimension: From -> To`, `lines[line].field := param`, and on
+  a list field of the entity `lines[line].field.append(param)` /
+  `.remove(param)`. One identity per list per action (`E0234`).
   `lines.append(entity)` adds one in its first states.
-  `lines.remove(lines[key].drop())` removes one through the entity's
+  `lines[line].drop()` removes one through the entity's
   deletion `deletion OrderLine.drop() { requires { ... } }` (a plain
-  `lines.remove(key)` is `E0269`); the run fails with `NotEnabled` when its
+  `lines.remove(line)` is `E0269`); the run fails with `NotEnabled` when its
   rules do not hold. Entities are made only by constructors
   (`constructor OrderLine.create(lineId: String, quantity: Int) { return
-  OrderLine { ... } }`), never by `OrderLine { ... }` literals (`E0268`).
+  OrderLine { ... } }`, naming every start state, for now the first:
+  `status: Open`), never by `OrderLine { ... }` literals (`E0268`).
   An owned list gets one kind of change per action (`E0222`).
 - Every entity: `for each x in lines [where condition] { ... }`. Inside,
   only `x` changes (`E0235`): `x.dimension: From -> To` is a filter (other
   entities are left alone), several moves of one dimension need disjoint
   sources, plus `x.field := param`, `x.field.append(param)` /
-  `.remove(param)`, `if` and `fail`.
+  `.remove(param)` and `if`.
 - An entity may have invariants over its own dimensions (`invariants {
   name: status is Shipped implies payment is Paid }`). They hold for every entity
   of every list that owns it and are checked with the aggregate; they cannot
   read the aggregate or other entities.
 - Read entity states with `all lines.d is S`, `any lines.d is S`,
-  `no lines.d is S`, in `when`, `if` and invariants. Inside `for each`,
+  `no lines.d is S`, in `requires` rules, `if` and invariants. Inside `for each`,
   `x.d is S` reads the current entity. A plain `status is Open` at the
   aggregate level is `E0205`.
 - `if condition { ... } else if ... { ... } else { ... }` picks which changes
@@ -309,17 +331,13 @@ action Order.ship(clerk: String) fails LineNotReady when lifecycle is Confirmed 
   the step, and may mention dimensions the action moves. A dimension changes
   once along each branch (`E0222`). No calls inside `if`, no conditions on
   data yet (`E0900`).
-- Failure: `fail Name { field := param }` makes the whole action do nothing
-  and return that failure. List every failure in the header: `fails A | B`
-  before `when` (`E0238` with a fix when one is missing, `W0304` for one
-  nothing raises). The same name always has the same payload (`E0237`).
-  `NotEnabled`, `NotFound` and `DuplicateKey` are built in: never declare or
-  raise them (`E0236`). Use `when` for what a client can know before
-  trying, `fail` for what only trying shows.
+- Failure: an action fails only with the built-in `NotEnabled` (a rule
+  or a move source does not hold), `NotFound` and `DuplicateKey`. A failed
+  action changes nothing.
 - An `E0300` through owned lists says `"approximate": true`: the checker
   counts entities per state combination as none, one or many, so the path
   may not be replayable with real entities. Treat it as real unless you can
-  say why not; then tighten a guard or add a `fail` so the checker sees it.
+  say why not; then tighten a `requires` rule so the checker sees it.
 
 ## Commands: running the actions
 
@@ -356,9 +374,9 @@ command shipOrder() {
   command is all or nothing. `--trace` adds the aggregate after every
   member; use it to see where a run went wrong. Exit code 0 for `ok`, 1 for
   `failed` or a rejected program.
-- An action fails with `NotEnabled` (guard false, or a move whose source
-  state does not hold), `NotFound` / `DuplicateKey` (entities by key), or a
-  failure the action raises with `fail`.
+- An action fails with `NotEnabled` (a `requires` rule false, or a move
+  whose source state does not hold) or `NotFound` / `DuplicateKey`
+  (entities by identity).
 - `entia run` without a command lists the commands; `entia build` writes
   the WebAssembly module itself, `<folder>.wasm` (or `-o file.wasm`).
 

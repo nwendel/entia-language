@@ -1755,7 +1755,7 @@ Claude's choices (mechanics, change freely):
 or entity fields, inline `A or B` without a name, choices of entities,
 option B, `value None` replacing `Option`.
 
-### Actions aligned with values and functions (decided 2026-12-11, A1; not built)
+### Actions aligned with values and functions (decided 2026-12-11, built in A1)
 
 Niklas reviewed action, entity and constructor syntax against the
 values/functions decisions and said "yes to all" to these seven changes:
@@ -1819,6 +1819,14 @@ expressions as functions (`let`, `if`, calls, full expressions) in place
 of the restricted change grammar; only commands have `uses { }`; actions
 have no type parameters; the `invariants { }` block already matches.
 No migrations: examples, conformance cases and tests are changed directly.
+
+Built 2026-12-11 (A1, SPEC §7.12.1, §7.14, §7.15, §7.25) with these
+limits: the full function statements in actions are not built yet (the
+change grammar stays); `NotEnabled` does not name the broken rules yet;
+an entity's start states must be its first states for now. Point 5 is
+tentative: Niklas (2026-12-11) "the removal of failures from actions seem
+limiting, but we will go with your suggestion for now", so named failures
+may come back once real programs need them.
 
 ## Permissions and identity
 

@@ -317,7 +317,7 @@ pub fn diagnostics(
                             MoveStep {
                                 list: Some(e.lists[*list].name.clone()),
                                 dimension: Some(d.name.clone()),
-                                from: Some(from.join(" | ")),
+                                from: Some(from.join(" or ")),
                                 to: Some(d.states[*to].name.clone()),
                                 entities: Some(if *each { "each" } else { "one" }.to_string()),
                                 via: via(by),

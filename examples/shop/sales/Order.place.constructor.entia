@@ -3,5 +3,6 @@ constructor Order.place(number: String, quantity: Int, tags: List<String>) {
         number := number
         quantity := quantity
         tags := tags
+        status: Draft
     }
 }

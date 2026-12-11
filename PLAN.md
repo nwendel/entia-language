@@ -640,14 +640,30 @@ yet; one milestone each:
         inline `A or B`; choices of entities (waits for entity parity);
         a `choice Hint { }` block as sugar (Niklas's namespace worry);
         `value None` in place of `Option`.
-- [ ] A1 Actions aligned with values and functions (decided 2026-12-11,
-      CONTEXT "Actions aligned with values and functions"): `requires`
-      block replaces `when`; `or` replaces `|` in state lists; `identity`
-      and `unique` in front, `Identity<OrderLine>` parameters; explicit
-      start states in constructors; no `fails`/`fail` in actions;
-      parameter names may not shadow fields; `lines[line].drop()`; full
-      function statements and expressions in actions. Spec, checks,
-      examples, conformance, run form and Lean to follow.
+- [x] A1 Actions aligned with values and functions (decided 2026-12-11,
+      built 2026-12-11; CONTEXT "Actions aligned with values and
+      functions", SPEC §7.12.1, §7.14.1, §7.14.3, §7.15, §7.25): a
+      `requires` block first in the body replaces `when`; `or` replaces
+      `|` in state lists (also in `path` reports); `identity` and `unique`
+      in front of the field; `Identity<OrderLine>` parameters (a command
+      passes the identity's value); constructors name every start state
+      (an entity's must be its first state for now, `E0900`); no
+      `fails`/`fail` in actions (tentative: `E0236`–`E0238`, `W0304`
+      retired); a parameter may not have a field's name (`E0285`);
+      `lines[line].drop()`. Conformance migrated (failure cases removed),
+      new `actions/a1-forms` and `actions/a1-errors`; examples changed
+      directly, no migration. Open:
+  - [ ] `NotEnabled` does not name the broken rule(s) yet.
+  - [ ] Full function statements and expressions in actions (`let`,
+        `if` on data, calls, expressions in `requires`): Claude's pick,
+        not built.
+  - [ ] Distinct `Identity<T>` types in functions and commands: today an
+        `Identity<OrderLine>` there is its identity field's type.
+  - [ ] `order.id` (a stored aggregate's `Identity<Order>`) is built
+        with FileDb, not here.
+  - [ ] Lean `Fail`/`Payload` (run form and Core v3 lowering) are no
+        longer produced by Rust; remove them.
+  - [ ] Start states other than the first for entities.
 - [ ] X12 (future, not scheduled) Combinations: `value Employee is Person
       and Contact { employeeNo: Int }`, all fields of both, both
       invariant sets apply, the same field name with different types is

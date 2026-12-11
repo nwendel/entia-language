@@ -1,4 +1,4 @@
-action Order.tag(tag: String, note: String) {
+action Order.tag(tag: String, newNote: String) {
     tags.append(tag)
-    note := note
+    note := newNote
 }
