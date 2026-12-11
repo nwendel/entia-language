@@ -572,7 +572,7 @@ fn program(rng: &mut Rng, dir: &Path) -> Vec<(String, Vec<String>)> {
         write(
             &format!("Line.{name}"),
             format!(
-                "constructor Line.{name}(id: {key}, qty: Int, note: {note}, price: Decimal, limit: Option<Int>) {{\n    return Line {{\n        id := id\n        qty := qty\n        note := note\n        price := price\n        limit := limit\n{starts}    }}\n}}\n"
+                "constructor Line.{name}(id: Identity<Line>, qty: Int, note: {note}, price: Decimal, limit: Option<Int>) {{\n    return Line {{\n        id := id\n        qty := qty\n        note := note\n        price := price\n        limit := limit\n{starts}    }}\n}}\n"
             ),
         );
     }

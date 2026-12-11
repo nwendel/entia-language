@@ -382,9 +382,9 @@ pub(crate) fn ty_text(ty: &Ty) -> String {
 fn widens(found: &Ty, target: &Ty) -> bool {
     found == target
         || match (found, target) {
-            // An identity fits where its base does, as a refinement does
-            // (SPEC.md §7.14.9).
-            (Ty::Refined { base, .. } | Ty::Identity { base, .. }, _) => widens(base, target),
+            // An identity fits only where an identity of its own entity
+            // does (SPEC.md §7.14.9).
+            (Ty::Refined { base, .. }, _) => widens(base, target),
             (Ty::List(a), Ty::List(b)) | (Ty::Option(a), Ty::Option(b)) => widens(a, b),
             _ => false,
         }
@@ -403,10 +403,13 @@ struct Siblings {
 fn siblings(found: &Ty, expected: &Ty) -> Option<Siblings> {
     match (found, expected) {
         (Ty::List(a), Ty::List(b)) | (Ty::Option(a), Ty::Option(b)) => siblings(a, b),
+        // An identity has no siblings: it never mixes with anything but
+        // itself (SPEC.md §7.14.9; `identity_note`).
+        (Ty::Identity { .. }, _) | (_, Ty::Identity { .. }) => None,
         (a, b) if widens(a, b) || widens(b, a) || a.erased() != b.erased() => None,
         (a, b) => {
             let mut up = a;
-            while let Ty::Refined { base, .. } | Ty::Identity { base, .. } = up {
+            while let Ty::Refined { base, .. } = up {
                 if widens(b, base) {
                     return Some(Siblings {
                         found: a.clone(),
@@ -421,15 +424,41 @@ fn siblings(found: &Ty, expected: &Ty) -> Option<Siblings> {
     }
 }
 
-/// What a diagnostic adds when a type an identity is made of is given
-/// where the identity is expected: it never becomes one (SPEC.md §7.14.9).
+/// The type the other operand of an operator or a comparison is read as:
+/// the base (SPEC.md §7.23.4), except that an identity is compared only
+/// with itself or a literal (SPEC.md §7.14.9).
+fn read_as(ty: &Ty) -> Ty {
+    match ty {
+        Ty::Identity { .. } => ty.clone(),
+        other => other.erased(),
+    }
+}
+
+/// The one field of an identity: the value it holds (SPEC.md §7.14.9).
+const IDENTITY_VALUE: &str = "value";
+
+/// What a diagnostic adds when an identity meets another type: it mixes
+/// only with an identity of its own entity (SPEC.md §7.14.9).
 fn identity_note(found: &Ty, expected: &Ty) -> Option<String> {
     match (found, expected) {
         (Ty::List(a), Ty::List(b)) | (Ty::Option(a), Ty::Option(b)) => identity_note(a, b),
-        (found, Ty::Identity { base, .. }) if widens(found, base) => Some(format!(
-            "; a `{}` never becomes an `{}`: an identity is given to a command or a \
-             parameter, or written as a literal",
+        (Ty::Identity { entity: a, .. }, Ty::Identity { entity: b, .. }) if a != b => {
+            Some(format!(
+                "; `{}` and `{}` are the identities of different entities and never mix",
+                ty_text(found),
+                ty_text(expected),
+            ))
+        }
+        (Ty::Identity { base, .. }, _) => Some(format!(
+            "; an identity is never a `{}`; `.value` is the `{}` it holds",
+            ty_text(expected),
+            ty_text(base),
+        )),
+        (_, Ty::Identity { base, .. }) if widens(found, base) => Some(format!(
+            "; a `{}` never becomes an `{}`: make one with `{} {{ value := ... }}`, \
+             or write a literal",
             ty_text(found),
+            ty_text(expected),
             ty_text(expected),
         )),
         _ => None,
@@ -440,23 +469,6 @@ fn identity_note(found: &Ty, expected: &Ty) -> Option<String> {
 /// them on purpose.
 fn sibling_note(s: &Siblings) -> String {
     let base = ty_text(&s.base);
-    // Identities never come from their base, so viewing one as the base
-    // does not help (SPEC.md §7.14.9).
-    if let (Ty::Identity { .. }, Ty::Identity { .. }) = (&s.found, &s.expected) {
-        return format!(
-            "; `{}` and `{}` are the identities of different entities and never mix",
-            ty_text(&s.found),
-            ty_text(&s.expected),
-        );
-    }
-    if matches!(s.found, Ty::Identity { .. }) || matches!(s.expected, Ty::Identity { .. }) {
-        return format!(
-            "; `{}` and `{}` do not mix; an identity fits only where an identity of its \
-             own entity or `{base}` is expected",
-            ty_text(&s.found),
-            ty_text(&s.expected),
-        );
-    }
     format!(
         "; `{}` and `{}` are different refinements of `{base}`, and neither refines the \
          other; to use one as the other, view it as `{base}` first: `let name: {base} := ...`",
@@ -3781,13 +3793,32 @@ impl<'a> Checker<'a> {
             return None;
         };
         let (a, b) = (self.peek(cx, scope, left)?, self.peek(cx, scope, right)?);
+        // An identity is compared only with an identity of its own entity
+        // or a literal (SPEC.md §7.14.9).
+        let identity = matches!(a, Ty::Identity { .. }) || matches!(b, Ty::Identity { .. });
+        if identity {
+            if a == b || flexible(left) || flexible(right) {
+                return None;
+            }
+            self.infer(cx, scope, left, false);
+            self.infer(cx, scope, right, false);
+            let (expected, found, at) = match &a {
+                Ty::Identity { .. } => (&a, &b, right),
+                _ => (&b, &a, left),
+            };
+            let note = identity_note(found, expected).unwrap_or_default();
+            self.type_mismatch(
+                scope,
+                at,
+                &format!("`{}` or a literal", ty_text(expected)),
+                &format!("`{}`{note}", ty_text(found)),
+            );
+            return Some(Typed::of(Ty::Bool, None));
+        }
         let s = siblings(&b, &a)?;
         self.infer(cx, scope, left, false);
         self.infer(cx, scope, right, false);
-        let expected = match &a {
-            Ty::Identity { .. } => format!("`{}` or its base", ty_text(&a)),
-            _ => format!("`{}` or what it refines", ty_text(&a)),
-        };
+        let expected = format!("`{}` or what it refines", ty_text(&a));
         let found = format!("`{}`{}", ty_text(&b), sibling_note(&s));
         self.type_mismatch(scope, right, &expected, &found);
         Some(Typed::of(Ty::Bool, None))
@@ -4073,6 +4104,16 @@ impl<'a> Checker<'a> {
                     .all(|(n, _)| bound.contains_key(n))
                     .then(|| signature.result.as_ref().map(|r| stands_for(r, &bound)))?
             }
+            ValueExprKind::Record {
+                name,
+                args: Some(args),
+                ..
+            } => self
+                .resolve(&entia_syntax::ast::TypeRef {
+                    name: name.clone(),
+                    args: Some(args.clone()),
+                })
+                .filter(|t| matches!(t, Ty::Identity { .. })),
             ValueExprKind::Record { name, .. } => {
                 let declared = self.declared.get(name.text.as_str())?;
                 match declared.decl.refines {
@@ -4087,9 +4128,12 @@ impl<'a> Checker<'a> {
             }
             ValueExprKind::With { base, .. } => self.peek(cx, scope, base),
             ValueExprKind::Field { of, field } => {
-                let (Ty::ValueRef(name) | Ty::Aggregate(name)) =
-                    self.peek(cx, scope, of)?.plain().clone()
-                else {
+                let of = self.peek(cx, scope, of)?;
+                // `id.value` (SPEC.md §7.14.9).
+                if let Ty::Identity { base, .. } = &of {
+                    return (field.text == IDENTITY_VALUE).then(|| (**base).clone());
+                }
+                let (Ty::ValueRef(name) | Ty::Aggregate(name)) = of.plain().clone() else {
                     return None;
                 };
                 let decl = self.declared.get(name.as_str())?.decl;
@@ -4395,7 +4439,7 @@ impl<'a> Checker<'a> {
                 right_typed = self.as_side(right.span, right_typed, &side);
             }
             let right = right_typed;
-            let base = right.ty.as_ref().map(Ty::erased);
+            let base = right.ty.as_ref().map(read_as);
             let left = self.expr(cx, scope, left, Self::expect_of(&base));
             (left, right)
         } else {
@@ -4412,7 +4456,7 @@ impl<'a> Checker<'a> {
                 }
             }
             let left = left_typed;
-            let base = left.ty.as_ref().map(Ty::erased);
+            let base = left.ty.as_ref().map(read_as);
             let right = self.expr(cx, scope, right, Self::expect_of(&base));
             (left, right)
         }
@@ -4487,8 +4531,11 @@ impl<'a> Checker<'a> {
                         _ => {}
                     }
                     let in_command = self.effects.is_some();
+                    // An identity is never a `String`: its `.value` is
+                    // shown through a `let` (SPEC.md §7.14.9).
                     if let Some(ty) = &typed.ty
                         && !match ty.plain() {
+                            _ if matches!(ty, Ty::Identity { .. }) => false,
                             Ty::Int | Ty::String | Ty::Bool => true,
                             Ty::AggregateRef(_) => in_command,
                             _ => false,
@@ -4503,7 +4550,14 @@ impl<'a> Checker<'a> {
                                 } else {
                                     "an `Int`, a `String` or a `Bool`"
                                 },
-                                &format!("`{}`", ty_text(ty)),
+                                &match ty {
+                                    Ty::Identity { .. } => format!(
+                                        "`{}`; an identity is never a `String`: name a `let` of \
+                                         its `.value` instead",
+                                        ty_text(ty)
+                                    ),
+                                    _ => format!("`{}`", ty_text(ty)),
+                                },
                             );
                         }
                         joined = None;
@@ -4933,7 +4987,12 @@ impl<'a> Checker<'a> {
                     }),
                 }
             }
-            ValueExprKind::Record { name, fields } => {
+            ValueExprKind::Record {
+                name,
+                args: Some(args),
+                fields,
+            } => self.identity_record(cx, scope, name, args, fields),
+            ValueExprKind::Record { name, fields, .. } => {
                 let Some(declared) = self.declared.get(name.text.as_str()) else {
                     if !self.unknown_ok.contains(&name.text) {
                         let candidates: Vec<&str> = self
@@ -5107,6 +5166,27 @@ impl<'a> Checker<'a> {
             }
             ValueExprKind::Field { of, field } => {
                 let typed = self.infer(cx, scope, of, quiet);
+                // `id.value`: the value an identity holds (SPEC.md §7.14.9).
+                if let Some(Ty::Identity { base, .. }) = &typed.ty {
+                    if field.text == IDENTITY_VALUE {
+                        return Typed {
+                            ty: Some((**base).clone()),
+                            expr: typed.expr,
+                        };
+                    }
+                    let found = typed.ty.as_ref().map(ty_text).unwrap_or_default();
+                    self.report(
+                        Diagnostic::new(
+                            Code::UnknownField,
+                            scope.path,
+                            field.span,
+                            format!("`{found}` has no field `{}`; it has `value`", field.text),
+                        )
+                        .with_expected("value")
+                        .with_found(field.text.clone()),
+                    );
+                    return Typed::failed();
+                }
                 // A field of an aggregate (SPEC.md §7.28.2).
                 if let Some(Ty::Aggregate(aggregate)) = typed.ty.clone() {
                     return self.aggregate_field(scope, typed, &aggregate, of, field);
@@ -5354,6 +5434,100 @@ impl<'a> Checker<'a> {
         }
     }
 
+    /// `Identity<OrderLine> { value := code }` (SPEC.md §7.14.9): an
+    /// identity made from a value of its base. No other type is written
+    /// with type arguments in an expression.
+    fn identity_record(
+        &mut self,
+        cx: &Cx<'_, 'a>,
+        scope: &Scope<'_>,
+        name: &Name,
+        args: &[entia_syntax::ast::TypeRef],
+        fields: &[(Name, ValueExpr)],
+    ) -> Typed {
+        let written = entia_syntax::ast::TypeRef {
+            name: name.clone(),
+            args: Some(args.to_vec()),
+        };
+        let Some(ty @ Ty::Identity { .. }) = self.resolve(&written) else {
+            self.report(
+                Diagnostic::new(
+                    Code::TypeMismatch,
+                    scope.path,
+                    name.span,
+                    format!(
+                        "`{}` is not written `Name<...> {{ ... }}`; only the identity of an entity is: \
+                         `Identity<Entity> {{ value := ... }}`",
+                        crate::actions::type_text(&written)
+                    ),
+                )
+                .with_expected("`Identity<Entity> { value := ... }`")
+                .with_found(crate::actions::type_text(&written)),
+            );
+            for (_, value) in fields {
+                self.infer(cx, scope, value, true);
+            }
+            return Typed::failed();
+        };
+        let Ty::Identity { base, .. } = &ty else {
+            unreachable!("matched above")
+        };
+        let base = (**base).clone();
+        let mut made: Option<Option<Expr>> = None;
+        for (field, value) in fields {
+            if field.text != IDENTITY_VALUE {
+                self.report(
+                    Diagnostic::new(
+                        Code::UnknownField,
+                        scope.path,
+                        field.span,
+                        format!(
+                            "`{}` has no field `{}`; it has `value`",
+                            ty_text(&ty),
+                            field.text
+                        ),
+                    )
+                    .with_expected("value")
+                    .with_found(field.text.clone()),
+                );
+                self.infer(cx, scope, value, true);
+                continue;
+            }
+            if made.is_some() {
+                self.report(
+                    Diagnostic::new(
+                        Code::ConflictingChange,
+                        scope.path,
+                        field.span,
+                        "`value` is given twice".to_string(),
+                    )
+                    .with_found(field.text.clone()),
+                );
+                self.infer(cx, scope, value, true);
+                continue;
+            }
+            made = Some(self.check(cx, scope, value, &base).expr);
+        }
+        match made {
+            Some(expr) => Typed { ty: Some(ty), expr },
+            None => {
+                self.report(
+                    Diagnostic::new(
+                        Code::MissingField,
+                        scope.path,
+                        name.span,
+                        format!(
+                            "`{} {{ }}` must give its field; missing: value",
+                            ty_text(&ty)
+                        ),
+                    )
+                    .with_expected("value"),
+                );
+                Typed::of(ty, None)
+            }
+        }
+    }
+
     /// `Name { }` where `Name` is a refinement (SPEC.md §7.23.3): for a
     /// refinement of a value, that value built and proved to meet the
     /// refinement; a refinement of a built-in type is not built this way.
@@ -5400,6 +5574,7 @@ impl<'a> Checker<'a> {
                     text: base.clone(),
                     span: name.span,
                 },
+                args: None,
                 fields: fields.to_vec(),
             },
             span: e.span,

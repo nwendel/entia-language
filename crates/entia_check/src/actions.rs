@@ -1476,6 +1476,19 @@ impl<'b> Body<'b> {
             return;
         }
         if let Some(field) = self.top_field(checker, &init.field) {
+            // The identity of an entity is an `Identity<Entity>`, never its
+            // base (SPEC.md §7.14.9).
+            if field.identity.is_some()
+                && let Some(entity) = &self.decl.name
+            {
+                if let Some(ty) = self.param(checker, &init.param)
+                    && !is_identity_of(ty, &entity.text)
+                {
+                    let expected = format!("`Identity<{}>`", entity.text);
+                    self.mismatch(checker, &init.param, expected, ty);
+                }
+                return;
+            }
             self.assign(checker, field, &init.param);
         }
     }

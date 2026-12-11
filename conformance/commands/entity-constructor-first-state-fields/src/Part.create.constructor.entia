@@ -1,4 +1,4 @@
-constructor Part.create(partId: Int) {
+constructor Part.create(partId: Identity<Part>) {
     return Part {
         partId := partId
     }

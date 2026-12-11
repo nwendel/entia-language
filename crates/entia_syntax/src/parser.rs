@@ -2941,6 +2941,26 @@ fn primary(p: &mut Parser<'_>) {
         }
         // `Effect.name(args)` (SPEC.md §7.26.4).
         Some(TokenKind::UpperName) if p.nth_kind(1) == Some(TokenKind::Dot) => operation_call(p),
+        // `Identity<OrderLine> { value := code }` (SPEC.md §7.14.9): a
+        // value of a type with one type argument.
+        Some(TokenKind::UpperName)
+            if p.nth_kind(1) == Some(TokenKind::LeftAngle)
+                && p.nth_kind(2) == Some(TokenKind::UpperName)
+                && p.nth_kind(3) == Some(TokenKind::RightAngle)
+                && p.nth_kind(4) == Some(TokenKind::LeftBrace) =>
+        {
+            p.start_node(SyntaxKind::RecordExpr);
+            p.bump();
+            p.start_node(SyntaxKind::TypeArgs);
+            p.bump();
+            type_ref(p);
+            p.expect(TokenKind::RightAngle, "`>`");
+            p.finish_node();
+            p.bump();
+            p.list(field_value);
+            p.close_brace();
+            p.finish_node();
+        }
         // A value without fields written by its name alone (SPEC.md
         // §7.29.1): `TooLow`, also where a block follows (`if x = TooLow {`).
         Some(TokenKind::UpperName)

@@ -1,0 +1,17 @@
+command misuse(id: Identity<Order>, line: Identity<OrderLine>, code: String) {
+    uses {
+        Console
+        FileDb
+    }
+
+    let order := FileDb.get(id)
+    let text: String := line
+    Console.write("picked {line}")
+    Console.write(shout(line))
+    let name := line.name
+    let wrong := Identity<OrderLine> { name := code }
+    let other := Identity<Order> { value := code }
+    if line = code {
+        order.pick(line)
+    }
+}

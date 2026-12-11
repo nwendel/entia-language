@@ -1,3 +1,4 @@
 function describe(line: Identity<OrderLine>): String {
-    return "line {line}"
+    let text := line.value
+    return "line {text}"
 }

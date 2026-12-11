@@ -6,8 +6,8 @@ command pickLine(id: Identity<Order>, line: Identity<OrderLine>) {
 
     let order := FileDb.get(id)
     order.pick(line)
-    let text: String := line
-    Console.write("picked {line}, {text}")
+    let text := line.value
+    Console.write("picked {text}")
     Console.write(describe(line))
     if isFirst(line) {
         Console.write("the first line")
@@ -15,5 +15,9 @@ command pickLine(id: Identity<Order>, line: Identity<OrderLine>) {
     if line = "L2" {
         order.pick("L1")
         Console.write("and L1 too")
+    }
+    let again := Identity<OrderLine> { value := text }
+    if again = line {
+        Console.write("made again from {text}")
     }
 }

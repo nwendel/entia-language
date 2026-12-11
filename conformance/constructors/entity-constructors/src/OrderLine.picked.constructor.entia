@@ -1,4 +1,4 @@
-constructor OrderLine.picked(lineId: String, quantity: Int, note: Option<String>) {
+constructor OrderLine.picked(lineId: Identity<OrderLine>, quantity: Int, note: Option<String>) {
     return OrderLine {
         lineId := lineId
         quantity := quantity

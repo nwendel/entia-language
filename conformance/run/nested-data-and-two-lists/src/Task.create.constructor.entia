@@ -1,4 +1,4 @@
-constructor Task.create(due: Date, owner: Option<String>, done: Option<Bool>) {
+constructor Task.create(due: Identity<Task>, owner: Option<String>, done: Option<Bool>) {
     return Task {
         due := due
         owner := owner

@@ -1,4 +1,4 @@
-constructor OrderLine.create(lineId: String, notes: List<String>) {
+constructor OrderLine.create(lineId: Identity<OrderLine>, notes: List<String>) {
     return OrderLine {
         lineId := lineId
         notes := notes

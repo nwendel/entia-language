@@ -1324,6 +1324,33 @@ Entity>"; the type stays `intrinsic type Identity<Item: Entity>` in
 - Lean: `proofs/Entia/Core/Identity.lean` (fitting never changes what
   runs; nothing becomes an identity it was not already).
 
+**Identity made explicit (I2, 2026-12-11)** — supersedes "fits wherever
+the base fits" above. Niklas, thread "Stop literals becoming identities":
+Identity isn't a refinement, so it shouldn't behave like one. He picked
+"Never as a String" on a card, kept `Identity<>` (rejected declaring each
+id as its own value, `value OrderLineId { value: String }`), and said of
+the proposal "the rest is perfect"; "that magic is fine for now" (SPEC
+§7.14.9):
+
+- An identity is a value with one field, `value`, of the identity field's
+  type. Made from: the entity's identity field (a constructor sets it from
+  an `Identity<E>` parameter), `Identity<OrderLine> { value := code }`, a
+  literal where one is expected (`order.pick("L1")`, `line = "L1"`: the
+  general literal rule, as `"Ada"` for a `UserName`), or a command
+  argument / store.
+- `id.value` gives the base back. Texts still take plain names only, so it
+  is shown via `let text := id.value` and `{text}`; `{id.value}` in texts
+  is "maybe in the future" (Niklas).
+- No automatic conversions either way: an identity is never passed as a
+  `String`, named in a text or compared with a `String` (`E0226`).
+- Magic, accepted: the compiler fills in `value`'s type, as if it
+  generated `value Identity<OrderLine> { value: String }` per entity
+  (Niklas: "keep it compiler magic for now since Identity<T> is intrinsic
+  anyway"). Open idea, waits for a second use: a word form such as
+  `value: identity of Item` (Niklas; `Item.IdentityValue` "doesn't look
+  good"). `Deleted<T>` will not need it (it holds a `T`).
+- Aggregate ids (`Identity<Order>`) unchanged.
+
 **X6 as built (2026-12-09)** — Claude's picks where Niklas had not
 chosen; each is cheap to change:
 

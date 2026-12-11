@@ -1,4 +1,4 @@
-constructor OrderLine.noted(lineId: String, quantity: Int, note: String) {
+constructor OrderLine.noted(lineId: Identity<OrderLine>, quantity: Int, note: String) {
     return OrderLine {
         lineId := lineId
         quantity := quantity

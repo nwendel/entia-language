@@ -1,4 +1,4 @@
-constructor OrderLine.create(lineId: String, quantity: Int) {
+constructor OrderLine.create(lineId: Identity<OrderLine>, quantity: Int) {
     return OrderLine {
         lineId := lineId
         quantity := quantity

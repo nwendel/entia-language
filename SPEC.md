@@ -1195,36 +1195,51 @@ and its path and `found` are the aggregate's (§7.8.1). An entity that no
 aggregate owns is not checked. **[Lean]**
 
 7.14.9 **`Identity<Entity>` is a type of its own (decided 2026-12-09,
-built 2026-12-11, I1).** `Identity<E>` of an entity `E` is the type of
-`E`'s identity. Its values are those of the type of `E`'s `identity` field,
-its **base** (`String` for `identity lineId: String`), but it is a type of
-its own, in functions, commands and actions alike:
+built 2026-12-11, I1; changed 2026-12-11, I2).** `Identity<E>` of an
+entity `E` is the type of `E`'s identity. It is a value with one field,
+`value`, whose type is the type of `E`'s `identity` field, its **base**
+(`String` for `identity lineId: String`). Nothing converts to or from it
+on its own:
 
-- an identity fits wherever its base fits, as a refinement does
-  (§7.23.3): it is passed to a parameter of its base, named inside a text
-  (§7.30.2), and compared with `=` and `<>` with its base or another
-  identity of the same entity (`line = "L1"`);
-- no expression of its base becomes an identity: a `String` parameter,
-  `let`, function result or text with names where an `Identity<OrderLine>`
-  is expected is `E0226 type-mismatch`, at the expression, also inside a
-  `List` or an `Option`;
+- an identity is made in four ways: the identity field of the entity holds
+  one, so a constructor sets it from a parameter of type `Identity<E>`
+  (`lineId := lineId`; a parameter of the base is `E0226`); written as a
+  value, `Identity<OrderLine> { value := code }`, from an expression of
+  its base (the only type written with a type argument in an expression;
+  another is `E0226`, a missing `value` `E0223`, another field `E0224`);
+  a **literal** of its base written where the identity is expected
+  (`order.pick("L1")`, `line = "L1"`), as any literal takes the type
+  expected where it stands; and, for a command, its argument (§7.26.6),
+  read as the base, one that is not (`abc` for an `Int` identity) being a
+  `BrokenInvariant` with `invariant` `"Identity"`;
+- `id.value` is the value it holds, of the base; it has no other field
+  (`E0224`);
+- an identity never fits where its base or anything else is expected: a
+  parameter, `let` or result of type `String` given an identity, or the
+  identity named inside a text (§7.30.2), is `E0226 type-mismatch`; show
+  it through a `let` of its `value`;
+- no expression of its base becomes an identity except a literal: a
+  `String` parameter, `let`, function result or text with names where an
+  `Identity<OrderLine>` is expected is `E0226`, at the expression, also
+  inside a `List` or an `Option`;
+- it is compared with `=` and `<>` only with an identity of the same
+  entity or a literal (`E0226` at the other side otherwise);
 - the identities of two different entities never fit each other and are
-  not compared, whatever their bases (`E0226`, at the expression, or at the
-  right side of `=`, `<>` or a comparison, §7.23.4);
-- an identity comes from a **literal** of its base written where the
-  identity is expected (`order.pick("L1", "Ada")`, as a command without
-  effects passes one, §7.14.3), from a parameter of that type, and, for a
-  command with effects, from its argument (§7.26.6): the text is read as
-  the base, and one that is not (`abc` for an `Int` identity) is a
-  `BrokenInvariant` with `invariant` `"Identity"`.
+  not compared, whatever their bases (`E0226`).
+
+That `value` has the type of the entity's identity field is **compiler
+magic**, accepted by Niklas 2026-12-11: `standard` declares the type as
+`intrinsic type Identity<Item: Entity>` and the compiler fills in its
+field, as if it had generated `value Identity<OrderLine> { value: String }`
+for each entity. A general way to say it in Entia (an open idea:
+`value: identity of Item`) waits for a second use.
 
 `Identity<A>` of an aggregate `A` is the id of a stored aggregate
-(§7.28.2), a type of its own already. The standard library declares the
-type as `intrinsic type Identity<Item: Entity>`; what it holds is given
-by the compiler, as for `List` and `Option`. When the program runs an
-identity is its base: Core (§11) and the run form (§11.3) have the base,
-and nothing is checked at run time beyond reading a command's argument.
-That fitting changes nothing that runs, and that no type becomes an
+(§7.28.2), a type of its own already; I2 does not change it. When the
+program runs an identity is its base: Core (§11) and the run form (§11.3)
+have the base, and `id.value` and `Identity<E> { value := x }` are `x`
+itself; nothing is checked at run time beyond reading a command's
+argument. That this changes nothing that runs, and that no type becomes an
 identity it was not already, is `proofs/Entia/Core/Identity.lean`.
 **[Lean]**
 
@@ -3277,9 +3292,9 @@ character.
 command where the string is: a parameter, a `let`, a `var`, the name of a
 `for each`, with what the path tells about it (§7.27.4, §7.29.5). A name
 that is none of these is reported as anywhere else (`E0240`), at the name.
-Its type is `Int`, `String` or `Bool`, a refinement of one of them, the
-identity of an entity (§7.14.9, written as its base), or, in a command
-with effects, an `Identity` of an aggregate (§7.28.2);
+Its type is `Int`, `String` or `Bool`, a refinement of one of them, or,
+in a command with effects, an `Identity` of an aggregate (§7.28.2); the
+identity of an entity is not shown this way (§7.14.9);
 another type is `E0226 type-mismatch` at the name.
 
 7.30.3 **The value.** A string with names inside is an expression of type

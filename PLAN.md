@@ -473,6 +473,14 @@ yet; one milestone each:
       becomes one except a literal, identities of different entities never
       mix; erased before Core; `conformance/identity`; Lean
       `Entia/Core/Identity.lean`.
+- [x] I2 Identities never turn into or from anything on their own (Niklas
+      2026-12-11; SPEC §7.14.9, CONTEXT "Identity made explicit (I2)"):
+      made from the identity field, `Identity<E> { value := x }`, a
+      literal or a command argument; `id.value` back; no fitting where the
+      base is expected, in texts or in comparisons with the base;
+      constructors take `Identity<E>` for the identity field;
+      `conformance/identity/never-string`; Lean `fits_ids_eq`,
+      `identity_not_base`, `value_erases`.
 - [x] D1 Creating and deleting move out of actions (decided and built
       2026-12-09; SPEC §7.25, CONTEXT "Constructors", "Deleting is a
       database effect", "Moving entities"). Built: `constructor X.y(...)

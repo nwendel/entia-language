@@ -1,4 +1,4 @@
-constructor Item.create(sku: Int, price: Money, note: Option<String>) {
+constructor Item.create(sku: Identity<Item>, price: Money, note: Option<String>) {
     return Item {
         sku := sku
         price := price

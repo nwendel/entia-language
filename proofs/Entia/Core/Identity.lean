@@ -1,7 +1,7 @@
 import Entia.Core.Syntax
 
 /-!
-# `Identity<Entity>` is a type of its own (SPEC.md §7.14.9, I1)
+# `Identity<Entity>` is a type of its own (SPEC.md §7.14.9, I1, I2)
 
 The checker knows more types than Core: a refinement (§7.23) and the
 identity of an entity (§7.14.9) are types of their own over a **base**,
@@ -16,7 +16,12 @@ facts it gives:
   identities of the expected type are among those of the type found;
 * so the base of an identity never fits it (`base_not_identity`), and the
   identities of two different entities never fit each other
-  (`identities_apart`), also inside a `List` or an `Option`.
+  (`identities_apart`), also inside a `List` or an `Option`;
+* since I2 an identity never fits anything but itself either: fitting keeps
+  the identities exactly (`fits_ids_eq`), so an identity is never its base
+  (`identity_not_base`); the explicit ways across, `id.value` and
+  `Identity<E> { value := x }`, are the value itself when the program runs
+  (`value_erases`).
 
 TRUSTED DEFINITIONS: `STy`, `erase`, `Fits`. They are §7.23.3 and §7.14.9;
 review them like spec text. The obligations a narrowing to a refinement
@@ -50,11 +55,9 @@ inductive Fits : STy → STy → Prop
   | refl (t : STy) : Fits t t
   /-- A refinement fits wherever its base fits (§7.23.3). -/
   | upRefined {n : Name} {b t : STy} : Fits b t → Fits (.refined n b) t
-  /-- An identity fits wherever its base fits (§7.14.9). -/
-  | upIdentity {e : Name} {b t : STy} : Fits b t → Fits (.identity e b) t
   /-- What fits the base of a refinement becomes the refinement, where its
-  rules are proved (§7.23.3). There is no such rule for an identity: no
-  expression of its base becomes one (§7.14.9). -/
+  rules are proved (§7.23.3). There is no such rule for an identity, nor
+  one up from it to its base: an identity fits only itself (§7.14.9, I2). -/
   | downRefined {n : Name} {s b : STy} : Fits s b → Fits s (.refined n b)
   /-- Inside a `List` or an `Option` (§7.23.3). -/
   | list {s t : STy} : Fits s t → Fits (.list s) (.list t)
@@ -73,7 +76,6 @@ theorem fits_erase {s t : STy} (h : Fits s t) : erase s = erase t := by
   induction h with
   | refl => rfl
   | upRefined _ ih => exact ih
-  | upIdentity _ ih => exact ih
   | downRefined _ ih => exact ih
   | list _ ih => simp only [erase, ih]
   | option _ ih => simp only [erase, ih]
@@ -84,7 +86,6 @@ theorem fits_ids {s t : STy} (h : Fits s t) : ∀ e, e ∈ ids t → e ∈ ids s
   induction h with
   | refl => intro e he; exact he
   | upRefined _ ih => intro e he; exact ih e he
-  | upIdentity _ ih => intro e he; exact List.mem_cons_of_mem _ (ih e he)
   | downRefined _ ih => intro e he; exact ih e he
   | list _ ih => intro e he; exact ih e he
   | option _ ih => intro e he; exact ih e he
@@ -120,9 +121,34 @@ theorem identities_apart_list {e e' : Name} {t t' : Ty} (hne : e ≠ e') :
   simp [ids] at this
   exact hne this.symm
 
-/-- An identity fits where its base is expected (it can be written as text,
-compared with its base, passed to a `String` parameter). -/
-theorem identity_fits_base (e : Name) (b : STy) : Fits (.identity e b) b :=
-  .upIdentity (.refl b)
+/-- Fitting keeps the identities of a type exactly (I2). -/
+theorem fits_ids_eq {s t : STy} (h : Fits s t) : ids s = ids t := by
+  induction h with
+  | refl => rfl
+  | upRefined _ ih => exact ih
+  | downRefined _ ih => exact ih
+  | list _ ih => exact ih
+  | option _ ih => exact ih
+
+/-- An identity never fits where its base, or any type without that
+identity, is expected: an `Identity<OrderLine>` is not a `String` (I2). -/
+theorem identity_not_base (e : Name) (b : STy) {t : STy} (ht : e ∉ ids t) :
+    ¬ Fits (.identity e b) t := by
+  intro h
+  have := fits_ids_eq h
+  apply ht
+  rw [← this]
+  simp [ids]
+
+/-- The same for a base of Core: `Identity<OrderLine>` does not fit
+`String`. -/
+theorem identity_not_core (e : Name) (t t' : Ty) :
+    ¬ Fits (.identity e (.core t)) (.core t') :=
+  identity_not_base e _ (by simp [ids])
+
+/-- The explicit ways between an identity and its base, `id.value` and
+`Identity<E> { value := x }`, change nothing that runs: both types are the
+same type of Core. -/
+theorem value_erases (e : Name) (b : STy) : erase (.identity e b) = erase b := rfl
 
 end Entia.Identity

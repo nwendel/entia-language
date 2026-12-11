@@ -830,6 +830,9 @@ pub enum ValueExprKind {
     },
     Record {
         name: Name,
+        /// `Identity<OrderLine> { value := code }` (SPEC.md §7.14.9): the
+        /// type arguments, if any.
+        args: Option<Vec<TypeRef>>,
         fields: Vec<(Name, ValueExpr)>,
     },
     With {
@@ -2153,6 +2156,15 @@ impl Lower<'_> {
             }
             SyntaxKind::RecordExpr => ValueExprKind::Record {
                 name: self.name(node, SyntaxKind::UpperName)?,
+                args: node
+                    .children()
+                    .find(|n| n.kind() == SyntaxKind::TypeArgs)
+                    .map(|args| {
+                        args.children()
+                            .filter(|n| n.kind() == SyntaxKind::Type)
+                            .filter_map(|n| self.type_ref(&n))
+                            .collect()
+                    }),
                 fields: self.field_values(node)?,
             },
             SyntaxKind::WithExpr => ValueExprKind::With {

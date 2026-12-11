@@ -1,4 +1,4 @@
-constructor Note.create(number: Int, text: String) {
+constructor Note.create(number: Identity<Note>, text: String) {
     return Note {
         number := number
         text := text
