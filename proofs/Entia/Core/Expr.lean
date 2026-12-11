@@ -131,15 +131,15 @@ structure RFunction where
 
 /-! ## Numbers (SPEC §12.8) -/
 
-def overflow : Failure := ⟨"Overflow", []⟩
+def overflow : Failure := ⟨"Overflow", [], []⟩
 
 /-- Calls nested deeper than `callDepth` (SPEC §12.8). -/
-def tooDeep : Failure := ⟨"TooDeep", []⟩
+def tooDeep : Failure := ⟨"TooDeep", [], []⟩
 
 /-- What evaluation answers on an expression the checker would not accept:
 one that breaks the typing rules (`Entia.Types`, which proves that a
 well-typed function never gets here). -/
-def stuck : Failure := ⟨"Stuck", []⟩
+def stuck : Failure := ⟨"Stuck", [], []⟩
 
 /-- What evaluation answers when a rule that the prover proves, not the
 types, does not hold: `remainder(a, b)` with `b <= 0`, `toInt` of a text
@@ -147,7 +147,7 @@ that is not a whole number, what a `none` holds, or what a choice holds as
 a case it does not hold. Well-typed, so not `stuck`; the facts of the path
 (`if`, `is none`, `when`) and the prover rule these out (`E0311`,
 VERIFICATION.md §7). -/
-def unproved : Failure := ⟨"Unproved", []⟩
+def unproved : Failure := ⟨"Unproved", [], []⟩
 
 /-- The range of `Int`: 64-bit signed. -/
 def inRange (n : Int) : Bool := -9223372036854775808 ≤ n && n ≤ 9223372036854775807

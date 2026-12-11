@@ -52,7 +52,12 @@
         "failure": {
           "step": 5,
           "action": "Cart.decide",
-          "name": "NotEnabled"
+          "name": "NotEnabled",
+          "broken": [
+            {
+              "rule": "noneHeld"
+            }
+          ]
         },
         "aggregates": []
       }
@@ -65,7 +70,12 @@
         "failure": {
           "step": 4,
           "action": "Cart.checkAll",
-          "name": "NotEnabled"
+          "name": "NotEnabled",
+          "broken": [
+            {
+              "rule": "noneHeld"
+            }
+          ]
         },
         "aggregates": []
       }

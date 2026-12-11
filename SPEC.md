@@ -1262,8 +1262,30 @@ action either **succeeds**, making all its changes as one step, or
 of its move's sources), and an action with members by identity, `append` or
 an entity deletion with `NotFound { key }` or `DuplicateKey { key }`
 (§7.14.3). These are the only failures. A `requires` rule is what a client
-can show before trying (a disabled button with its reason). Naming the
-broken rules in `NotEnabled` is a later step.
+can show before trying (a disabled button with its reason).
+
+`NotEnabled` says what did not hold (A2, 2026-12-11), in a `broken` list
+beside its name, like `BrokenInvariant` (§7.26.6):
+
+```
+{ "name": "NotEnabled", "broken": [ { "rule": "isConfirmed" }, { "rule": "hasLines" } ] }
+```
+
+- When the action's rules do not hold, **every** rule that is false is
+  listed, in expansion order (§7.13.3): `{ "rule": "isConfirmed" }`; a
+  rule written in a private action the action calls also names that
+  action: `{ "rule": "isMains", "action": "Door.arm" }`.
+- When a move's dimension is in none of its sources, the move as
+  written: `{ "move": "lifecycle: Draft -> Confirmed" }`; for an entity's
+  move by identity, with its key: `{ "move": "status: Open -> Picked",
+  "key": "L1" }`.
+- When an entity's deletion does not hold, every false rule of the
+  deletion, with the deletion and the key: `{ "rule": "notShipped",
+  "deletion": "OrderLine.drop", "key": "L2" }`.
+
+The rules are all read on the state before the step, so the list does not
+depend on their order; only the first thing that fails (§12.3) gives a
+list.
 
 7.15.2 **No `fail` in actions (A1, tentative).** Since A1 an action refuses
 only through its `requires` block: the members `fail Name { ... }` and the
@@ -3085,7 +3107,8 @@ anything else is a `BrokenInvariant` with `invariant` `"Identity"`. A
 failure of the store is reported like any other: `{ "command":
 "confirmOrder", "result": "failed", "failure": { "name": "NotFound",
 "fields": { "id": "Order/7" } } }`, and a failing action as `{ "name":
-"NotEnabled" }` or its declared failure with its fields.
+"NotEnabled", "broken": [ ... ] }` (§7.15.1) or its built-in failure with
+its fields.
 
 The compiled module imports, from the module named after the store
 (`FileDb` or `MemoryDb`), the operations of the table below; text and
@@ -4597,7 +4620,8 @@ condition, every source of a move and every carried field is read from
 `a`; the changes build the result. The action's expansion (§7.13.3) is
 followed in order, and the first thing that fails decides the failure:
 
-1. Each guard of the expansion, in order: when one is false, `NotEnabled`.
+1. The guards of the expansion: when one is false, `NotEnabled`, listing
+   every false rule (§7.15.1).
 2. Each member of the expanded body, in order:
    - `d: S -> T { ... }`: when `a`'s state of `d` is not in `S`,
      `NotEnabled`. Otherwise `d` becomes `T`, its fields taken from the

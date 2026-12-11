@@ -41,7 +41,13 @@
         "failure": {
           "step": 4,
           "action": "Door.secure",
-          "name": "NotEnabled"
+          "name": "NotEnabled",
+          "broken": [
+            {
+              "rule": "isMains",
+              "action": "Door.arm"
+            }
+          ]
         },
         "trace": [
           {

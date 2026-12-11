@@ -17,7 +17,12 @@
         "failure": {
           "step": 2,
           "action": "Order.confirm",
-          "name": "NotEnabled"
+          "name": "NotEnabled",
+          "broken": [
+            {
+              "rule": "anyOpen"
+            }
+          ]
         },
         "aggregates": []
       }
@@ -30,7 +35,12 @@
         "failure": {
           "step": 3,
           "action": "Order.confirm",
-          "name": "NotEnabled"
+          "name": "NotEnabled",
+          "broken": [
+            {
+              "move": "lifecycle: Draft -> Confirmed"
+            }
+          ]
         },
         "aggregates": []
       }
@@ -75,7 +85,13 @@
         "failure": {
           "step": 4,
           "action": "Order.pickLine",
-          "name": "NotEnabled"
+          "name": "NotEnabled",
+          "broken": [
+            {
+              "move": "status: Open -> Picked",
+              "key": "L1"
+            }
+          ]
         },
         "aggregates": []
       }

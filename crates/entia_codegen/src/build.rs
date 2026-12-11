@@ -1262,11 +1262,22 @@ impl Gen<'_> {
             },
             target: Target { shape, old: 0, cur },
         };
-        for guard in &action.guards {
-            self.cond(&mut f, &cx, guard, None);
-            f.ops([I::I32Eqz, I::If(BlockType::Empty)]);
-            self.fail(&mut f, &cx, "NotEnabled", None);
-            f.op(I::End);
+        // Every rule is read; the broken ones are named (SPEC.md §7.15.1).
+        if !action.guards.is_empty() {
+            let broken = self.broken_start(&mut f);
+            for rule in &action.guards {
+                self.cond(&mut f, &cx, &rule.cond, None);
+                f.ops([I::I32Eqz, I::If(BlockType::Empty)]);
+                let entry = match &rule.action {
+                    None => format!("{{\"rule\":\"{}\"}}", rule.name),
+                    Some(action) => {
+                        format!("{{\"rule\":\"{}\",\"action\":\"{action}\"}}", rule.name)
+                    }
+                };
+                self.broken_entry(&mut f, broken, &entry, None);
+                f.op(I::End);
+            }
+            self.broken_end(&mut f, &cx, broken);
         }
         self.stmts(&mut f, &cx, &action.body, None);
         if action.delete {
@@ -1299,6 +1310,85 @@ impl Gen<'_> {
         f.get(buf);
         f.op(I::GlobalSet(FAIL));
         Self::fail_return(f, cx);
+    }
+
+    /// Starts the `broken` list of a `NotEnabled` (SPEC.md §7.15.1): a
+    /// buffer and a count of its entries, in two locals; returns the first.
+    fn broken_start(&mut self, f: &mut Fb) -> (u32, u32) {
+        let buf = f.local(rf(BUF));
+        let count = f.local(ValType::I32);
+        f.ops([I::Call(rt::BUF_NEW), I::LocalSet(buf)]);
+        self.put(f, buf, "\"name\":\"NotEnabled\",\"broken\":[");
+        f.ops([I::I32Const(0), I::LocalSet(count)]);
+        (buf, count)
+    }
+
+    /// Adds `entry`, a JSON object, to the list; with `key`, the local and
+    /// type of an entity's key, the object gets a `key` member too.
+    fn broken_entry(
+        &mut self,
+        f: &mut Fb,
+        (buf, count): (u32, u32),
+        entry: &str,
+        key: Option<(u32, &Ty)>,
+    ) {
+        f.ops([I::LocalGet(count), I::If(BlockType::Empty)]);
+        self.put(f, buf, ",");
+        f.op(I::End);
+        f.ops([
+            I::LocalGet(count),
+            I::I32Const(1),
+            I::I32Add,
+            I::LocalSet(count),
+        ]);
+        match key {
+            None => self.put(f, buf, entry),
+            Some((local, ty)) => {
+                self.put(f, buf, &entry[..entry.len() - 1]);
+                self.put(f, buf, ",\"key\":");
+                f.get(buf);
+                f.get(local);
+                f.op(I::Call(self.json_fn(ty)));
+                self.put(f, buf, "}");
+            }
+        }
+    }
+
+    /// Fails with the list when it has an entry.
+    fn broken_end(&mut self, f: &mut Fb, cx: &ActionCx<'_>, (buf, count): (u32, u32)) {
+        f.ops([I::LocalGet(count), I::If(BlockType::Empty)]);
+        self.put(f, buf, "]");
+        f.get(buf);
+        f.op(I::GlobalSet(FAIL));
+        Self::fail_return(f, cx);
+        f.op(I::End);
+    }
+
+    /// `NotEnabled` for a move whose dimension is in none of its sources:
+    /// the move as written, `status: Open or Picked -> Shipped`.
+    fn move_not_enabled(
+        &mut self,
+        f: &mut Fb,
+        cx: &ActionCx<'_>,
+        target: &Target,
+        mv: (usize, &[usize], usize),
+        key: Option<(u32, &Ty)>,
+    ) {
+        let (dim, sources, to) = mv;
+        let dimension = &target.shape.dims[dim];
+        let from: Vec<&str> = sources
+            .iter()
+            .map(|s| dimension.states[*s].name.as_str())
+            .collect();
+        let text = format!(
+            "{{\"move\":\"{}: {} -> {}\"}}",
+            dimension.name,
+            from.join(" or "),
+            dimension.states[to].name
+        );
+        let broken = self.broken_start(f);
+        self.broken_entry(f, broken, &text, key);
+        self.broken_end(f, cx, broken);
     }
 
     fn fail_return(f: &mut Fb, cx: &ActionCx<'_>) {
@@ -1716,7 +1806,8 @@ impl Gen<'_> {
                 None => {
                     self.sources_hold(f, &cx.target, *dim, sources);
                     f.ops([I::I32Eqz, I::If(BlockType::Empty)]);
-                    self.fail(f, cx, "NotEnabled", None);
+                    let target = cx.target.clone();
+                    self.move_not_enabled(f, cx, &target, (*dim, sources, *to), None);
                     f.op(I::End);
                     self.fire(f, cx, &cx.target, &MoveOf::new(*dim, sources, *to, fill));
                 }
@@ -1774,7 +1865,13 @@ impl Gen<'_> {
                 let new = Self::with(f, array, old, value);
                 Self::rebuild(f, &cx.target, slot, new);
             }
-            Stmt::Drop { list, key, guard } => {
+            Stmt::Drop {
+                list,
+                key,
+                deletion,
+                rules,
+                ..
+            } => {
                 let (ty, array, slot) = self.owned(cx, *list);
                 let Ty::List(element) = &ty else {
                     unreachable!()
@@ -1786,7 +1883,7 @@ impl Gen<'_> {
                 let found = self.find(f, old, element, &shape, key_field, key);
                 self.not_found(f, cx, found, key, &shape.fields[key_field].ty);
                 // The deletion's `requires` on the entity (SPEC.md §7.25.2).
-                if *guard != TagExpr::Lit(true) {
+                if !rules.is_empty() {
                     let entity = f.local(rf(shape.ty));
                     let mut read = Fb::new(0);
                     self.element(&mut read, element);
@@ -1799,10 +1896,17 @@ impl Gen<'_> {
                         old: entity,
                         cur: entity,
                     };
-                    self.cond(f, cx, guard, Some(&one));
-                    f.ops([I::I32Eqz, I::If(BlockType::Empty)]);
-                    self.fail(f, cx, "NotEnabled", None);
-                    f.op(I::End);
+                    let key_ty = one.shape.fields[key_field].ty.clone();
+                    let broken = self.broken_start(f);
+                    for rule in rules {
+                        self.cond(f, cx, &rule.cond, Some(&one));
+                        f.ops([I::I32Eqz, I::If(BlockType::Empty)]);
+                        let entry =
+                            format!("{{\"rule\":\"{}\",\"deletion\":\"{deletion}\"}}", rule.name);
+                        self.broken_entry(f, broken, &entry, Some((key, &key_ty)));
+                        f.op(I::End);
+                    }
+                    self.broken_end(f, cx, broken);
                 }
                 let new = Self::without(f, array, old, found);
                 Self::rebuild(f, &cx.target, slot, new);
@@ -1867,7 +1971,14 @@ impl Gen<'_> {
                     } => {
                         self.sources_hold(f, &one, *dim, sources);
                         f.ops([I::I32Eqz, I::If(BlockType::Empty)]);
-                        self.fail(f, cx, "NotEnabled", None);
+                        let key_ty = one.shape.fields[key_field].ty.clone();
+                        self.move_not_enabled(
+                            f,
+                            cx,
+                            &one,
+                            (*dim, sources, *to),
+                            Some((key, &key_ty)),
+                        );
                         f.op(I::End);
                         self.fire(f, cx, &one, &MoveOf::new(*dim, sources, *to, fill));
                     }

@@ -64,7 +64,7 @@ structure Console (m : Type → Type) where
   finish : m Unit
 
 /-- No line left for `Console.ask` (SPEC §7.26.5). -/
-def endOfInput : Failure := ⟨"EndOfInput", []⟩
+def endOfInput : Failure := ⟨"EndOfInput", [], []⟩
 
 /-- How running a block of a command ended: `return` ended the command, or
 the block reached its end with these let slots. -/

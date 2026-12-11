@@ -38,7 +38,14 @@
         "failure": {
           "step": 3,
           "action": "Order.dropLine",
-          "name": "NotEnabled"
+          "name": "NotEnabled",
+          "broken": [
+            {
+              "rule": "notShipped",
+              "deletion": "OrderLine.drop",
+              "key": "L2"
+            }
+          ]
         },
         "aggregates": []
       }

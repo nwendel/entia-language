@@ -35,7 +35,7 @@
       "arguments": [
         "B-2"
       ],
-      "stdout": "{ \"command\": \"openConfirmed\", \"result\": \"failed\", \"failure\": { \"name\": \"NotEnabled\" } }\n",
+      "stdout": "{ \"command\": \"openConfirmed\", \"result\": \"failed\", \"failure\": { \"name\": \"NotEnabled\", \"broken\": [ { \"move\": \"status: Draft -> Confirmed\" } ] } }\n",
       "exit": 1,
       "db": {
         "Order": [
@@ -79,7 +79,7 @@
         "1",
         "Bob"
       ],
-      "stdout": "{ \"command\": \"confirmOrder\", \"result\": \"failed\", \"failure\": { \"name\": \"NotEnabled\" } }\n",
+      "stdout": "{ \"command\": \"confirmOrder\", \"result\": \"failed\", \"failure\": { \"name\": \"NotEnabled\", \"broken\": [ { \"move\": \"status: Draft -> Confirmed\" } ] } }\n",
       "exit": 1,
       "db": {
         "Order": [

@@ -76,10 +76,14 @@ pub enum Stmt {
     /// `lines[key].deletion()` on an owned list: the
     /// entity must satisfy `guard`, the deletion's `requires` (SPEC.md
     /// §7.25.2), read with `Line` atoms on the entity's dimensions.
+    /// `rules` are those rules one by one, for the `broken` list of
+    /// `NotEnabled` (SPEC.md §7.15.1); `guard` is their conjunction.
     Drop {
         list: usize,
         key: usize,
         guard: TagExpr,
+        deletion: String,
+        rules: Vec<NamedRule>,
     },
     /// `lines[key].change`: `change` is a `Move` or a `Set` on the entity.
     At {
@@ -99,14 +103,27 @@ pub enum Stmt {
     },
 }
 
+/// A `requires` rule by name, for the `broken` list of `NotEnabled`
+/// (SPEC.md §7.15.1).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct NamedRule {
+    pub name: String,
+    /// The private action the rule is written in, when an expansion calls
+    /// one (SPEC.md §7.13.3); `None` for the action's own rules.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub action: Option<String>,
+    pub cond: TagExpr,
+}
+
 /// A public change or delete action as its expansion.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Action {
     pub name: String,
     pub params: Vec<Field>,
     pub delete: bool,
-    /// The guards of the expansion, in expansion order; all must hold.
-    pub guards: Vec<TagExpr>,
+    /// The `requires` rules of the expansion, one by one, in expansion
+    /// order; all must hold.
+    pub guards: Vec<NamedRule>,
     pub body: Vec<Stmt>,
 }
 
@@ -1046,18 +1063,34 @@ impl Cx<'_> {
     /// The `requires` of the deletion an owned list's entity leaves
     /// through, as a condition on that entity: `Line` atoms on its
     /// dimensions (SPEC.md §7.25.2).
-    fn deletion_guard(&self, list: usize, deletion: Option<&DeletionUse>) -> TagExpr {
+    /// Also gives the deletion's name and its rules one by one.
+    fn deletion_guard(
+        &self,
+        list: usize,
+        deletion: Option<&DeletionUse>,
+    ) -> (TagExpr, String, Vec<NamedRule>) {
         let entity = self.entity(list);
-        let Some(guard) = deletion
-            .and_then(|d| {
-                self.deletions
-                    .get(&(entity.name.clone(), d.name.text.clone()))
-            })
-            .and_then(|a| a.guard.as_ref())
-        else {
-            return TagExpr::Lit(true);
+        let Some(declared) = deletion.and_then(|d| {
+            self.deletions
+                .get(&(entity.name.clone(), d.name.text.clone()))
+        }) else {
+            return (TagExpr::Lit(true), String::new(), Vec::new());
         };
-        entity_condition(&entity.dims, guard)
+        let name = format!("{}.{}", entity.name, declared.name.text);
+        let guard = declared
+            .guard
+            .as_ref()
+            .map_or(TagExpr::Lit(true), |g| entity_condition(&entity.dims, g));
+        let rules = declared
+            .requires
+            .iter()
+            .map(|r| NamedRule {
+                name: r.name.text.clone(),
+                action: None,
+                cond: entity_condition(&entity.dims, &r.expr),
+            })
+            .collect();
+        (guard, name, rules)
     }
 
     /// `field = param`: wrapped when the field is an `Option` of the
@@ -1127,10 +1160,18 @@ impl Cx<'_> {
         action: &AstAction,
         env: &Env<'_>,
         params: &[Field],
-        guards: &mut Vec<TagExpr>,
+        guards: &mut Vec<NamedRule>,
     ) -> Vec<Stmt> {
-        if let Some(guard) = &action.guard {
-            guards.push(self.names.expr(guard, None));
+        let private = action
+            .private
+            .as_ref()
+            .map(|_| format!("{}.{}", action.aggregate.text, action.name.text));
+        for rule in &action.requires {
+            guards.push(NamedRule {
+                name: rule.name.text.clone(),
+                action: private.clone(),
+                cond: self.names.expr(&rule.expr, None),
+            });
         }
         self.body(&action.body, env, params, guards, None)
     }
@@ -1208,7 +1249,7 @@ impl Cx<'_> {
         body: &[AstStmt],
         env: &Env<'_>,
         params: &[Field],
-        guards: &mut Vec<TagExpr>,
+        guards: &mut Vec<NamedRule>,
         line: Option<usize>,
     ) -> Vec<Stmt> {
         let mut out = Vec::new();
@@ -1233,11 +1274,17 @@ impl Cx<'_> {
                     let owned = self.names.lists.iter().position(|l| l.name == field.text);
                     out.push(match (owned, append) {
                         (Some(list), true) => Stmt::Add { list, param },
-                        (Some(list), false) => Stmt::Drop {
-                            list,
-                            key: param,
-                            guard: self.deletion_guard(list, deletion.as_ref()),
-                        },
+                        (Some(list), false) => {
+                            let (guard, deletion, rules) =
+                                self.deletion_guard(list, deletion.as_ref());
+                            Stmt::Drop {
+                                list,
+                                key: param,
+                                guard,
+                                deletion,
+                                rules,
+                            }
+                        }
                         (None, true) => Stmt::Append {
                             field: self.field(&field.text),
                             param,

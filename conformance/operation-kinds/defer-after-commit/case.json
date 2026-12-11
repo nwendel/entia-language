@@ -62,7 +62,7 @@
       "arguments": [
         "fail"
       ],
-      "stdout": "Now 2.\n{ \"command\": \"open\", \"result\": \"failed\", \"failure\": { \"name\": \"NotEnabled\" } }\n",
+      "stdout": "Now 2.\n{ \"command\": \"open\", \"result\": \"failed\", \"failure\": { \"name\": \"NotEnabled\", \"broken\": [ { \"move\": \"status: Draft -> Confirmed\" } ] } }\n",
       "exit": 1,
       "db": {
         "Order": [

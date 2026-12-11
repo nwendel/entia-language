@@ -1,0 +1,4 @@
+command annotateDraft() {
+    let order := Order.create("order1", "A-1", none, [])
+    order.annotate("rush")
+}

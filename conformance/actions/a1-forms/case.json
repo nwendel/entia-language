@@ -47,7 +47,12 @@
         "failure": {
           "step": 5,
           "action": "Order.confirm",
-          "name": "NotEnabled"
+          "name": "NotEnabled",
+          "broken": [
+            {
+              "rule": "nonePicked"
+            }
+          ]
         },
         "aggregates": []
       }

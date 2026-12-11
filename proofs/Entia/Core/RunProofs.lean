@@ -58,7 +58,7 @@ def RStmt.erase : RStmt → List Stmt
   | .append _ _ => []
   | .remove _ _ => []
   | .add l _ => [.append l]
-  | .drop l _ _ => [.remove l]
+  | .drop l _ _ _ _ => [.remove l]
   | .atMove l _ d ss t _ => [.line l d ss t]
   | .atSet l _ _ _ => [.touch l]
   | .forEach l body => [.forEach l (EStmt.eraseAll body)]
@@ -466,7 +466,7 @@ theorem execS_tags (r : RAggregate) (hr : r.Ok) (a : AggVal) (args : List Value)
         l (tagState r cur)
       simp only [List.map_append, List.map_cons, List.map_nil, hnew]
       exact TBody.one this
-  | .drop l k g, cur, cur', _, _, hin, h => by
+  | .drop l k g _ _, cur, cur', _, _, hin, h => by
     simp only [execS] at h
     split at h
     · cases h
@@ -959,7 +959,7 @@ theorem execS_keys (r : RAggregate) (hr : r.Ok) (a : AggVal) (ha : KeysOk r a)
       subst hw
       obtain ⟨v, hv, rfl⟩ := List.mem_map.1 hu
       exact hnone v hv
-  | .drop l k g, cur, cur', _, hin, hk, h => by
+  | .drop l k g _ _, cur, cur', _, hin, hk, h => by
     simp only [execS] at h
     split at h
     · cases h

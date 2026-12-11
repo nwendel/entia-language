@@ -146,7 +146,7 @@ inductive RStmt where
   | add (list param : Nat)
   /-- `lines.remove(lines[key].deletion())`: `guard` is the deletion's
   `requires`, read on the entity (§7.25.2). -/
-  | drop (list key : Nat) (guard : LExpr)
+  | drop (list key : Nat) (guard : LExpr) (deletion : Name) (rules : List (Name × LExpr))
   | atMove (list key dim : Nat) (sources : List Nat) (target : Nat) (fill : List Fill)
   | atSet (list key field : Nat) (value : Val)
   | forEach (list : Nat) (body : List EStmt)
@@ -158,6 +158,9 @@ structure RAction where
   name : Name := ""
   delete : Bool := false
   guards : List LExpr := []
+  /-- Per guard, its rule's name and the private action it is written in
+  (`""` for the action's own), for `NotEnabled` (§7.15.1). -/
+  ruleNames : List (Name × Name) := []
   body : List RStmt := []
   deriving Repr, Inhabited
 
@@ -202,9 +205,24 @@ structure Command where
 structure Failure where
   name : Name
   fields : List (Name × Value) := []
+  /-- For `NotEnabled`: what did not hold, each as the members of a JSON
+  object (§7.15.1). -/
+  broken : List (List (Name × Value)) := []
   deriving Repr, Inhabited
 
-def notEnabled : Failure := ⟨"NotEnabled", []⟩
+def notEnabled (broken : List (List (Name × Value))) : Failure :=
+  { name := "NotEnabled", broken }
+
+/-- A move whose dimension is in none of its sources, as written:
+`status: Open or Picked -> Shipped`, with the entity's key for a line. -/
+def moveBroken (dims : List Dimension) (d : Nat) (ss : List Nat) (t : Nat)
+    (key : Option Value) : Failure :=
+  let dim := dims.getD d ⟨"", []⟩
+  let state (s : Nat) : Name := (dim.states.getD s ⟨"", []⟩).name
+  notEnabled [[("move", .text s!"{dim.name}: {" or ".intercalate (ss.map state)} -> {state t}")] ++
+    match key with
+    | some k => [("key", k)]
+    | none => []]
 
 def RAggregate.listField (r : RAggregate) (l : Nat) : Nat := (r.lists.getD l default).1
 
@@ -306,7 +324,7 @@ def execE (r : RAggregate) (decl : List Dimension) (a : AggVal) (args : List Val
   | .ite c thn els, cur =>
     if evalOn r a (some before.dims) c then execEs r decl a args before thn cur
     else execEs r decl a args before els cur
-  | .fail name payload, _ => .error ⟨name, payloadOf args (some before) payload⟩
+  | .fail name payload, _ => .error ⟨name, payloadOf args (some before) payload, []⟩
 
 def execEs (r : RAggregate) (decl : List Dimension) (a : AggVal) (args : List Value)
     (before : Ent) : List EStmt → Ent → Except Failure Ent
@@ -342,7 +360,7 @@ def execS (r : RAggregate) (a : AggVal) (args : List Value) : RStmt → AggVal �
   | .move d ss t fill, cur =>
     if ss.contains (stateOf a.dims d) then
       .ok { cur with dims := setDim cur.dims r.dims a.dims args d t fill }
-    else .error notEnabled
+    else .error (moveBroken r.dims d ss t none)
   | .set f v, cur => .ok { cur with fields := cur.fields.set f (v.eval args (a.fields.getD f .none)) }
   | .append f p, cur =>
     .ok { cur with fields := cur.fields.set f (.list ((a.fields.getD f .none).items ++ [arg args p])) }
@@ -355,19 +373,22 @@ def execS (r : RAggregate) (a : AggVal) (args : List Value) : RStmt → AggVal �
     let old := r.entities a l
     let key := (arg args p).toEnt.fields.getD (r.entity l).key .none
     match findKey (r.entity l) old key with
-    | some _ => .error ⟨"DuplicateKey", [("key", key)]⟩
+    | some _ => .error ⟨"DuplicateKey", [("key", key)], []⟩
     | none => .ok (r.setList cur l (old ++ [arg args p]))
-  | .drop l k g, cur =>
+  | .drop l k g del rules, cur =>
     let old := r.entities a l
     match findKey (r.entity l) old (arg args k) with
-    | none => .error ⟨"NotFound", [("key", arg args k)]⟩
+    | none => .error ⟨"NotFound", [("key", arg args k)], []⟩
     | some i =>
-      if evalOn r a (some (old.getD i .none).toEnt.dims) g then
+      let line := (old.getD i .none).toEnt.dims
+      if evalOn r a (some line) g then
         .ok (r.setList cur l (old.eraseIdx i))
-      else .error notEnabled
+      else .error (notEnabled (rules.filterMap fun (n, c) =>
+        if evalOn r a (some line) c then none
+        else some [("rule", .text n), ("deletion", .text del), ("key", arg args k)]))
   | .atMove l k d ss t fill, cur =>
     match findKey (r.entity l) (r.entities a l) (arg args k) with
-    | none => .error ⟨"NotFound", [("key", arg args k)]⟩
+    | none => .error ⟨"NotFound", [("key", arg args k)], []⟩
     | some i =>
       let before := ((r.entities a l).getD i .none).toEnt
       if ss.contains (stateOf before.dims d) then
@@ -375,10 +396,10 @@ def execS (r : RAggregate) (a : AggVal) (args : List Value) : RStmt → AggVal �
         let e := (now.getD i .none).toEnt
         .ok (r.setList cur l (now.set i
           { e with dims := setDim e.dims (r.entity l).dims before.dims args d t fill }.toValue))
-      else .error notEnabled
+      else .error (moveBroken (r.entity l).dims d ss t (some (arg args k)))
   | .atSet l k f v, cur =>
     match findKey (r.entity l) (r.entities a l) (arg args k) with
-    | none => .error ⟨"NotFound", [("key", arg args k)]⟩
+    | none => .error ⟨"NotFound", [("key", arg args k)], []⟩
     | some i =>
       let now := r.entities cur l
       let e := (now.getD i .none).toEnt
@@ -391,7 +412,7 @@ def execS (r : RAggregate) (a : AggVal) (args : List Value) : RStmt → AggVal �
     | .ok items => .ok (r.setList cur l items)
   | .ite c thn els, cur =>
     if evalOn r a none c then execSs r a args thn cur else execSs r a args els cur
-  | .fail name payload, _ => .error ⟨name, payloadOf args none payload⟩
+  | .fail name payload, _ => .error ⟨name, payloadOf args none payload, []⟩
 
 def execSs (r : RAggregate) (a : AggVal) (args : List Value) :
     List RStmt → AggVal → Except Failure AggVal
@@ -402,7 +423,8 @@ def execSs (r : RAggregate) (a : AggVal) (args : List Value) :
     | .error f => .error f
 end
 
-/-- The first guard that is false decides `NotEnabled` (§12.3, 1). -/
+/-- When a guard is false the action fails with `NotEnabled`, naming every
+rule that is false (§12.3, 1; §7.15.1). -/
 def guardsHold (r : RAggregate) (a : AggVal) (guards : List LExpr) : Bool :=
   guards.all fun g => evalOn r a none g
 
@@ -416,7 +438,10 @@ def exec (r : RAggregate) (act : RAction) (a : AggVal) (args : List Value) :
       match execSs r a args act.body a with
       | .ok result => .ok (some result)
       | .error f => .error f
-  else .error notEnabled
+  else .error (notEnabled ((act.guards.zip act.ruleNames).filterMap fun (g, rule, action) =>
+    if evalOn r a none g then none
+    else some ([("rule", .text rule)] ++
+      if action.isEmpty then [] else [("action", .text action)])))
 
 /-- §12.2: a `new` action. Every field from the arguments, every dimension
 in the action's start state. -/
@@ -452,7 +477,7 @@ def runStep (program : List RAggregate) (store : Store) : Step → Except Failur
   | .call target aggregate action args =>
     let r := program.getD aggregate {}
     match store.lets.getD target none with
-    | none => .error ⟨"Gone", []⟩  -- ruled out by E0240 and E0244
+    | none => .error ⟨"Gone", [], []⟩  -- ruled out by E0240 and E0244
     | some a =>
       match exec r (r.actions.getD action {}) a args with
       | .error f => .error f

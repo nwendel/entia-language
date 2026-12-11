@@ -1994,6 +1994,14 @@ limits: the full function statements in actions are not built yet (the
 change grammar stays); `NotEnabled` does not name the broken rules yet;
 an entity's start states must be its first states for now.
 
+**`NotEnabled` names what did not hold (A2, 2026-12-11, Claude's pick).**
+Like `BrokenInvariant`, it carries a `broken` list: every false rule
+(`{ "rule": "isConfirmed" }`, with `"action"` when the rule is written in
+a private action), or the move whose source did not hold (`{ "move":
+"lifecycle: Draft -> Confirmed" }`, with `"key"` for an entity), or every
+false rule of an entity's deletion (with `"deletion"` and `"key"`). SPEC
+§7.15.1.
+
 **`unique` dropped (Niklas, 2026-12-11).** "drop the unique stuff from the
 implementation for now, we need to discuss that in a design discussion
 later before we add it, it is more complex than saying a single value is

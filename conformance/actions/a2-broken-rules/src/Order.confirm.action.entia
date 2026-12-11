@@ -1,0 +1,8 @@
+action Order.confirm() {
+    requires {
+        hasLines: any lines.status is Open or Picked
+        nonePicked: no lines.status is Picked
+    }
+
+    lifecycle: Draft -> Confirmed
+}

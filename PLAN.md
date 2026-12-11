@@ -723,7 +723,7 @@ yet; one milestone each:
       `lines[line].drop()`. Conformance migrated (failure cases removed),
       new `actions/a1-forms` and `actions/a1-errors`; examples changed
       directly, no migration. Open:
-  - [ ] `NotEnabled` does not name the broken rule(s) yet.
+  - [x] `NotEnabled` names the broken rule(s) (A2, SPEC §7.15.1).
   - [ ] Full function statements and expressions in actions (`let`,
         `if` on data, calls, expressions in `requires`): Claude's pick,
         not built.

@@ -247,8 +247,10 @@ partial def rstmt (j : Json) : Except String RStmt :=
   two "add" "list" "param" .add <|>
   (do
     let d ← field j "drop"
+    let rules ← (← arr (← field d "rules")).mapM fun r => do
+      return (← str (← field r "name"), ← lexpr (← field r "cond"))
     return .drop (← nat (← field d "list")) (← nat (← field d "key"))
-      (← lexpr (← field d "guard"))) <|>
+      (← lexpr (← field d "guard")) (← str (← field d "deletion")) rules) <|>
   (do
     let a ← field j "at"
     let list ← nat (← field a "list")
@@ -327,7 +329,12 @@ def input (j : Json) : Except String Input := do
                 fields := ← (← arr (← field c "fields")).mapM val, start } : RCreate)
     let actions ← (← arr (← field a "actions")).mapM fun x => do
       return ({ name := ← str (← field x "name"), delete := ← (← field x "delete").getBool?,
-                guards := ← (← arr (← field x "guards")).mapM lexpr,
+                guards := ← (← arr (← field x "guards")).mapM fun g => do lexpr (← field g "cond"),
+                ruleNames := ← (← arr (← field x "guards")).mapM fun g => do
+                  return (← str (← field g "name"),
+                    match g.getObjValAs? String "action" with
+                    | .ok a => a
+                    | .error _ => ""),
                 body := ← (← arr (← field x "body")).mapM rstmt } : RAction)
     return ({ name := sh.name, dims := sh.dims, lists, creates, actions } : RAggregate)
   let createParams ← raw.mapM fun a => do (← arr (← field a "creates")).mapM paramTypes
@@ -669,8 +676,11 @@ def result (inp : Input) (c : Run.Command) (trace : Bool) : String :=
   let failure := match out.failure with
     | some (n, f) =>
       [("failure", object ([("step", toString n), ("action", name n), ("name", text f.name)] ++
-        if f.fields.isEmpty then []
-        else [("fields", object (f.fields.map fun (k, v) => (k, value inp v)))]))]
+        (if f.fields.isEmpty then []
+        else [("fields", object (f.fields.map fun (k, v) => (k, value inp v)))]) ++
+        if f.broken.isEmpty then []
+        else [("broken", array (f.broken.map fun members =>
+          object (members.map fun (k, v) => (k, value inp v))))]))]
     | none => []
   object ([("command", text c.name),
            ("result", text (if out.failure.isSome then "failed" else "ok"))] ++
