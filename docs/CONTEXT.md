@@ -2120,96 +2120,156 @@ keywords); stores are not in the run form yet, so an external executor
 refuses those commands; the module reads aggregates back through a host
 cursor; a file of another form is `BrokenDatabase { reason }`.
 
-### Combinations: `is A and B` (decided 2026-12-11, not built)
+## Effects and failing commands (design decided 2026-12-11, not built)
 
-Designed with Niklas in the thread "Design and types for values", so that
-`StructuredString` (a text with `{names}` inside, from the thread "Decide
-how effects behave when commands fail") can be declared in Entia instead
-of being a built-in exception. This replaces the combination sketch under
-"Choices and combinations" above.
+Discussed with Niklas in the thread "Decide how effects behave when
+commands fail". He doubted that all-or-nothing was the right call once
+commands have effects ("also stuff like writing to a structured logger and
+many more things, we really need to think about what we want here"). The
+result keeps all-or-nothing for stored data and says, per operation, what a
+failing command leaves behind. Design only: SPEC, the compiler and Lean do
+not have it yet.
 
-```entia
-value StructuredString is String and TextParts
+The rule everything follows from: **a command that fails leaves nothing
+behind, except what its immediate calls already did** (text a person saw,
+log lines, a question asked of an outside service).
 
-value Employee is Person and Contact {
-    employeeNo: Int
+Decided by Niklas (his steers, in order):
+- The kind belongs on each **operation**, not on the effect ("not all
+  methods on the db effect actually stores stuff").
+- It is **a word in front of `operation`**, like `intrinsic`, and not an
+  assignment in the body (`kind := read` rejected: "we will have effects
+  that have real code i assume eventually").
+- Words rejected on the way: `conversation` ("way too specific"), `store`
+  beside `write` (confusing), `undoable` (nothing is done and then undone),
+  `afterwards` (he preferred `deferred`), "copy" for the data a command
+  works on ("sounds weird": say the command's pending changes, as in a
+  RavenDB session).
+- **Nothing hardcoded per effect.** The language knows the words below and
+  nothing about `FileDb`, `Console` or a mailer by name ("no hardcoded
+  stuff in entia it needs to be declared somehow on the effect").
+- **`defer` is a keyword at the call** (his idea), not a kind of
+  operation, so one operation serves both uses.
+- The end-of-command step is not an operation ("is success really an
+  operation?"): it is a block in the effect, named with one word,
+  **`commit`** (he rejected the two-word `on success`). There is no failure
+  block ("why failure?").
+- **No automatic logging by the language "(yet)".** A program logs what it
+  writes itself.
+- A text with `{names}` is a **`StructuredString`** (his idea and name),
+  which a logger takes to get the fields; see "Combinations" for the type.
+  He rejected a parameter type that makes the compiler keep the parts
+  apart ("making that a compiler thing is pretty bad") and a `toString`
+  at every use ("annoying").
+
+The words. Each operation carries exactly one:
+
+| Word | Rule | Today's operations |
+|---|---|---|
+| `read` | Changes nothing. | `FileDb.get`, `FileDb.all`, `FileDb.exists` (same for `MemoryDb`) |
+| `immediate` | Happens right away and stays, also when the command fails later. | `Console.write`, `Console.ask` (it writes the question) |
+| `atomic` | Changes the command's pending changes right away; they land together when the command ends well, or not at all. | `FileDb.insert`, `MemoryDb.insert` |
+
+```
+intrinsic read operation FileDb.get(id: Identity<Aggregate>): Aggregate {
+}
+
+intrinsic atomic operation FileDb.insert(stored: Aggregate) {
+}
+
+intrinsic immediate operation Console.write(text: String) {
 }
 ```
 
-Decided by Niklas:
+Niklas worked with these three words and did not object to them; they
+were not put to him as a card. The card "keep all or nothing for stored
+data" (against save points inside a command, and saving as you go) was
+left unanswered, and the design above assumes it is kept.
 
-- **It is both A and B.** An `Employee` goes wherever a `Person` or a
-  `Contact` is asked for, and has the fields of both (`employee.name`,
-  `employee.email`). A `StructuredString` goes wherever a `String` is asked
-  for, with no `toString`, and its parts are still readable. This is the
-  same direction as `refines`: a combination fits each of its sides, never
-  the other way round. (The earlier sketch only gave the fields and fitted
-  shapes; that reading cannot have `String` as a side.)
-- **Created flat, for now**: every field of both sides in one block, like
-  any value.
+`defer` at the call:
 
-  ```entia
-  let employee := Employee {
-      name := name
-      email := email
-      employeeNo := 7
-  }
-  ```
+```
+command placeOrder(cart: Identity<Cart>) {
+    uses {
+        FileDb
+        Http
+        Mailer
+    }
 
-  Niklas found giving a side whole (`Person := person`, alone or mixed with
-  flat fields) "interesting"; it may be added later.
-- **Normal value rules everywhere.** His words: "it should follow normal
-  value rules, it is just declaration (and possibly creation in the future)
-  which will be different". So two combinations are equal when every part
-  is equal, `with` copies and re-proves, and nothing is special about
-  `StructuredString`. Compared with a plain `String` it is seen as a
-  `String`, so the finished sentence is compared; two `StructuredString`s
-  with the same sentence but different names inside are not equal. To
-  compare sentences only, on purpose: `let text: String := message`.
-- **`refines` stays** for one base with rules (`value PositiveInt refines
-  Int`). `is` always lists two or more, with `or` or `and`. This answers
-  the open question under "Choices and combinations".
+    let order := Order.place(FileDb.get(cart))
+    let rate := Http.post("https://shipping.example/rate", order.address)
+    order.setShipping(rate)
+    FileDb.insert(order)
 
-Raised by Niklas, Claude's recommendation, not confirmed by him: **a
-combination may add its own invariants**, since the rules that span both
-sides can be stated nowhere else. Extra rules only narrow it, so it still
-fits each side.
+    defer Http.post("https://warehouse.example/orders", order.number)
+    defer Mailer.send(order.email, "Thanks", "We got your order.")
+}
+```
 
-```entia
-value Period is Start and End {
-    invariants {
-        ordered: startDate <= endDate
+- `defer` stands only in front of a call to an `immediate` operation; on
+  a `read` or `atomic` one it is an error.
+- A deferred call gives no answer (`let x := defer ...` is an error).
+- Its arguments are the values at the `defer` line.
+- Deferred calls run in written order, after the atomic changes landed.
+- Without `defer`, an immediate call has happened even if the command
+  fails afterwards. Rule of thumb told to Niklas: ask immediately, do
+  deferred. (`Http` and `Mailer` are invented for the example.)
+
+`commit` on the effect:
+
+```
+intrinsic effect FileDb {
+    supports {
+        console
+    }
+
+    commit {
     }
 }
 ```
 
-Claude's picks (mechanics, change freely):
+- An effect with `atomic` operations must have a `commit` block; an
+  effect without them cannot have one. The block is empty while the effect
+  is `intrinsic` (the host writes `db.json`), like the operation bodies.
+- A command that ends well: the language runs the `commit` of the effect
+  it saved with, then the deferred calls. A command that fails: nothing
+  runs. If the commit itself fails, the command failed.
+- An atomic operation's change is seen by the command at once (the id
+  `FileDb.insert` gives, a later `FileDb.all()`); everyone else sees it at
+  the commit. Changes made by actions to loaded aggregates are part of the
+  same pending changes.
 
-- At most one side is without fields (a built-in such as `String` or
-  `Int`, or a refinement of one); every other side is a value with fields.
-  `String and Int` is an error. A side is never a choice, a shape, an
-  entity, an aggregate, a `List` or an `Option`. `and` and `or` are not
-  mixed in one declaration.
-- The optional body holds extra fields and an `invariants` block. The
-  invariants of every side apply, and its own; all are proved where one is
-  created or copied.
-- The same field name on two sides, or on a side and in the body, is a
-  build error, also when the types agree.
-- The side without fields is written `value := "..."` when creating, the
-  word refinement rules already use for it.
-- Passing a combination where a side is asked for keeps only that side
-  (values are immutable, so nothing can go out of step). Going from a side
-  to the combination is not possible; create one.
-- Refinement rules for mixing carry over: a combination mixes with its
-  sides, and two combinations that share a side are siblings (`E0226`).
-- Operators come from the side that has them, and the result is that
-  side's type, as for refinements.
-- File name as for any value: `Employee.value.entia`.
-- `StructuredString` and `TextParts` become ordinary declarations in
-  `standard`. `TextParts` has roughly `template: String`, `names:
-  List<String>` and `values: List<String>`; exact fields are settled when
-  logging is built. The one built-in part left is that writing a text with
-  `{names}` makes a `StructuredString`.
+Logging: an ordinary effect whose operations are `immediate`, so lines
+stay when the command fails; `defer Log.information(...)` for a line that
+should exist only on success.
+
+```
+intrinsic immediate operation Log.information(message: StructuredString) {
+}
+```
+
+Claude's choices (mechanics, change freely): all `atomic` operations of
+one command must belong to one effect (two stores cannot land together;
+compile error), and a second system follows through `defer`; an operation
+written in Entia has its body checked against its word (a `read operation`
+calling an `atomic` one is an error); deferred calls are kept with the
+committed data and retried, so one can in rare cases run twice but never
+zero times, and one that keeps failing is reported without touching the
+save; releasing locks and closing transactions after any command is the
+host's business; `Log` also gets an operation taking a plain `String`.
+
+Open:
+- An outside call that changes something **and** whose answer the command
+  needs (a card charge). Proposed, not answered: defer the call, and the
+  answer comes back as its own command, with the aggregate's state
+  (`AwaitingPayment` to `Paid` or `Declined`) holding the in-between.
+- Where the waiting deferred calls are kept when a command has no atomic
+  effect.
+- Time and random numbers as `read` operations.
+- Niklas finds the word `supports` unclear (supports what?); `runs in {
+  console }` was offered, not answered. Its own piece of work.
+- Protection against forgetting `defer` (an operation that must be
+  deferred), if it turns out to bite.
 
 ## Client model
 
