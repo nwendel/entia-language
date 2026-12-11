@@ -18,9 +18,9 @@ a number from 1 to 100.
 - After `if number < 1 or number > 100 { ... } else {`, `number` is from 1
   to 100, so passing it to `hintFor`, which takes a `Guess`, is proved.
 - `hintFor` gives a `Hint`, a choice (SPEC.md §7.29): `value Hint is TooLow
-  or TooHigh or Right`, each case a value without fields in its own file.
+  or TooHigh or Correct`, each case a value without fields in its own file.
   `play` branches on it with `when hint { is TooLow { ... } ... }`, which
-  must name every case; the `is Right` block ends the game with `return`.
+  must name every case; the `is Correct` block ends the game with `return`.
 - The seed is the command's argument, checked before the command starts.
 
 ```
@@ -44,7 +44,7 @@ Lower.
 Your guess? 65
 Higher.
 Your guess? 66
-Right!
+Correct!
 ```
 
 When the input ends before the game does, the run fails with

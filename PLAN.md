@@ -612,7 +612,7 @@ yet; one milestone each:
       `Console` effect (0.5) so the game is the first deployable.
 - [x] X11 / C1 Choices (decided and built 2026-12-10; SPEC §7.29, CONTEXT
       "Choices as built"): each case its own value (`value TooLow`),
-      `value Hint is TooLow or TooHigh or Right`, `return TooLow`, branched
+      `value Hint is TooLow or TooHigh or Correct`, `return TooLow`, branched
       with `when hint { is TooLow { } ... }` naming every case (`E0284`
       otherwise); `E0281`–`E0284`; run form, WASM, prover, Lean
       (`match_case`); 5 conformance cases; examples/guess uses `Hint`.

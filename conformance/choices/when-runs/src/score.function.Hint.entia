@@ -7,7 +7,7 @@ function score(hint: Hint): Int {
         is TooHigh {
             points := 2
         }
-        is Right {
+        is Correct {
             points := 10
         }
     }

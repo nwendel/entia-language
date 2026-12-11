@@ -1270,8 +1270,8 @@ value Money {
     fn choices_and_when() {
         assert_eq!(fmt("value  TooLow"), "value TooLow\n");
         assert_eq!(
-            fmt("value Hint is TooLow  or TooHigh or Right"),
-            "value Hint is TooLow or TooHigh or Right\n"
+            fmt("value Hint is TooLow  or TooHigh or Correct"),
+            "value Hint is TooLow or TooHigh or Correct\n"
         );
         let expected = "\
 function f(hint: Hint): Int {
@@ -1282,7 +1282,7 @@ function f(hint: Hint): Int {
         is TooHigh {
             return 2
         }
-        is Right {
+        is Correct {
             return 3
         }
     }
@@ -1290,7 +1290,7 @@ function f(hint: Hint): Int {
 ";
         assert_eq!(
             fmt(
-                "function f(hint:Hint):Int{when hint{is TooLow{return 1}\nis TooHigh{return 2}\nis Right{return 3}}}"
+                "function f(hint:Hint):Int{when hint{is TooLow{return 1}\nis TooHigh{return 2}\nis Correct{return 3}}}"
             ),
             expected
         );

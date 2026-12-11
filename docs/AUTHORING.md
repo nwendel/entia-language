@@ -406,7 +406,7 @@ command play(seed: Int) {
                 } else if guess > secret {
                     Console.write("Lower.")
                 } else {
-                    Console.write("Right!")
+                    Console.write("Correct!")
                     return
                 }
             }
@@ -748,7 +748,7 @@ value TooLow
 
 ```
 // Hint.value.entia
-value Hint is TooLow or TooHigh or Right
+value Hint is TooLow or TooHigh or Correct
 ```
 
 A case is given wherever its choice is asked for:
@@ -760,7 +760,7 @@ function hintFor(guess: Guess, secret: Guess): Hint {
     } else if guess > secret {
         return TooHigh
     }
-    return Right
+    return Correct
 }
 ```
 
@@ -776,8 +776,8 @@ when hint {
     is TooHigh {
         Console.write("Lower.")
     }
-    is Right {
-        Console.write("Right!")
+    is Correct {
+        Console.write("Correct!")
         return
     }
 }

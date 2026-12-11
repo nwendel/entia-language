@@ -979,7 +979,7 @@ impl Parser<'_> {
             self.bump();
             type_ref(self);
         }
-        // `value Hint is TooLow or TooHigh or Right`: a choice (SPEC.md
+        // `value Hint is TooLow or TooHigh or Correct`: a choice (SPEC.md
         // §7.29.2).
         if kind == SyntaxKind::ValueDecl && self.at_keyword(Keyword::Is) {
             self.start_node(SyntaxKind::ChoiceCases);

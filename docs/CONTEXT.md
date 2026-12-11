@@ -1692,8 +1692,8 @@ less work"):
 ```
 value TooLow
 value TooHigh
-value Right
-value Hint is TooLow or TooHigh or Right
+value Correct
+value Hint is TooLow or TooHigh or Correct
 ```
 
 - One declaration per file: `TooLow.value.entia`, ..., `Hint.value.entia`.
@@ -1703,7 +1703,7 @@ value Hint is TooLow or TooHigh or Right
   this opens a later `value None` with `String or None` in place of
   `Option`.
 - Niklas's worry: A puts every case into the program-wide namespace
-  (`TooLow`, `Right`). Option B, a block `choice Hint { TooLow ... }` with
+  (`TooLow`, `Correct`). Option B, a block `choice Hint { TooLow ... }` with
   cases written `Hint.TooLow`, may be added on top later as sugar.
 - The word: "choice" is kept (over union, enum, variant, oneof). Under A it
   is only a docs word; there is no `choice` keyword.
@@ -1719,7 +1719,7 @@ when hint {
     is TooHigh {
         Console.write("Lower.")
     }
-    is Right {
+    is Correct {
         return
     }
 }

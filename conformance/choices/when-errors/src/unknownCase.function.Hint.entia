@@ -9,7 +9,7 @@ function unknownCase(hint: Hint): Int {
         is TooHigh {
             return 3
         }
-        is Right {
+        is Correct {
             return 4
         }
     }

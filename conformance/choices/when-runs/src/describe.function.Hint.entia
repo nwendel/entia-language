@@ -3,8 +3,8 @@ function describe(hint: Hint): String {
         is TooLow {
             return "Higher."
         }
-        is Right {
-            return "Right!"
+        is Correct {
+            return "Correct!"
         }
         is TooHigh {
             return "Lower."

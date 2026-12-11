@@ -9,7 +9,7 @@ function twice(hint: Hint): Int {
         is TooLow {
             return 3
         }
-        is Right {
+        is Correct {
             return 4
         }
     }

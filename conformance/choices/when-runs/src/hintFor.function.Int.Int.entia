@@ -4,5 +4,5 @@ function hintFor(guess: Int, secret: Int): Hint {
     } else if guess > secret {
         return TooHigh
     }
-    return Right
+    return Correct
 }

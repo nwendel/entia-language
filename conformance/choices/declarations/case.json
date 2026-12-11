@@ -4,7 +4,7 @@
   "description": "A choice has at least two cases, each named once, none of them the choice itself; a case is a value of the program or a built-in value type, not a refinement, a choice or a `List` (`E0281` at the case); a choice has no body (`E0281` at `{`); a case that is not declared is `E0201`.",
   "verdict": "rejected",
   "diagnostics": [
-    { "code": "E0281", "file": "Bodied.value.entia", "line": 1, "column": 33 },
+    { "code": "E0281", "file": "Bodied.value.entia", "line": 1, "column": 35 },
     { "code": "E0281", "file": "Listy.value.entia", "line": 1, "column": 16 },
     { "code": "E0281", "file": "Loop.value.entia", "line": 1, "column": 15 },
     { "code": "E0201", "file": "Missing.value.entia", "line": 1, "column": 28 },

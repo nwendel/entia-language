@@ -7,7 +7,7 @@ function changing(hint: Hint): Int {
         is TooHigh {
             return 2
         }
-        is Right {
+        is Correct {
             return 3
         }
     }

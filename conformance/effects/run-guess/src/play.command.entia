@@ -20,7 +20,7 @@ command play(seed: Int) {
                 } else if guess > secret {
                     Console.write("Lower.")
                 } else {
-                    Console.write("Right!")
+                    Console.write("Correct!")
                     return
                 }
             }

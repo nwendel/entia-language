@@ -22,8 +22,8 @@ command play(seed: Int) {
                     is TooHigh {
                         Console.write("Lower.")
                     }
-                    is Right {
-                        Console.write("Right!")
+                    is Correct {
+                        Console.write("Correct!")
                         return
                     }
                 }

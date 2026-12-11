@@ -6,7 +6,7 @@
     "7.29.5",
     "7.26.6"
   ],
-  "description": "The guessing game of SPEC.md §7.29 with the console host: the same runs as `effects/run-guess`, with `hintFor` giving a `Hint` (`value Hint is TooLow or TooHigh or Right`) and the command branching on it with `when`, whose `is Right` block returns. secretFrom(42) is 66, secretFrom(-1) is 75.",
+  "description": "The guessing game of SPEC.md §7.29 with the console host: the same runs as `effects/run-guess`, with `hintFor` giving a `Hint` (`value Hint is TooLow or TooHigh or Correct`) and the command branching on it with `when`, whose `is Correct` block returns. secretFrom(42) is 66, secretFrom(-1) is 75.",
   "verdict": "accepted",
   "diagnostics": [],
   "run": [
@@ -16,7 +16,7 @@
         "42"
       ],
       "stdin": "abc\n150\n50\n75\n62\n68\n65\n66\n",
-      "stdout": "I'm thinking of a number between 1 and 100.\nYour guess? Please type a number.\nYour guess? Between 1 and 100, please.\nYour guess? Higher.\nYour guess? Lower.\nYour guess? Higher.\nYour guess? Lower.\nYour guess? Higher.\nYour guess? Right!\n"
+      "stdout": "I'm thinking of a number between 1 and 100.\nYour guess? Please type a number.\nYour guess? Between 1 and 100, please.\nYour guess? Higher.\nYour guess? Lower.\nYour guess? Higher.\nYour guess? Lower.\nYour guess? Higher.\nYour guess? Correct!\n"
     },
     {
       "command": "play",
@@ -24,7 +24,7 @@
         "42"
       ],
       "stdin": "50\n75\n62\n68\n65\n66\n",
-      "stdout": "I'm thinking of a number between 1 and 100.\nYour guess? Higher.\nYour guess? Lower.\nYour guess? Higher.\nYour guess? Lower.\nYour guess? Higher.\nYour guess? Right!\n"
+      "stdout": "I'm thinking of a number between 1 and 100.\nYour guess? Higher.\nYour guess? Lower.\nYour guess? Higher.\nYour guess? Lower.\nYour guess? Higher.\nYour guess? Correct!\n"
     },
     {
       "command": "play",
@@ -48,7 +48,7 @@
         "-1"
       ],
       "stdin": "seventy\n 75 \r\n",
-      "stdout": "I'm thinking of a number between 1 and 100.\nYour guess? Please type a number.\nYour guess? Right!\n"
+      "stdout": "I'm thinking of a number between 1 and 100.\nYour guess? Please type a number.\nYour guess? Correct!\n"
     },
     {
       "command": "play",

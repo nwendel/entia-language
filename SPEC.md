@@ -2459,7 +2459,7 @@ command play(seed: Int) {
                 } else if guess > secret {
                     Console.write("Lower.")
                 } else {
-                    Console.write("Right!")
+                    Console.write("Correct!")
                     return
                 }
             }
@@ -3029,7 +3029,7 @@ Claude's choices (mechanics).
 value TooLow
 
 // Hint.value.entia
-value Hint is TooLow or TooHigh or Right
+value Hint is TooLow or TooHigh or Correct
 
 // hintFor.function.Guess.Guess.entia
 function hintFor(guess: Guess, secret: Guess): Hint {
@@ -3038,7 +3038,7 @@ function hintFor(guess: Guess, secret: Guess): Hint {
     } else if guess > secret {
         return TooHigh
     }
-    return Right
+    return Correct
 }
 
 // in a command
@@ -3050,8 +3050,8 @@ when hint {
     is TooHigh {
         Console.write("Lower.")
     }
-    is Right {
-        Console.write("Right!")
+    is Correct {
+        Console.write("Correct!")
         return
     }
 }
@@ -3064,7 +3064,7 @@ is written as an expression by its name alone (`TooLow`), and `TooLow { }`
 means the same. A name that starts with a capital letter followed by `{`
 is a value written `Name { field := ... }` only when the `{` is followed
 by `}` or by `name :=`; otherwise the `{` opens a block, so `if hint =
-Right {` reads `Right` as the value. All values without fields of one type
+Correct {` reads `Correct` as the value. All values without fields of one type
 are equal.
 
 7.29.2 **The declaration.** `value Name is A or B or ...` declares the
@@ -3161,11 +3161,11 @@ declaration. `proofs/Entia/Core/Expr.lean` gives them their meaning
 arm is the value (`caseOf_case`). The model checker and the external
 executor read them as the rest of the run form.
 
-7.29.9 **Not yet.** A test of one case as an expression (`if hint is Right
+7.29.9 **Not yet.** A test of one case as an expression (`if hint is Correct
 { }`); inline choices without a name (`Int or NotANumber` as a type, which
 would make two such types with the same cases the same type); `value
 None` in place of `Option` (`String or None`); cases written inside the
-choice (`choice Hint { TooLow TooHigh Right }`, `Hint.TooLow`); a choice
+choice (`choice Hint { TooLow TooHigh Correct }`, `Hint.TooLow`); a choice
 in an aggregate or an entity, and of entities in owned lists (waits for
 the entity parity work); `when` on a `var`, a field or any expression;
 a refinement as a case; reading a choice from outside (a command
