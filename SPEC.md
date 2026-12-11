@@ -236,7 +236,7 @@ member.
 
 2.4 **Keywords** (reserved, cannot be used as identifiers):
 `value entity aggregate action function command state invariants
-when is not and or implies let unique true false import deployable` and, reserved for later
+when is not and or implies let true false import deployable` and, reserved for later
 concepts and clauses: `query job event screen component permission in rule
 scope audit requires where match return using may`.
 
@@ -318,7 +318,7 @@ entity_member = field | state_dim | invariants ;               (* invariants: E6
 aggregate_decl   = "aggregate" UpperName "{" { aggregate_member NL } "}" ;
 aggregate_member = field | state_dim | invariants ;
 
-field         = [ "unique" | "identity" ] lowerName ":" type ;  (* A1: marker in front; `identity`: §7.14.1 *)
+field         = [ "identity" ] lowerName ":" type ;  (* A1: marker in front; `identity`: §7.14.1 *)
 type          = UpperName [ "<" type { "," type } ">" ] ;
 
 state_dim     = lowerName ":" "state" "{" { state_case NL } "}" ;
@@ -552,9 +552,12 @@ reference is `E0208 recursive-value` (it would have infinite size). Each
 cycle is reported once, at the name of the value in the cycle whose file
 comes first in path order (§10.1).
 
-5.4 `unique` is written in front of a field (`unique number: String`,
-A1). It is allowed only on a field declared directly in an aggregate whose
-type is `String`, `Int`, or `Date` (`E0211 invalid-unique`, at `unique`).
+5.4 **No `unique` for now (2026-12-11).** `unique` was a field marker
+(E1, written in front since A1) checked only for where it stood (`E0211`).
+Niklas dropped it on 2026-12-11: what is unique can be more than one value
+(several fields together, within what scope), so it waits for a design
+discussion. `unique` is no longer a keyword; `unique number: String` is
+`E0100`.
 
 ## 6. Names
 
@@ -1545,8 +1548,7 @@ field `name: String`. Nothing is declared on the value.
 one per file, named like its file (§1.3); its name is a declaration name
 (§6.1, `E0200`). It has fields only, with unique names (`E0202`) and types
 that follow §5.2; it may have no fields. A state dimension in a shape is
-`E0239`, at the dimension's name; `identity` and `unique` are `E0233` and
-`E0211`.
+`E0239`, at the dimension's name; `identity` is `E0233`.
 
 7.18.2 **Where a shape is a type.** A shape may be named only as the whole
 type of a function parameter. Anywhere else a type is written (a field of
@@ -3504,7 +3506,7 @@ usage or I/O errors.
 | E0207 | guard-mentions-moved-dimension | 7.12.3 | E1 (renamed in E3) |
 | E0208 | recursive-value | 5.3 | E1 |
 | E0209 | wrong-type-arity | 5.2 | E1 |
-| E0211 | invalid-unique | 5.4 | E1 |
+| E0211 | invalid-unique | 5.4 | retired 2026-12-11 |
 | E0212 | one-declaration-per-file | 1.3 | E1 |
 | E0213 | file-name-mismatch | 1.3.1 | E1 |
 | E0214 | duplicate-transitions-block | 3.2 | retired in E3 |
@@ -3592,7 +3594,8 @@ usage or I/O errors.
 
 `E0999` was a placeholder emitted by the E0 implementation after lexing
 succeeded. It was retired in E1 and is never reused. `E0236`, `E0237`,
-`E0238` and `W0304` were retired in A1 with `fail` and `fails` (§7.15.2). `E0214` was retired in
+`E0238` and `W0304` were retired in A1 with `fail` and `fails` (§7.15.2).
+`E0211` was retired on 2026-12-11 with `unique` (§5.4). `E0214` was retired in
 E3 with the `transitions` block. `E0278 answer-not-readable` was retired in
 U2, when `Console.ask` started to give text (§7.27.1). `E0101 missing-trailing-comma` was retired
 on 2026-12-09, when a member started to end at the end of its line (§3).

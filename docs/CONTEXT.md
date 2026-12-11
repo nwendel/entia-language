@@ -1921,7 +1921,16 @@ No migrations: examples, conformance cases and tests are changed directly.
 Built 2026-12-11 (A1, SPEC §7.12.1, §7.14, §7.15, §7.25) with these
 limits: the full function statements in actions are not built yet (the
 change grammar stays); `NotEnabled` does not name the broken rules yet;
-an entity's start states must be its first states for now. Point 5 is
+an entity's start states must be its first states for now.
+
+**`unique` dropped (Niklas, 2026-12-11).** "drop the unique stuff from the
+implementation for now, we need to discuss that in a design discussion
+later before we add it, it is more complex than saying a single value is
+unique potentially." `unique` is no longer part of the language (SPEC
+§5.4, `E0211` retired). Questions for that discussion: several fields
+unique together, unique within what (one aggregate's list, all stored
+aggregates of a type, a group), and how a store enforces it. `identity`
+stays. Point 5 is
 tentative: Niklas (2026-12-11) "the removal of failures from actions seem
 limiting, but we will go with your suggestion for now", so named failures
 may come back once real programs need them.

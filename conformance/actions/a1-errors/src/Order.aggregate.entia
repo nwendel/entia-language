@@ -1,5 +1,5 @@
 aggregate Order {
-    unique number: String
+    number: String
     note: Option<String>
     lines: List<OrderLine>
 

@@ -65,8 +65,6 @@ pub struct TypeRef {
 pub struct Field {
     pub name: Name,
     pub ty: TypeRef,
-    /// The span of the `unique` keyword, when present.
-    pub unique: Option<Span>,
     /// The span of the `identity` marker, when present (SPEC.md §7.14.1).
     pub identity: Option<Span>,
 }
@@ -2511,9 +2509,6 @@ impl Lower<'_> {
     }
 
     fn field(&self, node: &SyntaxNode) -> Option<Field> {
-        let unique = tokens(node)
-            .find(|t| t.kind() == SyntaxKind::Keyword && t.text() == "unique")
-            .map(|t| self.index.span(t.text_range()));
         // `identity` is a lowerName before the field's name.
         let lower: Vec<SyntaxToken> = tokens(node)
             .filter(|t| t.kind() == SyntaxKind::LowerName)
@@ -2529,7 +2524,6 @@ impl Lower<'_> {
         Some(Field {
             name,
             ty: self.type_ref(&node.children().find(|n| n.kind() == SyntaxKind::Type)?)?,
-            unique,
             identity,
         })
     }
@@ -2665,13 +2659,12 @@ mod tests {
     #[test]
     fn lowers_an_aggregate() {
         let file = lower_text(
-            "aggregate Order {\n    unique n: List<Int>\n    s: state { A {}, B { x: Int } }\n    invariants { g: not (t is C) and true, ij: s is A implies false }\n}\n",
+            "aggregate Order {\n    n: List<Int>\n    s: state { A {}, B { x: Int } }\n    invariants { g: not (t is C) and true, ij: s is A implies false }\n}\n",
         );
         let decl = file.decl.unwrap();
         assert_eq!(decl.kind, DeclKind::Aggregate);
         assert_eq!(decl.name.unwrap().text, "Order");
         assert_eq!(decl.fields[0].ty.args.as_ref().unwrap()[0].name.text, "Int");
-        assert!(decl.fields[0].unique.is_some());
         assert_eq!(decl.dimensions[0].states[1].fields[0].name.text, "x");
         let guard = &decl.invariants[0].expr;
         assert!(matches!(guard, Expr::And(a, _) if matches!(**a, Expr::Not(_))));

@@ -920,20 +920,6 @@ impl<'a> Checker<'a> {
         }
         self.type_ref(path, &field.ty);
         self.line_type_use(path, &field.ty, false, aggregate && top_level);
-        if let Some(unique) = field.unique {
-            let allowed_type = field.ty.args.is_none()
-                && matches!(field.ty.name.text.as_str(), "String" | "Int" | "Date");
-            let reason = if !(aggregate && top_level) {
-                Some("`unique` is allowed only on fields declared directly in an aggregate")
-            } else if !allowed_type {
-                Some("`unique` is allowed only on fields of type `String`, `Int`, or `Date`")
-            } else {
-                None
-            };
-            if let Some(reason) = reason {
-                self.report(Diagnostic::new(Code::InvalidUnique, path, unique, reason));
-            }
-        }
     }
 
     /// A refinement (SPEC.md §7.23.1): no fields of its own, and a base
@@ -1544,17 +1530,6 @@ mod tests {
                 "aggregate T { s: state { A { id: Int } } }"
             )]),
             ["E0215"]
-        );
-    }
-
-    #[test]
-    fn unique_rules() {
-        assert_eq!(
-            codes(&[(
-                "T.aggregate.entia",
-                "aggregate T { unique a: Int, unique b: Date, unique c: Option<String>, s: state { A { unique d: String } } }"
-            )]),
-            ["E0211", "E0211"]
         );
     }
 

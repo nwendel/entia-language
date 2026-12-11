@@ -264,7 +264,9 @@ yet; one milestone each:
       arguments (needs X1b).
 - [ ] `key` / `unique` on values, including compound ones (CONTEXT
       "Values"): put off by Niklas on 2026-12-08, to be done with entity
-      work.
+      work. `unique` itself was taken out of the language on 2026-12-11
+      (Niklas): it needs a design discussion first, because what is unique
+      can be more than one value (SPEC §5.4).
 - [x] X3 Value invariants and `requires` on functions (2026-12-08; SPEC
       §7.19): `invariants` in a value, a `requires` block of named rules in a function body,
       proved for all inputs by Z3 (`crates/entia_prove`, SMT-LIB text,
@@ -651,8 +653,8 @@ yet; one milestone each:
       built 2026-12-11; CONTEXT "Actions aligned with values and
       functions", SPEC §7.12.1, §7.14.1, §7.14.3, §7.15, §7.25): a
       `requires` block first in the body replaces `when`; `or` replaces
-      `|` in state lists (also in `path` reports); `identity` and `unique`
-      in front of the field; `Identity<OrderLine>` parameters (a command
+      `|` in state lists (also in `path` reports); `identity` in front of the field
+      (`unique` too, then dropped the same day until it is designed); `Identity<OrderLine>` parameters (a command
       passes the identity's value); constructors name every start state
       (an entity's must be its first state for now, `E0900`); no
       `fails`/`fail` in actions (tentative: `E0236`–`E0238`, `W0304`

@@ -4,7 +4,7 @@
     "7.18.1",
     "2.4"
   ],
-  "description": "A shape is named like its file, shares the declaration names, has unique fields and no states, keys or unique marks. `shape` stays usable as a name.",
+  "description": "A shape is named like its file, shares the declaration names, has unique fields and no states or identity marks. `shape` stays usable as a name.",
   "verdict": "rejected",
   "diagnostics": [
     {
@@ -20,21 +20,15 @@
       "column": 5
     },
     {
-      "code": "E0211",
+      "code": "E0233",
       "file": "Twice.shape.entia",
       "line": 4,
       "column": 5
     },
     {
-      "code": "E0233",
-      "file": "Twice.shape.entia",
-      "line": 5,
-      "column": 5
-    },
-    {
       "code": "E0201",
       "file": "Twice.shape.entia",
-      "line": 6,
+      "line": 5,
       "column": 12
     },
     {

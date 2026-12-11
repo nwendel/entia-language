@@ -72,7 +72,7 @@ value Money {
 
 aggregate Customer {
     name: String
-    unique email: String
+    email: String
 }
 ```
 
@@ -87,8 +87,8 @@ aggregate Customer {
 - Types: `Bool Int Decimal String Date Instant List<T> Option<T>`, plus your
   values, entities (only where they are allowed) and aggregates. There is
   no null: use `Option<T>`.
-- `unique` (written in front: `unique email: String`) only on top-level
-  aggregate fields of type `String`, `Int`, `Date`.
+- There is no `unique` for now (it waits for a design discussion; writing
+  it is a syntax error).
 - A member ends at the end of its line: no `,` or `;` after fields, rules,
   statements or `}` (a syntax error, `E0100`, if there is one). Commas only separate items
   on one line: arguments `f(a, b)`, list items `[1, 2]`, names and values
@@ -109,7 +109,7 @@ only exists in some states inside those states.
 ```
 // sales/Order.aggregate.entia
 aggregate Order {
-    unique number: String
+    number: String
 
     lifecycle: state {
         Draft {}

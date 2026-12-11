@@ -8,7 +8,7 @@
     "7.25.1",
     "7.25.2"
   ],
-  "description": "The A1 forms together: `unique` and `identity` in front of the field, a `requires` block of named rules first in an action's body, `or` between states, every start state named in a constructor, `Identity<OrderLine>` parameters, and `lines[line].drop()`. `ship` runs; in `shipTwice` the rules of the second `confirm` do not hold: NotEnabled.",
+  "description": "The A1 forms together: `identity` in front of the field, a `requires` block of named rules first in an action's body, `or` between states, every start state named in a constructor, `Identity<OrderLine>` parameters, and `lines[line].drop()`. `ship` runs; in `shipTwice` the rules of the second `confirm` do not hold: NotEnabled.",
   "verdict": "accepted",
   "diagnostics": [],
   "run": [

@@ -20,7 +20,6 @@ pub enum Keyword {
     And,
     Or,
     Implies,
-    Unique,
     True,
     False,
     // Reserved for later kinds and clauses.
@@ -62,7 +61,6 @@ impl Keyword {
             "and" => And,
             "or" => Or,
             "implies" => Implies,
-            "unique" => Unique,
             "true" => True,
             "false" => False,
             "function" => Function,
@@ -543,7 +541,7 @@ mod tests {
 
     #[test]
     fn lossless() {
-        let text = "aggregate Order {\n  // c\n  unique number: String,\n}\n";
+        let text = "aggregate Order {\n  // c\n  number: String,\n}\n";
         let (tokens, _) = lex("t.entia", text);
         let joined: String = tokens.iter().map(|t| t.text.as_str()).collect();
         assert_eq!(joined, text);

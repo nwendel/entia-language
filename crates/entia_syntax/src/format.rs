@@ -1086,10 +1086,10 @@ mod tests {
 
     #[test]
     fn canonical_layout() {
-        let input = "aggregate  Order{invariants{ab:not(s is A or B)}\ns :state{A{},B{x:List< Int >,y:Int}},unique n:String\nt: state {C{}}}";
+        let input = "aggregate  Order{invariants{ab:not(s is A or B)}\ns :state{A{},B{x:List< Int >,y:Int}},n:String\nt: state {C{}}}";
         let expected = "\
 aggregate Order {
-    unique n: String
+    n: String
 
     s: state {
         A {
