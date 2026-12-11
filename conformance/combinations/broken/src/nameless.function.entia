@@ -1,0 +1,6 @@
+function nameless(): Employee {
+    return Employee {
+        name := ""
+        email := "x@example.com"
+    }
+}

@@ -1,0 +1,6 @@
+function hire(email: String): Employee {
+    return Employee {
+        name := "Ada"
+        email := email
+    }
+}

@@ -1,0 +1,83 @@
+{
+  "milestone": "X18",
+  "spec": [
+    "7.31.1",
+    "7.31.2"
+  ],
+  "description": "A combination with `is` has no body and one with `refines` no fields; `and` and `or` do not mix and `refines` takes no `or`; a side is a value (not a choice, a `List`, or a refinement of a value with fields), at most one side has no fields, sides are named once and share no field name; an unknown side is `E0201`, and a combination that contains itself is `E0208`.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0208",
+      "file": "Itself.value.entia",
+      "line": 1,
+      "column": 7
+    },
+    {
+      "code": "E0287",
+      "file": "Mixed.value.entia",
+      "line": 1,
+      "column": 35
+    },
+    {
+      "code": "E0287",
+      "file": "OfChoice.value.entia",
+      "line": 1,
+      "column": 19
+    },
+    {
+      "code": "E0287",
+      "file": "OfList.value.entia",
+      "line": 1,
+      "column": 28
+    },
+    {
+      "code": "E0287",
+      "file": "OfRefinement.value.entia",
+      "line": 1,
+      "column": 34
+    },
+    {
+      "code": "E0287",
+      "file": "RefinesOr.value.entia",
+      "line": 1,
+      "column": 32
+    },
+    {
+      "code": "E0287",
+      "file": "SameField.value.entia",
+      "line": 1,
+      "column": 31
+    },
+    {
+      "code": "E0287",
+      "file": "Twice.value.entia",
+      "line": 1,
+      "column": 27
+    },
+    {
+      "code": "E0287",
+      "file": "TwoPlain.value.entia",
+      "line": 1,
+      "column": 30
+    },
+    {
+      "code": "E0201",
+      "file": "Unknown.value.entia",
+      "line": 1,
+      "column": 29
+    },
+    {
+      "code": "E0287",
+      "file": "WithBody.value.entia",
+      "line": 1,
+      "column": 38
+    },
+    {
+      "code": "E0287",
+      "file": "WithField.value.entia",
+      "line": 2,
+      "column": 5
+    }
+  ]
+}

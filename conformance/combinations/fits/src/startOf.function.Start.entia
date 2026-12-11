@@ -1,0 +1,3 @@
+function startOf(start: Start): Int {
+    return start.startDate
+}

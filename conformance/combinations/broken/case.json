@@ -1,0 +1,22 @@
+{
+  "milestone": "X18",
+  "spec": [
+    "7.31.3"
+  ],
+  "description": "Creating a combination proves the rules of its sides (named after the side, `Person.named`) and its own rules (`ordered`); one that can be false is `E0310`.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "backwards.function.entia",
+      "line": 2,
+      "column": 12
+    },
+    {
+      "code": "E0310",
+      "file": "nameless.function.entia",
+      "line": 2,
+      "column": 12
+    }
+  ]
+}

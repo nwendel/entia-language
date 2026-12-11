@@ -1757,7 +1757,7 @@ Claude's choices (mechanics, change freely):
 or entity fields, inline `A or B` without a name, choices of entities,
 option B, `value None` replacing `Option`.
 
-### Combinations: `is A and B` (decided 2026-12-11, not built)
+### Combinations: `is A and B` (decided 2026-12-11, built in X18)
 
 Designed with Niklas in the thread "Design and types for values", so that
 `StructuredString` (a text with `{names}` inside, from the thread "Decide
@@ -1852,6 +1852,23 @@ Claude's picks (mechanics, change freely):
   List<String>` and `values: List<String>`; exact fields are settled when
   logging is built. The one built-in part left is that writing a text with
   `{names}` makes a `StructuredString`.
+
+Built as X18 (SPEC §7.31). Decided by Niklas while it was built
+(2026-12-11): `StructuredString` and everything it uses are plain Entia in
+`standard`, nothing `intrinsic` (his standing rule: no compiler magic for
+what should be a concept; the library uses the language, only true
+primitives are intrinsic). The parts are a list of name/value pairs (he
+picked that over two lists side by side and over a `Dictionary`, which
+waits for the design of collections, as do tuples like `List<(name:
+String, value: Primitive)>`). Names are his: `Primitive` (`String or Int
+or Bool`), `StructuredStringPlaceholder { name, content }`,
+`StructuredStringTemplate { pattern, placeholders }`, and `value
+StructuredString is String and StructuredStringTemplate`. The one
+language rule: a text with `{names}` is a `StructuredString`. Mechanics
+(Claude): a combination gets its sides' fields before checking; taking a
+side is the run form's `Shape`/`Field`, so Core, WASM and Lean needed
+nothing new (`proofs/Entia/Core/Combination.lean` states the layout
+facts); side rules are named `Person.named` in diagnostics.
 
 ### Actions aligned with values and functions (decided 2026-12-11, built in A1)
 

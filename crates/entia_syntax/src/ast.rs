@@ -182,6 +182,16 @@ pub struct Decl {
     /// `is A or B or ...` after the name of a value: the cases of a
     /// choice (SPEC.md §7.29.2); empty for any other declaration.
     pub cases: Vec<TypeRef>,
+    /// `is A and B` or `refines A and B` after the name of a value: the
+    /// sides of a combination (SPEC.md §7.31); empty for any other
+    /// declaration.
+    pub sides: Vec<TypeRef>,
+    /// The sides follow `refines`, so the body may hold rules (SPEC.md
+    /// §7.31.1).
+    pub sides_refine: bool,
+    /// The checker has given the combination the fields of its sides
+    /// (SPEC.md §7.31.2); a declaration as written has none.
+    pub expanded: bool,
     /// The `{` of the body of a choice, when it has one (an error,
     /// SPEC.md §7.29.2); `None` for any other declaration.
     pub body: Option<Span>,
@@ -1366,6 +1376,18 @@ impl Lower<'_> {
             .map(|t| self.token_name(&t))
     }
 
+    /// The name of a field a node gives or reads: its lowerName, or the
+    /// word `value`, the field of a combination's side without fields
+    /// (SPEC.md §7.31.2).
+    fn field_name(&self, node: &SyntaxNode) -> Option<Name> {
+        tokens(node)
+            .find(|t| {
+                t.kind() == SyntaxKind::LowerName
+                    || (t.kind() == SyntaxKind::Keyword && t.text() == "value")
+            })
+            .map(|t| self.token_name(&t))
+    }
+
     /// The `n`th lowerName token of a node, counted from 0.
     fn nth_name(&self, node: &SyntaxNode, n: usize) -> Option<Name> {
         tokens(node)
@@ -1398,11 +1420,11 @@ impl Lower<'_> {
             dimensions: Vec::new(),
             invariants: Vec::new(),
             value_invariants: Vec::new(),
-            refines: node
-                .children()
-                .find(|n| n.kind() == SyntaxKind::Type)
-                .and_then(|n| self.type_ref(&n)),
+            refines: None,
             cases: Vec::new(),
+            sides: Vec::new(),
+            sides_refine: false,
+            expanded: false,
             body: tokens(node)
                 .find(|t| t.kind() == SyntaxKind::LeftBrace)
                 .map(|t| self.index.span(t.text_range())),
@@ -1414,12 +1436,33 @@ impl Lower<'_> {
             Some(type_parameters) => decl.type_parameters = type_parameters,
             None => decl.has_broken_members = true,
         }
+        // `refines Base`, or `refines A and B` (SPEC.md §7.23, §7.31).
+        let bases: Vec<SyntaxNode> = node
+            .children()
+            .filter(|n| n.kind() == SyntaxKind::Type)
+            .collect();
+        match bases.as_slice() {
+            [] => {}
+            [base] => decl.refines = self.type_ref(base),
+            several => {
+                decl.sides_refine = true;
+                for side in several {
+                    match self.type_ref(side) {
+                        Some(side) => decl.sides.push(side),
+                        None => decl.has_broken_members = true,
+                    }
+                }
+            }
+        }
         if let Some(cases) = node
             .children()
             .find(|n| n.kind() == SyntaxKind::ChoiceCases)
         {
+            let combination =
+                tokens(&cases).any(|t| t.kind() == SyntaxKind::Keyword && t.text() == "and");
             for case in cases.children().filter(|n| n.kind() == SyntaxKind::Type) {
                 match self.type_ref(&case) {
+                    Some(case) if combination => decl.sides.push(case),
                     Some(case) => decl.cases.push(case),
                     None => decl.has_broken_members = true,
                 }
@@ -1695,6 +1738,9 @@ impl Lower<'_> {
                                 value_invariants: Vec::new(),
                                 refines: None,
                                 cases: Vec::new(),
+                                sides: Vec::new(),
+                                sides_refine: false,
+                                expanded: false,
                                 body: None,
                                 signatures: Vec::new(),
                                 type_parameters: Vec::new(),
@@ -1923,7 +1969,7 @@ impl Lower<'_> {
             .filter(|n| n.kind() == SyntaxKind::FieldValue)
             .map(|n| {
                 Some((
-                    self.name(&n, SyntaxKind::LowerName)?,
+                    self.field_name(&n)?,
                     self.value_expr(&n.children().next()?)?,
                 ))
             })
@@ -2043,7 +2089,7 @@ impl Lower<'_> {
             },
             SyntaxKind::FieldExpr => ValueExprKind::Field {
                 of: Box::new(exprs()?.into_iter().next()?),
-                field: self.name(node, SyntaxKind::LowerName)?,
+                field: self.field_name(node)?,
             },
             SyntaxKind::ListExpr => ValueExprKind::List(exprs()?),
             SyntaxKind::GroupExpr => ValueExprKind::Group(Box::new(exprs()?.into_iter().next()?)),

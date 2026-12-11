@@ -1,0 +1,5 @@
+value Period refines Start and End {
+    invariants {
+        ordered: startDate <= endDate
+    }
+}

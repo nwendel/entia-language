@@ -1,0 +1,3 @@
+function mail(to: Contact): String {
+    return to.email
+}

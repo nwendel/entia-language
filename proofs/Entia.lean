@@ -14,3 +14,4 @@ import Entia.Text.Trim
 import Entia.Text.Int
 import Entia.Core.Effects
 import Entia.Core.Types
+import Entia.Core.Combination

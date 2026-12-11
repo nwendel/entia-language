@@ -1,0 +1,6 @@
+import standard {
+    type List
+    value String
+    function length(String)
+    operator ">"(Int, Int)
+}

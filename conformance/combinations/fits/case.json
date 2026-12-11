@@ -1,0 +1,25 @@
+{
+  "milestone": "X18",
+  "spec": [
+    "7.31.1",
+    "7.31.2",
+    "7.31.3",
+    "7.31.4",
+    "7.31.5",
+    "7.31.6"
+  ],
+  "description": "A combination has the fields of its sides and fits wherever a side is expected, also through a side that is a combination, a refinement side, or a typed let; it is created flat with `value :=` for the side without fields; `with` and `=` work as for any value; next to a literal it is read as its side without fields; `refines A and B` adds a rule over both sides, and the rules of the sides hold.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "demo",
+      "trace": false,
+      "output": {
+        "function": "demo",
+        "result": "ok",
+        "value": 141
+      }
+    }
+  ]
+}

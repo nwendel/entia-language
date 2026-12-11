@@ -1,0 +1,3 @@
+value WithField refines Person and Contact {
+    extra: Int
+}

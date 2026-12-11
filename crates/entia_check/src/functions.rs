@@ -641,6 +641,187 @@ impl<'a> Checker<'a> {
         Some(steps)
     }
 
+    /// The declaration of a combination with its fields (SPEC.md §7.31),
+    /// when `ty` is one or a refinement of one.
+    fn combination(&self, ty: &Ty) -> Option<(&'a str, &'a entia_syntax::ast::Decl)> {
+        let Ty::ValueRef(name) = ty.plain() else {
+            return None;
+        };
+        let declared = self.declared.get(name.as_str())?;
+        let decl = declared.decl;
+        (decl.expanded && !decl.has_broken_members)
+            .then_some((decl.name.as_ref()?.text.as_str(), decl))
+    }
+
+    /// How a combination of type `found` fits where `target` is expected
+    /// (SPEC.md §7.31.4): the sides to take, outermost first, and the
+    /// refinements the last of them must then be proved to meet; `None`
+    /// when no side fits.
+    fn through_sides(&self, found: &Ty, target: &Ty) -> Option<(Vec<Take>, Vec<usize>)> {
+        let (name, decl) = self.combination(found)?;
+        for side in &decl.sides {
+            let Some(side_ty) = self.resolve(side) else {
+                continue;
+            };
+            let take = match side_ty.plain() {
+                Ty::ValueRef(own) => {
+                    let Some(own_decl) = self.declared.get(own.as_str()).map(|d| d.decl) else {
+                        continue;
+                    };
+                    let fields: Option<Vec<usize>> = own_decl
+                        .fields
+                        .iter()
+                        .map(|f| decl.fields.iter().position(|g| g.name.text == f.name.text))
+                        .collect();
+                    let Some(fields) = fields else {
+                        continue;
+                    };
+                    Take::Shape {
+                        shape: self.value_index(own),
+                        fields,
+                    }
+                }
+                _ => {
+                    let Some(field) = decl
+                        .fields
+                        .iter()
+                        .position(|f| f.name.text == crate::combination::VALUE_FIELD)
+                    else {
+                        continue;
+                    };
+                    Take::Field {
+                        value: self.value_index(name),
+                        field,
+                    }
+                }
+            };
+            if let Some(steps) = self.narrowing(&side_ty, target) {
+                return Some((vec![take], steps));
+            }
+            if let Some((rest, steps)) = self.through_sides(&side_ty, target) {
+                let mut takes = vec![take];
+                takes.extend(rest);
+                return Some((takes, steps));
+            }
+        }
+        None
+    }
+
+    /// The type of the side without fields of a combination, at any
+    /// depth: the type of its field `value` (SPEC.md §7.31.2).
+    fn plain_side(&self, ty: &Ty) -> Option<Ty> {
+        let (_, decl) = self.combination(ty)?;
+        let field = decl
+            .fields
+            .iter()
+            .find(|f| f.name.text == crate::combination::VALUE_FIELD)?;
+        self.resolve(&field.ty)
+    }
+
+    /// `typed`, a combination, as the side `target` (SPEC.md §7.31.4);
+    /// as it is when no side fits.
+    fn as_side(&mut self, span: Span, typed: Typed, target: &Ty) -> Typed {
+        let Some(found) = &typed.ty else {
+            return typed;
+        };
+        let Some((takes, steps)) = self.through_sides(found, target) else {
+            return typed;
+        };
+        let expr = typed.expr.map(|of| {
+            let of = take_sides(of, takes);
+            self.refine(span, of, steps)
+        });
+        Typed::of(target.clone(), expr)
+    }
+
+    /// `StructuredString`, when the program has it (SPEC.md §7.31.7): the
+    /// standard library declares it in Entia.
+    fn structured_string(&self) -> Option<Ty> {
+        let ty = Ty::ValueRef(STRUCTURED_STRING.to_string());
+        self.combination(&ty)?;
+        Some(ty)
+    }
+
+    /// A text with names inside as a `StructuredString` (SPEC.md
+    /// §7.31.7): the finished text `joined`, the text as written, the
+    /// names, and their values as `Primitive`s. A `String` when the
+    /// program has no `StructuredString`.
+    fn structured(
+        &self,
+        joined: Expr,
+        written: String,
+        names: Vec<Expr>,
+        values: Vec<(Ty, Expr)>,
+    ) -> Typed {
+        let Some(ty) = self.structured_string() else {
+            return Typed::of(Ty::String, Some(joined));
+        };
+        let (_, decl) = self.combination(&ty).expect("a combination");
+        let placeholder = Ty::ValueRef(PLACEHOLDER.to_string());
+        let Some(placeholder_decl) = self.declared.get(PLACEHOLDER).map(|d| d.decl) else {
+            return Typed::of(Ty::String, Some(joined));
+        };
+        let mut placeholders = Vec::new();
+        for (name, (ty, expr)) in names.into_iter().zip(values) {
+            // An id is its text (SPEC.md §7.28.2).
+            let (ty, expr) = match ty.plain() {
+                Ty::AggregateRef(_) => (Ty::String, Expr::Join(vec![expr])),
+                plain => (plain.clone(), expr),
+            };
+            let Some(case) = self.case_of(&ty, TEXT_VALUE) else {
+                return Typed::of(Ty::String, Some(joined));
+            };
+            let content = Expr::Case {
+                choice: self.choice_index(TEXT_VALUE),
+                case,
+                of: Box::new(expr),
+            };
+            let mut parts = [("name", Some(name)), ("content", Some(content))];
+            let fields: Option<Vec<Expr>> = placeholder_decl
+                .fields
+                .iter()
+                .map(|f| {
+                    parts
+                        .iter_mut()
+                        .find(|(n, _)| *n == f.name.text)
+                        .and_then(|(_, e)| e.take())
+                })
+                .collect();
+            let Some(fields) = fields else {
+                return Typed::of(Ty::String, Some(joined));
+            };
+            placeholders.push(Expr::Record {
+                value: self.value_index(PLACEHOLDER),
+                fields,
+            });
+        }
+        let mut given = vec![
+            (crate::combination::VALUE_FIELD, joined),
+            ("pattern", Expr::Text(written)),
+            (
+                "placeholders",
+                Expr::List {
+                    element: placeholder,
+                    items: placeholders,
+                },
+            ),
+        ];
+        let mut fields = Vec::new();
+        for field in &decl.fields {
+            let Some(at) = given.iter().position(|(name, _)| *name == field.name.text) else {
+                return Typed::of(Ty::String, Some(given.swap_remove(0).1));
+            };
+            fields.push(given[at].1.clone());
+        }
+        Typed::of(
+            ty,
+            Some(Expr::Record {
+                value: self.value_index(STRUCTURED_STRING),
+                fields,
+            }),
+        )
+    }
+
     /// Marks `of` as the places where it is proved to meet each of these
     /// refinements (SPEC.md §7.23.3).
     fn refine(&mut self, span: Span, mut of: Expr, steps: Vec<usize>) -> Expr {
@@ -3255,6 +3436,42 @@ impl<'a> Checker<'a> {
                 cases: HashMap::new(),
             },
         };
+        // A combination keeps the rules of each side with fields, read
+        // over its own fields, which have the same names (SPEC.md
+        // §7.31.3); they are named after the side, `Person.valid`, and any
+        // problem in them is the side's, in its file.
+        if decl.expanded && !decl.has_broken_members {
+            let mut seen = Vec::new();
+            for (side_path, side, invariant) in self.side_rules(decl, &mut seen) {
+                let side_scope = Scope {
+                    path: side_path,
+                    names: scope.names,
+                    params: scope.params.clone(),
+                    lets: Vec::new(),
+                    vars: HashSet::new(),
+                    known: HashSet::new(),
+                    cases: HashMap::new(),
+                };
+                self.sites.clear();
+                self.refine_sites.clear();
+                let before = self.out.len();
+                let typed = self.expr(cx, &side_scope, &invariant.expr, Expect::Type(&Ty::Bool));
+                if let (Some(expr), true) = (typed.expr, self.out.len() == before) {
+                    self.invariants.push(crate::run::Invariant {
+                        value: self.value_index(&name.text),
+                        refinement: false,
+                        refined: crate::run::Refined {
+                            sites: std::mem::take(&mut self.refine_sites),
+                            ..Default::default()
+                        },
+                        name: format!("{side}.{}", invariant.name.text),
+                        expr,
+                        path: side_path.to_string(),
+                        sites: std::mem::take(&mut self.sites),
+                    });
+                }
+            }
+        }
         let mut first: HashMap<&str, Span> = HashMap::new();
         for invariant in &decl.value_invariants {
             if let Some(span) = first.get(invariant.name.text.as_str()) {
@@ -3296,6 +3513,42 @@ impl<'a> Checker<'a> {
         }
     }
 
+    /// The rules of the sides with fields of a combination, at any depth,
+    /// each once: the file, the name of the side that states it, and the
+    /// rule (SPEC.md §7.31.3).
+    fn side_rules(
+        &self,
+        decl: &'a entia_syntax::ast::Decl,
+        seen: &mut Vec<&'a str>,
+    ) -> Vec<(&'a str, &'a str, &'a entia_syntax::ast::ValueInvariant)> {
+        let mut out = Vec::new();
+        for side in &decl.sides {
+            let Some(declared) = self.declared.get(side.name.text.as_str()) else {
+                continue;
+            };
+            let side = declared.decl;
+            let Some(name) = &side.name else {
+                continue;
+            };
+            if declared.kind != DeclKind::Value
+                || side.refines.is_some()
+                || seen.contains(&name.text.as_str())
+            {
+                continue;
+            }
+            seen.push(&name.text);
+            out.extend(
+                side.value_invariants
+                    .iter()
+                    .map(|rule| (declared.path, name.text.as_str(), rule)),
+            );
+            if side.expanded {
+                out.extend(self.side_rules(side, seen));
+            }
+        }
+        out
+    }
+
     fn type_mismatch(&mut self, scope: &Scope<'_>, e: &ValueExpr, expected: &str, found: &str) {
         self.report(
             Diagnostic::new(
@@ -3320,6 +3573,18 @@ impl<'a> Checker<'a> {
         loop {
             if let Some(steps) = self.narrowing(found, target) {
                 let mut expr = typed.expr.map(|of| self.refine(e.span, of, steps));
+                for _ in 0..layers {
+                    expr = expr.map(|e| Expr::Some(Box::new(e)));
+                }
+                return Typed::of(expected.clone(), expr);
+            }
+            // A combination where one of its sides is expected (SPEC.md
+            // §7.31.4).
+            if let Some((takes, steps)) = self.through_sides(found, target) {
+                let mut expr = typed.expr.map(|of| {
+                    let of = take_sides(of, takes);
+                    self.refine(e.span, of, steps)
+                });
                 for _ in 0..layers {
                     expr = expr.map(|e| Expr::Some(Box::new(e)));
                 }
@@ -3603,7 +3868,7 @@ impl<'a> Checker<'a> {
             ValueExprKind::Group(inner) => self.peek(cx, scope, inner),
             ValueExprKind::Bool(_) => Some(Ty::Bool),
             ValueExprKind::IsNone(_) => Some(Ty::Bool),
-            ValueExprKind::Template(_) => Some(Ty::String),
+            ValueExprKind::Template(_) => Some(self.structured_string().unwrap_or(Ty::String)),
             ValueExprKind::Name(name) => {
                 let (place, ty) = scope.named(name)?;
                 if let Some((_, case)) = scope.cases.get(&place) {
@@ -3974,13 +4239,31 @@ impl<'a> Checker<'a> {
     ) -> (Typed, Typed) {
         // The other side is read as the base: operators and comparisons
         // come from it (SPEC.md §7.23.4).
+        // A combination is read as the side the other operand is, and
+        // next to a literal as its side without fields (SPEC.md §7.31.5).
         if flexible(left) && !flexible(right) {
-            let right = self.infer(cx, scope, right, quiet);
+            let mut right_typed = self.infer(cx, scope, right, quiet);
+            if let Some(side) = right_typed.ty.as_ref().and_then(|t| self.plain_side(t)) {
+                right_typed = self.as_side(right.span, right_typed, &side);
+            }
+            let right = right_typed;
             let base = right.ty.as_ref().map(Ty::erased);
             let left = self.expr(cx, scope, left, Self::expect_of(&base));
             (left, right)
         } else {
-            let left = self.infer(cx, scope, left, quiet);
+            let mut left_typed = self.infer(cx, scope, left, quiet);
+            if let Some(ty) = left_typed.ty.clone()
+                && self.combination(&ty).is_some()
+            {
+                let other = match flexible(right) {
+                    true => self.plain_side(&ty),
+                    false => self.peek(cx, scope, right).filter(|other| *other != ty),
+                };
+                if let Some(other) = other {
+                    left_typed = self.as_side(left.span, left_typed, &other);
+                }
+            }
+            let left = left_typed;
             let base = left.ty.as_ref().map(Ty::erased);
             let right = self.expr(cx, scope, right, Self::expect_of(&base));
             (left, right)
@@ -4030,8 +4313,31 @@ impl<'a> Checker<'a> {
             // id of an aggregate (§7.28.2).
             ValueExprKind::Template(parts) => {
                 let mut joined = Some(Vec::new());
+                // What the text was made of, for a `StructuredString`
+                // (SPEC.md §7.31.7): the text as written, the names and
+                // their values.
+                let mut written = String::new();
+                let mut names = Vec::new();
+                let mut values = Vec::new();
                 for part in parts {
-                    let typed = self.infer(cx, scope, part, quiet);
+                    let mut typed = self.infer(cx, scope, part, quiet);
+                    // A combination is its side without fields (§7.31.4).
+                    if let Some(side) = typed.ty.as_ref().and_then(|t| self.plain_side(t)) {
+                        typed = self.as_side(part.span, typed, &side);
+                    }
+                    match &part.kind {
+                        ValueExprKind::String(text) => {
+                            written.push_str(&text.replace('\\', "\\\\").replace('{', "\\{"))
+                        }
+                        ValueExprKind::Name(name) => {
+                            written.push_str(&format!("{{{name}}}"));
+                            names.push(Expr::Text(name.clone()));
+                            if let (Some(ty), Some(expr)) = (&typed.ty, &typed.expr) {
+                                values.push((ty.clone(), expr.clone()));
+                            }
+                        }
+                        _ => {}
+                    }
                     let in_command = self.effects.is_some();
                     if let Some(ty) = &typed.ty
                         && !match ty.plain() {
@@ -4060,7 +4366,10 @@ impl<'a> Checker<'a> {
                         _ => joined = None,
                     }
                 }
-                Typed::of(Ty::String, joined.map(Expr::Join))
+                let Some(joined) = joined else {
+                    return Typed::of(self.structured_string().unwrap_or(Ty::String), None);
+                };
+                self.structured(Expr::Join(joined), written, names, values)
             }
             ValueExprKind::Bool(b) => Typed::of(Ty::Bool, Some(Expr::Bool(*b))),
             ValueExprKind::None => {
@@ -5039,6 +5348,42 @@ impl<'a> Checker<'a> {
         }
         out
     }
+}
+
+/// The value of the standard library a text with names inside is
+/// (SPEC.md §7.31.7).
+const STRUCTURED_STRING: &str = "StructuredString";
+
+/// The value of the standard library that holds a name inside a text and
+/// its value (SPEC.md §7.31.7).
+const PLACEHOLDER: &str = "StructuredStringPlaceholder";
+
+/// The choice of the standard library that holds the value of a name
+/// inside a text (SPEC.md §7.31.7).
+const TEXT_VALUE: &str = "Primitive";
+
+/// One step from a combination to one of its sides (SPEC.md §7.31.4).
+enum Take {
+    /// A side with fields: those fields of the combination, as that value.
+    Shape { shape: usize, fields: Vec<usize> },
+    /// The side without fields: the combination's field `value`.
+    Field { value: usize, field: usize },
+}
+
+/// `of` with each side taken in turn.
+fn take_sides(of: Expr, takes: Vec<Take>) -> Expr {
+    takes.into_iter().fold(of, |of, take| match take {
+        Take::Shape { shape, fields } => Expr::Shape {
+            of: Box::new(of),
+            shape,
+            fields,
+        },
+        Take::Field { value, field } => Expr::Field {
+            of: Box::new(of),
+            value,
+            field,
+        },
+    })
 }
 
 struct Cx<'c, 'a> {

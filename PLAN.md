@@ -673,10 +673,15 @@ yet; one milestone each:
   - [ ] Lean `Fail`/`Payload` (run form and Core v3 lowering) are no
         longer produced by Rust; remove them.
   - [ ] Start states other than the first for entities.
-- [ ] X12 (future, not scheduled) Combinations: `value Employee is Person
-      and Contact { employeeNo: Int }`, all fields of both, both
-      invariant sets apply, the same field name with different types is
-      a build error. Values only. Open: `is` replacing `refines`.
+- [x] X18 Combinations (decided and built 2026-12-11; SPEC §7.31,
+      CONTEXT "Combinations"): `value X is A and B` (no body),
+      `value X refines A and B { invariants }`, fits each side, flat
+      creation, `E0287 invalid-combination`; `StructuredString` and its
+      parts declared in plain Entia in `standard`, texts with `{names}`
+      make one. Lean: `Core/Combination.lean`. Open: giving a side whole
+      (`Person := person`), refinement-of-value sides, `List<Employee>`
+      as `List<Person>`, combinations in commands, `Dictionary`/tuples
+      (collections design).
 - [ ] V1 Data invariants on an aggregate's own fields: VC generator per
       action, Z3 statically linked, reachable tags from the model checker
       as a fact, counterexamples re-run through the executor, `E0310`,

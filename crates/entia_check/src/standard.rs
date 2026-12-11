@@ -26,7 +26,7 @@ macro_rules! file {
 
 /// Every file of the standard library, in path order: its path and its
 /// text.
-pub const FILES: [(&str, &str); 54] = [
+pub const FILES: [(&str, &str); 58] = [
     file!("Bool.value.entia"),
     file!("Console.ask.operation.entia"),
     file!("Console.effect.entia"),
@@ -49,7 +49,11 @@ pub const FILES: [(&str, &str); 54] = [
     file!("MemoryDb.insert.operation.entia"),
     file!("Option.type.entia"),
     file!("Ordered.shape.entia"),
+    file!("Primitive.value.entia"),
     file!("String.value.entia"),
+    file!("StructuredString.value.entia"),
+    file!("StructuredStringPlaceholder.value.entia"),
+    file!("StructuredStringTemplate.value.entia"),
     file!("TrimmedNotEmptyString.value.entia"),
     file!("and.operator.Bool.Bool.entia"),
     file!("atLeast.operator.Decimal.Decimal.entia"),
@@ -1035,8 +1039,8 @@ pub fn read(files: &[(&'static str, &'static str)]) -> Library {
             if decl.intrinsic.is_none() && decl.kind == DeclKind::Value {
                 if format!("{name}.value") != stem {
                     problem("the file is not named after its declaration");
-                } else if decl.refines.is_none() || !decl.fields.is_empty() {
-                    problem("a value of the standard library written in Entia refines a type");
+                } else if decl.has_broken_members {
+                    problem("a value of the standard library is written as in a program");
                 } else {
                     declare(name.to_string(), Kind::Value);
                 }

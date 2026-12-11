@@ -716,6 +716,8 @@ pub struct Program {
 /// Elaborates an accepted program into its run form. Panics on a program
 /// the checker rejected.
 pub fn elaborate(files: &[File<'_>]) -> Program {
+    let expanded = crate::combination::expand(files);
+    let files = &expanded.files(files)[..];
     let declared: Declared<'_> = files
         .iter()
         .filter_map(|f| Some((f.path, f.syntax.decl.as_ref()?)))

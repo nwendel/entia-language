@@ -1,0 +1,6 @@
+function backwards(): Period {
+    return Period {
+        startDate := 5
+        endDate := 1
+    }
+}

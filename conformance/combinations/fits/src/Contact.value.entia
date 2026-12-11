@@ -1,0 +1,3 @@
+value Contact {
+    email: String
+}

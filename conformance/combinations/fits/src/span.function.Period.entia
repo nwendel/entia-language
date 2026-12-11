@@ -1,0 +1,3 @@
+function span(period: Period): Int {
+    return period.endDate - startOf(period)
+}

@@ -1,0 +1,21 @@
+{
+  "milestone": "X18",
+  "spec": [
+    "7.31.7",
+    "7.30.3"
+  ],
+  "description": "A text with names inside is a `StructuredString` (declared in Entia in the standard library as `String and Template`): it fits a `String`, compares with a `String` as its sentence, and keeps the text as written and each name with its value; two with different parts are not equal.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "main",
+      "trace": false,
+      "output": {
+        "function": "main",
+        "result": "ok",
+        "value": 11130
+      }
+    }
+  ]
+}

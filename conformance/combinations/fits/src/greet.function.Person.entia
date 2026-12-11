@@ -1,0 +1,3 @@
+function greet(who: Person): String {
+    return who.name
+}

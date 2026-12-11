@@ -1,0 +1,3 @@
+function upward(person: Person): Employee {
+    return person
+}

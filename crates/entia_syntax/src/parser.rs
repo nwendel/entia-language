@@ -978,16 +978,39 @@ impl Parser<'_> {
         if kind == SyntaxKind::ValueDecl && self.at_marker("refines") {
             self.bump();
             type_ref(self);
+            // `refines A and B`: a combination with rules (SPEC.md §7.31).
+            while self.at_keyword(Keyword::And) {
+                self.bump();
+                type_ref(self);
+            }
+            if self.at_keyword(Keyword::Or) {
+                self.mixed_combination(
+                    "`refines` takes `and`, not `or`: a refinement adds rules to one value or \
+                     to a combination of values; a choice is `value Name is A or B`",
+                );
+            }
         }
         // `value Hint is TooLow or TooHigh or Correct`: a choice (SPEC.md
-        // §7.29.2).
+        // §7.29.2); `value Employee is Person and Contact`: a combination
+        // (SPEC.md §7.31).
         if kind == SyntaxKind::ValueDecl && self.at_keyword(Keyword::Is) {
             self.start_node(SyntaxKind::ChoiceCases);
             self.bump();
             type_ref(self);
-            while self.at_keyword(Keyword::Or) {
+            let word = if self.at_keyword(Keyword::And) {
+                Keyword::And
+            } else {
+                Keyword::Or
+            };
+            while self.at_keyword(word) {
                 self.bump();
                 type_ref(self);
+            }
+            if self.at_keyword(Keyword::And) || self.at_keyword(Keyword::Or) {
+                self.mixed_combination(
+                    "`and` and `or` are not mixed in one declaration: declare the combination \
+                     or the choice on its own and name it here",
+                );
             }
             self.finish_node();
         }
@@ -1023,6 +1046,28 @@ impl Parser<'_> {
             } else {
                 self.error_unexpected("`}`");
             }
+        }
+        self.finish_node();
+    }
+
+    /// An `and` or `or` that cannot follow here (SPEC.md §7.31.1):
+    /// reported, and the rest of the header is skipped up to the body.
+    fn mixed_combination(&mut self, message: &str) {
+        if !self.failed() {
+            let found = self.found();
+            self.push(
+                Diagnostic::new(
+                    Code::InvalidCombination,
+                    self.file,
+                    self.current_span(),
+                    message.to_string(),
+                )
+                .with_found(found),
+            );
+        }
+        self.start_node(SyntaxKind::Error);
+        while self.peek_kind().is_some_and(|k| k != TokenKind::LeftBrace) {
+            self.bump();
         }
         self.finish_node();
     }
@@ -2759,7 +2804,13 @@ fn postfix(p: &mut Parser<'_>) {
     loop {
         if p.at(TokenKind::Dot) {
             p.bump();
-            p.expect_name(NameClass::Lower);
+            // `.value`: the field of a combination's side without fields
+            // (SPEC.md §7.31.2).
+            if p.at_keyword(Keyword::Value) {
+                p.bump();
+            } else {
+                p.expect_name(NameClass::Lower);
+            }
             p.wrap(checkpoint, SyntaxKind::FieldExpr);
         } else if p.at_marker("with") && p.nth_kind(1) == Some(TokenKind::LeftBrace) {
             p.bump(); // with
@@ -2779,6 +2830,14 @@ fn postfix(p: &mut Parser<'_>) {
 }
 
 fn field_value(p: &mut Parser<'_>) -> SyntaxKind {
+    // `value := ...`: the field of a combination's side without fields
+    // (SPEC.md §7.31.2).
+    if p.at_keyword(Keyword::Value) && p.nth_kind(1) == Some(TokenKind::ColonEquals) {
+        p.bump();
+        p.expect_fill();
+        value_expr(p);
+        return SyntaxKind::FieldValue;
+    }
     if !at_fill(p) {
         p.error_unexpected("a field `name := expression`");
         return SyntaxKind::Error;
@@ -2841,8 +2900,10 @@ fn primary(p: &mut Parser<'_>) {
         Some(TokenKind::UpperName)
             if p.nth_kind(1) != Some(TokenKind::LeftBrace)
                 || !(p.nth_kind(2) == Some(TokenKind::RightBrace)
-                    || (p.nth_kind(2) == Some(TokenKind::LowerName)
-                        && p.nth_kind(3) == Some(TokenKind::ColonEquals))) =>
+                    || (matches!(
+                        p.nth_kind(2),
+                        Some(TokenKind::LowerName | TokenKind::Keyword(Keyword::Value))
+                    ) && p.nth_kind(3) == Some(TokenKind::ColonEquals))) =>
         {
             p.start_node(SyntaxKind::RecordExpr);
             p.bump();

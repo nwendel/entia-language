@@ -1,0 +1,7 @@
+value Person {
+    name: String
+
+    invariants {
+        named: length(name) > 0
+    }
+}

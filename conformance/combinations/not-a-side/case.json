@@ -1,0 +1,22 @@
+{
+  "milestone": "X18",
+  "spec": [
+    "7.31.4"
+  ],
+  "description": "A side does not fit where its combination is expected, and a `List` of a combination is not a `List` of a side.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0226",
+      "file": "people.function.List.entia",
+      "line": 2,
+      "column": 12
+    },
+    {
+      "code": "E0226",
+      "file": "upward.function.Person.entia",
+      "line": 2,
+      "column": 12
+    }
+  ]
+}

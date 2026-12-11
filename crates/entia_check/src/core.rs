@@ -298,6 +298,10 @@ pub(crate) type Declared<'a> = HashMap<&'a str, (&'a str, &'a Decl)>;
 /// Elaborates a program into Core (SPEC.md §11). Only defined for programs
 /// the front end accepted: it panics on names that do not resolve.
 pub fn elaborate(files: &[File<'_>]) -> Elaborated {
+    // A combination is a value with the fields of its sides (SPEC.md
+    // §7.31.6).
+    let expanded = crate::combination::expand(files);
+    let files = &expanded.files(files)[..];
     let declared: Declared<'_> = files
         .iter()
         .filter_map(|f| Some((f.path, f.syntax.decl.as_ref()?)))

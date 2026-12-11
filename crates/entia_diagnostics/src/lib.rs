@@ -109,6 +109,8 @@ pub enum Code {
     ParameterNamesField,
     /// `x.id` of an aggregate that is not stored at that point.
     NotStored,
+    /// A combination that is not well declared (SPEC.md §7.31).
+    InvalidCombination,
     InvariantViolated,
     RuleBroken,
     CannotProve,
@@ -210,6 +212,7 @@ impl Code {
             MissingCase => ("E0284", "missing-case"),
             ParameterNamesField => ("E0285", "parameter-names-a-field"),
             NotStored => ("E0286", "not-stored"),
+            InvalidCombination => ("E0287", "invalid-combination"),
             InvariantViolated => ("E0300", "invariant-violated"),
             RuleBroken => ("E0310", "rule-broken"),
             CannotProve => ("E0311", "cannot-prove"),

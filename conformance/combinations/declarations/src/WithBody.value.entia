@@ -1,0 +1,2 @@
+value WithBody is Person and Contact {
+}

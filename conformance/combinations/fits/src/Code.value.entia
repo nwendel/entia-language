@@ -1,0 +1,5 @@
+value Code refines String {
+    invariants {
+        short: length(value) <= 5
+    }
+}

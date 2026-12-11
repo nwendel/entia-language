@@ -1,0 +1,23 @@
+function describe(attempt: Int): Int {
+    let message := "Took {attempt} guesses."
+    let other := "Took {attempt} guesses!"
+    var total := length(message)
+    if message = "Took 3 guesses." {
+        total := total + 100
+    }
+    if message.pattern = "Took \{attempt} guesses." {
+        total := total + 1000
+    }
+    let expected := StructuredStringPlaceholder {
+        name := "attempt"
+        content := attempt
+    }
+    if message.placeholders = [expected] {
+        total := total + 10000
+    }
+    if message = other {
+        total := total + 100000
+    }
+    let sentence: String := message
+    return total + length(sentence)
+}

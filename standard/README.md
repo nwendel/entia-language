@@ -28,7 +28,11 @@ What is here:
   tabs and line breaks at its ends (SPEC.md §7.23.8);
 - the value `TrimmedNotEmptyString`, a `String` with at least one
   character and nothing to trim, the first value written in Entia: a
-  program has it as if it were one of its own files (SPEC.md §7.21.5).
+  program has it as if it were one of its own files (SPEC.md §7.21.5);
+- `StructuredString` (`String and StructuredStringTemplate`), with
+  `StructuredStringTemplate`, `StructuredStringPlaceholder` and the choice
+  `Primitive` (`String or Int or Bool`): what a text with `{names}` inside
+  is (SPEC.md §7.31.7). Plain Entia, nothing intrinsic.
 
 Intrinsic for now: `length` and `trim` are `intrinsic` only because a
 text cannot yet be cut or indexed in Entia. Once it can, they are to be

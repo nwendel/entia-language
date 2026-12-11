@@ -4,6 +4,7 @@
 //! repeat an earlier error (cascade collapsing, SPEC.md §10.1).
 
 mod actions;
+mod combination;
 mod commands;
 pub mod core;
 mod expansion;
@@ -72,6 +73,8 @@ fn checker_with<'a>(library: &'static standard::Library) -> Checker<'a> {
 /// The functions of an accepted program in their typed form
 /// (SPEC.md §11.3), in path order.
 pub(crate) fn typed_functions(files: &[File<'_>]) -> TypedProgram {
+    let expanded = combination::expand(files);
+    let files = &expanded.files(files)[..];
     let mut checker = checker();
     checker.declare(files);
     // What a command with effects calls (SPEC.md §7.28.2).
@@ -143,8 +146,11 @@ pub(crate) fn check_standard(
     files: &[File<'_>],
     library: &'static standard::Library,
 ) -> (Vec<Diagnostic>, Vec<run::Function>) {
+    let expanded = combination::expand(files);
+    let files = &expanded.files(files)[..];
     let mut checker = checker_with(library);
     checker.standard = true;
+    checker.out.extend(expanded.out.iter().cloned());
     checker.declare(files);
     let functions = checker.functions(files);
     (checker.out, functions)
@@ -176,7 +182,10 @@ pub type Choices = BTreeMap<(String, Span), Vec<(String, String)>>;
 
 /// `check`, and the declarations its uses picked.
 pub fn check_with_choices(files: &[File<'_>]) -> (Vec<Diagnostic>, Choices) {
+    let expanded = combination::expand(files);
+    let files = &expanded.files(files)[..];
     let mut checker = checker_with(standard::load());
+    checker.out.extend(expanded.out.iter().cloned());
     checker.intrinsics(files);
     checker.declare(files);
     for file in files {
@@ -196,7 +205,10 @@ pub(crate) fn check_with(
     files: &[File<'_>],
     library: &'static standard::Library,
 ) -> Vec<Diagnostic> {
+    let expanded = combination::expand(files);
+    let files = &expanded.files(files)[..];
     let mut checker = checker_with(library);
+    checker.out.extend(expanded.out.iter().cloned());
     checker.intrinsics(files);
     checker.declare(files);
     for file in files {
@@ -772,9 +784,24 @@ impl<'a> Checker<'a> {
             }
         }
 
+        // A combination has the fields of its sides, which are checked
+        // where the sides are declared (SPEC.md §7.31.2); a side that is
+        // not declared is reported here.
+        if decl.expanded {
+            for side in &decl.sides {
+                if !self.declared.contains_key(side.name.text.as_str())
+                    && !combination::BUILT_IN.contains(&side.name.text.as_str())
+                {
+                    self.type_ref(path, side);
+                }
+            }
+        }
+        let own_fields: &[Field] = match decl.expanded {
+            true => &[],
+            false => &decl.fields,
+        };
         // Fields and dimensions share one namespace (§6.1); in source order.
-        let mut members: Vec<(&Name, bool)> = decl
-            .fields
+        let mut members: Vec<(&Name, bool)> = own_fields
             .iter()
             .map(|f| (&f.name, false))
             .chain(decl.dimensions.iter().map(|d| (&d.name, true)))
@@ -800,7 +827,7 @@ impl<'a> Checker<'a> {
             }
         }
 
-        for field in &decl.fields {
+        for field in own_fields {
             self.field(path, field, aggregate, true);
         }
         if let Some(base) = &decl.refines {
@@ -1154,11 +1181,13 @@ impl<'a> Checker<'a> {
             .iter()
             .map(|v| {
                 // A refinement is its base (SPEC.md §7.23.1).
+                // A combination contains its sides (SPEC.md §7.31.2).
                 v.decl
                     .fields
                     .iter()
                     .map(|f| &f.ty)
                     .chain(&v.decl.refines)
+                    .chain(&v.decl.sides)
                     .filter(|t| t.args.is_none())
                     .filter_map(|t| index.get(t.name.text.as_str()).copied())
                     .collect()

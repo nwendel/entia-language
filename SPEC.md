@@ -303,7 +303,7 @@ deployable_decl = "deployable" lowerName "{" { lowerName ":=" lowerName NL } "}"
    "intrinsic" "operation" UpperName "." lowerName [ type_parameters ] params
    [ ":" type ] "{" "}". *)
 
-value_decl    = "value" UpperName [ "refines" type ]           (* refines: X10, §7.23 *)
+value_decl    = "value" UpperName [ "refines" type { "and" type } ]  (* refines: X10, §7.23; and: §7.31 *)
                 "{" { value_member NL } "}" ;
 value_member  = field
               | "invariants" "{" value_rule NL { value_rule NL } "}" ;  (* X3, §7.19.1 *)
@@ -3236,7 +3236,7 @@ or, in a command with effects, an `Identity` of an aggregate (§7.28.2);
 another type is `E0226 type-mismatch` at the name.
 
 7.30.3 **The value.** A string with names inside is an expression of type
-`String`: its texts and the values of its names, as text, one after the
+`StructuredString` (§7.31.7), whose sentence is its texts and the values of its names, as text, one after the
 other. An `Int` is written in decimal, with `-` before a negative one and
 nothing else (`-7`, `9223372036854775807`); a `Bool` is `true` or `false`;
 a `String` is itself, and is not read again for names. It is a `String`
@@ -3264,6 +3264,155 @@ how a value is written (width, digits). Names inside the text of an
 action, a constructor, an invariant of an aggregate, or a command without
 effects, where texts are literals: `E0900`, construct `name in a text`,
 at the string.
+
+### 7.31 Combinations: `is A and B` (decided 2026-12-11, X18)
+
+A **combination** is a value that is several values at once: it has the
+fields of all of them and fits wherever any of them is expected.
+Designed with Niklas in the thread "Design and types for values" (CONTEXT
+"Combinations: `is A and B`"). Decided by Niklas: `is` combines (with
+`and` here, with `or` for a choice, §7.29) and never has a body;
+`refines` adds rules, to one value (§7.23) or to a combination, and so
+takes `and`; a combination is created with all its fields in one block;
+it follows the normal rules of values. The rest of this section is
+Claude's choices (mechanics).
+
+```entia
+// Employee.value.entia
+value Employee is Person and Contact
+
+// Period.value.entia
+value Period refines Start and End {
+    invariants {
+        ordered: startDate <= endDate
+    }
+}
+
+// StructuredString.value.entia (the standard library, §7.31.7)
+value StructuredString is String and StructuredStringTemplate
+```
+
+7.31.1 **Declaration.** After the name of a value, `is` and two or more
+**sides** joined by `and` declare a combination; the declaration ends
+there, and a body after it is `E0287 invalid-combination`, at the `{`.
+`refines` and two or more sides joined by `and` declare a combination
+with rules: its body holds only an `invariants` block (§7.19.1), whose
+rules read the fields of the combination; a field in it is `E0287`, at the
+field (more fields come from one more side). `refines A and B` without
+rules means the same as `is A and B`. `and` and `or` are not mixed in one
+declaration, and `refines` does not take `or`: `E0287`, at the word. The
+file is named as for any value: `Employee.value.entia`.
+
+7.31.2 **Sides and fields.** A side is a value of the program with
+fields (also one without any, or another combination), or a type
+without fields: one of `Bool`, `Int`, `Decimal`, `String`, `Date` and
+`Instant`, or a refinement of one of them. At most one side is a type
+without fields. A choice, a shape, an entity, an aggregate, a `List`, an
+`Option`, a refinement of a value with fields (for now) or a second side
+without fields is `E0287`, at the side; a side named twice is `E0287`,
+at the second; a side that is not declared is `E0201`. A combination has,
+in the order of its sides, the fields of each side with fields, and for
+the side without fields one field named `value` of that side's type.
+Two sides with a field of the same name are `E0287`, at the later side,
+also when the types agree. A combination that contains itself, through
+its sides or their fields, is `E0208` (§5.3). With `value Code refines
+String` and `value Tagged is Code and Contact`:
+
+```entia
+let employee := Employee {
+    name := name
+    email := email
+}
+
+let tagged := Tagged {
+    value := "abc"
+    email := "c@example.com"
+}
+```
+
+7.31.3 **Rules.** A combination is **valid** when each of its fields is
+valid for its type (so the side without fields keeps its refinement's
+rules), each rule of each side with fields is true of it, and each of its
+own rules is true. The rules of a side read the combination's fields of
+the same names; in a diagnostic such a rule is named after its side,
+`Person.named`, and a problem inside it is reported in the side's file.
+Rules are proved where a combination is created or copied with `with`,
+as for any value (§7.19.3), and are known where one is had (§7.23.5).
+
+7.31.4 **Where a combination fits.** Where the place of an expression
+says its type (§7.17.5), a combination fits where one of its sides fits,
+also through a side that is a combination itself: the place gets that
+side, made of the combination's fields of the side (for the side without
+fields, its field `value`). A side that is a refinement fits further up
+as a refinement does (§7.23.3), and a place that expects a refinement of
+the side is an obligation of its rules. A combination does not fit where
+a `List` or an `Option` of a side is expected when it is itself in a
+`List` or an `Option` (`List<Employee>` is not a `List<Person>`), and a
+side never fits where its combination is expected: create one. Fields are
+read on the combination itself (`employee.email`), and a combination fits
+a shape (§7.18.3) by its fields.
+
+7.31.5 **Operators and comparisons.** A combination is compared with
+`=` and `<>` as any value: two combinations are equal when every field
+is. An operand next to an operand of another type is read as the side
+that type is, and next to a literal as its side without fields; then the
+operator of that side applies, and the result has its type: `message =
+"Took 3 guesses."` compares the sentence only, and two
+`StructuredString`s with the same sentence but different parts are not
+equal. To compare only one side on purpose, give the combination to a
+`let` of that side (§7.17.2).
+
+7.31.6 **When the program runs** a combination is a value with its
+fields (Core, §11, and the run form, §11.3, have it as such). Taking a
+side is the run form's `Shape` (§7.18.5) for a side with fields and
+`Field` for the side without fields, so nothing new is run or proved
+beyond what values already have; `proofs/Entia/Core/Combination.lean`
+states that taking a side keeps the fields of the side and that two
+combinations that are equal have equal sides.
+
+7.31.7 **`StructuredString`.** The standard library declares, in plain
+Entia (none of it is `intrinsic`; decided by Niklas 2026-12-11, names his):
+
+```entia
+value Primitive is String or Int or Bool
+
+value StructuredStringPlaceholder {
+    name: String
+    content: Primitive
+}
+
+value StructuredStringTemplate {
+    pattern: String
+    placeholders: List<StructuredStringPlaceholder>
+}
+
+value StructuredString is String and StructuredStringTemplate
+```
+
+A program has them as its own (§7.21.5). The one rule of the language
+about them: a text with names inside (§7.30) is a `StructuredString`:
+its field `value` is the finished text (§7.30.3), `pattern` the text as
+written (a `{` or `\` of the text itself written `\{`, `\\`), and
+`placeholders` each name with its value, in order (an id, §7.28.2, as its
+text). It fits wherever a `String` is expected (§7.31.4), so `Console.write("Took {attempt} guesses.")`
+is unchanged; `message = "Took 3 guesses."` compares the sentence
+(§7.31.5); a name inside a text may itself be a `StructuredString`, and
+stands there for its sentence.
+
+```entia
+let message := "Took {attempt} guesses."
+message.pattern        // "Took {attempt} guesses."
+message.placeholders   // [StructuredStringPlaceholder { name := "attempt" content := 3 }]
+```
+
+A map from names to values (`Dictionary`) or a pair type would read more
+directly; both wait for the design of collections (Niklas, 2026-12-11).
+
+7.31.8 **Not yet.** Giving a side whole when creating (`Person :=
+person`), a refinement of a value with fields as a side, `List<Employee>`
+as a `List<Person>`, and a command that takes a combination. A field of
+a value is not named `value` (the word is the field of a side without
+fields).
 
 ## 8. Formatting
 
@@ -3581,6 +3730,7 @@ usage or I/O errors.
 | E0284 | missing-case | 7.29.5 | C1 |
 | E0285 | parameter-names-a-field | 7.12.1 | A1 |
 | E0286 | not-stored | 7.28.2 | S2 |
+| E0287 | invalid-combination | 7.31 | X18 |
 | E0300 | invariant-violated | 7.8 | E2 |
 | E0310 | rule-broken | 7.19.3 | X3 |
 | E0311 | cannot-prove | 7.19.3 | X3 |

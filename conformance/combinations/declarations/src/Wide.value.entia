@@ -1,0 +1,5 @@
+value Wide refines Contact {
+    invariants {
+        long: length(value.email) > 3
+    }
+}

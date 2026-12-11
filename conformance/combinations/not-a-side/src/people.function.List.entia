@@ -1,0 +1,3 @@
+function people(staff: List<Employee>): List<Person> {
+    return staff
+}

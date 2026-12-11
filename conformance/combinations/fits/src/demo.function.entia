@@ -1,0 +1,29 @@
+function demo(): Int {
+    let ada := hire("ada@example.com")
+    let moved := ada with {
+        email := "ada@example.org"
+    }
+    let staff := Staff {
+        name := "Bob"
+        email := "bob@example.com"
+        badgeNo := 7
+    }
+    let tagged := Tagged {
+        value := "abc"
+        email := "c@example.com"
+    }
+    let period := Period {
+        startDate := 2
+        endDate := 9
+    }
+    var total := length(greet(ada)) + length(mail(moved)) + length(greet(staff))
+    if ada = moved {
+        total := total + 1000
+    }
+    if tagged = "abc" {
+        total := total + 100
+    }
+    let code: Code := tagged
+    total := total + length(textOf(tagged)) + length(code) + span(period) + staff.badgeNo
+    return total
+}
