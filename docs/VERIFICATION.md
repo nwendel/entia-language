@@ -445,7 +445,16 @@ programs. This design keeps that division and closes the gap between them:
 4. **What stays trusted** (stated openly, principle 6): Z3's "valid"
    answer, the SMT-LIB encoding of the Lean formula type, and the Lean
    kernel. Counterexamples are not trusted at all: they are re-run.
-5. **Later, to take Z3 out of the trusted base:** have cvc5 produce a proof
+5. **Types and the prover split the work (2026-12-10, PLAN 0.6).** Type
+   soundness is proved in `proofs/Entia/Core/Types.lean`
+   (`type_soundness`): a well-typed function never gets stuck; it gives a
+   value of its type or fails with `Overflow`, `TooDeep` or `Unproved`.
+   `Unproved` is exactly what the prover must rule out: `remainder(a, b)`
+   with `b <= 0`, `toInt` of a text that is not a whole number, the value
+   of a `none`. So the theorem the VC work adds for functions is "a
+   function whose VCs are valid never fails with `Unproved`", and with
+   `type_soundness` that leaves only `Overflow` and `TooDeep`.
+6. **Later, to take Z3 out of the trusted base:** have cvc5 produce a proof
    for each VC and check it in Lean (the Lean-SMT work does this
    reconstruction). That would run in production builds only, where time
    matters less. This is V5 and optional.

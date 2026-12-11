@@ -299,8 +299,15 @@ fn webassembly_and_reference_evaluator_agree() {
             ok += 1;
         }
         if let Some(reference) = &reference {
-            let (ref_code, ref_out, ref_err) =
-                entia(&["--executor", reference, "run", path, name, "--compact"]);
+            let (ref_code, ref_out, ref_err) = entia(&[
+                "--audit",
+                "--executor",
+                reference,
+                "run",
+                path,
+                name,
+                "--compact",
+            ]);
             let expected: serde_json::Value = serde_json::from_str(&ref_out).unwrap_or_else(|e| {
                 panic!("{name} in {path}: the reference printed no JSON ({e}): {ref_out}{ref_err}")
             });
