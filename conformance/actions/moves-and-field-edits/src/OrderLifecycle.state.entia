@@ -1,5 +1,16 @@
 state OrderLifecycle {
-    start Draft {}
-    Placed { placedOn: Date }
-    Confirmed { placedOn: Date, confirmedBy: String }
+    start Draft {
+    }
+    Placed {
+        placedOn: Date
+    }
+    Confirmed {
+        placedOn: Date
+        confirmedBy: String
+    }
+
+    transitions {
+        Placed to Confirmed
+        Draft to Placed
+    }
 }

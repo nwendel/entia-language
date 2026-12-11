@@ -7,4 +7,9 @@ state OrderPayment {
     Refunded {
         refundedAt: Instant
     }
+
+    transitions {
+        Unpaid to Captured
+        Captured to Refunded
+    }
 }

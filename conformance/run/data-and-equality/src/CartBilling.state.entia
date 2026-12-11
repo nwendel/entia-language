@@ -1,4 +1,11 @@
 state CartBilling {
-    start Unbilled {}
-    Billed { total: Money }
+    start Unbilled {
+    }
+    Billed {
+        total: Money
+    }
+
+    transitions {
+        Unbilled to Billed
+    }
 }

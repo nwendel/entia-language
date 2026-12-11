@@ -969,7 +969,7 @@ impl Parser<'_> {
             }
             // `state Name { start A { } ... }` (SPEC.md §7.1).
             Some(TokenKind::Keyword(Keyword::State)) => {
-                self.decl(SyntaxKind::StateDecl, state_case)
+                self.decl(SyntaxKind::StateDecl, state_member)
             }
             Some(TokenKind::Keyword(Keyword::Action)) => self.action_decl(),
             Some(_) if self.at_private_action() => self.action_decl(),
@@ -1918,6 +1918,40 @@ fn state_dim(p: &mut Parser<'_>) -> SyntaxKind {
         p.close_brace();
     }
     SyntaxKind::StateDim
+}
+
+/// A state, or the `transitions` block (SPEC.md §7.1.1); `transitions` is
+/// a word with this meaning only here, before `{`.
+fn state_member(p: &mut Parser<'_>) -> SyntaxKind {
+    if p.at_marker("transitions") && p.nth_kind(1) == Some(TokenKind::LeftBrace) {
+        p.bump();
+        p.bump();
+        p.list(transition);
+        p.close_brace();
+        return SyntaxKind::Transitions;
+    }
+    state_case(p)
+}
+
+/// `to` between the states of a transition (SPEC.md §7.1.1, §7.12): a
+/// word with this meaning only here.
+fn expect_to(p: &mut Parser<'_>) {
+    if p.failed() {
+        return;
+    }
+    if p.at_marker("to") {
+        p.bump();
+    } else {
+        p.error_unexpected("`to`");
+    }
+}
+
+/// `Draft or Placed to Cancelled`.
+fn transition(p: &mut Parser<'_>) -> SyntaxKind {
+    state_set(p);
+    expect_to(p);
+    p.expect_name(NameClass::Upper);
+    SyntaxKind::Transition
 }
 
 fn state_case(p: &mut Parser<'_>) -> SyntaxKind {

@@ -1,1 +1,13 @@
-state OrderPayment { start Unpaid {}, Captured {}, Refunded {} }
+state OrderPayment {
+    start Unpaid {
+    }
+    Captured {
+    }
+    Refunded {
+    }
+
+    transitions {
+        Unpaid to Captured
+        Captured or Refunded to Refunded
+    }
+}

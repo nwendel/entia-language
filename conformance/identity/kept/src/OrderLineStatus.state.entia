@@ -3,4 +3,8 @@ state OrderLineStatus {
     }
     Picked {
     }
+
+    transitions {
+        Open to Picked
+    }
 }

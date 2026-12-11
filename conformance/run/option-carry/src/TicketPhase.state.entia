@@ -1,6 +1,23 @@
 state TicketPhase {
-    start Draft {}
-    Confirmed { at: Instant, weight: Int }
-    Paused { at: Option<Instant>, weight: Int }
-    Closed { reason: String, at: Option<Instant>, weight: Option<Int> }
+    start Draft {
+    }
+    Confirmed {
+        at: Instant
+        weight: Int
+    }
+    Paused {
+        at: Option<Instant>
+        weight: Int
+    }
+    Closed {
+        reason: String
+        at: Option<Instant>
+        weight: Option<Int>
+    }
+
+    transitions {
+        Draft or Confirmed or Paused to Closed
+        Draft to Confirmed
+        Confirmed to Paused
+    }
 }

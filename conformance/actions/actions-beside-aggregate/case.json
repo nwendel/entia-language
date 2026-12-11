@@ -10,13 +10,13 @@
     {
       "code": "W0301",
       "file": "sales/OrderLifecycle.state.entia",
-      "line": 3,
+      "line": 4,
       "column": 5
     },
     {
       "code": "W0301",
       "file": "sales/OrderLifecycle.state.entia",
-      "line": 4,
+      "line": 7,
       "column": 5
     }
   ]

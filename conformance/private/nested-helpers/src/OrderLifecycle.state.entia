@@ -1,4 +1,10 @@
 state OrderLifecycle {
-    start Placed {}
-    Cancelled { reason: String }
+    start Placed {
+    }
+    Cancelled {
+        reason: String
+    }
+
+    transitions {
+    }
 }

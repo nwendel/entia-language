@@ -177,6 +177,10 @@ pub enum SyntaxKind {
     ComputedInit,
     /// `state Name { ... }`: a declaration of states (SPEC.md §7.1).
     StateDecl,
+    /// `transitions { ... }` of a state declaration (SPEC.md §7.1.1).
+    Transitions,
+    /// `Draft or Placed -> Cancelled` in `transitions`.
+    Transition,
     /// `a op b` for every binary operator of SPEC.md §7.17.3.
     BinaryExpr,
     /// `not a` or `-a`.
@@ -243,7 +247,7 @@ pub enum SyntaxKind {
     Error,
 }
 
-const ALL: [SyntaxKind; 136] = {
+const ALL: [SyntaxKind; 138] = {
     use SyntaxKind::*;
     [
         Whitespace,
@@ -352,6 +356,8 @@ const ALL: [SyntaxKind; 136] = {
         ComputedAssign,
         ComputedInit,
         StateDecl,
+        Transitions,
+        Transition,
         BinaryExpr,
         UnaryExpr,
         FieldExpr,

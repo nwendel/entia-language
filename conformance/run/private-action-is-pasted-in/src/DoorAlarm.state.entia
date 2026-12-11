@@ -1,4 +1,11 @@
 state DoorAlarm {
-    start Off {}
-    start On { code: String }
+    start Off {
+    }
+    start On {
+        code: String
+    }
+
+    transitions {
+        Off to On
+    }
 }

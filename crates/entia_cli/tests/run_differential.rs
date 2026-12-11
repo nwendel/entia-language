@@ -130,7 +130,14 @@ fn dim_decl(owner: &str, d: &Dim, all_start: bool) -> (String, String) {
         let start = if all_start || k == 0 { "start " } else { "" };
         let _ = writeln!(out, "    {start}{name} {{{fields}}}");
     }
-    out.push_str("}\n");
+    // Every state may become every state: the generated actions move
+    // freely (SPEC.md §7.1.1).
+    let names: Vec<&str> = d.states.iter().map(|(n, _)| n.as_str()).collect();
+    out.push_str("\n    transitions {\n");
+    for to in &names {
+        let _ = writeln!(out, "        {} to {to}", names.join(" or "));
+    }
+    out.push_str("    }\n}\n");
     (format!("    {}: {state}\n", d.name), out)
 }
 

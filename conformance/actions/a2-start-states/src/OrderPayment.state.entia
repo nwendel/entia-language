@@ -3,4 +3,7 @@ state OrderPayment {
     }
     Paid {
     }
+
+    transitions {
+    }
 }

@@ -1,4 +1,11 @@
 state DoorLock {
-    start Open {}
-    start Locked {}
+    start Open {
+    }
+    start Locked {
+    }
+
+    transitions {
+        Open to Locked
+        Locked to Open
+    }
 }

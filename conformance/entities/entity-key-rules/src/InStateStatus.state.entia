@@ -2,4 +2,7 @@ state InStateStatus {
     start Open {
         identity note: String
     }
+
+    transitions {
+    }
 }

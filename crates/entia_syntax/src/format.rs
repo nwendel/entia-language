@@ -486,6 +486,7 @@ fn group(kind: SyntaxKind) -> usize {
     match kind {
         SyntaxKind::Field => 0,
         SyntaxKind::StateDim => 1,
+        SyntaxKind::Transitions => 3,
         _ => 2,
     }
 }
@@ -499,6 +500,7 @@ fn is_multi_line(kind: SyntaxKind) -> bool {
             | SyntaxKind::AggregateDecl
             | SyntaxKind::EntityDecl
             | SyntaxKind::StateDecl
+            | SyntaxKind::Transitions
             | SyntaxKind::ActionDecl
             | SyntaxKind::ConstructorDecl
             | SyntaxKind::DeletionDecl
@@ -787,6 +789,7 @@ fn block(
                 | SyntaxKind::EntityDecl
                 | SyntaxKind::ValueDecl
                 | SyntaxKind::ShapeDecl
+                | SyntaxKind::StateDecl
         );
         members(out, items, pending, indent + 1, reorder);
         out.line(indent, format!("}}{suffix}"));
@@ -1110,7 +1113,7 @@ aggregate Order {
 
     #[test]
     fn states() {
-        let input = "state  S{start A{},B{x:List< Int >,y:Int}}";
+        let input = "state  S{transitions{A  or B to B,B to A},start A{},B{x:List< Int >,y:Int}}";
         let expected = "\
 state S {
     start A {
@@ -1118,6 +1121,11 @@ state S {
     B {
         x: List<Int>
         y: Int
+    }
+
+    transitions {
+        A or B to B
+        B to A
     }
 }
 ";

@@ -124,12 +124,21 @@ state OrderLifecycle {
     start Draft {}
     Placed { placement: Placement }
     Cancelled { placement: Placement, reason: String }
+
+    transitions {
+        Draft to Placed
+        Draft or Placed to Cancelled
+    }
 }
 
 // sales/Payment.state.entia
 state Payment {
     start Unpaid {}
     Captured { capturedAt: Instant }
+
+    transitions {
+        Unpaid to Captured
+    }
 }
 ```
 
@@ -140,6 +149,9 @@ state Payment {
   `lifecycle: OrderLifecycle`. Several aggregates and entities may use the
   same state declaration. Mark the states a dimension may start in with
   `start`. The inline form `lifecycle: state { ... }` is a syntax error.
+- End every state declaration with its `transitions { Draft to Placed }`
+  block; a move in an action that is not listed there is an error. Write
+  `transitions { }` when the states never change.
 - Write the business rule in the `invariants` block, one
   `name: expression` per rule (the old `invariant name { }` is an error
   that `entia format` rewrites). The compiler explores every
@@ -271,6 +283,11 @@ state LineStatus {
     start Open {}
     Picked {}
     Shipped {}
+
+    transitions {
+        Open to Picked
+        Picked to Shipped
+    }
 }
 
 // sales/Order.aggregate.entia

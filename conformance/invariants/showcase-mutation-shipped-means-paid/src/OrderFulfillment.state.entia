@@ -1,1 +1,10 @@
-state OrderFulfillment { start NotShipped {}, Shipped {} }
+state OrderFulfillment {
+    start NotShipped {
+    }
+    Shipped {
+    }
+
+    transitions {
+        NotShipped to Shipped
+    }
+}

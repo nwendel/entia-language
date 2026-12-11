@@ -1,0 +1,4 @@
+import standard {
+    type Identity
+    value String
+}

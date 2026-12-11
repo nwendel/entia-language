@@ -3,4 +3,7 @@ state ParcelStatus {
     }
     Sent {
     }
+
+    transitions {
+    }
 }

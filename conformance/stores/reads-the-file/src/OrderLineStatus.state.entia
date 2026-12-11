@@ -4,4 +4,8 @@ state OrderLineStatus {
     Picked {
         by: String
     }
+
+    transitions {
+        Open to Picked
+    }
 }

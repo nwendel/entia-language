@@ -1,1 +1,9 @@
-state OrderLifecycle { start Draft {}, Placed {} }
+state OrderLifecycle {
+    start Draft {
+    }
+    Placed {
+    }
+
+    transitions {
+    }
+}

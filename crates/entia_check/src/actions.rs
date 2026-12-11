@@ -5,8 +5,8 @@ use crate::{Checker, File, Resolver, Seen, not_a_loop_line, suggestion};
 use entia_diagnostics::{Code, Diagnostic, Fix};
 use entia_syntax::ast::{
     Action, ActionKind, Call, ComputedInit, Decl, DeclKind, DeletionUse, Dimension, Field,
-    FieldEdit, FieldInit, If, LineChange, Move, Name, Param, StateCase, Stmt, StmtKind, TypeRef,
-    action_concept,
+    FieldEdit, FieldInit, If, LineChange, Move, Name, Param, StateCase, Stmt, StmtKind, Transition,
+    TypeRef, action_concept,
 };
 use std::collections::{HashMap, HashSet};
 
@@ -1086,6 +1086,9 @@ impl<'b> Body<'b> {
             return;
         };
         let complete_states = m.sources.iter().all(known) && !dimension.has_broken_states;
+        if complete_states {
+            transitions_allow(checker, self.path, dimension, m);
+        }
         let carried: HashSet<&str> = if complete_states {
             let uncarried: Vec<&str> = uncarried(dimension, &m.sources, &m.target)
                 .iter()
@@ -1750,5 +1753,50 @@ impl<'b> Body<'b> {
         {
             self.mismatch(checker, param, format!("`{}`", type_text(&field.ty)), ty);
         }
+    }
+}
+
+/// Every source of a move must have a transition to its target in the
+/// state declaration (SPEC.md §7.1.1, `E0294`).
+fn transitions_allow(checker: &mut Checker<'_>, path: &str, dimension: &Dimension, m: &Move) {
+    let Some(transitions) = &dimension.transitions else {
+        return;
+    };
+    let state = dimension
+        .from
+        .as_deref()
+        .map(|f| f.rsplit('/').next().unwrap_or(f))
+        .and_then(|f| f.strip_suffix(".state.entia"))
+        .unwrap_or(dimension.name.text.as_str());
+    for source in &m.sources {
+        let allowed = |t: &&Transition| {
+            t.target.text == m.target.text && t.sources.iter().any(|s| s.text == source.text)
+        };
+        if transitions.iter().any(|t| allowed(&t)) {
+            continue;
+        }
+        let targets: Vec<&str> = transitions
+            .iter()
+            .filter(|t| t.sources.iter().any(|s| s.text == source.text))
+            .map(|t| t.target.text.as_str())
+            .collect();
+        let expected = if targets.is_empty() {
+            format!("no transition from `{}`", source.text)
+        } else {
+            format!("`{} to {}`", source.text, targets.join(" or "))
+        };
+        checker.report(
+            Diagnostic::new(
+                Code::TransitionNotAllowed,
+                path,
+                source.span,
+                format!(
+                    "`{} -> {}` is not a transition of `{state}`: its `transitions` block has no `{} to {}`",
+                    source.text, m.target.text, source.text, m.target.text
+                ),
+            )
+            .with_expected(expected)
+            .with_found(format!("{} to {}", source.text, m.target.text)),
+        );
     }
 }

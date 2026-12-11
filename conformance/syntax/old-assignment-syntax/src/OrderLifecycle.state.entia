@@ -4,4 +4,8 @@ state OrderLifecycle {
     Placed {
         at: String
     }
+
+    transitions {
+        Draft to Placed
+    }
 }

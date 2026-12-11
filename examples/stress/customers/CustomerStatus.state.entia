@@ -1,7 +1,18 @@
 state CustomerStatus {
-    start Active {}
-    Suspended { reason: String, since: Instant }
+    start Active {
+    }
+    Suspended {
+        reason: String
+        since: Instant
+    }
     // GDPR erasure: the customer row stays (orders reference it), the
     // personal data goes. GAP G17: see Customer.anonymize.
-    Anonymized { at: Instant }
+    Anonymized {
+        at: Instant
+    }
+
+    transitions {
+        Active or Suspended to Anonymized
+        Active to Suspended
+    }
 }

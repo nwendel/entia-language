@@ -1,5 +1,14 @@
 state OrderLifecycle {
-    start Draft {}
-    Placed { placedOn: Date }
-    Cancelled {}
+    start Draft {
+    }
+    Placed {
+        placedOn: Date
+    }
+    Cancelled {
+    }
+
+    transitions {
+        Draft or Placed to Cancelled
+        Draft to Placed
+    }
 }

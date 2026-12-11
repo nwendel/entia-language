@@ -1,4 +1,10 @@
 state OrderFulfillment {
-    start Pending {}
-    Shipped {}
+    start Pending {
+    }
+    Shipped {
+    }
+
+    transitions {
+        Pending to Shipped
+    }
 }

@@ -6,4 +6,8 @@ state OrderLifecycle {
     }
     Confirmed {
     }
+
+    transitions {
+        Draft or Imported to Confirmed
+    }
 }

@@ -1,1 +1,7 @@
-state TaskLifecycle { start Open {} }
+state TaskLifecycle {
+    start Open {
+    }
+
+    transitions {
+    }
+}

@@ -1,1 +1,12 @@
-state TaskLifecycle { start Open {}, Done {}, Archived {} }
+state TaskLifecycle {
+    start Open {
+    }
+    Done {
+    }
+    Archived {
+    }
+
+    transitions {
+        Open to Done
+    }
+}

@@ -4,4 +4,8 @@ state OrderStatus {
     Confirmed {
         by: String
     }
+
+    transitions {
+        Draft to Confirmed
+    }
 }

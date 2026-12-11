@@ -3,4 +3,8 @@ state OrderLineStatus {
     }
     Shipped {
     }
+
+    transitions {
+        Open to Shipped
+    }
 }

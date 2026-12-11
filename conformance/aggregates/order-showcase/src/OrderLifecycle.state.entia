@@ -12,4 +12,10 @@ state OrderLifecycle {
         placement: Placement
         reason: String
     }
+
+    transitions {
+        Draft or Placed or Confirmed to Cancelled
+        Placed to Confirmed
+        Draft to Placed
+    }
 }

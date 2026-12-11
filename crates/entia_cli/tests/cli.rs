@@ -166,7 +166,7 @@ fn check_reports_counterexample_and_core_exports_ir() {
     .unwrap();
     std::fs::write(
         dir.join("TaskLifecycle.state.entia"),
-        "state TaskLifecycle { start Open {}, Done {} }\n",
+        "state TaskLifecycle { start Open {}, Done {}, transitions { Open to Done } }\n",
     )
     .unwrap();
     std::fs::write(

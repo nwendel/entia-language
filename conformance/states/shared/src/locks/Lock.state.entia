@@ -4,4 +4,9 @@ state Lock {
     start Locked {
         code: String
     }
+
+    transitions {
+        Open to Locked
+        Locked to Open
+    }
 }

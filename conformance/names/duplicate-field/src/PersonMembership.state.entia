@@ -1,4 +1,11 @@
 state PersonMembership {
-    start Guest {}
-    Member { since: Date, since: Date }
+    start Guest {
+    }
+    Member {
+        since: Date
+        since: Date
+    }
+
+    transitions {
+    }
 }

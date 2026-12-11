@@ -4,4 +4,8 @@ state AccountStatus {
     Closed {
         finalBalance: Int
     }
+
+    transitions {
+        Open to Closed
+    }
 }

@@ -1,4 +1,9 @@
 state MoneyStatus {
-    start Fresh {}
-    Spent {}
+    start Fresh {
+    }
+    Spent {
+    }
+
+    transitions {
+    }
 }

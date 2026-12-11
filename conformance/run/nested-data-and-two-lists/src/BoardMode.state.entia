@@ -1,4 +1,10 @@
 state BoardMode {
-    start Calm {}
-    start Busy {}
+    start Calm {
+    }
+    start Busy {
+    }
+
+    transitions {
+        Busy to Calm
+    }
 }

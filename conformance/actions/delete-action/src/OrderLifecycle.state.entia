@@ -1,1 +1,9 @@
-state OrderLifecycle { start Open {}, Closed {} }
+state OrderLifecycle {
+    start Open {
+    }
+    Closed {
+    }
+
+    transitions {
+    }
+}

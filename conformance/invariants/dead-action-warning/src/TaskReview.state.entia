@@ -1,1 +1,10 @@
-state TaskReview { start Pending {}, Approved {} }
+state TaskReview {
+    start Pending {
+    }
+    Approved {
+    }
+
+    transitions {
+        Pending to Approved
+    }
+}

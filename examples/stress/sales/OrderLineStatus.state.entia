@@ -1,6 +1,16 @@
 state OrderLineStatus {
-    start Open {}
-    Reserved {}
-    Shipped { shipment: Shipment }
-    Cancelled {}
+    start Open {
+    }
+    Reserved {
+    }
+    Shipped {
+        shipment: Shipment
+    }
+    Cancelled {
+    }
+
+    transitions {
+        Open to Reserved
+        Open or Reserved to Cancelled
+    }
 }

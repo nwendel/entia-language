@@ -5,4 +5,7 @@ state OrderLifecycle {
     }
     Cancelled {
     }
+
+    transitions {
+    }
 }

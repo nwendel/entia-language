@@ -1,4 +1,10 @@
 state OrderLifecycle {
-    start Draft {}
-    Confirmed {}
+    start Draft {
+    }
+    Confirmed {
+    }
+
+    transitions {
+        Draft to Confirmed
+    }
 }

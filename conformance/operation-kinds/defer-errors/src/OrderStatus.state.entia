@@ -4,4 +4,7 @@ state OrderStatus {
     Confirmed {
         by: String
     }
+
+    transitions {
+    }
 }

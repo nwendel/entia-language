@@ -4,4 +4,8 @@ state OrderStatus {
     Confirmed {
         count: Option<Int>
     }
+
+    transitions {
+        Draft to Confirmed
+    }
 }

@@ -3,4 +3,8 @@ state OrderFulfillment {
     }
     Shipped {
     }
+
+    transitions {
+        Pending to Shipped
+    }
 }

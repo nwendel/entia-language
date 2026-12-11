@@ -3,4 +3,9 @@ state OrderStatus {
     }
     Confirmed {
     }
+
+    transitions {
+        Draft to Draft
+        Draft to Confirmed
+    }
 }

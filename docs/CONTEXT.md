@@ -2037,6 +2037,15 @@ is `E0292 misplaced-state`. Diagnostics about the states point into the
 state file. Nesting (a dimension inside a state, carried by same name and
 type) stays for later and builds on this.
 
+**Transitions on states (A2, 2026-12-11, Niklas).** Every state declaration
+ends with `transitions { Draft to Confirmed  Draft or Confirmed to
+Cancelled }` (Niklas picked the word `transitions`, `to` instead of `->`,
+and the block form). It is a contract: actions still make the moves, and a
+move whose source has no listed transition to its target is `E0294`; no
+block is `E0293`. Niklas is not sure yet how actions should write a move,
+so they keep `lifecycle: Draft -> Confirmed`; he wants to discuss the
+action side next.
+
 **`unique` dropped (Niklas, 2026-12-11).** "drop the unique stuff from the
 implementation for now, we need to discuss that in a design discussion
 later before we add it, it is more complex than saying a single value is

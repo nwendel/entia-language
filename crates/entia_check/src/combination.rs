@@ -141,6 +141,7 @@ fn dimensions(declared: &HashMap<&str, (&str, &Decl)>, file: &File<'_>) -> Optio
                 states: Vec::new(),
                 has_broken_states: true,
                 from: None,
+                transitions: None,
             });
             dimension.name = f.name.clone();
             dimension.from = Some(path.to_string());

@@ -1,7 +1,26 @@
 state OrderLifecycle {
-    start Draft {}
-    Placed { placedAt: Instant }
-    Confirmed { placedAt: Instant, confirmedAt: Instant }
-    Completed { placedAt: Instant, completedAt: Instant }
-    Cancelled { reason: CancelReason, cancelledAt: Instant }
+    start Draft {
+    }
+    Placed {
+        placedAt: Instant
+    }
+    Confirmed {
+        placedAt: Instant
+        confirmedAt: Instant
+    }
+    Completed {
+        placedAt: Instant
+        completedAt: Instant
+    }
+    Cancelled {
+        reason: CancelReason
+        cancelledAt: Instant
+    }
+
+    transitions {
+        Confirmed to Completed
+        Placed to Confirmed
+        Placed to Cancelled
+        Draft to Placed
+    }
 }

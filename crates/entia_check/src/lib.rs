@@ -940,6 +940,9 @@ impl<'a> Checker<'a> {
                 None => {
                     self.dimension(path, dimension, aggregate);
                     self.start_states(path, dimension);
+                    if decl.kind == DeclKind::State {
+                        self.transitions(path, dimension);
+                    }
                 }
                 Some(from) if decl.kind == DeclKind::Entity => {
                     self.entity_start_states(from, dimension)
@@ -1035,6 +1038,56 @@ impl<'a> Checker<'a> {
                     ),
                 )
                 .with_expected(format!("start {first}")),
+            );
+        }
+    }
+
+    /// A state declaration lists its transitions (`E0293`), between its
+    /// own states (`E0206`) (SPEC.md §7.1.1).
+    fn transitions(&mut self, path: &str, dimension: &Dimension) {
+        if dimension.has_broken_states {
+            return;
+        }
+        let Some(transitions) = &dimension.transitions else {
+            self.report(
+                Diagnostic::new(
+                    Code::MissingTransitions,
+                    path,
+                    dimension.name.span,
+                    format!(
+                        "state `{}` has no `transitions` block; list the transitions its \
+                         actions may make, for example `transitions {{ A to B }}`, or write \
+                         `transitions {{ }}` for none",
+                        dimension.name.text
+                    ),
+                )
+                .with_expected("transitions { }"),
+            );
+            return;
+        };
+        for state in transitions
+            .iter()
+            .flat_map(|t| t.sources.iter().chain([&t.target]))
+        {
+            if dimension.states.iter().any(|s| s.name.text == state.text) {
+                continue;
+            }
+            self.report(
+                Diagnostic::new(
+                    Code::UnknownState,
+                    path,
+                    state.span,
+                    format!(
+                        "`{}` is not a state of `{}`",
+                        state.text, dimension.name.text
+                    ),
+                )
+                .with_expected(format!("a state of `{}`", dimension.name.text))
+                .with_found(state.text.clone())
+                .with_fix(suggestion(
+                    state,
+                    dimension.states.iter().map(|s| s.name.text.as_str()),
+                )),
             );
         }
     }

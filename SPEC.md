@@ -323,7 +323,8 @@ aggregate_member = field | invariants ;
 field         = [ "identity" ] lowerName ":" type ;  (* A1: marker in front; `identity`: §7.14.1 *)
 type          = UpperName [ "<" type { "," type } ">" ] ;
 
-state_decl    = "state" UpperName "{" { state_case NL } "}" ;   (* own file: A2, §7.1 *)
+state_decl    = "state" UpperName "{" { state_case NL } transitions NL "}" ;   (* own file: A2, §7.1 *)
+transitions   = "transitions" "{" { state_set "to" UpperName NL } "}" ;      (* A2, §7.1.1 *)
 state_case    = [ "start" ] UpperName "{" { field NL } "}" ;   (* `start`: A2, §7.1 *)
 state_set     = UpperName { "or" UpperName } ;               (* `or`: A1 *)
 
@@ -622,6 +623,10 @@ state OrderLifecycle {
     }
     Confirmed {
     }
+
+    transitions {
+        Draft or Imported to Confirmed
+    }
 }
 
 // Order.aggregate.entia
@@ -639,6 +644,26 @@ be in its first states (§7.14.3, §7.14.7). Diagnostics about the states
 themselves (`E0217`, `E0290`, `W0301`, a duplicate state) point into the
 state file. Dimensions inside states (nesting) are not supported yet
 (§7.11).
+
+7.1.1 **Transitions (decided 2026-12-11, A2, Niklas).** Every state
+declaration ends with a `transitions` block that lists the moves its
+dimensions may make, one per line: `Draft or Imported to Confirmed` allows
+a move from each state on the left to the state on the right. A state
+declaration without one is `E0293 missing-transitions` (at its name); a
+declaration whose states never change writes `transitions { }`. A name in a
+transition that is not one of the declaration's states is `E0206`. The
+block is a contract, not a mechanism: actions still make the moves
+(§7.12.3), and every source of a move in an action, a private action, an
+entity change or a `for each` must have a transition to the move's target
+in the dimension's state declaration, or the move is `E0294
+transition-not-allowed`, at that source state (`found` "Draft to Draft",
+`expected` the transitions from that source, or "no transition from
+`Draft`"). The check runs only when every state of the move is known. A
+listed transition that no action makes is allowed. `transitions` is a word
+with this meaning only here, before `{`, and so is `to` between the states;
+moves in actions keep `->` for now (Niklas, 2026-12-11: the action side is
+discussed next). The formatter writes the block after the states, after a
+blank line.
 
 7.2 Each state carries its own fields. A state's fields exist only while the
 aggregate is in that state; reading them requires matching the state (enforced
@@ -1092,6 +1117,12 @@ state LineStatus {
     Picked {}
     Shipped {}
     Cancelled {}
+
+    transitions {
+        Open to Picked
+        Picked to Shipped
+        Open or Picked to Cancelled
+    }
 }
 
 // sales/Order.aggregate.entia
@@ -3792,6 +3823,10 @@ state OrderStatus {
     }
     Confirmed {
     }
+
+    transitions {
+        Draft to Confirmed
+    }
 }
 
 // sales/Order.place.constructor.entia
@@ -4412,6 +4447,8 @@ usage or I/O errors.
 | E0290 | no-start-state | 7.1 | A2 |
 | E0291 | not-a-start-state | 7.12.4 | A2 |
 | E0292 | misplaced-state | 7.1 | A2 |
+| E0293 | missing-transitions | 7.1.1 | A2 |
+| E0294 | transition-not-allowed | 7.1.1 | A2 |
 | E0300 | invariant-violated | 7.8 | E2 |
 | E0310 | rule-broken | 7.19.3 | X3 |
 | E0311 | cannot-prove | 7.19.3 | X3 |

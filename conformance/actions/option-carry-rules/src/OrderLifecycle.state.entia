@@ -1,7 +1,25 @@
 state OrderLifecycle {
-    start Draft {}
-    Placed { placedOn: Date, by: Int }
-    Confirmed { placedOn: Option<Date>, by: String }
-    Cancelled { placedOn: Option<Date>, by: Option<String>, closedOn: Option<Date> }
-    Reopened { placedOn: Date }
+    start Draft {
+    }
+    Placed {
+        placedOn: Date
+        by: Int
+    }
+    Confirmed {
+        placedOn: Option<Date>
+        by: String
+    }
+    Cancelled {
+        placedOn: Option<Date>
+        by: Option<String>
+        closedOn: Option<Date>
+    }
+    Reopened {
+        placedOn: Date
+    }
+
+    transitions {
+        Draft or Placed or Confirmed to Cancelled
+        Confirmed to Reopened
+    }
 }

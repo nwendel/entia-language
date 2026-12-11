@@ -1,4 +1,9 @@
 state OrderLinePayment {
-    start Unpaid {}
-    Paid {}
+    start Unpaid {
+    }
+    Paid {
+    }
+
+    transitions {
+    }
 }

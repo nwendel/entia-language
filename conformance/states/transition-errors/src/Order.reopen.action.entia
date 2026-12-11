@@ -1,0 +1,3 @@
+action Order.reopen() {
+    lifecycle: Draft or Confirmed -> Draft
+}

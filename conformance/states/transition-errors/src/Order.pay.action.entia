@@ -1,0 +1,3 @@
+action Order.pay() {
+    payment: Unpaid -> Paid
+}

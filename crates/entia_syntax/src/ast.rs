@@ -93,6 +93,17 @@ pub struct Dimension {
     /// For a field typed by a `state` declaration (SPEC.md §7.1): the
     /// file of that declaration, where the states' spans are.
     pub from: Option<String>,
+    /// The `transitions` block of a state declaration (SPEC.md §7.1.1);
+    /// `None` when it has none.
+    pub transitions: Option<Vec<Transition>>,
+}
+
+/// `Draft or Placed to Cancelled` in a `transitions` block (SPEC.md
+/// §7.1.1).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Transition {
+    pub sources: Vec<Name>,
+    pub target: Name,
 }
 
 /// `all`, `any` or `no` (SPEC.md §7.14.5).
@@ -2875,9 +2886,30 @@ impl Lower<'_> {
             states: Vec::new(),
             has_broken_states: false,
             from: None,
+            transitions: None,
         };
         for child in node.children() {
             match child.kind() {
+                SyntaxKind::Transitions => {
+                    let list = dimension.transitions.get_or_insert_with(Vec::new);
+                    for t in child
+                        .children()
+                        .filter(|n| n.kind() == SyntaxKind::Transition)
+                    {
+                        let Some(set) = t.children().find(|n| n.kind() == SyntaxKind::StateSet)
+                        else {
+                            continue;
+                        };
+                        let sources = self.state_set(&set);
+                        let target = tokens(&t)
+                            .filter(|k| k.kind() == SyntaxKind::UpperName)
+                            .last()
+                            .map(|k| self.token_name(&k));
+                        if let Some(target) = target.filter(|_| !sources.is_empty()) {
+                            list.push(Transition { sources, target });
+                        }
+                    }
+                }
                 SyntaxKind::StateCase => {
                     if let Some(name) = self.name(&child, SyntaxKind::UpperName) {
                         let fields = child

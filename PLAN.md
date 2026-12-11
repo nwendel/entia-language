@@ -747,6 +747,11 @@ yet; one milestone each:
         §7.1): `state OrderLifecycle { }` in `OrderLifecycle.state.entia`,
         used as `lifecycle: OrderLifecycle`, shareable, imported as
         `state X`; inline `state { }` is `E0100`, `E0292 misplaced-state`.
+  - [x] `transitions { Draft to Confirmed }` block on every state
+        declaration, moves checked against it (A2, Niklas 2026-12-11; SPEC
+        §7.1.1, `E0293`, `E0294`).
+  - [ ] How actions write a transition (Niklas: discuss next; today
+        `lifecycle: Draft -> Confirmed`; idea `lifecycle to Confirmed`).
   - [ ] Nested states (a dimension inside a state, typed by a state
         declaration, carried by same name and type) (Niklas, 2026-12-11):
         skipped for now.

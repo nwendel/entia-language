@@ -125,6 +125,10 @@ pub enum Code {
     /// A `state` used as a type anywhere but as a dimension of an
     /// aggregate or entity (SPEC.md §7.1).
     MisplacedState,
+    /// A state declaration without a `transitions` block.
+    MissingTransitions,
+    /// A move that the transitions of its state do not allow.
+    TransitionNotAllowed,
     InvariantViolated,
     RuleBroken,
     CannotProve,
@@ -232,6 +236,8 @@ impl Code {
             NoStartState => ("E0290", "no-start-state"),
             NotAStartState => ("E0291", "not-a-start-state"),
             MisplacedState => ("E0292", "misplaced-state"),
+            MissingTransitions => ("E0293", "missing-transitions"),
+            TransitionNotAllowed => ("E0294", "transition-not-allowed"),
             InvariantViolated => ("E0300", "invariant-violated"),
             RuleBroken => ("E0310", "rule-broken"),
             CannotProve => ("E0311", "cannot-prove"),

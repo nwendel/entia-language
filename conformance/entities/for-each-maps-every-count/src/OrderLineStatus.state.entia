@@ -1,6 +1,16 @@
 state OrderLineStatus {
-    start Open {}
-    Picked {}
-    Shipped {}
-    Cancelled {}
+    start Open {
+    }
+    Picked {
+    }
+    Shipped {
+    }
+    Cancelled {
+    }
+
+    transitions {
+        Open or Picked to Cancelled
+        Picked to Shipped
+        Open to Picked
+    }
 }

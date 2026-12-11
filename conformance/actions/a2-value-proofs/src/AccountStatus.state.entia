@@ -3,4 +3,8 @@ state AccountStatus {
     }
     Closed {
     }
+
+    transitions {
+        Open to Closed
+    }
 }

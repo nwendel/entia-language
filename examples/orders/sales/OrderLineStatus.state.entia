@@ -7,4 +7,10 @@ state OrderLineStatus {
     }
     Cancelled {
     }
+
+    transitions {
+        Open or Picked to Cancelled
+        Open to Picked
+        Picked to Shipped
+    }
 }

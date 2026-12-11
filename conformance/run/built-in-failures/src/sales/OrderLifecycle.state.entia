@@ -1,5 +1,15 @@
 state OrderLifecycle {
-    start Draft {}
-    Confirmed { confirmedAt: Instant }
-    Cancelled { reason: String }
+    start Draft {
+    }
+    Confirmed {
+        confirmedAt: Instant
+    }
+    Cancelled {
+        reason: String
+    }
+
+    transitions {
+        Draft or Confirmed to Cancelled
+        Draft to Confirmed
+    }
 }

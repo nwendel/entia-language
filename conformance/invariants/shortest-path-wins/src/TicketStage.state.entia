@@ -1,1 +1,19 @@
-state TicketStage { start New {}, Triaged {}, Planned {}, Started {}, Closed {} }
+state TicketStage {
+    start New {
+    }
+    Triaged {
+    }
+    Planned {
+    }
+    Started {
+    }
+    Closed {
+    }
+
+    transitions {
+        Triaged or Started to Closed
+        Triaged to Planned
+        Planned to Started
+        New to Triaged
+    }
+}

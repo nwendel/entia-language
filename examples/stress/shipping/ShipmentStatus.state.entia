@@ -1,7 +1,26 @@
 state ShipmentStatus {
-    start Preparing {}
-    Dispatched { trackingNumber: String, at: Instant }
-    Delivered { trackingNumber: String, at: Instant }
-    Lost { trackingNumber: String, reportedAt: Instant }
-    Returned { trackingNumber: String, at: Instant }
+    start Preparing {
+    }
+    Dispatched {
+        trackingNumber: String
+        at: Instant
+    }
+    Delivered {
+        trackingNumber: String
+        at: Instant
+    }
+    Lost {
+        trackingNumber: String
+        reportedAt: Instant
+    }
+    Returned {
+        trackingNumber: String
+        at: Instant
+    }
+
+    transitions {
+        Dispatched to Delivered
+        Preparing to Dispatched
+        Dispatched to Lost
+    }
 }

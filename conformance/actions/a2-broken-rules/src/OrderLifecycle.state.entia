@@ -5,4 +5,9 @@ state OrderLifecycle {
     }
     Cancelled {
     }
+
+    transitions {
+        Draft or Confirmed to Cancelled
+        Draft to Confirmed
+    }
 }

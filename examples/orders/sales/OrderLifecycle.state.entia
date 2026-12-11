@@ -8,4 +8,9 @@ state OrderLifecycle {
         reason: String
         confirmedAt: Option<Instant>
     }
+
+    transitions {
+        Draft or Confirmed to Cancelled
+        Draft to Confirmed
+    }
 }

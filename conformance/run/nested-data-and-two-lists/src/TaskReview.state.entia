@@ -1,4 +1,10 @@
 state TaskReview {
-    start Unseen {}
-    Seen {}
+    start Unseen {
+    }
+    Seen {
+    }
+
+    transitions {
+        Unseen to Seen
+    }
 }
