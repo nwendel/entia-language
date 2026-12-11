@@ -1768,12 +1768,29 @@ of being a built-in exception. This replaces the combination sketch under
 ```entia
 value StructuredString is String and TextParts
 
-value Employee is Person and Contact {
-    employeeNo: Int
+value Employee is Person and Contact
+
+value Period refines Start and End {
+    invariants {
+        ordered: startDate <= endDate
+    }
 }
 ```
 
 Decided by Niklas:
+
+- **`is` combines and never has a body; `refines` adds invariants and
+  takes `and`.** Claude first proposed a body on `is A and B` with extra
+  fields and invariants. Niklas: "that seems to lead to refines not being
+  needed any more? but it is also confusing for or since you can't do
+  extra invariants for those?" A form needing two declarations for one
+  idea (`is` without a body, then `refines` of it) he found "really
+  annoying". His rule: "refines is about adding invariants and supports
+  and; is can be used with both and and or". So `value X is A and B` and
+  `value X is A or B` have no body; `value X refines A` and `value X
+  refines A and B` may carry an `invariants` block, where rules that span
+  both sides go. Extra fields come from one more side (a plain value), not
+  from a body. `refines A or B` is not allowed for now.
 
 - **It is both A and B.** An `Employee` goes wherever a `Person` or a
   `Contact` is asked for, and has the fields of both (`employee.name`,
@@ -1789,7 +1806,6 @@ Decided by Niklas:
   let employee := Employee {
       name := name
       email := email
-      employeeNo := 7
   }
   ```
 
@@ -1803,22 +1819,9 @@ Decided by Niklas:
   `String`, so the finished sentence is compared; two `StructuredString`s
   with the same sentence but different names inside are not equal. To
   compare sentences only, on purpose: `let text: String := message`.
-- **`refines` stays** for one base with rules (`value PositiveInt refines
-  Int`). `is` always lists two or more, with `or` or `and`. This answers
-  the open question under "Choices and combinations".
-
-Raised by Niklas, Claude's recommendation, not confirmed by him: **a
-combination may add its own invariants**, since the rules that span both
-sides can be stated nowhere else. Extra rules only narrow it, so it still
-fits each side.
-
-```entia
-value Period is Start and End {
-    invariants {
-        ordered: startDate <= endDate
-    }
-}
-```
+- **`refines` stays** (Niklas picked keeping it over `value PositiveInt
+  is Int { ... }`). This answers the open question under "Choices and
+  combinations".
 
 Claude's picks (mechanics, change freely):
 
@@ -1826,12 +1829,14 @@ Claude's picks (mechanics, change freely):
   `Int`, or a refinement of one); every other side is a value with fields.
   `String and Int` is an error. A side is never a choice, a shape, an
   entity, an aggregate, a `List` or an `Option`. `and` and `or` are not
-  mixed in one declaration.
-- The optional body holds extra fields and an `invariants` block. The
-  invariants of every side apply, and its own; all are proved where one is
-  created or copied.
-- The same field name on two sides, or on a side and in the body, is a
-  build error, also when the types agree.
+  mixed in one declaration. The same holds for the bases of `refines A
+  and B`.
+- The invariants of every side apply, and with `refines` its own; all are
+  proved where one is created or copied.
+- `refines A and B` without invariants means the same as `is A and B`;
+  both are accepted.
+- The same field name on two sides is a build error, also when the types
+  agree.
 - The side without fields is written `value := "..."` when creating, the
   word refinement rules already use for it.
 - Passing a combination where a side is asked for keeps only that side
