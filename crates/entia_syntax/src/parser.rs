@@ -1856,6 +1856,11 @@ fn change_member(p: &mut Parser<'_>) -> SyntaxKind {
             SyntaxKind::ListEdit
         }
         Some(TokenKind::LowerName) if second == Some(TokenKind::LeftParen) => call(p),
+        // The rules go first (SPEC.md §7.12.1).
+        Some(TokenKind::Keyword(Keyword::Requires)) => {
+            p.error_unexpected("a change here: the `requires` block comes first in the body");
+            SyntaxKind::Error
+        }
         _ => {
             p.error_unexpected(
                 "a move `dimension: From -> To`, `field := param`, `field.append(param)`, \

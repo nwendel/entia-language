@@ -1,0 +1,3 @@
+action Order.pipe() {
+    lifecycle: Draft | Confirmed -> Cancelled
+}

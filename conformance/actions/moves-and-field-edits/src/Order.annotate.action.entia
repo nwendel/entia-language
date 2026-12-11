@@ -1,4 +1,4 @@
-action Order.annotate(text: String, number: String) {
+action Order.annotate(text: String, newNumber: String) {
     note := text
-    number := number
+    number := newNumber
 }

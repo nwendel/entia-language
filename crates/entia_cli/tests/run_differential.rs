@@ -211,7 +211,6 @@ impl Gen<'_> {
     /// branch path has changed of the entity.
     fn each_body(
         &mut self,
-        used: &mut Used,
         dims: &mut BTreeSet<usize>,
         fields: &mut BTreeSet<&'static str>,
         depth: usize,
@@ -238,11 +237,11 @@ impl Gen<'_> {
                     let inner = format!("{indent}    ");
                     let _ = writeln!(out, "{indent}if {} {{", self.cond(1, true));
                     let (mut d1, mut f1) = (dims.clone(), fields.clone());
-                    out.push_str(&self.each_body(used, &mut d1, &mut f1, depth - 1, &inner));
+                    out.push_str(&self.each_body(&mut d1, &mut f1, depth - 1, &inner));
                     let (mut d2, mut f2) = (dims.clone(), fields.clone());
                     if self.rng.chance(60) {
                         let _ = writeln!(out, "{indent}}} else {{");
-                        out.push_str(&self.each_body(used, &mut d2, &mut f2, depth - 1, &inner));
+                        out.push_str(&self.each_body(&mut d2, &mut f2, depth - 1, &inner));
                     }
                     let _ = writeln!(out, "{indent}}}");
                     dims.extend(d1.iter().chain(&d2));
@@ -356,7 +355,6 @@ impl Gen<'_> {
                             writeln!(out, "{indent}for each x in {}{filter} {{", shape.lists[l]);
                         let inner = format!("{indent}    ");
                         out.push_str(&self.each_body(
-                            used,
                             &mut BTreeSet::new(),
                             &mut BTreeSet::new(),
                             2,

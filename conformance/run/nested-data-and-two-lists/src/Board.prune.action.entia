@@ -1,16 +1,16 @@
 action Board.prune(
-    maybe: Option<Int>,
+    newMaybe: Option<Int>,
     word: Option<String>,
-    tree: Tree,
+    newTree: Tree,
     row: List<Int>,
-    switch: Bool,
+    newSwitch: Bool,
     friend: Empty
 ) {
-    maybe.remove(maybe)
+    maybe.remove(newMaybe)
     words.remove(word)
-    trees.remove(tree)
+    trees.remove(newTree)
     matrix.remove(row)
-    switch := switch
+    switch := newSwitch
     friends.remove(friend)
     owner := friend
 }

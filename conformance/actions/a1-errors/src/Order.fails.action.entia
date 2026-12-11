@@ -1,0 +1,3 @@
+action Order.fails() {
+    fail NotReady
+}

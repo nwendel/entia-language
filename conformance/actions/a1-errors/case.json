@@ -1,0 +1,54 @@
+{
+  "milestone": "A1",
+  "spec": [
+    "7.12",
+    "7.12.1",
+    "7.25.1"
+  ],
+  "description": "A1 errors: `requires` after a change (E0100), `|` between states (E0100), `fail` (E0100), a parameter with the name of a field or a state dimension (E0285), a constructor that leaves a start state out (E0223), and an entity constructor that starts outside the first state (E0900).",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0285",
+      "file": "Order.annotate.action.entia",
+      "line": 1,
+      "column": 23
+    },
+    {
+      "code": "E0223",
+      "file": "Order.create.constructor.entia",
+      "line": 1,
+      "column": 19
+    },
+    {
+      "code": "E0100",
+      "file": "Order.fails.action.entia",
+      "line": 2,
+      "column": 5
+    },
+    {
+      "code": "E0100",
+      "file": "Order.late.action.entia",
+      "line": 3,
+      "column": 5
+    },
+    {
+      "code": "E0100",
+      "file": "Order.pipe.action.entia",
+      "line": 2,
+      "column": 22
+    },
+    {
+      "code": "E0285",
+      "file": "Order.relabel.action.entia",
+      "line": 1,
+      "column": 22
+    },
+    {
+      "code": "E0900",
+      "file": "OrderLine.create.constructor.entia",
+      "line": 5,
+      "column": 17
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+aggregate Order {
+    unique number: String
+    note: Option<String>
+    lines: List<OrderLine>
+
+    lifecycle: state {
+        Draft {
+        }
+        Confirmed {
+        }
+        Cancelled {
+        }
+    }
+}

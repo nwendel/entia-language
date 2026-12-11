@@ -1,3 +1,3 @@
-action Order.replace(lines: List<OrderLine>) {
-    lines := lines
+action Order.replace(newLines: List<OrderLine>) {
+    lines := newLines
 }

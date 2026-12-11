@@ -1,0 +1,56 @@
+{
+  "milestone": "A1",
+  "spec": [
+    "5.4",
+    "7.12.1",
+    "7.14.1",
+    "7.14.3",
+    "7.25.1",
+    "7.25.2"
+  ],
+  "description": "The A1 forms together: `unique` and `identity` in front of the field, a `requires` block of named rules first in an action's body, `or` between states, every start state named in a constructor, `Identity<OrderLine>` parameters, and `lines[line].drop()`. `ship` runs; in `shipTwice` the rules of the second `confirm` do not hold: NotEnabled.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "ship",
+      "output": {
+        "command": "ship",
+        "result": "ok",
+        "aggregates": [
+          {
+            "aggregate": "Order",
+            "id": "Order/1",
+            "number": "A-1",
+            "note": null,
+            "lines": [
+              {
+                "lineId": "L1",
+                "quantity": 2,
+                "status": {
+                  "state": "Picked"
+                }
+              }
+            ],
+            "lifecycle": {
+              "state": "Confirmed"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "command": "shipTwice",
+      "output": {
+        "command": "shipTwice",
+        "result": "failed",
+        "failure": {
+          "step": 5,
+          "action": "Order.confirm",
+          "name": "NotEnabled"
+        },
+        "aggregates": []
+      }
+    }
+  ]
+}

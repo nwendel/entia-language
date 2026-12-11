@@ -1,0 +1,3 @@
+action Order.relabel(lifecycle: String) {
+    lifecycle: Draft -> Cancelled
+}

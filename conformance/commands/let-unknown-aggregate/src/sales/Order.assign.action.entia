@@ -1,3 +1,3 @@
-action Order.assign(customer: Customer) {
-    customer := customer
+action Order.assign(newCustomer: Customer) {
+    customer := newCustomer
 }

@@ -311,8 +311,8 @@ impl<'a> Checker<'a> {
                         path,
                         dimension.span,
                         format!(
-                            "a guard must not mention `{name}`, which the called `{by}` moves \
-                             in the same step"
+                            "a `requires` rule must not mention `{name}`, which the called \
+                             `{by}` moves in the same step"
                         ),
                     ));
                 }
@@ -329,8 +329,8 @@ impl<'a> Checker<'a> {
                         path,
                         call.span,
                         format!(
-                            "the guard of `{}` mentions `{name}`, which this step moves; \
-                             guards read the state before the step",
+                            "a `requires` rule of `{}` mentions `{name}`, which this step \
+                             moves; rules read the state before the step",
                             call.name.text
                         ),
                     ));

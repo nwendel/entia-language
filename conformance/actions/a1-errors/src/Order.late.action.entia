@@ -1,0 +1,6 @@
+action Order.late() {
+    lifecycle: Draft -> Confirmed
+    requires {
+        isDraft: lifecycle is Draft
+    }
+}

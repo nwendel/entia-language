@@ -97,6 +97,13 @@ pub(crate) fn in_directory(dir: &str, file: &str) -> String {
 }
 
 /// Types are compared by name and arguments (SPEC.md §7.12.2).
+fn capitalize(name: &str) -> String {
+    let mut chars = name.chars();
+    chars.next().map_or_else(String::new, |first| {
+        first.to_uppercase().chain(chars).collect()
+    })
+}
+
 /// Whether `ty` is `Identity<entity>` (SPEC.md §7.14.3).
 pub(crate) fn is_identity_of(ty: &TypeRef, entity: &str) -> bool {
     ty.name.text == "Identity"
@@ -337,13 +344,13 @@ impl<'a> Checker<'a> {
             );
             return false;
         }
-        self.action_body(path, action, decl);
+        self.action_body(path, aggregate_path, action, decl);
         true
     }
 
     // ---- action bodies (SPEC.md §7.12.1–§7.12.4) ------------------------
 
-    fn action_body(&mut self, path: &str, action: &Action, decl: &Decl) {
+    fn action_body(&mut self, path: &str, aggregate_path: &str, action: &Action, decl: &Decl) {
         // Parameters (§7.12.1).
         let mut seen = Seen::new();
         for param in &action.params {
@@ -361,6 +368,39 @@ impl<'a> Checker<'a> {
             }
             self.type_ref(path, &param.ty);
             self.line_type_use(path, &param.ty, true, true);
+            // An action reads and changes the fields and dimensions of its
+            // aggregate by their bare names, so a parameter may not have
+            // one of those names (SPEC.md §7.12.1).
+            let clash = decl
+                .fields
+                .iter()
+                .map(|f| (&f.name, "field"))
+                .chain(decl.dimensions.iter().map(|d| (&d.name, "state dimension")))
+                .find(|(name, _)| name.text == param.name.text);
+            if action.kind == ActionKind::Change
+                && let Some((name, what)) = clash
+            {
+                self.report(
+                    Diagnostic::new(
+                        Code::ParameterNamesField,
+                        path,
+                        param.name.span,
+                        format!(
+                            "parameter `{}` has the name of a {what} of `{}`; give it another \
+                             name, such as `new{}`",
+                            param.name.text,
+                            action.aggregate.text,
+                            capitalize(&param.name.text)
+                        ),
+                    )
+                    .with_found(param.name.text.clone())
+                    .with_related(
+                        aggregate_path,
+                        name.span,
+                        format!("the {what} is declared here"),
+                    ),
+                );
+            }
         }
         let mut params: HashMap<&str, &Param> = HashMap::new();
         for param in action.params.iter().rev() {

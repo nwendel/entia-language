@@ -1,0 +1,8 @@
+constructor Order.create(number: String, note: Option<String>, lines: List<OrderLine>) {
+    return Order {
+        number := number
+        note := note
+        lines := lines
+        lifecycle: Draft
+    }
+}

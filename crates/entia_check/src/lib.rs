@@ -1400,8 +1400,8 @@ impl Resolver<'_> {
                             self.path,
                             dimension.span,
                             format!(
-                                "a guard must not mention `{}`, which the action moves; \
-                                 list the allowed states before `->` instead",
+                                "a `requires` rule must not mention `{}`, which the action \
+                                 moves; list the allowed states before `->` instead",
                                 dimension.text
                             ),
                         ));
