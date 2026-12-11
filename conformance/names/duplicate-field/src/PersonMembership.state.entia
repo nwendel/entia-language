@@ -1,0 +1,4 @@
+state PersonMembership {
+    start Guest {}
+    Member { since: Date, since: Date }
+}

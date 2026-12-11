@@ -52,6 +52,10 @@ pub enum DeclKind {
     Aggregate,
     /// An owned, keyed part of an aggregate (SPEC.md §7.14.1).
     Entity,
+    /// The states of a dimension (SPEC.md §7.1): `state OrderLifecycle {
+    /// start Draft { } ... }`. Its one dimension has the declaration's
+    /// name.
+    State,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -86,6 +90,9 @@ pub struct Dimension {
     pub states: Vec<StateCase>,
     /// A state of this dimension had a syntax error and was dropped.
     pub has_broken_states: bool,
+    /// For a field typed by a `state` declaration (SPEC.md §7.1): the
+    /// file of that declaration, where the states' spans are.
+    pub from: Option<String>,
 }
 
 /// `all`, `any` or `no` (SPEC.md §7.14.5).
@@ -667,8 +674,9 @@ pub fn operator_of_word(word: &str) -> Option<(&'static str, usize)> {
 }
 
 /// The concepts as a file name has them (SPEC.md §1.3).
-pub const CONCEPTS: [&str; 13] = [
+pub const CONCEPTS: [&str; 14] = [
     "value",
+    "state",
     "shape",
     "aggregate",
     "entity",
@@ -700,6 +708,7 @@ pub fn concept_word(kind: DeclKind) -> &'static str {
         DeclKind::Shape => "shape",
         DeclKind::Aggregate => "aggregate",
         DeclKind::Entity => "entity",
+        DeclKind::State => "state",
     }
 }
 
@@ -1277,6 +1286,16 @@ pub fn lower_named(root: &SyntaxNode, text: &str, stem: &str, shared: &[String])
             }
             SyntaxKind::EntityDecl if file.decl.is_none() => {
                 file.decl = Some(lower.decl(&node, DeclKind::Entity))
+            }
+            SyntaxKind::StateDecl if file.decl.is_none() => {
+                let mut decl = lower.decl(&node, DeclKind::State);
+                if let Some(name) = decl.name.clone() {
+                    let mut dimension = lower.states(&node, name);
+                    decl.has_broken_members |= dimension.has_broken_states;
+                    dimension.has_broken_states |= decl.has_broken_members;
+                    decl.dimensions = vec![dimension];
+                }
+                file.decl = Some(decl)
             }
             SyntaxKind::ActionDecl | SyntaxKind::ConstructorDecl | SyntaxKind::DeletionDecl
                 if file.decl.is_none() && file.action.is_none() =>
@@ -2846,10 +2865,16 @@ impl Lower<'_> {
     }
 
     fn dimension(&self, node: &SyntaxNode) -> Option<Dimension> {
+        Some(self.states(node, self.name(node, SyntaxKind::LowerName)?))
+    }
+
+    /// The states that are children of `node`, as a dimension `name`.
+    fn states(&self, node: &SyntaxNode, name: Name) -> Dimension {
         let mut dimension = Dimension {
-            name: self.name(node, SyntaxKind::LowerName)?,
+            name,
             states: Vec::new(),
             has_broken_states: false,
+            from: None,
         };
         for child in node.children() {
             match child.kind() {
@@ -2875,7 +2900,7 @@ impl Lower<'_> {
                 _ => {}
             }
         }
-        Some(dimension)
+        dimension
     }
 
     fn state_set(&self, node: &SyntaxNode) -> Vec<Name> {

@@ -1,0 +1,7 @@
+state OrderStatus {
+    start Draft {
+    }
+    Confirmed {
+        count: Option<Int>
+    }
+}

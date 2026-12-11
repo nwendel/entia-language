@@ -1,10 +1,5 @@
 entity OrderLine {
     identity lineId: String
 
-    status: state {
-        start Open {
-        }
-        Backordered {
-        }
-    }
+    status: OrderLineStatus
 }

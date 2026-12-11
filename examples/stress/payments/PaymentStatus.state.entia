@@ -1,0 +1,8 @@
+state PaymentStatus {
+    start Pending {}
+    Authorized { pspReference: String, expiresAt: Instant }
+    Declined { code: String }
+    Captured { pspReference: String, capturedAt: Instant }
+    Voided { at: Instant }
+    Expired {}
+}

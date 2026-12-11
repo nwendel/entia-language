@@ -1,0 +1,10 @@
+state OrderPayment {
+    start Unpaid {
+    }
+    Captured {
+        capturedAt: Instant
+    }
+    Refunded {
+        refundedAt: Instant
+    }
+}

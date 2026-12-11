@@ -1,0 +1,7 @@
+state OrderLineStatus {
+    start Open {
+    }
+    Picked {
+        by: String
+    }
+}

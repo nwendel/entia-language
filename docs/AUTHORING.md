@@ -111,26 +111,35 @@ only exists in some states inside those states.
 aggregate Order {
     number: String
 
-    lifecycle: state {
-        start Draft {}
-        Placed { placement: Placement }
-        Cancelled { placement: Placement, reason: String }
-    }
-    payment: state {
-        start Unpaid {}
-        Captured { capturedAt: Instant }
-    }
+    lifecycle: OrderLifecycle
+    payment: Payment
 
     invariants {
         cancelledIsUnpaid: lifecycle is Cancelled implies payment is Unpaid
     }
 }
+
+// sales/OrderLifecycle.state.entia
+state OrderLifecycle {
+    start Draft {}
+    Placed { placement: Placement }
+    Cancelled { placement: Placement, reason: String }
+}
+
+// sales/Payment.state.entia
+state Payment {
+    start Unpaid {}
+    Captured { capturedAt: Instant }
+}
 ```
 
 - Independent concerns get separate dimensions (lifecycle, payment,
   fulfillment), not one dimension with combined states.
-- A dimension is written like a field: `lifecycle: state { ... }`. The old
-  keyword-first form `state lifecycle { ... }` is a syntax error.
+- The states are their own declaration, `state OrderLifecycle { ... }`, in
+  `OrderLifecycle.state.entia`; a dimension is a field typed by it:
+  `lifecycle: OrderLifecycle`. Several aggregates and entities may use the
+  same state declaration. Mark the states a dimension may start in with
+  `start`. The inline form `lifecycle: state { ... }` is a syntax error.
 - Write the business rule in the `invariants` block, one
   `name: expression` per rule (the old `invariant name { }` is an error
   that `entia format` rewrites). The compiler explores every
@@ -254,11 +263,14 @@ entity OrderLine {
     identity lineId: String
     quantity: Int
 
-    status: state {
-        start Open {}
-        Picked {}
-        Shipped {}
-    }
+    status: LineStatus
+}
+
+// sales/LineStatus.state.entia
+state LineStatus {
+    start Open {}
+    Picked {}
+    Shipped {}
 }
 
 // sales/Order.aggregate.entia

@@ -1,0 +1,3 @@
+function isOpen(lock: Lock): Bool {
+    return true
+}

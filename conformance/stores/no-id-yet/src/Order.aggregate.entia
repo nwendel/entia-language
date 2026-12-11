@@ -2,10 +2,5 @@ aggregate Order {
     generated identity id: Int
     number: String
 
-    status: state {
-        start Draft {
-        }
-        Confirmed {
-        }
-    }
+    status: OrderStatus
 }

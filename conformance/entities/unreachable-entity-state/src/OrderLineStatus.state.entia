@@ -1,0 +1,6 @@
+state OrderLineStatus {
+    start Open {}
+    Picked {}
+    Shipped {}
+    Cancelled {}
+}

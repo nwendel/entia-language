@@ -1,0 +1,6 @@
+constructor Door.build(key: Identity<Door>) {
+    return Door {
+        key := key
+        lock: Open
+    }
+}

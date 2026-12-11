@@ -1,8 +1,5 @@
 aggregate Order {
     identity key: String
     private: Bool
-    lifecycle: state {
-        start Open {}
-        Closed {}
-    }
+    lifecycle: OrderLifecycle
 }

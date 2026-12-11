@@ -1,0 +1,6 @@
+state AccountStatus {
+    start Open {
+    }
+    Closed {
+    }
+}

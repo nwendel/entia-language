@@ -175,6 +175,8 @@ pub enum SyntaxKind {
     /// `field := expression` in a state's fields, where the value is more
     /// than a name (SPEC.md §7.12.3).
     ComputedInit,
+    /// `state Name { ... }`: a declaration of states (SPEC.md §7.1).
+    StateDecl,
     /// `a op b` for every binary operator of SPEC.md §7.17.3.
     BinaryExpr,
     /// `not a` or `-a`.
@@ -241,7 +243,7 @@ pub enum SyntaxKind {
     Error,
 }
 
-const ALL: [SyntaxKind; 135] = {
+const ALL: [SyntaxKind; 136] = {
     use SyntaxKind::*;
     [
         Whitespace,
@@ -349,6 +351,7 @@ const ALL: [SyntaxKind; 135] = {
         FunctionResult,
         ComputedAssign,
         ComputedInit,
+        StateDecl,
         BinaryExpr,
         UnaryExpr,
         FieldExpr,

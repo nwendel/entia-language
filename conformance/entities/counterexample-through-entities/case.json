@@ -10,14 +10,14 @@
     {
       "code": "E0300",
       "file": "Order.aggregate.entia",
-      "line": 15,
+      "line": 9,
       "column": 9
     },
     {
       "code": "W0301",
-      "file": "OrderLine.entity.entia",
-      "line": 9,
-      "column": 9
+      "file": "OrderLineStatus.state.entia",
+      "line": 5,
+      "column": 5
     }
   ]
 }

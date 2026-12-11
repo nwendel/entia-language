@@ -1,8 +1,5 @@
 value Money {
     amount: Int
 
-    status: state {
-        start Fresh {}
-        Spent {}
-    }
+    status: MoneyStatus
 }

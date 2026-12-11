@@ -161,7 +161,12 @@ fn check_reports_counterexample_and_core_exports_ir() {
     .unwrap();
     std::fs::write(
         dir.join("Task.aggregate.entia"),
-        "aggregate Task {\n    identity code: String\n    lifecycle: state { start Open {}, Done {} }\n    invariants { staysOpen: lifecycle is Open }\n}\n",
+        "aggregate Task {\n    identity code: String\n    lifecycle: TaskLifecycle\n    invariants { staysOpen: lifecycle is Open }\n}\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("TaskLifecycle.state.entia"),
+        "state TaskLifecycle { start Open {}, Done {} }\n",
     )
     .unwrap();
     std::fs::write(

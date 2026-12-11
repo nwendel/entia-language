@@ -1,0 +1,5 @@
+state ItemStatus {
+    start Open {}
+    Held { reason: String }
+    Done { reason: String }
+}

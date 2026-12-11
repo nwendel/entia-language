@@ -1,0 +1,4 @@
+aggregate Door {
+    identity key: String
+    lock: Lock
+}

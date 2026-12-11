@@ -1,0 +1,5 @@
+state OrderFulfillment {
+    start Picking {}
+    Packed {}
+    Stopped { note: String }
+}

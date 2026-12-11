@@ -1,0 +1,6 @@
+state Lock {
+    start Open {
+    }
+    Locked {
+    }
+}

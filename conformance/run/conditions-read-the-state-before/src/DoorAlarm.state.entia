@@ -1,0 +1,4 @@
+state DoorAlarm {
+    start Off {}
+    start On { code: String }
+}

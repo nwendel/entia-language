@@ -1,7 +1,7 @@
 aggregate Task {
     identity key: String
     priority: Int
-    lifecycle: state { start Open {}, Done {} }
-    lifecycle: state { start Active {} }
-    priority: state { start Low {}, High {} }
+    lifecycle: TaskLifecycle
+    lifecycle: TaskLifecycle
+    priority: TaskPriority
 }

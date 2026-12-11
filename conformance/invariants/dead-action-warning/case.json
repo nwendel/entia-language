@@ -7,16 +7,16 @@
   "verdict": "accepted",
   "diagnostics": [
     {
-      "code": "W0301",
-      "file": "Task.aggregate.entia",
-      "line": 4,
-      "column": 39
-    },
-    {
       "code": "W0302",
       "file": "Task.approve.action.entia",
       "line": 1,
       "column": 13
+    },
+    {
+      "code": "W0301",
+      "file": "TaskReview.state.entia",
+      "line": 1,
+      "column": 38
     }
   ]
 }

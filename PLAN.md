@@ -743,9 +743,13 @@ yet; one milestone each:
   - [ ] Entities with a `start` state other than the first (`E0900`):
         needs `append` and the checker's counts (Core + Lean) to allow
         several start tags.
-  - [ ] Nested states (a dimension inside a state), probably as separate
-        `state Payment { }` declarations (Niklas, 2026-12-11): skipped
-        for now.
+  - [x] States are their own declarations (A2, Niklas 2026-12-11; SPEC
+        §7.1): `state OrderLifecycle { }` in `OrderLifecycle.state.entia`,
+        used as `lifecycle: OrderLifecycle`, shareable, imported as
+        `state X`; inline `state { }` is `E0100`, `E0292 misplaced-state`.
+  - [ ] Nested states (a dimension inside a state, typed by a state
+        declaration, carried by same name and type) (Niklas, 2026-12-11):
+        skipped for now.
 - [x] X18 Combinations (decided and built 2026-12-11; SPEC §7.31,
       CONTEXT "Combinations"): `value X is A and B` (no body),
       `value X refines A and B { invariants }`, fits each side, flat

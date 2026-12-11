@@ -373,14 +373,14 @@ pub fn diagnostics(
             );
         }
         for &(i, j) in &result.unreachable {
-            let span = source
+            let (file, span) = source
                 .states
                 .get(i)
-                .and_then(|s| s.get(j))
+                .and_then(|(file, s)| Some((file, s.get(j)?)))
                 .ok_or_else(|| bad("state out of range"))?;
             out.push(Diagnostic::new(
                 Code::UnreachableState,
-                &source.file,
+                file,
                 *span,
                 format!(
                     "state `{}` of `{}` is never reached",
@@ -389,13 +389,11 @@ pub fn diagnostics(
             ));
         }
         for &(l, d, j) in &result.unreachable_entities {
-            let (file, spans) = source
+            let (file, span) = source
                 .line_states
                 .get(l)
-                .ok_or_else(|| bad("list out of range"))?;
-            let span = spans
-                .get(d)
-                .and_then(|s| s.get(j))
+                .and_then(|dims| dims.get(d))
+                .and_then(|(file, s)| Some((file, s.get(j)?)))
                 .ok_or_else(|| bad("line state out of range"))?;
             let dim = &e.lists[l].dims[d];
             out.push(Diagnostic::new(

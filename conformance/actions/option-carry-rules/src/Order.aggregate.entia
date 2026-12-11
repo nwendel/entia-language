@@ -2,11 +2,5 @@ aggregate Order {
     identity key: String
     number: String
 
-    lifecycle: state {
-        start Draft {}
-        Placed { placedOn: Date, by: Int }
-        Confirmed { placedOn: Option<Date>, by: String }
-        Cancelled { placedOn: Option<Date>, by: Option<String>, closedOn: Option<Date> }
-        Reopened { placedOn: Date }
-    }
+    lifecycle: OrderLifecycle
 }

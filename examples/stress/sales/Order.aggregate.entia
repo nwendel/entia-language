@@ -10,33 +10,14 @@ aggregate Order {
     // GAP G15: derived, recomputed on read.
     total: Money := sumMoney(lines.map(line -> lineTotal(line.quantity, line.unitPrice, vatRate)), currency)
 
-    lifecycle: state {
-        start Draft {}
-        Placed { placedAt: Instant }
-        Confirmed { placedAt: Instant, confirmedAt: Instant }
-        Completed { placedAt: Instant, completedAt: Instant }
-        Cancelled { reason: CancelReason, cancelledAt: Instant }
-    }
+    lifecycle: OrderLifecycle
     // GAP G1: this dimension MIRRORS payments.Payment.status. The two are
     // kept in step by events (G5); nothing relates them in a proof.
-    payment: state {
-        start Unpaid {}
-        Authorized { payment: Payment }
-        Captured { payment: Payment }
-        PartiallyRefunded { payment: Payment }
-        Refunded { payment: Payment }
-        Voided { payment: Payment }
-    }
+    payment: OrderPayment
     // GAP G4: this dimension is a SUMMARY of the line states. Keeping it as
     // an independent dimension invites drift and spurious counterexamples;
     // see Order.shipLines.
-    fulfillment: state {
-        start NotStarted {}
-        Reserved {}
-        PartiallyShipped {}
-        Shipped {}
-        Delivered { deliveredAt: Instant }
-    }
+    fulfillment: OrderFulfillment
 
     // Tag invariants: what E2/E3 prove today.
     invariants {

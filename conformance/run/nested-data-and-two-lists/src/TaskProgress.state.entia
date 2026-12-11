@@ -1,0 +1,5 @@
+state TaskProgress {
+    start Todo {}
+    Doing { since: Date }
+    Done { since: Date }
+}

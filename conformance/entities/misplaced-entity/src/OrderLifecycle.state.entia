@@ -1,0 +1,6 @@
+state OrderLifecycle {
+    start Draft {}
+    Confirmed {
+        picked: List<OrderLine>
+    }
+}

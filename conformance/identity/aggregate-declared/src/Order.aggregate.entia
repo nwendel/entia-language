@@ -2,10 +2,5 @@ aggregate Order {
     identity number: Int
     customer: Customer
 
-    status: state {
-        start Draft {
-        }
-        Confirmed {
-        }
-    }
+    status: OrderStatus
 }

@@ -10,9 +10,9 @@
   "diagnostics": [
     {
       "code": "W0301",
-      "file": "Order.aggregate.entia",
-      "line": 6,
-      "column": 15
+      "file": "OrderLifecycle.state.entia",
+      "line": 2,
+      "column": 11
     }
   ],
   "run": [

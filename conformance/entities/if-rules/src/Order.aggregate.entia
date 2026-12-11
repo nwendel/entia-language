@@ -2,12 +2,6 @@ aggregate Order {
     identity key: String
     lines: List<OrderLine>
 
-    lifecycle: state {
-        start Draft {}
-        Confirmed {}
-    }
-    fulfillment: state {
-        start Pending {}
-        Shipped {}
-    }
+    lifecycle: OrderLifecycle
+    fulfillment: OrderFulfillment
 }

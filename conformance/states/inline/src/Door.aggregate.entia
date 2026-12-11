@@ -1,0 +1,8 @@
+aggregate Door {
+    identity key: String
+
+    lock: state {
+        start Open {}
+        Locked {}
+    }
+}

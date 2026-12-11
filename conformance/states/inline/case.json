@@ -1,0 +1,17 @@
+{
+  "milestone": "A2",
+  "spec": [
+    "7.1",
+    "3"
+  ],
+  "description": "The inline form `lock: state { ... }` inside an aggregate is E0100: states are declared in their own file (A2).",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0100",
+      "file": "Door.aggregate.entia",
+      "line": 4,
+      "column": 11
+    }
+  ]
+}

@@ -8,9 +8,9 @@
   "diagnostics": [
     {
       "code": "W0301",
-      "file": "Task.aggregate.entia",
-      "line": 3,
-      "column": 48
+      "file": "TaskLifecycle.state.entia",
+      "line": 1,
+      "column": 47
     }
   ]
 }

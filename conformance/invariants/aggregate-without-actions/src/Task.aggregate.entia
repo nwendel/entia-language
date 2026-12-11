@@ -1,7 +1,7 @@
 aggregate Task {
     identity key: String
     title: String
-    lifecycle: state { start Open {} }
+    lifecycle: TaskLifecycle
     invariants {
         alwaysOpen: lifecycle is Open
     }

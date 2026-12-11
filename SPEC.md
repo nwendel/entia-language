@@ -67,7 +67,7 @@ parameters, in order: `name.concept.Type1.Type2.entia`. `name` is the
 declared name (for an action its dotted name `Aggregate.name`, §7.12.9;
 for an operator the word of §7.20.2), `concept` is the word that starts the
 declaration (`value`, `shape`, `aggregate`, `entity`, `action`, `command`,
-`function`, `operator`, `deployable`; `type` for an `intrinsic type`, §7.21.1), and a
+`function`, `operator`, `state`, `deployable`; `type` for an `intrinsic type`, §7.21.1), and a
 type is written by its name alone (`List` for `List<Money>`):
 
 ```
@@ -76,6 +76,7 @@ PositiveInt.value.entia            value PositiveInt refines Int { ... }
 Ordered.shape.entia                shape Ordered { ... }
 Order.aggregate.entia              aggregate Order { ... }
 OrderLine.entity.entia             entity OrderLine { ... }
+OrderLifecycle.state.entia         state OrderLifecycle { ... }
 Order.confirm.action.entia         action Order.confirm() { ... }
 shipOrder.command.entia            command shipOrder() { ... }
 total.function.entia               function total(): Int { ... }
@@ -284,7 +285,7 @@ file          = { import_line } declaration
               | { import_line } ;       (* imports.entia, imports.shared.entia, X13, §1.5 *)
 import_line   = "import" folder "{" { import_entry NL } "}" ;        (* always a block, 2026-12-10 *)
 folder        = lowerName { "." lowerName } ;
-import_entry  = ( "value" | "shape" | "entity" | "aggregate" | "type" ) UpperName
+import_entry  = ( "value" | "shape" | "state" | "entity" | "aggregate" | "type" ) UpperName
               | "function" lowerName "(" [ UpperName { "," UpperName } ] ")"
               | "operator" String "(" [ UpperName { "," UpperName } ] ")"   (* X14, §1.5.1 *)
               | "effect" UpperName ;                            (* U1, §7.26.2 *)
@@ -293,6 +294,7 @@ declaration   = value_decl | entity_decl | aggregate_decl | action_decl
               | function_decl                                   (* X1, §7.17 *)
               | shape_decl                                      (* X2, §7.18 *)
               | operator_decl                                   (* X6, §7.20 *)
+              | state_decl                                      (* A2, §7.1 *)
               | deployable_decl ;                               (* B1, §13 *)
 deployable_decl = "deployable" lowerName "{" { lowerName ":=" lowerName NL } "}" ;  (* §13.1 *)
 (* X7, §7.21: in the standard library a value_decl, an operator_decl or a
@@ -314,14 +316,14 @@ shape_member  = field
               | "operator" String params ":" type                (* X12, §7.24.1 *)
               | "function" lowerName params ":" type ;           (* X12, §7.24.1 *)
 entity_decl   = "entity" UpperName "{" { entity_member NL } "}" ;   (* E5, §7.14.1 *)
-entity_member = field | state_dim | invariants ;               (* invariants: E6, §7.14.8 *)
+entity_member = field | invariants ;     (* a field typed by a state is a dimension, §7.1; invariants: E6, §7.14.8 *)
 aggregate_decl   = "aggregate" UpperName "{" { aggregate_member NL } "}" ;
-aggregate_member = field | state_dim | invariants ;
+aggregate_member = field | invariants ;
 
 field         = [ "identity" ] lowerName ":" type ;  (* A1: marker in front; `identity`: §7.14.1 *)
 type          = UpperName [ "<" type { "," type } ">" ] ;
 
-state_dim     = lowerName ":" "state" "{" { state_case NL } "}" ;
+state_decl    = "state" UpperName "{" { state_case NL } "}" ;   (* own file: A2, §7.1 *)
 state_case    = [ "start" ] UpperName "{" { field NL } "}" ;   (* `start`: A2, §7.1 *)
 state_set     = UpperName { "or" UpperName } ;               (* `or`: A1 *)
 
@@ -449,11 +451,11 @@ only at the start of a statement of a command's body, before
 written with `:=` sets a field; one written with `:` and an UpperName
 chooses a dimension's start state.
 
-3.0 A state dimension is written like a field whose type is a `state { ... }`
-block (`lifecycle: state { start Draft {}, Placed {} }`): a dimension is a property
-of the aggregate whose value is one of its states. A member that starts with
-`name :` is a state dimension when the next token is `state`, otherwise a
-field.
+3.0 A state dimension is written as a field whose type is a state
+declaration (`lifecycle: OrderLifecycle`, with `state OrderLifecycle { start
+Draft {}, Placed {} }` in its own file, §7.1): a dimension is a property of
+the aggregate whose value is one of its states. Whether a field is a
+dimension depends on its type, not on how it is written.
 
 3.1 Members of an aggregate may appear in any order; the formatter writes them
 in the order fields, state dimensions, invariants.
@@ -507,7 +509,7 @@ constructor (`number := number`), a field edit (`note := note`, also
 to a state (`Placed { placedOn := placedOn }`), a `let` in a command
 (`let order := Order.create(...)`), and a field of a `Name { }` literal
 (`OrderLine { lineId := "L1" }`). Declarations keep `:` (`placedOn:
-Date`, `lifecycle: state { ... }`, parameters), and so do a move
+Date`, `lifecycle: OrderLifecycle`, parameters), and so do a move
 (`lifecycle: Draft -> Placed`) and a start state in a constructor
 (`lifecycle: Draft`): they name a dimension and its states, they do not
 set a field. `=` is left free for comparison. Where only a value can be
@@ -591,15 +593,28 @@ milestone.
 
 ## 7. State dimensions, actions, invariants
 
-7.1 An aggregate has zero or more **state dimensions**. Each dimension has one
-or more **states** (`E0217 empty-dimension`). A state marked `start` is one
-the dimension may **start** in (decided 2026-12-11, A2, Niklas): a
-constructor names only `start` states (§7.12.4). Every dimension marks at
-least one (`E0290 no-start-state`, at the dimension's name); nothing is
-implied by the order of the states.
+7.1 An aggregate has zero or more **state dimensions**. The states of a
+dimension are a declaration of their own, `state Name { }`, in its own file
+`Name.state.entia` (decided 2026-12-11, A2, Niklas). A dimension is a field
+of an aggregate or an entity whose type is a state declaration; it is
+named by the field and holds one of the declared states. Several
+aggregates and entities may use the same state declaration, each as its own
+dimension; another folder imports it as `state Name` (§1.5). The form
+`lifecycle: state { ... }` inside an aggregate or an entity is `E0100`. A
+state declaration is a type only for a dimension: as the type of a
+parameter, a result, a `let` or a field of a value or shape it is `E0292
+misplaced-state`, at the type's name (a value field gives `E0239`, since a
+value has no states).
+
+A state declaration has one or more **states** (`E0217 empty-dimension`). A
+state marked `start` is one the dimension may **start** in (decided
+2026-12-11, A2, Niklas): a constructor names only `start` states (§7.12.4).
+Every state declaration marks at least one (`E0290 no-start-state`, at the
+declaration's name); nothing is implied by the order of the states.
 
 ```
-lifecycle: state {
+// OrderLifecycle.state.entia
+state OrderLifecycle {
     start Draft {
     }
     start Imported {
@@ -608,12 +623,22 @@ lifecycle: state {
     Confirmed {
     }
 }
+
+// Order.aggregate.entia
+aggregate Order {
+    identity key: String
+
+    lifecycle: OrderLifecycle
+}
 ```
 
-An entity's dimension may mark only its first state for now (`E0900`,
-construct `start state of an entity`, at the marker), since `append` and
-the model checker take a new entity to be in its first states (§7.14.3,
-§7.14.7).
+A dimension of an entity may start only in the first state for now
+(`E0900`, construct `start state of an entity`, at a later `start` marker in
+the state file), since `append` and the model checker take a new entity to
+be in its first states (§7.14.3, §7.14.7). Diagnostics about the states
+themselves (`E0217`, `E0290`, `W0301`, a duplicate state) point into the
+state file. Dimensions inside states (nesting) are not supported yet
+(§7.11).
 
 7.2 Each state carries its own fields. A state's fields exist only while the
 aggregate is in that state; reading them requires matching the state (enforced
@@ -1058,26 +1083,23 @@ entity OrderLine {
     identity lineId: String
     quantity: Int
 
-    status: state {
-        start Open {}
-        Picked {}
-        Shipped {}
-        Cancelled {}
-    }
+    status: LineStatus
+}
+
+// sales/LineStatus.state.entia
+state LineStatus {
+    start Open {}
+    Picked {}
+    Shipped {}
+    Cancelled {}
 }
 
 // sales/Order.aggregate.entia
 aggregate Order {
     lines: List<OrderLine>
 
-    lifecycle: state {
-        start Draft {}
-        Confirmed {}
-    }
-    fulfillment: state {
-        start Pending {}
-        Shipped {}
-    }
+    lifecycle: OrderLifecycle   // state OrderLifecycle { start Draft {}, Confirmed {} }
+    fulfillment: Fulfillment    // state Fulfillment { start Pending {}, Shipped {} }
 
     invariants {
         shippedMeansLinesDone: fulfillment is Shipped implies all lines.status is Shipped or Cancelled
@@ -1280,8 +1302,8 @@ declare invariants, written like an aggregate's (§7.7, `E0216`):
 entity OrderLine {
     identity lineId: String
 
-    status: state { start Open {}, Shipped {} }
-    payment: state { start Unpaid {}, Paid {} }
+    status: LineStatus     // state LineStatus { start Open {}, Shipped {} }
+    payment: LinePayment   // state LinePayment { start Unpaid {}, Paid {} }
 
     invariants {
         shippedMeansPaid: status is Shipped implies payment is Paid
@@ -3761,11 +3783,14 @@ aggregate Order {
     identity number: String
     quantity: Int
 
-    status: state {
-        start Draft {
-        }
-        Confirmed {
-        }
+    status: OrderStatus
+}
+
+// sales/OrderStatus.state.entia
+state OrderStatus {
+    start Draft {
+    }
+    Confirmed {
     }
 }
 
@@ -4079,7 +4104,7 @@ errors.
   entries of one folder are merged into one block `import folder {` with one
   entry per line and `}`, also for a single entry. Folders are sorted by
   their characters; entries
-  by concept (`type`, `value`, `shape`, `entity`, `aggregate`, `function`,
+  by concept (`type`, `value`, `shape`, `state`, `entity`, `aggregate`, `function`,
   `operator`), then by name and parameter types; each entry once, its
   parameter types written `(A, B)`. Blocks are separated by a blank
   line. Comments between `import` lines move before the declaration
@@ -4386,6 +4411,7 @@ usage or I/O errors.
 | E0289 | inserted-already | 7.34.4 | I5 |
 | E0290 | no-start-state | 7.1 | A2 |
 | E0291 | not-a-start-state | 7.12.4 | A2 |
+| E0292 | misplaced-state | 7.1 | A2 |
 | E0300 | invariant-violated | 7.8 | E2 |
 | E0310 | rule-broken | 7.19.3 | X3 |
 | E0311 | cannot-prove | 7.19.3 | X3 |

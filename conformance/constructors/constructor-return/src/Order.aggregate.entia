@@ -2,10 +2,5 @@ aggregate Order {
     identity key: String
     number: String
 
-    lifecycle: state {
-        start Draft {
-        }
-        start Placed {
-        }
-    }
+    lifecycle: OrderLifecycle
 }

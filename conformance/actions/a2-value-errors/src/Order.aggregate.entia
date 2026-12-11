@@ -4,12 +4,5 @@ aggregate Order {
     note: Option<String>
     lines: List<OrderLine>
 
-    lifecycle: state {
-        start Draft {
-        }
-        Confirmed {
-        }
-        Cancelled {
-        }
-    }
+    lifecycle: OrderLifecycle
 }

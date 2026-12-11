@@ -3,11 +3,5 @@ aggregate Order {
     number: String
     quantity: Int
 
-    status: state {
-        start Draft {
-        }
-        Confirmed {
-            by: String
-        }
-    }
+    status: OrderStatus
 }

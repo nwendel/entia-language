@@ -2026,6 +2026,17 @@ now because the inner dimension would be declared again in every state,
 and noted the way out: state machines as their own declarations (`state
 Payment { start Unpaid { } Paid { } }`, used as `payment: Payment`).
 
+**States in their own files (A2, 2026-12-11, Niklas: "lets declare states
+in their own file and as their own thing").** `state OrderLifecycle { start
+Draft { } Confirmed { at: Instant } }` lives in `OrderLifecycle.state.entia`;
+a dimension is a field typed by it, `lifecycle: OrderLifecycle`. The same
+state declaration may serve several aggregates and entities; other folders
+import it as `state OrderLifecycle`. The inline `lifecycle: state { }` is
+gone (`E0100`); a state declaration as the type of anything but a dimension
+is `E0292 misplaced-state`. Diagnostics about the states point into the
+state file. Nesting (a dimension inside a state, carried by same name and
+type) stays for later and builds on this.
+
 **`unique` dropped (Niklas, 2026-12-11).** "drop the unique stuff from the
 implementation for now, we need to discuss that in a design discussion
 later before we add it, it is more complex than saying a single value is

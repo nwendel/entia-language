@@ -1,0 +1,4 @@
+command build() {
+    let door := Door.build("door1")
+    let gate := Gate.build("gate1", "42")
+}

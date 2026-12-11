@@ -1,0 +1,8 @@
+state OrderLifecycle {
+    start Draft {
+    }
+    Confirmed {
+    }
+    Cancelled {
+    }
+}

@@ -4,9 +4,5 @@ aggregate Order {
     customer: Option<Customer>
     lines: List<OrderLine>
 
-    lifecycle: state {
-        start Draft {}
-        Placed { placedOn: Date }
-        Cancelled {}
-    }
+    lifecycle: OrderLifecycle
 }

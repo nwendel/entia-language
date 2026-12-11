@@ -1,0 +1,5 @@
+state OrderLifecycle {
+    start Draft {}
+    Confirmed { confirmedAt: Instant }
+    Cancelled { reason: String }
+}

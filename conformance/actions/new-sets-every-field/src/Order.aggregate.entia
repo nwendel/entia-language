@@ -4,13 +4,6 @@ aggregate Order {
     note: Option<String>
     lines: List<Int>
 
-    lifecycle: state {
-        start Draft {}
-        start Placed { placedOn: Date }
-        Confirmed { placedOn: Date, confirmedBy: String }
-    }
-    payment: state {
-        start Unpaid {}
-        Paid {}
-    }
+    lifecycle: OrderLifecycle
+    payment: OrderPayment
 }

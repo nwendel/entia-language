@@ -180,6 +180,7 @@ fn concept_rank(concept: &str) -> usize {
         "type",
         "value",
         "shape",
+        "state",
         "entity",
         "aggregate",
         "function",
@@ -497,6 +498,7 @@ fn is_multi_line(kind: SyntaxKind) -> bool {
             | SyntaxKind::TypeDecl
             | SyntaxKind::AggregateDecl
             | SyntaxKind::EntityDecl
+            | SyntaxKind::StateDecl
             | SyntaxKind::ActionDecl
             | SyntaxKind::ConstructorDecl
             | SyntaxKind::DeletionDecl
@@ -1090,26 +1092,32 @@ mod tests {
 
     #[test]
     fn canonical_layout() {
-        let input = "aggregate  Order{invariants{ab:not(s is A or B)}\ns :state{start A{},B{x:List< Int >,y:Int}},n:String\nt: state {start C{}}}";
+        let input = "aggregate  Order{invariants{ab:not(s is A or B)}\ns :S,n:String\nt: T}";
         let expected = "\
 aggregate Order {
+    s: S
     n: String
-
-    s: state {
-        start A {
-        }
-        B {
-            x: List<Int>
-            y: Int
-        }
-    }
-    t: state {
-        start C {
-        }
-    }
+    t: T
 
     invariants {
         ab: not (s is A or B)
+    }
+}
+";
+        assert_eq!(fmt(input), expected);
+        assert_eq!(fmt(expected), expected);
+    }
+
+    #[test]
+    fn states() {
+        let input = "state  S{start A{},B{x:List< Int >,y:Int}}";
+        let expected = "\
+state S {
+    start A {
+    }
+    B {
+        x: List<Int>
+        y: Int
     }
 }
 ";
@@ -1353,15 +1361,15 @@ value Tag { // open
 
     #[test]
     fn comments_move_with_reordered_members() {
-        let input = "aggregate T {\n    // about s\n    s: state { start A {} }\n    // about n\n    n: Int\n}\n";
-        let expected = "aggregate T {\n    // about n\n    n: Int\n\n    // about s\n    s: state {\n        start A {\n        }\n    }\n}\n";
+        let input = "aggregate T {\n    // about i\n    invariants {\n        a: true\n    }\n    // about n\n    n: Int\n}\n";
+        let expected = "aggregate T {\n    // about n\n    n: Int\n\n    invariants {\n        // about i\n        a: true\n    }\n}\n";
         assert_eq!(fmt(input), expected);
     }
 
     #[test]
     fn header_comments_are_hoisted() {
-        let input = "aggregate T {\n    s: // why\n    state { A {} } // after s\n}\n";
-        let expected = "aggregate T {\n    // why\n    s: state {\n        A {\n        }\n    } // after s\n}\n";
+        let input = "state T {\n    start A // why\n    { } // after A\n}\n";
+        let expected = "state T {\n    // why\n    start A {\n    } // after A\n}\n";
         assert_eq!(fmt(input), expected);
         assert_eq!(fmt(expected), expected);
     }
@@ -1442,8 +1450,8 @@ action Order.ship(id: String) {
         assert_eq!(fmt(input), expected);
         assert_eq!(fmt(expected), expected);
         assert_eq!(
-            fmt("value L{s:state{start A{}},identity id:String}"),
-            "value L {\n    identity id: String\n\n    s: state {\n        start A {\n        }\n    }\n}\n"
+            fmt("value L{s:S,identity id:String}"),
+            "value L {\n    s: S\n    identity id: String\n}\n"
         );
     }
 

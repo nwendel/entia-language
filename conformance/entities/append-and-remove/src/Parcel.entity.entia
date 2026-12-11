@@ -1,10 +1,5 @@
 entity Parcel {
     identity parcelId: Int
 
-    status: state {
-        start Packed {
-            weight: Int
-        }
-        Sent {}
-    }
+    status: ParcelStatus
 }

@@ -1,0 +1,6 @@
+state ParcelStatus {
+    start Packed {
+        weight: Int
+    }
+    Sent {}
+}

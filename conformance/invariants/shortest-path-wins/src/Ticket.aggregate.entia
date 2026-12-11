@@ -1,6 +1,6 @@
 aggregate Ticket {
     identity key: String
-    stage: state { start New {}, Triaged {}, Planned {}, Started {}, Closed {} }
+    stage: TicketStage
 
     invariants {
         neverClosed: not (stage is Closed)

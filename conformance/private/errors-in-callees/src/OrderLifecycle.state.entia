@@ -1,0 +1,1 @@
+state OrderLifecycle { start Placed {}, Cancelled { reason: String } }

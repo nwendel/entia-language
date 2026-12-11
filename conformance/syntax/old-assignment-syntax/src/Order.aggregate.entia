@@ -4,11 +4,5 @@ aggregate Order {
     note: String
     lines: List<Line>
 
-    lifecycle: state {
-        start Draft {
-        }
-        Placed {
-            at: String
-        }
-    }
+    lifecycle: OrderLifecycle
 }

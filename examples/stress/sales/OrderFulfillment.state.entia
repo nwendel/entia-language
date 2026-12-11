@@ -1,0 +1,7 @@
+state OrderFulfillment {
+    start NotStarted {}
+    Reserved {}
+    PartiallyShipped {}
+    Shipped {}
+    Delivered { deliveredAt: Instant }
+}

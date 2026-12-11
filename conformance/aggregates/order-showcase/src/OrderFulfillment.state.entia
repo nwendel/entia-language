@@ -1,0 +1,10 @@
+state OrderFulfillment {
+    start NotShipped {
+    }
+    Shipped {
+        shippedAt: Date
+    }
+    Delivered {
+        deliveredAt: Date
+    }
+}

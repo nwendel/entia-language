@@ -10,15 +10,6 @@ aggregate Cart {
     amounts: List<Decimal>
     items: List<Item>
 
-    phase: state {
-        start Open {}
-        Review { reviewer: String, at: Instant }
-        Approved { reviewer: String, at: Instant, note: String }
-        Rejected { reviewer: String, at: Instant }
-        Closed {}
-    }
-    billing: state {
-        start Unbilled {}
-        Billed { total: Money }
-    }
+    phase: CartPhase
+    billing: CartBilling
 }

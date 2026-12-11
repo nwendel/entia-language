@@ -1,0 +1,1 @@
+state TicketStage { start New {}, Triaged {}, Planned {}, Started {}, Closed {} }

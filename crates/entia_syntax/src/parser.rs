@@ -831,7 +831,7 @@ impl Parser<'_> {
     /// `operator "+"(Int, Int)`, `function total()` (SPEC.md §1.5.1).
     fn import_entry(&mut self) {
         let checkpoint = self.checkpoint();
-        const EXPECTED: &str = "what to import: a concept (`value`, `shape`, `entity`, `aggregate`, \
+        const EXPECTED: &str = "what to import: a concept (`value`, `shape`, `state`, `entity`, `aggregate`, \
                                 `type`, `function`, `operator` or `effect`) and a name, as in \
                                 `value Int`";
         let concept = match self.peek() {
@@ -839,6 +839,7 @@ impl Parser<'_> {
                 TokenKind::Keyword(Keyword::Value) => Some("value"),
                 TokenKind::Keyword(Keyword::Aggregate) => Some("aggregate"),
                 TokenKind::Keyword(Keyword::Entity) => Some("entity"),
+                TokenKind::Keyword(Keyword::State) => Some("state"),
                 TokenKind::Keyword(Keyword::Function) => Some("function"),
                 TokenKind::LowerName if t.text == "shape" => Some("shape"),
                 TokenKind::LowerName if t.text == "type" => Some("type"),
@@ -965,6 +966,10 @@ impl Parser<'_> {
             }
             Some(TokenKind::Keyword(Keyword::Entity)) => {
                 self.decl(SyntaxKind::EntityDecl, entity_member)
+            }
+            // `state Name { start A { } ... }` (SPEC.md §7.1).
+            Some(TokenKind::Keyword(Keyword::State)) => {
+                self.decl(SyntaxKind::StateDecl, state_case)
             }
             Some(TokenKind::Keyword(Keyword::Action)) => self.action_decl(),
             Some(_) if self.at_private_action() => self.action_decl(),
@@ -1887,9 +1892,26 @@ fn type_ref(p: &mut Parser<'_>) {
     p.finish_node();
 }
 
+/// `name: state { ... }` written inside a declaration: no longer a form
+/// (SPEC.md §7.1); it parses, to be reported once.
 fn state_dim(p: &mut Parser<'_>) -> SyntaxKind {
     p.expect_name(NameClass::Lower);
     p.expect(TokenKind::Colon, "`:`");
+    if !p.failed() {
+        let span = p.current_span();
+        let file = p.file;
+        p.push(
+            Diagnostic::new(
+                Code::UnexpectedToken,
+                file,
+                span,
+                "the states of a dimension are declared in their own file: \
+                 `state OrderLifecycle { ... }`, used as `lifecycle: OrderLifecycle`",
+            )
+            .with_expected("a type")
+            .with_found("state"),
+        );
+    }
     p.expect(TokenKind::Keyword(Keyword::State), "`state`");
     if p.expect(TokenKind::LeftBrace, "`{`") {
         p.list(state_case);
@@ -3298,7 +3320,7 @@ mod tests {
 
     #[test]
     fn lossless() {
-        let text = "/// doc\naggregate T { // c\n  a: List<Int>\n  s: state {\n    A {}\n    B { x: Int }\n  }\n  invariants {\n    ij: true implies false\n      or true\n  }\n}\n";
+        let text = "/// doc\naggregate T { // c\n  a: List<Int>\n  s: S\n  invariants {\n    ij: true implies false\n      or true\n  }\n}\n";
         let (root, diagnostics) = parse_text(text);
         assert!(diagnostics.is_empty(), "{diagnostics:?}");
         assert_eq!(root.text().to_string(), text);

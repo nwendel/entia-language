@@ -8,16 +8,16 @@
   "verdict": "rejected",
   "diagnostics": [
     {
-      "code": "W0301",
+      "code": "E0300",
       "file": "Order.aggregate.entia",
-      "line": 11,
+      "line": 9,
       "column": 9
     },
     {
-      "code": "E0300",
-      "file": "Order.aggregate.entia",
-      "line": 16,
-      "column": 9
+      "code": "W0301",
+      "file": "OrderFulfillment.state.entia",
+      "line": 3,
+      "column": 5
     }
   ]
 }

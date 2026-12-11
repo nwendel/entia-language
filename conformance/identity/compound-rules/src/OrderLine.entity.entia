@@ -2,10 +2,5 @@ entity OrderLine {
     identity code: LineCode
     quantity: Int
 
-    status: state {
-        start Open {
-        }
-        Picked {
-        }
-    }
+    status: OrderLineStatus
 }

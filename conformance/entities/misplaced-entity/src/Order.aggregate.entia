@@ -5,10 +5,5 @@ aggregate Order {
     spare: Option<OrderLine>
     nested: List<List<OrderLine>>
 
-    lifecycle: state {
-        start Draft {}
-        Confirmed {
-            picked: List<OrderLine>
-        }
-    }
+    lifecycle: OrderLifecycle
 }

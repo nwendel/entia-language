@@ -2,10 +2,5 @@ aggregate Account {
     identity key: String
     balance: Positive
 
-    status: state {
-        start Open {
-        }
-        Closed {
-        }
-    }
+    status: AccountStatus
 }

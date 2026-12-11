@@ -11,8 +11,5 @@ aggregate Board {
     tasks: List<Task>
     notes: List<Note>
 
-    mode: state {
-        start Calm {}
-        start Busy {}
-    }
+    mode: BoardMode
 }

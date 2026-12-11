@@ -3,13 +3,6 @@ entity Task {
     owner: Option<String>
     done: Option<Bool>
 
-    progress: state {
-        start Todo {}
-        Doing { since: Date }
-        Done { since: Date }
-    }
-    review: state {
-        start Unseen {}
-        Seen {}
-    }
+    progress: TaskProgress
+    review: TaskReview
 }

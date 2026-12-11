@@ -1,0 +1,6 @@
+state OrderStatus {
+    start Draft {
+    }
+    Confirmed {
+    }
+}

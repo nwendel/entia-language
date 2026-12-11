@@ -2,16 +2,7 @@ aggregate Door {
     identity key: String
     name: String
 
-    lock: state {
-        start Open {}
-        start Locked {}
-    }
-    alarm: state {
-        start Off {}
-        start On { code: String }
-    }
-    power: state {
-        start Mains {}
-        Battery {}
-    }
+    lock: DoorLock
+    alarm: DoorAlarm
+    power: DoorPower
 }

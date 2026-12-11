@@ -1,0 +1,7 @@
+state Lock {
+    start Open {
+    }
+    start Locked {
+        code: String
+    }
+}

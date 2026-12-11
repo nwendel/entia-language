@@ -1,5 +1,5 @@
 aggregate Task {
     identity key: String
-    lifecycle: state { start Open {}, Done {} }
-    review: state { start Pending {}, Approved {} }
+    lifecycle: TaskLifecycle
+    review: TaskReview
 }

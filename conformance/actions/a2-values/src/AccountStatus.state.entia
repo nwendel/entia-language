@@ -1,0 +1,7 @@
+state AccountStatus {
+    start Open {
+    }
+    Closed {
+        finalBalance: Int
+    }
+}

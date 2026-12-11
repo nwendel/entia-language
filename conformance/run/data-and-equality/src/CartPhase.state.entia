@@ -1,0 +1,7 @@
+state CartPhase {
+    start Open {}
+    Review { reviewer: String, at: Instant }
+    Approved { reviewer: String, at: Instant, note: String }
+    Rejected { reviewer: String, at: Instant }
+    Closed {}
+}

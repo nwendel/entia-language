@@ -1,0 +1,4 @@
+state DoorLock {
+    start Open {}
+    start Locked {}
+}

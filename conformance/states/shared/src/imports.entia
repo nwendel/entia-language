@@ -1,0 +1,8 @@
+import locks {
+    state Lock
+}
+
+import standard {
+    type Identity
+    value String
+}

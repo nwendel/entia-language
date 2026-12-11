@@ -1,0 +1,1 @@
+state OrderFulfillment { start NotShipped {}, Shipped {} }

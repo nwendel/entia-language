@@ -1,0 +1,4 @@
+state OrderPayment {
+    start Unpaid {}
+    Paid {}
+}

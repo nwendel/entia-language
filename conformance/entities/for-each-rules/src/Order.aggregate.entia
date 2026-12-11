@@ -3,8 +3,5 @@ aggregate Order {
     lines: List<OrderLine>
     tags: List<String>
 
-    lifecycle: state {
-        start Draft {}
-        Confirmed {}
-    }
+    lifecycle: OrderLifecycle
 }

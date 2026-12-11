@@ -8,11 +8,5 @@ aggregate Order {
     customer: Customer
     lines: List<OrderLine>
 
-    status: state {
-        start Draft {
-        }
-        Confirmed {
-            count: Option<Int>
-        }
-    }
+    status: OrderStatus
 }

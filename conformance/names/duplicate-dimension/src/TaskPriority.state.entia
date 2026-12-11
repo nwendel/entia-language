@@ -1,0 +1,1 @@
+state TaskPriority { start Low {}, High {} }

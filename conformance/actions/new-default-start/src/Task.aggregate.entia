@@ -1,6 +1,6 @@
 aggregate Task {
     identity key: String
-    lifecycle: state { start Draft {}, Open {}, Done {} }
+    lifecycle: TaskLifecycle
 
     invariants {
         neverDone: not (lifecycle is Done)

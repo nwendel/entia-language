@@ -3,11 +3,5 @@ aggregate Account {
     balance: Int
     largeDeposits: Int
 
-    status: state {
-        start Open {
-        }
-        Closed {
-            finalBalance: Int
-        }
-    }
+    status: AccountStatus
 }

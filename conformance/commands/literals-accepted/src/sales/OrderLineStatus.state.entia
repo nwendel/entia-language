@@ -1,0 +1,4 @@
+state OrderLineStatus {
+    start Open {}
+    Picked {}
+}

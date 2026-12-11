@@ -2,8 +2,5 @@ aggregate Person {
     identity key: String
     name: String
     name: String
-    membership: state {
-        start Guest {}
-        Member { since: Date, since: Date }
-    }
+    membership: PersonMembership
 }

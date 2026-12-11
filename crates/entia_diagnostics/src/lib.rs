@@ -122,6 +122,9 @@ pub enum Code {
     /// A constructor that starts a dimension in a state without `start`
     /// (SPEC.md §7.12.4).
     NotAStartState,
+    /// A `state` used as a type anywhere but as a dimension of an
+    /// aggregate or entity (SPEC.md §7.1).
+    MisplacedState,
     InvariantViolated,
     RuleBroken,
     CannotProve,
@@ -228,6 +231,7 @@ impl Code {
             InsertedAlready => ("E0289", "inserted-already"),
             NoStartState => ("E0290", "no-start-state"),
             NotAStartState => ("E0291", "not-a-start-state"),
+            MisplacedState => ("E0292", "misplaced-state"),
             InvariantViolated => ("E0300", "invariant-violated"),
             RuleBroken => ("E0310", "rule-broken"),
             CannotProve => ("E0311", "cannot-prove"),

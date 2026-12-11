@@ -1,7 +1,5 @@
 entity NoKey {
     quantity: Int
 
-    status: state {
-        start Open {}
-    }
+    status: NoKeyStatus
 }

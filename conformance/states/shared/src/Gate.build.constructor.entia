@@ -1,0 +1,8 @@
+constructor Gate.build(key: Identity<Gate>, code: String) {
+    return Gate {
+        key := key
+        latch: Locked {
+            code := code
+        }
+    }
+}

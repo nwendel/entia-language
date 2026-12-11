@@ -3,8 +3,5 @@ aggregate Order {
     blanks: List<NoKey>
     lines: List<OrderLine>
 
-    lifecycle: state {
-        start Draft {}
-        Confirmed {}
-    }
+    lifecycle: OrderLifecycle
 }

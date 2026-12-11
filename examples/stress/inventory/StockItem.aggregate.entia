@@ -8,10 +8,7 @@ aggregate StockItem {
     // GAP G15: a derived field, never stored, never edited by an action.
     available: Int := onHand - reserved
 
-    status: state {
-        start Active {}
-        Discontinued { since: Date }
-    }
+    status: StockItemStatus
 
     // GAP G3: data rules. The tag-only model checker cannot see these. They
     // must be preserved by every action (see StockItem.reserve / .adjust).

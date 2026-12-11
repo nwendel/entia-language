@@ -1,0 +1,15 @@
+state OrderLifecycle {
+    start Draft {
+    }
+    Placed {
+        placement: Placement
+    }
+    Confirmed {
+        placement: Placement
+        confirmedAt: Instant
+    }
+    Cancelled {
+        placement: Placement
+        reason: String
+    }
+}

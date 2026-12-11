@@ -2,10 +2,5 @@ entity OrderLine {
     identity lineId: String
     notes: List<String>
 
-    status: state {
-        start Open {
-        }
-        Picked {
-        }
-    }
+    status: OrderLineStatus
 }

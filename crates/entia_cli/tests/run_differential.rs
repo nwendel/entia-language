@@ -116,15 +116,22 @@ struct Gen<'g> {
 
 /// A dimension; `all_start`: every state is a `start` state, else only the
 /// first (an entity's, SPEC.md §7.1).
-fn dim_decl(d: &Dim, all_start: bool) -> String {
-    let mut out = format!("    {}: state {{\n", d.name);
+/// The field of a dimension in its owner, and the state declaration it
+/// names (its own file).
+fn dim_decl(owner: &str, d: &Dim, all_start: bool) -> (String, String) {
+    let mut chars = d.name.chars();
+    let state = match chars.next() {
+        Some(c) => format!("{owner}{}{}", c.to_uppercase(), chars.as_str()),
+        None => owner.to_string(),
+    };
+    let mut out = format!("state {state} {{\n");
     for (k, (name, why)) in d.states.iter().enumerate() {
         let fields = if *why { " why: String " } else { "" };
         let start = if all_start || k == 0 { "start " } else { "" };
-        let _ = writeln!(out, "        {start}{name} {{{fields}}}");
+        let _ = writeln!(out, "    {start}{name} {{{fields}}}");
     }
-    out.push_str("    }\n");
-    out
+    out.push_str("}\n");
+    (format!("    {}: {state}\n", d.name), out)
 }
 
 fn states(d: &Dim, of: &[usize]) -> String {
@@ -560,8 +567,9 @@ fn program(rng: &mut Rng, dir: &Path) -> Vec<(String, Vec<String>)> {
         "entity Line {{\n    identity id: {key}\n    qty: Int\n    note: Option<String>\n    price: Decimal\n    limit: Option<Int>\n"
     );
     for d in &shape.entity_dims {
-        entity.push('\n');
-        entity.push_str(&dim_decl(d, false));
+        let (field, state) = dim_decl("Line", d, false);
+        entity.push_str(&field);
+        write("state", state);
     }
     entity.push_str("}\n");
     write("Line", entity);
@@ -597,8 +605,9 @@ fn program(rng: &mut Rng, dir: &Path) -> Vec<(String, Vec<String>)> {
         let _ = writeln!(aggregate, "    {list}: List<Line>");
     }
     for d in &shape.dims {
-        aggregate.push('\n');
-        aggregate.push_str(&dim_decl(d, true));
+        let (field, state) = dim_decl("Agg", d, true);
+        aggregate.push_str(&field);
+        write("state", state);
     }
     aggregate.push_str("}\n");
     write("Agg", aggregate);

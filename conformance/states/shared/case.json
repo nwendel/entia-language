@@ -1,0 +1,36 @@
+{
+  "milestone": "A2",
+  "spec": [
+    "7.1",
+    "1.5"
+  ],
+  "description": "A state declaration in its own file (`locks/Lock.state.entia`), imported as `state Lock` and used as the type of a dimension by two aggregates (`lock` of Door, `latch` of Gate), each its own dimension (A2).",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "build",
+      "output": {
+        "command": "build",
+        "result": "ok",
+        "aggregates": [
+          {
+            "aggregate": "Door",
+            "key": "door1",
+            "lock": {
+              "state": "Open"
+            }
+          },
+          {
+            "aggregate": "Gate",
+            "key": "gate1",
+            "latch": {
+              "state": "Locked",
+              "code": "42"
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

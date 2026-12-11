@@ -280,11 +280,12 @@ pub struct Program {
 #[derive(Debug, Clone)]
 pub struct AggregateSource {
     pub file: String,
-    /// Per dimension, the span of each state's name.
-    pub states: Vec<Vec<Span>>,
-    /// Per owned list: the file of its entity and, per line dimension,
-    /// the span of each state's name.
-    pub line_states: Vec<(String, Vec<Vec<Span>>)>,
+    /// Per dimension, the file of its `state` declaration and the span of
+    /// each state's name (SPEC.md §7.1).
+    pub states: Vec<(String, Vec<Span>)>,
+    /// Per owned list: per line dimension, the file of its `state`
+    /// declaration and the span of each state's name.
+    pub line_states: Vec<Vec<(String, Vec<Span>)>>,
     /// Per action (change and delete), its file and the span of its name.
     pub actions: Vec<(String, Span)>,
     /// Per invariant, the file and the span of its name: the aggregate's
@@ -335,8 +336,14 @@ pub fn elaborate(files: &[File<'_>]) -> Elaborated {
             out.choices.push(ChoiceDecl { name, cases });
             continue;
         }
+        // A `state` is part of the aggregates and entities that use it
+        // (SPEC.md §7.1).
+        if decl.kind == DeclKind::State {
+            continue;
+        }
         let fields = fields(&declared, &decl.fields);
         match decl.kind {
+            DeclKind::State => {}
             DeclKind::Value => out.program.values.push(ValueDecl { name, fields }),
             DeclKind::Shape => out.shapes.push(ValueDecl { name, fields }),
             DeclKind::Entity => out.program.entities.push(EntityDecl {
@@ -419,6 +426,7 @@ pub(crate) fn ty(declared: &Declared<'_>, t: &TypeRef) -> Ty {
             Some((DeclKind::Value, d)) if !d.cases.is_empty() => Ty::Choice(name.to_string()),
             Some((DeclKind::Value | DeclKind::Shape, _)) => Ty::ValueRef(name.to_string()),
             Some((DeclKind::Entity, _)) => Ty::EntityRef(name.to_string()),
+            Some((DeclKind::State, _)) => panic!("a state as a type in an accepted program"),
             // A reference holds the identity of its aggregate: the declared
             // one, as its type (SPEC.md §7.33.2), or the id a store gives.
             Some((DeclKind::Aggregate, d)) => {
@@ -796,18 +804,23 @@ fn aggregate(
             invariant_spans.push((file.to_string(), i.name.span));
         }
     }
-    let state_spans = |d: &Decl| -> Vec<Vec<Span>> {
+    let state_spans = |file: &str, d: &Decl| -> Vec<(String, Vec<Span>)> {
         d.dimensions
             .iter()
-            .map(|d| d.states.iter().map(|s| s.name.span).collect())
+            .map(|d| {
+                (
+                    d.from.clone().unwrap_or_else(|| file.to_string()),
+                    d.states.iter().map(|s| s.name.span).collect(),
+                )
+            })
             .collect()
     };
     let source = AggregateSource {
         file: path.to_string(),
-        states: state_spans(decl),
+        states: state_spans(path, decl),
         line_states: owned
             .iter()
-            .map(|(_, file, line)| (file.to_string(), state_spans(line)))
+            .map(|(_, file, line)| state_spans(file, line))
             .collect(),
         actions: action_spans,
         invariants: invariant_spans,

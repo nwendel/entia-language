@@ -3,8 +3,5 @@ aggregate Order {
     lines: List<OrderLine>
     parcels: List<Parcel>
 
-    lifecycle: state {
-        start Draft {}
-        Confirmed {}
-    }
+    lifecycle: OrderLifecycle
 }

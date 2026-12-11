@@ -1,0 +1,4 @@
+value Key {
+    name: String
+    fits: Lock
+}

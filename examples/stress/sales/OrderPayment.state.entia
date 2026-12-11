@@ -1,0 +1,8 @@
+state OrderPayment {
+    start Unpaid {}
+    Authorized { payment: Payment }
+    Captured { payment: Payment }
+    PartiallyRefunded { payment: Payment }
+    Refunded { payment: Payment }
+    Voided { payment: Payment }
+}

@@ -1,0 +1,3 @@
+action Gate.open() {
+    latch: Locked -> Open
+}

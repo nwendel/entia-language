@@ -3,10 +3,5 @@ entity OrderLine {
     quantity: Int
     note: Option<String>
 
-    status: state {
-        start Open {
-        }
-        Picked {
-        }
-    }
+    status: OrderLineStatus
 }

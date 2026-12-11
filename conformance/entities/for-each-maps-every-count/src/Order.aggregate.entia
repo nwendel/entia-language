@@ -2,14 +2,8 @@ aggregate Order {
     identity key: String
     lines: List<OrderLine>
 
-    lifecycle: state {
-        start Draft {}
-        Confirmed {}
-    }
-    fulfillment: state {
-        start Pending {}
-        Shipped {}
-    }
+    lifecycle: OrderLifecycle
+    fulfillment: OrderFulfillment
 
     invariants {
         closedOut: fulfillment is Shipped implies no lines.status is Open or Picked

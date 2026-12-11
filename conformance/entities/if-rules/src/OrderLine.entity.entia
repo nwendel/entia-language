@@ -2,10 +2,5 @@ entity OrderLine {
     identity lineId: String
     quantity: Int
 
-    status: state {
-        start Open {}
-        Picked {}
-        Shipped {}
-        Cancelled {}
-    }
+    status: OrderLineStatus
 }

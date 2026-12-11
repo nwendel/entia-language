@@ -1,0 +1,5 @@
+state RefundStatus {
+    start Requested {}
+    Succeeded { pspReference: String, at: Instant }
+    Failed { error: String, at: Instant }
+}

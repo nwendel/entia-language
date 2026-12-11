@@ -227,6 +227,7 @@ fn declared_in(
             DeclKind::Shape => "shape",
             DeclKind::Aggregate => "aggregate",
             DeclKind::Entity => "entity",
+            DeclKind::State => "state",
         };
         return Some((target(concept, &name.text, None), Vec::new()));
     }

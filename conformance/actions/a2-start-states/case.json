@@ -9,12 +9,6 @@
   "verdict": "rejected",
   "diagnostics": [
     {
-      "code": "E0290",
-      "file": "Order.aggregate.entia",
-      "line": 14,
-      "column": 5
-    },
-    {
       "code": "E0291",
       "file": "Order.create.constructor.entia",
       "line": 5,
@@ -22,9 +16,15 @@
     },
     {
       "code": "E0900",
-      "file": "OrderLine.entity.entia",
-      "line": 7,
-      "column": 9
+      "file": "OrderLineStatus.state.entia",
+      "line": 4,
+      "column": 5
+    },
+    {
+      "code": "E0290",
+      "file": "OrderPayment.state.entia",
+      "line": 1,
+      "column": 7
     }
   ]
 }

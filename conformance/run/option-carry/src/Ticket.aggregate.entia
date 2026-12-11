@@ -2,10 +2,5 @@ aggregate Ticket {
     identity key: String
     title: String
 
-    phase: state {
-        start Draft {}
-        Confirmed { at: Instant, weight: Int }
-        Paused { at: Option<Instant>, weight: Int }
-        Closed { reason: String, at: Option<Instant>, weight: Option<Int> }
-    }
+    phase: TicketPhase
 }

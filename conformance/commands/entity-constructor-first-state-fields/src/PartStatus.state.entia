@@ -1,0 +1,4 @@
+state PartStatus {
+    start Checked { by: String }
+    Used {}
+}

@@ -744,9 +744,11 @@ impl<'a> Checker<'a> {
     fn keys(&mut self, path: &str, decl: &Decl) {
         let line = decl.kind == DeclKind::Entity;
         let keyed = line || decl.kind == DeclKind::Aggregate;
+        // A `state` declaration's fields are checked in its own file.
         let state_fields = decl
             .dimensions
             .iter()
+            .filter(|d| d.from.is_none())
             .flat_map(|d| &d.states)
             .flat_map(|s| &s.fields);
         let mut misplaced: Vec<Span> = state_fields.filter_map(|f| f.identity).collect();
@@ -932,8 +934,18 @@ impl<'a> Checker<'a> {
             self.choice(path, decl);
         }
         for dimension in &decl.dimensions {
-            self.dimension(path, dimension, aggregate);
-            self.start_states(path, dimension, decl.kind == DeclKind::Entity);
+            // A `state` declaration's states are checked in its own file
+            // (SPEC.md §7.1).
+            match &dimension.from {
+                None => {
+                    self.dimension(path, dimension, aggregate);
+                    self.start_states(path, dimension);
+                }
+                Some(from) if decl.kind == DeclKind::Entity => {
+                    self.entity_start_states(from, dimension)
+                }
+                Some(_) => {}
+            }
         }
 
         let dimensions: HashMap<&str, &Dimension> = decl
@@ -1005,7 +1017,7 @@ impl<'a> Checker<'a> {
 
     /// Every dimension marks the states it may start in with `start`
     /// (SPEC.md §7.1); an entity only its first state, for now (§9).
-    fn start_states(&mut self, path: &str, dimension: &Dimension, entity: bool) {
+    fn start_states(&mut self, path: &str, dimension: &Dimension) {
         if dimension.states.is_empty() || dimension.has_broken_states {
             return;
         }
@@ -1025,23 +1037,26 @@ impl<'a> Checker<'a> {
                 .with_expected(format!("start {first}")),
             );
         }
-        if entity {
-            for state in dimension.states.iter().skip(1) {
-                if let Some(span) = state.start {
-                    self.report(
-                        Diagnostic::new(
-                            Code::NotYetSupported,
-                            path,
-                            span,
-                            format!(
-                                "an entity starts in the first state of a dimension for now; \
-                                 only `{}` may be `start`",
-                                dimension.states[0].name.text
-                            ),
-                        )
-                        .with_found("start state of an entity"),
-                    );
-                }
+    }
+
+    /// An entity starts in the first state of each dimension, for now
+    /// (SPEC.md §7.1, §9): reported in the `state` declaration's file.
+    fn entity_start_states(&mut self, path: &str, dimension: &Dimension) {
+        for state in dimension.states.iter().skip(1) {
+            if let Some(span) = state.start {
+                self.report(
+                    Diagnostic::new(
+                        Code::NotYetSupported,
+                        path,
+                        span,
+                        format!(
+                            "an entity starts in the first state of a dimension for now; \
+                             only `{}` may be `start`",
+                            dimension.states[0].name.text
+                        ),
+                    )
+                    .with_found("start state of an entity"),
+                );
             }
         }
     }
@@ -1246,6 +1261,27 @@ impl<'a> Checker<'a> {
                     .with_expected("a built-in type, value, entity, or aggregate")
                     .with_found(name.text.clone())
                     .with_fix(fix),
+                );
+            }
+            // A `state` is the type of a dimension only (SPEC.md §7.1).
+            Some(_)
+                if self
+                    .declared
+                    .get(name.text.as_str())
+                    .is_some_and(|d| d.kind == DeclKind::State) =>
+            {
+                self.report(
+                    Diagnostic::new(
+                        Code::MisplacedState,
+                        path,
+                        name.span,
+                        format!(
+                            "`{}` is a `state`: only a dimension of an aggregate or an entity \
+                             has it as its type",
+                            name.text
+                        ),
+                    )
+                    .with_found(name.text.clone()),
                 );
             }
             // Only a constructor's `return` writes it so far (SPEC.md

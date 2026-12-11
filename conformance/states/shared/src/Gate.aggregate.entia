@@ -1,0 +1,4 @@
+aggregate Gate {
+    identity key: String
+    latch: Lock
+}

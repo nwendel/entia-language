@@ -627,7 +627,12 @@ impl<'a> Checker<'a> {
                     });
                 }
                 let kind = declared.kind;
+                // Only a dimension has a `state` as its type (SPEC.md §7.1).
+                if kind == DeclKind::State {
+                    return None;
+                }
                 plain(match kind {
+                    DeclKind::State => unreachable!(),
                     DeclKind::Value | DeclKind::Shape => Ty::ValueRef(name.to_string()),
                     DeclKind::Entity => Ty::EntityRef(name.to_string()),
                     // A reference holds the identity of its aggregate: the

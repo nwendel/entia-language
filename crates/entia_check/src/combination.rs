@@ -8,7 +8,7 @@
 
 use crate::File;
 use entia_diagnostics::{Code, Diagnostic, Span};
-use entia_syntax::ast::{Decl, DeclKind, Field, Name, SourceFile, TypeRef};
+use entia_syntax::ast::{Decl, DeclKind, Dimension, Field, Name, SourceFile, TypeRef};
 use std::collections::HashMap;
 
 /// The built-in types without fields that can be a side.
@@ -83,6 +83,9 @@ pub(crate) fn expand(files: &[File<'_>]) -> Expanded {
         .map(|file| {
             let decl = file.syntax.decl.as_ref()?;
             let name = decl.name.as_ref()?;
+            if let Some(syntax) = dimensions(&expander.values, file) {
+                return Some(syntax);
+            }
             if decl.kind != DeclKind::Value || decl.sides.is_empty() || decl.expanded {
                 return None;
             }
@@ -108,6 +111,47 @@ pub(crate) fn expand(files: &[File<'_>]) -> Expanded {
         syntax,
         out: expander.out,
     }
+}
+
+/// A copy of `file` whose fields typed by a `state` declaration are its
+/// state dimensions (SPEC.md §7.1), in the order written; `None` when it
+/// has none.
+fn dimensions(declared: &HashMap<&str, (&str, &Decl)>, file: &File<'_>) -> Option<SourceFile> {
+    let decl = file.syntax.decl.as_ref()?;
+    if decl.kind == DeclKind::State {
+        return None;
+    }
+    let state_of = |f: &Field| {
+        f.ty.args
+            .is_none()
+            .then(|| declared.get(f.ty.name.text.as_str()))
+            .flatten()
+            .filter(|(_, d)| d.kind == DeclKind::State)
+    };
+    if !decl.fields.iter().any(|f| state_of(f).is_some()) {
+        return None;
+    }
+    let mut syntax = file.syntax.clone();
+    let copy = syntax.decl.as_mut().expect("a declaration");
+    let mut dimensions = Vec::new();
+    copy.fields.retain(|f| match state_of(f) {
+        Some((path, state)) => {
+            let mut dimension = state.dimensions.first().cloned().unwrap_or(Dimension {
+                name: f.name.clone(),
+                states: Vec::new(),
+                has_broken_states: true,
+                from: None,
+            });
+            dimension.name = f.name.clone();
+            dimension.from = Some(path.to_string());
+            dimensions.push(dimension);
+            false
+        }
+        None => true,
+    });
+    dimensions.append(&mut copy.dimensions);
+    copy.dimensions = dimensions;
+    Some(syntax)
 }
 
 impl<'f> Expander<'f> {
@@ -261,6 +305,7 @@ impl<'f> Expander<'f> {
             DeclKind::Shape => return Side::Invalid("a shape".to_string()),
             DeclKind::Entity => return Side::Invalid("an entity".to_string()),
             DeclKind::Aggregate => return Side::Invalid("an aggregate".to_string()),
+            DeclKind::State => return Side::Invalid("a state".to_string()),
         }
         if !decl.cases.is_empty() {
             return Side::Invalid("a choice".to_string());

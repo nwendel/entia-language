@@ -5,15 +5,8 @@ aggregate Order {
     tags: List<String>
     lines: List<OrderLine>
 
-    lifecycle: state {
-        start Draft {}
-        Confirmed { confirmedAt: Instant }
-        Cancelled { reason: String }
-    }
-    fulfillment: state {
-        start Pending {}
-        Shipped {}
-    }
+    lifecycle: OrderLifecycle
+    fulfillment: OrderFulfillment
 
     invariants {
         shippedMeansLinesDone: fulfillment is Shipped implies all lines.status is Shipped or Cancelled

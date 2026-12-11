@@ -2,10 +2,7 @@ entity OrderLine {
     identity lineId: String
     parts: List<Part>
 
-    status: state {
-        start Open {}
-        Shipped {}
-    }
+    status: OrderLineStatus
 
     invariants {
         known: status is Open or Shipped

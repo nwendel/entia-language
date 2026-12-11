@@ -1,0 +1,6 @@
+state OrderLifecycle {
+    start Draft {
+    }
+    start Placed {
+    }
+}

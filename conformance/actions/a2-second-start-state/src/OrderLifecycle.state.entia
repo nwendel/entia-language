@@ -1,0 +1,9 @@
+state OrderLifecycle {
+    start Draft {
+    }
+    start Imported {
+        source: String
+    }
+    Confirmed {
+    }
+}

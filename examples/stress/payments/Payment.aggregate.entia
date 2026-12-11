@@ -8,14 +8,7 @@ aggregate Payment {
 
     refunds: List<Refund> // owned lines (SPEC 7.14)
 
-    status: state {
-        start Pending {}
-        Authorized { pspReference: String, expiresAt: Instant }
-        Declined { code: String }
-        Captured { pspReference: String, capturedAt: Instant }
-        Voided { at: Instant }
-        Expired {}
-    }
+    status: PaymentStatus
 
     invariants {
         refundsOnlyWhenCaptured: any refunds.status is Requested or Succeeded or Failed implies status is Captured

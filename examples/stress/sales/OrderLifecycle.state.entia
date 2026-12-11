@@ -1,0 +1,7 @@
+state OrderLifecycle {
+    start Draft {}
+    Placed { placedAt: Instant }
+    Confirmed { placedAt: Instant, confirmedAt: Instant }
+    Completed { placedAt: Instant, completedAt: Instant }
+    Cancelled { reason: CancelReason, cancelledAt: Instant }
+}

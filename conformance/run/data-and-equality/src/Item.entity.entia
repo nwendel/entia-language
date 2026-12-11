@@ -3,9 +3,5 @@ entity Item {
     price: Money
     note: Option<String>
 
-    status: state {
-        start Open {}
-        Held { reason: String }
-        Done { reason: String }
-    }
+    status: ItemStatus
 }

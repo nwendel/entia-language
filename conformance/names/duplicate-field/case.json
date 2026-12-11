@@ -14,9 +14,9 @@
     },
     {
       "code": "E0202",
-      "file": "Person.aggregate.entia",
-      "line": 7,
-      "column": 31
+      "file": "PersonMembership.state.entia",
+      "line": 3,
+      "column": 27
     }
   ]
 }

@@ -1,7 +1,7 @@
 aggregate Order {
     identity key: String
     in commerce
-    lifecycle: state { start Draft {}, Placed {} }
+    lifecycle: OrderLifecycle
     audit full
     total: Mony
 }
