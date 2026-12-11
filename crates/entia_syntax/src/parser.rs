@@ -1687,7 +1687,7 @@ fn aggregate_member(p: &mut Parser<'_>) -> SyntaxKind {
 }
 
 fn field_member(p: &mut Parser<'_>) -> SyntaxKind {
-    if p.peek_kind().is_some_and(is_name) {
+    if p.peek_kind().is_some_and(is_name) || p.at_keyword(Keyword::Unique) {
         field(p)
     } else {
         p.error_unexpected("a field `name: Type`");
