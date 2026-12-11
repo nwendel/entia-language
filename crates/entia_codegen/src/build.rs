@@ -37,7 +37,7 @@ mod stores;
 
 /// The functions a module may import (SPEC.md §7.26.6, §7.28.7), in this
 /// order: module, name, parameters, results.
-const IMPORTS: [(&str, &str, &[ValType], &[ValType]); 23] = [
+const IMPORTS: [(&str, &str, &[ValType], &[ValType]); 25] = [
     ("Console", "write", &[ValType::I32], &[]),
     ("Console", "prompt", &[ValType::I32], &[]),
     ("Console", "read", &[], &[ValType::I32]),
@@ -63,6 +63,10 @@ const IMPORTS: [(&str, &str, &[ValType], &[ValType]); 23] = [
     ("entia", "id", &[], &[ValType::I64]),
     ("entia", "reference", &[ValType::I32], &[ValType::I64]),
     ("entia", "broken", &[], &[]),
+    // The `commit` of an effect that has one (SPEC.md §7.32.2), run when a
+    // command that uses it ends well.
+    ("FileDb", "commit", &[], &[]),
+    ("MemoryDb", "commit", &[], &[]),
 ];
 const WRITE: usize = 0;
 const PROMPT: usize = 1;
@@ -333,6 +337,10 @@ struct Gen<'p> {
     command_stores: Vec<String>,
     /// The function that copies text in from memory, once made.
     mem_in: Option<u32>,
+    /// The array type of the texts of deferred `Console.write` calls,
+    /// once a command defers one (SPEC.md §7.32.3); the global that holds
+    /// them follows the depth global.
+    deferred: Option<u32>,
     /// The function that reads a text as an `Int`, once made.
     parse_int: Option<u32>,
     /// Per refinement rule (by its index among the invariants) the
@@ -362,6 +370,7 @@ pub fn compile(program: &Program) -> Vec<u8> {
         stored_flags: Vec::new(),
         command_stores: Vec::new(),
         mem_in: None,
+        deferred: None,
         parse_int: None,
         rules: HashMap::new(),
     };
@@ -2111,6 +2120,22 @@ impl Gen<'_> {
         self.overflow() + 1
     }
 
+    /// The global that holds the texts of the deferred calls of the run
+    /// (SPEC.md §7.32.3).
+    fn deferred_global(&self) -> u32 {
+        self.depth() + 1
+    }
+
+    /// The array type of the deferred texts, made on first use.
+    fn deferred_array(&mut self) -> u32 {
+        if let Some(array) = self.deferred {
+            return array;
+        }
+        let array = self.array_of(rf(BYTES));
+        self.deferred = Some(array);
+        array
+    }
+
     /// A value of type `ty`: what a function returns after a failure,
     /// where nothing reads it.
     fn placeholder(&self, ty: &Ty) -> Expr {
@@ -2227,6 +2252,24 @@ impl Gen<'_> {
                 }
                 FnStmt::Ask { slot, question } => {
                     self.ask(f, function, lets, *slot, question);
+                }
+                // The text is computed here and kept; it is written after
+                // the command ended well (SPEC.md §7.32.3).
+                FnStmt::Defer(call) => {
+                    let FnStmt::Write(text) = &**call else {
+                        unreachable!("only `Console.write` is deferred (SPEC.md §7.32.3)");
+                    };
+                    let array = self.deferred_array();
+                    let t = f.local(rf(BYTES));
+                    let list = f.local(rf(array));
+                    self.expr(f, function, lets, text);
+                    f.set(t);
+                    self.unless_failed(f, function, lets);
+                    f.ops([I::GlobalGet(self.deferred_global()), I::RefAsNonNull]);
+                    f.set(list);
+                    let new = Self::with(f, array, list, t);
+                    f.get(new);
+                    f.op(I::GlobalSet(self.deferred_global()));
                 }
                 // Aggregates and stores (SPEC.md §7.28).
                 FnStmt::Create { .. }
@@ -3012,6 +3055,7 @@ impl Gen<'_> {
             sites: Vec::new(),
             let_types: Vec::new(),
             body: vec![FnStmt::Return(invariant.expr.clone())],
+            commits: Vec::new(),
             refined: Default::default(),
         };
         let index = self.funcs.len() as u32;
@@ -3165,6 +3209,18 @@ impl Gen<'_> {
         f.ops([I::RefNull(heap(BUF)), I::GlobalSet(FAIL)]);
         f.ops([I::I32Const(0), I::GlobalSet(self.overflow())]);
         f.ops([I::I32Const(1), I::GlobalSet(self.depth())]);
+        // Nothing is deferred yet (SPEC.md §7.32.3).
+        let defers = defers(&command.body);
+        if defers {
+            let array = self.deferred_array();
+            f.ops([
+                I::ArrayNewFixed {
+                    array_type_index: array,
+                    array_size: 0,
+                },
+                I::GlobalSet(self.deferred_global()),
+            ]);
+        }
         f.ops([I::Call(rt::BUF_NEW), I::LocalSet(broken)]);
         let failure = |g: &mut Self, f: &mut Fb, head: String| {
             f.ops([I::Call(rt::BUF_NEW), I::LocalSet(out)]);
@@ -3236,14 +3292,47 @@ impl Gen<'_> {
             f.get(*value);
         }
         f.ops([I::Call(inner), I::Drop, I::End]);
+        // The command ended well: the commits of its effects that have
+        // one, in the order of its `uses` block, then its deferred calls,
+        // in the order they were met (SPEC.md §7.32.2, §7.32.3).
         f.ops([
             I::GlobalGet(self.overflow()),
             I::I32Eqz,
             I::If(BlockType::Empty),
-            I::I32Const(0),
-            I::Return,
-            I::End,
         ]);
+        for effect in &command.commits {
+            let k = IMPORTS
+                .iter()
+                .position(|(module, name, ..)| module == effect && *name == "commit")
+                .expect("the compiler provides the commit of an effect that has one");
+            f.op(self.import(k));
+        }
+        if defers {
+            let array = self.deferred_array();
+            let list = f.local(rf(array));
+            let i = f.local(ValType::I32);
+            f.ops([I::GlobalGet(self.deferred_global()), I::RefAsNonNull]);
+            f.set(list);
+            f.ops([I::I32Const(0), I::LocalSet(i)]);
+            f.ops([I::Block(BlockType::Empty), I::Loop(BlockType::Empty)]);
+            f.ops([I::LocalGet(i)]);
+            f.get(list);
+            f.ops([I::ArrayLen, I::I32GeU, I::BrIf(1)]);
+            f.get(list);
+            f.ops([I::LocalGet(i), I::ArrayGet(array), I::RefAsNonNull]);
+            self.text_out(&mut f);
+            f.op(self.import(WRITE));
+            f.ops([
+                I::LocalGet(i),
+                I::I32Const(1),
+                I::I32Add,
+                I::LocalSet(i),
+                I::Br(0),
+                I::End,
+                I::End,
+            ]);
+        }
+        f.ops([I::I32Const(0), I::Return, I::End]);
         // A failure of an action or a store: its JSON is in `FAIL`
         // (SPEC.md §7.28.7).
         f.ops([
@@ -3407,6 +3496,17 @@ impl Gen<'_> {
                 &ConstExpr::i32_const(0),
             );
         }
+        // The deferred texts (SPEC.md §7.32.3).
+        if let Some(array) = self.deferred {
+            globals.global(
+                GlobalType {
+                    val_type: nullable(rf(array)),
+                    mutable: true,
+                    shared: false,
+                },
+                &ConstExpr::ref_null(heap(array)),
+            );
+        }
         module.section(&globals);
 
         let mut export = ExportSection::new();
@@ -3448,6 +3548,19 @@ impl Gen<'_> {
 
 /// The name of a case of a choice in JSON (SPEC.md §7.29.6): the name of
 /// its value, or of its built-in type.
+/// Whether a body defers a call (SPEC.md §7.32.3).
+fn defers(body: &[FnStmt]) -> bool {
+    body.iter().any(|statement| match statement {
+        FnStmt::Defer(_) => true,
+        FnStmt::If {
+            then, otherwise, ..
+        } => defers(then) || defers(otherwise),
+        FnStmt::For { body, .. } | FnStmt::ForList { body, .. } => defers(body),
+        FnStmt::Match { arms, .. } => arms.iter().any(|arm| defers(arm)),
+        _ => false,
+    })
+}
+
 fn case_name(ty: &Ty) -> String {
     match ty {
         Ty::ValueRef(name) => name.clone(),

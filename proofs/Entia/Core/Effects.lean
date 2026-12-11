@@ -16,7 +16,8 @@ in the failure `BrokenInvariant` (§7.26.6).
 The semantics is written once, for any monad `m` that provides the
 operations (`Console`): the reference executor (`Main.lean`) runs it in
 `IO`, against a real terminal, and the theorems below are about `World`, a
-model of the terminal: the lines still to read and every event so far.
+model of the terminal: the lines still to read, every event so far, and the
+texts of deferred writes kept so far.
 
 What is proved:
 
@@ -28,12 +29,16 @@ What is proved:
   does (`Entia.Run.evalBlock`) and touches nothing outside: no event;
 - `functions_pure`: functions have no effects (by construction: `eval` and
   `evalBlock` get no `Console`; the theorem states it for the record);
-- `boundary_*`: what reading the arguments gives.
+- `boundary_*`: what reading the arguments gives;
+- `later_keeps`, `finish_writes`, `run_deferred`: `defer Console.write`
+  (SPEC §7.32.3, K1) writes nothing at the `defer`, keeps its text, and the
+  kept texts are written after the body only when it ended well, in order;
+  `run_effects` covers the deferred writes too.
 
 TRUSTED DEFINITIONS: `Console`, `endOfInput`, `CFlow`, `cmdIterate`,
 `cmdBlock`, `Param`, `readArg`, `boundary`, `runCommand`, `Event`,
 `Event.effect`, `World`, `worldConsole`, `Block.effects`. They are the
-meaning of §7.26 and §7.27; review them like spec text.
+meaning of §7.26, §7.27 and §7.32.3; review them like spec text.
 -/
 
 namespace Entia.Effects
@@ -49,6 +54,14 @@ structure Console (m : Type → Type) where
   /-- Writes the question and a space, and reads one line without its line
   break; `none` when no line is left. -/
   ask : String → m (Option String)
+  /-- Keeps the text of a deferred `Console.write` (SPEC §7.32.3): nothing
+  is written yet. -/
+  later : String → m Unit
+  /-- The command ended well: writes the kept texts, each with a line
+  break, in the order they were kept (SPEC §7.32.3). A command with
+  effects in the run form has no effect with a `commit` block (stores are
+  not in it, §7.28.8), so nothing commits before. -/
+  finish : m Unit
 
 /-- No line left for `Console.ask` (SPEC §7.26.5). -/
 def endOfInput : Failure := ⟨"EndOfInput", []⟩
@@ -94,6 +107,12 @@ def cmdBlock (console : Console m) (call : Nat → List Value → Except Failure
       match ← liftM (console.ask q) with
       | .some line => cmdBlock console call params (setSlot lets k (.text line)) rest
       | .none => throw endOfInput
+    | _ => throw stuck
+  | lets, .deferWrite e rest => do
+    match ← lift (eval call params lets e) with
+    | .text s =>
+      liftM (console.later s)
+      cmdBlock console call params lets rest
     | _ => throw stuck
   | lets, .letS k e rest => do
     let v ← lift (eval call params lets e)
@@ -215,7 +234,10 @@ def runCommand {m : Type → Type} [Monad m] (console : Console m) (fns : List R
   | .ok (_, broken@(_ :: _)) => pure (.broken broken)
   | .ok (values, []) =>
     match ← (cmdBlock console call values [] c.body).run with
-    | .ok _ => pure .ended
+    | .ok _ => do
+      -- The deferred calls run once the body ended well (SPEC §7.32.3).
+      console.finish
+      pure .ended
     | .error f => pure (.failed f)
 
 /-! ## A model of the terminal -/
@@ -231,10 +253,12 @@ inductive Event where
 def Event.effect : Event → String
   | _ => "Console"
 
-/-- The terminal: the lines still to read, and every event so far. -/
+/-- The terminal: the lines still to read, every event so far, and the
+texts of the deferred writes kept so far. -/
 structure World where
   input : List String
   events : List Event
+  later : List String := []
 
 /-- The operations of `Console` on the model. -/
 def worldConsole : Console (StateM World) where
@@ -242,13 +266,18 @@ def worldConsole : Console (StateM World) where
   ask q := fun w =>
     match w.input with
     | [] => (none, { w with events := w.events ++ [Event.prompt q] })
-    | line :: rest => (some line, { input := rest, events := w.events ++ [Event.prompt q, Event.read line] })
+    | line :: rest =>
+      (some line, { w with input := rest, events := w.events ++ [Event.prompt q, Event.read line] })
+  later s := fun w => ((), { w with later := w.later ++ [s] })
+  finish := fun w =>
+    ((), { w with events := w.events ++ w.later.map Event.write, later := [] })
 
 /-- The effects whose operations a block calls. -/
 def _root_.Entia.Run.Block.effects : Block → List String
   | .done | .stop | .ret _ => []
   | .write _ rest => "Console" :: rest.effects
   | .ask _ _ rest => "Console" :: rest.effects
+  | .deferWrite _ rest => "Console" :: rest.effects
   | .letS _ _ rest => rest.effects
   | .ifS _ thn els rest => thn.effects ++ els.effects ++ rest.effects
   | .loop _ _ _ body rest => body.effects ++ rest.effects
@@ -262,18 +291,29 @@ abbrev runIn {α : Type} (x : ExceptT Failure (StateM World) α) (w : World) :
 
 /-- `Console.ask` with a line left: the question and the line are the
 events, and the line is the answer (SPEC §7.27.1). -/
-theorem ask_reads (q line : String) (rest : List String) (events : List Event) :
-    (worldConsole.ask q).run ⟨line :: rest, events⟩ =
-      (some line, ⟨rest, events ++ [.prompt q, .read line]⟩) := rfl
+theorem ask_reads (q line : String) (rest later : List String) (events : List Event) :
+    (worldConsole.ask q).run ⟨line :: rest, events, later⟩ =
+      (some line, ⟨rest, events ++ [.prompt q, .read line], later⟩) := rfl
 
 /-- `Console.ask` with no line left: nothing is read (the run then fails
 with `EndOfInput`, `ask_end`). -/
-theorem ask_none (q : String) (events : List Event) :
-    (worldConsole.ask q).run ⟨[], events⟩ = (none, ⟨[], events ++ [.prompt q]⟩) := rfl
+theorem ask_none (q : String) (later : List String) (events : List Event) :
+    (worldConsole.ask q).run ⟨[], events, later⟩ = (none, ⟨[], events ++ [.prompt q], later⟩) := rfl
 
 /-- `Console.write` adds the text as an event. -/
 theorem write_writes (s : String) (w : World) :
     (worldConsole.write s).run w = ((), { w with events := w.events ++ [.write s] }) := rfl
+
+/-- A deferred `Console.write` writes nothing yet: its text, computed at
+the `defer`, is kept after the ones kept before (SPEC §7.32.3). -/
+theorem later_keeps (s : String) (w : World) :
+    (worldConsole.later s).run w = ((), { w with later := w.later ++ [s] }) := rfl
+
+/-- When the command ended well, the kept texts are written, in the order
+they were kept, after everything the body wrote (SPEC §7.32.3). -/
+theorem finish_writes (w : World) :
+    worldConsole.finish.run w =
+      ((), { w with events := w.events ++ w.later.map Event.write, later := [] }) := rfl
 
 /-- Functions have no effects: the value of an expression and the run of a
 function's block are computed from the parameters and the let slots alone,
@@ -289,23 +329,30 @@ theorem functions_pure (call : Nat → List Value → Except Failure Value) (par
 def Allowed (uses : List String) (new : List Event) : Prop := ∀ e ∈ new, e.effect ∈ uses
 
 /-- What a step of a run does to the world: it only adds events, of
-effects in `uses`; it may read lines. -/
+effects in `uses`; it may read lines; it keeps deferred texts only when
+`Console` is in `uses` (their writes are `Console`'s). -/
 def Extends (uses : List String) (w w' : World) : Prop :=
-  ∃ new, w'.events = w.events ++ new ∧ Allowed uses new
+  ∃ new, w'.events = w.events ++ new ∧ Allowed uses new ∧
+    (w'.later = w.later ∨ "Console" ∈ uses)
 
 theorem Extends.refl (uses : List String) (w : World) : Extends uses w w :=
-  ⟨[], by simp, by simp [Allowed]⟩
+  ⟨[], by simp, by simp [Allowed], Or.inl rfl⟩
 
 theorem Extends.trans {uses : List String} {w₁ w₂ w₃ : World}
     (h₁ : Extends uses w₁ w₂) (h₂ : Extends uses w₂ w₃) : Extends uses w₁ w₃ := by
-  obtain ⟨n₁, e₁, a₁⟩ := h₁
-  obtain ⟨n₂, e₂, a₂⟩ := h₂
-  refine ⟨n₁ ++ n₂, by simp [e₂, e₁], ?_⟩
-  intro e he
-  simp only [List.mem_append] at he
-  rcases he with he | he
-  · exact a₁ e he
-  · exact a₂ e he
+  obtain ⟨n₁, e₁, a₁, l₁⟩ := h₁
+  obtain ⟨n₂, e₂, a₂, l₂⟩ := h₂
+  refine ⟨n₁ ++ n₂, by simp [e₂, e₁], ?_, ?_⟩
+  · intro e he
+    simp only [List.mem_append] at he
+    rcases he with he | he
+    · exact a₁ e he
+    · exact a₂ e he
+  · rcases l₂ with l₂ | l₂
+    · rcases l₁ with l₁ | l₁
+      · exact Or.inl (l₂.trans l₁)
+      · exact Or.inr l₁
+    · exact Or.inr l₂
 
 /-- A computation that only extends the world with allowed events. -/
 def Sound {α : Type} (uses : List String) (x : ExceptT Failure (StateM World) α) : Prop :=
@@ -347,9 +394,9 @@ theorem sound_bind {α β : Type} (uses : List String) (x : ExceptT Failure (Sta
 (SPEC §7.26.5), after the question was written. -/
 theorem ask_end (call : Nat → List Value → Except Failure Value) (params lets : List Value)
     (k : Nat) (e : Expr) (rest : Block) (q : String) (events : List Event)
-    (he : eval call params lets e = .ok (.text q)) :
-    runIn (cmdBlock worldConsole call params lets (.ask k e rest)) ⟨[], events⟩ =
-      (.error endOfInput, ⟨[], events ++ [.prompt q]⟩) := by
+    (later : List String) (he : eval call params lets e = .ok (.text q)) :
+    runIn (cmdBlock worldConsole call params lets (.ask k e rest)) ⟨[], events, later⟩ =
+      (.error endOfInput, ⟨[], events ++ [.prompt q], later⟩) := by
   simp only [cmdBlock, bind_run]
   simp only [runIn, lift, he, ExceptT.run, ExceptT.mk, pure, StateT.run, liftM,
     monadLift, MonadLift.monadLift, ExceptT.lift, bind, Functor.map, worldConsole]
@@ -358,11 +405,18 @@ theorem ask_end (call : Nat → List Value → Except Failure Value) (params let
 theorem sound_write (uses : List String) (s : String) (h : "Console" ∈ uses) :
     Sound uses (liftM (worldConsole.write s) : ExceptT Failure (StateM World) Unit) := by
   intro w
-  refine ⟨[.write s], rfl, ?_⟩
+  refine ⟨[.write s], rfl, ?_, Or.inl rfl⟩
   intro e he
   simp at he
   subst he
   exact h
+
+theorem sound_later (uses : List String) (s : String) (h : "Console" ∈ uses) :
+    Sound uses (liftM (worldConsole.later s) : ExceptT Failure (StateM World) Unit) := by
+  intro w
+  refine ⟨[], ?_, by simp [Allowed], Or.inr h⟩
+  rw [List.append_nil]
+  rfl
 
 theorem sound_ask (uses : List String) (q : String) (h : "Console" ∈ uses) :
     Sound uses (liftM (worldConsole.ask q) : ExceptT Failure (StateM World) (Option String)) := by
@@ -370,10 +424,10 @@ theorem sound_ask (uses : List String) (q : String) (h : "Console" ∈ uses) :
   obtain ⟨input, events⟩ := w
   cases input with
   | nil =>
-    refine ⟨[.prompt q], rfl, ?_⟩
+    refine ⟨[.prompt q], rfl, ?_, Or.inl rfl⟩
     intro e he; simp at he; subst he; exact h
   | cons line rest =>
-    refine ⟨[.prompt q, .read line], rfl, ?_⟩
+    refine ⟨[.prompt q, .read line], rfl, ?_, Or.inl rfl⟩
     intro e he; simp at he; rcases he with rfl | rfl <;> exact h
 
 theorem sound_iterate (uses : List String)
@@ -428,6 +482,16 @@ theorem block_effects (uses : List String) (call : Nat → List Value → Except
       · exact hrest _
       · exact sound_throw uses _
     · exact sound_throw uses _
+  | deferWrite e rest ih =>
+    intro h lets
+    have hc : "Console" ∈ uses := h _ (by simp [Block.effects])
+    have hrest := ih (fun x hx => h x (by simp [Block.effects, hx]))
+    simp only [cmdBlock]
+    apply sound_bind uses _ _ (sound_lift uses _)
+    intro v
+    split
+    · exact sound_bind uses _ _ (sound_later uses _ hc) (fun _ => hrest lets)
+    · exact sound_throw uses _
   | letS k e rest ih =>
     intro h lets
     simp only [cmdBlock]
@@ -467,30 +531,59 @@ theorem block_effects (uses : List String) (call : Nat → List Value → Except
       | next l => exact hr l
     · exact sound_throw uses _
 
+/-- What a whole run does to the world, from the run of its body: when the
+body ended well the kept texts are written after it, and when it failed
+nothing more happens: no deferred write (SPEC §7.32.3). -/
+theorem run_deferred (fns : List RFunction) (c : ECommand) (args : List String)
+    (values : List Value) (w : World)
+    (hb : boundary (callFn fns (callDepth - 1)) c.params args = .ok (values, [])) :
+    ((runCommand worldConsole fns c args).run w).2 =
+      match runIn (cmdBlock worldConsole (callFn fns (callDepth - 1)) values [] c.body) w with
+      | (.ok _, w') => { w' with events := w'.events ++ w'.later.map Event.write, later := [] }
+      | (.error _, w') => w' := by
+  unfold runCommand
+  simp only [hb, runIn]
+  simp only [bind, StateT.bind, StateT.run]
+  rcases (cmdBlock worldConsole (callFn fns (callDepth - 1)) values [] c.body).run w
+    with ⟨r, w'⟩
+  cases r <;> rfl
+
 /-- **Effect soundness** for a whole run: when every operation the body of
 a command calls is of an effect its `uses` block names (the checker's
-`E0276`), every event of the run is of such an effect. -/
+`E0276`), every event of the run is of such an effect, the deferred
+writes included. The run starts with no text kept. -/
 theorem run_effects (fns : List RFunction) (c : ECommand) (args : List String)
-    (h : ∀ x ∈ c.body.effects, x ∈ c.uses) (w : World) :
+    (h : ∀ x ∈ c.body.effects, x ∈ c.uses) (w : World) (hw : w.later = []) :
     ∃ new, ((runCommand worldConsole fns c args).run w).2.events = w.events ++ new ∧
       ∀ e ∈ new, e.effect ∈ c.uses := by
-  unfold runCommand
-  dsimp only
-  generalize boundary (callFn fns (callDepth - 1)) c.params args = read
-  rcases read with f | ⟨values, broken⟩
-  · exact ⟨[], by simp [pure, StateT.pure, StateT.run], by simp⟩
+  rcases hread : boundary (callFn fns (callDepth - 1)) c.params args with f | ⟨values, broken⟩
+  · refine ⟨[], ?_, by simp⟩
+    unfold runCommand
+    simp [hread, pure, StateT.pure, StateT.run]
   cases broken with
-  | cons b bs => exact ⟨[], by simp [pure, StateT.pure, StateT.run], by simp⟩
+  | cons b bs =>
+    refine ⟨[], ?_, by simp⟩
+    unfold runCommand
+    simp [hread, pure, StateT.pure, StateT.run]
   | nil =>
+    rw [run_deferred fns c args values w hread]
     have hs := block_effects c.uses (callFn fns (callDepth - 1)) values c.body h [] w
-    simp only [runIn] at hs
-    obtain ⟨new, he, ha⟩ := hs
-    refine ⟨new, ?_, ha⟩
-    simp only [bind, StateT.bind, StateT.run] at he ⊢
-    rcases hx : (cmdBlock worldConsole (callFn fns (callDepth - 1)) values [] c.body).run w
+    rcases hx : runIn (cmdBlock worldConsole (callFn fns (callDepth - 1)) values [] c.body) w
       with ⟨r, w'⟩
-    rw [hx] at he
-    cases r <;> simpa [pure, StateT.pure] using he
+    rw [hx] at hs
+    obtain ⟨new, he, ha, hl⟩ := hs
+    simp only at he hl
+    cases r with
+    | error f => exact ⟨new, he, ha⟩
+    | ok flow =>
+      refine ⟨new ++ w'.later.map Event.write, by simp [he], ?_⟩
+      intro e hm
+      simp only [List.mem_append, List.mem_map] at hm
+      rcases hm with hm | ⟨s, hs, rfl⟩
+      · exact ha e hm
+      · rcases hl with hl | hl
+        · rw [hl, hw] at hs; simp at hs
+        · exact hl
 
 /-! ### A body without operations -/
 

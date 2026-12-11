@@ -1,0 +1,13 @@
+{
+  "milestone": "K1",
+  "spec": ["7.32.1", "7.32.3", "7.26.4"],
+  "description": "`defer` stands only in front of a call of an `immediate` operation, which the word in the operation's file says: an `atomic` or `read` one is `E0288`, at `defer`, with a fix that removes it. Deferring an operation that gives a value is reserved (`E0900`). A deferred call is still a call: its effect must be in `uses` (`E0276`), and a function cannot make one (`E0277`).",
+  "verdict": "rejected",
+  "diagnostics": [
+    { "code": "E0288", "file": "check.command.entia", "line": 9, "column": 5 },
+    { "code": "E0288", "file": "check.command.entia", "line": 10, "column": 5 },
+    { "code": "E0900", "file": "check.command.entia", "line": 11, "column": 5 },
+    { "code": "E0276", "file": "count.command.entia", "line": 8, "column": 11 },
+    { "code": "E0277", "file": "shout.function.String.entia", "line": 2, "column": 11 }
+  ]
+}

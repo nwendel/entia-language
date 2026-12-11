@@ -1,0 +1,7 @@
+command greet() {
+    uses {
+        Console
+    }
+
+    let done := defer Console.write("Hi.")
+}

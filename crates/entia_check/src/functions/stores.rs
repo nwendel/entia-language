@@ -341,7 +341,12 @@ impl<'a> Checker<'a> {
 
     /// The operation `name` of the store `effect`, or `None` when it is
     /// reported (SPEC.md §7.28.1).
-    fn store_operation(&mut self, path: &str, effect: &Name, name: &Name) -> Option<StoreOp> {
+    pub(super) fn store_operation(
+        &mut self,
+        path: &str,
+        effect: &Name,
+        name: &Name,
+    ) -> Option<StoreOp> {
         let operation = format!("{}.{}", effect.text, name.text);
         if !self.effect_in_scope(path, effect, &operation) {
             return None;

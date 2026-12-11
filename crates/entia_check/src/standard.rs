@@ -10,8 +10,8 @@ use crate::file_stem;
 use crate::run::{ArithOp, OrderOp};
 use entia_diagnostics::Span;
 use entia_syntax::ast::{
-    Decl, DeclKind, SourceFile, TypeRef, ValueExpr, ValueExprKind, function_file_name,
-    operator_name,
+    Decl, DeclKind, OperationKind, SourceFile, TypeRef, ValueExpr, ValueExprKind,
+    function_file_name, operator_name,
 };
 use std::sync::OnceLock;
 
@@ -147,6 +147,8 @@ pub enum Kind {
     /// §7.26.1): the deployable kinds that support it.
     Effect {
         supports: Vec<String>,
+        /// Whether it has a `commit { }` block (SPEC.md §7.32.2).
+        commit: bool,
     },
     /// `intrinsic operation Console.ask(question: String): String { }`: an
     /// operation of `effect`, named `Effect.name`.
@@ -156,12 +158,16 @@ pub enum Kind {
         /// The type of the value it gives, when it gives one (SPEC.md
         /// §7.26.4, §7.27.1).
         result: Option<Ty>,
+        /// What it does (SPEC.md §7.32.1).
+        kind: OperationKind,
     },
     /// `intrinsic operation FileDb.get(id: Identity<Aggregate>): Aggregate
     /// { }`: an operation of a store, for any aggregate (SPEC.md §7.28.1).
     StoreOperation {
         effect: String,
         op: StoreOp,
+        /// What it does (SPEC.md §7.32.1).
+        kind: OperationKind,
     },
 }
 
@@ -178,13 +184,33 @@ pub enum StoreOp {
 /// The effects that are stores (SPEC.md §7.28.1).
 pub const STORES: [&str; 2] = ["FileDb", "MemoryDb"];
 
-/// Each operation of a store: its name, and its header as the file writes
-/// it after the name.
-const STORE_OPERATIONS: [(&str, StoreOp, &str); 4] = [
-    ("insert", StoreOp::Insert, "(stored: Aggregate)"),
-    ("get", StoreOp::Get, "(id: Identity<Aggregate>): Aggregate"),
-    ("exists", StoreOp::Exists, "(id: Identity<Aggregate>): Bool"),
-    ("all", StoreOp::All, "(): List<Aggregate>"),
+/// Each operation of a store: its name, what it does, and its header as
+/// the file writes it after the name.
+const STORE_OPERATIONS: [(&str, StoreOp, OperationKind, &str); 4] = [
+    (
+        "insert",
+        StoreOp::Insert,
+        OperationKind::Atomic,
+        "(stored: Aggregate)",
+    ),
+    (
+        "get",
+        StoreOp::Get,
+        OperationKind::Read,
+        "(id: Identity<Aggregate>): Aggregate",
+    ),
+    (
+        "exists",
+        StoreOp::Exists,
+        OperationKind::Read,
+        "(id: Identity<Aggregate>): Bool",
+    ),
+    (
+        "all",
+        StoreOp::All,
+        OperationKind::Read,
+        "(): List<Aggregate>",
+    ),
 ];
 
 /// The types that take one type.
@@ -316,6 +342,7 @@ impl Library {
                 effect: of,
                 params,
                 result,
+                ..
             } if of == effect => Some((params.as_slice(), result.as_ref())),
             _ => None,
         }
@@ -324,9 +351,30 @@ impl Library {
     /// The operation `name` of the store `effect` (SPEC.md §7.28.1).
     pub fn store_operation(&self, effect: &str, name: &str) -> Option<StoreOp> {
         match &self.get(&format!("{effect}.{name}"))?.kind {
-            Kind::StoreOperation { effect: of, op } if of == effect => Some(*op),
+            Kind::StoreOperation { effect: of, op, .. } if of == effect => Some(*op),
             _ => None,
         }
+    }
+
+    /// What the operation `name` of `effect` does: the word in front of
+    /// `operation` in its file (SPEC.md §7.32.1).
+    pub fn operation_kind(&self, effect: &str, name: &str) -> Option<OperationKind> {
+        match &self.get(&format!("{effect}.{name}"))?.kind {
+            Kind::Operation {
+                effect: of, kind, ..
+            }
+            | Kind::StoreOperation {
+                effect: of, kind, ..
+            } if of == effect => Some(*kind),
+            _ => None,
+        }
+    }
+
+    /// Whether the effect has a `commit { }` block, which runs when a
+    /// command that uses it ends well (SPEC.md §7.32.2).
+    pub fn commits(&self, effect: &str) -> bool {
+        self.get(effect)
+            .is_some_and(|d| matches!(d.kind, Kind::Effect { commit: true, .. }))
     }
 
     /// Whether the effect is a store (SPEC.md §7.28.1).
@@ -642,16 +690,25 @@ fn provided_requires(function: &entia_syntax::ast::Function) -> bool {
 /// The effects the compiler provides (SPEC.md §7.26.5), each with its
 /// operations: the name, the parameters, and the type of the value it
 /// gives, when it gives one.
-type ProvidedEffect = (&'static str, Vec<(&'static str, Vec<Ty>, Option<Ty>)>);
+type ProvidedEffect = (
+    &'static str,
+    Vec<(&'static str, OperationKind, Vec<Ty>, Option<Ty>)>,
+);
 
 fn provided_effects() -> Vec<ProvidedEffect> {
     vec![
         (
             "Console",
             vec![
-                ("write", vec![Ty::String], None),
-                // The line as the text it is (SPEC.md §7.27.1).
-                ("ask", vec![Ty::String], Some(Ty::String)),
+                ("write", OperationKind::Immediate, vec![Ty::String], None),
+                // The line as the text it is (SPEC.md §7.27.1); the question
+                // is written at once.
+                (
+                    "ask",
+                    OperationKind::Immediate,
+                    vec![Ty::String],
+                    Some(Ty::String),
+                ),
             ],
         ),
         // The stores: their operations are `STORE_OPERATIONS` (SPEC.md
@@ -659,6 +716,21 @@ fn provided_effects() -> Vec<ProvidedEffect> {
         ("FileDb", Vec::new()),
         ("MemoryDb", Vec::new()),
     ]
+}
+
+/// An operation without its word (SPEC.md §7.32.1).
+const KIND_MISSING: &str =
+    "an operation says what it does: `read`, `immediate` or `atomic` in front of `operation`";
+
+/// The word of an intrinsic operation is not what the compiler's
+/// operation does: its body would do more than its word says (SPEC.md
+/// §7.32.1).
+fn kind_differs(does: OperationKind, written: OperationKind) -> String {
+    format!(
+        "the operation is `{}`, and what the compiler provides for it is `{}`",
+        written.word(),
+        does.word()
+    )
 }
 
 /// A type as a file writes it: `Identity<Aggregate>`.
@@ -848,6 +920,7 @@ pub fn read(files: &[(&'static str, &'static str)]) -> Library {
                     effect.name.text.clone(),
                     Kind::Effect {
                         supports: effect.supports.iter().map(|n| n.text.clone()).collect(),
+                        commit: effect.commit.is_some(),
                     },
                 );
             }
@@ -873,15 +946,20 @@ pub fn read(files: &[(&'static str, &'static str)]) -> Library {
             if format!("{effect}.{}.operation", operation.name.text) != stem {
                 problem("the file is not named after its declaration");
             } else {
-                match known {
-                    Some((_, op, written))
+                match (known, operation.kind) {
+                    (_, None) => problem(KIND_MISSING),
+                    (Some((_, op, does, written)), Some((kind, _)))
                         if *written == header && operation.type_parameters.is_empty() =>
                     {
+                        if kind != *does {
+                            problem(&kind_differs(*does, kind));
+                        }
                         declare(
                             format!("{effect}.{}", operation.name.text),
                             Kind::StoreOperation {
                                 effect: effect.clone(),
                                 op: *op,
+                                kind,
                             },
                         );
                     }
@@ -920,16 +998,21 @@ pub fn read(files: &[(&'static str, &'static str)]) -> Library {
                     "E0201 the effect `{effect}` of this operation is not declared in the folder"
                 ));
             } else {
-                match (known, params, result) {
-                    (Some((_, of, gives)), Some(params), Some(result))
+                match (known, params, result, operation.kind) {
+                    (_, _, _, None) => problem(KIND_MISSING),
+                    (Some((_, does, of, gives)), Some(params), Some(result), Some((kind, _)))
                         if of == params && gives == result =>
                     {
+                        if kind != does {
+                            problem(&kind_differs(does, kind));
+                        }
                         declare(
                             format!("{effect}.{}", operation.name.text),
                             Kind::Operation {
                                 effect: effect.clone(),
                                 params,
                                 result,
+                                kind,
                             },
                         );
                     }
@@ -1134,6 +1217,32 @@ pub fn read(files: &[(&'static str, &'static str)]) -> Library {
             problem("no declaration");
         }
     }
+    // An effect with `atomic` operations has a `commit` block, and one
+    // without them has none (SPEC.md §7.32.2).
+    let mut wrong = Vec::new();
+    for d in &library.declarations {
+        let Kind::Effect { commit, .. } = d.kind else {
+            continue;
+        };
+        let atomic = library.declarations.iter().any(|o| {
+            matches!(&o.kind,
+                Kind::Operation { effect, kind: OperationKind::Atomic, .. }
+                | Kind::StoreOperation { effect, kind: OperationKind::Atomic, .. }
+                    if *effect == d.name)
+        });
+        match (atomic, commit) {
+            (true, false) => wrong.push(format!(
+                "{}: an effect with `atomic` operations has a `commit {{ }}` block",
+                d.path
+            )),
+            (false, true) => wrong.push(format!(
+                "{}: an effect without `atomic` operations has no `commit` block",
+                d.path
+            )),
+            _ => {}
+        }
+    }
+    library.problems.extend(wrong);
     library
 }
 
@@ -1306,6 +1415,89 @@ mod tests {
         let without = library(&[("standard/notEqual.operator.Item.Item.entia", None)]);
         let (codes, _) = program(without, "differ.function.String.String.entia", DIFFER);
         assert_eq!(codes, ["E0255"]);
+    }
+
+    #[test]
+    fn an_operation_says_what_it_does() {
+        // SPEC.md §7.32.1: the word is required, and it must be what the
+        // compiler's operation does.
+        let missing = library(&[(
+            "standard/Console.write.operation.entia",
+            Some(
+                "/// Writes the text and a line break.\nintrinsic operation Console.write(text: \
+                 String) {\n}\n",
+            ),
+        )]);
+        assert_eq!(
+            missing.problems,
+            [format!(
+                "standard/Console.write.operation.entia: {KIND_MISSING}"
+            )]
+        );
+        let read = library(&[(
+            "standard/Console.write.operation.entia",
+            Some(
+                "/// Writes the text and a line break.\nintrinsic read operation \
+                 Console.write(text: String) {\n}\n",
+            ),
+        )]);
+        assert_eq!(
+            read.problems,
+            [
+                "standard/Console.write.operation.entia: the operation is `read`, and what the \
+              compiler provides for it is `immediate`"
+            ]
+        );
+        let library = load();
+        assert_eq!(
+            library.operation_kind("FileDb", "insert"),
+            Some(OperationKind::Atomic)
+        );
+        assert_eq!(
+            library.operation_kind("MemoryDb", "all"),
+            Some(OperationKind::Read)
+        );
+        assert_eq!(
+            library.operation_kind("Console", "ask"),
+            Some(OperationKind::Immediate)
+        );
+    }
+
+    #[test]
+    fn an_effect_with_atomic_operations_has_a_commit_block() {
+        // SPEC.md §7.32.2.
+        let without = library(&[(
+            "standard/FileDb.effect.entia",
+            Some(
+                "/// Aggregates kept in one JSON file, `db.json` in the program's folder.\n\
+                 intrinsic effect FileDb {\n    supports {\n        console\n    }\n}\n",
+            ),
+        )]);
+        assert_eq!(
+            without.problems,
+            [
+                "standard/FileDb.effect.entia: an effect with `atomic` operations has a `commit { }` \
+              block"
+            ]
+        );
+        let extra = library(&[(
+            "standard/Console.effect.entia",
+            Some(
+                "/// Text in a terminal: what the program writes, what a person types.\n\
+                 intrinsic effect Console {\n    supports {\n        console\n    }\n\n    \
+                 commit {\n    }\n}\n",
+            ),
+        )]);
+        assert_eq!(
+            extra.problems,
+            [
+                "standard/Console.effect.entia: an effect without `atomic` operations has no \
+              `commit` block"
+            ]
+        );
+        let library = load();
+        assert!(library.commits("FileDb") && library.commits("MemoryDb"));
+        assert!(!library.commits("Console"));
     }
 
     #[test]

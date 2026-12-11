@@ -572,8 +572,8 @@ fn console(
         },
     };
     if length == 0 {
-        // What the command did to its stores is kept (SPEC.md §7.28.4).
-        store.data_mut().stores.commit()?;
+        // What the command did to its stores was kept by the commits the
+        // module called (SPEC.md §7.32.2).
         return Ok(true);
     }
     let memory = instance
@@ -621,6 +621,15 @@ fn link_stores(linker: &mut wasmtime::Linker<Console>) -> wasmtime::Result<()> {
             move |mut caller: C<'_>, length: i32| -> wasmtime::Result<i32> {
                 let id = text(&mut caller, length)?;
                 caller.data_mut().stores.get(store, &id)
+            },
+        )?;
+        // The `commit` block of the store (SPEC.md §7.32.2).
+        linker.func_wrap(
+            store,
+            "commit",
+            move |mut caller: C<'_>| -> wasmtime::Result<()> {
+                caller.data_mut().stores.commit(store)?;
+                Ok(())
             },
         )?;
         linker.func_wrap(

@@ -521,6 +521,9 @@ partial def block (inp : Input) : List Json → Except String Block
     (if j == .str "stop" then return .stop else throw "not `stop`") <|>
     (do return .write (← expr inp (← field j "write")) (← block inp rest)) <|>
     (do
+      let d ← field j "defer"
+      return .deferWrite (← expr inp (← field d "write")) (← block inp rest)) <|>
+    (do
       let a ← field j "ask"
       return .ask (← nat (← field a "slot")) (← expr inp (← field a "question"))
         (← block inp rest)) <|>
@@ -801,12 +804,21 @@ end Entia.Ref
 
 /-- The console host (SPEC.md §7.26.6) on this process's standard input
 and output: `lineStart` says whether the last text written ended a line. -/
-def ioConsole (lineStart firstLine : IO.Ref Bool) : Entia.Effects.Console IO where
+def ioConsole (lineStart firstLine : IO.Ref Bool) (kept : IO.Ref (List String)) :
+    Entia.Effects.Console IO where
   write s := do
     let out ← IO.getStdout
     out.putStr (s ++ "\n")
     out.flush
     lineStart.set true
+  later s := kept.modify (· ++ [s])
+  finish := do
+    let out ← IO.getStdout
+    for s in ← kept.get do
+      out.putStr (s ++ "\n")
+    out.flush
+    if !(← kept.get).isEmpty then lineStart.set true
+    kept.set []
   ask q := do
     let out ← IO.getStdout
     out.putStr (q ++ " ")
@@ -831,7 +843,8 @@ def runEffects (inp : Entia.Ref.Run.Input) (fns : List Entia.Run.RFunction) (c :
     return 2
   let lineStart ← IO.mkRef true
   let firstLine ← IO.mkRef true
-  let outcome ← Entia.Effects.runCommand (ioConsole lineStart firstLine) fns c args
+  let kept ← IO.mkRef ([] : List String)
+  let outcome ← Entia.Effects.runCommand (ioConsole lineStart firstLine kept) fns c args
   match Entia.Ref.Run.effectFailure inp c outcome with
   | none => return 0
   | some line =>

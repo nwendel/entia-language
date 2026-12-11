@@ -841,6 +841,15 @@ impl Parser<'_> {
                 {
                     return self.operation_decl();
                 }
+                // What an operation does, a word in front of `operation`
+                // (SPEC.md §7.32.1).
+                Some(TokenKind::LowerName)
+                    if OPERATION_KINDS.iter().any(|k| self.nth_marker(1, k))
+                        && self.nth_marker(2, "operation")
+                        && self.nth_kind(3) == Some(TokenKind::UpperName) =>
+                {
+                    return self.operation_decl();
+                }
                 _ => {}
             }
         }
@@ -1253,6 +1262,9 @@ impl Parser<'_> {
         self.start_node(SyntaxKind::OperationDecl);
         self.begin();
         self.bump(); // intrinsic
+        if !self.at_marker("operation") {
+            self.bump(); // read, immediate or atomic
+        }
         self.bump(); // operation
         self.expect_name(NameClass::Upper);
         self.expect(TokenKind::Dot, "`.`");
@@ -2301,9 +2313,25 @@ fn record_field(p: &mut Parser<'_>) -> SyntaxKind {
 // ---- effects (SPEC.md §7.26) ---------------------------------------------------
 
 /// `supports { kinds }`, the one member of an effect (SPEC.md §7.26.1, §13.4).
+/// The words that say what an operation does (SPEC.md §7.32.1).
+pub const OPERATION_KINDS: [&str; 3] = ["read", "immediate", "atomic"];
+
 fn effect_member(p: &mut Parser<'_>) -> SyntaxKind {
+    // `commit { }`: empty while the effect is `intrinsic` (SPEC.md §7.32.2).
+    if p.at_marker("commit") {
+        p.bump();
+        if p.expect(TokenKind::LeftBrace, "`{`") {
+            p.expect(
+                TokenKind::RightBrace,
+                "`}`: the `commit` block of an intrinsic effect has nothing between its braces",
+            );
+        }
+        return SyntaxKind::Commit;
+    }
     if !p.at_marker("supports") {
-        p.error_unexpected("`supports { ... }`: the deployable kinds that support the effect");
+        p.error_unexpected(
+            "`supports { ... }`: the deployable kinds that support the effect, or `commit { }`",
+        );
         return SyntaxKind::Error;
     }
     p.bump();
@@ -2472,6 +2500,13 @@ fn names_and_values(p: &mut Parser<'_>, declares: bool) {
         names += 1;
     }
     p.expect_fill();
+    // A deferred call gives no value (SPEC.md §7.32.3).
+    if p.at_marker("defer") && p.nth_kind(1) == Some(TokenKind::UpperName) {
+        p.error_unexpected(
+            "a value; a deferred call gives none, so `defer` stands only at the start of a \
+             statement",
+        );
+    }
     value_expr(p);
     for _ in 1..names {
         if p.failed()
@@ -2519,6 +2554,17 @@ fn function_member(p: &mut Parser<'_>) -> SyntaxKind {
         p.bump();
         names_and_values(p, true);
         return SyntaxKind::FunctionLet;
+    }
+    // `defer Effect.name(args)`: the call runs after the command ended well
+    // (SPEC.md §7.32.3); in a function the checker reports it (`E0277`).
+    if p.at_marker("defer") && p.nth_kind(1) == Some(TokenKind::UpperName) {
+        p.bump(); // defer
+        if at_operation_call(p) {
+            operation_call(p);
+        } else {
+            p.error_unexpected("a call of an operation after `defer`, as in `Console.write(...)`");
+        }
+        return SyntaxKind::FunctionDefer;
     }
     // `Effect.name(args)` as a statement of its own (SPEC.md §7.26.4); in a
     // function the checker reports it (`E0277`).

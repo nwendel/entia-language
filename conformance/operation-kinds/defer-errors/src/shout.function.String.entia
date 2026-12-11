@@ -1,0 +1,4 @@
+function shout(text: String): String {
+    defer Console.write(text)
+    return text
+}

@@ -7,5 +7,5 @@ command placeOrder(number: String, quantity: Int) {
     let order := Order.place(number, quantity, ["new"])
     FileDb.insert(order)
     let id := order.id
-    Console.write("placed {id}")
+    defer Console.write("placed {id}")
 }

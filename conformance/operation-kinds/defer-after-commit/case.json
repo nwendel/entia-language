@@ -1,0 +1,31 @@
+{
+  "milestone": "K1",
+  "spec": ["7.32.2", "7.32.3", "7.28.4"],
+  "description": "`defer Console.write(...)` computes its text at the `defer` (the `var` still holds 1) and writes it after the command ended well and `FileDb`'s commit kept the order, in the order the deferred calls were met (loop rounds included), also after `return`. A command that fails writes no deferred text and keeps nothing.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "open",
+      "arguments": ["A-1"],
+      "stdout": "Now 2.\nEnd.\nSaved Order/1 as 1.\nStep 1.\nStep 2.\n",
+      "db": { "Order": { "Order/1": { "number": "A-1", "quantity": 1, "status": { "state": "Draft" } } } },
+      "external": false
+    },
+    {
+      "command": "open",
+      "arguments": ["stop"],
+      "stdout": "Now 2.\nSaved Order/2 as 1.\nStep 1.\nStep 2.\n",
+      "db": { "Order": { "Order/1": { "number": "A-1", "quantity": 1, "status": { "state": "Draft" } }, "Order/2": { "number": "stop", "quantity": 1, "status": { "state": "Draft" } } } },
+      "external": false
+    },
+    {
+      "command": "open",
+      "arguments": ["fail"],
+      "stdout": "Now 2.\n{ \"command\": \"open\", \"result\": \"failed\", \"failure\": { \"name\": \"NotEnabled\" } }\n",
+      "exit": 1,
+      "db": { "Order": { "Order/1": { "number": "A-1", "quantity": 1, "status": { "state": "Draft" } }, "Order/2": { "number": "stop", "quantity": 1, "status": { "state": "Draft" } } } },
+      "external": false
+    }
+  ]
+}

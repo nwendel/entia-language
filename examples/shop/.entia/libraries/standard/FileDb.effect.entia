@@ -3,4 +3,7 @@ intrinsic effect FileDb {
     supports {
         console
     }
+
+    commit {
+    }
 }

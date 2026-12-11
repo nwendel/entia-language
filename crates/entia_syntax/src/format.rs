@@ -510,6 +510,7 @@ fn is_multi_line(kind: SyntaxKind) -> bool {
             | SyntaxKind::IfMember
             | SyntaxKind::EffectDecl
             | SyntaxKind::Supports
+            | SyntaxKind::Commit
             | SyntaxKind::OperationDecl
             | SyntaxKind::Uses
             | SyntaxKind::WhenStmt
@@ -634,12 +635,15 @@ fn members(
         }
         let g = group(item.node.kind());
         let kind = item.node.kind();
-        // A blank line follows a `requires` block (SPEC.md §8.2) and a
-        // `uses` block (§7.26.3).
+        // A blank line follows a `requires` block (SPEC.md §8.2), a
+        // `uses` block (§7.26.3) and a `supports` block (§7.32.2).
         if after_block || reorder && previous_group.is_some_and(|p| p != g) {
             out.blank();
         }
-        after_block = matches!(kind, SyntaxKind::Requires | SyntaxKind::Uses);
+        after_block = matches!(
+            kind,
+            SyntaxKind::Requires | SyntaxKind::Uses | SyntaxKind::Supports
+        );
         previous_group = Some(g);
         member(out, item, indent);
     }
@@ -1167,6 +1171,26 @@ command play(seed: Int, name: String) {
         assert_eq!(
             fmt(operation),
             "intrinsic operation Console.ask<Answer: Type>(question: String): Answer {\n}\n"
+        );
+    }
+
+    #[test]
+    fn operation_kinds_commit_and_defer() {
+        // SPEC.md §7.32.
+        let operation = "intrinsic  atomic   operation FileDb.insert(stored:Aggregate){}";
+        assert_eq!(
+            fmt(operation),
+            "intrinsic atomic operation FileDb.insert(stored: Aggregate) {\n}\n"
+        );
+        let effect = "intrinsic effect FileDb{supports{console}\ncommit{}}";
+        assert_eq!(
+            fmt(effect),
+            "intrinsic effect FileDb {\n    supports {\n        console\n    }\n\n    commit {\n    }\n}\n"
+        );
+        let command = "command hello() {\n    uses {\n        Console\n    }\n\n    defer   Console.write( \"Bye.\" )\n}\n";
+        assert_eq!(
+            fmt(command),
+            "command hello() {\n    uses {\n        Console\n    }\n\n    defer Console.write(\"Bye.\")\n}\n"
         );
     }
 

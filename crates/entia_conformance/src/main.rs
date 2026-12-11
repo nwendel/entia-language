@@ -10,10 +10,10 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
 const USAGE: &str = "usage: entia-conformance --impl \"<command> [args]\" [--through <milestone>] [--verbose] [<cases-dir>]";
-const MILESTONES: [&str; 32] = [
+const MILESTONES: [&str; 33] = [
     "E0", "E1", "E2", "E3", "E4", "E5", "W1", "E6", "X1", "X2", "X3", "X4", "X5", "X6", "X7", "X8",
     "X10", "X12", "X13", "X14", "D1", "X15", "X16", "X17", "U1", "U2", "S1", "C1", "U3", "A1",
-    "S2", "X18",
+    "S2", "X18", "K1",
 ];
 
 #[derive(Deserialize)]

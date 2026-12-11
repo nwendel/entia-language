@@ -189,7 +189,7 @@ fn assigned(block: &[FnStmt], out: &mut Vec<usize>) {
                 assigned(body, out);
             }
             FnStmt::Match { arms, .. } => arms.iter().for_each(|arm| assigned(arm, out)),
-            FnStmt::Return(_) | FnStmt::Write(_) | FnStmt::Stop => {}
+            FnStmt::Return(_) | FnStmt::Write(_) | FnStmt::Stop | FnStmt::Defer(_) => {}
         }
     }
 }
@@ -879,6 +879,14 @@ impl<'p> Unit<'p> {
                 // A command with effects (SPEC.md §7.26.4).
                 FnStmt::Write(text) => {
                     self.eval(env, text, facts.as_deref());
+                    None
+                }
+                // The arguments of a deferred call are computed at the
+                // `defer` (SPEC.md §7.32.3).
+                FnStmt::Defer(call) => {
+                    if let FnStmt::Write(text) = &**call {
+                        self.eval(env, text, facts.as_deref());
+                    }
                     None
                 }
                 FnStmt::Ask { slot, question } => {

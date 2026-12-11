@@ -201,6 +201,9 @@ pub enum SyntaxKind {
     Supports,
     /// One deployable kind in a `supports` block.
     SupportsKind,
+    /// `commit { }` in an effect: what runs when a command ends well
+    /// (SPEC.md §7.32.2).
+    Commit,
     /// `intrinsic operation Effect.name(params): Type { }` (SPEC.md §7.26.1).
     OperationDecl,
     /// `uses { Effect }` as the first member of a command (SPEC.md §7.26.3).
@@ -211,6 +214,9 @@ pub enum SyntaxKind {
     OperationCallExpr,
     /// A call of an operation as a statement of its own (SPEC.md §7.26.4).
     FunctionDo,
+    /// `defer Effect.name(args)`: a call that runs after the command ended
+    /// well (SPEC.md §7.32.3).
+    FunctionDefer,
     /// `name is none` in an expression of a function (SPEC.md §7.27.3).
     IsNoneExpr,
     /// `x.name(args)`: a call of an action of the aggregate in a let of a
@@ -229,7 +235,7 @@ pub enum SyntaxKind {
     Error,
 }
 
-const ALL: [SyntaxKind; 131] = {
+const ALL: [SyntaxKind; 133] = {
     use SyntaxKind::*;
     [
         Whitespace,
@@ -351,11 +357,13 @@ const ALL: [SyntaxKind; 131] = {
         EffectDecl,
         Supports,
         SupportsKind,
+        Commit,
         OperationDecl,
         Uses,
         UsesEntry,
         OperationCallExpr,
         FunctionDo,
+        FunctionDefer,
         IsNoneExpr,
         ActionCallExpr,
         ChoiceCases,

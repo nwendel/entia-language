@@ -522,7 +522,40 @@ pub struct EffectDecl {
     pub name: Name,
     /// The deployable kinds of its `supports` block (SPEC.md §13.4).
     pub supports: Vec<Name>,
+    /// The word `commit` of its `commit { }` block (SPEC.md §7.32.2).
+    pub commit: Option<Span>,
     pub has_broken_members: bool,
+}
+
+/// What an operation does, the word in front of `operation` (SPEC.md
+/// §7.32.1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum OperationKind {
+    /// Changes nothing.
+    Read,
+    /// Happens right away and stays, also when the command fails later.
+    Immediate,
+    /// Changes the command's pending changes; they land when it ends well.
+    Atomic,
+}
+
+impl OperationKind {
+    pub fn word(self) -> &'static str {
+        match self {
+            OperationKind::Read => "read",
+            OperationKind::Immediate => "immediate",
+            OperationKind::Atomic => "atomic",
+        }
+    }
+
+    pub fn from_word(word: &str) -> Option<OperationKind> {
+        match word {
+            "read" => Some(OperationKind::Read),
+            "immediate" => Some(OperationKind::Immediate),
+            "atomic" => Some(OperationKind::Atomic),
+            _ => None,
+        }
+    }
 }
 
 /// `intrinsic operation Console.ask<Answer: Type>(question: String):
@@ -530,6 +563,9 @@ pub struct EffectDecl {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OperationDecl {
     pub intrinsic: Span,
+    /// `read`, `immediate` or `atomic` (SPEC.md §7.32.1); `None` when the
+    /// word is missing.
+    pub kind: Option<(OperationKind, Span)>,
     pub effect: Name,
     pub name: Name,
     pub type_parameters: Vec<TypeParameter>,
@@ -911,6 +947,12 @@ pub enum Statement {
     Return(ValueExpr),
     /// A call of an operation as a statement of its own (SPEC.md §7.26.4).
     Do(ValueExpr),
+    /// `defer Effect.name(args)` (SPEC.md §7.32.3): `span` is the word
+    /// `defer`.
+    Defer {
+        span: Span,
+        call: ValueExpr,
+    },
     /// `return` without an expression, which ends a command (SPEC.md
     /// §7.26.4).
     Stop(Span),
@@ -939,7 +981,8 @@ impl Statement {
                 | Statement::Var { value, .. }
                 | Statement::Assign { value, .. }
                 | Statement::Return(value)
-                | Statement::Do(value) => out.push(value),
+                | Statement::Do(value)
+                | Statement::Defer { call: value, .. } => out.push(value),
                 Statement::Stop(_) => {}
                 Statement::AssignMany { values, .. } | Statement::LetMany { values, .. } => {
                     out.extend(values)
@@ -1593,6 +1636,7 @@ impl Lower<'_> {
             .find(|t| t.kind() == SyntaxKind::LowerName && t.text() == "effect")
             .map(|t| self.index.span(t.text_range()))?;
         let mut supports = Vec::new();
+        let mut commit = None;
         let mut has_broken_members = false;
         for child in node.children() {
             match child.kind() {
@@ -1604,6 +1648,15 @@ impl Lower<'_> {
                         }
                     }
                 }
+                SyntaxKind::Commit => {
+                    let first = tokens(&child)
+                        .next()
+                        .map(|t| self.index.span(t.text_range()));
+                    match (commit, first) {
+                        (None, Some(span)) => commit = Some(span),
+                        _ => has_broken_members = true,
+                    }
+                }
                 SyntaxKind::Error => has_broken_members = true,
                 _ => {}
             }
@@ -1613,6 +1666,7 @@ impl Lower<'_> {
             word,
             name: self.name(node, SyntaxKind::UpperName)?,
             supports,
+            commit,
             has_broken_members,
         })
     }
@@ -1622,11 +1676,20 @@ impl Lower<'_> {
             Some(n) => Some(self.type_ref(&n)?),
             None => None,
         };
+        // `intrinsic`, the kind word when there is one, `operation`.
+        let words: Vec<SyntaxToken> = tokens(node)
+            .filter(|t| t.kind() == SyntaxKind::LowerName)
+            .take(3)
+            .collect();
+        let kind = words
+            .get(1)
+            .and_then(|t| Some((OperationKind::from_word(t.text())?, self.token_name(t).span)));
         Some(OperationDecl {
             intrinsic: self.intrinsic(node)?,
+            kind,
             effect: self.name(node, SyntaxKind::UpperName)?,
-            // After the word `intrinsic` and the word `operation`.
-            name: self.nth_name(node, 2)?,
+            // After the words before the effect's name.
+            name: self.nth_name(node, if kind.is_some() { 3 } else { 2 })?,
             type_parameters: self.type_parameters(node)?,
             params: self.params(node)?,
             result,
@@ -1903,6 +1966,15 @@ impl Lower<'_> {
                 },
                 SyntaxKind::FunctionDo => {
                     out.push(Statement::Do(self.value_expr(&child.children().next()?)?));
+                }
+                SyntaxKind::FunctionDefer => {
+                    let span = tokens(&child)
+                        .find(|t| t.kind() == SyntaxKind::LowerName && t.text() == "defer")
+                        .map(|t| self.index.span(t.text_range()))?;
+                    out.push(Statement::Defer {
+                        span,
+                        call: self.value_expr(&child.children().next()?)?,
+                    });
                 }
                 SyntaxKind::IfMember => out.push(self.function_if(&child)?),
                 SyntaxKind::WhenStmt => {

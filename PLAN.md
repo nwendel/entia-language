@@ -682,6 +682,26 @@ yet; one milestone each:
       (`Person := person`), refinement-of-value sides, `List<Employee>`
       as `List<Person>`, combinations in commands, `Dictionary`/tuples
       (collections design).
+- [x] K1 Operation kinds, `commit` and `defer` (decided 2026-12-11, built
+      2026-12-11; SPEC §7.32, CONTEXT "Effects and failing commands"):
+      `read` / `immediate` / `atomic` in front of every `operation` of
+      `standard`, checked against what the compiler's operation does;
+      `commit { }` on `FileDb` and `MemoryDb` (required exactly when an
+      effect has `atomic` operations), called by the compiled module when
+      a command ends well instead of the host writing `db.json` on its
+      own; `defer Console.write(...)` (text computed at the `defer`, written
+      after the commits, in order; none when the command fails),
+      `E0288 defer-not-immediate`; run form `Defer` and `commits`; Lean
+      `deferWrite`, `run_deferred`, `run_effects` with deferred writes; 4
+      conformance cases (`operation-kinds`); examples/shop defers its
+      "placed" line. Open:
+  - [ ] One effect with `atomic` operations per command ("maybe later",
+        Niklas); the `Log` effect ("not now").
+  - [ ] Deferring an operation that gives a value (reserved, `E0900`).
+  - [ ] Body checks for operations written in Entia (bodies are empty
+        today; intrinsic ones are held to their word by the compiler's
+        table).
+  - [ ] Deferred calls kept across a host stop (at least once).
 - [ ] V1 Data invariants on an aggregate's own fields: VC generator per
       action, Z3 statically linked, reachable tags from the model checker
       as a fact, counterexamples re-run through the executor, `E0310`,

@@ -437,7 +437,11 @@ file, before an UpperName. `effect`, `operation`, `supports` and `uses`
 (U1, §7.26) are words with their meaning only in the positions the grammar
 gives them: `effect` as the first word of a file (after `intrinsic`) or of
 an import entry, `operation` after `intrinsic`, `supports` in an effect's
-body, `uses` as the first member of a command's body. A `new_member`
+body, `uses` as the first member of a command's body. `read`, `immediate`
+and `atomic` (K1, §7.32) are words only between `intrinsic` and
+`operation`, `commit` only as a member of an effect's body, and `defer`
+only at the start of a statement of a command's body, before
+`Effect.name`. A `new_member`
 written with `:=` sets a field; one written with `:` and an UpperName
 chooses a dimension's start state.
 
@@ -2518,12 +2522,12 @@ intrinsic effect Console {
 
 // .entia/libraries/standard/Console.write.operation.entia
 /// Writes the text and a line break.
-intrinsic operation Console.write(text: String) {
+intrinsic immediate operation Console.write(text: String) {
 }
 
 // .entia/libraries/standard/Console.ask.operation.entia
 /// Writes the question and reads one line, as the text it is.
-intrinsic operation Console.ask(question: String): String {
+intrinsic immediate operation Console.ask(question: String): String {
 }
 ```
 
@@ -2532,7 +2536,9 @@ intrinsic operation Console.ask(question: String): String {
   operation's `Effect.name.operation.entia`, beside its effect, in the same
   folder (§1.3.1, `E0213`). An operation whose effect is not declared there
   is `E0201`, at the effect's name.
-- An effect's body holds only its `supports` block (§13.4). An operation
+- An effect's body holds its `supports` block (§13.4) and, when it has
+  `atomic` operations, its `commit` block (§7.32.2). An operation says
+  what it does with a word between `intrinsic` and `operation` (§7.32.1),
   has parameters, may have a result type, and has an empty body (it has
   no type parameters, U2). An operation without a result type gives no value
   (§7.26.3).
@@ -2881,12 +2887,15 @@ with `supports { console }` (§13.4), and the same five operations for each
 (written here for `FileDb`; `MemoryDb.insert` and so on are the same):
 
 ```entia
-intrinsic effect FileDb { supports { console } }
-intrinsic operation FileDb.insert(stored: Aggregate)
-intrinsic operation FileDb.get(id: Identity<Aggregate>): Aggregate
-intrinsic operation FileDb.exists(id: Identity<Aggregate>): Bool
-intrinsic operation FileDb.all(): List<Aggregate>
+intrinsic effect FileDb { supports { console }  commit { } }
+intrinsic atomic operation FileDb.insert(stored: Aggregate)
+intrinsic read operation FileDb.get(id: Identity<Aggregate>): Aggregate
+intrinsic read operation FileDb.exists(id: Identity<Aggregate>): Bool
+intrinsic read operation FileDb.all(): List<Aggregate>
 ```
+
+(Written short here; each is in its own file, in the canonical layout.
+The words `read` and `atomic` and the `commit` block are §7.32, K1.)
 
 `Aggregate` stands for any aggregate of the program; the files in
 `standard` say it with the word `Aggregate`, which only an operation of a
@@ -2956,7 +2965,8 @@ Within a run, what a command reads is what it wrote: `get`, `exists` and
 `all` see the aggregates it inserted and changed before.
 
 7.28.4 **All or nothing.** What a command does to a store is kept only when
-the command ends without failing. When it fails (a failing action,
+the command ends without failing: the store's `commit` block runs then
+(§7.32.2), and only then. When it fails (a failing action,
 `NotFound`, `AlreadyStored`, `Overflow`, `EndOfInput`, ...), the store is
 as it was before the command.
 
@@ -3023,6 +3033,7 @@ done by the module through a cursor the host keeps on the JSON it found.
 | `save` | `(length: i32)` | keep the aggregate whose JSON (§12.4) is in memory |
 | `get` | `(length: i32) -> i32` | 1 and the cursor on the aggregate with the id in memory, or 0 |
 | `all` | `(type: i32) -> i32` | the cursor on the type's aggregates; their count |
+| `commit` | `()` | keep what the run did to the store (§7.32.2, K1) |
 | `entia.enter` | `(length: i32)` | the cursor goes to the member named in memory |
 | `entia.item` | `(index: i32)` | the cursor goes to that element, or that aggregate of `all` |
 | `entia.leave` | `()` | the cursor goes back |
@@ -3413,6 +3424,133 @@ person`), a refinement of a value with fields as a side, `List<Employee>`
 as a `List<Person>`, and a command that takes a combination. A field of
 a value is not named `value` (the word is the field of a side without
 fields).
+### 7.32 Operation kinds, `commit` and `defer` (decided 2026-12-11, K1)
+
+What a command that fails leaves behind is said per operation. Decided by
+Niklas, 2026-12-11, in the thread "Decide how effects behave when commands
+fail" (CONTEXT "Effects and failing commands"): the kind belongs on each
+operation, as a word in front of `operation`; the words `read`,
+`immediate` and `atomic`; `defer` is a word at the call, not a kind of
+operation; the end-of-command step is a block of the effect named
+`commit`, and there is no failure block; nothing in the language is tied
+to an effect's name: it knows the words, and every effect declares the
+rest. The rule all of this follows from: **a command that fails leaves
+nothing behind, except what its immediate calls already did.** The
+details below are Claude's choices.
+
+```entia
+// .entia/libraries/standard/FileDb.effect.entia
+/// Aggregates kept in one JSON file, `db.json` in the program's folder.
+intrinsic effect FileDb {
+    supports {
+        console
+    }
+
+    commit {
+    }
+}
+
+// .entia/libraries/standard/FileDb.insert.operation.entia
+/// Puts a new aggregate into the store; it gets the next id of its type.
+intrinsic atomic operation FileDb.insert(stored: Aggregate) {
+}
+
+// shop/placeOrder.command.entia
+command placeOrder(number: String, quantity: Int) {
+    uses {
+        Console
+        FileDb
+    }
+
+    let order := Order.place(number, quantity, ["new"])
+    FileDb.insert(order)
+    let id := order.id
+    defer Console.write("placed {id}")
+}
+```
+
+7.32.1 **What an operation does.** Every operation carries exactly one of
+three words, between `intrinsic` and `operation`:
+
+| Word | Meaning | Operations of `standard` |
+|---|---|---|
+| `read` | Changes nothing. | `FileDb.get`, `FileDb.exists`, `FileDb.all`, and the same of `MemoryDb` |
+| `immediate` | Happens right away and stays, also when the command fails later. | `Console.write`, `Console.ask` (it writes the question) |
+| `atomic` | Changes the command's pending changes right away (the command sees them at once: the id `insert` gives, a later `all`); they land together when the command ends well, or not at all. | `FileDb.insert`, `MemoryDb.insert` |
+
+An operation without a word is a problem of the standard library (§7.21.4,
+"an operation says what it does"); so is a word that is not what the
+compiler's operation does ("the operation is `read`, and what the compiler
+provides for it is `immediate`"). The second check is how the body of an
+intrinsic operation is held to its word: the compiler's operation is its
+body. An operation written in Entia (not possible yet: an operation's body
+is empty) will have its body checked against its word: a `read`
+operation calls only `read` operations, an `immediate` one `read` and
+`immediate` ones, an `atomic` one `read` and `atomic` ones.
+
+7.32.2 **`commit`.** An effect with `atomic` operations has one `commit {
+}` block, after its `supports` block (a blank line between them); an
+effect without `atomic` operations has none. Either is otherwise a problem
+of the standard library. The block is empty while the effect is
+`intrinsic`: what it does is the compiler's (for `FileDb`, writing
+`db.json` as §7.28.6 says; for `MemoryDb`, keeping what the run did).
+
+When a command with effects ends well (at the end of its body or at a
+`return`), the `commit` of every effect in its `uses` block that has one
+runs, in the order of the block, and then its deferred calls (§7.32.3).
+When it fails, no `commit` runs and no deferred call: what its `atomic`
+calls did is dropped (§7.28.4), what its `immediate` calls did stays. A
+`commit` that fails fails the command (a run of `entia run` then stops
+with an error of the host). Nothing else in the language knows when a
+store keeps its data: the compiled module calls the effect's `commit`
+import (§7.28.7), and the host no longer keeps a store's data on its own
+when a command returns.
+
+7.32.3 **`defer`.** `defer Effect.name(args)`, as a statement of its own
+in the body of a command with effects, calls the operation after the
+command ended well:
+
+- The operation must be `immediate`; on a `read` or `atomic` one `defer`
+  is `E0288 defer-not-immediate`, at `defer`, with a `fix` that removes
+  the word. Deferring an operation that gives a value is reserved
+  (`E0900`, construct `deferring an operation that gives a value`): of
+  today's operations that is `Console.ask`.
+- It is checked as the call without `defer` would be: its effect must be
+  in the `uses` block (`E0276`), the operation must exist (`E0228`), the
+  arguments must fit (`E0230`, `E0226`, refinement obligations of
+  §7.23.3), and in a function it is `E0277`.
+- A deferred call gives no value: `let x := defer ...` is `E0100`, at
+  `defer`.
+- Its arguments are computed at the `defer`, with the values of that
+  moment: a `var` changed later does not change them.
+- The deferred calls run after the commits, in the order the `defer`
+  statements were met when the command ran (a `defer` in a loop runs once
+  per round, in order). When the command fails, none runs.
+- Without `defer`, an immediate call has happened even if the command
+  fails afterwards. Rule of thumb: ask immediately, do deferred.
+
+7.32.4 **Running.** In the compiled module the arguments of each
+deferred call are kept in the order met; after the body ended well, the
+module calls the `commit` imports and then the operations, and only then
+returns 0 (§7.26.6). The run form has `Defer` and the command's `commits`
+(§11.3). The Lean executor runs deferred writes as `Entia.Effects` says
+(`proofs/Entia/Core/Effects.lean`: the `deferWrite` statement, `later` and
+`finish` of the host); the run form's commands with effects have no store
+(§7.28.8), so it has no `commit` to run. Proved there, without `sorry`:
+`later_keeps` (a deferred write writes nothing yet and keeps its text),
+`finish_writes`, `run_deferred` (a run whose body ended well writes the
+kept texts after everything the body wrote, in order; a run whose body
+failed writes none of them), and effect soundness with deferred writes
+(`run_effects`: they are `Console` events, so `Console` is in `uses`).
+
+7.32.5 **Not yet.** At most one effect with `atomic` operations per
+command (two stores cannot land together; Claude's proposal, "maybe
+later" per Niklas); the `Log` effect and `StructuredString` messages
+(not now, per Niklas); deferring an operation that gives a value (an
+outside call whose answer the command needs, such as a card charge, is
+open in CONTEXT); keeping deferred calls when the host stops between the
+commit and them, and running one again (at least once); operations and
+effects written in Entia.
 
 ## 8. Formatting
 
@@ -3731,6 +3869,7 @@ usage or I/O errors.
 | E0285 | parameter-names-a-field | 7.12.1 | A1 |
 | E0286 | not-stored | 7.28.2 | S2 |
 | E0287 | invalid-combination | 7.31 | X18 |
+| E0288 | defer-not-immediate | 7.32.3 | K1 |
 | E0300 | invariant-violated | 7.8 | E2 |
 | E0310 | rule-broken | 7.19.3 | X3 |
 | E0311 | cannot-prove | 7.19.3 | X3 |
@@ -4007,13 +4146,14 @@ Expr     ::= Bool b | Int n | Text s                    -- X1, §7.17; Text: Str
            | IsNone Expr | Held Expr                    -- U2, §7.27.3-4; Held: what the option holds
            | Case (choice : ChoiceIndex, case : CaseIndex, of : Expr)  -- C1, §7.29.4: the choice holding `of`
            | CaseOf (of : Expr, case : CaseIndex)       -- C1, §7.29.5: what the choice holds, inside `is Case`
-Function ::= (name, params : [Field], result : Ty, requires : [(name, expr : Expr)], letTypes : [Ty], body : [FnStmt])
+Function ::= (name, params : [Field], result : Ty, requires : [(name, expr : Expr)], letTypes : [Ty], body : [FnStmt], commits : [Name])   -- commits: K1, §7.32.2, only for a command with effects, omitted when empty
 FnStmt   ::= Let (slot : LetIndex, value : Expr)            -- X4, §7.17.2; slots are numbered in the order the lets, vars and loops are written; an assignment is a Let on the var's slot
            | For (slot : LetIndex, from, to : Expr, invariants : [(name, expr : Expr)], body : [FnStmt])   -- X5; invariants omitted when empty, not run
            | If (cond : Expr, then : [FnStmt], otherwise : [FnStmt])   -- `otherwise` is empty without an `else`
            | Return Expr
            | Write Expr | Ask (slot : LetIndex, question : Expr) | Stop   -- U1/U2, §7.26.4: only in a command with effects; Stop is `return` without a value
            | Match (of : Expr, arms : [[FnStmt]])          -- C1, §7.29.5: one block per case, in the order of the choice's declaration
+           | Defer FnStmt                                 -- K1, §7.32.3: a Write whose text is computed here and written after the command ended well
 Choice   ::= (name, cases : [Ty])                       -- C1, §7.29.8: listed in `choices`, in path order; a Ty may be { "choice": name }
 EffectCommand ::= (name, params : [BoundaryParam], uses : [Name], letTypes : [Ty], body : [FnStmt])   -- U1, §7.26
 BoundaryParam ::= (name, typeName, base : int | string | bool, rules : [(name, expr : Expr)])   -- §7.26.6: rules base-most refinement first; Param 0 is the value

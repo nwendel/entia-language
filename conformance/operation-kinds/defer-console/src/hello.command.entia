@@ -1,0 +1,10 @@
+command hello(name: String) {
+    uses {
+        Console
+    }
+
+    defer Console.write("Bye {name}.")
+    Console.write("Hello {name}.")
+    let answer := Console.ask("Ok?")
+    Console.write("You said {answer}.")
+}

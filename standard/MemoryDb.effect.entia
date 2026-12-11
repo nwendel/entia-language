@@ -3,4 +3,7 @@ intrinsic effect MemoryDb {
     supports {
         console
     }
+
+    commit {
+    }
 }

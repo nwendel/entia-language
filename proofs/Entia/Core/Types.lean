@@ -1327,6 +1327,7 @@ theorem returns_sound : ∀ {b : Block}, returns b = true → Returns b
   | .done, h => by simp [returns] at h
   | .write _ _, h => by simp [returns] at h
   | .ask _ _ _, h => by simp [returns] at h
+  | .deferWrite _ _, h => by simp [returns] at h
   | .stop, h => by simp [returns] at h
 
 /-- Whether a block of a function is well-typed (`BlockTy`). -/
@@ -1374,6 +1375,7 @@ theorem checkBlock_sound {env : Env} {Γ : Ctx} {R : Ty} :
       (checkBlock_sound h.2)
   | _, .write _ _, h => by simp [checkBlock] at h
   | _, .ask _ _ _, h => by simp [checkBlock] at h
+  | _, .deferWrite _ _, h => by simp [checkBlock] at h
   | _, .stop, h => by simp [checkBlock] at h
 
 /-- Whether a function is well-typed for its signature, with the given

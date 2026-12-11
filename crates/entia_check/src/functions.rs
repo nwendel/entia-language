@@ -8,10 +8,10 @@ use crate::run::{
 };
 use crate::standard::Intrinsic;
 use crate::{Checker, File, commands, file_stem, strongly_connected, suggestion};
-use entia_diagnostics::{Code, Diagnostic, Span};
+use entia_diagnostics::{Code, Diagnostic, Edit, Fix, Span};
 use entia_syntax::ast::{
-    BinaryOp, Command, DeclKind, EffectBody, Function, Name, Statement, TypeRef, UnaryOp,
-    ValueExpr, ValueExprKind, WhenArm, called_name, operator_word,
+    BinaryOp, Command, DeclKind, EffectBody, Function, Name, OperationKind, Statement, TypeRef,
+    UnaryOp, ValueExpr, ValueExprKind, WhenArm, called_name, operator_word,
 };
 use std::collections::{HashMap, HashSet};
 
@@ -216,6 +216,7 @@ fn typed_block_calls(block: &[Stmt], out: &mut Vec<usize>) {
                 typed_block_calls(otherwise, out);
             }
             Stmt::Return(value) | Stmt::Write(value) => typed_calls(value, out),
+            Stmt::Defer(call) => typed_block_calls(std::slice::from_ref(call), out),
             Stmt::Ask { question, .. } => typed_calls(question, out),
             Stmt::Stop => {}
             Stmt::Create { args, .. } | Stmt::Act { args, .. } => {
@@ -2192,6 +2193,7 @@ impl<'a> Checker<'a> {
             sites: std::mem::take(&mut self.sites),
             let_types: let_types.iter().map(Ty::erased).collect(),
             body: body?,
+            commits: Vec::new(),
             refined,
         })
     }
@@ -2328,6 +2330,13 @@ impl<'a> Checker<'a> {
                 ))
             }
         };
+        // The effects whose `commit` runs when the command ends well
+        // (SPEC.md §7.32.2).
+        let commits: Vec<String> = uses
+            .iter()
+            .filter(|effect| self.library.commits(effect))
+            .cloned()
+            .collect();
         self.loop_slots.clear();
         self.stored_slots.clear();
         self.effects = Some(EffectScope {
@@ -2413,6 +2422,7 @@ impl<'a> Checker<'a> {
             sites: std::mem::take(&mut self.sites),
             let_types: let_types.iter().map(Ty::erased).collect(),
             body: typed?,
+            commits,
             refined,
         })
     }
@@ -2664,6 +2674,87 @@ impl<'a> Checker<'a> {
         Some(Stmt::Write(args.pop()?))
     }
 
+    /// `defer Effect.name(args)` (SPEC.md §7.32.3): only in front of a
+    /// call of an `immediate` operation, which the word in the operation's
+    /// file says; the arguments are computed at the `defer`.
+    fn deferred(
+        &mut self,
+        cx: &Cx<'_, 'a>,
+        scope: &Scope<'_>,
+        span: Span,
+        call: &ValueExpr,
+    ) -> Option<Stmt> {
+        let ValueExprKind::Operation {
+            effect,
+            name,
+            args,
+            close,
+        } = &call.ungrouped().kind
+        else {
+            self.infer(cx, scope, call, false);
+            return None;
+        };
+        let skip = |checker: &mut Self| {
+            for arg in args {
+                checker.infer(cx, scope, arg, true);
+            }
+        };
+        let operation = format!("{}.{}", effect.text, name.text);
+        let found = if self.library.is_store(&effect.text) {
+            self.store_operation(scope.path, effect, name).map(|_| None)
+        } else {
+            self.operation_of(scope.path, effect, name).map(Some)
+        };
+        let Some(found) = found else {
+            skip(self);
+            return None;
+        };
+        let kind = self.library.operation_kind(&effect.text, &name.text);
+        let (Some(OperationKind::Immediate), Some((params, result))) = (kind, found) else {
+            let word = kind.map_or("not `immediate`", |k| k.word());
+            self.report(
+                Diagnostic::new(
+                    Code::DeferNotImmediate,
+                    scope.path,
+                    span,
+                    format!(
+                        "`defer` is for an `immediate` operation, and `{operation}` is `{word}`: \
+                         call it without `defer`"
+                    ),
+                )
+                .with_expected("a call of an `immediate` operation")
+                .with_found(format!("{word} operation {operation}"))
+                .with_fix(Some(Fix {
+                    title: "call it without `defer`".to_string(),
+                    edits: vec![Edit {
+                        span: Span {
+                            start: span.start,
+                            end: effect.span.start,
+                        },
+                        text: String::new(),
+                    }],
+                })),
+            );
+            skip(self);
+            return None;
+        };
+        if result.is_some() {
+            self.report(
+                Diagnostic::new(
+                    Code::NotYetSupported,
+                    scope.path,
+                    span,
+                    format!("`{operation}` gives a value; deferring it is not supported yet"),
+                )
+                .with_found("deferring an operation that gives a value"),
+            );
+            skip(self);
+            return None;
+        }
+        let mut args = self.operation_args(cx, scope, effect, name, args, *close, params)?;
+        Some(Stmt::Defer(Box::new(Stmt::Write(args.pop()?))))
+    }
+
     /// A call of an operation that gives a value, as the whole expression
     /// of a `let`, a `var` or an assignment: its argument (the question)
     /// and the type of its value (SPEC.md §7.26.4).
@@ -2899,6 +2990,10 @@ impl<'a> Checker<'a> {
                     );
                 }
                 Statement::Stop(_) => push(&mut out, Some(Stmt::Stop)),
+                Statement::Defer { span, call } => {
+                    let stmt = self.deferred(cx, scope, *span, call);
+                    push(&mut out, stmt);
+                }
                 Statement::When {
                     span,
                     subject,

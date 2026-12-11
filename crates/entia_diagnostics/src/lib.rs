@@ -111,6 +111,9 @@ pub enum Code {
     NotStored,
     /// A combination that is not well declared (SPEC.md §7.31).
     InvalidCombination,
+    /// `defer` in front of a call of an operation that is not `immediate`
+    /// (SPEC.md §7.32.3).
+    DeferNotImmediate,
     InvariantViolated,
     RuleBroken,
     CannotProve,
@@ -213,6 +216,7 @@ impl Code {
             ParameterNamesField => ("E0285", "parameter-names-a-field"),
             NotStored => ("E0286", "not-stored"),
             InvalidCombination => ("E0287", "invalid-combination"),
+            DeferNotImmediate => ("E0288", "defer-not-immediate"),
             InvariantViolated => ("E0300", "invariant-violated"),
             RuleBroken => ("E0310", "rule-broken"),
             CannotProve => ("E0311", "cannot-prove"),

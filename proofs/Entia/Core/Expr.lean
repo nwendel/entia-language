@@ -107,13 +107,16 @@ and then `rest`; `ret e` returns; `done` is the end of a block.
 
 Only in the body of a command with effects (SPEC §7.26.4, `Entia.Effects`):
 `write e rest` is `Console.write(e)`, `ask k e rest` puts the answer of
-`Console.ask(e)` in let slot `k`, and `stop` is `return` without a value.
+`Console.ask(e)` in let slot `k`, `deferWrite e rest` is `defer
+Console.write(e)` (SPEC §7.32.3: the text is computed here and written
+after the command ended well), and `stop` is `return` without a value.
 A function's body has none of them; there they are `stuck`. -/
 inductive Block where
   | done
   | ret (e : Expr)
   | write (e : Expr) (rest : Block)
   | ask (k : Nat) (e : Expr) (rest : Block)
+  | deferWrite (e : Expr) (rest : Block)
   | stop
   | letS (k : Nat) (e : Expr) (rest : Block)
   | ifS (c : Expr) (thn els rest : Block)
@@ -440,6 +443,7 @@ def evalBlock (call : Nat → List Value → Except Failure Value) (params : Lis
   -- Operations of effects are not in a function's body (SPEC §7.26.4).
   | _, .write _ _ => .error stuck
   | _, .ask _ _ _ => .error stuck
+  | _, .deferWrite _ _ => .error stuck
   | _, .stop => .error stuck
   | lets, .letS k e rest => do
     let v ← eval call params lets e

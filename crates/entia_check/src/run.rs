@@ -532,6 +532,11 @@ pub enum FnStmt {
     /// `return` without a value: the command with effects ends (SPEC.md
     /// §7.26.4).
     Stop,
+    /// `defer` in front of a call of an `immediate` operation (SPEC.md
+    /// §7.32.3): its arguments are computed here, and the call runs after
+    /// the command ended well, in the order the deferred calls were met.
+    /// The call is a `Write`.
+    Defer(Box<FnStmt>),
     /// `when`: runs the block of the case the choice `of` holds, one block
     /// per case in the order of the choice's declaration (SPEC.md §7.29.5);
     /// what follows runs when that block did not return.
@@ -624,6 +629,12 @@ pub struct Function {
     #[serde(rename = "letTypes")]
     pub let_types: Vec<Ty>,
     pub body: Vec<FnStmt>,
+    /// For a command with effects, the effects of its `uses` block that
+    /// have a `commit` block, in the order of the block: their commits run
+    /// when the command ends well, before its deferred calls (SPEC.md
+    /// §7.32.2).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub commits: Vec<String>,
     /// What only the proofs read (SPEC.md §7.23): the types with their
     /// refinements, and the places where a refinement's rules are proved.
     #[serde(skip)]

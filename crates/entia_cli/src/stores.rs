@@ -193,9 +193,13 @@ impl Stores {
         })
     }
 
-    /// Keeps what the run did: the run ended without failing (SPEC.md
-    /// §7.28.4). The file is replaced as a whole.
-    pub fn commit(&mut self) -> std::io::Result<()> {
+    /// The `commit` of the store `name`: keeps what the run did to it, as
+    /// the command ended well (SPEC.md §7.28.4, §7.32.2). The file is
+    /// replaced as a whole; the memory keeps what the run did as it is.
+    pub fn commit(&mut self, name: &str) -> std::io::Result<()> {
+        if name != "FileDb" {
+            return Ok(());
+        }
         if let Some(file) = &self.file
             && file.db.changed
         {
@@ -432,7 +436,7 @@ mod tests {
             )
             .unwrap();
         assert!(!dir.join("db.json").exists());
-        stores.commit().unwrap();
+        stores.commit("FileDb").unwrap();
         let text = std::fs::read_to_string(dir.join("db.json")).unwrap();
         assert_eq!(
             text,
@@ -465,7 +469,7 @@ mod tests {
             started.elapsed()
         });
         std::thread::sleep(Duration::from_millis(300));
-        first.commit().unwrap();
+        first.commit("FileDb").unwrap();
         let waited = second.join().unwrap();
         assert!(waited >= Duration::from_millis(250), "waited {waited:?}");
     }

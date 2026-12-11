@@ -1,0 +1,25 @@
+command open(number: String) {
+    uses {
+        Console
+        FileDb
+    }
+
+    let order := Order.create(number, 1)
+    FileDb.insert(order)
+    let id := order.id
+    var count := 1
+    defer Console.write("Saved {id} as {count}.")
+    count := 2
+    Console.write("Now {count}.")
+    for each step in 1 to 2 {
+        defer Console.write("Step {step}.")
+    }
+    if number = "stop" {
+        return
+    }
+    if number = "fail" {
+        order.confirm("a")
+        order.confirm("b")
+    }
+    Console.write("End.")
+}

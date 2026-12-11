@@ -2,7 +2,8 @@
 
 Commands that keep their orders in `FileDb` (SPEC.md §7.28): `db.json` in
 this folder, plain JSON you can open and read. `placeOrder` places an order,
-inserts it and writes its id (`placed Order/1`); `confirmOrder` gets one by its id and confirms it, and the
+inserts it and, once it is saved, writes its id (`placed Order/1`, a
+`defer`red write, SPEC.md §7.32.3); `confirmOrder` gets one by its id and confirms it, and the
 file gets the change; `listOrders` writes the number of every order.
 
 ```

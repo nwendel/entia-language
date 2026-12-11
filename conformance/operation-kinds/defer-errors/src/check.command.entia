@@ -1,0 +1,13 @@
+command check(id: Identity<Order>) {
+    uses {
+        Console
+        FileDb
+    }
+
+    let order := FileDb.get(id)
+    let copy := Order.create("B-1", 2)
+    defer FileDb.insert(copy)
+    defer FileDb.exists(id)
+    defer Console.ask("Sure?")
+    defer Console.write(order.number)
+}

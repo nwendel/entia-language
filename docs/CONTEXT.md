@@ -2153,15 +2153,15 @@ the aggregate is stored (after `get`, after `insert` in the same or an
 enclosing block, a loop over `all`), else `E0286 not-stored`; written as
 `Order/7` when named inside a text.
 
-## Effects and failing commands (design decided 2026-12-11, not built)
+## Effects and failing commands (design decided 2026-12-11; K1 built 2026-12-11)
 
 Discussed with Niklas in the thread "Decide how effects behave when
 commands fail". He doubted that all-or-nothing was the right call once
 commands have effects ("also stuff like writing to a structured logger and
 many more things, we really need to think about what we want here"). The
 result keeps all-or-nothing for stored data and says, per operation, what a
-failing command leaves behind. Design only: SPEC, the compiler and Lean do
-not have it yet.
+failing command leaves behind. Built as K1 (SPEC §7.32), see "Built (K1)"
+at the end of this section.
 
 The rule everything follows from: **a command that fails leaves nothing
 behind, except what its immediate calls already did** (text a person saw,
@@ -2302,6 +2302,30 @@ Open:
   console }` was offered, not answered. Its own piece of work.
 - Protection against forgetting `defer` (an operation that must be
   deferred), if it turns out to bite.
+
+Built (K1, 2026-12-11, SPEC §7.32; Niklas picked items 1-3 of the slice,
+"4 maybe later, not right now", "5 not now"):
+- The three words on every operation of `standard`; the compiler checks
+  each against what its own operation does (that table is how an
+  intrinsic body is held to its word; Entia-written operation bodies get
+  the call rule above once bodies exist).
+- `commit { }` on `FileDb` and `MemoryDb`, required exactly when an effect
+  has `atomic` operations. The compiled module calls the `commit` import of
+  each effect in `uses` that has one when the command ends well; the host
+  no longer writes `db.json` by itself after a command returns. The
+  formatter puts a blank line after `supports { }`.
+- `defer` as built: `E0288 defer-not-immediate` on `read`/`atomic`;
+  deferring an operation with a value is reserved (`E0900`), so today only
+  `Console.write` can be deferred; the text is computed at the `defer`;
+  deferred calls run after the commits, in the order met, also after
+  `return`; none when the command fails. examples/shop's `placeOrder`
+  defers its "placed" line.
+- No new knowledge of effect names in the language: the checker reads the
+  word and the `commit` block from the files. What stays per name is the
+  compiler's and the host's implementation of the intrinsic operations
+  and commits, as before.
+- Not built: one atomic effect per command, `Log`, deferring an operation
+  with a value, keeping deferred calls across a host stop.
 
 ## Client model
 
