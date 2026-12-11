@@ -1,0 +1,11 @@
+command placeOrder(number: String) {
+    uses {
+        Console
+        FileDb
+    }
+
+    let order := Order.place(number)
+    FileDb.insert(order)
+    let id := order.id
+    Console.write("placed {id}")
+}

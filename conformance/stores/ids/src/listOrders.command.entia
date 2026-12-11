@@ -1,0 +1,13 @@
+command listOrders() {
+    uses {
+        Console
+        FileDb
+    }
+
+    let orders: List<Order> := FileDb.all()
+    for each order in orders {
+        let id := order.id
+        let number := order.number
+        Console.write("{id} {number}")
+    }
+}

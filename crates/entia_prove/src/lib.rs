@@ -516,6 +516,12 @@ impl<'p> Unit<'p> {
                 Sym::Aggregate(mut fields) => fields.swap_remove(*field),
                 other => unreachable!("a field of {other:?}"),
             },
+            // Nothing is known about a stored aggregate's id but its type
+            // (SPEC.md §7.28.8).
+            Expr::AggregateId { of, aggregate } => {
+                self.eval(env, of, path);
+                self.answer(&Ty::AggregateRef(aggregate.clone()))
+            }
             Expr::Record { value, fields } => Sym::Record(
                 *value,
                 fields.iter().map(|f| self.eval(env, f, path)).collect(),

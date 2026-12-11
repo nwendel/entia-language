@@ -1,0 +1,41 @@
+{
+  "milestone": "S2",
+  "spec": [
+    "7.28.2",
+    "7.30.3"
+  ],
+  "description": "`x.id` is the id of a stored aggregate, an `Identity<Order>`: after `insert` it is the id the store gave, after `get` the id it was got with, and in a loop over `all` the id of each. Named inside a text it is written as `Order/7`; ids are compared with `=`.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "placeOrder",
+      "arguments": ["A-1"],
+      "stdout": "placed Order/1\n",
+      "external": false
+    },
+    {
+      "command": "placeOrder",
+      "arguments": ["A-2"],
+      "stdout": "placed Order/2\n",
+      "external": false
+    },
+    {
+      "command": "confirmOrder",
+      "arguments": ["Order/2"],
+      "stdout": "confirmed Order/2: true\n",
+      "external": false
+    },
+    {
+      "command": "listOrders",
+      "stdout": "Order/1 A-1\nOrder/2 A-2\n",
+      "db": {
+        "Order": {
+          "Order/1": { "number": "A-1", "status": { "state": "Draft" } },
+          "Order/2": { "number": "A-2", "status": { "state": "Confirmed" } }
+        }
+      },
+      "external": false
+    }
+  ]
+}

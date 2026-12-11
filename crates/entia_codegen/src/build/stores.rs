@@ -64,7 +64,7 @@ impl Gen<'_> {
     }
 
     /// `"Order/7"` into the buffer in local `buf`, for the id on the stack.
-    fn put_id(&mut self, f: &mut Fb, buf: u32, aggregate: &str, quoted: bool) {
+    pub(super) fn put_id(&mut self, f: &mut Fb, buf: u32, aggregate: &str, quoted: bool) {
         let id = f.local(ValType::I64);
         f.op(I::LocalSet(id));
         let quote = if quoted { "\"" } else { "" };

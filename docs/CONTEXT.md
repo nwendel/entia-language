@@ -2120,6 +2120,13 @@ keywords); stores are not in the run form yet, so an external executor
 refuses those commands; the module reads aggregates back through a host
 cursor; a file of another form is `BrokenDatabase { reason }`.
 
+`order.id` (S2, 2026-12-11; Niklas wanted it here, after A1 brought
+`Identity<>`): the id of a stored aggregate, so `placeOrder` can say
+which id the order got. Claude's mechanics: known statically, only where
+the aggregate is stored (after `get`, after `insert` in the same or an
+enclosing block, a loop over `all`), else `E0286 not-stored`; written as
+`Order/7` when named inside a text.
+
 ## Effects and failing commands (design decided 2026-12-11, not built)
 
 Discussed with Niklas in the thread "Decide how effects behave when

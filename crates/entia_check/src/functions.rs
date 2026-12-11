@@ -163,7 +163,8 @@ fn typed_calls(e: &Expr, out: &mut Vec<usize>) {
         | Expr::Held(of)
         | Expr::Case { of, .. }
         | Expr::CaseOf { of, .. }
-        | Expr::AggregateField { of, .. } => typed_calls(of, out),
+        | Expr::AggregateField { of, .. }
+        | Expr::AggregateId { of, .. } => typed_calls(of, out),
         Expr::List { items, .. } | Expr::Join(items) => {
             items.iter().for_each(|i| typed_calls(i, out));
         }
@@ -2147,6 +2148,7 @@ impl<'a> Checker<'a> {
             }
         };
         self.loop_slots.clear();
+        self.stored_slots.clear();
         self.effects = Some(EffectScope {
             uses,
             used: HashSet::new(),
@@ -2640,6 +2642,9 @@ impl<'a> Checker<'a> {
         block: &'a [Statement],
     ) -> Option<Vec<Stmt>> {
         let start = scope.lets.len();
+        // An aggregate stored in this block is stored only in it: after an
+        // `if` it may not be (SPEC.md §7.28.2).
+        let stored_before = self.stored_slots.clone();
         let mut told_here: Vec<Place> = Vec::new();
         let mut out = Some(Vec::new());
         let push = |out: &mut Option<Vec<Stmt>>, stmt: Option<Stmt>| match (out.as_mut(), stmt) {
@@ -2693,6 +2698,10 @@ impl<'a> Checker<'a> {
                     scope.lets.push((name.text.as_str(), element.clone()));
                     let_types.push(element.clone());
                     self.loop_slots.insert(slot);
+                    // A list of aggregates comes only from `all`.
+                    if matches!(element, Some(Ty::Aggregate(_))) {
+                        self.stored_slots.insert(slot);
+                    }
                     let body = self.block(cx, scope, first, let_types, result, body);
                     first.remove(name.text.as_str());
                     scope.lets[slot].0 = "";
@@ -3014,6 +3023,7 @@ impl<'a> Checker<'a> {
         for place in told_here {
             scope.known.remove(&place);
         }
+        self.stored_slots = stored_before;
         // The lets of the block are out of scope; their names are free
         // again.
         for (name, _) in &mut scope.lets[start..] {
@@ -4016,19 +4026,29 @@ impl<'a> Checker<'a> {
             ValueExprKind::Decimal(_) => self.check(cx, scope, e, &Ty::Decimal),
             ValueExprKind::String(text) => Typed::of(Ty::String, Some(Expr::Text(text.clone()))),
             // A text with names inside (SPEC.md §7.30): each name is an
-            // `Int`, a `String` or a `Bool`, or a refinement of one.
+            // `Int`, a `String` or a `Bool`, or a refinement of one, or the
+            // id of an aggregate (§7.28.2).
             ValueExprKind::Template(parts) => {
                 let mut joined = Some(Vec::new());
                 for part in parts {
                     let typed = self.infer(cx, scope, part, quiet);
+                    let in_command = self.effects.is_some();
                     if let Some(ty) = &typed.ty
-                        && !matches!(ty.plain(), Ty::Int | Ty::String | Ty::Bool)
+                        && !match ty.plain() {
+                            Ty::Int | Ty::String | Ty::Bool => true,
+                            Ty::AggregateRef(_) => in_command,
+                            _ => false,
+                        }
                     {
                         if !quiet {
                             self.type_mismatch(
                                 scope,
                                 part,
-                                "an `Int`, a `String` or a `Bool`",
+                                if in_command {
+                                    "an `Int`, a `String`, a `Bool` or an `Identity`"
+                                } else {
+                                    "an `Int`, a `String` or a `Bool`"
+                                },
                                 &format!("`{}`", ty_text(ty)),
                             );
                         }
@@ -4632,7 +4652,7 @@ impl<'a> Checker<'a> {
                 let typed = self.infer(cx, scope, of, quiet);
                 // A field of an aggregate (SPEC.md §7.28.2).
                 if let Some(Ty::Aggregate(aggregate)) = typed.ty.clone() {
-                    return self.aggregate_field(scope, typed, &aggregate, field);
+                    return self.aggregate_field(scope, typed, &aggregate, of, field);
                 }
                 let Some((name, decl)) = self.value_of(scope, of, &typed) else {
                     return Typed::failed();

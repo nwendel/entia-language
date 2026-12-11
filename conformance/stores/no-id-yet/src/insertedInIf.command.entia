@@ -1,0 +1,15 @@
+command insertedInIf(number: String, keep: Bool) {
+    uses {
+        Console
+        FileDb
+    }
+
+    let order := Order.place(number)
+    if keep {
+        FileDb.insert(order)
+        let kept := order.id
+        Console.write("kept {kept}")
+    }
+    let id := order.id
+    Console.write("placed {id}")
+}

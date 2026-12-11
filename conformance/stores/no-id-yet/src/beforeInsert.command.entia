@@ -1,0 +1,11 @@
+command beforeInsert(number: String) {
+    uses {
+        Console
+        FileDb
+    }
+
+    let order := Order.place(number)
+    let id := order.id
+    FileDb.insert(order)
+    Console.write("placed {id}")
+}

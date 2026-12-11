@@ -2347,6 +2347,7 @@ impl Gen<'_> {
                 let a = self.aggregate_index(aggregate);
                 self.program.aggregates[a].fields[*field].ty.clone()
             }
+            Expr::AggregateId { aggregate, .. } => Ty::AggregateRef(aggregate.clone()),
             Expr::Param(p) => function.params[*p].ty.clone(),
             Expr::Let(k) => function.let_types[*k].clone(),
             Expr::Call {
@@ -2459,6 +2460,12 @@ impl Gen<'_> {
                 let shape = self.aggregates[self.aggregate_index(aggregate)].clone();
                 self.expr(f, function, lets, of);
                 f.op(get(shape.ty, shape.field_slot(*field)));
+            }
+            // The id is the aggregate's first slot (SPEC.md §7.28.2).
+            Expr::AggregateId { of, aggregate } => {
+                let shape = self.aggregates[self.aggregate_index(aggregate)].clone();
+                self.expr(f, function, lets, of);
+                f.op(get(shape.ty, 0));
             }
             Expr::Param(p) => f.op(I::LocalGet(*p as u32)),
             Expr::Let(k) => f.get(lets[*k]),
@@ -2645,6 +2652,11 @@ impl Gen<'_> {
                             f.get(buf);
                             self.expr(f, function, lets, part);
                             f.op(I::Call(rt::PUT_BYTES));
+                        }
+                        // An id as `Order/7` (SPEC.md §7.28.2).
+                        Ty::AggregateRef(aggregate) => {
+                            self.expr(f, function, lets, part);
+                            self.put_id(f, buf, aggregate, false);
                         }
                         other => unreachable!("a part of a text of type {other:?}"),
                     }

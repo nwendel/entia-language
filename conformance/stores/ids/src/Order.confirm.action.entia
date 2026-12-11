@@ -1,0 +1,4 @@
+action Order.confirm() {
+    status: Draft -> Confirmed {
+    }
+}

@@ -316,6 +316,12 @@ pub enum Expr {
         aggregate: String,
         field: usize,
     },
+    /// The id of a stored aggregate, `x.id` (SPEC.md §7.28.2): an
+    /// `Identity<aggregate>`.
+    AggregateId {
+        of: Box<Expr>,
+        aggregate: String,
+    },
     /// The choice `choice` holding `of` as its case `case` (SPEC.md
     /// §7.29.4).
     Case {

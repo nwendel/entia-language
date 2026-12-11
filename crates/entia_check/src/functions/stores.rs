@@ -437,6 +437,7 @@ impl<'a> Checker<'a> {
             return None;
         };
         let (slot, aggregate) = self.aggregate_let(cx, scope, aggregate)?;
+        self.stored_slots.insert(slot);
         Some(Stmt::Store {
             store: effect.text.clone(),
             op,
@@ -562,6 +563,9 @@ impl<'a> Checker<'a> {
                     );
                     return (None, Some(ty));
                 }
+                if op == StoreOp::Get {
+                    self.stored_slots.insert(slot);
+                }
                 let stmt = typed.expr.map(|id| Stmt::Store {
                     store: effect.text.clone(),
                     op,
@@ -641,8 +645,12 @@ impl<'a> Checker<'a> {
         scope: &Scope<'_>,
         typed: Typed,
         aggregate: &str,
+        of: &ValueExpr,
         field: &Name,
     ) -> Typed {
+        if field.text == "id" {
+            return self.aggregate_id(scope, typed, aggregate, of);
+        }
         let Some(declared) = self.declared.get(aggregate) else {
             return Typed::failed();
         };
@@ -674,6 +682,46 @@ impl<'a> Checker<'a> {
                 field: index,
             }),
         }
+    }
+
+    /// `x.id` (SPEC.md §7.28.2): the id of the aggregate in `x`, which must
+    /// be stored at this point (`E0286`).
+    fn aggregate_id(
+        &mut self,
+        scope: &Scope<'_>,
+        typed: Typed,
+        aggregate: &str,
+        of: &ValueExpr,
+    ) -> Typed {
+        let ty = Ty::AggregateRef(aggregate.to_string());
+        let stored = matches!(typed.expr, Some(Expr::Let(k)) if self.stored_slots.contains(&k));
+        if !stored {
+            let name = match &of.ungrouped().kind {
+                ValueExprKind::Name(name) => name.clone(),
+                _ => "x".to_string(),
+            };
+            self.report(
+                Diagnostic::new(
+                    Code::NotStored,
+                    scope.path,
+                    of.span,
+                    format!(
+                        "`{name}` has no id here: an aggregate gets its id when it is stored \
+                         (`FileDb.insert({name})`), or has one when a store gives it"
+                    ),
+                )
+                .with_expected("an aggregate that is stored here")
+                .with_found(name),
+            );
+            return Typed::of(ty, None);
+        }
+        Typed::of(
+            ty,
+            typed.expr.map(|of| Expr::AggregateId {
+                of: Box::new(of),
+                aggregate: aggregate.to_string(),
+            }),
+        )
     }
 
     /// Whether a `let` value names the aggregate in another let: only a

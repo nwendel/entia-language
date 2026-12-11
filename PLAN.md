@@ -616,11 +616,18 @@ yet; one milestone each:
       (runner: `db`, `external`), examples/shop. Open:
   - [ ] Stores in the run form and Lean (the external executor refuses
         these commands with exit code 2); deleting (`FileDb.delete` with
-        `Deleted<T>`); queries; `x.id`; making entities in a command;
+        `Deleted<T>`); queries; making entities in a command;
         invariants checked on what a store gives; a host that keeps
         MemoryDb across runs (the web server); finer or optimistic
         locking; a command named `memory` clashes with the module's
         exported memory.
+- [x] S2 The id of a stored aggregate (built 2026-12-11, after A1; SPEC
+      §7.28.2): `x.id` is an `Identity<Aggregate>` where `x` is stored
+      (after `get`, after `insert(x)` in the same or an enclosing block,
+      the name of a loop over `all`), else `E0286 not-stored`; an id
+      named inside a text in a command with effects is written `Order/7`.
+      examples/shop's `placeOrder` writes `placed Order/1`. 2 conformance
+      cases.
 - [ ] B1 Deployables (decided 2026-12-10, spec written; SPEC §13,
       CONTEXT "Deployables"): `deployable guessTheNumber { kind := console
       / start := play }` in `guessTheNumber.deployable.entia`; `entia

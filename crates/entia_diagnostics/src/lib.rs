@@ -108,6 +108,8 @@ pub enum Code {
     /// A `when` that does not name every case.
     MissingCase,
     ParameterNamesField,
+    /// `x.id` of an aggregate that is not stored at that point.
+    NotStored,
     InvariantViolated,
     RuleBroken,
     CannotProve,
@@ -209,6 +211,7 @@ impl Code {
             NotACase => ("E0283", "not-a-case"),
             MissingCase => ("E0284", "missing-case"),
             ParameterNamesField => ("E0285", "parameter-names-a-field"),
+            NotStored => ("E0286", "not-stored"),
             InvariantViolated => ("E0300", "invariant-violated"),
             RuleBroken => ("E0310", "rule-broken"),
             CannotProve => ("E0311", "cannot-prove"),

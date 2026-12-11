@@ -2908,6 +2908,14 @@ with effects (§7.26.4), which no longer reserves them:
   replaces the aggregate in `x`. When it fails, the command fails with the
   action's failure (§7.26.6).
 - `x.field` reads a field of the aggregate (not a dimension, `E0224`).
+- `x.id` (S2) is the id of the aggregate in `x`, an `Identity<Aggregate>`.
+  The aggregate must be **stored** at that point: `x` was given by `get`,
+  or an `insert(x)` came before it in the same block or a block around it,
+  or `x` is the name of a `for each` over a list of aggregates (which only
+  `all` gives). Otherwise it is `E0286 not-stored`, at `x`: an aggregate
+  has no id before it is inserted, and after an `if` whose branch inserted
+  it, it may not have one. Named inside a text (§7.30) in a command with
+  effects, an id is written as `Order/7`.
 - An expression whose type is an aggregate is allowed only as such a let,
   as the receiver of an action, in `x.field`, and as the argument of
   `insert`: elsewhere it is `E0226`, expecting a value.
@@ -3034,7 +3042,7 @@ semantics are tracked as open.
 
 7.28.9 **Not yet.** Deleting (`FileDb.delete(x.purge())` with
 `Deleted<T>`, CONTEXT "Deleting is a database effect"); queries; a
-reference parameter given an aggregate let; `x.id`; invariants checked on
+reference parameter given an aggregate let; invariants checked on
 what a store gives; calling an action on a loop's name or a `var`; another
 place for the file; optimistic concurrency; making entities in a command
 (`OrderLine.create(...)` as an argument); a command named `memory`, which
@@ -3221,7 +3229,8 @@ character.
 command where the string is: a parameter, a `let`, a `var`, the name of a
 `for each`, with what the path tells about it (§7.27.4, §7.29.5). A name
 that is none of these is reported as anywhere else (`E0240`), at the name.
-Its type is `Int`, `String` or `Bool`, or a refinement of one of them;
+Its type is `Int`, `String` or `Bool`, or a refinement of one of them,
+or, in a command with effects, an `Identity` of an aggregate (§7.28.2);
 another type is `E0226 type-mismatch` at the name.
 
 7.30.3 **The value.** A string with names inside is an expression of type
@@ -3569,6 +3578,7 @@ usage or I/O errors.
 | E0283 | not-a-case | 7.29.5 | C1 |
 | E0284 | missing-case | 7.29.5 | C1 |
 | E0285 | parameter-names-a-field | 7.12.1 | A1 |
+| E0286 | not-stored | 7.28.2 | S2 |
 | E0300 | invariant-violated | 7.8 | E2 |
 | E0310 | rule-broken | 7.19.3 | X3 |
 | E0311 | cannot-prove | 7.19.3 | X3 |
