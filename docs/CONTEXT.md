@@ -2214,10 +2214,9 @@ intrinsic immediate operation Console.write(text: String) {
 }
 ```
 
-Niklas worked with these three words and did not object to them; they
-were not put to him as a card. The card "keep all or nothing for stored
-data" (against save points inside a command, and saving as you go) was
-left unanswered, and the design above assumes it is kept.
+Niklas confirmed the three words on 2026-12-11 ("read immediate and atomic
+is fine"). With `atomic` confirmed, stored data stays all or nothing; save
+points inside a command and saving as you go were the alternatives shown.
 
 `defer` at the call:
 
