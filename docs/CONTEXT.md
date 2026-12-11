@@ -2120,6 +2120,97 @@ keywords); stores are not in the run form yet, so an external executor
 refuses those commands; the module reads aggregates back through a host
 cursor; a file of another form is `BrokenDatabase { reason }`.
 
+### Combinations: `is A and B` (decided 2026-12-11, not built)
+
+Designed with Niklas in the thread "Design and types for values", so that
+`StructuredString` (a text with `{names}` inside, from the thread "Decide
+how effects behave when commands fail") can be declared in Entia instead
+of being a built-in exception. This replaces the combination sketch under
+"Choices and combinations" above.
+
+```entia
+value StructuredString is String and TextParts
+
+value Employee is Person and Contact {
+    employeeNo: Int
+}
+```
+
+Decided by Niklas:
+
+- **It is both A and B.** An `Employee` goes wherever a `Person` or a
+  `Contact` is asked for, and has the fields of both (`employee.name`,
+  `employee.email`). A `StructuredString` goes wherever a `String` is asked
+  for, with no `toString`, and its parts are still readable. This is the
+  same direction as `refines`: a combination fits each of its sides, never
+  the other way round. (The earlier sketch only gave the fields and fitted
+  shapes; that reading cannot have `String` as a side.)
+- **Created flat, for now**: every field of both sides in one block, like
+  any value.
+
+  ```entia
+  let employee := Employee {
+      name := name
+      email := email
+      employeeNo := 7
+  }
+  ```
+
+  Niklas found giving a side whole (`Person := person`, alone or mixed with
+  flat fields) "interesting"; it may be added later.
+- **Normal value rules everywhere.** His words: "it should follow normal
+  value rules, it is just declaration (and possibly creation in the future)
+  which will be different". So two combinations are equal when every part
+  is equal, `with` copies and re-proves, and nothing is special about
+  `StructuredString`. Compared with a plain `String` it is seen as a
+  `String`, so the finished sentence is compared; two `StructuredString`s
+  with the same sentence but different names inside are not equal. To
+  compare sentences only, on purpose: `let text: String := message`.
+- **`refines` stays** for one base with rules (`value PositiveInt refines
+  Int`). `is` always lists two or more, with `or` or `and`. This answers
+  the open question under "Choices and combinations".
+
+Raised by Niklas, Claude's recommendation, not confirmed by him: **a
+combination may add its own invariants**, since the rules that span both
+sides can be stated nowhere else. Extra rules only narrow it, so it still
+fits each side.
+
+```entia
+value Period is Start and End {
+    invariants {
+        ordered: startDate <= endDate
+    }
+}
+```
+
+Claude's picks (mechanics, change freely):
+
+- At most one side is without fields (a built-in such as `String` or
+  `Int`, or a refinement of one); every other side is a value with fields.
+  `String and Int` is an error. A side is never a choice, a shape, an
+  entity, an aggregate, a `List` or an `Option`. `and` and `or` are not
+  mixed in one declaration.
+- The optional body holds extra fields and an `invariants` block. The
+  invariants of every side apply, and its own; all are proved where one is
+  created or copied.
+- The same field name on two sides, or on a side and in the body, is a
+  build error, also when the types agree.
+- The side without fields is written `value := "..."` when creating, the
+  word refinement rules already use for it.
+- Passing a combination where a side is asked for keeps only that side
+  (values are immutable, so nothing can go out of step). Going from a side
+  to the combination is not possible; create one.
+- Refinement rules for mixing carry over: a combination mixes with its
+  sides, and two combinations that share a side are siblings (`E0226`).
+- Operators come from the side that has them, and the result is that
+  side's type, as for refinements.
+- File name as for any value: `Employee.value.entia`.
+- `StructuredString` and `TextParts` become ordinary declarations in
+  `standard`. `TextParts` has roughly `template: String`, `names:
+  List<String>` and `values: List<String>`; exact fields are settled when
+  logging is built. The one built-in part left is that writing a text with
+  `{names}` makes a `StructuredString`.
+
 ## Client model
 
 - Elm's architecture, not its syntax or purity: per-screen model, closed
