@@ -1,31 +1,43 @@
 {
   "milestone": "U3",
-  "spec": ["7.30", "7.26.6", "7.29.5"],
+  "spec": [
+    "7.30",
+    "7.26.6",
+    "7.29.5"
+  ],
   "description": "The guessing game of examples/guess with the console host: when the guess is right it tells how many guesses it took, with the name of the `for each` inside the text (`It took {attempt} guesses.`), and `First try.` for one. A line that is not a number uses up a try and is counted. secretFrom(42) is 66.",
   "verdict": "accepted",
   "diagnostics": [],
   "run": [
     {
       "command": "play",
-      "arguments": ["42"],
+      "arguments": [
+        "42"
+      ],
       "stdin": "50\n75\n62\n68\n65\n66\n",
       "stdout": "I'm thinking of a number between 1 and 100.\nYour guess? Higher.\nYour guess? Lower.\nYour guess? Higher.\nYour guess? Lower.\nYour guess? Higher.\nYour guess? Correct! It took 6 guesses.\n"
     },
     {
       "command": "play",
-      "arguments": ["42"],
+      "arguments": [
+        "42"
+      ],
       "stdin": "66\n",
       "stdout": "I'm thinking of a number between 1 and 100.\nYour guess? Correct! First try.\n"
     },
     {
       "command": "play",
-      "arguments": ["42"],
+      "arguments": [
+        "42"
+      ],
       "stdin": "abc\n66\n",
       "stdout": "I'm thinking of a number between 1 and 100.\nYour guess? Please type a number.\nYour guess? Correct! It took 2 guesses.\n"
     },
     {
       "command": "play",
-      "arguments": ["42"],
+      "arguments": [
+        "42"
+      ],
       "stdin": "1\n2\n3\n4\n5\n6\n7\n8\n9\n66\n",
       "stdout": "I'm thinking of a number between 1 and 100.\nYour guess? Higher.\nYour guess? Higher.\nYour guess? Higher.\nYour guess? Higher.\nYour guess? Higher.\nYour guess? Higher.\nYour guess? Higher.\nYour guess? Higher.\nYour guess? Higher.\nYour guess? Correct! It took 10 guesses.\n"
     }

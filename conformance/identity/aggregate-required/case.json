@@ -1,0 +1,17 @@
+{
+  "milestone": "I8",
+  "spec": [
+    "7.36",
+    "4.3"
+  ],
+  "description": "Every aggregate declares its identity: one without a field marked `identity` is E0233, at its name. `id` is a field name like any other.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0233",
+      "file": "Order.aggregate.entia",
+      "line": 1,
+      "column": 11
+    }
+  ]
+}

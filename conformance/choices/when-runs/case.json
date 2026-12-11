@@ -1,15 +1,106 @@
 {
   "milestone": "C1",
-  "spec": ["7.29.1", "7.29.2", "7.29.3", "7.29.4", "7.29.5", "7.29.6"],
+  "spec": [
+    "7.29.1",
+    "7.29.2",
+    "7.29.3",
+    "7.29.4",
+    "7.29.5",
+    "7.29.6"
+  ],
   "description": "Choices: values without fields written by their name, `value Hint is TooLow or TooHigh or Correct`, a choice with a built-in case and a case with fields (`Int or NotANumber`). A case is given where its choice is expected (return, argument, field, list element, option); `when` runs the block of the case the choice holds, in any order of the `is` blocks, reads the name as that case (`parsed + 1`, `parsed.text`), and goes on after it when the block did not return. `=` compares the case and then the values. A choice is written in JSON as `{\"Case\": value}`.",
   "verdict": "accepted",
   "diagnostics": [],
   "run": [
-    { "command": "texts", "output": { "function": "texts", "result": "ok", "value": ["Higher.", "Lower.", "Correct!"] } },
-    { "command": "numbers", "output": { "function": "numbers", "result": "ok", "value": [42, 3, 101, 110] } },
-    { "command": "equal", "output": { "function": "equal", "result": "ok", "value": [true, false, true, false, true] } },
-    { "command": "values", "output": { "function": "values", "result": "ok", "value": [{ "TooLow": {} }, { "Correct": {} }, { "TooHigh": {} }] } },
-    { "command": "rounds", "output": { "function": "rounds", "result": "ok", "value": [{ "number": 1, "hint": { "TooLow": {} } }] } },
-    { "command": "maybe", "output": { "function": "maybe", "result": "ok", "value": [{ "NotANumber": { "text": "x" } }, null, { "Int": 5 }] } }
+    {
+      "command": "texts",
+      "output": {
+        "function": "texts",
+        "result": "ok",
+        "value": [
+          "Higher.",
+          "Lower.",
+          "Correct!"
+        ]
+      }
+    },
+    {
+      "command": "numbers",
+      "output": {
+        "function": "numbers",
+        "result": "ok",
+        "value": [
+          42,
+          3,
+          101,
+          110
+        ]
+      }
+    },
+    {
+      "command": "equal",
+      "output": {
+        "function": "equal",
+        "result": "ok",
+        "value": [
+          true,
+          false,
+          true,
+          false,
+          true
+        ]
+      }
+    },
+    {
+      "command": "values",
+      "output": {
+        "function": "values",
+        "result": "ok",
+        "value": [
+          {
+            "TooLow": {}
+          },
+          {
+            "Correct": {}
+          },
+          {
+            "TooHigh": {}
+          }
+        ]
+      }
+    },
+    {
+      "command": "rounds",
+      "output": {
+        "function": "rounds",
+        "result": "ok",
+        "value": [
+          {
+            "number": 1,
+            "hint": {
+              "TooLow": {}
+            }
+          }
+        ]
+      }
+    },
+    {
+      "command": "maybe",
+      "output": {
+        "function": "maybe",
+        "result": "ok",
+        "value": [
+          {
+            "NotANumber": {
+              "text": "x"
+            }
+          },
+          null,
+          {
+            "Int": 5
+          }
+        ]
+      }
+    }
   ]
 }

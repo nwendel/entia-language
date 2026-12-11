@@ -155,8 +155,13 @@ fn format_rewrites_and_check_mode_detects() {
 fn check_reports_counterexample_and_core_exports_ir() {
     let dir = scratch("states");
     std::fs::write(
+        dir.join("imports.entia"),
+        "import standard {\n    value String\n}\n",
+    )
+    .unwrap();
+    std::fs::write(
         dir.join("Task.aggregate.entia"),
-        "aggregate Task {\n    lifecycle: state { Open {}, Done {} }\n    invariants { staysOpen: lifecycle is Open }\n}\n",
+        "aggregate Task {\n    identity code: String\n    lifecycle: state { Open {}, Done {} }\n    invariants { staysOpen: lifecycle is Open }\n}\n",
     )
     .unwrap();
     std::fs::write(
@@ -201,7 +206,7 @@ fn run_prints_the_result_in_member_order() {
     assert!(
         out.starts_with(
             "{\"command\":\"shipOrder\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\
-             \"id\":\"Order/1\",\"number\":\"A-1001\",\"note\":\"call before delivery\",\"tags\":[\"web\",\"priority\"],\
+             \"number\":\"A-1001\",\"note\":\"call before delivery\",\"tags\":[\"web\",\"priority\"],\
              \"lines\":[{\"lineId\":\"L1\",\"quantity\":3,\"status\":{\"state\":\"Shipped\"}},"
         ),
         "{out}"
@@ -259,22 +264,22 @@ fn run_escapes_strings_as_the_spec_says() {
     let dir = scratch("run-escapes");
     std::fs::write(
         dir.join("imports.entia"),
-        "import standard {\n    value String\n}\n",
+        "import standard {\n    type Identity\n    value String\n}\n",
     )
     .unwrap();
     std::fs::write(
         dir.join("B.aggregate.entia"),
-        "aggregate B {\n    t: String\n}\n",
+        "aggregate B {\n    identity k: String\n    t: String\n}\n",
     )
     .unwrap();
     std::fs::write(
         dir.join("B.open.constructor.entia"),
-        "constructor B.open(t: String) {\n    return B {\n        t := t\n    }\n}\n",
+        "constructor B.open(k: Identity<B>, t: String) {\n    return B {\n        k := k\n        t := t\n    }\n}\n",
     )
     .unwrap();
     std::fs::write(
         dir.join("c.command.entia"),
-        "command c() {\n    let b := B.open(\"a\\u{d}b\\tc\\nd\\u{1f}e\\\"f\\\\g\")\n}\n",
+        "command c() {\n    let b := B.open(\"k\", \"a\\u{d}b\\tc\\nd\\u{1f}e\\\"f\\\\g\")\n}\n",
     )
     .unwrap();
     let (code, out) = entia(&["run", dir.to_str().unwrap(), "c", "--compact"]);

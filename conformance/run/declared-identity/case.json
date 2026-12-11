@@ -17,13 +17,11 @@
         "aggregates": [
           {
             "aggregate": "Customer",
-            "id": "Customer/1",
             "code": "C-1",
             "name": "Ann"
           },
           {
             "aggregate": "Order",
-            "id": "Order/1",
             "number": 7,
             "customer": "C-1",
             "status": {

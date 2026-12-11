@@ -5,10 +5,5 @@
       "quantity": 3
     }
   },
-  "Item": [
-    {
-      "name": "pen"
-    }
-  ],
   "Note": {}
 }

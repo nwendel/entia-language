@@ -1,19 +1,26 @@
 {
   "milestone": "K1",
-  "spec": ["7.32.3", "7.26.6"],
+  "spec": [
+    "7.32.3",
+    "7.26.6"
+  ],
   "description": "A command that uses only `Console` defers a write: it comes after everything the body wrote. When `Console.ask` finds no line, the command fails with `EndOfInput` and the deferred text is never written.",
   "verdict": "accepted",
   "diagnostics": [],
   "run": [
     {
       "command": "hello",
-      "arguments": ["Ada"],
+      "arguments": [
+        "Ada"
+      ],
       "stdin": "yes\n",
       "stdout": "Hello Ada.\nOk? You said yes.\nBye Ada.\n"
     },
     {
       "command": "hello",
-      "arguments": ["Ada"],
+      "arguments": [
+        "Ada"
+      ],
       "stdout": "Hello Ada.\nOk? \n{ \"command\": \"hello\", \"result\": \"failed\", \"failure\": { \"name\": \"EndOfInput\" } }\n",
       "exit": 1
     }

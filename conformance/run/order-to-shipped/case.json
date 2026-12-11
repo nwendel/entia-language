@@ -19,7 +19,6 @@
         "aggregates": [
           {
             "aggregate": "Order",
-            "id": "Order/1",
             "key": "order1",
             "number": "A-1001",
             "note": "call before delivery",

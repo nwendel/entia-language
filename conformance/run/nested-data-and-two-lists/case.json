@@ -20,17 +20,14 @@
         "aggregates": [
           {
             "aggregate": "Empty",
-            "id": "Empty/1",
             "key": "empty1"
           },
           {
             "aggregate": "Empty",
-            "id": "Empty/2",
             "key": "empty2"
           },
           {
             "aggregate": "Board",
-            "id": "Board/1",
             "key": "board1",
             "tree": {
               "label": "root",

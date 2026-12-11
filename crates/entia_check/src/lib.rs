@@ -777,15 +777,16 @@ impl<'a> Checker<'a> {
         }
         let what = if line { "entity" } else { "aggregate" };
         let Some(first) = keys.first() else {
-            if line && let (Some(name), false) = (&decl.name, decl.has_broken_members) {
+            if let (Some(name), false) = (&decl.name, decl.has_broken_members) {
                 self.report(Diagnostic::new(
                     Code::InvalidKey,
                     path,
                     name.span,
                     format!(
-                        "entity `{}` needs exactly one field marked `identity` \
-                         (`identity lineId: String`)",
-                        name.text
+                        "{what} `{}` needs exactly one field marked `identity` \
+                         (`identity {}: String`)",
+                        name.text,
+                        if line { "lineId" } else { "number" }
                     ),
                 ));
             }
@@ -1009,14 +1010,6 @@ impl<'a> Checker<'a> {
     /// Checks one field. `aggregate`: the field belongs to an aggregate (directly or
     /// in a state); `top_level`: declared directly in the declaration.
     fn field(&mut self, path: &str, field: &Field, aggregate: bool, top_level: bool) {
-        if aggregate && field.name.text == "id" && field.identity.is_none() {
-            self.report(Diagnostic::new(
-                Code::ReservedFieldName,
-                path,
-                field.name.span,
-                "every aggregate has an implicit `id`; do not declare one",
-            ));
-        }
         self.type_ref(path, &field.ty);
         self.line_type_use(path, &field.ty, false, aggregate && top_level, false);
     }
@@ -1587,7 +1580,22 @@ mod tests {
             .iter()
             .map(|(path, text)| {
                 let parsed = parse_source(path, text.as_bytes());
-                (path.to_string(), parsed.lower())
+                let mut syntax = parsed.lower();
+                // These tests are about other rules: an aggregate that
+                // declares no identity gets one (SPEC.md §7.33.1).
+                if let Some(decl) = &mut syntax.decl
+                    && decl.kind == DeclKind::Aggregate
+                    && decl.fields.iter().all(|f| f.identity.is_none())
+                {
+                    let with = parse_source(
+                        "Z.aggregate.entia",
+                        b"aggregate Z {\n    identity key0: String\n}\n",
+                    )
+                    .lower();
+                    let field = with.decl.expect("an aggregate").fields.remove(0);
+                    decl.fields.insert(0, field);
+                }
+                (path.to_string(), syntax)
             })
             .collect();
         let files: Vec<File<'_>> = lowered
@@ -1631,21 +1639,6 @@ mod tests {
                 "aggregate T { p: state { A {} }, p: Int }"
             )]),
             ["E0204"]
-        );
-    }
-
-    #[test]
-    fn values_may_have_id_but_aggregate_states_may_not() {
-        assert_eq!(
-            codes(&[("V.value.entia", "value V { id: Int }")]),
-            Vec::<&str>::new()
-        );
-        assert_eq!(
-            codes(&[(
-                "T.aggregate.entia",
-                "aggregate T { s: state { A { id: Int } } }"
-            )]),
-            ["E0215"]
         );
     }
 
@@ -1882,7 +1875,8 @@ mod tests {
             order_codes(
                 "sales/Order.place.constructor.entia",
                 &format!(
-                    "constructor Order.place(d: Date, s: String, l: List<Int>, o: Option<String>) {{ return Order {body} }}"
+                    "constructor Order.place(k: Identity<Order>, d: Date, s: String, l: List<Int>, o: Option<String>) {{ return Order {} }}",
+                    body.replacen("{ ", "{ key0 := k, ", 1)
                 ),
             )
         };
@@ -1974,7 +1968,11 @@ mod tests {
     #[test]
     fn unknown_type_suggests_closest() {
         let lowered = parse_source("T.value.entia", b"value T { c: Custmer }").lower();
-        let customer = parse_source("Customer.aggregate.entia", b"aggregate Customer { }").lower();
+        let customer = parse_source(
+            "Customer.aggregate.entia",
+            b"aggregate Customer { identity key: String }",
+        )
+        .lower();
         let files = [
             File {
                 path: "Customer.aggregate.entia",

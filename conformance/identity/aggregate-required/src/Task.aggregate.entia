@@ -1,0 +1,4 @@
+aggregate Task {
+    identity id: Int
+    title: String
+}

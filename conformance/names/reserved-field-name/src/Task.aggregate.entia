@@ -1,4 +1,0 @@
-aggregate Task {
-    identity key: String
-    id: String
-}

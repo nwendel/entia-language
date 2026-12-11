@@ -828,18 +828,7 @@ impl Gen<'_> {
             Helper::JsonAggregate(a) => {
                 let mut f = Fb::new(2);
                 let name = self.program.aggregates[*a].name.clone();
-                self.put(
-                    &mut f,
-                    0,
-                    &format!("{{\"aggregate\":\"{name}\",\"id\":\"{name}/"),
-                );
-                f.ops([
-                    I::LocalGet(0),
-                    I::LocalGet(1),
-                    get(self.aggregates[*a].ty, 0),
-                    I::Call(rt::PUT_I64),
-                ]);
-                self.put(&mut f, 0, "\"");
+                self.put(&mut f, 0, &format!("{{\"aggregate\":\"{name}\""));
                 self.members(&mut f, true, *a, false);
                 self.put(&mut f, 0, "}");
                 f
@@ -2114,12 +2103,17 @@ impl Gen<'_> {
             );
             f.get(trace);
             if deletes {
+                // The identity of the one that is gone (SPEC.md §12.4).
+                let declared = &self.program.aggregates[aggregate];
+                let k = declared.key.expect("an aggregate declares its identity");
+                let key_ty = declared.fields[k].ty.clone();
+                let shape = self.aggregates[aggregate].clone();
                 f.ops([
                     I::LocalGet(local),
                     I::RefAsNonNull,
-                    get(self.aggregates[aggregate].ty, 0),
+                    get(shape.ty, shape.field_slot(k)),
                 ]);
-                f.op(I::Call(self.json_fn(&Ty::AggregateRef(name.clone()))));
+                f.op(I::Call(self.json_fn(&key_ty)));
             } else {
                 f.ops([I::LocalGet(local), I::RefAsNonNull]);
                 f.op(I::Call(self.helper_fn(Helper::JsonAggregate(aggregate))));

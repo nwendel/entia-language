@@ -61,8 +61,8 @@ fn other_way(ty: &str, listed: bool) -> String {
         )
     } else {
         format!(
-            "`{ty}` is kept by ids the store gave (`{ty}/1`), but the program declares the \
-             identity of `{ty}`"
+            "`{ty}` is an object in the file; a type is kept as a list of its aggregates, each \
+             with its identity"
         )
     }
 }

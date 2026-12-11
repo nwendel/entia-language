@@ -16,7 +16,6 @@
         "aggregates": [
           {
             "aggregate": "Ticket",
-            "id": "Ticket/1",
             "key": "ticket1",
             "title": "draft",
             "phase": {
@@ -28,7 +27,6 @@
           },
           {
             "aggregate": "Ticket",
-            "id": "Ticket/2",
             "key": "ticket2",
             "title": "confirmed",
             "phase": {
@@ -40,7 +38,6 @@
           },
           {
             "aggregate": "Ticket",
-            "id": "Ticket/3",
             "key": "ticket3",
             "title": "paused",
             "phase": {
@@ -52,7 +49,6 @@
           },
           {
             "aggregate": "Ticket",
-            "id": "Ticket/4",
             "key": "ticket4",
             "title": "untimed",
             "phase": {

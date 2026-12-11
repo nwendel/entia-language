@@ -19,13 +19,11 @@
         "aggregates": [
           {
             "aggregate": "Customer",
-            "id": "Customer/1",
             "key": "customer1",
             "name": "Ann"
           },
           {
             "aggregate": "Order",
-            "id": "Order/1",
             "key": "order1",
             "number": "A-1001",
             "customer": "customer1",

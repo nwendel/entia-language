@@ -437,8 +437,8 @@ structure Store where
 inductive Traced where
   /-- The aggregate (of type `aggregate`) as it is after the member. -/
   | aggregate (aggregate : Nat) (value : AggVal)
-  /-- The id of the aggregate a delete action removed. -/
-  | deleted (aggregate : Nat) (id : Nat)
+  /-- The aggregate a delete action removed, as it was before. -/
+  | deleted (aggregate : Nat) (value : AggVal)
   deriving Repr, Inhabited
 
 /-- One member: the store after it and its trace entry, or the failure. -/
@@ -459,7 +459,7 @@ def runStep (program : List RAggregate) (store : Store) : Step → Except Failur
       | .ok (some result) =>
         .ok ({ store with lets := store.lets.set target (some result) }, .aggregate aggregate result)
       | .ok none =>
-        .ok ({ store with lets := store.lets.set target none }, .deleted aggregate a.id)
+        .ok ({ store with lets := store.lets.set target none }, .deleted aggregate a)
 
 /-- The result of a command (§12.4), before it is written as JSON. -/
 structure Outcome where

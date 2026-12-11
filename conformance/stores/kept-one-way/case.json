@@ -3,7 +3,7 @@
   "spec": [
     "7.33.5"
   ],
-  "description": "A type is kept one way in `db.json`: one the file has as an object of ids while the program declares its identity, or as a list while the program leaves its id to the store, fails the command that uses it with `BrokenDatabase` and changes nothing. A type without aggregates is kept either way.",
+  "description": "A type is kept in `db.json` as a list of its aggregates, each with its identity: a type the file has as an object with aggregates in it fails the command that uses it with `BrokenDatabase` and changes nothing. A type without aggregates is read either way.",
   "verdict": "accepted",
   "diagnostics": [],
   "run": [
@@ -12,7 +12,7 @@
       "arguments": [
         "A-1"
       ],
-      "stdout": "{ \"command\": \"showOrder\", \"result\": \"failed\", \"failure\": { \"name\": \"BrokenDatabase\", \"fields\": { \"reason\": \"`Order` is kept by ids the store gave (`Order/1`), but the program declares the identity of `Order`\" } } }\n",
+      "stdout": "{ \"command\": \"showOrder\", \"result\": \"failed\", \"failure\": { \"name\": \"BrokenDatabase\", \"fields\": { \"reason\": \"`Order` is an object in the file; a type is kept as a list of its aggregates, each with its identity\" } } }\n",
       "exit": 1,
       "db": {
         "Order": {
@@ -21,11 +21,6 @@
             "quantity": 3
           }
         },
-        "Item": [
-          {
-            "name": "pen"
-          }
-        ],
         "Note": {}
       },
       "external": false
@@ -35,7 +30,7 @@
       "arguments": [
         "B-2"
       ],
-      "stdout": "{ \"command\": \"addOrder\", \"result\": \"failed\", \"failure\": { \"name\": \"BrokenDatabase\", \"fields\": { \"reason\": \"`Order` is kept by ids the store gave (`Order/1`), but the program declares the identity of `Order`\" } } }\n",
+      "stdout": "{ \"command\": \"addOrder\", \"result\": \"failed\", \"failure\": { \"name\": \"BrokenDatabase\", \"fields\": { \"reason\": \"`Order` is an object in the file; a type is kept as a list of its aggregates, each with its identity\" } } }\n",
       "exit": 1,
       "db": {
         "Order": {
@@ -44,18 +39,13 @@
             "quantity": 3
           }
         },
-        "Item": [
-          {
-            "name": "pen"
-          }
-        ],
         "Note": {}
       },
       "external": false
     },
     {
       "command": "listOrders",
-      "stdout": "{ \"command\": \"listOrders\", \"result\": \"failed\", \"failure\": { \"name\": \"BrokenDatabase\", \"fields\": { \"reason\": \"`Order` is kept by ids the store gave (`Order/1`), but the program declares the identity of `Order`\" } } }\n",
+      "stdout": "{ \"command\": \"listOrders\", \"result\": \"failed\", \"failure\": { \"name\": \"BrokenDatabase\", \"fields\": { \"reason\": \"`Order` is an object in the file; a type is kept as a list of its aggregates, each with its identity\" } } }\n",
       "exit": 1,
       "db": {
         "Order": {
@@ -64,54 +54,6 @@
             "quantity": 3
           }
         },
-        "Item": [
-          {
-            "name": "pen"
-          }
-        ],
-        "Note": {}
-      },
-      "external": false
-    },
-    {
-      "command": "addItem",
-      "arguments": [
-        "ink"
-      ],
-      "stdout": "{ \"command\": \"addItem\", \"result\": \"failed\", \"failure\": { \"name\": \"BrokenDatabase\", \"fields\": { \"reason\": \"`Item` is kept as a list of aggregates with their identities, but the program lets the store give `Item` its ids\" } } }\n",
-      "exit": 1,
-      "db": {
-        "Order": {
-          "Order/1": {
-            "number": "A-1",
-            "quantity": 3
-          }
-        },
-        "Item": [
-          {
-            "name": "pen"
-          }
-        ],
-        "Note": {}
-      },
-      "external": false
-    },
-    {
-      "command": "listItems",
-      "stdout": "{ \"command\": \"listItems\", \"result\": \"failed\", \"failure\": { \"name\": \"BrokenDatabase\", \"fields\": { \"reason\": \"`Item` is kept as a list of aggregates with their identities, but the program lets the store give `Item` its ids\" } } }\n",
-      "exit": 1,
-      "db": {
-        "Order": {
-          "Order/1": {
-            "number": "A-1",
-            "quantity": 3
-          }
-        },
-        "Item": [
-          {
-            "name": "pen"
-          }
-        ],
         "Note": {}
       },
       "external": false
@@ -129,11 +71,6 @@
             "quantity": 3
           }
         },
-        "Item": [
-          {
-            "name": "pen"
-          }
-        ],
         "Note": [
           {
             "title": "todo"

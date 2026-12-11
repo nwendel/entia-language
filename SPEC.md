@@ -521,8 +521,10 @@ aggregate, a value, a state case, or inside `List`/`Option`) is a **reference**
 (the referenced aggregate's id), never an embedding. There is no `ref` keyword:
 the concept of the named type decides.
 
-4.3 Every aggregate has an implicit `id` field. Declaring a field named `id` in
-an aggregate (top level or inside a state) is `E0215 reserved-field-name`.
+4.3 An aggregate has no field it does not declare; its identity is a field
+it marks `identity` (§7.33, §7.36). `id` is a name like any other. (Until
+I8 every aggregate had an implicit `id`, and a field named `id` was `E0215
+reserved-field-name`; retired.)
 Values may have an `id` field.
 
 4.4 **entity** (E5): a keyed part of an aggregate with its own state
@@ -1238,14 +1240,9 @@ for each entity. A general way to say it in Entia (an open idea:
 **Aggregate ids behave the same (I3, Niklas 2026-12-11: "i want
 aggregates and entity ids to behave the same way").** An aggregate that
 declares its identity (§7.33, I4) has an `Identity<A>` exactly as an entity
-has, over the type of its identity field. For one that does not,
-`Identity<A>` of an
-aggregate `A` is the id a store gives it (§7.28.2). Every rule above holds
-for it, with an `Int` as what it holds: `id.value` is its number (the `1`
-of `Order/1`); `Identity<Order> { value := n }` and a literal number where
-an id is expected (`id = 2`) make one; it is never a `String` or an `Int`
-on its own and is not named inside a text. Outside the program (command
-arguments, `db.json`, printed results) it is still written `Order/1`.
+has, over the type of its identity field. Every aggregate declares one
+(§7.36, I8). (I3 to I7 also had `Identity<A>` of an aggregate without a
+declared identity: the number of an id `Order/1` that a store gave.)
 
 When the program runs an entity's identity is its base: Core (§11) and the
 run form (§11.3) have the base, and `id.value` and `Identity<E> { value :=
@@ -2981,10 +2978,11 @@ with effects (§7.26.4), which no longer reserves them:
   replaces the aggregate in `x`. When it fails, the command fails with the
   action's failure (§7.26.6).
 - `x.field` reads a field of the aggregate (not a dimension, `E0224`).
-- `x.id` (S2) is the id of the aggregate in `x`, an `Identity<Aggregate>`,
-  for an aggregate that does not declare its identity (one that does has
-  it as a field, §7.33.3).
-  The aggregate must be **stored** at that point: `x` was given by `get`,
+- `x.id` (S2, gone with I8, §7.36: the identity is a field the aggregate
+  declares, §7.33.3) was the id of the aggregate in `x`, an
+  `Identity<Aggregate>`, for an aggregate that did not declare its
+  identity.
+  The aggregate had to be **stored** at that point: `x` was given by `get`,
   or an `insert(x)` came before it in the same block or a block around it,
   or `x` is the name of a `for each` over a list of aggregates (which only
   `all` gives). Otherwise it is `E0286 not-stored`, at `x`: an aggregate
@@ -3672,11 +3670,9 @@ invalid-key`, at `identity`. A constructor sets it like every field
 its base is `E0226`, §7.14.9). An action does not change it: `number :=
 p` in a change action is `E0900`, construct `assign identity`.
 
-In I4 an aggregate may still leave the identity out; a store then gives it
-an id as §7.28 says (`Order/1`, `x.id`). That goes away when every
-aggregate declares its identity (PLAN, I8): until then the two kinds live
-side by side, and the rules below are for an aggregate that declares its
-identity.
+From I4 to I7 an aggregate could still leave the identity out; a store
+then gave it an id as §7.28 says (`Order/1`, `x.id`). Since I8 every
+aggregate declares its identity (§7.36).
 
 7.33.2 **`Identity<Aggregate>`.** `Identity<A>` of an aggregate `A` that
 declares its identity is the type of that identity, with every rule of
@@ -3751,11 +3747,10 @@ with a literal for its identity (`Order.create("A-1", 3)`), and a
 reference to one is written as a literal of the identity too. Giving a
 let where a reference to an aggregate that declares its identity is
 expected is `E0900`, construct `a let as a reference to an aggregate with
-an identity`. Its result (§12.4) still numbers the aggregates of the run
-in `id` (`Order/1`), beside the identity among the fields, until I8.
+an identity`. Its result (§12.4) has the identity among the fields and no
+other id (§7.36).
 
-7.33.8 **Not yet.** Identities for entities that a store gives (I7); every aggregate declaring
-its identity (I8).
+7.33.8 **Not yet.** Identities for entities that a store gives (I7).
 
 7.34 **Identities a store gives (decided 2026-12-11, I5).** An aggregate
 whose identity is `generated` is made in two ways: with its identity, as
@@ -3913,6 +3908,31 @@ fields. The host is asked with the object after the field's name
 parameter (`E0900`): it takes the fields and makes it. A command without
 effects has no way to write one, so it does not create such an aggregate
 or entity.
+
+7.36 **Every aggregate declares its identity (I8).** An aggregate without
+a field marked `identity` is `E0233`, at its name, as for an entity
+(§7.14.1). What a store gave an aggregate that declared none is gone:
+
+- the ids `Order/1` a store numbered per type, in command arguments, in
+  `db.json` (a type is a list, §7.33.5; one written as an object with
+  aggregates in it is `BrokenDatabase`), and in failures (`NotFound` and
+  `AlreadyStored` carry the identity);
+- `x.id` and `E0286 not-stored` (§7.28.2): an aggregate a store numbers
+  declares `generated identity id: Int` and is made as an
+  `Unidentified<...>` (§7.34), so it has no identity to read before
+  `insert`;
+- the implicit `id` and `E0215` (§4.3);
+- the member `id` of an aggregate in a command's result, and the id in a
+  trace entry of a deletion: `"deleted"` is the identity of the aggregate
+  that is gone (§12.4);
+- a let as a reference to an aggregate in a command without effects: a
+  reference is written as a literal of the identity (§7.33.7), so the
+  compiler no longer tells a reference to a let that is not there or was
+  deleted (`E0240`, `E0244` for a reference) or to the wrong aggregate.
+
+Where §7.28 and §12 still describe those, this section is what holds.
+The parts of the compiler that carried store-given ids are not all
+removed yet (PLAN.md, I8).
 
 ## 8. Formatting
 
@@ -4159,7 +4179,7 @@ usage or I/O errors.
 | E0212 | one-declaration-per-file | 1.3 | E1 |
 | E0213 | file-name-mismatch | 1.3.1 | E1 |
 | E0214 | duplicate-transitions-block | 3.2 | retired in E3 |
-| E0215 | reserved-field-name | 4.3 | E1 |
+| E0215 | reserved-field-name | 4.3 | retired 2026-12-11 (I8) |
 | E0216 | duplicate-invariant | 6.1 | E1 |
 | E0217 | empty-dimension | 7.1 | E1 |
 | E0218 | unknown-aggregate | 7.12.9 | E3 |
@@ -4229,7 +4249,7 @@ usage or I/O errors.
 | E0283 | not-a-case | 7.29.5 | C1 |
 | E0284 | missing-case | 7.29.5 | C1 |
 | E0285 | parameter-names-a-field | 7.12.1 | A1 |
-| E0286 | not-stored | 7.28.2 | S2 |
+| E0286 | not-stored | 7.28.2 | retired 2026-12-11 (I8) |
 | E0287 | invalid-combination | 7.31 | X18 |
 | E0288 | defer-not-immediate | 7.32.3 | K1 |
 | E0289 | inserted-already | 7.34.4 | I5 |
@@ -4559,10 +4579,8 @@ as §13.3 says.
 12.2 **A command run.** A run starts with no aggregates. The members of
 the command run in order (§7.16.2):
 
-- `let x := Aggregate.name(args)` runs the constructor: the new aggregate
-  gets the next id of its aggregate, `Aggregate/1`, `Aggregate/2`, ...,
-  counted per aggregate and per run; every field is set from the
-  arguments, and every dimension is in the action's start state
+- `let x := Aggregate.name(args)` runs the constructor: every field,
+  the identity among them, is set from the arguments, and every dimension is in the action's start state
   (§7.12.4). A constructor cannot fail.
 - `x.name(args)` runs the action on the aggregate `x` names (§12.3). When
   it succeeds, its result replaces the aggregate, or, for a deletion,
@@ -4655,7 +4673,6 @@ here.
   "aggregates": [
     {
       "aggregate": "Order",
-      "id": "Order/1",
       "number": "A-1001",
       "lines": [
         { "lineId": "L1", "quantity": 3, "status": { "state": "Picked" } }
@@ -4673,7 +4690,8 @@ here.
   failure has none; `NotFound` and `DuplicateKey` have `key`).
 - `trace`, only with `--trace`: one object per member that ran, `{ "step",
   "action", "aggregate" }` with the aggregate as it is after the member,
-  or `{ "step", "action", "deleted": id }` for a deletion. A failed
+  or `{ "step", "action", "deleted": identity }` for a deletion, with the
+  identity of the aggregate that is gone. A failed
   command keeps the trace up to the failing member.
 - `aggregates`: the aggregates that exist at the end, in the order their
   lets were written; empty when the command failed.

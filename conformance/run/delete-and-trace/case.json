@@ -20,7 +20,6 @@
             "action": "Order.create",
             "aggregate": {
               "aggregate": "Order",
-              "id": "Order/1",
               "key": "order1",
               "number": "A",
               "note": null,
@@ -39,7 +38,6 @@
             "action": "Order.create",
             "aggregate": {
               "aggregate": "Order",
-              "id": "Order/2",
               "key": "order2",
               "number": "B",
               "note": "keep",
@@ -58,7 +56,6 @@
             "action": "Order.cancel",
             "aggregate": {
               "aggregate": "Order",
-              "id": "Order/1",
               "key": "order1",
               "number": "A",
               "note": null,
@@ -76,14 +73,13 @@
           {
             "step": 4,
             "action": "Order.purge",
-            "deleted": "Order/1"
+            "deleted": "order1"
           },
           {
             "step": 5,
             "action": "Order.create",
             "aggregate": {
               "aggregate": "Order",
-              "id": "Order/3",
               "key": "order3",
               "number": "C",
               "note": null,
@@ -101,7 +97,6 @@
         "aggregates": [
           {
             "aggregate": "Order",
-            "id": "Order/2",
             "key": "order2",
             "number": "B",
             "note": "keep",
@@ -116,7 +111,6 @@
           },
           {
             "aggregate": "Order",
-            "id": "Order/3",
             "key": "order3",
             "number": "C",
             "note": null,

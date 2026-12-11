@@ -311,7 +311,7 @@ def input (j : Json) : Except String Input := do
   let values ← (← arr (← field j "values")).mapM (shape · false false)
   let entities ← (← arr (← field j "entities")).mapM (shape · true true)
   let raw ← arr (← field j "aggregates")
-  let shapes ← raw.mapM (shape · true false)
+  let shapes ← raw.mapM (shape · true true)
   let aggregates ← (raw.zip shapes).mapM fun (a, sh) => do
     let lists ← (← nats (← field a "lists")).mapM fun f => do
       match (sh.fields[f]?).map (·.ty) with
@@ -643,8 +643,7 @@ end
 
 def aggregateJson (inp : Input) (a : Nat) (v : AggVal) : String :=
   let sh := inp.shapes.getD a ⟨"", [], [], 0⟩
-  object ([("aggregate", text sh.name), ("id", text s!"{sh.name}/{v.id}")] ++
-    members inp sh v.fields v.dims)
+  object ([("aggregate", text sh.name)] ++ members inp sh v.fields v.dims)
 
 def dotted (inp : Input) (s : Step) : String :=
   match s with
@@ -663,7 +662,9 @@ def result (inp : Input) (c : Run.Command) (trace : Bool) : String :=
         object ([("step", toString n), ("action", name n)] ++
           match entry with
           | .aggregate a v => [("aggregate", aggregateJson inp a v)]
-          | .deleted a id => [("deleted", text s!"{(inp.shapes.getD a ⟨"", [], [], 0⟩).name}/{id}")])))]
+          | .deleted a v =>
+            let sh := inp.shapes.getD a ⟨"", [], [], 0⟩
+            [("deleted", value inp (v.fields.getD sh.key .none))])))]
     else []
   let failure := match out.failure with
     | some (n, f) =>

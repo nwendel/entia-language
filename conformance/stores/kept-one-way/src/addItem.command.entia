@@ -1,8 +1,0 @@
-command addItem(name: String) {
-    uses {
-        FileDb
-    }
-
-    let item := Item.create(name)
-    FileDb.insert(item)
-}

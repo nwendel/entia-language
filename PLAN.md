@@ -511,11 +511,20 @@ yet; one milestone each:
       identity as a command argument; writing one in a command without
       effects; `DuplicateKey` with one has no case (an entity cannot be
       appended in a command with effects yet).
+- [x] `withIdentity(unidentified, identity)` in `standard` (Niklas
+      2026-12-11, SPEC §7.34.7): for a store written in Entia.
 - [ ] I7 Generated identities for entities (Claude's proposal).
-- [ ] I8 Every aggregate declares its identity: all examples and
-      conformance cases move over; `Order/1`, `order.id`, `E0286`, the
-      `insert`/`entia.id` imports for store-given ids, and the `id` of a
-      command's result (§12.4) go away.
+- [x] I8 Every aggregate declares its identity (SPEC §7.36): all examples
+      and conformance cases moved; `Order/1`, `order.id`, `E0286`, `E0215`
+      and the `id` of a command's result are gone.
+      `conformance/identity/aggregate-required`.
+- [ ] I8 leftovers: remove the unused code for store-given ids
+      (`Ty::AggregateRef`, the numbered form in `entia_cli/src/stores.rs`,
+      the `insert`/`entia.id` imports for it, the id slot of an aggregate
+      at run time in the code generator and in the Lean executor); rewrite
+      SPEC §7.28 and §12 in place (§7.36 says what holds); a let as a
+      reference in a command without effects (brings back `E0240`/`E0244`
+      for references); `examples/stress` is in old syntax.
 - [ ] Open, noted with Niklas 2026-12-11: `Identity<Item>` and
       `Unidentified<Item>` are filled in by the compiler (accepted magic);
       the language may need a general way to say "the identity of `Item`"

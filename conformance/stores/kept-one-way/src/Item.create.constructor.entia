@@ -1,5 +1,0 @@
-constructor Item.create(name: String) {
-    return Item {
-        name := name
-    }
-}

@@ -1,4 +1,5 @@
 aggregate User {
+    identity id: String
     externalId: ExternalId
     name: UserName
 }

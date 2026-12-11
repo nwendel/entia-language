@@ -2207,7 +2207,7 @@ the aggregate is stored (after `get`, after `insert` in the same or an
 enclosing block, a loop over `all`), else `E0286 not-stored`; written as
 `Order/7` when named inside a text.
 
-## Declared identities and `Unidentified` (decided 2026-12-11; I4 to I6 built 2026-12-11)
+## Declared identities and `Unidentified` (decided 2026-12-11; I4 to I6 and I8 built 2026-12-11)
 
 Discussed with Niklas in the thread "Design declared aggregate
 identities" (SPEC §7.33, PLAN I4 to I8).
@@ -2328,6 +2328,21 @@ language: `Identity<Order>` simply holds the value. Stores keep and order
 by the whole value, field by field in the order declared; `db.json`
 writes it as an object. A command cannot take one as an argument yet (it
 takes the fields), and commands without effects cannot write one.
+
+**I8 as built (2026-12-11).** Every aggregate declares its identity
+(`E0233` otherwise). All conformance programs and examples moved: plain
+ones got `identity key: String` set by the constructor from a literal;
+programs with stores use `generated identity id: Int` with
+`Unidentified<...>` and `let order := FileDb.insert(unidentified)`.
+`Order/1` is gone from arguments, `db.json`, failures and the results of
+commands; `order.id`, `E0286` and `E0215` are retired. A reference to an
+aggregate in a command without effects is a literal of its identity, so
+three checks on references (unknown let, deleted let, wrong aggregate) no
+longer apply there. Left in the compiler, unused: the code paths for
+store-given ids (`Ty::AggregateRef`, the numbered form in the host, the
+`insert`/`entia.id` imports, the id slot of an aggregate at run time, also
+in the Lean executor). `examples/stress` was already stale (old syntax)
+and was left alone.
 
 ## Effects and failing commands (design decided 2026-12-11; K1 built 2026-12-11)
 

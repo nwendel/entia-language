@@ -16,7 +16,6 @@
         "aggregates": [
           {
             "aggregate": "Door",
-            "id": "Door/1",
             "key": "door1",
             "name": "front",
             "lock": {
@@ -41,7 +40,6 @@
         "aggregates": [
           {
             "aggregate": "Door",
-            "id": "Door/1",
             "key": "door1",
             "name": "front",
             "lock": {

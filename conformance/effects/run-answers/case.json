@@ -1,6 +1,10 @@
 {
   "milestone": "U2",
-  "spec": ["7.27.1", "7.26.5", "7.26.6"],
+  "spec": [
+    "7.27.1",
+    "7.26.5",
+    "7.26.6"
+  ],
   "description": "`Console.ask` gives the line as the text it is, spaces included, also the empty line: to a `let` without a type, a `let` of type `String` and a `var` by assignment. Nothing is asked again and no message is written. Lines end with `\\n` or `\\r\\n`; a byte order mark before the first line is dropped; a text becomes a refinement of `String` after the program's own test. `EndOfInput` when no line is left. A command that ends at the end of its body prints nothing more and exits with 0.",
   "verdict": "accepted",
   "diagnostics": [],
@@ -12,7 +16,7 @@
     },
     {
       "command": "survey",
-      "stdin": "\uFEFFAda\nX\nw\nab\n",
+      "stdin": "﻿Ada\nX\nw\nab\n",
       "stdout": "Name? Ada\nTown? X\nWord? w\nCode? ab\n"
     },
     {

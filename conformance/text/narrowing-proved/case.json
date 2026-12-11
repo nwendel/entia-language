@@ -1,10 +1,20 @@
 {
   "milestone": "U2",
-  "spec": ["7.27.4", "7.19.3"],
+  "spec": [
+    "7.27.4",
+    "7.19.3"
+  ],
   "description": "The proofs follow the test: after `number is none` was false and `number < 1 or number > 100` was false (in an `else if` chain, and after two `if` blocks that return), `number` is given as a `Guess` and both rules are proved; what an `Option<Guess>` holds is a valid `Guess`.",
   "verdict": "accepted",
   "diagnostics": [],
   "run": [
-    { "command": "chosen", "output": { "function": "chosen", "result": "ok", "value": 42 } }
+    {
+      "command": "chosen",
+      "output": {
+        "function": "chosen",
+        "result": "ok",
+        "value": 42
+      }
+    }
   ]
 }
