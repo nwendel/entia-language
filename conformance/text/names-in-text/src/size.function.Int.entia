@@ -1,0 +1,3 @@
+function size(count: Int): Int {
+    return length("<{count}>")
+}

@@ -164,7 +164,9 @@ fn typed_calls(e: &Expr, out: &mut Vec<usize>) {
         | Expr::Case { of, .. }
         | Expr::CaseOf { of, .. }
         | Expr::AggregateField { of, .. } => typed_calls(of, out),
-        Expr::List { items, .. } => items.iter().for_each(|i| typed_calls(i, out)),
+        Expr::List { items, .. } | Expr::Join(items) => {
+            items.iter().for_each(|i| typed_calls(i, out));
+        }
         Expr::Record { fields, .. } => fields.iter().for_each(|f| typed_calls(f, out)),
         Expr::With { base, fields, .. } => {
             typed_calls(base, out);
@@ -455,7 +457,7 @@ fn natural(e: &ValueExpr) -> Option<Ty> {
     match &e.kind {
         ValueExprKind::Integer(_) => Some(Ty::Int),
         ValueExprKind::Decimal(_) => Some(Ty::Decimal),
-        ValueExprKind::String(_) => Some(Ty::String),
+        ValueExprKind::String(_) | ValueExprKind::Template(_) => Some(Ty::String),
         ValueExprKind::Group(inner) => natural(inner),
         ValueExprKind::Unary {
             op: UnaryOp::Neg,
@@ -475,7 +477,7 @@ fn describe(e: &ValueExpr) -> &'static str {
     match &e.ungrouped().kind {
         ValueExprKind::Integer(_) => "an integer",
         ValueExprKind::Decimal(_) => "a decimal",
-        ValueExprKind::String(_) => "a string",
+        ValueExprKind::String(_) | ValueExprKind::Template(_) => "a string",
         ValueExprKind::Bool(_) => "a `Bool`",
         ValueExprKind::None => "`none`",
         ValueExprKind::List(_) => "a list",
@@ -3581,6 +3583,7 @@ impl<'a> Checker<'a> {
             ValueExprKind::Group(inner) => self.peek(cx, scope, inner),
             ValueExprKind::Bool(_) => Some(Ty::Bool),
             ValueExprKind::IsNone(_) => Some(Ty::Bool),
+            ValueExprKind::Template(_) => Some(Ty::String),
             ValueExprKind::Name(name) => {
                 let (place, ty) = scope.named(name)?;
                 if let Some((_, case)) = scope.cases.get(&place) {
@@ -4002,6 +4005,33 @@ impl<'a> Checker<'a> {
             ValueExprKind::Integer(_) => self.check(cx, scope, e, &Ty::Int),
             ValueExprKind::Decimal(_) => self.check(cx, scope, e, &Ty::Decimal),
             ValueExprKind::String(text) => Typed::of(Ty::String, Some(Expr::Text(text.clone()))),
+            // A text with names inside (SPEC.md §7.30): each name is an
+            // `Int`, a `String` or a `Bool`, or a refinement of one.
+            ValueExprKind::Template(parts) => {
+                let mut joined = Some(Vec::new());
+                for part in parts {
+                    let typed = self.infer(cx, scope, part, quiet);
+                    if let Some(ty) = &typed.ty
+                        && !matches!(ty.plain(), Ty::Int | Ty::String | Ty::Bool)
+                    {
+                        if !quiet {
+                            self.type_mismatch(
+                                scope,
+                                part,
+                                "an `Int`, a `String` or a `Bool`",
+                                &format!("`{}`", ty_text(ty)),
+                            );
+                        }
+                        joined = None;
+                        continue;
+                    }
+                    match (typed.expr, &mut joined) {
+                        (Some(e), Some(items)) => items.push(e),
+                        _ => joined = None,
+                    }
+                }
+                Typed::of(Ty::String, joined.map(Expr::Join))
+            }
             ValueExprKind::Bool(b) => Typed::of(Ty::Bool, Some(Expr::Bool(*b))),
             ValueExprKind::None => {
                 if !quiet {

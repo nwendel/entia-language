@@ -1,0 +1,3 @@
+function option(count: Option<Int>): String {
+    return "Count: {count}"
+}

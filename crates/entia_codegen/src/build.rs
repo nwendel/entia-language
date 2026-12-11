@@ -2358,7 +2358,7 @@ impl Gen<'_> {
                 other => unreachable!("a case of {other:?}"),
             },
             Expr::Int(_) | Expr::Length(_) | Expr::Remainder(..) | Expr::ToInt(_) => Ty::Int,
-            Expr::Text(_) | Expr::Trim(_) => Ty::String,
+            Expr::Text(_) | Expr::Trim(_) | Expr::Join(_) => Ty::String,
             Expr::Dec(_) => Ty::Decimal,
             Expr::None { of } => Ty::Option(Box::new(of.clone())),
             Expr::Some(inner) => Ty::Option(Box::new(self.expr_ty(function, inner))),
@@ -2650,6 +2650,38 @@ impl Gen<'_> {
                     Expr::IsInt(_) => f.ops([I::LocalSet(ok), I::Drop, I::LocalGet(ok)]),
                     _ => f.op(I::Drop),
                 }
+            }
+            // A text with names inside (SPEC.md §7.30.4): the parts put
+            // one after the other into a buffer, an `Int` in decimal and a
+            // `Bool` as `true` or `false`.
+            Expr::Join(parts) => {
+                let buf = f.local(rf(BUF));
+                f.ops([I::Call(rt::BUF_NEW), I::LocalSet(buf)]);
+                for part in parts {
+                    match self.expr_ty(function, part).plain() {
+                        Ty::Int => {
+                            f.get(buf);
+                            self.expr(f, function, lets, part);
+                            f.op(I::Call(rt::PUT_I64));
+                        }
+                        Ty::Bool => {
+                            self.expr(f, function, lets, part);
+                            f.op(I::If(BlockType::Empty));
+                            self.put(f, buf, "true");
+                            f.op(I::Else);
+                            self.put(f, buf, "false");
+                            f.op(I::End);
+                        }
+                        Ty::String => {
+                            f.get(buf);
+                            self.expr(f, function, lets, part);
+                            f.op(I::Call(rt::PUT_BYTES));
+                        }
+                        other => unreachable!("a part of a text of type {other:?}"),
+                    }
+                }
+                f.get(buf);
+                f.op(I::Call(rt::BUF_TEXT));
             }
             // An option that holds nothing is a null reference (SPEC.md
             // §7.27.5, §12.5).

@@ -1929,6 +1929,30 @@ wrote an `if` that was a statement inside an `else { }` block as `else
 if` and dropped the block's other statements (fixed, with a regression
 test).
 
+### Names inside text (decided and built 2026-12-11, U3; SPEC §7.30)
+
+Niklas wanted the guessing game to tell how many guesses it took. Entia
+had no way to put a number into a text. Options put to him: (A) names
+inside the text, `"It took {attempt} guesses."`; (B) `+` on strings and
+`toString`; (C) several parts given to `Console.write`. He asked whether A
+is then built into every string, was told the cost (`\{` for the
+character) and the alternative of a marked string (C#, Python), and
+decided: "everywhere and just the plain names with those basic types,
+this will be revisited later i think". So: `{name}` in every string, no
+mark; only a plain name between the braces; only `Int`, `String` and
+`Bool` and their refinements. To revisit: expressions and fields between
+the braces, other types, formatting.
+
+Picked while building (Claude's choices): a `{` that does not start
+`{name}` is an error (`E0006`) so that a typo is not printed as it is; a
+`}` alone is the character; the text is a new run form expression `Join`;
+the proofs know nothing about such a text; in the places where a text is
+still a literal of the older expression language (actions, constructors,
+commands without effects) a name inside a text is reserved (`E0900`). The
+game says `First try.` for one guess, so that it never says "1 guesses".
+On the same day the hint case `Right` was renamed `Correct` (Niklas: "i
+don't like right use correct").
+
 ## First databases: FileDb and MemoryDb (decided 2026-12-10)
 
 Discussed with Niklas in the thread "Design the first database (FileDb)".

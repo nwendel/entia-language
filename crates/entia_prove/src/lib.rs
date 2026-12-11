@@ -612,6 +612,17 @@ impl<'p> Unit<'p> {
                     other => unreachable!("the trim of {other:?}"),
                 }
             }
+            // A text with names inside is a text about which nothing is
+            // known (SPEC.md §7.30.4); its parts are read for what they
+            // must prove.
+            Expr::Join(parts) => {
+                for part in parts {
+                    self.eval(env, part, path);
+                }
+                let term = self.unknown("Int");
+                self.text_names.push(term.clone());
+                Sym::Text(term)
+            }
             // The right side is only reached when the left side does not
             // decide (SPEC.md §12.8): that is a fact there.
             Expr::And(left, right) => self.short(env, left, right, path, "and", false),

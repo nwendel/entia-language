@@ -314,6 +314,9 @@ pub enum Expr {
     /// `toInt(text)` (SPEC.md §7.27.2): the whole number the text says.
     /// Called only where `isInt(text)` is proved.
     ToInt(Box<Expr>),
+    /// A text with names inside (SPEC.md §7.30.3): the parts, each a
+    /// `String`, an `Int` or a `Bool`, as text one after the other.
+    Join(Vec<Expr>),
     /// `name is none` (SPEC.md §7.27.3): whether the option holds nothing.
     IsNone(Box<Expr>),
     /// What the option holds, where a test told that it holds something

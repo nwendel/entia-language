@@ -434,7 +434,41 @@ impl Lexer<'_> {
                             Code::InvalidEscape,
                             self.file,
                             span,
-                            "invalid escape; allowed: \\\\ \\\" \\n \\t \\u{XXXX}",
+                            "invalid escape; allowed: \\\\ \\\" \\{ \\n \\t \\u{XXXX}",
+                        ));
+                    }
+                }
+                // `{name}` (SPEC.md §7.30.1).
+                Some('{') => {
+                    let brace_start = self.position;
+                    self.bump();
+                    let mut letters = 0;
+                    while let Some(c) = self.peek(0) {
+                        let fits = if letters == 0 {
+                            c.is_ascii_lowercase()
+                        } else {
+                            c.is_ascii_alphanumeric()
+                        };
+                        if !fits {
+                            break;
+                        }
+                        self.bump();
+                        letters += 1;
+                    }
+                    if letters > 0 && self.peek(0) == Some('}') {
+                        self.bump();
+                    } else {
+                        ok = false;
+                        let span = Span {
+                            start: brace_start,
+                            end: self.position,
+                        };
+                        self.diagnostics.push(Diagnostic::new(
+                            Code::InvalidNameInText,
+                            self.file,
+                            span,
+                            "a `{` in a text starts a name, written `{name}`; write `\\{` for \
+                             the character",
                         ));
                     }
                 }
@@ -453,7 +487,7 @@ impl Lexer<'_> {
     /// Consumes an escape after the backslash. Returns whether it is valid.
     fn escape(&mut self) -> bool {
         match self.peek(0) {
-            Some('\\' | '"' | 'n' | 't') => {
+            Some('\\' | '"' | '{' | 'n' | 't') => {
                 self.bump();
                 true
             }
@@ -611,6 +645,19 @@ mod tests {
         assert_eq!(codes("\"abc\nx"), ["E0002"]);
         assert_eq!(codes(r#""\q""#), ["E0005"]);
         assert_eq!(codes(r#""\u{D800}""#), ["E0005"]);
+    }
+
+    #[test]
+    fn names_in_strings() {
+        assert_eq!(
+            kinds(r#""It took {attempt} of {max2}, \{x} }""#),
+            [TokenKind::String]
+        );
+        assert_eq!(codes(r#""a { b""#), ["E0006"]);
+        assert_eq!(codes(r#""{}""#), ["E0006"]);
+        assert_eq!(codes(r#""{Name}""#), ["E0006"]);
+        assert_eq!(codes(r#""{a + 1}""#), ["E0006"]);
+        assert_eq!(codes(r#""{open""#), ["E0006"]);
     }
 
     #[test]

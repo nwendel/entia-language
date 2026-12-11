@@ -1,0 +1,3 @@
+function upper(count: Int): String {
+    return "type {Count}"
+}

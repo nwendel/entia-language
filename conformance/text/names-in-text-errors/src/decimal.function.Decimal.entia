@@ -1,0 +1,3 @@
+function decimal(price: Decimal): String {
+    return "It costs {price}."
+}

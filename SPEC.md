@@ -245,9 +245,11 @@ scope audit requires where match return using may`.
   digits (`1_000`). Leading zeros are `E0003 malformed-number`.
 - Decimal: integer part `.` one or more digits (`12.50`). A trailing `.`
   is `E0003`.
-- String: `"` ... `"`, escapes `\\ \" \n \t \u{XXXX}`. A newline before the
-  closing quote, or end of file, is `E0002 unterminated-string`. An unknown
-  escape is `E0005 invalid-escape`.
+- String: `"` ... `"`, escapes `\\ \" \{ \n \t \u{XXXX}`. A newline before
+  the closing quote, or end of file, is `E0002 unterminated-string`. An
+  unknown escape is `E0005 invalid-escape`. A `{` that is not escaped
+  starts a name inside the text, `{name}` (§7.30.1); any other `{` is
+  `E0006 invalid-name-in-text`.
 
 2.6 **Punctuation**: `{ } ( ) [ ] < > , : := . | -> == = <> <= >= + - *`.
 `:=` is one token (§3.5), and so are `->`, `==`, `<>`, `<=` and `>=`: the
@@ -3171,6 +3173,55 @@ the entity parity work); `when` on a `var`, a field or any expression;
 a refinement as a case; reading a choice from outside (a command
 parameter, a store).
 
+### 7.30 Names inside text (decided 2026-12-11, U3)
+
+A text can hold the names of values, which stand for those values as
+text:
+
+```
+Console.write("Correct! It took {attempt} guesses.")
+```
+
+7.30.1 **Form.** In a string (§2.5), `{name}` is a name inside the text:
+`{`, a name (`[a-z][A-Za-z0-9]*`), `}`, with nothing else between the
+braces. This holds for every string; there is no mark on the string. The
+character `{` is written `\{`. A `{` that is not the start of `{name}`
+(`{` alone, `{}`, spaces, an expression, a name with a capital first) is
+`E0006 invalid-name-in-text` at the `{`. A `}` that closes no name is the
+character.
+
+7.30.2 **The names.** A name is read as a name of the function or the
+command where the string is: a parameter, a `let`, a `var`, the name of a
+`for each`, with what the path tells about it (§7.27.4, §7.29.5). A name
+that is none of these is reported as anywhere else (`E0240`), at the name.
+Its type is `Int`, `String` or `Bool`, or a refinement of one of them;
+another type is `E0226 type-mismatch` at the name.
+
+7.30.3 **The value.** A string with names inside is an expression of type
+`String`: its texts and the values of its names, as text, one after the
+other. An `Int` is written in decimal, with `-` before a negative one and
+nothing else (`-7`, `9223372036854775807`); a `Bool` is `true` or `false`;
+a `String` is itself, and is not read again for names. It is a `String`
+wherever one is expected; it is not a literal, so it is not a `Date` or an
+`Instant`.
+
+7.30.4 **Proofs and running.** The proofs (§7.19.3) know nothing about
+such a text but that it is a text: where a refinement of `String` is
+expected, its rules are proved from what the path tests (`if length(text)
+<= 10`), or stay unproved. In the run form (§11.3) it is the expression
+`Join (parts)`, each part an expression of type `String`, `Int` or `Bool`
+(a text between names is a `Text`). The WASM writes the parts into a
+buffer and takes the text of it.
+
+7.30.5 **Not yet.** Anything but a name between the braces (an
+expression, a field `{order.total}`, a call); a `Decimal`, a `Date`, an
+`Instant`, an option, a list, a value or a choice as text; a way to say
+how a value is written (width, digits). Names inside the text of an
+action, a constructor, an invariant of an aggregate, or a command without
+effects, where texts are literals: `E0900`, construct `name in a text`,
+at the string. `Join` in Lean (its meaning, its typing rule, the external
+executor).
+
 ## 8. Formatting
 
 8.1 `entia format [<path>...]` rewrites each `.entia` file (directories are
@@ -3399,6 +3450,7 @@ usage or I/O errors.
 | E0003 | malformed-number | 2.5 | E0 |
 | E0004 | invalid-encoding | 1.1 | E0 |
 | E0005 | invalid-escape | 2.5 | E0 |
+| E0006 | invalid-name-in-text | 2.5, 7.30.1 | U3 |
 | E0100 | unexpected-token | 3.3 | E1 |
 | E0101 | missing-trailing-comma | 3 | retired 2026-12-09 |
 | E0102 | old-invariant-form | — | retired 2026-12-09 |

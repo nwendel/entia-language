@@ -1,0 +1,13 @@
+{
+  "milestone": "U3",
+  "spec": ["7.30.2", "7.30.3"],
+  "description": "A name inside a text is a name of the function: an unknown one is `E0240` at the name, the other names of the text are still read. Its type is an `Int`, a `String` or a `Bool`: a `Decimal`, a list and an option are `E0226` at the name. The text is a `String`, so it is `E0226` where an `Int` is returned.",
+  "verdict": "rejected",
+  "diagnostics": [
+    { "code": "E0226", "file": "decimal.function.Decimal.entia", "line": 2, "column": 23 },
+    { "code": "E0226", "file": "list.function.List.entia", "line": 2, "column": 21 },
+    { "code": "E0226", "file": "number.function.Int.entia", "line": 2, "column": 12 },
+    { "code": "E0226", "file": "option.function.Option.entia", "line": 2, "column": 21 },
+    { "code": "E0240", "file": "unknown.function.Int.entia", "line": 2, "column": 22 }
+  ]
+}

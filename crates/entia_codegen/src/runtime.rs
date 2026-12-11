@@ -27,7 +27,8 @@ pub const DEC_NEG: u32 = 18;
 pub const DEC_CMP: u32 = 19;
 pub const TEXT_LEN: u32 = 20;
 pub const TEXT_TRIM: u32 = 21;
-pub const COUNT: u32 = 22;
+pub const BUF_TEXT: u32 = 22;
+pub const COUNT: u32 = 23;
 
 const ARR: u32 = 0;
 const LEN: u32 = 1;
@@ -707,6 +708,29 @@ pub fn functions() -> Vec<(&'static str, Vec<ValType>, Vec<ValType>, Fb)> {
     ]);
     f.get(res);
     out.push(("text_trim", vec![bytes], vec![bytes], f));
+
+    // buf_text(buf): what was put into the buffer, as a text (SPEC.md
+    // §7.30.4).
+    let mut f = Fb::new(1);
+    let res = f.local(bytes);
+    f.ops([
+        I::LocalGet(0),
+        get(BUF, LEN),
+        I::ArrayNewDefault(BYTES),
+        I::LocalSet(res),
+    ]);
+    f.get(res);
+    f.ops([
+        I::I32Const(0),
+        I::LocalGet(0),
+        get(BUF, ARR),
+        I::I32Const(0),
+        I::LocalGet(0),
+        get(BUF, LEN),
+        copy(),
+    ]);
+    f.get(res);
+    out.push(("buf_text", vec![buf], vec![bytes], f));
 
     debug_assert_eq!(out.len(), COUNT as usize);
     out

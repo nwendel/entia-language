@@ -1,0 +1,3 @@
+function list(items: List<Int>): String {
+    return "Items: {items}"
+}

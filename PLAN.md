@@ -579,6 +579,21 @@ yet; one milestone each:
         expression; shortcuts for ask-check-convert once the pattern has
         been written a few times; whether functions may fail (a try
         mechanism), to revisit after choices.
+- [x] U3 Names inside text (decided and built 2026-12-11; SPEC §7.30,
+      CONTEXT "Names inside text"): `{name}` in every string of a function
+      or a command with effects, a plain name of type `Int`, `String` or
+      `Bool` (or a refinement), `\{` for the character, `E0006
+      invalid-name-in-text` for any other `{`; the run form expression
+      `Join`, in the checker, the WASM (`buf_text`) and the prover (a text
+      about which nothing is known). examples/guess tells how many guesses
+      it took. 5 conformance cases. Open:
+  - [ ] `Join` in Lean: its meaning (with `Entia.Text.decimal`), its
+        typing rule and type soundness, the audit and the external
+        executor. Until then the run cases of U3 fail on the Lean side.
+  - [ ] Expressions and fields between the braces, other types
+        (`Decimal`, `Date`, options, values), formatting; names inside the
+        texts of actions, constructors and commands without effects
+        (reserved, `E0900`).
 - [x] S1 First databases: FileDb and MemoryDb (decided and built
       2026-12-10; SPEC §7.28, CONTEXT "First databases"): two intrinsic
       effects with `insert`, `get`, `exists` and `all`, no shared `Db`;

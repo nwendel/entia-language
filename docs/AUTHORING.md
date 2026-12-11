@@ -447,6 +447,13 @@ command play(seed: Int) {
   none)`, not `name is none or ...`), and the name must be a parameter or
   a `let`, not a `var` or another expression: name the value with a `let`
   first.
+- To put a value into a text, write its name in braces (SPEC.md §7.30):
+  `Console.write("It took {attempt} guesses.")`. This works in every
+  string of a function or a command with effects. Only a plain name goes
+  between the braces (a parameter, a `let`, a `var`, the name of a `for
+  each`), of type `Int`, `String` or `Bool` or a refinement of one; for
+  anything else, name it with a `let` first. A real `{` is written `\{`;
+  any other `{` is `E0006`.
 - Functions never call operations (`E0277`): compute in functions, talk in
   the command.
 - Parameters (`Int`, `String`, `Bool` or refinements) are the command's

@@ -1,0 +1,3 @@
+function formed(): List<String> {
+    return forms(21)
+}

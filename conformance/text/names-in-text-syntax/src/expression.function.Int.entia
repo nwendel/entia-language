@@ -1,0 +1,3 @@
+function expression(count: Int): String {
+    return "sum {count + 1}"
+}

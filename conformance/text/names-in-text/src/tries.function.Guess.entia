@@ -1,0 +1,7 @@
+function tries(guess: Guess): String {
+    var text := ""
+    for each attempt in 1 to 3 {
+        text := "{text}{attempt}:{guess} "
+    }
+    return text
+}

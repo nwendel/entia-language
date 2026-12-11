@@ -1,0 +1,3 @@
+function short(count: Int): Short {
+    return "n{count}"
+}

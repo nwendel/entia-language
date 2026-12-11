@@ -2278,6 +2278,20 @@ fn literal(p: &mut Parser<'_>) {
             | TokenKind::LowerName
             | TokenKind::Keyword(Keyword::True | Keyword::False),
         ) => {
+            // Names inside a text are read in the expressions of functions
+            // and commands so far (SPEC.md §7.30.5).
+            if p.peek_kind() == Some(TokenKind::String)
+                && p.peek()
+                    .is_some_and(|t| !crate::ast::names_in_text(&t.text).is_empty())
+            {
+                let span = p.current_span();
+                p.reserved(
+                    span,
+                    "name in a text",
+                    "a name inside a text (`{name}`) is not supported here yet, only in a \
+                     function or a command; write `\\{` for the character",
+                );
+            }
             p.start_node(SyntaxKind::Literal);
             p.bump();
             p.finish_node();

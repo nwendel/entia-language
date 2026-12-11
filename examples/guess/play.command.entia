@@ -23,7 +23,11 @@ command play(seed: Int) {
                         Console.write("Lower.")
                     }
                     is Correct {
-                        Console.write("Correct!")
+                        if attempt = 1 {
+                            Console.write("Correct! First try.")
+                        } else {
+                            Console.write("Correct! It took {attempt} guesses.")
+                        }
                         return
                     }
                 }

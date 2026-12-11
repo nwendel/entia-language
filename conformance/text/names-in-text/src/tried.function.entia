@@ -1,0 +1,3 @@
+function tried(): String {
+    return tries(50)
+}

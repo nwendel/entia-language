@@ -1,0 +1,3 @@
+function empty(count: Int): String {
+    return "nothing {} here"
+}

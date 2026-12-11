@@ -1,0 +1,3 @@
+function shown(): List<String> {
+    return [show(42, "Ada", true), show(-7, "", false), show(0, "a \{b} c", true), show(9223372036854775807, "Zoë", false), show(-9223372036854775807 - 1, "x", true)]
+}

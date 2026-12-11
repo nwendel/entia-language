@@ -1,0 +1,3 @@
+function number(count: Int): Int {
+    return "{count}"
+}

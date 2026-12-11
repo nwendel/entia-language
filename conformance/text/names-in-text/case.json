@@ -1,0 +1,13 @@
+{
+  "milestone": "U3",
+  "spec": ["7.30.1", "7.30.2", "7.30.3", "7.30.4"],
+  "description": "Names inside a text: `{name}` of a parameter, a `let`, a `var` and the name of a `for each`, of type `Int` (in decimal, `-` for a negative one, up to both ends of the range), `String` (as it is, also when it holds braces itself) and `Bool` (`true`, `false`), and of a refinement of `Int`. A text of only a name, two names next to each other, `\\{` for the character, a `}` alone, and other escapes beside a name. The text is a `String` like any other: an argument of `length`, assigned to a `var` it reads itself.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    { "command": "shown", "output": { "function": "shown", "result": "ok", "value": ["Ada has 42 left, done: true.", " has -7 left, done: false.", "a {b} c has 0 left, done: true.", "Zoë has 9223372036854775807 left, done: false.", "x has -9223372036854775808 left, done: true."] } },
+    { "command": "formed", "output": { "function": "formed", "result": "ok", "value": ["21", "2142", "{count} is 21", "a } b 21", "21\n\"42\""] } },
+    { "command": "tried", "output": { "function": "tried", "result": "ok", "value": "1:50 2:50 3:50 " } },
+    { "command": "sizes", "output": { "function": "sizes", "result": "ok", "value": [3, 7, 3] } }
+  ]
+}

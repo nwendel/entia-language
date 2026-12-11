@@ -1,0 +1,3 @@
+function open(count: Int): String {
+    return "an open { brace and {count}"
+}

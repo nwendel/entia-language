@@ -1,0 +1,4 @@
+function forms(count: Int): List<String> {
+    let twice := count + count
+    return ["{count}", "{count}{twice}", "\{count} is {count}", "a } b {count}", "{count}\n\"{twice}\""]
+}

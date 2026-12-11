@@ -1,0 +1,3 @@
+function spaced(count: Int): String {
+    return "spaced { count }"
+}

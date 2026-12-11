@@ -1,0 +1,7 @@
+function fits(count: Int): Short {
+    let text := "n{count}"
+    if length(text) <= 10 {
+        return text
+    }
+    return "many"
+}

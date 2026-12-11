@@ -789,6 +789,9 @@ pub enum ValueExprKind {
     Decimal(String),
     /// The text between the quotes, escapes resolved.
     String(String),
+    /// A string with names inside (SPEC.md §7.30): the texts between the
+    /// names (`String`) and the names (`Name`), in order.
+    Template(Vec<ValueExpr>),
     Bool(bool),
     None,
     /// A parameter or a let.
@@ -1237,7 +1240,11 @@ pub fn lower_named(root: &SyntaxNode, text: &str, stem: &str, shared: &[String])
 
 /// The text of a string literal token (SPEC.md §2.5), escapes resolved.
 fn unescape(token: &str) -> String {
-    let inner = &token[1..token.len().saturating_sub(1).max(1)];
+    unescape_inner(&token[1..token.len().saturating_sub(1).max(1)])
+}
+
+/// A piece of what is between the quotes, escapes resolved.
+fn unescape_inner(inner: &str) -> String {
     let mut out = String::new();
     let mut chars = inner.chars();
     while let Some(c) = chars.next() {
@@ -1254,6 +1261,31 @@ fn unescape(token: &str) -> String {
             }
             Some(other) => out.push(other),
             None => {}
+        }
+    }
+    out
+}
+
+/// The names inside a string literal token (SPEC.md §7.30.1): for each
+/// `{name}`, where its `{` starts and where its `}` ends, in bytes from the
+/// start of the token. `\{` is the character.
+pub fn names_in_text(token: &str) -> Vec<(usize, usize)> {
+    let bytes = token.as_bytes();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            // An escape: `\u{XXXX}` up to its `}`, else one character.
+            b'\\' if bytes.get(i + 1) == Some(&b'u') => {
+                i = token[i..].find('}').map_or(bytes.len(), |end| i + end + 1);
+            }
+            b'\\' => i += 2,
+            b'{' => {
+                let end = token[i..].find('}').map_or(bytes.len(), |end| i + end + 1);
+                out.push((i, end));
+                i = end;
+            }
+            _ => i += 1,
         }
     }
     out
@@ -1918,6 +1950,46 @@ impl Lower<'_> {
             .collect()
     }
 
+    /// A string literal: its text, or with names inside its texts and
+    /// names in order (SPEC.md §7.30).
+    fn text_literal(&self, token: &SyntaxToken) -> ValueExprKind {
+        let text = token.text();
+        let names = names_in_text(text);
+        if names.is_empty() {
+            return ValueExprKind::String(unescape(text));
+        }
+        let at = |from: usize, to: usize| {
+            let start = token.text_range().start();
+            let offset = |n: usize| start + rowan::TextSize::from(n as u32);
+            self.index
+                .span(rowan::TextRange::new(offset(from), offset(to)))
+        };
+        let close = text.len().saturating_sub(1).max(1);
+        let mut parts = Vec::new();
+        let mut from = 1;
+        for (open, end) in names {
+            if open > from {
+                parts.push(ValueExpr {
+                    kind: ValueExprKind::String(unescape_inner(&text[from..open])),
+                    span: at(from, open),
+                });
+            }
+            let name_end = end.saturating_sub(1).max(open + 1);
+            parts.push(ValueExpr {
+                kind: ValueExprKind::Name(text[open + 1..name_end].to_string()),
+                span: at(open + 1, name_end),
+            });
+            from = end;
+        }
+        if close > from {
+            parts.push(ValueExpr {
+                kind: ValueExprKind::String(unescape_inner(&text[from..close])),
+                span: at(from, close),
+            });
+        }
+        ValueExprKind::Template(parts)
+    }
+
     fn value_expr(&self, node: &SyntaxNode) -> Option<ValueExpr> {
         let span = self.node_span(node);
         let token = || tokens(node).find(|t| !t.kind().is_trivia());
@@ -1933,7 +2005,7 @@ impl Lower<'_> {
                 match token.kind() {
                     SyntaxKind::Integer => ValueExprKind::Integer(token.text().replace('_', "")),
                     SyntaxKind::Decimal => ValueExprKind::Decimal(token.text().replace('_', "")),
-                    SyntaxKind::String => ValueExprKind::String(unescape(token.text())),
+                    SyntaxKind::String => self.text_literal(&token),
                     _ => ValueExprKind::Bool(token.text() == "true"),
                 }
             }

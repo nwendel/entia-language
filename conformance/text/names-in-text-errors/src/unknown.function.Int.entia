@@ -1,0 +1,3 @@
+function unknown(count: Int): String {
+    return "It took {attempts} guesses and {count}."
+}
