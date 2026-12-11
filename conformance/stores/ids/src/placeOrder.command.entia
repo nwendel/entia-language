@@ -4,8 +4,8 @@ command placeOrder(number: String) {
         FileDb
     }
 
-    let order := Order.place(number)
-    FileDb.insert(order)
+    let unidentified := Order.place(number)
+    let order := FileDb.insert(unidentified)
     let id := order.id.value
     Console.write("placed Order/{id}")
 }

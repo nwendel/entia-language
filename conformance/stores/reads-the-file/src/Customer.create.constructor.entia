@@ -1,5 +1,5 @@
 constructor Customer.create(name: String) {
-    return Customer {
+    return Unidentified<Customer> {
         name := name
     }
 }

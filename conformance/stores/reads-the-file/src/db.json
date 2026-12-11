@@ -1,20 +1,25 @@
 {
-  "Customer": {
-    "Customer/4": {
+  "Customer": [
+    {
+      "id": 4,
       "name": "Ada Lovelace"
     }
-  },
-  "Order": {
-    "Order/2": {
+  ],
+  "Order": [
+    {
+      "id": 2,
       "number": "A-1002",
       "price": "12.50",
       "note": null,
-      "tags": ["rush", "gift"],
+      "tags": [
+        "rush",
+        "gift"
+      ],
       "shipTo": {
         "street": "1 Main Street",
         "zip": 12345
       },
-      "customer": "Customer/4",
+      "customer": 4,
       "lines": [
         {
           "lineId": "L1",
@@ -37,5 +42,5 @@
       },
       "unknownMember": true
     }
-  }
+  ]
 }

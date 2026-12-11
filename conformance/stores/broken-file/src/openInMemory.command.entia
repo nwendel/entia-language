@@ -3,6 +3,6 @@ command openInMemory(number: String) {
         MemoryDb
     }
 
-    let order := Order.create(number, 1)
-    MemoryDb.insert(order)
+    let unidentified := Order.create(number, 1)
+    let order := MemoryDb.insert(unidentified)
 }

@@ -7,7 +7,7 @@ constructor Order.create(
     customer: Customer,
     lines: List<OrderLine>
 ) {
-    return Order {
+    return Unidentified<Order> {
         number := number
         price := price
         note := note

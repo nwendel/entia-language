@@ -10,27 +10,35 @@
   "run": [
     {
       "command": "showOrder",
-      "arguments": ["Order/1"],
+      "arguments": [
+        "1"
+      ],
       "stdout": "A-1\n",
       "external": false
     },
     {
       "command": "showOrder",
-      "arguments": ["Order/2"],
+      "arguments": [
+        "2"
+      ],
       "stdout": "{ \"command\": \"showOrder\", \"result\": \"failed\", \"failure\": { \"name\": \"BrokenDatabase\", \"fields\": { \"reason\": \"Order/2.status is a state that is not declared\" } } }\n",
       "exit": 1,
       "external": false
     },
     {
       "command": "showOrder",
-      "arguments": ["Order/3"],
+      "arguments": [
+        "3"
+      ],
       "stdout": "{ \"command\": \"showOrder\", \"result\": \"failed\", \"failure\": { \"name\": \"BrokenDatabase\", \"fields\": { \"reason\": \"Order/3.quantity is not an `Int`\" } } }\n",
       "exit": 1,
       "external": false
     },
     {
       "command": "showOrder",
-      "arguments": ["Order/4"],
+      "arguments": [
+        "4"
+      ],
       "stdout": "{ \"command\": \"showOrder\", \"result\": \"failed\", \"failure\": { \"name\": \"BrokenDatabase\", \"fields\": { \"reason\": \"Order/4.number is missing\" } } }\n",
       "exit": 1,
       "external": false

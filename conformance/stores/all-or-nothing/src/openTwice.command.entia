@@ -3,7 +3,7 @@ command openTwice(number: String) {
         FileDb
     }
 
-    let order := Order.create(number, 1)
-    FileDb.insert(order)
+    let unidentified := Order.create(number, 1)
+    let order := FileDb.insert(unidentified)
     FileDb.insert(order)
 }

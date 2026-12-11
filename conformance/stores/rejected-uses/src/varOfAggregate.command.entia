@@ -3,6 +3,6 @@ command varOfAggregate() {
         FileDb
     }
 
-    var order := Order.create("A")
+    var order := Order.create("order1", "A")
     let orders: List<Order> := FileDb.all()
 }

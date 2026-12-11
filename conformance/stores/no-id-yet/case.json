@@ -3,10 +3,20 @@
   "spec": [
     "7.28.2"
   ],
-  "description": "An aggregate has an id only where it is stored: `x.id` before `insert`, or after an `if` whose branch inserted it, is `E0286 not-stored`.",
+  "description": "An aggregate has its identity only once a store gave it: the `Unidentified<Order>` has none to read before `insert` (E0224), and the `Order` that `insert` gave inside an `if` is not there after it (E0240).",
   "verdict": "rejected",
   "diagnostics": [
-    { "code": "E0286", "file": "beforeInsert.command.entia", "line": 8, "column": 15 },
-    { "code": "E0286", "file": "insertedInIf.command.entia", "line": 13, "column": 15 }
+    {
+      "code": "E0224",
+      "file": "beforeInsert.command.entia",
+      "line": 8,
+      "column": 28
+    },
+    {
+      "code": "E0240",
+      "file": "insertedInIf.command.entia",
+      "line": 13,
+      "column": 15
+    }
   ]
 }

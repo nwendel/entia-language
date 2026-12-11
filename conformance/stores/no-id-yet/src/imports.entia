@@ -1,7 +1,9 @@
 import standard {
+    type Identity
+    type Unidentified
+    value Bool
+    value Int
+    value String
     effect Console
     effect FileDb
-    type Identity
-    value Bool
-    value String
 }

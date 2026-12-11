@@ -12,7 +12,7 @@
     {
       "command": "pickLine",
       "arguments": [
-        "Order/1",
+        "1",
         "L1"
       ],
       "stdout": "picked L1\nline L1\nthe first line\nmade again from L1\norder 1\n",
@@ -21,7 +21,7 @@
     {
       "command": "pickLine",
       "arguments": [
-        "Order/2",
+        "2",
         "L2"
       ],
       "stdout": "picked L2\nline L2\nand L1 too\nmade again from L2\norder 2\nthe second order\n",
@@ -30,7 +30,7 @@
     {
       "command": "pickLine",
       "arguments": [
-        "Order/1",
+        "1",
         "L9"
       ],
       "stdout": "{ \"command\": \"pickLine\", \"result\": \"failed\", \"failure\": { \"name\": \"NotFound\", \"fields\": { \"key\": \"L9\" } } }\n",
@@ -40,7 +40,7 @@
     {
       "command": "sendParcel",
       "arguments": [
-        "Order/1",
+        "1",
         "7"
       ],
       "stdout": "sent parcel 7\n",
@@ -49,7 +49,7 @@
     {
       "command": "sendParcel",
       "arguments": [
-        "Order/1",
+        "1",
         "abc"
       ],
       "stdout": "{ \"command\": \"sendParcel\", \"result\": \"failed\", \"failure\": { \"name\": \"BrokenInvariant\", \"broken\": [ { \"parameter\": \"parcel\", \"type\": \"Identity<Parcel>\", \"invariant\": \"Identity\" } ] } }\n",

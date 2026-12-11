@@ -1,4 +1,5 @@
 aggregate Order {
+    generated identity id: Int
     number: String
     lines: List<OrderLine>
     parcels: List<Parcel>

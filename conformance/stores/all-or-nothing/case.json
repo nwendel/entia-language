@@ -11,64 +11,88 @@
   "run": [
     {
       "command": "openTwice",
-      "arguments": ["B-1"],
-      "stdout": "{ \"command\": \"openTwice\", \"result\": \"failed\", \"failure\": { \"name\": \"AlreadyStored\", \"fields\": { \"id\": \"Order/2\" } } }\n",
+      "arguments": [
+        "B-1"
+      ],
+      "stdout": "{ \"command\": \"openTwice\", \"result\": \"failed\", \"failure\": { \"name\": \"AlreadyStored\", \"fields\": { \"id\": 2 } } }\n",
       "exit": 1,
       "db": {
-        "Order": {
-          "Order/1": {
+        "Order": [
+          {
+            "id": 1,
             "number": "A-1",
             "quantity": 2,
-            "status": { "state": "Draft" }
+            "status": {
+              "state": "Draft"
+            }
           }
-        }
+        ]
       },
       "external": false
     },
     {
       "command": "openConfirmed",
-      "arguments": ["B-2"],
+      "arguments": [
+        "B-2"
+      ],
       "stdout": "{ \"command\": \"openConfirmed\", \"result\": \"failed\", \"failure\": { \"name\": \"NotEnabled\" } }\n",
       "exit": 1,
       "db": {
-        "Order": {
-          "Order/1": {
+        "Order": [
+          {
+            "id": 1,
             "number": "A-1",
             "quantity": 2,
-            "status": { "state": "Draft" }
+            "status": {
+              "state": "Draft"
+            }
           }
-        }
+        ]
       },
       "external": false
     },
     {
       "command": "confirmOrder",
-      "arguments": ["Order/1", "Ada"],
+      "arguments": [
+        "1",
+        "Ada"
+      ],
       "stdout": "",
       "db": {
-        "Order": {
-          "Order/1": {
+        "Order": [
+          {
+            "id": 1,
             "number": "A-1",
             "quantity": 2,
-            "status": { "state": "Confirmed", "by": "Ada" }
+            "status": {
+              "state": "Confirmed",
+              "by": "Ada"
+            }
           }
-        }
+        ]
       },
       "external": false
     },
     {
       "command": "confirmOrder",
-      "arguments": ["Order/1", "Bob"],
+      "arguments": [
+        "1",
+        "Bob"
+      ],
       "stdout": "{ \"command\": \"confirmOrder\", \"result\": \"failed\", \"failure\": { \"name\": \"NotEnabled\" } }\n",
       "exit": 1,
       "db": {
-        "Order": {
-          "Order/1": {
+        "Order": [
+          {
+            "id": 1,
             "number": "A-1",
             "quantity": 2,
-            "status": { "state": "Confirmed", "by": "Ada" }
+            "status": {
+              "state": "Confirmed",
+              "by": "Ada"
+            }
           }
-        }
+        ]
       },
       "external": false
     }

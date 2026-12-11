@@ -12,47 +12,84 @@
   "run": [
     {
       "command": "showOrder",
-      "arguments": ["Order/2"],
+      "arguments": [
+        "2"
+      ],
       "stdout": "A-1002\n1 Main Street\nAda Lovelace\n",
       "external": false
     },
     {
       "command": "pickLine",
-      "arguments": ["Order/2", "L9"],
+      "arguments": [
+        "2",
+        "L9"
+      ],
       "stdout": "{ \"command\": \"pickLine\", \"result\": \"failed\", \"failure\": { \"name\": \"NotFound\", \"fields\": { \"key\": \"L9\" } } }\n",
       "exit": 1,
       "external": false
     },
     {
       "command": "pickLine",
-      "arguments": ["Order/2", "L1"],
+      "arguments": [
+        "2",
+        "L1"
+      ],
       "stdout": "",
       "db": {
-        "Customer": {
-          "Customer/4": { "name": "Ada Lovelace" }
-        },
-        "Order": {
-          "Order/2": {
+        "Customer": [
+          {
+            "id": 4,
+            "name": "Ada Lovelace"
+          }
+        ],
+        "Order": [
+          {
+            "id": 2,
             "number": "A-1002",
             "price": "12.50",
             "note": null,
-            "tags": ["rush", "gift"],
-            "shipTo": { "street": "1 Main Street", "zip": 12345 },
-            "customer": "Customer/4",
-            "lines": [
-              { "lineId": "L1", "quantity": 2, "status": { "state": "Picked", "by": "Ada" } },
-              { "lineId": "L2", "quantity": 1, "status": { "state": "Picked", "by": "Bob" } }
+            "tags": [
+              "rush",
+              "gift"
             ],
-            "status": { "state": "Confirmed", "count": 3 }
+            "shipTo": {
+              "street": "1 Main Street",
+              "zip": 12345
+            },
+            "customer": 4,
+            "lines": [
+              {
+                "lineId": "L1",
+                "quantity": 2,
+                "status": {
+                  "state": "Picked",
+                  "by": "Ada"
+                }
+              },
+              {
+                "lineId": "L2",
+                "quantity": 1,
+                "status": {
+                  "state": "Picked",
+                  "by": "Bob"
+                }
+              }
+            ],
+            "status": {
+              "state": "Confirmed",
+              "count": 3
+            }
           }
-        }
+        ]
       },
       "external": false
     },
     {
       "command": "showOrder",
-      "arguments": ["Order/4"],
-      "stdout": "{ \"command\": \"showOrder\", \"result\": \"failed\", \"failure\": { \"name\": \"NotFound\", \"fields\": { \"id\": \"Order/4\" } } }\n",
+      "arguments": [
+        "4"
+      ],
+      "stdout": "{ \"command\": \"showOrder\", \"result\": \"failed\", \"failure\": { \"name\": \"NotFound\", \"fields\": { \"id\": 4 } } }\n",
       "exit": 1,
       "external": false
     }

@@ -1009,7 +1009,7 @@ impl<'a> Checker<'a> {
     /// Checks one field. `aggregate`: the field belongs to an aggregate (directly or
     /// in a state); `top_level`: declared directly in the declaration.
     fn field(&mut self, path: &str, field: &Field, aggregate: bool, top_level: bool) {
-        if aggregate && field.name.text == "id" {
+        if aggregate && field.name.text == "id" && field.identity.is_none() {
             self.report(Diagnostic::new(
                 Code::ReservedFieldName,
                 path,

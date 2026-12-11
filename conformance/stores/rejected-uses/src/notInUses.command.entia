@@ -3,7 +3,7 @@ command notInUses() {
         Console
     }
 
-    let order := Order.create("A")
+    let order := Order.create("order1", "A")
     Console.write(order.number)
     FileDb.insert(order)
 }

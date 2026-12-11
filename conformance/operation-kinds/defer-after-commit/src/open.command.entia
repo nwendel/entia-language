@@ -4,8 +4,8 @@ command open(number: String) {
         FileDb
     }
 
-    let order := Order.create(number, 1)
-    FileDb.insert(order)
+    let unidentified := Order.create(number, 1)
+    let order := FileDb.insert(unidentified)
     let id := order.id.value
     var count := 1
     defer Console.write("Saved Order/{id} as {count}.")

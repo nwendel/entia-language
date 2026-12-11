@@ -4,8 +4,8 @@ command beforeInsert(number: String) {
         FileDb
     }
 
-    let order := Order.place(number)
-    let id := order.id.value
-    FileDb.insert(order)
+    let unidentified := Order.place(number)
+    let id := unidentified.id.value
+    let order := FileDb.insert(unidentified)
     Console.write("placed Order/{id}")
 }

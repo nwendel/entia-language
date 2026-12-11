@@ -1,6 +1,7 @@
 import standard {
-    effect FileDb
-    effect MemoryDb
+    type Unidentified
     value Int
     value String
+    effect FileDb
+    effect MemoryDb
 }

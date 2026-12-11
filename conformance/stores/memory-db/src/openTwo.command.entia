@@ -5,10 +5,10 @@ command openTwo() {
         MemoryDb
     }
 
-    let first := Order.create("M-1", 1)
-    MemoryDb.insert(first)
-    let second := Order.create("M-2", 2)
-    MemoryDb.insert(second)
+    let unidentifiedFirst := Order.create("M-1", 1)
+    let first := MemoryDb.insert(unidentifiedFirst)
+    let unidentifiedSecond := Order.create("M-2", 2)
+    let second := MemoryDb.insert(unidentifiedSecond)
     second.confirm("Ada")
     let orders: List<Order> := MemoryDb.all()
     for each order in orders {

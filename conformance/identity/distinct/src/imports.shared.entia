@@ -1,10 +1,11 @@
 import standard {
-    effect MemoryDb
-    operator "="(Item, Item)
-    operator "<>"(Item, Item)
     type Identity
     type List
+    type Unidentified
     value Bool
     value Int
     value String
+    operator "<>"(Item, Item)
+    operator "="(Item, Item)
+    effect MemoryDb
 }

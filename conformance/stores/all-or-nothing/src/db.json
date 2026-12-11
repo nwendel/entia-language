@@ -1,11 +1,12 @@
 {
-  "Order": {
-    "Order/1": {
+  "Order": [
+    {
+      "id": 1,
       "number": "A-1",
       "quantity": 2,
       "status": {
         "state": "Draft"
       }
     }
-  }
+  ]
 }

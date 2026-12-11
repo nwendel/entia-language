@@ -4,9 +4,9 @@ command insertedInIf(number: String, keep: Bool) {
         FileDb
     }
 
-    let order := Order.place(number)
+    let unidentified := Order.place(number)
     if keep {
-        FileDb.insert(order)
+        let order := FileDb.insert(unidentified)
         let kept := order.id.value
         Console.write("kept Order/{kept}")
     }

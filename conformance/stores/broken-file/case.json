@@ -10,19 +10,25 @@
   "run": [
     {
       "command": "openOrder",
-      "arguments": ["C-1"],
+      "arguments": [
+        "C-1"
+      ],
       "stdout": "{ \"command\": \"openOrder\", \"result\": \"failed\", \"failure\": { \"name\": \"BrokenDatabase\", \"fields\": { \"reason\": \"db.json: `Order/one` is not an id of `Order`\" } } }\n",
       "exit": 1,
       "db": {
         "Order": {
-          "Order/one": { "number": "A-1" }
+          "Order/one": {
+            "number": "A-1"
+          }
         }
       },
       "external": false
     },
     {
       "command": "openInMemory",
-      "arguments": ["C-1"],
+      "arguments": [
+        "C-1"
+      ],
       "stdout": "",
       "external": false
     }

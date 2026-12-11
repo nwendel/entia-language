@@ -1,3 +1,4 @@
 aggregate Customer {
+    generated identity id: Int
     name: String
 }

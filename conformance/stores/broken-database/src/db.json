@@ -1,31 +1,35 @@
 {
-  "Order": {
-    "Order/1": {
+  "Order": [
+    {
+      "id": 1,
       "number": "A-1",
       "quantity": 2,
       "status": {
         "state": "Draft"
       }
     },
-    "Order/2": {
+    {
+      "id": 2,
       "number": "A-2",
       "quantity": 2,
       "status": {
         "state": "Shipped"
       }
     },
-    "Order/3": {
+    {
+      "id": 3,
       "number": "A-3",
       "quantity": "three",
       "status": {
         "state": "Draft"
       }
     },
-    "Order/4": {
+    {
+      "id": 4,
       "quantity": 1,
       "status": {
         "state": "Draft"
       }
     }
-  }
+  ]
 }
