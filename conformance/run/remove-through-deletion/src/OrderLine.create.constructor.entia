@@ -1,5 +1,6 @@
 constructor OrderLine.create(lineId: String) {
     return OrderLine {
         lineId := lineId
+        status: Open
     }
 }

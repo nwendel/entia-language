@@ -2,5 +2,6 @@ constructor Order.create(lines: List<OrderLine>, parcels: List<Parcel>) {
     return Order {
         lines := lines
         parcels := parcels
+        lifecycle: Draft
     }
 }

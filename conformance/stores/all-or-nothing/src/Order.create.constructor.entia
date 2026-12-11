@@ -2,5 +2,6 @@ constructor Order.create(number: String, quantity: Int) {
     return Order {
         number := number
         quantity := quantity
+        status: Draft
     }
 }

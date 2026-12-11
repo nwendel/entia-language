@@ -2,5 +2,6 @@ constructor Order.create(lines: List<OrderLine>, tags: List<String>) {
     return Order {
         lines := lines
         tags := tags
+        lifecycle: Draft
     }
 }

@@ -3,5 +3,7 @@ constructor Task.create(due: Date, owner: Option<String>, done: Option<Bool>) {
         due := due
         owner := owner
         done := done
+        progress: Todo
+        review: Unseen
     }
 }

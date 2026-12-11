@@ -4,5 +4,6 @@ constructor Order.reopen(number: String, lines: List<Int>, note: Option<String>)
         note := note
         lines := lines
         lifecycle: Placed
+        payment: Unpaid
     }
 }

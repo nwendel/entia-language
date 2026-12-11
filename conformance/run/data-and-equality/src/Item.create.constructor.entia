@@ -3,5 +3,6 @@ constructor Item.create(sku: Int, price: Money, note: Option<String>) {
         sku := sku
         price := price
         note := note
+        status: Open
     }
 }

@@ -15,5 +15,6 @@ constructor Order.create(
         shipTo := shipTo
         customer := customer
         lines := lines
+        status: Draft
     }
 }

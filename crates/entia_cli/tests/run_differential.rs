@@ -564,11 +564,17 @@ fn program(rng: &mut Rng, dir: &Path) -> Vec<(String, Vec<String>)> {
     }
     entity.push_str("}\n");
     write("Line", entity);
+    // An entity starts in the first state of every dimension.
+    let starts: String = shape
+        .entity_dims
+        .iter()
+        .map(|d| format!("        {}: {}\n", d.name, d.states[0].0))
+        .collect();
     for (name, note) in [("make", "Option<String>"), ("noted", "String")] {
         write(
             &format!("Line.{name}"),
             format!(
-                "constructor Line.{name}(id: {key}, qty: Int, note: {note}, price: Decimal, limit: Option<Int>) {{\n    return Line {{\n        id := id\n        qty := qty\n        note := note\n        price := price\n        limit := limit\n    }}\n}}\n"
+                "constructor Line.{name}(id: {key}, qty: Int, note: {note}, price: Decimal, limit: Option<Int>) {{\n    return Line {{\n        id := id\n        qty := qty\n        note := note\n        price := price\n        limit := limit\n{starts}    }}\n}}\n"
             ),
         );
     }
@@ -596,7 +602,8 @@ fn program(rng: &mut Rng, dir: &Path) -> Vec<(String, Vec<String>)> {
     aggregate.push_str("}\n");
     write("Agg", aggregate);
 
-    // The constructor, sometimes with chosen start states.
+    // The constructor names every start state: the first, or sometimes
+    // another.
     let mut create = "constructor Agg.create(title: String, total: Decimal, limit: Option<Int>, tags: List<String>, amounts: List<Decimal>, price: Money, friend: Option<Agg>".to_string();
     for list in &shape.lists {
         let _ = write!(create, ", {list}: List<Line>");
@@ -606,11 +613,14 @@ fn program(rng: &mut Rng, dir: &Path) -> Vec<(String, Vec<String>)> {
         let _ = writeln!(create, "        {list} := {list}");
     }
     for d in &shape.dims {
-        if rng.chance(40) {
-            let (state, why) = &d.states[rng.below(d.states.len())];
-            let supply = if *why { " { why := title }" } else { "" };
-            let _ = writeln!(create, "        {}: {state}{supply}", d.name);
-        }
+        let pick = if rng.chance(40) {
+            rng.below(d.states.len())
+        } else {
+            0
+        };
+        let (state, why) = &d.states[pick];
+        let supply = if *why { " { why := title }" } else { "" };
+        let _ = writeln!(create, "        {}: {state}{supply}", d.name);
     }
     create.push_str("    }\n}\n");
     write("Agg.create", create);

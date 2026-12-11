@@ -2,5 +2,6 @@ constructor OrderLine.create(lineId: String, notes: List<String>) {
     return OrderLine {
         lineId := lineId
         notes := notes
+        status: Open
     }
 }

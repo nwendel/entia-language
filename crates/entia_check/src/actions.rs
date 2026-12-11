@@ -462,16 +462,27 @@ impl<'a> Checker<'a> {
                 let is_entity = decl.kind == DeclKind::Entity;
                 let mut started = Seen::new();
                 for start in &action.starts {
-                    if is_entity {
-                        // Reserved (SPEC.md §7.25.1): an entity starts in the
-                        // first state of every dimension, as with `append`.
+                    // Reserved (SPEC.md §7.25.1): an entity starts in the
+                    // first state of every dimension, as with `append`; its
+                    // constructor names that state.
+                    let first = decl
+                        .dimensions
+                        .iter()
+                        .find(|d| d.name.text == start.dimension.text)
+                        .and_then(|d| d.states.first());
+                    if is_entity
+                        && let Some(first) = first
+                        && first.name.text != start.state.text
+                    {
                         self.report(reserved(
                             path,
-                            &start.dimension,
+                            &start.state,
                             "start state of an entity",
-                            "choosing a start state in an entity's constructor is not \
-                             supported yet; a new entity starts in the first state of \
-                             every dimension",
+                            &format!(
+                                "an entity starts in the first state of every dimension \
+                                 for now: `{}: {}`",
+                                start.dimension.text, first.name.text
+                            ),
                         ));
                         continue;
                     }
@@ -524,32 +535,32 @@ impl<'a> Checker<'a> {
                         .map(|f| f.name.text.as_str())
                         .filter(|f| !action.inits.iter().any(|i| i.field.text == *f))
                         .collect();
-                    // Dimensions left to their first state need it to be empty.
+                    // Every dimension is given its start state (SPEC.md
+                    // §7.25.1); none is filled in.
                     let mut missing_states = Vec::new();
                     for d in &decl.dimensions {
-                        if is_entity {
-                            // A new entity starts in its first states, which
-                            // must not need fields (as with `append`).
-                            if let Some(first) = d.states.first().filter(|s| !s.fields.is_empty()) {
-                                missing_states.push(format!(
-                                    "a new entity starts in `{}` of `{}`, which has fields; \
-                                     put a state without fields first",
-                                    first.name.text, d.name.text
-                                ));
-                            }
+                        // A new entity starts in its first states, which must
+                        // not need fields (as with `append`).
+                        if is_entity
+                            && let Some(first) = d.states.first().filter(|s| !s.fields.is_empty())
+                        {
+                            missing_states.push(format!(
+                                "a new entity starts in `{}` of `{}`, which has fields; \
+                                 put a state without fields first",
+                                first.name.text, d.name.text
+                            ));
                             continue;
                         }
-                        if action
+                        if !action
                             .starts
                             .iter()
                             .any(|s| s.dimension.text == d.name.text)
                         {
-                            continue;
-                        }
-                        if let Some(first) = d.states.first().filter(|s| !s.fields.is_empty()) {
+                            let example =
+                                d.states.first().map_or("State", |s| s.name.text.as_str());
                             missing_states.push(format!(
-                                "a start state for `{}` (its first state `{}` has fields)",
-                                d.name.text, first.name.text
+                                "a start state for `{}` (`{}: {example}`)",
+                                d.name.text, d.name.text
                             ));
                         }
                     }

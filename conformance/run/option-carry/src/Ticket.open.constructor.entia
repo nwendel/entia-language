@@ -1,5 +1,6 @@
 constructor Ticket.open(title: String) {
     return Ticket {
         title := title
+        phase: Draft
     }
 }

@@ -1,5 +1,7 @@
 private constructor Order.seed(note: String) {
     return Order {
         note := note
+        lifecycle: Placed
+        fulfillment: Picking
     }
 }

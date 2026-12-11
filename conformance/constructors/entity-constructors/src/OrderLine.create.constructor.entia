@@ -3,5 +3,6 @@ constructor OrderLine.create(lineId: String, quantity: Int) {
         lineId := lineId
         quantity := quantity
         note := quantity
+        status: Open
     }
 }

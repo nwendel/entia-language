@@ -9,5 +9,8 @@ constructor Order.open(
         customer := customer
         lines := lines
         note := note
+        lifecycle: Draft
+        payment: Unpaid
+        fulfillment: NotShipped
     }
 }

@@ -1,5 +1,7 @@
 constructor Order.open(number: String) {
     return Order {
         number := number
+        lifecycle: Draft
+        payment: Unpaid
     }
 }

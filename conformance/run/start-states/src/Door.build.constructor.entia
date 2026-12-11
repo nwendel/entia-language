@@ -1,5 +1,8 @@
 constructor Door.build(name: String) {
     return Door {
         name := name
+        lock: Open
+        alarm: Off
+        power: Mains
     }
 }

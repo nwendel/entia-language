@@ -1791,7 +1791,7 @@ mod tests {
             )
         };
         assert_eq!(
-            c("{ number := s, note := o, lines := l }"),
+            c("{ number := s, note := o, lines := l, lifecycle: Draft, payment: Unpaid }"),
             Vec::<&str>::new()
         );
         assert_eq!(
@@ -1800,33 +1800,48 @@ mod tests {
             ),
             Vec::<&str>::new()
         );
-        assert_eq!(c("{ number := s, lines := l }"), ["E0223"]);
         assert_eq!(
-            c("{ number := s, note := o, lines := l, lifecycle: Placed }"),
+            c("{ number := s, lines := l, lifecycle: Draft, payment: Unpaid }"),
+            ["E0223"]
+        );
+        // Every dimension is given its start state.
+        assert_eq!(
+            c("{ number := s, note := o, lines := l, payment: Unpaid }"),
             ["E0223"]
         );
         assert_eq!(
-            c("{ number := s, number := s, note := o, lines := l }"),
+            c("{ number := s, note := o, lines := l, lifecycle: Placed, payment: Paid }"),
+            ["E0223"]
+        );
+        assert_eq!(
+            c(
+                "{ number := s, number := s, note := o, lines := l, lifecycle: Draft, payment: Paid }"
+            ),
             ["E0222"]
         );
         assert_eq!(
-            c("{ number := s, note := o, lines := l, payment: Paid, payment: Unpaid }"),
+            c(
+                "{ number := s, note := o, lines := l, lifecycle: Draft, payment: Paid, payment: Unpaid }"
+            ),
             ["E0222"]
         );
         assert_eq!(
-            c("{ number := s, note := o, lines := l, lifecycle := s }"),
-            ["E0224"]
-        );
-        assert_eq!(
-            c("{ number: Draft, note := o, lines := l }"),
+            c("{ number := s, note := o, lines := l, lifecycle := s, payment: Paid }"),
             ["E0223", "E0224"]
         );
-        assert_eq!(c("{ number := d, note := o, lines := l }"), ["E0226"]);
         assert_eq!(
-            c("{ number := s, note := o, lines := l, payment: Pending }"),
+            c("{ number: Draft, note := o, lines := l, lifecycle: Draft, payment: Paid }"),
+            ["E0223", "E0224"]
+        );
+        assert_eq!(
+            c("{ number := d, note := o, lines := l, lifecycle: Draft, payment: Paid }"),
+            ["E0226"]
+        );
+        assert_eq!(
+            c("{ number := s, note := o, lines := l, lifecycle: Draft, payment: Pending }"),
             ["E0206"]
         );
-        // A first state with fields must be chosen explicitly.
+        // A start state is never filled in, even one without fields.
         assert_eq!(
             codes(&[
                 (

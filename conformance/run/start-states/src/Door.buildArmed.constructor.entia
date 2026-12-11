@@ -5,5 +5,6 @@ constructor Door.buildArmed(name: String, code: String) {
         alarm: On {
             code := code
         }
+        power: Mains
     }
 }
