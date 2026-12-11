@@ -169,6 +169,12 @@ pub enum SyntaxKind {
     FunctionLet,
     /// The result expression of a function.
     FunctionResult,
+    /// `field := expression` in an action, where the value is more than a
+    /// name (SPEC.md §7.12.2).
+    ComputedAssign,
+    /// `field := expression` in a state's fields, where the value is more
+    /// than a name (SPEC.md §7.12.3).
+    ComputedInit,
     /// `a op b` for every binary operator of SPEC.md §7.17.3.
     BinaryExpr,
     /// `not a` or `-a`.
@@ -235,7 +241,7 @@ pub enum SyntaxKind {
     Error,
 }
 
-const ALL: [SyntaxKind; 133] = {
+const ALL: [SyntaxKind; 135] = {
     use SyntaxKind::*;
     [
         Whitespace,
@@ -341,6 +347,8 @@ const ALL: [SyntaxKind; 133] = {
         FunctionDecl,
         FunctionLet,
         FunctionResult,
+        ComputedAssign,
+        ComputedInit,
         BinaryExpr,
         UnaryExpr,
         FieldExpr,

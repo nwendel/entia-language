@@ -540,7 +540,8 @@ impl Names<'_> {
         for stmt in body {
             match &stmt.kind {
                 StmtKind::Move(m) => out.push(Stmt::Move(Self::mv(self.dims, m))),
-                StmtKind::Edit(FieldEdit::Assign { .. }) => {}
+                StmtKind::Edit(FieldEdit::Assign { .. } | FieldEdit::Compute { .. })
+                | StmtKind::Let { .. } => {}
                 StmtKind::Edit(FieldEdit::List {
                     field, operation, ..
                 }) => {
@@ -565,7 +566,9 @@ impl Names<'_> {
                                 target: m.target,
                             }
                         }
-                        LineChange::Assign { .. } | LineChange::List { .. } => Stmt::Touch(l),
+                        LineChange::Assign { .. }
+                        | LineChange::Compute { .. }
+                        | LineChange::List { .. } => Stmt::Touch(l),
                     });
                 }
                 StmtKind::Each { change, .. } => {
@@ -596,6 +599,61 @@ impl Names<'_> {
         }
         out
     }
+}
+
+/// The bodies an action has with each condition on data taken one way or
+/// the other: one body when it has none.
+fn data_variants(body: &[AstStmt]) -> Vec<Vec<AstStmt>> {
+    let mut out: Vec<Vec<AstStmt>> = vec![Vec::new()];
+    for stmt in body {
+        let ways: Vec<AstStmt> = match &stmt.kind {
+            StmtKind::If(i) if i.data.is_some() => {
+                let mut ways = Vec::new();
+                for branch in [&i.then, &i.otherwise] {
+                    for variant in data_variants(branch) {
+                        // A branch as an `if` that always runs.
+                        let mut then = stmt.clone();
+                        if let StmtKind::If(w) = &mut then.kind {
+                            w.data = None;
+                            w.cond = entia_syntax::ast::Expr::Literal(true);
+                            w.then = variant;
+                            w.otherwise = Vec::new();
+                        }
+                        ways.push(then);
+                    }
+                }
+                ways
+            }
+            StmtKind::If(i) => {
+                let thens = data_variants(&i.then);
+                let elses = data_variants(&i.otherwise);
+                let mut ways = Vec::new();
+                for t in &thens {
+                    for e in &elses {
+                        let mut way = stmt.clone();
+                        if let StmtKind::If(w) = &mut way.kind {
+                            w.then = t.clone();
+                            w.otherwise = e.clone();
+                        }
+                        ways.push(way);
+                    }
+                }
+                ways
+            }
+            _ => vec![stmt.clone()],
+        };
+        out = out
+            .iter()
+            .flat_map(|before| {
+                ways.iter().map(move |way| {
+                    let mut next = before.clone();
+                    next.push(way.clone());
+                    next
+                })
+            })
+            .collect();
+    }
+    out
 }
 
 pub(crate) fn position<'n>(mut names: impl Iterator<Item = &'n String>, name: &str) -> usize {
@@ -636,6 +694,7 @@ fn aggregate(
     };
     let mut creates = Vec::new();
     let mut core_actions = Vec::new();
+    let mut extra = Vec::new();
     let mut action_spans = Vec::new();
     // Calls name change actions by their position in `actions` (Core).
     let position: HashMap<&str, usize> = actions
@@ -662,16 +721,39 @@ fn aggregate(
                 });
             }
             ActionKind::Change | ActionKind::Delete => {
+                // A condition on data may be either way: each way is an
+                // action of its own for the checker, under the same name
+                // (SPEC.md §7.12.11). Its rules on data are left out, so
+                // it may run whenever its rules on the states hold.
+                let mut variants = data_variants(&a.body).into_iter();
+                let first = variants.next().unwrap_or_default();
                 core_actions.push(Action {
                     name: a.name.text.clone(),
                     delete: a.kind == ActionKind::Delete,
                     private: a.private.is_some(),
-                    guard,
-                    body: names.body(&a.body, None, &position),
+                    guard: guard.clone(),
+                    body: names.body(&first, None, &position),
                 });
                 action_spans.push((path.to_string(), a.name.span));
+                for body in variants {
+                    extra.push((
+                        Action {
+                            name: a.name.text.clone(),
+                            delete: a.kind == ActionKind::Delete,
+                            private: a.private.is_some(),
+                            guard: guard.clone(),
+                            body: names.body(&body, None, &position),
+                        },
+                        (path.to_string(), a.name.span),
+                    ));
+                }
             }
         }
+    }
+    // After every declared action, so that calls keep their positions.
+    for (action, span) in extra {
+        core_actions.push(action);
+        action_spans.push(span);
     }
     let mut invariants: Vec<Invariant> = decl
         .invariants

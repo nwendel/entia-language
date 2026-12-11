@@ -1,0 +1,7 @@
+command everyday() {
+    let account := Account.open("a1", 10, 0)
+    account.deposit(5)
+    account.deposit(200)
+    account.withdraw(14)
+    account.close()
+}

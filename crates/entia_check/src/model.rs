@@ -413,6 +413,15 @@ pub fn diagnostics(
                 .actions
                 .get(k)
                 .ok_or_else(|| bad("action out of range"))?;
+            // An action with conditions on data is several for the checker
+            // (SPEC.md §7.12.11): dead when every one of them is, reported
+            // once.
+            let same: Vec<usize> = (0..e.actions.len())
+                .filter(|&j| e.actions[j].name == e.actions[k].name)
+                .collect();
+            if same.iter().any(|j| !result.dead.contains(j)) || same[0] != k {
+                continue;
+            }
             if e.actions[k].private {
                 return Err(bad("a private action is reported as dead"));
             }

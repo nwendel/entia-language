@@ -1,0 +1,5 @@
+command closedSettle() {
+    let account := Account.open("a1", 2000, 0)
+    account.close()
+    account.settle(1000)
+}

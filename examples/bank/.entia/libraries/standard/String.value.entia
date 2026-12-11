@@ -1,0 +1,3 @@
+/// Text: a sequence of Unicode characters.
+intrinsic value String {
+}

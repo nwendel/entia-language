@@ -1,0 +1,9 @@
+constructor Order.numbered(key: Identity<Order>, note: Option<String>, lines: List<OrderLine>) {
+    return Order {
+        key := key
+        number := "A-1"
+        note := note
+        lines := lines
+        lifecycle: Draft
+    }
+}

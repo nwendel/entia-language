@@ -1,0 +1,7 @@
+command settleBoth() {
+    let small := Account.open("a1", 10, 0)
+    small.deposit(500)
+    small.settle(1000)
+    let large := Account.open("b1", 2000, 0)
+    large.settle(1000)
+}

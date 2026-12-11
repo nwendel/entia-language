@@ -1,0 +1,11 @@
+aggregate Account {
+    identity key: String
+    balance: Positive
+
+    status: state {
+        Open {
+        }
+        Closed {
+        }
+    }
+}

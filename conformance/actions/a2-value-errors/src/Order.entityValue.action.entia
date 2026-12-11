@@ -1,0 +1,3 @@
+action Order.entityValue(line: Identity<OrderLine>, n: Int) {
+    lines[line].quantity := n + 1
+}

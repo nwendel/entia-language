@@ -332,8 +332,9 @@ action_decl   = [ "private" ] "action" UpperName "." lowerName params action_bod
                 (* `private`: E4, §7.13 *)
 params        = "(" [ param { "," param } [ "," ] ] ")" ;
 param         = lowerName ":" type ;
-action_body   = "{" [ "requires" "{" { tag_rule NL } "}" NL ]     (* A1, §7.12.1 *)
+action_body   = "{" [ "requires" "{" { action_rule NL } "}" NL ]  (* A1, §7.12.1 *)
                 { change_member NL } "}" ;
+action_rule   = tag_rule | lowerName ":" expr ;             (* a rule on data: A2, §7.12.11 *)
 constructor_decl = [ "private" ] "constructor" UpperName "." lowerName params
                 "{" "return" UpperName "{" { new_member NL } "}" NL "}" ;  (* D1, §7.25.1 *)
 deletion_decl = [ "private" ] "deletion" UpperName "." lowerName params
@@ -341,7 +342,9 @@ deletion_decl = [ "private" ] "deletion" UpperName "." lowerName params
                 (* `private` on both: E0900; any other statement in a constructor: E0900 *)
                 (* `requires` / `where` after the parameters parse as E0900, §9 *)
 change_member = move | assign | list_edit | call
-              | line_member | for_each | if_member ;        (* E5, §7.14 *)
+              | line_member | for_each | if_member          (* E5, §7.14 *)
+              | let_member ;                                (* A2, §7.12.11 *)
+let_member    = "let" lowerName [ ":" type ] ":=" expr ;
 line_member   = lowerName "[" lowerName "]" "." line_change   (* list[identity]... *)
               | lowerName "[" lowerName "]" "." lowerName "()" ; (* deletion, A1, §7.14.3 *)
 line_change   = lowerName ":" state_set "->" UpperName [ supplies ]
@@ -352,15 +355,16 @@ for_each      = "for" "each" lowerName "in" lowerName [ "where" tag_expr ]
 each_member   = lowerName "." line_change | each_if ;
 each_if       = "if" tag_expr "{" { each_member NL } "}"
                 [ "else" ( each_if | "{" { each_member NL } "}" ) ] ;
-if_member     = "if" tag_expr "{" { change_member NL } "}"
+if_member     = "if" ( tag_expr | expr ) "{" { change_member NL } "}"  (* expr: A2, §7.12.11 *)
                 [ "else" ( if_member | "{" { change_member NL } "}" ) ] ;
 call          = lowerName "(" [ lowerName { "," lowerName } [ "," ] ] ")" ; (* E4, §7.13.2 *)
 move          = lowerName ":" state_set "->" UpperName [ supplies ] ;
-assign        = lowerName ":=" lowerName ;                 (* field := param *)
+assign        = lowerName ":=" expr ;                      (* field := param; any expression: A2 *)
 list_edit     = lowerName "." lowerName "(" lowerName ")" ;  (* field.append(param) *)
 new_member    = lowerName ":=" lowerName                   (* field := param *)
               | lowerName ":" UpperName [ supplies ] ;     (* dimension: State *)
-supplies      = "{" { lowerName ":=" lowerName NL } "}" ; (* stateField := param *)
+supplies      = "{" { lowerName ":=" expr NL } "}" ;      (* stateField := param; any expression
+                                                              in an action: A2, §7.12.11 *)
 
 command_decl  = "command" lowerName "(" ")" "{" { command_member NL } "}"
               | "command" lowerName params "{" uses NL block "}" ;     (* U1, §7.26.3 *)
@@ -694,8 +698,10 @@ action may not have the name of a top-level field or a state dimension of its
 aggregate (`E0285 parameter-names-a-field`, at the parameter, with the field
 or dimension in `related`): the body reads and changes those by their bare
 names, so `note := note` would be unclear; write `note := newNote`. Wherever
-an action body uses a lowerName as a value, it names a parameter (`E0225
-unknown-parameter`, with a `fix` to the closest parameter name as in §5.2).
+an action body uses a lowerName as a value, it names a parameter, a `let`
+written before it, or a top-level field of the aggregate (A2, §7.12.11;
+`E0225 unknown-parameter`, with a `fix` to the closest parameter or let
+name as in §5.2).
 
 Nothing comes between the parameters and the body's `{` (`requires`,
 `when`, `where` or `fails` there is `E0100`). An action's **rules** are an
@@ -716,7 +722,8 @@ action Order.ship() {
 }
 ```
 
-Each rule is `name: tag_expr` (§3, `tag_rule`), with names unique within
+Each rule is `name: tag_expr` (§3, `tag_rule`) or, since A2, a rule on
+data, `name: expr` of type `Bool` (§7.12.11), with names unique within
 the block; the conjunction of the rules is the action's **guard** (§7.3).
 A `requires` block after a change is `E0100`. When a command calls an
 action whose rules do not hold, the action fails with `NotEnabled` (§7.15.1).
@@ -725,7 +732,7 @@ are the only way an action refuses, as functions never fail.
 Failures with a payload may come back once real programs need them.
 
 7.12.2 **Field edits** (change actions). `f := p` sets the top-level field
-`f` to parameter `p`; `f.append(p)` adds `p` to the list field `f`;
+`f` to parameter `p` (since A2 any expression, §7.12.11); `f.append(p)` adds `p` to the list field `f`;
 `f.remove(p)` removes it. The field must be a top-level field of the aggregate
 (`E0224 unknown-field`, at the field name, with a closest-name `fix`; naming
 a dimension is `E0224` too, since dimensions change only through moves). A
@@ -841,6 +848,83 @@ construction; the language server lists an aggregate's actions as the files
 (§7.3, §7.12.1–§7.12.4) only when the checks of §7.12.9 pass. When the
 aggregate had a member dropped for a syntax error, unknown-dimension and
 unknown-field reports in its actions are skipped (cascade, §3.4).
+
+7.12.11 **Working out values (decided 2026-12-11, A2).** A change action
+may work values out with the statements and expressions of functions
+(§7.17): a rule on data in `requires`, `let`, any expression after `:=`
+(a field edit or a field of a move's target state), and `if` on data.
+
+```
+action Account.deposit(amount: Int) {
+    requires {
+        isOpen: status is Open
+        positive: amount > 0
+    }
+
+    let total := balance + amount
+    balance := total
+    if amount > 100 {
+        largeDeposits := largeDeposits + 1
+    }
+}
+
+action Account.close() {
+    status: Open -> Closed {
+        finalBalance := balance
+    }
+}
+```
+
+- **Names.** An expression reads the action's parameters, the `let`s
+  written before it, and the aggregate's top-level fields by their bare
+  names, all as they are **before the step**: in `balance := balance +
+  amount` the right side is the old balance, and after `balance := total`
+  a later `balance` is still the old one. A `let` follows §7.17.2 (a typed
+  `let x: T := e` too); its name may not be a parameter's, a field's or an
+  earlier `let`'s (`E0241`, "already a parameter, a field or a let of this
+  action"). A name that is none of them is `E0225`. Dimensions are not
+  values: an expression reads them with `is` only in rules and conditions
+  on states.
+- **Types and proofs.** Every expression is typed as in a function
+  (§7.17.5); `f := e` and a supplied state field need `e` of the field's
+  type (`E0226`, or the coercions of §7.17.5, so a refinement such as
+  `Positive` is proved: `E0310` when the prover finds an example where it
+  does not hold, §7.19). Rules on data are assumed while the body is
+  proved, like a function's `requires`, so `requires { enough: balance >
+  amount }` makes `balance := balance - amount` fit a `Positive` field.
+  The fields of the aggregate before the step are assumed to keep their
+  types' invariants.
+- **Rules on data.** A rule is on data when it is more than `name is
+  States`, `all`/`any`/`no list.dimension is States`, `not`, `and`, `or`,
+  `implies`, `true`, `false` and parentheses (the parser decides by the
+  words, so `amount > 0` and `isBig(amount)` are on data). A rule on data
+  has type `Bool` (`E0226`). It is part of the guard: when it does not hold
+  the action fails `NotEnabled`, naming it among the broken rules
+  (§7.15.1). The model checker does not see data: it takes a rule on data
+  as one that may hold, so the action may run wherever its rules on states
+  hold.
+- **`if` on data.** `if amount > 100 { } else { }` picks a branch by a
+  `Bool` expression (`E0226` for another type). Like `if` on states
+  (§7.14.6) it may mention moved dimensions only with `is`, which an
+  expression cannot, and the rules of branch paths apply. The model checker
+  explores both branches: the action is, for the checker, one variant per
+  way through its conditions on data, all with its name, and it is dead
+  (`W0302`) only when every variant is.
+- **When values are worked out** (§12.3). First every rule, on states
+  and on data, is read on the aggregate before the step. When they hold,
+  every value along the way the conditions choose is worked out, in the
+  order written, still on the aggregate before the step. Only then are the
+  changes made. So an `Overflow` (§12.8) in a value comes before a
+  `NotFound`, `DuplicateKey` or a move's `NotEnabled`, and a value in a
+  branch not taken is never worked out.
+- **Not yet** (`E0900`, with these construct names): a value other than a
+  parameter in a constructor (`expression in constructor`, at the field;
+  §7.25.1), in a change of an entity, `lines[k].f := e` or a supplied state
+  field of an entity, also inside `for each` (`expression in entity
+  change`), an `if` on data inside `for each` (`data condition in for
+  each`), and any of these statements in a private action (`data in
+  private action`, at the action's name; §7.13). Loops, `var` and `return`
+  are not action statements (`E0100`).
 
 7.13 **Private actions (decided 2026-11-30, E4).** A
 **private action** is a helper: a change action that only other actions can
@@ -1124,8 +1208,7 @@ The rules of §7.12.3 apply along each branch path: a dimension moved in a
 branch and outside it, or in a branch and in an `if` nested in it, is
 `E0222`; the two branches of one `if` may move the same dimension. Calls
 inside `if` are reserved (`E0900`, construct `call in if`). Conditions on
-data (`quantity > 0`) wait for expressions (`E0900`, construct
-`expression`, at the condition; the `if` is then not checked). An action
+data (`quantity > 0`) are §7.12.11 (A2). An action
 with `if` behaves as a set of **variants**, one per branch path, each with
 the guard `requires ∧ path conditions`; exactly one variant applies in any
 state. **[Lean]**
@@ -4097,8 +4180,10 @@ other statement in a constructor are `E0900` as well (§7.13.1, §7.13.2,
 §7.25.1); they are not checked. D1 reserves `start state of an entity`
 (§7.25.3; since A1 only for a state other than the first).
 E5 reserves, with these construct names: `assign key` and `assign owned list` (§7.14.3), `more than 8 entity tags`
-(§7.14.7), `call in if` and `expression` (a condition on data, §7.14.6),
-and `statement in a constructor` (§7.25.1). W1 reserves `command parameters` (§7.16.1).
+(§7.14.7), `call in if`, and `statement in a constructor` (§7.25.1); the
+condition on data it reserved (`expression`) is allowed since A2 (§7.12.11),
+which reserves `expression in constructor`, `expression in entity change`,
+`data condition in for each` and `data in private action`. W1 reserves `command parameters` (§7.16.1).
 X3 reserves `value with invariants in a command` (§7.19.5). X10 reserves
 `refinement in a command` (§7.23.9). X1 reserves `ordering` (`<`, `<=`, `>`, `>=` on `String`, `Date` and
 `Instant`, §7.17.5). X6 reserves `operator on a list or an option`
@@ -4516,7 +4601,9 @@ likewise; removing them is cleanup); in short:
 ```
 Val      ::= Param ParamIndex | Some ParamIndex         -- Some: wrapped into an Option field
            | Appended ParamIndex | Removed ParamIndex   -- a list field of an entity, edited (§7.14.3)
+           | Let LetIndex                               -- A2, §7.12.11: a value the action worked out
 Fill     ::= Param ParamIndex | Carry | CarryOption     -- per field of a move's target state (§7.12.3, §7.12.3.1)
+           | Let LetIndex                               -- A2
 RStmt    ::= Move (dim, sources, target, fill : [Fill]) -- inside ForEach: of the loop's entity, a filter
            | Set (field, value : Val)                   -- inside ForEach / At: a field of the entity
            | Append (field, param) | Remove (field, param)      -- a list that is not owned
@@ -4524,7 +4611,10 @@ RStmt    ::= Move (dim, sources, target, fill : [Fill]) -- inside ForEach: of th
            | At (list, key : ParamIndex, change : RStmt)        -- change is a Move or a Set
            | ForEach (list, body : [RStmt])
            | If (cond : TagExpr, then : [RStmt], else : [RStmt])
-RAction  ::= (name, params : [Field], delete : Bool, guards : [TagExpr], body : [RStmt])
+           | Let (slot : LetIndex, value : Expr)        -- A2, §7.12.11: worked out before any change
+           | IfData (slot : LetIndex, then : [RStmt], else : [RStmt])  -- A2: the Bool in `slot` picks
+RAction  ::= (name, params : [Field], delete : Bool, guards : [Guard], body : [RStmt])
+Guard    ::= (name, action?, cond : TagExpr, data? : Expr)  -- A2: with `data`, a rule on data; `cond` is then true
 RCreate  ::= (name, params : [Field], fields : [Val], start : [(state, fields : [ParamIndex])])
 RAggregate ::= (name, fields, dims, lists : [FieldIndex], creates : [RCreate], actions : [RAction])
 Lit      ::= Bool b | Int n | Text s | None | Some Lit | List [Lit] | Record [Lit] | Ref LetIndex
@@ -4538,6 +4628,7 @@ Expr     ::= Bool b | Int n | Text s                    -- X1, §7.17; Text: Str
            | Record (value : ValueIndex, fields : [Expr])              -- in declaration order
            | With (base : Expr, fields : [(FieldIndex, Expr)])
            | Field (of : Expr, field : FieldIndex)
+           | AggregateField (of : Expr, aggregate, field : FieldIndex)   -- §7.28.2, A2: a field of an aggregate
            | At (site, of : Expr)                       -- X3, §7.19.3: means `of`; a place with obligations
            | Shape (of : Expr, shape : ValueIndex, fields : [FieldIndex])  -- X2, §7.18.5: `of`'s fields, as the shape
            | Param ParamIndex | Let LetIndex
@@ -4570,7 +4661,11 @@ An `Expr` is what the checker made of an expression (§7.17.5): every
 literal has its type, a value given for an option is wrapped in `Some`,
 names are indices, `<>` is `Not (Equal ...)`, and `dec` says that an
 operator works on `Decimal`. `Let k` is the value of the function's let
-`k`; `lets[k]` may use the parameters and the lets before it.
+`k`; `lets[k]` may use the parameters and the lets before it. In an
+action's `Expr` (A2, §7.12.11), `Param 0` is the aggregate before the step,
+`Param k+1` the action's parameter `k`, and `AggregateField (of, aggregate,
+field)` reads a field of it; a `Val` or `Fill` `Param k` stays the
+parameter `k`.
 
 `actions` holds only the public actions and deletions, each as its
 **expansion** (§7.13.3): calls are replaced by their callees' bodies with
@@ -4621,13 +4716,20 @@ condition, every source of a move and every carried field is read from
 followed in order, and the first thing that fails decides the failure:
 
 1. The guards of the expansion: when one is false, `NotEnabled`, listing
-   every false rule (§7.15.1).
-2. Each member of the expanded body, in order:
+   every false rule (§7.15.1). A rule on data (§7.12.11) is worked out
+   here; a failure while working it out (`Overflow`, `TooDeep`, §12.8) is
+   the action's failure.
+2. The values (A2, §7.12.11): every `let` and every expression after `:=`
+   along the way the conditions choose, in the order written, each read on
+   `a`; an `if` on data takes its branch by its condition's value. A
+   failure while working one out is the action's failure.
+3. Each member of the expanded body, in order:
    - `d: S -> T { ... }`: when `a`'s state of `d` is not in `S`,
      `NotEnabled`. Otherwise `d` becomes `T`, its fields taken from the
      arguments, or carried from `a`'s state of `d` (§7.12.3), as an
      option where §7.12.3.1 says so.
-   - `f := p` sets the field; when `f` is an `Option<T>` and `p` a `T`, the
+   - `f := p` sets the field (to the value worked out in step 2 for an
+     expression); when `f` is an `Option<T>` and `p` a `T`, the
      option holds `p`. `f.append(p)` adds `p` at the end of the list.
      `f.remove(p)` removes the first element equal to `p` (§12.3.1); when
      no element is equal, the list stays as it is.
@@ -4645,15 +4747,20 @@ followed in order, and the first thing that fails decides the failure:
      entity whose state is not in the sources is left alone. A list edit
      reads the entity's list in `a`.
    - `if`: the branch of the first condition that holds on `a` (and on the
-     loop's entity), or the `else`.
-3. When nothing failed, the result replaces `a`. A deletion has only
+     loop's entity), or the `else`; for an `if` on data, the branch step 2
+     took.
+4. When nothing failed, the result replaces `a`. A deletion has only
    step 1.
 
 A failed action changes nothing (§7.15). Which failure is reported when
 several would apply follows from the order above.
 
 This section is `exec` in `proofs/Entia/Core/Run.lean`, the reference
-executor (§12.7). What is stated about it, in
+executor (§12.7), with steps 1 and 2 for data in `prepare` of
+`proofs/Entia/Core/ActionData.lean`: it turns an action that works values
+out into a plain one whose rules on data are the literals they came to and
+whose values are extra arguments, so what is proved of `exec` holds of
+every action (`execD_plain`: an action without data runs as before). What is stated about it, in
 `proofs/Entia/Core/RunProofs.lean`:
 
 - `fail_unchanged` (proved): when a member fails, the run ends there with
@@ -4767,8 +4874,9 @@ WebAssembly GC (tested with Node 22).
 
 12.6 **Limits of W1.** Arguments are literals; a command has
 no parameters, no result of its own, no `load`, and there is no store.
-Negative numbers, arithmetic and conditions on data are not in actions and
-commands yet (§7.10, §7.14.6), so `Int` overflow cannot happen there. A reference to an
+Negative numbers are not in command arguments yet (§7.10); since A2,
+arithmetic in an action (§7.12.11) can overflow, which fails the action
+with `Overflow` (§12.3, step 1 or 2). A reference to an
 aggregate that a later member deletes stays as it is (§7.12.7).
 
 12.7 **A second executor (W1b).** `entia --executor "<command>" run <dir>

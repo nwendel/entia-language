@@ -1,0 +1,4 @@
+private action Order.helper(n: Int) {
+    let m := n + 1
+    number := "x"
+}

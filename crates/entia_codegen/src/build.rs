@@ -303,6 +303,10 @@ impl<'m> MoveOf<'m> {
 
 struct ActionCx<'a> {
     aggregate: &'a Aggregate,
+    /// The action's data (SPEC.md §7.12.11) and the local of each of its
+    /// let slots.
+    data: Option<&'a RunFunction>,
+    lets: Vec<u32>,
     /// The local of parameter 0.
     param_base: u32,
     returns: Returns,
@@ -352,6 +356,10 @@ struct Gen<'p> {
     /// Per refinement rule (by its index among the invariants) the
     /// function that checks it, once made.
     rules: HashMap<usize, u32>,
+    /// Whether code of an action is being made: a failed call there does
+    /// not return at once; the action's checks after each value see the
+    /// failure (SPEC.md §7.12.11).
+    in_action: bool,
 }
 
 pub fn compile(program: &Program) -> Vec<u8> {
@@ -380,6 +388,7 @@ pub fn compile(program: &Program) -> Vec<u8> {
         deferred: None,
         parse_int: None,
         rules: HashMap::new(),
+        in_action: false,
     };
     g.declare_types();
     for (name, params, results, body) in rt::functions() {
@@ -391,8 +400,11 @@ pub fn compile(program: &Program) -> Vec<u8> {
         });
     }
     g.declare_actions();
-    g.define_actions();
+    // Before the actions: an action's expressions may call functions
+    // (SPEC.md §7.12.11).
     g.declare_functions();
+    g.define_actions();
+    g.in_action = false;
     g.define_functions();
     let mut exports = Vec::new();
     for command in &program.commands {
@@ -1183,6 +1195,7 @@ impl Gen<'_> {
 
     fn define_actions(&mut self) {
         let program = self.program;
+        self.in_action = true;
         for (a, aggregate) in program.aggregates.iter().enumerate() {
             for (k, create) in aggregate.creates.iter().enumerate() {
                 let body = self.create(a, create, None);
@@ -1232,8 +1245,8 @@ impl Gen<'_> {
                     };
                     self.wrap(&mut f, inner);
                 }
-                Val::Appended(_) | Val::Removed(_) => {
-                    unreachable!("a `new` action sets whole fields")
+                Val::Appended(_) | Val::Removed(_) | Val::Let(_) => {
+                    unreachable!("a `new` action sets whole fields from parameters")
                 }
             }
         }
@@ -1252,7 +1265,18 @@ impl Gen<'_> {
         let mut f = Fb::new(1 + action.params.len() as u32);
         let cur = f.local(rf(shape.ty));
         f.ops([I::LocalGet(0), I::LocalSet(cur)]);
+        let lets: Vec<u32> = action
+            .data
+            .iter()
+            .flat_map(|d| &d.let_types)
+            .map(|ty| {
+                let rep = self.rep(ty);
+                f.local(rep)
+            })
+            .collect();
         let cx = ActionCx {
+            data: action.data.as_ref(),
+            lets,
             aggregate,
             param_base: 1,
             returns: if action.delete {
@@ -1266,7 +1290,13 @@ impl Gen<'_> {
         if !action.guards.is_empty() {
             let broken = self.broken_start(&mut f);
             for rule in &action.guards {
-                self.cond(&mut f, &cx, &rule.cond, None);
+                match (&rule.data, cx.data) {
+                    (Some(e), Some(data)) => {
+                        self.expr(&mut f, data, &cx.lets, e);
+                        self.data_failed(&mut f, &cx);
+                    }
+                    _ => self.cond(&mut f, &cx, &rule.cond, None),
+                }
                 f.ops([I::I32Eqz, I::If(BlockType::Empty)]);
                 let entry = match &rule.action {
                     None => format!("{{\"rule\":\"{}\"}}", rule.name),
@@ -1278,6 +1308,10 @@ impl Gen<'_> {
                 f.op(I::End);
             }
             self.broken_end(&mut f, &cx, broken);
+        }
+        // Every value is worked out before any change (SPEC.md §12.3).
+        if let Some(data) = cx.data {
+            self.work_out(&mut f, &cx, data, &action.body);
         }
         self.stmts(&mut f, &cx, &action.body, None);
         if action.delete {
@@ -1391,6 +1425,73 @@ impl Gen<'_> {
         self.broken_end(f, cx, broken);
     }
 
+    /// The values of an action's body along the path its conditions
+    /// choose, all read on the state before the step (SPEC.md §12.3).
+    fn work_out(&mut self, f: &mut Fb, cx: &ActionCx<'_>, data: &RunFunction, body: &[Stmt]) {
+        for stmt in body {
+            match stmt {
+                Stmt::Let { slot, value } => {
+                    self.expr(f, data, &cx.lets, value);
+                    // The value is set only when nothing failed.
+                    let rep = self.rep(&data.let_types[*slot]);
+                    let held = f.local(rep);
+                    f.set(held);
+                    self.data_failed(f, cx);
+                    f.get(held);
+                    f.set(cx.lets[*slot]);
+                }
+                Stmt::If {
+                    cond,
+                    then,
+                    otherwise,
+                } => {
+                    self.cond(f, cx, cond, None);
+                    f.op(I::If(BlockType::Empty));
+                    self.work_out(f, cx, data, then);
+                    f.op(I::Else);
+                    self.work_out(f, cx, data, otherwise);
+                    f.op(I::End);
+                }
+                Stmt::IfData {
+                    slot,
+                    then,
+                    otherwise,
+                } => {
+                    f.get(cx.lets[*slot]);
+                    f.op(I::If(BlockType::Empty));
+                    self.work_out(f, cx, data, then);
+                    f.op(I::Else);
+                    self.work_out(f, cx, data, otherwise);
+                    f.op(I::End);
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// After a value of the action's data: when it failed (`Overflow`,
+    /// `TooDeep`), the action fails with that (SPEC.md §12.8).
+    fn data_failed(&mut self, f: &mut Fb, cx: &ActionCx<'_>) {
+        f.ops([I::GlobalGet(self.overflow()), I::If(BlockType::Empty)]);
+        let buf = f.local(rf(BUF));
+        f.ops([I::Call(rt::BUF_NEW), I::LocalSet(buf)]);
+        f.ops([
+            I::GlobalGet(self.overflow()),
+            I::I32Const(FAILED_TOO_DEEP),
+            I::I32Eq,
+            I::If(BlockType::Empty),
+        ]);
+        self.put(f, buf, "\"name\":\"TooDeep\"");
+        f.op(I::Else);
+        self.put(f, buf, "\"name\":\"Overflow\"");
+        f.op(I::End);
+        f.ops([I::I32Const(0), I::GlobalSet(self.overflow())]);
+        f.get(buf);
+        f.op(I::GlobalSet(FAIL));
+        Self::fail_return(f, cx);
+        f.op(I::End);
+    }
+
     fn fail_return(f: &mut Fb, cx: &ActionCx<'_>) {
         match cx.returns {
             Returns::Aggregate(ty) => f.op(I::RefNull(heap(ty))),
@@ -1499,6 +1600,7 @@ impl Gen<'_> {
                 };
                 self.wrap(f, inner);
             }
+            Val::Let(slot) => f.get(cx.lets[*slot]),
             Val::Appended(_) | Val::Removed(_) => unreachable!("handled as a list edit"),
         }
     }
@@ -1523,6 +1625,7 @@ impl Gen<'_> {
         for (field, how) in states[to].fields.iter().zip(fill) {
             match how {
                 Fill::Param(p) => f.op(I::LocalGet(Self::param(cx, *p))),
+                Fill::Let(slot) => f.get(cx.lets[*slot]),
                 Fill::Carry | Fill::CarryOption => {
                     let rep = self.rep(&field.ty);
                     // The field of the same name in whichever source it is
@@ -1790,6 +1893,20 @@ impl Gen<'_> {
 
     fn stmt(&mut self, f: &mut Fb, cx: &ActionCx<'_>, stmt: &Stmt, entity: Option<&Target>) {
         match stmt {
+            // Worked out before (`work_out`).
+            Stmt::Let { .. } => {}
+            Stmt::IfData {
+                slot,
+                then,
+                otherwise,
+            } => {
+                f.get(cx.lets[*slot]);
+                f.op(I::If(BlockType::Empty));
+                self.stmts(f, cx, then, entity);
+                f.op(I::Else);
+                self.stmts(f, cx, otherwise, entity);
+                f.op(I::End);
+            }
             Stmt::Move {
                 dim,
                 sources,
@@ -2692,22 +2809,25 @@ impl Gen<'_> {
                 for arg in args {
                     self.expr(f, function, lets, arg);
                 }
-                // Calls nest at most `CALL_DEPTH` deep (SPEC.md §12.8).
+                // Calls nest at most `CALL_DEPTH` deep (SPEC.md §12.8). An
+                // action calls at depth 0, so only functions check.
+                if !self.in_action {
+                    f.ops([
+                        I::GlobalGet(self.depth()),
+                        I::I32Const(CALL_DEPTH),
+                        I::I32GeU,
+                        I::If(BlockType::Empty),
+                        I::GlobalGet(self.overflow()),
+                        I::I32Eqz,
+                        I::If(BlockType::Empty),
+                        I::I32Const(FAILED_TOO_DEEP),
+                        I::GlobalSet(self.overflow()),
+                        I::End,
+                    ]);
+                    self.leave(f, function, lets);
+                    f.op(I::End);
+                }
                 f.ops([
-                    I::GlobalGet(self.depth()),
-                    I::I32Const(CALL_DEPTH),
-                    I::I32GeU,
-                    I::If(BlockType::Empty),
-                    I::GlobalGet(self.overflow()),
-                    I::I32Eqz,
-                    I::If(BlockType::Empty),
-                    I::I32Const(FAILED_TOO_DEEP),
-                    I::GlobalSet(self.overflow()),
-                    I::End,
-                ]);
-                self.leave(f, function, lets);
-                f.ops([
-                    I::End,
                     I::GlobalGet(self.depth()),
                     I::I32Const(1),
                     I::I32Add,
@@ -2720,9 +2840,11 @@ impl Gen<'_> {
                 ]);
                 // After a failure nothing more is computed: the callers
                 // return at once.
-                f.ops([I::GlobalGet(self.overflow()), I::If(BlockType::Empty)]);
-                self.leave(f, function, lets);
-                f.op(I::End);
+                if !self.in_action {
+                    f.ops([I::GlobalGet(self.overflow()), I::If(BlockType::Empty)]);
+                    self.leave(f, function, lets);
+                    f.op(I::End);
+                }
             }
             Expr::Neg { dec: true, of } => {
                 self.expr(f, function, lets, of);

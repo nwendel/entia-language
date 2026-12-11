@@ -1,0 +1,3 @@
+action Account.close() {
+    status: Open -> Closed
+}

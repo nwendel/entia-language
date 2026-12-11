@@ -1,0 +1,9 @@
+action Order.notBool(n: Int) {
+    requires {
+        count: n + 1
+    }
+
+    if n {
+        number := "x"
+    }
+}

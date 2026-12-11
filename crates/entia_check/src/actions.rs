@@ -4,8 +4,9 @@
 use crate::{Checker, File, Resolver, Seen, not_a_loop_line, suggestion};
 use entia_diagnostics::{Code, Diagnostic, Fix};
 use entia_syntax::ast::{
-    Action, ActionKind, Call, Decl, DeclKind, DeletionUse, Dimension, Field, FieldEdit, FieldInit,
-    LineChange, Move, Name, Param, StateCase, Stmt, StmtKind, TypeRef, action_concept,
+    Action, ActionKind, Call, ComputedInit, Decl, DeclKind, DeletionUse, Dimension, Field,
+    FieldEdit, FieldInit, If, LineChange, Move, Name, Param, StateCase, Stmt, StmtKind, TypeRef,
+    action_concept,
 };
 use std::collections::{HashMap, HashSet};
 
@@ -534,6 +535,20 @@ impl<'a> Checker<'a> {
                     }
                     _ => {}
                 }
+                // A constructor's fields come from its parameters for now
+                // (SPEC.md §7.25.1).
+                for init in action
+                    .computed_inits
+                    .iter()
+                    .chain(action.starts.iter().flat_map(|s| &s.computed))
+                {
+                    self.report(reserved(
+                        path,
+                        &init.field,
+                        "expression in constructor",
+                        "a constructor sets a field from a parameter for now: `field := param`",
+                    ));
+                }
                 let mut set = Seen::new();
                 for init in &action.inits {
                     if set.add(&init.field).is_some() {
@@ -624,7 +639,7 @@ impl<'a> Checker<'a> {
                             self,
                             state,
                             &start.state,
-                            &start.supplies,
+                            (&start.supplies, &start.computed),
                             &HashSet::new(),
                             start.has_broken_supplies,
                         );
@@ -636,6 +651,7 @@ impl<'a> Checker<'a> {
                         .iter()
                         .map(|f| f.name.text.as_str())
                         .filter(|f| !action.inits.iter().any(|i| i.field.text == *f))
+                        .filter(|f| !action.computed_inits.iter().any(|i| i.field.text == *f))
                         // An `Unidentified<...>` leaves the identity out.
                         .filter(|f| unidentified.is_none_or(|i| i.name.text != *f))
                         .collect();
@@ -692,6 +708,17 @@ impl<'a> Checker<'a> {
     }
 }
 
+/// A state field of an entity given by an expression: not yet (SPEC.md
+/// §7.12.11).
+fn computed_in_entity(path: &str, at: &Name) -> Diagnostic {
+    reserved(
+        path,
+        at,
+        "expression in entity change",
+        "a change of an entity takes a parameter for now: `field := param`",
+    )
+}
+
 fn reserved(path: &str, at: &Name, construct: &str, message: &str) -> Diagnostic {
     Diagnostic::new(Code::NotYetSupported, path, at.span, message).with_found(construct)
 }
@@ -738,6 +765,8 @@ impl<'b> Body<'b> {
                         self.move_states(checker, resolver, dimension, m);
                     }
                 }
+                // Typed with the function checker (SPEC.md §7.12.11).
+                StmtKind::Let { .. } => {}
                 StmtKind::Edit(edit) => {
                     let name = edit.field();
                     let owned = self.list(&name.text).is_some();
@@ -819,6 +848,9 @@ impl<'b> Body<'b> {
                         continue;
                     };
                     match change {
+                        LineChange::Move(m) if !m.computed.is_empty() => {
+                            checker.report(computed_in_entity(self.path, &m.computed[0].field));
+                        }
                         LineChange::Move(m) => {
                             if !dimensions.insert(&m.dimension.text) {
                                 self.conflict(checker, &m.dimension, "entity dimension");
@@ -834,6 +866,9 @@ impl<'b> Body<'b> {
                             } else {
                                 self.line_assign(checker, line, field, param);
                             }
+                        }
+                        LineChange::Compute { field } => {
+                            checker.report(computed_in_entity(self.path, field));
                         }
                         LineChange::List {
                             field,
@@ -928,6 +963,12 @@ impl<'b> Body<'b> {
                 StmtKind::Each {
                     change: LineChange::Move(m),
                     ..
+                } if !m.computed.is_empty() => {
+                    checker.report(computed_in_entity(self.path, &m.computed[0].field));
+                }
+                StmtKind::Each {
+                    change: LineChange::Move(m),
+                    ..
                 } => {
                     // A move is a filter; a dimension may have several
                     // moves when their source sets are disjoint.
@@ -958,6 +999,10 @@ impl<'b> Body<'b> {
                     }
                 }
                 StmtKind::Each {
+                    change: LineChange::Compute { field },
+                    ..
+                } => checker.report(computed_in_entity(self.path, field)),
+                StmtKind::Each {
                     change: LineChange::Assign { field, param },
                     ..
                 } => {
@@ -982,6 +1027,17 @@ impl<'b> Body<'b> {
                         self.list_edit(checker, declared, field, operation, param, None);
                     }
                 }
+                StmtKind::If(If {
+                    data: Some(data), ..
+                }) => checker.report(
+                    Diagnostic::new(
+                        Code::NotYetSupported,
+                        self.path,
+                        data.span,
+                        "a condition on data inside `for each` is not supported yet",
+                    )
+                    .with_found("data condition in for each"),
+                ),
                 StmtKind::If(branch) => {
                     resolver.expr(checker, &branch.cond, &[], Some((&name.text, decl)));
                     let mut then = changed.clone();
@@ -1045,7 +1101,7 @@ impl<'b> Body<'b> {
             checker,
             target,
             &m.target,
-            &m.supplies,
+            (&m.supplies, &m.computed),
             &carried,
             m.has_broken_supplies,
         );
@@ -1301,6 +1357,24 @@ impl<'b> Body<'b> {
                 ))
             }
             FieldEdit::Assign { param, .. } => self.assign(checker, field, param),
+            FieldEdit::Compute { field: name, .. } if owned.is_some() => checker.report(reserved(
+                self.path,
+                name,
+                "assign owned list",
+                "replacing an owned list in a change action is not supported yet; use \
+                 `append`, `remove`, `list[key]` or `for each`",
+            )),
+            FieldEdit::Compute { field: name, .. } if field.identity.is_some() => {
+                checker.report(reserved(
+                    self.path,
+                    name,
+                    "assign identity",
+                    "changing the identity of an aggregate is not supported; a constructor \
+                     sets it once",
+                ))
+            }
+            // Typed with the function checker (SPEC.md §7.12.11).
+            FieldEdit::Compute { .. } => {}
             FieldEdit::List {
                 field: name,
                 operation,
@@ -1574,11 +1648,36 @@ impl<'b> Body<'b> {
         checker: &mut Checker<'_>,
         state: &StateCase,
         at: &Name,
-        supplies: &[FieldInit],
+        (supplies, computed): (&[FieldInit], &[ComputedInit]),
         carried: &HashSet<&str>,
         broken: bool,
     ) {
         let mut seen = Seen::new();
+        // Given by an expression, typed with the function checker (SPEC.md
+        // §7.12.11).
+        for supply in computed {
+            if seen.add(&supply.field).is_some() {
+                self.conflict(checker, &supply.field, "field");
+            } else if !state
+                .fields
+                .iter()
+                .any(|f| f.name.text == supply.field.text)
+            {
+                checker.report(
+                    Diagnostic::new(
+                        Code::UnknownField,
+                        self.path,
+                        supply.field.span,
+                        format!(
+                            "`{}` is not a field of state `{}`",
+                            supply.field.text, state.name.text
+                        ),
+                    )
+                    .with_expected(format!("a field of `{}`", state.name.text))
+                    .with_found(supply.field.text.clone()),
+                );
+            }
+        }
         for supply in supplies {
             if seen.add(&supply.field).is_some() {
                 self.conflict(checker, &supply.field, "field");
@@ -1616,7 +1715,11 @@ impl<'b> Body<'b> {
             .fields
             .iter()
             .map(|f| f.name.text.as_str())
-            .filter(|f| !carried.contains(f) && !supplies.iter().any(|s| s.field.text == *f))
+            .filter(|f| {
+                !carried.contains(f)
+                    && !supplies.iter().any(|s| s.field.text == *f)
+                    && !computed.iter().any(|s| s.field.text == *f)
+            })
             .map(|f| format!("`{f}`"))
             .collect();
         if !missing.is_empty() {

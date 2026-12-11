@@ -15,6 +15,7 @@ use entia_syntax::ast::{
 };
 use std::collections::{HashMap, HashSet};
 
+mod action_data;
 mod shapes;
 mod stores;
 
@@ -310,6 +311,10 @@ struct Scope<'s> {
     /// expression is (SPEC.md §7.29.5): the index of the case and its
     /// type. Each is read as that case.
     cases: HashMap<Place, (usize, Ty)>,
+    /// In an action: the aggregate whose fields, as they are before the
+    /// step, are read by their names alone, from parameter 0 (SPEC.md
+    /// §7.12.11).
+    fields: Option<&'s str>,
 }
 
 impl Scope<'_> {
@@ -1401,6 +1406,15 @@ impl<'a> Checker<'a> {
                 }
             }
         }
+        // The data of change actions (SPEC.md §7.12.11).
+        for file in files {
+            if let Some(action) = &file.syntax.action
+                && !action.has_broken_members
+                && let Some(data) = self.action_data(file.path, action, &cx)
+            {
+                self.action_data.push(data);
+            }
+        }
         // Each use of a generic function, once for each list
         // of types (SPEC.md §7.22.5); a use may need further ones.
         let mut next = 0;
@@ -2222,6 +2236,7 @@ impl<'a> Checker<'a> {
             vars: HashSet::new(),
             known: HashSet::new(),
             cases: HashMap::new(),
+            fields: None,
         };
         let result = no_entity(self.resolve(&function.result));
         self.sites.clear();
@@ -2467,6 +2482,7 @@ impl<'a> Checker<'a> {
             vars: HashSet::new(),
             known: HashSet::new(),
             cases: HashMap::new(),
+            fields: None,
         };
         self.sites.clear();
         self.refine_sites.clear();
@@ -3004,10 +3020,17 @@ impl<'a> Checker<'a> {
                     Code::DuplicateLet,
                     scope.path,
                     name.span,
-                    format!(
-                        "`{}` is already a parameter or a let of this function",
-                        name.text
-                    ),
+                    match scope.fields {
+                        // In an action (SPEC.md §7.12.11).
+                        Some(_) => format!(
+                            "`{}` is already a parameter, a field or a let of this action",
+                            name.text
+                        ),
+                        None => format!(
+                            "`{}` is already a parameter or a let of this function",
+                            name.text
+                        ),
+                    },
                 )
                 .with_found(name.text.clone())
                 .with_related(scope.path, *span, "first declared here"),
@@ -3653,6 +3676,7 @@ impl<'a> Checker<'a> {
                 vars: HashSet::new(),
                 known: HashSet::new(),
                 cases: HashMap::new(),
+                fields: None,
             },
             false => Scope {
                 path,
@@ -3666,6 +3690,7 @@ impl<'a> Checker<'a> {
                 vars: HashSet::new(),
                 known: HashSet::new(),
                 cases: HashMap::new(),
+                fields: None,
             },
         };
         // A combination keeps the rules of each side with fields, read
@@ -3683,6 +3708,7 @@ impl<'a> Checker<'a> {
                     vars: HashSet::new(),
                     known: HashSet::new(),
                     cases: HashMap::new(),
+                    fields: None,
                 };
                 self.sites.clear();
                 self.refine_sites.clear();
@@ -4818,12 +4844,40 @@ impl<'a> Checker<'a> {
                     text: name.clone(),
                     span: e.span,
                 };
+                // A field of the aggregate an action changes (SPEC.md
+                // §7.12.11).
+                if let Some(aggregate) = scope.fields
+                    && self
+                        .declared
+                        .get(aggregate)
+                        .is_some_and(|d| d.decl.fields.iter().any(|f| f.name.text == *name))
+                {
+                    let before =
+                        Typed::of(Ty::Aggregate(aggregate.to_string()), Some(Expr::Param(0)));
+                    return self.aggregate_field(scope, before, aggregate, e, &as_name);
+                }
                 let candidates = scope
                     .params
                     .iter()
                     .chain(&scope.lets)
                     .map(|(n, _)| *n)
+                    .filter(|n| !n.is_empty())
                     .collect::<Vec<_>>();
+                if scope.fields.is_some() {
+                    // In an action (SPEC.md §7.12.11).
+                    self.report(
+                        Diagnostic::new(
+                            Code::UnknownParameter,
+                            scope.path,
+                            e.span,
+                            format!("`{name}` is not a parameter, `let` or field of this action"),
+                        )
+                        .with_expected("a parameter, `let` or field of this action")
+                        .with_found(name.clone())
+                        .with_fix(suggestion(&as_name, candidates)),
+                    );
+                    return Typed::failed();
+                }
                 self.report(
                     Diagnostic::new(
                         Code::UnknownName,

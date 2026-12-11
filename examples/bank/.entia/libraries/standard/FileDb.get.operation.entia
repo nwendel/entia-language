@@ -1,0 +1,3 @@
+/// The aggregate with this id; the command fails with `NotFound` when there is none.
+intrinsic read operation FileDb.get(id: Identity<Aggregate>): Aggregate {
+}

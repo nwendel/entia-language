@@ -64,6 +64,7 @@ fn checker_with<'a>(library: &'static standard::Library) -> Checker<'a> {
         choices: Choices::new(),
         effects: None,
         effect_commands: Vec::new(),
+        action_data: Vec::new(),
         loop_slots: HashSet::new(),
         stored_slots: HashSet::new(),
         inserted_slots: HashSet::new(),
@@ -109,9 +110,25 @@ pub(crate) fn typed_functions(files: &[File<'_>]) -> TypedProgram {
                 .collect()
         })
         .collect();
+    let aggregate_fields = checker
+        .declared
+        .iter()
+        .filter(|(_, d)| d.decl.kind == DeclKind::Aggregate)
+        .map(|(name, d)| {
+            let types = d
+                .decl
+                .fields
+                .iter()
+                .map(|f| checker.resolve(&f.ty).unwrap_or(core::Ty::Bool))
+                .collect();
+            (name.to_string(), types)
+        })
+        .collect();
     TypedProgram {
+        aggregate_fields,
         functions,
         effect_commands: std::mem::take(&mut checker.effect_commands),
+        action_data: std::mem::take(&mut checker.action_data),
         invariants: std::mem::take(&mut checker.invariants),
         agreements: std::mem::take(&mut checker.agreements),
         refinements,
@@ -123,10 +140,13 @@ pub(crate) fn typed_functions(files: &[File<'_>]) -> TypedProgram {
 pub(crate) struct TypedProgram {
     pub(crate) functions: Vec<run::Function>,
     pub(crate) effect_commands: Vec<run::Function>,
+    pub(crate) action_data: Vec<run::ActionData>,
     pub(crate) invariants: Vec<run::Invariant>,
     pub(crate) agreements: Vec<run::Agreement>,
     pub(crate) refinements: Vec<core::Refinement>,
     pub(crate) value_fields: Vec<Vec<core::Ty>>,
+    /// The field types of the aggregates, by name, with their refinements.
+    pub(crate) aggregate_fields: HashMap<String, Vec<core::Ty>>,
 }
 
 /// The diagnostics and typed functions of a program checked with another
@@ -294,6 +314,8 @@ struct Checker<'a> {
     effects: Option<functions::EffectScope>,
     /// The commands with effects in their typed form (SPEC.md §7.26).
     effect_commands: Vec<run::Function>,
+    /// The data of change actions (SPEC.md §7.12.11).
+    action_data: Vec<run::ActionData>,
     /// The let slots of `for each` loops over a list in the command being
     /// checked: their names cannot be given to an action (SPEC.md §7.28.2).
     loop_slots: HashSet<usize>,

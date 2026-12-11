@@ -2002,6 +2002,19 @@ a private action), or the move whose source did not hold (`{ "move":
 false rule of an entity's deletion (with `"deletion"` and `"key"`). SPEC
 §7.15.1.
 
+**Actions work values out (A2, 2026-12-11).** Niklas picked the first
+slice: actions get `let`, any expression after `:=` (field edits and the
+fields of a move's target state), rules on data in `requires` and `if` on
+data. Mechanics (Claude's picks, SPEC §7.12.11): an action reads its
+parameters, its lets and the aggregate's fields by bare name, always as
+they were before the step; rules first (all of them, so `NotEnabled` still
+lists every broken one), then every value along the chosen way, then the
+changes, so an `Overflow` comes before any change fails. Rules on data are
+assumed while the prover checks refinements of the fields. The model
+checker ignores rules on data (they may hold) and explores both ways of an
+`if` on data. Constructors, changes of entities, `for each` and private
+actions still take parameters only (`E0900`).
+
 **`unique` dropped (Niklas, 2026-12-11).** "drop the unique stuff from the
 implementation for now, we need to discuss that in a design discussion
 later before we add it, it is more complex than saying a single value is

@@ -1,0 +1,17 @@
+{
+  "milestone": "A2",
+  "spec": [
+    "7.12.11",
+    "7.19"
+  ],
+  "description": "Values in actions are proved like a function's body (A2): a field of a refinement type keeps its invariants. `withdraw` and `deposit` are proved with their rules on data assumed and the old balance positive; `spend` has no rule, so the prover finds `balance = 1, amount = 1` (E0310).",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "Account.spend.action.entia",
+      "line": 2,
+      "column": 16
+    }
+  ]
+}

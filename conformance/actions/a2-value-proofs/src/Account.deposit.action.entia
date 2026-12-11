@@ -1,0 +1,8 @@
+action Account.deposit(amount: Int) {
+    requires {
+        positive: amount > 0
+    }
+
+    let total: Int := balance + amount
+    balance := total
+}

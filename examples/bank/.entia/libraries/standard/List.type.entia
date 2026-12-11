@@ -1,0 +1,3 @@
+/// Any number of one type, in order.
+intrinsic type List<Item: Type> {
+}

@@ -1,0 +1,130 @@
+{
+  "milestone": "A2",
+  "spec": [
+    "7.12.11",
+    "12.3",
+    "7.15.1"
+  ],
+  "description": "Actions work values out (A2): a `let`, expressions after `:=` and in a move's supplies (reading fields as they were before the step), rules on data in `requires` (with a function call), and `if` on data. `everyday` runs; `depositNothing` lists a broken rule on states and one on data; `overdraw` breaks a rule on data; `overflow` fails with Overflow while working out `total`; `settleBoth` takes both ways of an `if` on data; in `closedSettle` the chosen branch moves from a state the account is not in.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "everyday",
+      "output": {
+        "command": "everyday",
+        "result": "ok",
+        "aggregates": [
+          {
+            "aggregate": "Account",
+            "key": "a1",
+            "balance": 200,
+            "largeDeposits": 1,
+            "status": {
+              "state": "Closed",
+              "finalBalance": 200
+            }
+          }
+        ]
+      }
+    },
+    {
+      "command": "depositNothing",
+      "output": {
+        "command": "depositNothing",
+        "result": "failed",
+        "failure": {
+          "step": 3,
+          "action": "Account.deposit",
+          "name": "NotEnabled",
+          "broken": [
+            {
+              "rule": "isOpen"
+            },
+            {
+              "rule": "positive"
+            }
+          ]
+        },
+        "aggregates": []
+      }
+    },
+    {
+      "command": "overdraw",
+      "output": {
+        "command": "overdraw",
+        "result": "failed",
+        "failure": {
+          "step": 2,
+          "action": "Account.withdraw",
+          "name": "NotEnabled",
+          "broken": [
+            {
+              "rule": "enough"
+            }
+          ]
+        },
+        "aggregates": []
+      }
+    },
+    {
+      "command": "overflow",
+      "output": {
+        "command": "overflow",
+        "result": "failed",
+        "failure": {
+          "step": 2,
+          "action": "Account.deposit",
+          "name": "Overflow"
+        },
+        "aggregates": []
+      }
+    },
+    {
+      "command": "settleBoth",
+      "output": {
+        "command": "settleBoth",
+        "result": "ok",
+        "aggregates": [
+          {
+            "aggregate": "Account",
+            "key": "a1",
+            "balance": 510,
+            "largeDeposits": 0,
+            "status": {
+              "state": "Open"
+            }
+          },
+          {
+            "aggregate": "Account",
+            "key": "b1",
+            "balance": 2000,
+            "largeDeposits": 0,
+            "status": {
+              "state": "Closed",
+              "finalBalance": 2000
+            }
+          }
+        ]
+      }
+    },
+    {
+      "command": "closedSettle",
+      "output": {
+        "command": "closedSettle",
+        "result": "failed",
+        "failure": {
+          "step": 3,
+          "action": "Account.settle",
+          "name": "NotEnabled",
+          "broken": [
+            {
+              "move": "status: Open -> Closed"
+            }
+          ]
+        },
+        "aggregates": []
+      }
+    }
+  ]
+}

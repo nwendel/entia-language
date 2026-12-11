@@ -1,0 +1,169 @@
+import Entia.Core.Run
+import Entia.Core.Expr
+import Entia.Core.RunProofs
+
+/-!
+# Actions that work out values: the reference executor (SPEC.md §7.12.11, §12.3)
+
+An action may read data: a rule on data in `requires`, a `let`, an
+expression after `:=` and a condition on data in `if`. This file runs them
+in front of `Entia.Run.exec`, which stays as it is:
+
+1. Every rule on data is worked out on the aggregate before the step and
+   becomes the literal `true` or `false` among the action's guards. A
+   failure while working one out (`Overflow`, `TooDeep`) is the action's
+   failure.
+2. When every rule holds, every value along the way the conditions choose is
+   worked out, in the order written, again on the aggregate before the step
+   (`work`). A `let` gives a slot; a condition on data picks its branch.
+3. What is left is an ordinary action (`RAction`) whose values are extra
+   arguments after the action's own: `exec` makes the changes.
+
+So an action fails with what step 1 or step 2 found before any `NotFound`,
+`DuplicateKey` or `NotEnabled` of a move (§12.3). A prepared action is a
+plain `RAction`, so everything `Entia.RunProofs` proves of `exec` holds of
+it.
+
+TRUSTED DEFINITIONS: `DStmt`, `DAction`, `before`, `work`, `workAll`,
+`prepare`, `execD`, `runStepD`, `runStepsD` and `runD`. They are the meaning of
+§7.12.11 and §12.3; review them like spec text.
+-/
+
+namespace Entia.Run
+open Entia.Core
+
+/-- A member of an action's body in the run form (§11.3), before its values
+are worked out. -/
+inductive DStmt where
+  /-- A member that works nothing out. -/
+  | plain (s : RStmt)
+  /-- `let`, or a value after `:=`: slot `slot` is `value`. -/
+  | letS (slot : Nat) (value : Expr)
+  /-- `if` on states, with members that may work values out. -/
+  | ite (cond : LExpr) (thn els : List DStmt)
+  /-- `if` on data: slot `slot` holds the condition's value. -/
+  | ifData (slot : Nat) (thn els : List DStmt)
+  deriving Inhabited
+
+/-- What an action works out: per guard its rule on data, if it is one; and
+its body. -/
+structure DAction where
+  rules : List (Option Expr) := []
+  body : List DStmt := []
+  deriving Inhabited
+
+/-- The aggregate before the step as the value of parameter 0 of the
+expressions: a record of its fields (§7.12.11). -/
+def before (r : RAggregate) (a : AggVal) : Value := .record r.name a.fields
+
+mutual
+/-- Works out the values of one member on the way the conditions choose:
+the let slots after it and the plain members to run. -/
+def work (call : Nat → List Value → Except Failure Value) (params : List Value)
+    (r : RAggregate) (a : AggVal) : List Value → DStmt → Except Failure (List Value × List RStmt)
+  | lets, .plain s => .ok (lets, [s])
+  | lets, .letS k e => do
+    let v ← eval call params lets e
+    return (setSlot lets k v, [])
+  | lets, .ite c thn els =>
+    if evalOn r a none c then do
+      let (lets, t) ← workAll call params r a lets thn
+      return (lets, [.ite c t []])
+    else do
+      let (lets, e) ← workAll call params r a lets els
+      return (lets, [.ite c [] e])
+  | lets, .ifData k thn els =>
+    match lets[k]? with
+    | some (.bool true) => workAll call params r a lets thn
+    | some (.bool false) => workAll call params r a lets els
+    | _ => .error stuck
+
+def workAll (call : Nat → List Value → Except Failure Value) (params : List Value)
+    (r : RAggregate) (a : AggVal) : List Value → List DStmt → Except Failure (List Value × List RStmt)
+  | lets, [] => .ok (lets, [])
+  | lets, s :: rest => do
+    let (lets, here) ← work call params r a lets s
+    let (lets, more) ← workAll call params r a lets rest
+    return (lets, here ++ more)
+end
+
+/-- The rule on data of a guard as the literal it comes to. -/
+def dataGuard (call : Nat → List Value → Except Failure Value) (params : List Value) :
+    LExpr × Option Expr → Except Failure LExpr
+  | (g, none) => .ok g
+  | (_, some e) => do
+    match ← eval call params [] e with
+    | .bool b => return .lit b
+    | _ => .error stuck
+
+/-- Steps 1 and 2 of §12.3: the action with its rules on data as literals
+and its body plain, and the arguments with the let slots after them. With a
+rule that does not hold, nothing is worked out: `exec` fails `NotEnabled`. -/
+def prepare (call : Nat → List Value → Except Failure Value) (r : RAggregate)
+    (act : RAction) (d : DAction) (a : AggVal) (args : List Value) :
+    Except Failure (RAction × List Value) := do
+  let params := before r a :: args
+  let guards ← (act.guards.zip d.rules).mapM (dataGuard call params)
+  let act := { act with guards := guards ++ act.guards.drop d.rules.length }
+  if !guardsHold r a act.guards then return (act, args)
+  let (lets, body) ← workAll call params r a [] d.body
+  return ({ act with body }, args ++ lets)
+
+/-- §12.3: runs action `act`, whose values `d` works out. -/
+def execD (call : Nat → List Value → Except Failure Value) (r : RAggregate) (act : RAction)
+    (d : DAction) (a : AggVal) (args : List Value) : Except Failure (Option AggVal) := do
+  let (act, args) ← prepare call r act d a args
+  exec r act a args
+
+/-- `runStep` with actions that work values out: `data` holds, per aggregate
+and per action, what it works out. -/
+def runStepD (call : Nat → List Value → Except Failure Value) (program : List RAggregate)
+    (data : List (List DAction)) (store : Store) : Step → Except Failure (Store × Traced)
+  | .create bind aggregate c args => runStep program store (.create bind aggregate c args)
+  | .call target aggregate action args =>
+    let r := program.getD aggregate {}
+    match store.lets.getD target none with
+    | none => .error ⟨"Gone", [], []⟩
+    | some a =>
+      match execD call r (r.actions.getD action {}) ((data.getD aggregate []).getD action {}) a args with
+      | .error f => .error f
+      | .ok (some result) =>
+        .ok ({ store with lets := store.lets.set target (some result) }, .aggregate aggregate result)
+      | .ok none =>
+        .ok ({ store with lets := store.lets.set target none }, .deleted aggregate a)
+
+def runStepsD (call : Nat → List Value → Except Failure Value) (program : List RAggregate)
+    (data : List (List DAction)) : List Step → Nat → Store → List (Nat × Traced) → Outcome
+  | [], _, store, trace => { trace := trace.reverse, aggregates := store.lets }
+  | step :: rest, number, store, trace =>
+    match runStepD call program data store step with
+    | .error f => { failure := some (number, f), trace := trace.reverse, aggregates := [] }
+    | .ok (next, entry) => runStepsD call program data rest (number + 1) next ((number, entry) :: trace)
+
+/-- §12.2 with the functions `fns` of the program: a call from an action's
+expression is one level deep. -/
+def runD (fns : List RFunction) (program : List RAggregate) (data : List (List DAction))
+    (command : Command) : Outcome :=
+  runStepsD (callFn fns (callDepth - 1)) program data command.steps 1
+    { lets := command.lets.map fun _ => none, made := program.map fun _ => 0 } []
+
+theorem workAll_plain (call : Nat → List Value → Except Failure Value) (params : List Value)
+    (r : RAggregate) (a : AggVal) (lets : List Value) :
+    ∀ body : List RStmt, workAll call params r a lets (body.map .plain) = .ok (lets, body)
+  | [] => by simp [workAll]
+  | s :: rest => by
+    have ih := workAll_plain call params r a lets rest
+    simp only [List.map_cons, workAll, work]
+    simp [bind, Except.bind, ih, pure, Except.pure]
+
+/-- An action that works nothing out runs as before. -/
+theorem execD_plain (call : Nat → List Value → Except Failure Value) (r : RAggregate)
+    (act : RAction) (a : AggVal) (args : List Value) :
+    execD call r act { rules := [], body := act.body.map .plain } a args =
+      exec r act a args := by
+  simp only [execD, prepare, List.zip_nil_right, List.mapM_nil, List.drop_zero, List.length_nil]
+  by_cases h : guardsHold r a act.guards
+  · simp [h, workAll_plain, bind, Except.bind, pure, Except.pure]
+  · simp [h, bind, Except.bind, pure, Except.pure]
+
+end Entia.Run

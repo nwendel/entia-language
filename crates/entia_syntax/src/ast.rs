@@ -227,6 +227,14 @@ pub struct FieldInit {
     pub param: Name,
 }
 
+/// `field := expression` where the value is more than a name (SPEC.md
+/// §7.12.2, §7.12.3).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ComputedInit {
+    pub field: Name,
+    pub value: ValueExpr,
+}
+
 /// `d: A | B -> C { field: param }` (SPEC.md §7.12.3).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Move {
@@ -234,6 +242,8 @@ pub struct Move {
     pub sources: Vec<Name>,
     pub target: Name,
     pub supplies: Vec<FieldInit>,
+    /// Supplied fields given by an expression.
+    pub computed: Vec<ComputedInit>,
     /// A supplied field had a syntax error and was dropped.
     pub has_broken_supplies: bool,
 }
@@ -243,6 +253,8 @@ pub struct Move {
 pub enum FieldEdit {
     /// `field = param`
     Assign { field: Name, param: Name },
+    /// `field := expression` (SPEC.md §7.12.2).
+    Compute { field: Name, value: ValueExpr },
     /// `field.operation(param)`, or `lines[key].drop()`: then `operation`
     /// is `remove`, `param` the key and `deletion` the rest (SPEC.md
     /// §7.25.2).
@@ -265,7 +277,9 @@ pub struct DeletionUse {
 impl FieldEdit {
     pub fn field(&self) -> &Name {
         match self {
-            FieldEdit::Assign { field, .. } | FieldEdit::List { field, .. } => field,
+            FieldEdit::Assign { field, .. }
+            | FieldEdit::Compute { field, .. }
+            | FieldEdit::List { field, .. } => field,
         }
     }
 }
@@ -288,6 +302,10 @@ pub enum LineChange {
         field: Name,
         param: Name,
     },
+    /// `field := expression`: not yet (SPEC.md §7.12.11).
+    Compute {
+        field: Name,
+    },
     /// `field.operation(param)` on a list field of the entity.
     List {
         field: Name,
@@ -309,13 +327,22 @@ pub struct ForEach {
 /// `if` (SPEC.md §7.14.6).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct If {
+    /// A condition on the states; `Literal(true)` when `data` is there.
     pub cond: Expr,
+    /// A condition on data (SPEC.md §7.14.6).
+    pub data: Option<ValueExpr>,
     pub then: Vec<Stmt>,
     pub otherwise: Vec<Stmt>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StmtKind {
+    /// `let name := expression` (SPEC.md §7.12.11).
+    Let {
+        name: Name,
+        ty: Option<TypeRef>,
+        value: ValueExpr,
+    },
     Move(Move),
     Edit(FieldEdit),
     Call(Call),
@@ -349,6 +376,8 @@ pub struct StartState {
     pub dimension: Name,
     pub state: Name,
     pub supplies: Vec<FieldInit>,
+    /// Supplied fields given by an expression (not supported yet).
+    pub computed: Vec<ComputedInit>,
     pub has_broken_supplies: bool,
 }
 
@@ -376,9 +405,17 @@ pub struct Action {
     /// The name in front of the brackets of `return Unidentified<Order>`
     /// (SPEC.md §7.34.2).
     pub wrapper: Option<Name>,
-    /// The `requires` rules of an action or a deletion; `guard` is their
-    /// conjunction (SPEC.md §7.12.1, §7.25.2).
+    /// The `requires` rules of an action or a deletion that read states;
+    /// `guard` is their conjunction (SPEC.md §7.12.1, §7.25.2).
     pub requires: Vec<Invariant>,
+    /// The rules of an action's `requires` that read data (SPEC.md
+    /// §7.12.1).
+    pub data_requires: Vec<ValueInvariant>,
+    /// For every rule as written, whether it is the next of
+    /// `data_requires` (else the next of `requires`).
+    pub rule_is_data: Vec<bool>,
+    /// A constructor's fields given by an expression (not supported yet).
+    pub computed_inits: Vec<ComputedInit>,
     pub starts: Vec<StartState>,
     /// A body member (at any depth) had a syntax error and was dropped.
     pub has_broken_members: bool,
@@ -2334,11 +2371,38 @@ impl Lower<'_> {
         // The `requires` rules of an action or a deletion all must hold:
         // they are its guard (SPEC.md §7.12.1, §7.25.2).
         let mut requires = Vec::new();
+        let mut data_requires = Vec::new();
+        let mut rule_is_data = Vec::new();
         for block in node.children().filter(|n| n.kind() == SyntaxKind::Requires) {
             for rule in block.children() {
                 match rule.kind() {
+                    SyntaxKind::RequiresRule
+                        if rule
+                            .children()
+                            .any(|n| n.kind() == SyntaxKind::ValueCondition) =>
+                    {
+                        let data = (|| {
+                            let condition = rule
+                                .children()
+                                .find(|n| n.kind() == SyntaxKind::ValueCondition)?;
+                            Some(ValueInvariant {
+                                name: self.name(&rule, SyntaxKind::LowerName)?,
+                                expr: self.value_expr(&condition.children().next()?)?,
+                            })
+                        })();
+                        match data {
+                            Some(rule) => {
+                                data_requires.push(rule);
+                                rule_is_data.push(true);
+                            }
+                            None => self.broken.set(true),
+                        }
+                    }
                     SyntaxKind::RequiresRule => match self.invariant(&rule) {
-                        Some(rule) => requires.push(rule),
+                        Some(rule) => {
+                            requires.push(rule);
+                            rule_is_data.push(false);
+                        }
                         None => self.broken.set(true),
                     },
                     SyntaxKind::Error => self.broken.set(true),
@@ -2385,6 +2449,9 @@ impl Lower<'_> {
             returned,
             wrapper,
             requires,
+            data_requires,
+            rule_is_data,
+            computed_inits: Vec::new(),
             dotted: Span {
                 start: aggregate.span.start,
                 end: name.span.end,
@@ -2403,6 +2470,10 @@ impl Lower<'_> {
         };
         if kind == ActionKind::Change {
             action.body = self.stmts(node);
+            // A name that is not a parameter is a let or a field: the value
+            // is an expression (SPEC.md §7.12.11).
+            let params: Vec<String> = action.params.iter().map(|p| p.name.text.clone()).collect();
+            name_values(&mut action.body, &params);
         }
         if broken_rules {
             self.broken.set(true);
@@ -2418,13 +2489,18 @@ impl Lower<'_> {
         for child in members {
             match child.kind() {
                 SyntaxKind::FieldInit => action.inits.extend(self.field_init(&child)),
+                SyntaxKind::ComputedInit => match self.computed_init(&child) {
+                    Some(init) => action.computed_inits.push(init),
+                    None => self.broken.set(true),
+                },
                 SyntaxKind::StartState => {
-                    let (supplies, broken) = self.supplies(&child);
+                    let (supplies, computed, broken) = self.supplies(&child);
                     action.starts.extend((|| {
                         Some(StartState {
                             dimension: self.name(&child, SyntaxKind::LowerName)?,
                             state: self.name(&child, SyntaxKind::UpperName)?,
                             supplies,
+                            computed,
                             has_broken_supplies: broken,
                         })
                     })());
@@ -2458,12 +2534,13 @@ impl Lower<'_> {
         let names: Vec<SyntaxToken> = tokens(node)
             .filter(|t| t.kind() == SyntaxKind::UpperName)
             .collect();
-        let (supplies, broken) = self.supplies(node);
+        let (supplies, computed, broken) = self.supplies(node);
         Some(Move {
             dimension: self.name(node, SyntaxKind::LowerName)?,
             sources: self.state_set(&node.children().find(|n| n.kind() == SyntaxKind::StateSet)?),
             target: self.token_name(names.last()?),
             supplies,
+            computed,
             has_broken_supplies: broken,
         })
     }
@@ -2473,11 +2550,17 @@ impl Lower<'_> {
         let child = node.children().find(|n| {
             matches!(
                 n.kind(),
-                SyntaxKind::Move | SyntaxKind::Assign | SyntaxKind::ListEdit
+                SyntaxKind::Move
+                    | SyntaxKind::Assign
+                    | SyntaxKind::ComputedAssign
+                    | SyntaxKind::ListEdit
             )
         })?;
         match child.kind() {
             SyntaxKind::Move => Some(LineChange::Move(self.mv(&child)?)),
+            SyntaxKind::ComputedAssign => Some(LineChange::Compute {
+                field: self.lower_names(&child).first()?.clone(),
+            }),
             SyntaxKind::ListEdit => match self.lower_names(&child).as_slice() {
                 [field, operation, param] => Some(LineChange::List {
                     field: field.clone(),
@@ -2513,6 +2596,34 @@ impl Lower<'_> {
                         })
                     })
                 }
+                SyntaxKind::FunctionLet => (|| {
+                    let names: Vec<Name> = tokens(&child)
+                        .filter(|t| t.kind() == SyntaxKind::LowerName)
+                        .map(|t| self.token_name(&t))
+                        .collect();
+                    let ty = match child.children().find(|n| n.kind() == SyntaxKind::Type) {
+                        Some(n) => Some(self.type_ref(&n)?),
+                        None => None,
+                    };
+                    let values: Vec<SyntaxNode> = child
+                        .children()
+                        .filter(|n| n.kind() != SyntaxKind::Type)
+                        .collect();
+                    match (names.as_slice(), values.as_slice()) {
+                        ([name], [value]) => Some(StmtKind::Let {
+                            name: name.clone(),
+                            ty,
+                            value: self.value_expr(value)?,
+                        }),
+                        _ => None,
+                    }
+                })(),
+                SyntaxKind::ComputedAssign => (|| {
+                    Some(StmtKind::Edit(FieldEdit::Compute {
+                        field: self.name(&child, SyntaxKind::LowerName)?,
+                        value: self.value_expr(&child.children().next()?)?,
+                    }))
+                })(),
                 SyntaxKind::Assign => match self.lower_names(&child).as_slice() {
                     [field, param] => Some(StmtKind::Edit(FieldEdit::Assign {
                         field: field.clone(),
@@ -2593,13 +2704,24 @@ impl Lower<'_> {
 
     fn if_stmt(&self, node: &SyntaxNode) -> Option<If> {
         let cond = node.children().find(|n| n.kind() == SyntaxKind::IfCond)?;
-        let cond = self.expr(&cond.children().find(|n| n.kind().is_expr())?)?;
+        let data = match cond
+            .children()
+            .find(|n| n.kind() == SyntaxKind::ValueCondition)
+        {
+            Some(c) => Some(self.value_expr(&c.children().next()?)?),
+            None => None,
+        };
+        let cond = match data {
+            Some(_) => Expr::Literal(true),
+            None => self.expr(&cond.children().find(|n| n.kind().is_expr())?)?,
+        };
         let otherwise = match node.children().find(|n| n.kind() == SyntaxKind::ElseClause) {
             Some(clause) => self.stmts(&clause),
             None => Vec::new(),
         };
         Some(If {
             cond,
+            data,
             then: self.stmts(node),
             otherwise,
         })
@@ -2645,20 +2767,33 @@ impl Lower<'_> {
     }
 
     /// The supplied fields of a move or start state, and whether one broke.
-    fn supplies(&self, node: &SyntaxNode) -> (Vec<FieldInit>, bool) {
+    fn supplies(&self, node: &SyntaxNode) -> (Vec<FieldInit>, Vec<ComputedInit>, bool) {
         let Some(supplies) = node.children().find(|n| n.kind() == SyntaxKind::Supplies) else {
-            return (Vec::new(), false);
+            return (Vec::new(), Vec::new(), false);
         };
         let mut out = Vec::new();
+        let mut computed = Vec::new();
         let mut broken = false;
         for child in supplies.children() {
             match child.kind() {
                 SyntaxKind::FieldInit => out.extend(self.field_init(&child)),
+                SyntaxKind::ComputedInit => match self.computed_init(&child) {
+                    Some(init) => computed.push(init),
+                    None => broken = true,
+                },
                 SyntaxKind::Error => broken = true,
                 _ => {}
             }
         }
-        (out, broken)
+        (out, computed, broken)
+    }
+
+    /// `field := expression`.
+    fn computed_init(&self, node: &SyntaxNode) -> Option<ComputedInit> {
+        Some(ComputedInit {
+            field: self.name(node, SyntaxKind::LowerName)?,
+            value: self.value_expr(&node.children().next()?)?,
+        })
     }
 
     fn field(&self, node: &SyntaxNode) -> Option<Field> {
@@ -2794,6 +2929,41 @@ impl Lower<'_> {
             SyntaxKind::ImpliesExpr => binary(Expr::Implies)?,
             _ => return None,
         })
+    }
+}
+
+/// In an action's body, turns `field := name` and a state's `field :=
+/// name` where `name` is not one of `params` into the expression `name`.
+fn name_values(body: &mut [Stmt], params: &[String]) {
+    let expr = |name: &Name| ValueExpr {
+        kind: ValueExprKind::Name(name.text.clone()),
+        span: name.span,
+    };
+    for stmt in body {
+        match &mut stmt.kind {
+            StmtKind::Edit(FieldEdit::Assign { field, param }) if !params.contains(&param.text) => {
+                stmt.kind = StmtKind::Edit(FieldEdit::Compute {
+                    field: field.clone(),
+                    value: expr(param),
+                });
+            }
+            StmtKind::Move(m) => {
+                let (keep, named): (Vec<FieldInit>, Vec<FieldInit>) =
+                    std::mem::take(&mut m.supplies)
+                        .into_iter()
+                        .partition(|s| params.contains(&s.param.text));
+                m.supplies = keep;
+                m.computed.extend(named.iter().map(|s| ComputedInit {
+                    field: s.field.clone(),
+                    value: expr(&s.param),
+                }));
+            }
+            StmtKind::If(i) => {
+                name_values(&mut i.then, params);
+                name_values(&mut i.otherwise, params);
+            }
+            _ => {}
+        }
     }
 }
 

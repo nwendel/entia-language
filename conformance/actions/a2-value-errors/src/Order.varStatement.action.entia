@@ -1,0 +1,3 @@
+action Order.varStatement() {
+    var count := 1
+}

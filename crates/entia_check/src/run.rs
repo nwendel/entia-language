@@ -22,6 +22,8 @@ use std::collections::HashMap;
 #[serde(rename_all = "camelCase")]
 pub enum Val {
     Param(usize),
+    /// A value the action worked out, in this let slot (SPEC.md §7.12.11).
+    Let(usize),
     Some(usize),
     Appended(usize),
     Removed(usize),
@@ -32,6 +34,8 @@ pub enum Val {
 #[serde(rename_all = "camelCase")]
 pub enum Fill {
     Param(usize),
+    /// A value the action worked out, in this let slot (SPEC.md §7.12.11).
+    Let(usize),
     /// The field of the same name in the state the dimension is in.
     Carry,
     /// For an `Option<T>` field that not every source has with that type:
@@ -48,6 +52,19 @@ pub enum Fill {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Stmt {
+    /// Works out `value` into let slot `slot` (SPEC.md §7.12.11). Every value
+    /// is worked out before any change is made (§12.3).
+    Let {
+        slot: usize,
+        value: Expr,
+    },
+    /// `if` on data: the `Bool` in let slot `slot` (SPEC.md §7.12.11).
+    IfData {
+        slot: usize,
+        then: Vec<Stmt>,
+        #[serde(rename = "else")]
+        otherwise: Vec<Stmt>,
+    },
     Move {
         dim: usize,
         sources: Vec<usize>,
@@ -103,6 +120,20 @@ pub enum Stmt {
     },
 }
 
+/// The data of a change action as the checker typed it (SPEC.md §7.12.11).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ActionData {
+    pub aggregate: String,
+    pub action: String,
+    /// What the proofs read: a function of the aggregate before the step
+    /// (parameter 0) and the action's parameters, whose `requires` are the
+    /// rules on data and whose body works out every value.
+    pub function: Function,
+    /// Each value in the order the action's body has it (`let`s, values
+    /// after `:=`, conditions on data), with its let slot.
+    pub values: Vec<(usize, Expr)>,
+}
+
 /// A `requires` rule by name, for the `broken` list of `NotEnabled`
 /// (SPEC.md §7.15.1).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -112,7 +143,12 @@ pub struct NamedRule {
     /// one (SPEC.md §7.13.3); `None` for the action's own rules.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub action: Option<String>,
+    /// A rule on the states; `Lit(true)` for a rule on data.
     pub cond: TagExpr,
+    /// A rule on data (SPEC.md §7.12.1): an expression of the action's
+    /// data function's parameters.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub data: Option<Expr>,
 }
 
 /// A public change or delete action as its expansion.
@@ -125,6 +161,10 @@ pub struct Action {
     /// order; all must hold.
     pub guards: Vec<NamedRule>,
     pub body: Vec<Stmt>,
+    /// The action's data (SPEC.md §7.12.11): what the code generator
+    /// and the proofs read of its values.
+    #[serde(skip)]
+    pub data: Option<Function>,
 }
 
 /// The start state of one dimension and the parameter of each of its fields.
@@ -768,6 +808,10 @@ pub struct Program {
     /// but with their refinements: only the proofs read them.
     #[serde(skip)]
     pub value_fields: Vec<Vec<Ty>>,
+    /// The field types of the aggregates, as in `aggregates` but with their
+    /// refinements: only the proofs read them.
+    #[serde(skip)]
+    pub aggregate_fields: Vec<Vec<Ty>>,
 }
 
 /// Elaborates an accepted program into its run form. Panics on a program
@@ -797,7 +841,9 @@ pub fn elaborate(files: &[File<'_>]) -> Program {
         agreements: Vec::new(),
         refinements: Vec::new(),
         value_fields: Vec::new(),
+        aggregate_fields: Vec::new(),
     };
+    let typed = crate::typed_functions(files);
     // The constructors and deletions of entities (SPEC.md §7.25).
     let entity_actions = |kind: ActionKind| {
         files
@@ -865,6 +911,8 @@ pub fn elaborate(files: &[File<'_>]) -> Program {
             entities: &program.entities,
             by_name: &by_name,
             deletions: &deletions,
+            data: std::cell::Cell::new(None),
+            values: std::cell::RefCell::new(std::collections::VecDeque::new()),
         };
         let mut creates = Vec::new();
         let mut drafts = Vec::new();
@@ -884,6 +932,14 @@ pub fn elaborate(files: &[File<'_>]) -> Program {
                 ActionKind::New => creates.push(cx.create(action, params, &env)),
                 _ if action.private.is_some() => {}
                 kind => {
+                    let data = typed
+                        .action_data
+                        .iter()
+                        .find(|d| d.aggregate == aggregate.name && d.action == action.name.text);
+                    cx.data.set(data);
+                    *cx.values.borrow_mut() = data
+                        .map(|d| d.values.iter().cloned().collect())
+                        .unwrap_or_default();
                     let mut guards = Vec::new();
                     let body = cx.expand(action, &env, &params, &mut guards);
                     run_actions.push(Action {
@@ -892,6 +948,7 @@ pub fn elaborate(files: &[File<'_>]) -> Program {
                         delete: kind == ActionKind::Delete,
                         guards,
                         body,
+                        data: data.map(|d| d.function.clone()),
                     });
                 }
             }
@@ -915,13 +972,23 @@ pub fn elaborate(files: &[File<'_>]) -> Program {
             program.commands.push(run);
         }
     }
-    let typed = crate::typed_functions(files);
     program.functions = typed.functions;
     program.effect_commands = typed.effect_commands;
     program.invariants = typed.invariants;
     program.agreements = typed.agreements;
     program.refinements = typed.refinements;
     program.value_fields = typed.value_fields;
+    program.aggregate_fields = program
+        .aggregates
+        .iter()
+        .map(|a| {
+            typed
+                .aggregate_fields
+                .get(&a.name)
+                .cloned()
+                .unwrap_or_default()
+        })
+        .collect();
     program.effect_runs = effect_runs(files, &program);
     program
 }
@@ -989,6 +1056,10 @@ struct Cx<'c> {
     by_name: &'c HashMap<&'c str, &'c AstAction>,
     /// The deletions of entities, by entity and name.
     deletions: &'c HashMap<(String, String), &'c AstAction>,
+    /// The data of the action being expanded, and its values still to
+    /// be placed, in body order (SPEC.md §7.12.11).
+    data: std::cell::Cell<Option<&'c ActionData>>,
+    values: std::cell::RefCell<std::collections::VecDeque<(usize, Expr)>>,
 }
 
 /// A condition written on an entity's own dimensions (a deletion's
@@ -1048,6 +1119,14 @@ impl Cx<'_> {
             .collect()
     }
 
+    /// The next value the checker typed for the action being expanded.
+    fn next_value(&self) -> (usize, Expr) {
+        self.values
+            .borrow_mut()
+            .pop_front()
+            .expect("a typed value for every value of the action")
+    }
+
     fn field(&self, name: &str) -> usize {
         core::position(self.fields.iter().map(|f| &f.name), name)
     }
@@ -1088,6 +1167,7 @@ impl Cx<'_> {
                 name: r.name.text.clone(),
                 action: None,
                 cond: entity_condition(&entity.dims, &r.expr),
+                data: None,
             })
             .collect();
         (guard, name, rules)
@@ -1166,17 +1246,36 @@ impl Cx<'_> {
             .private
             .as_ref()
             .map(|_| format!("{}.{}", action.aggregate.text, action.name.text));
-        for rule in &action.requires {
-            guards.push(NamedRule {
-                name: rule.name.text.clone(),
-                action: private.clone(),
-                cond: self.names.expr(&rule.expr, None),
-            });
+        let mut tag = action.requires.iter();
+        let mut data = action.data_requires.iter().zip(
+            self.data
+                .get()
+                .map(|d| d.function.requires.as_slice())
+                .unwrap_or_default(),
+        );
+        for is_data in &action.rule_is_data {
+            if *is_data {
+                let (rule, typed) = data.next().expect("a typed rule on data");
+                guards.push(NamedRule {
+                    name: rule.name.text.clone(),
+                    action: private.clone(),
+                    cond: TagExpr::Lit(true),
+                    data: Some(typed.expr.clone()),
+                });
+            } else {
+                let rule = tag.next().expect("a rule on the states");
+                guards.push(NamedRule {
+                    name: rule.name.text.clone(),
+                    action: private.clone(),
+                    cond: self.names.expr(&rule.expr, None),
+                    data: None,
+                });
+            }
         }
         self.body(&action.body, env, params, guards, None)
     }
 
-    fn mv(dims: &[Dimension], m: &AstMove, env: &Env<'_>) -> Stmt {
+    fn mv(dims: &[Dimension], m: &AstMove, env: &Env<'_>, computed: &[(String, usize)]) -> Stmt {
         let core = Names::mv(dims, m);
         let fill = dims[core.dim].states[core.target]
             .fields
@@ -1184,6 +1283,10 @@ impl Cx<'_> {
             .map(
                 |f| match m.supplies.iter().find(|s| s.field.text == f.name) {
                     Some(supply) => Fill::Param(env[supply.param.text.as_str()]),
+                    None if computed.iter().any(|(n, _)| *n == f.name) => {
+                        let (_, slot) = computed.iter().find(|(n, _)| *n == f.name).expect("found");
+                        Fill::Let(*slot)
+                    }
                     None => {
                         let plain = core.sources.iter().all(|s| {
                             let source = &dims[core.dim].states[*s];
@@ -1218,7 +1321,8 @@ impl Cx<'_> {
     ) -> Stmt {
         let entity = self.entity(list);
         match change {
-            LineChange::Move(m) => Self::mv(&entity.dims, m, env),
+            LineChange::Move(m) => Self::mv(&entity.dims, m, env, &[]),
+            LineChange::Compute { .. } => unreachable!("rejected by the checker (E0900)"),
             LineChange::Assign { field, param } => {
                 let index = core::position(entity.fields.iter().map(|f| &f.name), &field.text);
                 Stmt::Set {
@@ -1255,7 +1359,36 @@ impl Cx<'_> {
         let mut out = Vec::new();
         for stmt in body {
             match &stmt.kind {
-                StmtKind::Move(m) => out.push(Self::mv(self.names.dims, m, env)),
+                StmtKind::Let { .. } => {
+                    let (slot, value) = self.next_value();
+                    out.push(Stmt::Let { slot, value });
+                }
+                StmtKind::Edit(FieldEdit::Compute { field, .. }) => {
+                    let (slot, value) = self.next_value();
+                    out.push(Stmt::Let { slot, value });
+                    out.push(Stmt::Set {
+                        field: self.field(&field.text),
+                        value: Val::Let(slot),
+                    });
+                }
+                StmtKind::Move(m) => {
+                    let mut computed = Vec::new();
+                    for supply in &m.computed {
+                        let (slot, value) = self.next_value();
+                        out.push(Stmt::Let { slot, value });
+                        computed.push((supply.field.text.clone(), slot));
+                    }
+                    out.push(Self::mv(self.names.dims, m, env, &computed));
+                }
+                StmtKind::If(i) if i.data.is_some() => {
+                    let (slot, value) = self.next_value();
+                    out.push(Stmt::Let { slot, value });
+                    out.push(Stmt::IfData {
+                        slot,
+                        then: self.body(&i.then, env, params, guards, line),
+                        otherwise: self.body(&i.otherwise, env, params, guards, line),
+                    });
+                }
                 StmtKind::Edit(FieldEdit::Assign { field, param }) => {
                     let index = self.field(&field.text);
                     out.push(Stmt::Set {

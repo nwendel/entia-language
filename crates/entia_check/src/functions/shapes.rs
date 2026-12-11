@@ -871,6 +871,7 @@ impl<'a> Checker<'a> {
             vars: Default::default(),
             known: Default::default(),
             cases: Default::default(),
+            fields: None,
         };
         self.sites.clear();
         self.refine_sites.clear();

@@ -190,18 +190,22 @@ verified; `run` is the trusted definition. -/
 namespace Run
 open Entia.Run
 
-def val (j : Json) : Except String Val :=
+/-- `n` is the number of the action's parameters: a let slot is an argument
+after them (`Entia.Run.prepare`). -/
+def val (n : Nat) (j : Json) : Except String Val :=
   (do return .param (← nat (← field j "param"))) <|>
+  (do return .param (n + (← nat (← field j "let")))) <|>
   (do return .some (← nat (← field j "some"))) <|>
   (do return .appended (← nat (← field j "appended"))) <|>
   (do return .removed (← nat (← field j "removed"))) <|>
   throw s!"not a value: {j.compress}"
 
-def fill (j : Json) : Except String Fill :=
+def fill (n : Nat) (j : Json) : Except String Fill :=
   match j with
   | .str "carry" => pure .carry
   | .str "carryOption" => pure .carryOption
-  | _ => (do return .param (← nat (← field j "param"))) <|> throw s!"not a fill: {j.compress}"
+  | _ => (do return .param (← nat (← field j "param"))) <|>
+    (do return .param (n + (← nat (← field j "let")))) <|> throw s!"not a fill: {j.compress}"
 
 def payload (j : Json) : Except String (List (Core.Name × Payload)) := do
   (← arr j).mapM fun entry => do
@@ -215,34 +219,37 @@ def payload (j : Json) : Except String (List (Core.Name × Payload)) := do
 
 def nats (j : Json) : Except String (List Nat) := do (← arr j).mapM nat
 
-partial def estmt (j : Json) : Except String EStmt :=
+partial def estmt (n : Nat) (j : Json) : Except String EStmt :=
   (do
     let m ← field j "move"
     return .move (← nat (← field m "dim")) (← nats (← field m "sources"))
-      (← nat (← field m "target")) (← (← arr (← field m "fill")).mapM fill)) <|>
+      (← nat (← field m "target")) (← (← arr (← field m "fill")).mapM (fill n))) <|>
   (do
     let s ← field j "set"
-    return .set (← nat (← field s "field")) (← val (← field s "value"))) <|>
+    return .set (← nat (← field s "field")) (← val n (← field s "value"))) <|>
   (do
     let i ← field j "if"
-    return .ite (← lexpr (← field i "cond")) (← (← arr (← field i "then")).mapM estmt)
-      (← (← arr (← field i "else")).mapM estmt)) <|>
+    return .ite (← lexpr (← field i "cond")) (← (← arr (← field i "then")).mapM (estmt n))
+      (← (← arr (← field i "else")).mapM (estmt n))) <|>
   (do
     let f ← field j "fail"
     return .fail (← str (← field f "name")) (← payload (← field f "payload"))) <|>
   throw s!"not a member of `for each`: {j.compress}"
 
-partial def rstmt (j : Json) : Except String RStmt :=
+/-- A member of an action's body as the checker sees it: a `let` does
+nothing, and of an `if` on data only the first branch is kept (the run
+works values out with `dstmt`, `Entia.Run.prepare`). -/
+partial def rstmt (n : Nat) (j : Json) : Except String RStmt :=
   let two (k a b : String) (make : Nat → Nat → RStmt) : Except String RStmt := do
     let o ← field j k
     return make (← nat (← field o a)) (← nat (← field o b))
   (do
     let m ← field j "move"
     return .move (← nat (← field m "dim")) (← nats (← field m "sources"))
-      (← nat (← field m "target")) (← (← arr (← field m "fill")).mapM fill)) <|>
+      (← nat (← field m "target")) (← (← arr (← field m "fill")).mapM (fill n))) <|>
   (do
     let s ← field j "set"
-    return .set (← nat (← field s "field")) (← val (← field s "value"))) <|>
+    return .set (← nat (← field s "field")) (← val n (← field s "value"))) <|>
   two "append" "field" "param" .append <|> two "remove" "field" "param" .remove <|>
   two "add" "list" "param" .add <|>
   (do
@@ -259,18 +266,24 @@ partial def rstmt (j : Json) : Except String RStmt :=
     (do
       let m ← field change "move"
       return .atMove list key (← nat (← field m "dim")) (← nats (← field m "sources"))
-        (← nat (← field m "target")) (← (← arr (← field m "fill")).mapM fill)) <|>
+        (← nat (← field m "target")) (← (← arr (← field m "fill")).mapM (fill n))) <|>
     (do
       let s ← field change "set"
-      return .atSet list key (← nat (← field s "field")) (← val (← field s "value"))) <|>
+      return .atSet list key (← nat (← field s "field")) (← val n (← field s "value"))) <|>
     throw s!"not a change by key: {change.compress}") <|>
   (do
     let f ← field j "forEach"
-    return .forEach (← nat (← field f "list")) (← (← arr (← field f "body")).mapM estmt)) <|>
+    return .forEach (← nat (← field f "list")) (← (← arr (← field f "body")).mapM (estmt n))) <|>
   (do
     let i ← field j "if"
-    return .ite (← lexpr (← field i "cond")) (← (← arr (← field i "then")).mapM rstmt)
-      (← (← arr (← field i "else")).mapM rstmt)) <|>
+    return .ite (← lexpr (← field i "cond")) (← (← arr (← field i "then")).mapM (rstmt n))
+      (← (← arr (← field i "else")).mapM (rstmt n))) <|>
+  (do
+    let _ ← field j "let"
+    return .ite (.lit true) [] []) <|>
+  (do
+    let i ← field j "ifData"
+    return .ite (.lit true) (← (← arr (← field i "then")).mapM (rstmt n)) []) <|>
   (do
     let f ← field j "fail"
     return .fail (← str (← field f "name")) (← payload (← field f "payload"))) <|>
@@ -300,6 +313,10 @@ structure Input where
   choices : List (List Core.Name) := []
   /-- Per choice: its name and the types of its cases (SPEC.md §7.29.6). -/
   choiceTypes : List (Core.Name × List Ty) := []
+  /-- Per aggregate and per action: what it works out (SPEC.md §7.12.11). -/
+  data : List (List DAction) := []
+  /-- The functions, which actions may call. -/
+  functions : List RFunction := []
 
 def shape (j : Json) (dims key : Bool) : Except String Shape := do
   return { name := ← str (← field j "name"), fields := ← fields (← field j "fields"),
@@ -326,7 +343,7 @@ def input (j : Json) : Except String Input := do
       let start ← (← arr (← field c "start")).mapM fun s => do
         return (← nat (← field s "state"), ← nats (← field s "fields"))
       return ({ name := ← str (← field c "name"),
-                fields := ← (← arr (← field c "fields")).mapM val, start } : RCreate)
+                fields := ← (← arr (← field c "fields")).mapM (val 0), start } : RCreate)
     let actions ← (← arr (← field a "actions")).mapM fun x => do
       return ({ name := ← str (← field x "name"), delete := ← (← field x "delete").getBool?,
                 guards := ← (← arr (← field x "guards")).mapM fun g => do lexpr (← field g "cond"),
@@ -335,7 +352,8 @@ def input (j : Json) : Except String Input := do
                     match g.getObjValAs? String "action" with
                     | .ok a => a
                     | .error _ => ""),
-                body := ← (← arr (← field x "body")).mapM rstmt } : RAction)
+                body := ← (← arr (← field x "body")).mapM
+                  (rstmt (← arr (← field x "params")).length) } : RAction)
     return ({ name := sh.name, dims := sh.dims, lists, creates, actions } : RAggregate)
   let createParams ← raw.mapM fun a => do (← arr (← field a "creates")).mapM paramTypes
   let actionParams ← raw.mapM fun a => do (← arr (← field a "actions")).mapM paramTypes
@@ -480,6 +498,11 @@ partial def expr (inp : Input) (j : Json) : Except String Expr :=
   (do
     let f ← field j "field"
     return .field (← expr inp (← field f "of")) (← nat (← field f "field"))) <|>
+  (do
+    -- The aggregate before the step is a record of its fields
+    -- (`Entia.Run.before`).
+    let f ← field j "aggregateField"
+    return .field (← expr inp (← field f "of")) (← nat (← field f "field"))) <|>
   (do return .param (← nat (← field j "param"))) <|>
   (do return .letVal (← nat (← field j "let"))) <|>
   (do
@@ -563,6 +586,38 @@ def functions (inp : Input) (j : Json) : Except String (List RFunction) :=
   match field j "functions" with
   | .ok fs => do (← arr fs).mapM (function inp)
   | .error _ => pure []
+
+/-- A member of an action's body with what it works out. -/
+partial def dstmt (inp : Input) (n : Nat) (j : Json) : Except String DStmt :=
+  (do
+    let l ← field j "let"
+    return .letS (← nat (← field l "slot")) (← expr inp (← field l "value"))) <|>
+  (do
+    let i ← field j "ifData"
+    return .ifData (← nat (← field i "slot")) (← (← arr (← field i "then")).mapM (dstmt inp n))
+      (← (← arr (← field i "else")).mapM (dstmt inp n))) <|>
+  (do
+    let i ← field j "if"
+    return .ite (← lexpr (← field i "cond")) (← (← arr (← field i "then")).mapM (dstmt inp n))
+      (← (← arr (← field i "else")).mapM (dstmt inp n))) <|>
+  (do return .plain (← rstmt n j))
+
+/-- Per aggregate and per action, what it works out. -/
+def actionData (inp : Input) (j : Json) : Except String (List (List DAction)) := do
+  (← arr (← field j "aggregates")).mapM fun a => do
+    (← arr (← field a "actions")).mapM fun x => do
+      let n := (← arr (← field x "params")).length
+      let rules ← (← arr (← field x "guards")).mapM fun g =>
+        match g.getObjVal? "data" with
+        | .ok .null => pure none
+        | .ok e => do return some (← expr inp e)
+        | .error _ => pure none
+      return { rules, body := ← (← arr (← field x "body")).mapM (dstmt inp n) }
+
+/-- The run form with what actions work out and the functions. -/
+def full (j : Json) : Except String Input := do
+  let inp ← input j
+  return { inp with data := ← actionData inp j, functions := ← functions inp j }
 
 /-- With `--audit`: the functions of the run form that the Lean type
 checker (`Entia.Types.checkFunction`, proved to follow the typing rules,
@@ -662,7 +717,7 @@ def dotted (inp : Input) (s : Step) : String :=
     s!"{r.name}.{(r.actions.getD k {}).name}"
 
 def result (inp : Input) (c : Run.Command) (trace : Bool) : String :=
-  let out := run inp.aggregates c
+  let out := runD inp.functions inp.aggregates inp.data c
   let name (n : Nat) : String := text (dotted inp (c.steps.getD (n - 1) default))
   let traced := if trace then
       [("trace", array (out.trace.map fun (n, entry) =>
@@ -758,6 +813,7 @@ lowered aggregate; every successful change action is a step of it, taken by
 one of that action's own flat actions; every invariant holds on every
 aggregate produced, and the lowered invariant reads the counts the same. -/
 def audit (inp : Input) (c : Run.Command) : List String := Id.run do
+  let call := callFn inp.functions (callDepth - 1)
   let erased := (inp.aggregates.zip inp.invariants).map fun (r, invs) => r.erase invs
   let lowered := erased.map (·.lower)
   let mut problems : List String := []
@@ -769,7 +825,7 @@ def audit (inp : Input) (c : Run.Command) : List String := Id.run do
   let mut number := 0
   for step in c.steps do
     number := number + 1
-    match runStep inp.aggregates store step with
+    match runStepD call inp.aggregates inp.data store step with
     | .error _ => break
     | .ok (next, entry) =>
       match step, entry with
@@ -781,14 +837,19 @@ def audit (inp : Input) (c : Run.Command) : List String := Id.run do
         if !low.initials.contains σ then
           problems := s!"member {number}: {r.name}.{(r.creates.getD k {}).name} made {σ}, not an initial state of the lowered aggregate" :: problems
         problems := invariantProblems inp a made number ++ problems
-      | .call target a k _, .aggregate _ after =>
+      | .call target a k args, .aggregate _ after =>
         let r := inp.aggregates.getD a {}
         let e := erased.getD a { dims := [] }
         match store.lets.getD target none with
         | some before =>
           let σ := (tagState r before).alpha e
           let σ' := (tagState r after).alpha e
-          let flat := e.steps (e.actions.getD k {})
+          -- The action as it ran: its conditions on data decided.
+          let ran := match prepare call r (r.actions.getD k {})
+              ((inp.data.getD a []).getD k {}) before args with
+            | .ok (act, _) => act.erase
+            | .error _ => e.actions.getD k {}
+          let flat := e.steps ran
           if !(flat.any fun f => f.enabled σ && f.fire σ == σ') then
             problems := s!"member {number}: {r.name}.{(r.actions.getD k {}).name} went from {σ} to {σ'}, not a step of the lowered aggregate" :: problems
           problems := invariantProblems inp a after number ++ problems
@@ -891,7 +952,7 @@ def runMain (args : List String) (audit : Bool) : IO UInt32 := do
       return 3
     | .error _ => pure ()
   match parsed >>= fun j => do
-      let inp ← Entia.Ref.Run.input j
+      let inp ← Entia.Ref.Run.full j
       let functions ← Entia.Ref.Run.functions inp j
       return (inp, functions, ← Entia.Ref.Run.effectCommands inp j) with
   | .ok (inp, functions, effects) =>
@@ -902,7 +963,7 @@ def runMain (args : List String) (audit : Bool) : IO UInt32 := do
     IO.eprintln s!"entia-ref: `{name}` is not a command with effects; it takes no arguments"
     return 2
   match parsed >>= fun j => do
-      let inp ← Entia.Ref.Run.input j
+      let inp ← Entia.Ref.Run.full j
       let commands ← (← Entia.Ref.arr (← Entia.Ref.field j "commands")).mapM
         (Entia.Ref.Run.command inp)
       let functions ← Entia.Ref.Run.functions inp j

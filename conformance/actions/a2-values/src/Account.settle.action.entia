@@ -1,0 +1,9 @@
+action Account.settle(limit: Int) {
+    if balance > limit {
+        status: Open -> Closed {
+            finalBalance := balance
+        }
+    } else {
+        largeDeposits := 0
+    }
+}

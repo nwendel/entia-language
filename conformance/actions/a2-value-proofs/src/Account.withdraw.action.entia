@@ -1,0 +1,7 @@
+action Account.withdraw(amount: Int) {
+    requires {
+        enough: balance > amount
+    }
+
+    balance := balance - amount
+}

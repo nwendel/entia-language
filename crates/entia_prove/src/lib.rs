@@ -292,7 +292,16 @@ impl<'p> Unit<'p> {
                 Sym::Aggregate(
                     fields
                         .iter()
-                        .map(|f| self.any(&f.ty, &format!("{name}.{}", f.name), show))
+                        .map(|f| {
+                            // In an action the aggregate before the step
+                            // has no name: its fields are read by theirs
+                            // (SPEC.md §7.12.11).
+                            let field = match name {
+                                "" => f.name.clone(),
+                                _ => format!("{name}.{}", f.name),
+                            };
+                            self.any(&f.ty, &field, show)
+                        })
                         .collect(),
                 )
             }
@@ -316,7 +325,16 @@ impl<'p> Unit<'p> {
                     index,
                     fields
                         .iter()
-                        .map(|f| self.any(&f.ty, &format!("{name}.{}", f.name), show))
+                        .map(|f| {
+                            // In an action the aggregate before the step
+                            // has no name: its fields are read by theirs
+                            // (SPEC.md §7.12.11).
+                            let field = match name {
+                                "" => f.name.clone(),
+                                _ => format!("{name}.{}", f.name),
+                            };
+                            self.any(&f.ty, &field, show)
+                        })
                         .collect(),
                 )
             }
@@ -360,6 +378,20 @@ impl<'p> Unit<'p> {
                 }
                 for term in self.invariants(*value, fields) {
                     out.push(term.1);
+                }
+            }
+            // Every field of an aggregate keeps its type's rules (SPEC.md
+            // §7.12.11).
+            (Ty::Aggregate(aggregate) | Ty::Unidentified(aggregate), Sym::Aggregate(fields)) => {
+                let index = self
+                    .program
+                    .aggregates
+                    .iter()
+                    .position(|a| &a.name == aggregate)
+                    .expect("a declared aggregate");
+                let types = self.program.aggregate_fields[index].clone();
+                for (ty, field) in types.iter().zip(fields) {
+                    self.valid(ty, field, out);
                 }
             }
             (Ty::Option(inner_ty), Sym::Option { some, value }) => {
@@ -1647,6 +1679,8 @@ enum Body<'p> {
     Function(usize),
     /// The command with effects with this index (SPEC.md §7.26.4).
     Command(usize),
+    /// The data of a change action (SPEC.md §7.12.11).
+    Action(&'p Function),
     /// A rule that is itself to be proved, at this site: an operator
     /// agrees with the one written for a shape (SPEC.md §7.24.4).
     Agrees {
@@ -1676,11 +1710,13 @@ fn prove_subject(program: &Program, subject: &Subject<'_>, out: &mut Vec<Diagnos
             Body::Expr(_) | Body::Agrees { .. } => Vec::new(),
             Body::Function(k) => vec![None; program.functions[k].let_types.len()],
             Body::Command(k) => vec![None; program.effect_commands[k].let_types.len()],
+            Body::Action(function) => vec![None; function.let_types.len()],
         },
         function: match subject.body {
             Body::Expr(_) | Body::Agrees { .. } => None,
             Body::Function(k) => Some(&program.functions[k]),
             Body::Command(k) => Some(&program.effect_commands[k]),
+            Body::Action(function) => Some(function),
         },
     };
     // What `requires` itself builds or calls is proved without it.
@@ -1725,6 +1761,9 @@ fn prove_subject(program: &Program, subject: &Subject<'_>, out: &mut Vec<Diagnos
         }
         Body::Command(k) => {
             unit.block(&mut env, &program.effect_commands[k].body, Some(&[]));
+        }
+        Body::Action(function) => {
+            unit.block(&mut env, &function.body, Some(&[]));
         }
     }
 
@@ -1876,6 +1915,29 @@ pub fn prove(program: &Program) -> Vec<Diagnostic> {
             requires: &[],
             refine_sites: &command.refined.sites,
             body: Body::Command(index),
+        };
+        prove_subject(program, &subject, &mut out);
+    }
+    // The data of change actions: the rules on data hold, as `requires`
+    // (SPEC.md §7.12.11).
+    for function in program
+        .aggregates
+        .iter()
+        .flat_map(|a| &a.actions)
+        .filter_map(|a| a.data.as_ref())
+    {
+        let subject = Subject {
+            path: &function.path,
+            sites: &function.sites,
+            params: function
+                .params
+                .iter()
+                .zip(&function.refined.params)
+                .map(|(p, ty)| (p.name.as_str(), ty))
+                .collect(),
+            requires: &function.requires,
+            refine_sites: &function.refined.sites,
+            body: Body::Action(function),
         };
         prove_subject(program, &subject, &mut out);
     }

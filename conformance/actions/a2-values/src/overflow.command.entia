@@ -1,0 +1,4 @@
+command overflow() {
+    let account := Account.open("a1", 9223372036854775807, 0)
+    account.deposit(5)
+}

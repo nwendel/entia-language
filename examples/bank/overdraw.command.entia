@@ -1,0 +1,5 @@
+command overdraw() {
+    let account := Account.open("a1", 10, 0)
+    account.close()
+    account.withdraw(10)
+}

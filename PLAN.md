@@ -724,9 +724,14 @@ yet; one milestone each:
       new `actions/a1-forms` and `actions/a1-errors`; examples changed
       directly, no migration. Open:
   - [x] `NotEnabled` names the broken rule(s) (A2, SPEC §7.15.1).
-  - [ ] Full function statements and expressions in actions (`let`,
-        `if` on data, calls, expressions in `requires`): Claude's pick,
-        not built.
+  - [x] Function statements and expressions in actions, first slice
+        (A2, Niklas picked "first slice now" 2026-12-11; SPEC §7.12.11):
+        `let`, any expression after `:=` and in a move's supplies, rules
+        on data in `requires`, `if` on data. Rust, WebAssembly, prover,
+        model checker (one variant per way through the conditions on
+        data) and Lean (`ActionData.lean`). Not yet (`E0900`):
+        expressions in constructors and in changes of entities, `if` on
+        data inside `for each`, data in private actions; loops and `var`.
   - [x] Distinct `Identity<T>` types in functions and commands (I1).
   - [ ] `order.id` (a stored aggregate's `Identity<Order>`) is built
         with FileDb, not here.

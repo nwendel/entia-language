@@ -396,6 +396,98 @@ impl Parser<'_> {
         self.push(diagnostic);
     }
 
+    /// The significant tokens from here to the end of the member: up to a
+    /// line break that does not follow an operator, `,` or an open paren,
+    /// or, with `brace`, up to the `{` that starts a block. Brackets nest.
+    fn member_rest(&self, brace: bool) -> Vec<&Token> {
+        let mut out: Vec<&Token> = Vec::new();
+        let mut depth = 0usize;
+        for t in &self.tokens[self.pos..] {
+            match t.kind {
+                TokenKind::Comment | TokenKind::DocComment | TokenKind::Error => continue,
+                TokenKind::Whitespace => {
+                    let continues = out.last().is_some_and(|l| {
+                        matches!(
+                            l.kind,
+                            TokenKind::Keyword(
+                                Keyword::And | Keyword::Or | Keyword::Not | Keyword::Implies
+                            ) | TokenKind::LeftParen
+                                | TokenKind::LeftBracket
+                                | TokenKind::Comma
+                                | TokenKind::Plus
+                                | TokenKind::Minus
+                                | TokenKind::Star
+                                | TokenKind::Equals
+                                | TokenKind::NotEquals
+                                | TokenKind::LessEquals
+                                | TokenKind::GreaterEquals
+                                | TokenKind::LeftAngle
+                                | TokenKind::RightAngle
+                        )
+                    });
+                    if !brace
+                        && depth == 0
+                        && t.text.contains('\n')
+                        && !continues
+                        && !out.is_empty()
+                    {
+                        break;
+                    }
+                }
+                TokenKind::LeftBrace | TokenKind::RightBrace if depth == 0 => break,
+                // Members on one line may still be parted by commas.
+                TokenKind::Comma if depth == 0 && !brace => break,
+                TokenKind::LeftParen | TokenKind::LeftBracket => {
+                    depth += 1;
+                    out.push(t);
+                }
+                TokenKind::RightParen | TokenKind::RightBracket => {
+                    depth = depth.saturating_sub(1);
+                    out.push(t);
+                }
+                _ => out.push(t),
+            }
+        }
+        out
+    }
+
+    /// Whether the value after `:=` is one name alone (the form that
+    /// passes a parameter on), not an expression.
+    fn bare_name_ahead(&self) -> bool {
+        matches!(self.member_rest(false).as_slice(), [t] if t.kind == TokenKind::LowerName)
+    }
+
+    /// Whether the condition from here (to the end of the member, or with
+    /// `brace` to its block) reads data rather than state tags (SPEC.md
+    /// §7.12.1): a state condition is made only of `name is States`,
+    /// `all` / `any` / `no list.dimension is States`, `not`, `and`, `or`,
+    /// `implies`, `true`, `false` and parentheses.
+    fn data_condition(&self, brace: bool) -> bool {
+        let rest = self.member_rest(brace);
+        for (k, t) in rest.iter().enumerate() {
+            let next = rest.get(k + 1).map(|t| t.kind);
+            let ok = match t.kind {
+                TokenKind::Keyword(
+                    Keyword::Not | Keyword::And | Keyword::Or | Keyword::Implies,
+                ) => true,
+                TokenKind::Keyword(Keyword::True | Keyword::False) => true,
+                TokenKind::LeftParen | TokenKind::RightParen | TokenKind::Dot => true,
+                TokenKind::Keyword(Keyword::Is) => next == Some(TokenKind::UpperName),
+                // A state after `is`, or after `or` in a list of states.
+                TokenKind::UpperName => true,
+                TokenKind::LowerName => {
+                    matches!(t.text.as_str(), "all" | "any" | "no")
+                        || matches!(next, Some(TokenKind::Keyword(Keyword::Is) | TokenKind::Dot))
+                }
+                _ => false,
+            };
+            if !ok {
+                return true;
+            }
+        }
+        false
+    }
+
     fn at_marker(&self, text: &str) -> bool {
         !self.failed()
             && self
@@ -1128,7 +1220,7 @@ impl Parser<'_> {
             // An optional `requires { name: condition }` block first
             // (SPEC.md §7.12.1), then the changes.
             if self.at_keyword(Keyword::Requires) {
-                self.member(deletion_member);
+                self.member(action_requires);
             }
             self.list(change_member);
             if self.peek_kind() == Some(TokenKind::RightBrace) {
@@ -1851,6 +1943,12 @@ fn change_member(p: &mut Parser<'_>) -> SyntaxKind {
         )
     );
     match p.peek_kind() {
+        // `let name := expression` (SPEC.md §7.12.11).
+        Some(TokenKind::Keyword(Keyword::Let)) => {
+            p.bump();
+            names_and_values(p, true);
+            SyntaxKind::FunctionLet
+        }
         _ if lower && text == "if" && !plain => if_member(p),
         _ if lower && text == "for" && p.nth_token(1).is_some_and(|t| t.text == "each") => {
             for_each(p)
@@ -1861,8 +1959,13 @@ fn change_member(p: &mut Parser<'_>) -> SyntaxKind {
         {
             p.bump();
             p.expect_fill();
-            p.expect_name(NameClass::Lower);
-            SyntaxKind::Assign
+            if p.failed() || p.bare_name_ahead() {
+                p.expect_name(NameClass::Lower);
+                SyntaxKind::Assign
+            } else {
+                value_expr(p);
+                SyntaxKind::ComputedAssign
+            }
         }
         // `lines[key].` + a change of that line (SPEC.md §7.14.3), or a
         // deletion of it, `lines[key].drop()` (SPEC.md §7.25.2).
@@ -1922,8 +2025,8 @@ fn change_member(p: &mut Parser<'_>) -> SyntaxKind {
         }
         _ => {
             p.error_unexpected(
-                "a move `dimension: From -> To`, `field := param`, `field.append(param)`, \
-                 `list[key].deletion()`, a call `name(param)`, `if`, or `for each`",
+                "a move `dimension: From -> To`, `field := value`, `field.append(param)`, \
+                 `list[key].deletion()`, a call `name(param)`, `let`, `if`, or `for each`",
             );
             SyntaxKind::Error
         }
@@ -1946,11 +2049,18 @@ fn line_change(p: &mut Parser<'_>) {
             Some(TokenKind::ColonEquals | TokenKind::Equals)
         )
     {
-        p.start_node(SyntaxKind::Assign);
+        // `field := expression` parses, to be reported as not yet
+        // supported (SPEC.md §7.12.11).
+        let checkpoint = p.checkpoint();
         p.bump();
         p.expect_fill();
-        p.expect_name(NameClass::Lower);
-        p.finish_node();
+        if p.failed() || p.bare_name_ahead() {
+            p.expect_name(NameClass::Lower);
+            p.wrap(checkpoint, SyntaxKind::Assign);
+        } else {
+            value_expr(p);
+            p.wrap(checkpoint, SyntaxKind::ComputedAssign);
+        }
     } else if p.peek_kind() == Some(TokenKind::LowerName) && p.nth_kind(1) == Some(TokenKind::Dot) {
         p.start_node(SyntaxKind::ListEdit);
         p.bump();
@@ -1995,6 +2105,15 @@ fn if_member(p: &mut Parser<'_>) -> SyntaxKind {
 /// condition on data, which waits for expressions (`E0900`, SPEC.md
 /// §7.14.6); it is skipped up to the `{`.
 fn if_cond(p: &mut Parser<'_>) {
+    // A condition on data (SPEC.md §7.14.6).
+    if !p.failed() && p.data_condition(true) {
+        p.start_node(SyntaxKind::IfCond);
+        p.start_node(SyntaxKind::ValueCondition);
+        value_expr(p);
+        p.finish_node();
+        p.finish_node();
+        return;
+    }
     block_condition(p, SyntaxKind::IfCond);
 }
 
@@ -2109,8 +2228,13 @@ fn field_init(p: &mut Parser<'_>) -> SyntaxKind {
     }
     p.expect_name(NameClass::Lower);
     p.expect_fill();
-    p.expect_name(NameClass::Lower);
-    SyntaxKind::FieldInit
+    if p.failed() || p.bare_name_ahead() {
+        p.expect_name(NameClass::Lower);
+        SyntaxKind::FieldInit
+    } else {
+        value_expr(p);
+        SyntaxKind::ComputedInit
+    }
 }
 
 /// A member of a constructor's body (SPEC.md §7.25.1): `return Type {
@@ -2144,6 +2268,32 @@ fn constructor_member(p: &mut Parser<'_>) -> SyntaxKind {
     );
     p.recover(0);
     SyntaxKind::UnsupportedClause
+}
+
+/// The `requires` block of an action (SPEC.md §7.12.1): each rule is a
+/// condition on the states or, otherwise, a `Bool` expression on data.
+fn action_requires(p: &mut Parser<'_>) -> SyntaxKind {
+    p.bump(); // requires
+    if p.expect(TokenKind::LeftBrace, "`{`") {
+        p.list(|p| {
+            p.expect_name(NameClass::Lower);
+            p.expect(TokenKind::Colon, "`:` after the name of the rule");
+            if !p.failed() {
+                if p.data_condition(false) {
+                    p.start_node(SyntaxKind::ValueCondition);
+                    value_expr(p);
+                    p.finish_node();
+                } else {
+                    p.start_node(SyntaxKind::Condition);
+                    expr(p);
+                    p.finish_node();
+                }
+            }
+            SyntaxKind::RequiresRule
+        });
+        p.close_brace();
+    }
+    SyntaxKind::Requires
 }
 
 /// A member of a deletion's body (SPEC.md §7.25.2): one `requires { name:

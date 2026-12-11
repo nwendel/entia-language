@@ -1,0 +1,9 @@
+import standard {
+    type Identity
+    value Int
+    value String
+    operator "+"(Int, Int)
+    operator "-"(Int, Int)
+    operator ">"(Int, Int)
+    operator ">="(Int, Int)
+}

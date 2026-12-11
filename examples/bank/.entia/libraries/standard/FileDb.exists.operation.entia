@@ -1,0 +1,3 @@
+/// Whether the store has an aggregate with this id.
+intrinsic read operation FileDb.exists(id: Identity<Aggregate>): Bool {
+}

@@ -53,7 +53,7 @@ fn written<'a>(body: &'a [Stmt], calls: &mut usize, out: &mut Vec<Written<'a>>) 
             StmtKind::Move(m) => change(&m.dimension, "dimension"),
             StmtKind::Edit(e) => change(e.field(), "field"),
             StmtKind::Line { list, .. } => change(list, "owned list"),
-            StmtKind::Each { .. } => {}
+            StmtKind::Each { .. } | StmtKind::Let { .. } => {}
             StmtKind::Call(_) => {
                 out.push(Written::Call(*calls));
                 *calls += 1;
