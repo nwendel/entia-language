@@ -1,0 +1,3 @@
+action Order.renumber(next: Identity<Order>) {
+    number := next
+}

@@ -1,0 +1,5 @@
+constructor Note.create(title: Identity<Note>) {
+    return Note {
+        title := title
+    }
+}

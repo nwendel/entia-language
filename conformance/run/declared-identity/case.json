@@ -1,0 +1,37 @@
+{
+  "milestone": "I4",
+  "spec": [
+    "7.33.1",
+    "7.33.2",
+    "7.33.7"
+  ],
+  "description": "A command without effects creates aggregates that declare their identity with a literal for it, and writes a reference to one as a literal of the identity; the identity is among the fields of the result, and a reference holds it.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "main",
+      "output": {
+        "command": "main",
+        "result": "ok",
+        "aggregates": [
+          {
+            "aggregate": "Customer",
+            "id": "Customer/1",
+            "code": "C-1",
+            "name": "Ann"
+          },
+          {
+            "aggregate": "Order",
+            "id": "Order/1",
+            "number": 7,
+            "customer": "C-1",
+            "status": {
+              "state": "Confirmed"
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

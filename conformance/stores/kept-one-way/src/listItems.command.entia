@@ -1,0 +1,11 @@
+command listItems() {
+    uses {
+        Console
+        FileDb
+    }
+
+    let items: List<Item> := FileDb.all()
+    for each item in items {
+        Console.write(item.name)
+    }
+}

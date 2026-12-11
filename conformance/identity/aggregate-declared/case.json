@@ -1,0 +1,578 @@
+{
+  "milestone": "I4",
+  "spec": [
+    "7.33.1",
+    "7.33.2",
+    "7.33.3",
+    "7.33.4",
+    "7.33.5"
+  ],
+  "description": "An aggregate declares its identity (`identity number: Int`, `identity code: String`): a constructor sets it from an `Identity<Order>`, `order.number` reads as one, a reference holds one, and a store keeps the aggregate by it. `insert` of an identity the store has, or of a stored aggregate, fails with `AlreadyStored` and the identity; `get` of a missing one with `NotFound`; `all` gives them in the order of their identities, and `db.json` lists them whole in that order. An argument that is not of the identity's base is a `BrokenInvariant`.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "addCustomer",
+      "arguments": [
+        "C-2",
+        "Bo"
+      ],
+      "stdout": "",
+      "db": {
+        "Customer": [
+          {
+            "code": "C-2",
+            "name": "Bo"
+          }
+        ]
+      },
+      "external": false
+    },
+    {
+      "command": "addCustomer",
+      "arguments": [
+        "C-1",
+        "Ann"
+      ],
+      "stdout": "",
+      "db": {
+        "Customer": [
+          {
+            "code": "C-1",
+            "name": "Ann"
+          },
+          {
+            "code": "C-2",
+            "name": "Bo"
+          }
+        ]
+      },
+      "external": false
+    },
+    {
+      "command": "addCustomer",
+      "arguments": [
+        "C-1",
+        "Again"
+      ],
+      "stdout": "{ \"command\": \"addCustomer\", \"result\": \"failed\", \"failure\": { \"name\": \"AlreadyStored\", \"fields\": { \"id\": \"C-1\" } } }\n",
+      "exit": 1,
+      "db": {
+        "Customer": [
+          {
+            "code": "C-1",
+            "name": "Ann"
+          },
+          {
+            "code": "C-2",
+            "name": "Bo"
+          }
+        ]
+      },
+      "external": false
+    },
+    {
+      "command": "placeOrder",
+      "arguments": [
+        "10",
+        "C-1"
+      ],
+      "stdout": "placed 10 for Ann\n",
+      "db": {
+        "Customer": [
+          {
+            "code": "C-1",
+            "name": "Ann"
+          },
+          {
+            "code": "C-2",
+            "name": "Bo"
+          }
+        ],
+        "Order": [
+          {
+            "number": 10,
+            "customer": "C-1",
+            "status": {
+              "state": "Draft"
+            }
+          }
+        ]
+      },
+      "external": false
+    },
+    {
+      "command": "placeOrder",
+      "arguments": [
+        "9",
+        "C-2"
+      ],
+      "stdout": "placed 9 for Bo\n",
+      "db": {
+        "Customer": [
+          {
+            "code": "C-1",
+            "name": "Ann"
+          },
+          {
+            "code": "C-2",
+            "name": "Bo"
+          }
+        ],
+        "Order": [
+          {
+            "number": 9,
+            "customer": "C-2",
+            "status": {
+              "state": "Draft"
+            }
+          },
+          {
+            "number": 10,
+            "customer": "C-1",
+            "status": {
+              "state": "Draft"
+            }
+          }
+        ]
+      },
+      "external": false
+    },
+    {
+      "command": "placeOrder",
+      "arguments": [
+        "-3",
+        "C-2"
+      ],
+      "stdout": "placed -3 for Bo\n",
+      "db": {
+        "Customer": [
+          {
+            "code": "C-1",
+            "name": "Ann"
+          },
+          {
+            "code": "C-2",
+            "name": "Bo"
+          }
+        ],
+        "Order": [
+          {
+            "number": -3,
+            "customer": "C-2",
+            "status": {
+              "state": "Draft"
+            }
+          },
+          {
+            "number": 9,
+            "customer": "C-2",
+            "status": {
+              "state": "Draft"
+            }
+          },
+          {
+            "number": 10,
+            "customer": "C-1",
+            "status": {
+              "state": "Draft"
+            }
+          }
+        ]
+      },
+      "external": false
+    },
+    {
+      "command": "placeOrder",
+      "arguments": [
+        "10",
+        "C-2"
+      ],
+      "stdout": "{ \"command\": \"placeOrder\", \"result\": \"failed\", \"failure\": { \"name\": \"AlreadyStored\", \"fields\": { \"id\": 10 } } }\n",
+      "exit": 1,
+      "db": {
+        "Customer": [
+          {
+            "code": "C-1",
+            "name": "Ann"
+          },
+          {
+            "code": "C-2",
+            "name": "Bo"
+          }
+        ],
+        "Order": [
+          {
+            "number": -3,
+            "customer": "C-2",
+            "status": {
+              "state": "Draft"
+            }
+          },
+          {
+            "number": 9,
+            "customer": "C-2",
+            "status": {
+              "state": "Draft"
+            }
+          },
+          {
+            "number": 10,
+            "customer": "C-1",
+            "status": {
+              "state": "Draft"
+            }
+          }
+        ]
+      },
+      "external": false
+    },
+    {
+      "command": "placeOrder",
+      "arguments": [
+        "ten",
+        "C-1"
+      ],
+      "stdout": "{ \"command\": \"placeOrder\", \"result\": \"failed\", \"failure\": { \"name\": \"BrokenInvariant\", \"broken\": [ { \"parameter\": \"number\", \"type\": \"Identity<Order>\", \"invariant\": \"Identity\" } ] } }\n",
+      "exit": 1,
+      "db": {
+        "Customer": [
+          {
+            "code": "C-1",
+            "name": "Ann"
+          },
+          {
+            "code": "C-2",
+            "name": "Bo"
+          }
+        ],
+        "Order": [
+          {
+            "number": -3,
+            "customer": "C-2",
+            "status": {
+              "state": "Draft"
+            }
+          },
+          {
+            "number": 9,
+            "customer": "C-2",
+            "status": {
+              "state": "Draft"
+            }
+          },
+          {
+            "number": 10,
+            "customer": "C-1",
+            "status": {
+              "state": "Draft"
+            }
+          }
+        ]
+      },
+      "external": false
+    },
+    {
+      "command": "placeOrder",
+      "arguments": [
+        "11",
+        "C-9"
+      ],
+      "stdout": "{ \"command\": \"placeOrder\", \"result\": \"failed\", \"failure\": { \"name\": \"NotFound\", \"fields\": { \"id\": \"C-9\" } } }\n",
+      "exit": 1,
+      "db": {
+        "Customer": [
+          {
+            "code": "C-1",
+            "name": "Ann"
+          },
+          {
+            "code": "C-2",
+            "name": "Bo"
+          }
+        ],
+        "Order": [
+          {
+            "number": -3,
+            "customer": "C-2",
+            "status": {
+              "state": "Draft"
+            }
+          },
+          {
+            "number": 9,
+            "customer": "C-2",
+            "status": {
+              "state": "Draft"
+            }
+          },
+          {
+            "number": 10,
+            "customer": "C-1",
+            "status": {
+              "state": "Draft"
+            }
+          }
+        ]
+      },
+      "external": false
+    },
+    {
+      "command": "confirmOrder",
+      "arguments": [
+        "9"
+      ],
+      "stdout": "confirmed: true true false\n",
+      "db": {
+        "Customer": [
+          {
+            "code": "C-1",
+            "name": "Ann"
+          },
+          {
+            "code": "C-2",
+            "name": "Bo"
+          }
+        ],
+        "Order": [
+          {
+            "number": -3,
+            "customer": "C-2",
+            "status": {
+              "state": "Draft"
+            }
+          },
+          {
+            "number": 9,
+            "customer": "C-2",
+            "status": {
+              "state": "Confirmed"
+            }
+          },
+          {
+            "number": 10,
+            "customer": "C-1",
+            "status": {
+              "state": "Draft"
+            }
+          }
+        ]
+      },
+      "external": false
+    },
+    {
+      "command": "confirmOrder",
+      "arguments": [
+        "8"
+      ],
+      "stdout": "{ \"command\": \"confirmOrder\", \"result\": \"failed\", \"failure\": { \"name\": \"NotFound\", \"fields\": { \"id\": 8 } } }\n",
+      "exit": 1,
+      "db": {
+        "Customer": [
+          {
+            "code": "C-1",
+            "name": "Ann"
+          },
+          {
+            "code": "C-2",
+            "name": "Bo"
+          }
+        ],
+        "Order": [
+          {
+            "number": -3,
+            "customer": "C-2",
+            "status": {
+              "state": "Draft"
+            }
+          },
+          {
+            "number": 9,
+            "customer": "C-2",
+            "status": {
+              "state": "Confirmed"
+            }
+          },
+          {
+            "number": 10,
+            "customer": "C-1",
+            "status": {
+              "state": "Draft"
+            }
+          }
+        ]
+      },
+      "external": false
+    },
+    {
+      "command": "hasOrder",
+      "arguments": [
+        "10"
+      ],
+      "stdout": "true\n",
+      "db": {
+        "Customer": [
+          {
+            "code": "C-1",
+            "name": "Ann"
+          },
+          {
+            "code": "C-2",
+            "name": "Bo"
+          }
+        ],
+        "Order": [
+          {
+            "number": -3,
+            "customer": "C-2",
+            "status": {
+              "state": "Draft"
+            }
+          },
+          {
+            "number": 9,
+            "customer": "C-2",
+            "status": {
+              "state": "Confirmed"
+            }
+          },
+          {
+            "number": 10,
+            "customer": "C-1",
+            "status": {
+              "state": "Draft"
+            }
+          }
+        ]
+      },
+      "external": false
+    },
+    {
+      "command": "hasOrder",
+      "arguments": [
+        "12"
+      ],
+      "stdout": "false\n",
+      "db": {
+        "Customer": [
+          {
+            "code": "C-1",
+            "name": "Ann"
+          },
+          {
+            "code": "C-2",
+            "name": "Bo"
+          }
+        ],
+        "Order": [
+          {
+            "number": -3,
+            "customer": "C-2",
+            "status": {
+              "state": "Draft"
+            }
+          },
+          {
+            "number": 9,
+            "customer": "C-2",
+            "status": {
+              "state": "Confirmed"
+            }
+          },
+          {
+            "number": 10,
+            "customer": "C-1",
+            "status": {
+              "state": "Draft"
+            }
+          }
+        ]
+      },
+      "external": false
+    },
+    {
+      "command": "insertTwice",
+      "arguments": [
+        "C-3"
+      ],
+      "stdout": "{ \"command\": \"insertTwice\", \"result\": \"failed\", \"failure\": { \"name\": \"AlreadyStored\", \"fields\": { \"id\": \"C-3\" } } }\n",
+      "exit": 1,
+      "db": {
+        "Customer": [
+          {
+            "code": "C-1",
+            "name": "Ann"
+          },
+          {
+            "code": "C-2",
+            "name": "Bo"
+          }
+        ],
+        "Order": [
+          {
+            "number": -3,
+            "customer": "C-2",
+            "status": {
+              "state": "Draft"
+            }
+          },
+          {
+            "number": 9,
+            "customer": "C-2",
+            "status": {
+              "state": "Confirmed"
+            }
+          },
+          {
+            "number": 10,
+            "customer": "C-1",
+            "status": {
+              "state": "Draft"
+            }
+          }
+        ]
+      },
+      "external": false
+    },
+    {
+      "command": "listOrders",
+      "stdout": "-3 C-2\n9 C-2\n10 C-1\n",
+      "db": {
+        "Customer": [
+          {
+            "code": "C-1",
+            "name": "Ann"
+          },
+          {
+            "code": "C-2",
+            "name": "Bo"
+          }
+        ],
+        "Order": [
+          {
+            "number": -3,
+            "customer": "C-2",
+            "status": {
+              "state": "Draft"
+            }
+          },
+          {
+            "number": 9,
+            "customer": "C-2",
+            "status": {
+              "state": "Confirmed"
+            }
+          },
+          {
+            "number": 10,
+            "customer": "C-1",
+            "status": {
+              "state": "Draft"
+            }
+          }
+        ]
+      },
+      "external": false
+    }
+  ]
+}

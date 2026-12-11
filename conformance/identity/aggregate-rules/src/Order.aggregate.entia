@@ -1,0 +1,4 @@
+aggregate Order {
+    identity number: String
+    customer: Customer
+}

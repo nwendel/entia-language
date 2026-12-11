@@ -1,0 +1,6 @@
+constructor Order.fromText(number: String, customer: Customer) {
+    return Order {
+        number := number
+        customer := customer
+    }
+}

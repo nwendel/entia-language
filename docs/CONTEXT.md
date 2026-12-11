@@ -2207,6 +2207,93 @@ the aggregate is stored (after `get`, after `insert` in the same or an
 enclosing block, a loop over `all`), else `E0286 not-stored`; written as
 `Order/7` when named inside a text.
 
+## Declared identities and `Unidentified` (decided 2026-12-11; I4 built 2026-12-11)
+
+Discussed with Niklas in the thread "Design declared aggregate
+identities" (SPEC §7.33, PLAN I4 to I8).
+
+Decided by Niklas:
+- **Aggregates declare their identity like entities do** (`identity
+  number: String`), and a constructor sets it. `Order/1`, numbered per type
+  by the store, is RavenDB's habit ("this stuff is ravendb based, i am not
+  sure what to think about that"); the identity belongs to the aggregate
+  and each store maps it its own way: a field in FileDb, the document id in
+  RavenDB (`Orders/2026-17`), the primary key in SQL (a compound one a
+  composite key).
+- **Late ids must be possible too**: "i want to have the possibility for
+  entities and aggregates to have late assigned ids (by the db)", and "the
+  db should only assign them when missing", so one aggregate supports
+  both. The time without an identity shows as a type, **`Unidentified<Order>`**
+  (Claude's word; `New<>` was rejected because an order whose constructor
+  set the identity is new as well). A constructor says which it makes:
+
+  ```entia
+  constructor Order.place(quantity: Int) {
+      return Unidentified<Order> {
+          quantity := quantity
+      }
+  }
+
+  constructor Order.import(number: Identity<Order>, quantity: Int) {
+      return Order {
+          number := number
+          quantity := quantity
+      }
+  }
+
+  let unidentified := Order.place(quantity)
+  let order := SqlDb.insert(unidentified)
+  ```
+
+  An `Unidentified<Order>` has every field of `Order` except the identity
+  and takes no actions. Nothing is "upgraded": `insert` is an operation
+  that takes an `Unidentified<Order>` and gives an `Order`, held by a new
+  name.
+- **Stores may differ**: a store that assigns identities declares a second
+  `insert` (`operation SqlDb.insert(unidentified: Unidentified<Aggregate>):
+  Aggregate`), one that cannot declares only the first, and using it with
+  an `Unidentified<Order>` is an ordinary compile error. Operations get to
+  share a name when their parameter types differ, as functions do. The
+  parameter is named `unidentified`, not `draft` (Niklas).
+- **Magic, accepted and to be revisited together with `Identity`** (Niklas
+  2026-12-11: "we keep this magic too, but make a note of it together with
+  the Identity magic that maybe we need to do something here in the
+  language"): `standard` declares `intrinsic type Unidentified<Item:
+  Entity>` and the compiler fills in its fields, "everything of `Item`
+  except the identity", as it fills in `value` of `Identity<Item>`. Both
+  wait for a general way to say such a type in Entia; ideas so far:
+  `Order without number`, `value: identity of Item`.
+
+Claude's proposals, not confirmed by Niklas:
+- The marker `generated identity number: Int` on the field of an aggregate
+  whose constructors may leave the identity to the store (asked twice, no
+  answer; built that way in I5 unless he says otherwise). A generated
+  identity is an `Int`.
+- An identity may be a value of several fields (`value OrderNumber { year:
+  Int  sequence: Int }`), for entities and aggregates (I6). A store only
+  compares identities; a command argument of such a type is reserved.
+- Entities with a generated identity (I7): the appended entity gets it when
+  the store writes the aggregate, so actions and invariants do not read
+  such an identity; `lines[line]` still works.
+- New numbers the program makes itself come from input or from a counter
+  that is an aggregate in plain Entia (`OrderSequence`), safe because a
+  command is all or nothing and holds the store; it needs a field edit from
+  an expression (`last := last + 1`), which actions do not have yet.
+
+**I4 as built (2026-12-11).** An aggregate **may** declare its identity
+(`String`, `Int` or `Date`); one that does not keeps the store-given id of
+S1/S2 until every aggregate declares one (I8), so the two kinds live side
+by side for now. For one that does: `Identity<Order>` and a reference to
+it are the entity identity type of I1/I2 over the field's type (erased to
+the base before Core, so Lean needed no change); `order.number` reads as
+an `Identity<Order>`; `order.id` and `E0286` do not apply; `insert` fails
+with `AlreadyStored` when the store has the identity; `all` is in the
+order of the identities; `db.json` has the type as a list of whole
+aggregates; a type is kept one way, the other is `BrokenDatabase`. The
+host is asked with `Order/number/"A-1"` and `Order/number`, and `save`
+names the field in `identity`. A command without effects writes the
+identity as a literal and still numbers its result's aggregates in `id`.
+
 ## Effects and failing commands (design decided 2026-12-11; K1 built 2026-12-11)
 
 Discussed with Niklas in the thread "Decide how effects behave when

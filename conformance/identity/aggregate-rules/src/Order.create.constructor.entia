@@ -1,0 +1,6 @@
+constructor Order.create(number: Identity<Order>, customer: Customer) {
+    return Order {
+        number := number
+        customer := customer
+    }
+}

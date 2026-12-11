@@ -1,0 +1,5 @@
+command main() {
+    let ann := Customer.create("C-1", "Ann")
+    let order := Order.create(7, "C-1")
+    order.confirm()
+}

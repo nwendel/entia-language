@@ -595,7 +595,8 @@ impl<'a> Checker<'a> {
                 if let Some([one]) = t.args.as_deref()
                     && one.args.is_none()
                     && let Some(declared) = self.declared.get(one.name.text.as_str())
-                    && declared.kind == DeclKind::Entity =>
+                    && (declared.kind == DeclKind::Entity
+                        || self.declared_identity(&one.name.text).is_some()) =>
             {
                 let field = declared.decl.fields.iter().find(|f| f.identity.is_some())?;
                 Some(Ty::Identity {
@@ -622,9 +623,40 @@ impl<'a> Checker<'a> {
                 plain(match kind {
                     DeclKind::Value | DeclKind::Shape => Ty::ValueRef(name.to_string()),
                     DeclKind::Entity => Ty::EntityRef(name.to_string()),
-                    DeclKind::Aggregate => Ty::AggregateRef(name.to_string()),
+                    // A reference holds the identity of its aggregate: the
+                    // declared one (SPEC.md §7.33.2), or the id a store
+                    // gives (SPEC.md §7.28.2).
+                    DeclKind::Aggregate => match self.declared_identity(name) {
+                        Some(field) => Ty::Identity {
+                            entity: name.to_string(),
+                            base: Box::new(self.resolve(&field.ty)?),
+                        },
+                        None => Ty::AggregateRef(name.to_string()),
+                    },
                 })
             }
+        }
+    }
+
+    /// The field an aggregate declares as its identity (SPEC.md §7.33.1);
+    /// `None` for one that leaves its id to the store, and for a name that
+    /// is not an aggregate.
+    pub(crate) fn declared_identity(
+        &self,
+        aggregate: &str,
+    ) -> Option<&'a entia_syntax::ast::Field> {
+        let declared = self.declared.get(aggregate)?;
+        (declared.kind == DeclKind::Aggregate)
+            .then(|| declared.decl.fields.iter().find(|f| f.identity.is_some()))?
+    }
+
+    /// The aggregate whose identity `ty` is: a reference to one, as a
+    /// store takes it (SPEC.md §7.28.2, §7.33.2).
+    pub(crate) fn identity_of_aggregate(&self, ty: &Ty) -> Option<String> {
+        match ty {
+            Ty::AggregateRef(name) => Some(name.clone()),
+            Ty::Identity { entity, .. } if self.is_aggregate(entity) => Some(entity.clone()),
+            _ => None,
         }
     }
 
@@ -2300,7 +2332,7 @@ impl<'a> Checker<'a> {
             // An id is written `Identity<Order>`; a bare `Order` would be a
             // reference (SPEC.md §7.28.2).
             let ty = match ty {
-                Some(Ty::AggregateRef(_)) if param.ty.name.text != "Identity" => {
+                Some(_) if self.is_aggregate(&param.ty.name.text) => {
                     Some(Ty::Aggregate(param.ty.name.text.clone()))
                 }
                 ty => ty,
@@ -3240,7 +3272,8 @@ impl<'a> Checker<'a> {
                         let slot = scope.lets.len();
                         let (stmt, ty) = if self.is_aggregate(&effect.text) {
                             if let Some(Some(written)) = &declared
-                                && *written != Ty::AggregateRef(effect.text.clone())
+                                && self.identity_of_aggregate(written).as_deref()
+                                    != Some(effect.text.as_str())
                             {
                                 let found = format!("`{}`", ty_text(written));
                                 self.type_mismatch(
@@ -4171,7 +4204,16 @@ impl<'a> Checker<'a> {
                 };
                 let decl = self.declared.get(name.as_str())?.decl;
                 let field = decl.fields.iter().find(|f| f.name.text == field.text)?;
-                self.resolve(&field.ty)
+                let ty = self.resolve(&field.ty)?;
+                // An aggregate's identity reads as its `Identity` (SPEC.md
+                // §7.33.2).
+                Some(match (field.identity, of.plain()) {
+                    (Some(_), Ty::Aggregate(_)) => Ty::Identity {
+                        entity: name,
+                        base: Box::new(ty),
+                    },
+                    _ => ty,
+                })
             }
             ValueExprKind::Unary { .. } | ValueExprKind::Binary { .. } => {
                 let (symbol, _, operands) = operator_use(e)?;

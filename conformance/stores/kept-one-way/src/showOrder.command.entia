@@ -1,0 +1,10 @@
+command showOrder(number: Identity<Order>) {
+    uses {
+        Console
+        FileDb
+    }
+
+    let order := FileDb.get(number)
+    let quantity := order.quantity
+    Console.write("{quantity}")
+}

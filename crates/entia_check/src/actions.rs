@@ -1226,6 +1226,16 @@ impl<'b> Body<'b> {
                 "replacing an owned list in a change action is not supported yet; use \
                  `append`, `remove`, `list[key]` or `for each`",
             )),
+            // An identity is set once, by a constructor (SPEC.md §7.33.1).
+            FieldEdit::Assign { field: name, .. } if field.identity.is_some() => {
+                checker.report(reserved(
+                    self.path,
+                    name,
+                    "assign identity",
+                    "changing the identity of an aggregate is not supported; a constructor \
+                     sets it once",
+                ))
+            }
             FieldEdit::Assign { param, .. } => self.assign(checker, field, param),
             FieldEdit::List {
                 field: name,

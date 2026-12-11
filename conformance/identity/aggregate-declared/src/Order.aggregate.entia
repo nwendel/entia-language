@@ -1,0 +1,11 @@
+aggregate Order {
+    identity number: Int
+    customer: Customer
+
+    status: state {
+        Draft {
+        }
+        Confirmed {
+        }
+    }
+}

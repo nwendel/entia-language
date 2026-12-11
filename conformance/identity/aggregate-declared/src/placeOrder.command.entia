@@ -1,0 +1,13 @@
+command placeOrder(number: Identity<Order>, customer: Identity<Customer>) {
+    uses {
+        Console
+        FileDb
+    }
+
+    let buyer := FileDb.get(customer)
+    let order := Order.place(number, buyer.code)
+    FileDb.insert(order)
+    let placed := order.number.value
+    let name := buyer.name
+    defer Console.write("placed {placed} for {name}")
+}

@@ -478,6 +478,27 @@ impl<'a> Checker<'a> {
                 .declared
                 .get(type_name)
                 .is_some_and(|d| d.kind == DeclKind::Aggregate);
+            // A reference to an aggregate that declares its identity holds
+            // that identity (SPEC.md §7.33.2); a let does not give it here.
+            if is_aggregate
+                && aggregate == Some(type_name)
+                && self.declared_identity(type_name).is_some()
+            {
+                self.report(
+                    Diagnostic::new(
+                        Code::NotYetSupported,
+                        path,
+                        literal.span,
+                        format!(
+                            "`{type_name}` declares its identity; a command without effects \
+                             does not pass an aggregate as a reference to it yet: write the \
+                             identity"
+                        ),
+                    )
+                    .with_found("a let as a reference to an aggregate with an identity"),
+                );
+                return;
+            }
             if (aggregate.is_some() || !is_aggregate)
                 && (aggregate != Some(type_name) || expected.args.is_some())
                 && self.known_type(expected)
@@ -492,6 +513,17 @@ impl<'a> Checker<'a> {
             && let Some(entity) = argument().and_then(|e| self.line_decl(&e.name.text))
             && let Some(field) = entity.fields.iter().find(|f| f.identity.is_some())
         {
+            let ty = field.ty.clone();
+            return self.literal(path, command, literal, &ty, lets);
+        }
+        // So is the identity of an aggregate that declares one, also where
+        // a reference to it is expected (SPEC.md §7.33.2).
+        let keyed = match type_name {
+            "Identity" => argument().and_then(|a| self.declared_identity(&a.name.text)),
+            name if expected.args.is_none() => self.declared_identity(name),
+            _ => None,
+        };
+        if let Some(field) = keyed {
             let ty = field.ty.clone();
             return self.literal(path, command, literal, &ty, lets);
         }

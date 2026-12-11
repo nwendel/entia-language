@@ -1,0 +1,20 @@
+command misuse(code: Identity<Customer>, text: String) {
+    uses {
+        Console
+        FileDb
+    }
+
+    let order := Order.create("A-1", code)
+    let id := order.id
+    let plain: String := order.number
+    let mixed: Identity<Customer> := order.number
+    let number := order.number
+    Console.write("{number}")
+    let same := order.number = "A-1"
+    let other := order.number = code
+    let found := FileDb.get(text)
+    let made := Order.create(text, code)
+    let kept := FileDb.get(order.customer)
+    let name := kept.code.value
+    Console.write("{name} {same}")
+}

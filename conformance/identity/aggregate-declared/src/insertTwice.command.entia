@@ -1,0 +1,9 @@
+command insertTwice(code: Identity<Customer>) {
+    uses {
+        FileDb
+    }
+
+    let customer := Customer.create(code, "Twice")
+    FileDb.insert(customer)
+    FileDb.insert(customer)
+}

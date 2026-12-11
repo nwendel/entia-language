@@ -1,0 +1,85 @@
+{
+  "milestone": "I4",
+  "spec": [
+    "7.33.1",
+    "7.33.2",
+    "7.33.3",
+    "7.33.7"
+  ],
+  "description": "An aggregate has at most one identity, of type String, Int or Date (E0233). A constructor sets it from an `Identity<Order>`, not from its base (E0226), and an action does not change it (E0900). In a command the identity follows the rules of every identity: it is not a `String`, not named inside a text, not mixed with the identity of another aggregate, and a `String` does not become one (E0226); an aggregate that declares its identity has no `id` of a store (E0224). A command without effects does not pass a let as a reference to such an aggregate (E0900).",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0233",
+      "file": "Bad.aggregate.entia",
+      "line": 2,
+      "column": 5
+    },
+    {
+      "code": "E0226",
+      "file": "Order.fromText.constructor.entia",
+      "line": 3,
+      "column": 19
+    },
+    {
+      "code": "E0900",
+      "file": "Order.renumber.action.entia",
+      "line": 2,
+      "column": 5
+    },
+    {
+      "code": "E0233",
+      "file": "Two.aggregate.entia",
+      "line": 3,
+      "column": 5
+    },
+    {
+      "code": "E0224",
+      "file": "misuse.command.entia",
+      "line": 8,
+      "column": 21
+    },
+    {
+      "code": "E0226",
+      "file": "misuse.command.entia",
+      "line": 9,
+      "column": 26
+    },
+    {
+      "code": "E0226",
+      "file": "misuse.command.entia",
+      "line": 10,
+      "column": 38
+    },
+    {
+      "code": "E0226",
+      "file": "misuse.command.entia",
+      "line": 12,
+      "column": 21
+    },
+    {
+      "code": "E0226",
+      "file": "misuse.command.entia",
+      "line": 14,
+      "column": 33
+    },
+    {
+      "code": "E0226",
+      "file": "misuse.command.entia",
+      "line": 15,
+      "column": 29
+    },
+    {
+      "code": "E0226",
+      "file": "misuse.command.entia",
+      "line": 16,
+      "column": 30
+    },
+    {
+      "code": "E0900",
+      "file": "old.command.entia",
+      "line": 4,
+      "column": 39
+    }
+  ]
+}

@@ -397,7 +397,7 @@ pub(crate) fn ty(declared: &Declared<'_>, t: &TypeRef) -> Ty {
             if let Some([arg]) = t.args.as_deref()
                 && let Some((_, entity)) = declared
                     .get(arg.name.text.as_str())
-                    .filter(|(_, d)| d.kind == DeclKind::Entity)
+                    .filter(|(_, d)| matches!(d.kind, DeclKind::Entity | DeclKind::Aggregate))
                 && let Some(field) = entity.fields.iter().find(|f| f.identity.is_some()) =>
         {
             ty(declared, &field.ty)
@@ -414,7 +414,14 @@ pub(crate) fn ty(declared: &Declared<'_>, t: &TypeRef) -> Ty {
             Some((DeclKind::Value, d)) if !d.cases.is_empty() => Ty::Choice(name.to_string()),
             Some((DeclKind::Value | DeclKind::Shape, _)) => Ty::ValueRef(name.to_string()),
             Some((DeclKind::Entity, _)) => Ty::EntityRef(name.to_string()),
-            Some((DeclKind::Aggregate, _)) => Ty::AggregateRef(name.to_string()),
+            // A reference holds the identity of its aggregate: the declared
+            // one, as its type (SPEC.md §7.33.2), or the id a store gives.
+            Some((DeclKind::Aggregate, d)) => {
+                match d.fields.iter().find(|f| f.identity.is_some()) {
+                    Some(field) => ty(declared, &field.ty),
+                    None => Ty::AggregateRef(name.to_string()),
+                }
+            }
             None => panic!("unresolved type `{name}` in an accepted program"),
         },
     }

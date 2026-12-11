@@ -1,0 +1,4 @@
+aggregate Two {
+    identity first: String
+    identity second: Int
+}

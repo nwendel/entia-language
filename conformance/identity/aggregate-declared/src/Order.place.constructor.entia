@@ -1,0 +1,7 @@
+constructor Order.place(number: Identity<Order>, customer: Customer) {
+    return Order {
+        number := number
+        customer := customer
+        status: Draft
+    }
+}

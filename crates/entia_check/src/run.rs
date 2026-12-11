@@ -131,6 +131,10 @@ pub struct Create {
 pub struct Aggregate {
     pub name: String,
     pub fields: Vec<Field>,
+    /// The field declared as the aggregate's identity, as an index into
+    /// `fields` (SPEC.md §7.33.1); none when a store gives its id.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub key: Option<usize>,
     pub dims: Vec<Dimension>,
     /// The owned lists, as indices into `fields`.
     pub lists: Vec<usize>,
@@ -860,6 +864,9 @@ pub fn elaborate(files: &[File<'_>]) -> Program {
         program.aggregates.push(Aggregate {
             name: aggregate.name.clone(),
             fields: aggregate.fields.clone(),
+            key: declared
+                .get(aggregate.name.as_str())
+                .and_then(|(_, decl)| decl.fields.iter().position(|f| f.identity.is_some())),
             dims: aggregate.dims.clone(),
             lists,
             creates,

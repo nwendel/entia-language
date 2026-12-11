@@ -97,6 +97,58 @@ impl Gen<'_> {
         self.store_failure(f, function, lets, buf);
     }
 
+    /// The type of the identity an aggregate declares (SPEC.md §7.33.1),
+    /// with the field's index; `None` when a store gives its id.
+    fn key_of(&self, a: usize) -> Option<(usize, Ty)> {
+        let declared = &self.program.aggregates[a];
+        declared.key.map(|k| (k, declared.fields[k].ty.clone()))
+    }
+
+    /// What a store is asked for (SPEC.md §7.33.6) into the buffer in local
+    /// `buf`: `Order/number/` and the identity in local `key` as JSON.
+    fn put_key(&mut self, f: &mut Fb, buf: u32, a: usize, key: u32) {
+        let (k, ty) = self.key_of(a).expect("a declared identity");
+        let declared = &self.program.aggregates[a];
+        let prefix = format!("{}/{}/", declared.name, declared.fields[k].name);
+        self.put(f, buf, &prefix);
+        f.get(buf);
+        f.get(key);
+        f.op(I::Call(self.json_fn(&ty)));
+    }
+
+    /// A failure of a store about the aggregate whose declared identity is
+    /// in local `key`: `NotFound`, `AlreadyStored` (SPEC.md §7.33.4).
+    fn key_failure(
+        &mut self,
+        f: &mut Fb,
+        function: &RunFunction,
+        lets: &[u32],
+        name: &str,
+        a: usize,
+        key: u32,
+    ) {
+        let (_, ty) = self.key_of(a).expect("a declared identity");
+        let buf = f.local(rf(BUF));
+        f.ops([I::Call(rt::BUF_NEW), I::LocalSet(buf)]);
+        self.put(f, buf, &format!("\"name\":\"{name}\",\"fields\":{{\"id\":"));
+        f.get(buf);
+        f.get(key);
+        f.op(I::Call(self.json_fn(&ty)));
+        self.put(f, buf, "}");
+        self.store_failure(f, function, lets, buf);
+    }
+
+    /// Asks the store for the aggregate whose declared identity is in
+    /// local `key`; leaves whether it has one, the cursor on it when so.
+    fn ask_store(&mut self, f: &mut Fb, store: &str, a: usize, key: u32) {
+        let buf = f.local(rf(BUF));
+        f.ops([I::Call(rt::BUF_NEW), I::LocalSet(buf)]);
+        self.put_key(f, buf, a, key);
+        f.get(buf);
+        f.op(I::Call(rt::OUT));
+        f.op(self.store_import(store, StoreImport::Get));
+    }
+
     /// Gives the aggregate in local `value` to the store: its JSON (SPEC.md
     /// §12.4) crosses in memory.
     fn save(&mut self, f: &mut Fb, store: &str, a: usize, value: u32) {
@@ -104,7 +156,11 @@ impl Gen<'_> {
         f.ops([I::Call(rt::BUF_NEW), I::LocalSet(buf)]);
         f.get(buf);
         f.get(value);
-        f.op(I::Call(self.helper_fn(Helper::JsonAggregate(a))));
+        let helper = match self.key_of(a) {
+            Some(_) => Helper::JsonKept(a),
+            None => Helper::JsonAggregate(a),
+        };
+        f.op(I::Call(self.helper_fn(helper)));
         f.get(buf);
         f.op(I::Call(rt::OUT));
         f.op(self.store_import(store, StoreImport::Save));
@@ -199,7 +255,54 @@ impl Gen<'_> {
                 let a = self.aggregate_index(aggregate);
                 let shape = self.aggregates[a].clone();
                 let s = self.store_number(store);
+                let keyed = self.key_of(a);
                 match op {
+                    // An aggregate that declares its identity is kept by
+                    // it (SPEC.md §7.33.4).
+                    StoreOp::Insert if let Some((k, ty)) = &keyed => {
+                        let key = f.local(self.rep(ty));
+                        let found = f.local(ValType::I32);
+                        f.get(lets[*slot]);
+                        f.op(get(shape.ty, shape.field_slot(*k)));
+                        f.set(key);
+                        // A stored aggregate is not inserted again.
+                        f.ops([I::LocalGet(self.stored(*slot)), I::If(BlockType::Empty)]);
+                        self.key_failure(f, function, lets, "AlreadyStored", a, key);
+                        f.op(I::End);
+                        // Nor one whose identity the store has.
+                        self.ask_store(f, store, a, key);
+                        f.ops([I::LocalTee(found), I::If(BlockType::Empty)]);
+                        f.op(self.import(IMPORT_LEAVE));
+                        self.key_failure(f, function, lets, "AlreadyStored", a, key);
+                        f.op(I::End);
+                        f.ops([I::I32Const(1), I::LocalSet(self.stored(*slot))]);
+                        f.ops([I::I32Const(s), I::LocalSet(self.store_of(*slot))]);
+                        self.save(f, store, a, lets[*slot]);
+                    }
+                    StoreOp::Get | StoreOp::Exists if let Some((_, ty)) = &keyed => {
+                        let key = f.local(self.rep(ty));
+                        let found = f.local(ValType::I32);
+                        self.expr(f, function, lets, id.as_ref().expect("an id"));
+                        f.set(key);
+                        self.unless_failed(f, function, lets);
+                        self.ask_store(f, store, a, key);
+                        f.op(I::LocalSet(found));
+                        if *op == StoreOp::Exists {
+                            f.ops([I::LocalGet(found), I::If(BlockType::Empty)]);
+                            f.op(self.import(IMPORT_LEAVE));
+                            f.ops([I::End, I::LocalGet(found)]);
+                            f.set(lets[*slot]);
+                        } else {
+                            f.ops([I::LocalGet(found), I::I32Eqz, I::If(BlockType::Empty)]);
+                            self.key_failure(f, function, lets, "NotFound", a, key);
+                            f.op(I::End);
+                            f.op(I::Call(self.helper_fn(Helper::ReadAggregate(a))));
+                            f.set(lets[*slot]);
+                            f.op(self.import(IMPORT_LEAVE));
+                            f.ops([I::I32Const(1), I::LocalSet(self.stored(*slot))]);
+                            f.ops([I::I32Const(s), I::LocalSet(self.store_of(*slot))]);
+                        }
+                    }
                     StoreOp::Insert => {
                         // A stored aggregate is not inserted again.
                         f.ops([I::LocalGet(self.stored(*slot)), I::If(BlockType::Empty)]);
@@ -259,7 +362,16 @@ impl Gen<'_> {
                         let i = f.local(ValType::I32);
                         let array_ty = self.array_of(rf(shape.ty));
                         let array = f.local(rf(array_ty));
-                        self.name_out(f, aggregate);
+                        // A type that declares its identity is asked for
+                        // with the field (SPEC.md §7.33.6).
+                        let asked = match &keyed {
+                            Some((k, _)) => format!(
+                                "{aggregate}/{}",
+                                self.program.aggregates[a].fields[*k].name
+                            ),
+                            None => aggregate.clone(),
+                        };
+                        self.name_out(f, &asked);
                         f.op(self.store_import(store, StoreImport::All));
                         f.ops([
                             I::LocalTee(n),
@@ -367,7 +479,12 @@ impl Gen<'_> {
         match helper {
             Helper::Read(ty) => self.read(&mut f, ty),
             Helper::ReadAggregate(a) => {
-                f.op(self.import(IMPORT_ID));
+                // The id a store gave; an aggregate that declares its
+                // identity has it among its fields (SPEC.md §7.33.6).
+                match self.key_of(*a) {
+                    Some(_) => f.op(I::I64Const(0)),
+                    None => f.op(self.import(IMPORT_ID)),
+                }
                 self.read_members(&mut f, true, *a);
                 f.op(I::StructNew(self.aggregates[*a].ty));
             }

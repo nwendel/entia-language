@@ -252,6 +252,9 @@ enum Helper {
     Json(Ty),
     Eq(Ty),
     JsonAggregate(usize),
+    /// An aggregate that declares its identity, as a store keeps it: the
+    /// identity's field named in place of an id (SPEC.md §7.33.6).
+    JsonKept(usize),
     /// The dimension `d` of an aggregate (`true`) or an entity, by index.
     JsonDim(bool, usize, usize),
     /// Reads what the host's cursor is on (SPEC.md §7.28.7).
@@ -739,6 +742,11 @@ impl Gen<'_> {
                 vec![buf, rf(self.aggregates[*a].ty)],
                 vec![],
             ),
+            Helper::JsonKept(a) => (
+                format!("kept {}", self.program.aggregates[*a].name),
+                vec![buf, rf(self.aggregates[*a].ty)],
+                vec![],
+            ),
             Helper::JsonDim(aggregate, owner, d) => {
                 let shape = self.shape(*aggregate, *owner);
                 (
@@ -828,6 +836,21 @@ impl Gen<'_> {
                     I::Call(rt::PUT_I64),
                 ]);
                 self.put(&mut f, 0, "\"");
+                self.members(&mut f, true, *a, false);
+                self.put(&mut f, 0, "}");
+                f
+            }
+            Helper::JsonKept(a) => {
+                let mut f = Fb::new(2);
+                let declared = &self.program.aggregates[*a];
+                let key = declared
+                    .key
+                    .expect("an aggregate that declares its identity");
+                let prefix = format!(
+                    "{{\"aggregate\":\"{}\",\"identity\":\"{}\"",
+                    declared.name, declared.fields[key].name
+                );
+                self.put(&mut f, 0, &prefix);
                 self.members(&mut f, true, *a, false);
                 self.put(&mut f, 0, "}");
                 f

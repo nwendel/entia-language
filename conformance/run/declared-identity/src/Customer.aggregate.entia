@@ -1,0 +1,4 @@
+aggregate Customer {
+    identity code: String
+    name: String
+}

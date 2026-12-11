@@ -1,0 +1,13 @@
+command confirmOrder(number: Identity<Order>) {
+    uses {
+        Console
+        FileDb
+    }
+
+    let order := FileDb.get(number)
+    order.confirm()
+    let same := order.number = number
+    let first := order.number = 9
+    let other := order.number = Identity<Order> { value := 10 }
+    Console.write("confirmed: {same} {first} {other}")
+}

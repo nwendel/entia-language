@@ -1,0 +1,8 @@
+command addNote(title: Identity<Note>) {
+    uses {
+        FileDb
+    }
+
+    let note := Note.create(title)
+    FileDb.insert(note)
+}

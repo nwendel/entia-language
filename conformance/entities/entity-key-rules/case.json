@@ -1,9 +1,10 @@
 {
   "milestone": "E5",
   "spec": [
-    "7.14.1"
+    "7.14.1",
+    "7.33.1"
   ],
-  "description": "An entity has exactly one `key` field of type String, Int or Date: missing key (at the name), second key, key of another type, and `key` in an aggregate, a value or a state are E0233.",
+  "description": "An entity has exactly one `identity` field of type String, Int or Date: missing identity (at the name), second identity, identity of another type, and `identity` in a value or a state are E0233. An aggregate may mark one field `identity` (§7.33.1).",
   "verdict": "rejected",
   "diagnostics": [
     {
@@ -29,12 +30,6 @@
       "file": "NoKey.entity.entia",
       "line": 1,
       "column": 8
-    },
-    {
-      "code": "E0233",
-      "file": "Order.aggregate.entia",
-      "line": 2,
-      "column": 5
     },
     {
       "code": "E0233",

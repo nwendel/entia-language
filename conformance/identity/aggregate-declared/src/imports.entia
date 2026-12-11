@@ -1,0 +1,9 @@
+import standard {
+    effect Console
+    effect FileDb
+    operator "="(Item, Item)
+    type Identity
+    type List
+    value Int
+    value String
+}

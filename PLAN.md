@@ -485,6 +485,32 @@ yet; one milestone each:
       is the number, `Identity<Order> { value := n }` and number literals
       make one, no `{id}` in texts; run form `IdValue`/`IdOf`; Lean
       `aggregate_id_apart`.
+- [x] I4 Aggregates declare their identity (Niklas 2026-12-11; SPEC
+      §7.33, CONTEXT "Declared identities and `Unidentified`"): `identity
+      number: String` on an aggregate, set by a constructor from an
+      `Identity<Order>`; stores keep the aggregate by it (`AlreadyStored`
+      on a second one, `all` in identity order, `db.json` a list per
+      type); `order.id` only for an aggregate without one.
+      `conformance/identity/aggregate-declared`, `aggregate-rules`,
+      `stores/kept-one-way`, `run/declared-identity`.
+- [ ] I5 `generated identity` and `Unidentified<Order>` (decided by Niklas
+      2026-12-11 except the word `generated`): a constructor returns
+      `Unidentified<Order> { ... }` without the identity; a store that
+      assigns identities has `insert(unidentified: Unidentified<Aggregate>):
+      Aggregate`; operations share a name per parameter types. FileDb
+      assigns the next number of the type.
+- [ ] I6 Identities that are values of several fields, for entities and
+      aggregates (Claude's proposal).
+- [ ] I7 Generated identities for entities (Claude's proposal).
+- [ ] I8 Every aggregate declares its identity: all examples and
+      conformance cases move over; `Order/1`, `order.id`, `E0286`, the
+      `insert`/`entia.id` imports for store-given ids, and the `id` of a
+      command's result (§12.4) go away.
+- [ ] Open, noted with Niklas 2026-12-11: `Identity<Item>` and
+      `Unidentified<Item>` are filled in by the compiler (accepted magic);
+      the language may need a general way to say "the identity of `Item`"
+      and "`Item` without a field" (`value: identity of Item`, `Order
+      without number`), which would retire both.
 - [x] D1 Creating and deleting move out of actions (decided and built
       2026-12-09; SPEC §7.25, CONTEXT "Constructors", "Deleting is a
       database effect", "Moving entities"). Built: `constructor X.y(...)

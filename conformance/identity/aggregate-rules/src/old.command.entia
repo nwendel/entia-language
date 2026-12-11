@@ -1,0 +1,5 @@
+command old() {
+    let ann := Customer.create("C-1")
+    let first := Order.create("A-1", "C-1")
+    let second := Order.create("A-2", ann)
+}

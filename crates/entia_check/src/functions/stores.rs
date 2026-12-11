@@ -519,7 +519,7 @@ impl<'a> Checker<'a> {
                 };
                 let typed = self.infer(cx, scope, id, false);
                 let aggregate = match &typed.ty {
-                    Some(Ty::AggregateRef(aggregate)) => aggregate.clone(),
+                    Some(ty) if let Some(aggregate) = self.identity_of_aggregate(ty) => aggregate,
                     Some(other) => {
                         self.report(
                             Diagnostic::new(
@@ -545,7 +545,10 @@ impl<'a> Checker<'a> {
                 };
                 // A type written says the same (`let o: Order := ...`).
                 let written = match (&declared, op) {
-                    (Some(Some(Ty::AggregateRef(name))), StoreOp::Get) if *name == aggregate => {
+                    (Some(Some(written)), StoreOp::Get)
+                        if self.identity_of_aggregate(written).as_deref()
+                            == Some(aggregate.as_str()) =>
+                    {
                         None
                     }
                     (Some(Some(Ty::Bool)), StoreOp::Exists) | (None, _) | (Some(None), _) => None,
@@ -604,9 +607,9 @@ impl<'a> Checker<'a> {
                         return (None, None);
                     }
                     Some(None) => return (None, None),
-                    Some(Some(Ty::List(element))) => match element.as_ref() {
-                        Ty::AggregateRef(aggregate) => aggregate.clone(),
-                        _ => {
+                    Some(Some(Ty::List(element))) => match self.identity_of_aggregate(element) {
+                        Some(aggregate) => aggregate,
+                        None => {
                             mismatch(
                                 self,
                                 "a `List` of an aggregate".to_string(),
@@ -653,7 +656,9 @@ impl<'a> Checker<'a> {
         of: &ValueExpr,
         field: &Name,
     ) -> Typed {
-        if field.text == "id" {
+        // An aggregate that declares its identity has no `id` of a store's
+        // (SPEC.md §7.33.3).
+        if field.text == "id" && self.declared_identity(aggregate).is_none() {
             return self.aggregate_id(scope, typed, aggregate, of);
         }
         let Some(declared) = self.declared.get(aggregate) else {
@@ -679,8 +684,18 @@ impl<'a> Checker<'a> {
             }
             return Typed::failed();
         };
+        // The identity reads as an `Identity<Aggregate>`, never as its base
+        // (SPEC.md §7.33.2).
+        let ty = self.resolve(&decl.fields[index].ty);
+        let ty = match decl.fields[index].identity {
+            Some(_) => ty.map(|base| Ty::Identity {
+                entity: aggregate.to_string(),
+                base: Box::new(base),
+            }),
+            None => ty,
+        };
         Typed {
-            ty: self.resolve(&decl.fields[index].ty),
+            ty,
             expr: typed.expr.map(|of| Expr::AggregateField {
                 of: Box::new(of),
                 aggregate: aggregate.to_string(),

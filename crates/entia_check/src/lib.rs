@@ -685,9 +685,12 @@ impl<'a> Checker<'a> {
             .is_some_and(|d| d.kind == DeclKind::Shape)
     }
 
-    /// `identity` marks the one identity field of an entity (SPEC.md §7.14.1).
+    /// `identity` marks the one identity field of an entity, which must
+    /// have one (SPEC.md §7.14.1), or of an aggregate, which may (SPEC.md
+    /// §7.33.1).
     fn keys(&mut self, path: &str, decl: &Decl) {
         let line = decl.kind == DeclKind::Entity;
+        let keyed = line || decl.kind == DeclKind::Aggregate;
         let state_fields = decl
             .dimensions
             .iter()
@@ -699,7 +702,7 @@ impl<'a> Checker<'a> {
             .iter()
             .filter(|f| f.identity.is_some())
             .collect();
-        if !line {
+        if !keyed {
             misplaced.extend(keys.iter().filter_map(|f| f.identity));
         }
         for at in misplaced {
@@ -707,14 +710,16 @@ impl<'a> Checker<'a> {
                 Code::InvalidKey,
                 path,
                 at,
-                "`identity` marks the identity of an entity: a field declared directly in an `entity`",
+                "`identity` marks the identity of an entity or an aggregate: a field declared \
+                 directly in an `entity` or an `aggregate`",
             ));
         }
-        if !line {
+        if !keyed {
             return;
         }
+        let what = if line { "entity" } else { "aggregate" };
         let Some(first) = keys.first() else {
-            if let (Some(name), false) = (&decl.name, decl.has_broken_members) {
+            if line && let (Some(name), false) = (&decl.name, decl.has_broken_members) {
                 self.report(Diagnostic::new(
                     Code::InvalidKey,
                     path,
@@ -736,7 +741,7 @@ impl<'a> Checker<'a> {
                         Code::InvalidKey,
                         path,
                         at,
-                        "an entity has exactly one identity",
+                        format!("an {what} has exactly one identity"),
                     )
                     .with_related(
                         path,

@@ -1,0 +1,5 @@
+constructor Customer.create(code: Identity<Customer>) {
+    return Customer {
+        code := code
+    }
+}

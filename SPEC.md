@@ -1007,9 +1007,9 @@ exactly one field marked `identity`, written in front of the field
 (`identity lineId: String`), of type `String`, `Int` or `Date`; identities
 are unique within one list (§7.15.1). A missing identity (at the entity's
 name), a second one (at the second `identity`, with the first in
-`related`), an identity of another type, and `identity` on a field of an
-aggregate, of a value or of a state are `E0233 invalid-key`, at `identity`
-unless stated. (Before A1 the marker was `key`, written after the type.) A value is immutable: a
+`related`), an identity of another type, and `identity` on a field of a
+value or of a state are `E0233 invalid-key`, at `identity`
+unless stated. An aggregate may mark one field `identity` too (§7.33, I4). (Before A1 the marker was `key`, written after the type.) A value is immutable: a
 state dimension in a `value` is `E0239 state-in-value`, at the dimension's
 name. An entity lives only inside its aggregate. Its type may only be the
 element type of a `List` field declared directly in an aggregate, called an
@@ -1235,7 +1235,10 @@ for each entity. A general way to say it in Entia (an open idea:
 `value: identity of Item`) waits for a second use.
 
 **Aggregate ids behave the same (I3, Niklas 2026-12-11: "i want
-aggregates and entity ids to behave the same way").** `Identity<A>` of an
+aggregates and entity ids to behave the same way").** An aggregate that
+declares its identity (§7.33, I4) has an `Identity<A>` exactly as an entity
+has, over the type of its identity field. For one that does not,
+`Identity<A>` of an
 aggregate `A` is the id a store gives it (§7.28.2). Every rule above holds
 for it, with an `Int` as what it holds: `id.value` is its number (the `1`
 of `Order/1`); `Identity<Order> { value := n }` and a literal number where
@@ -2977,7 +2980,9 @@ with effects (§7.26.4), which no longer reserves them:
   replaces the aggregate in `x`. When it fails, the command fails with the
   action's failure (§7.26.6).
 - `x.field` reads a field of the aggregate (not a dimension, `E0224`).
-- `x.id` (S2) is the id of the aggregate in `x`, an `Identity<Aggregate>`.
+- `x.id` (S2) is the id of the aggregate in `x`, an `Identity<Aggregate>`,
+  for an aggregate that does not declare its identity (one that does has
+  it as a field, §7.33.3).
   The aggregate must be **stored** at that point: `x` was given by `get`,
   or an `insert(x)` came before it in the same block or a block around it,
   or `x` is the name of a `for each` over a list of aggregates (which only
@@ -3004,7 +3009,8 @@ result only as the whole value of a `let`, `var` or assignment):
 - `FileDb.insert(x)`: `x` is a let holding an aggregate (`E0226`
   otherwise). The aggregate gets the next id of its type in the store, one
   more than the highest number that type has there, and is put into the
-  store. From then on `x` is **stored**.
+  store. From then on `x` is **stored**. (An aggregate that declares its
+  identity is kept by it instead, §7.33.4.)
 - `FileDb.get(id)`: the aggregate with that id. When the store has none,
   the command fails with `NotFound { id }`. The let is stored.
 - `FileDb.exists(id)`: whether the store has an aggregate with that id.
@@ -3612,6 +3618,146 @@ open in CONTEXT); keeping deferred calls when the host stops between the
 commit and them, and running one again (at least once); operations and
 effects written in Entia.
 
+7.33 **Declared identities of aggregates (decided 2026-12-11, I4).** An
+aggregate declares its identity the way an entity does, and a store keeps
+it by that identity; the store does not make one up. Decided by Niklas,
+2026-12-11, in the thread "Design declared aggregate identities":
+aggregates and entities behave alike; `Order/1`, numbered by the store per
+type, is a habit of one database (RavenDB) and not a thing of the
+language; the identity belongs to the aggregate and each store maps it its
+own way (a field in `FileDb`, the document id in RavenDB, the primary key
+in SQL). The rest are Claude's choices.
+
+```entia
+// sales/Order.aggregate.entia
+aggregate Order {
+    identity number: String
+    quantity: Int
+
+    status: state {
+        Draft {
+        }
+        Confirmed {
+        }
+    }
+}
+
+// sales/Order.place.constructor.entia
+constructor Order.place(number: Identity<Order>, quantity: Int) {
+    return Order {
+        number := number
+        quantity := quantity
+        status: Draft
+    }
+}
+
+// sales/placeOrder.command.entia
+command placeOrder(number: Identity<Order>, quantity: Int) {
+    uses {
+        FileDb
+    }
+
+    let order := Order.place(number, quantity)
+    FileDb.insert(order)
+}
+```
+
+7.33.1 **Declaring.** One field declared directly in an aggregate may be
+marked `identity`, written in front of it as for an entity (§7.14.1), of
+type `String`, `Int` or `Date`. A second one (at the second `identity`,
+with the first in `related`) and one of another type are `E0233
+invalid-key`, at `identity`. A constructor sets it like every field
+(§7.25.1), from a parameter of type `Identity<Aggregate>` (a parameter of
+its base is `E0226`, §7.14.9). An action does not change it: `number :=
+p` in a change action is `E0900`, construct `assign identity`.
+
+In I4 an aggregate may still leave the identity out; a store then gives it
+an id as §7.28 says (`Order/1`, `x.id`). That goes away when every
+aggregate declares its identity (PLAN, I8): until then the two kinds live
+side by side, and the rules below are for an aggregate that declares its
+identity.
+
+7.33.2 **`Identity<Aggregate>`.** `Identity<A>` of an aggregate `A` that
+declares its identity is the type of that identity, with every rule of
+§7.14.9 as for an entity: a value with one field, `value`, of the type of
+the identity field (its base); made from the aggregate's identity field
+(`order.number` in a command with effects reads as an `Identity<Order>`),
+written as `Identity<Order> { value := text }`, from a literal of the base
+where one is expected, or from a command's argument (§7.26.6), which is
+read as the base (the text as it is for a `String`), one that is not
+being a `BrokenInvariant` with `invariant` `"Identity"`; never a value of
+its base and never named inside a text; compared only with an identity of
+the same aggregate or a literal. A **reference** to the aggregate (a field,
+or a parameter of a constructor or an action, of type `A`, §4.2) holds an
+`Identity<A>`. When the program runs, an identity is its base (§7.14.9):
+Core and the run form have the base where a reference or an
+`Identity<A>` stands.
+
+7.33.3 **In a command with effects** (§7.28.2), the identity is a field
+like the others: `x.number`. The aggregate has it from the moment the
+constructor made it, so nothing asks whether `x` is stored. `x.id` names a
+field called `id` or is `E0224 unknown-field`; `E0286` does not arise.
+
+7.33.4 **Stores.** The operations of §7.28.3 keep the aggregate by its
+identity:
+
+- `FileDb.insert(x)` puts `x` into the store. When the store has an
+  aggregate of that type with the same identity, or `x` is stored already,
+  the command fails with `AlreadyStored { id }`, `id` being the identity.
+- `FileDb.get(id)` and `FileDb.exists(id)` take an `Identity<A>`; a
+  missing one fails `get` with `NotFound { id }`.
+- `FileDb.all()` gives the aggregates in the order of their identities:
+  an `Int` by its size, a `String` or a `Date` by its bytes (UTF-8).
+
+In a failure `id` is the identity as JSON: `{ "name": "NotFound",
+"fields": { "id": "A-1001" } }`.
+
+7.33.5 **The file.** In `db.json` (§7.28.6) a type that declares its
+identity is a **list** of its aggregates, each written whole with the
+identity among its fields, in the order of §7.33.4:
+
+```json
+{
+  "Order": [
+    {
+      "number": "A-1001",
+      "quantity": 3,
+      "status": {
+        "state": "Draft"
+      }
+    }
+  ]
+}
+```
+
+A type is kept one way. A type the file has as an object of ids (§7.28.6)
+while the program declares its identity, or as a list while the program
+leaves its id to the store, fails the command that uses it with
+`BrokenDatabase`; a type without aggregates is kept either way. Two
+aggregates of one type with the same identity in a file written by hand
+are not told apart: `get` gives the first.
+
+7.33.6 **Running.** The imports of §7.28.7 are the same. For a type that
+declares its identity the module names the identity's field: `get` is
+given `Order/number/` and the identity as JSON (`Order/number/"A-1001"`,
+`Item/id/7`), `all` is given `Order/number`, and the JSON given to `save`
+has the member `identity` with the field's name in place of `id`
+(`{"aggregate":"Order","identity":"number","number":"A-1001",...}`).
+`insert` and `entia.id` are not called for it.
+
+7.33.7 **A command without effects** (§7.16) creates such an aggregate
+with a literal for its identity (`Order.create("A-1", 3)`), and a
+reference to one is written as a literal of the identity too. Giving a
+let where a reference to an aggregate that declares its identity is
+expected is `E0900`, construct `a let as a reference to an aggregate with
+an identity`. Its result (§12.4) still numbers the aggregates of the run
+in `id` (`Order/1`), beside the identity among the fields, until I8.
+
+7.33.8 **Not yet.** An identity the store assigns when the constructor
+leaves it out (`generated identity`, `Unidentified<Order>`; decided, PLAN
+I5); identities that are values of several fields (I6); the same for
+entities (I7); every aggregate declaring its identity (I8).
+
 ## 8. Formatting
 
 8.1 `entia format [<path>...]` rewrites each `.entia` file (directories are
@@ -3875,7 +4021,7 @@ usage or I/O errors.
 | E0230 | argument-count | 7.13.2 | E4 |
 | E0231 | recursive-action | 7.13.4 | E4 |
 | E0232 | misplaced-entity | 7.14.1 | E5 |
-| E0233 | invalid-key | 7.14.1 | E5 |
+| E0233 | invalid-key | 7.14.1, 7.33.1 | E5 |
 | E0234 | several-entities-addressed | 7.14.3 | E5 |
 | E0235 | not-allowed-in-for-each | 7.14.4 | E5 |
 | E0236 | reserved-failure-name | — | retired 2026-12-11 (A1) |

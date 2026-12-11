@@ -1,7 +1,7 @@
 import Entia.Core.Syntax
 
 /-!
-# `Identity<Entity>` is a type of its own (SPEC.md §7.14.9, I1, I2, I3)
+# `Identity<Entity>` is a type of its own (SPEC.md §7.14.9, §7.33.2, I1 to I4)
 
 The checker knows more types than Core: a refinement (§7.23) and the
 identity of an entity (§7.14.9) are types of their own over a **base**,
@@ -25,7 +25,11 @@ facts it gives:
 * since I3 the id of an aggregate follows the same rules: it is the Core type
   `aggregateRef`, which fits nothing but itself, so it is never its number
   or a `String` (`aggregate_id_apart`); `id.value` and making one from a
-  number are explicit conversions in the run form.
+  number are explicit conversions in the run form;
+* since I4 an aggregate may declare its identity (§7.33): its
+  `Identity<A>`, and a reference to it, are then `.identity a base` like an
+  entity's, so every fact above holds for it as stated (`entity` is any
+  name), and it is its base when the program runs (`value_erases`).
 
 TRUSTED DEFINITIONS: `STy`, `erase`, `Fits`. They are §7.23.3 and §7.14.9;
 review them like spec text. The obligations a narrowing to a refinement
