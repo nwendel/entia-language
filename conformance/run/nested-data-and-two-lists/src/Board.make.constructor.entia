@@ -1,4 +1,5 @@
 constructor Board.make(
+    key: Identity<Board>,
     tree: Tree,
     maybe: List<Option<Int>>,
     words: List<Option<String>>,
@@ -11,6 +12,7 @@ constructor Board.make(
     notes: List<Note>
 ) {
     return Board {
+        key := key
         tree := tree
         maybe := maybe
         words := words

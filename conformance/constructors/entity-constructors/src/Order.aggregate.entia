@@ -1,4 +1,5 @@
 aggregate Order {
+    identity key: String
     number: String
     lines: List<OrderLine>
 }

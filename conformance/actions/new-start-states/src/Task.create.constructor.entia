@@ -1,5 +1,6 @@
-constructor Task.create() {
+constructor Task.create(key: Identity<Task>) {
     return Task {
+        key := key
         lifecycle: Draft
     }
 }

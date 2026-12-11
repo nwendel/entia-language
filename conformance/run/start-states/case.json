@@ -17,6 +17,7 @@
           {
             "aggregate": "Door",
             "id": "Door/1",
+            "key": "door1",
             "name": "a",
             "lock": {
               "state": "Open"
@@ -31,6 +32,7 @@
           {
             "aggregate": "Door",
             "id": "Door/2",
+            "key": "door2",
             "name": "b",
             "lock": {
               "state": "Locked"

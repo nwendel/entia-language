@@ -1,3 +1,3 @@
 command demo() {
-    let stock := Stock.open(3)
+    let stock := Stock.open("stock1", 3)
 }

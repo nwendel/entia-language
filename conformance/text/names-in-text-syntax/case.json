@@ -1,14 +1,48 @@
 {
   "milestone": "U3",
-  "spec": ["7.30.1", "7.30.5", "2.5"],
+  "spec": [
+    "7.30.1",
+    "7.30.5",
+    "2.5"
+  ],
   "description": "A `{` in a text starts a name and nothing else: a `{` alone, `{}`, an expression, spaces around the name and a name that starts with a capital are `E0006 invalid-name-in-text` at the `{`. A name inside a text given to a constructor in a command without effects is reserved (`E0900`, construct `name in a text`).",
   "verdict": "rejected",
   "diagnostics": [
-    { "code": "E0900", "file": "sales/demo.command.entia", "line": 2, "column": 34 },
-    { "code": "E0006", "file": "empty.function.Int.entia", "line": 2, "column": 21 },
-    { "code": "E0006", "file": "expression.function.Int.entia", "line": 2, "column": 17 },
-    { "code": "E0006", "file": "open.function.Int.entia", "line": 2, "column": 21 },
-    { "code": "E0006", "file": "spaced.function.Int.entia", "line": 2, "column": 20 },
-    { "code": "E0006", "file": "upper.function.Int.entia", "line": 2, "column": 18 }
+    {
+      "code": "E0006",
+      "file": "empty.function.Int.entia",
+      "line": 2,
+      "column": 21
+    },
+    {
+      "code": "E0006",
+      "file": "expression.function.Int.entia",
+      "line": 2,
+      "column": 17
+    },
+    {
+      "code": "E0006",
+      "file": "open.function.Int.entia",
+      "line": 2,
+      "column": 21
+    },
+    {
+      "code": "E0900",
+      "file": "sales/demo.command.entia",
+      "line": 2,
+      "column": 47
+    },
+    {
+      "code": "E0006",
+      "file": "spaced.function.Int.entia",
+      "line": 2,
+      "column": 20
+    },
+    {
+      "code": "E0006",
+      "file": "upper.function.Int.entia",
+      "line": 2,
+      "column": 18
+    }
   ]
 }

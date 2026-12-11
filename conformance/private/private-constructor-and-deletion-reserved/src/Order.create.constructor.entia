@@ -1,5 +1,6 @@
-constructor Order.create(note: String) {
+constructor Order.create(key: Identity<Order>, note: String) {
     return Order {
+        key := key
         note := note
         stopFulfillment(note)
         lifecycle: Placed

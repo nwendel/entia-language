@@ -10,78 +10,14 @@
     {
       "code": "E0300",
       "file": "Order.aggregate.entia",
-      "line": 7,
-      "column": 9,
-      "path": [
-        {
-          "action": "Order.confirm",
-          "moves": [
-            {
-              "dimension": "lifecycle",
-              "from": "Draft",
-              "to": "Confirmed"
-            }
-          ]
-        },
-        {
-          "action": "Order.capture",
-          "moves": [
-            {
-              "dimension": "payment",
-              "from": "Unpaid",
-              "to": "Captured"
-            }
-          ]
-        },
-        {
-          "action": "Order.cancel",
-          "moves": [
-            {
-              "dimension": "lifecycle",
-              "from": "Confirmed",
-              "to": "Cancelled"
-            }
-          ]
-        }
-      ]
+      "line": 8,
+      "column": 9
     },
     {
       "code": "E0300",
       "file": "Order.aggregate.entia",
-      "line": 9,
-      "column": 9,
-      "path": [
-        {
-          "action": "Order.confirm",
-          "moves": [
-            {
-              "dimension": "lifecycle",
-              "from": "Draft",
-              "to": "Confirmed"
-            }
-          ]
-        },
-        {
-          "action": "Order.capture",
-          "moves": [
-            {
-              "dimension": "payment",
-              "from": "Unpaid",
-              "to": "Captured"
-            }
-          ]
-        },
-        {
-          "action": "Order.cancel",
-          "moves": [
-            {
-              "dimension": "lifecycle",
-              "from": "Confirmed",
-              "to": "Cancelled"
-            }
-          ]
-        }
-      ]
+      "line": 10,
+      "column": 9
     }
   ]
 }

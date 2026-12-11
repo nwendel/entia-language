@@ -1,4 +1,5 @@
 aggregate Door {
+    identity key: String
     name: String
 
     lock: state {

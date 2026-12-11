@@ -8,12 +8,6 @@
   "diagnostics": [
     {
       "code": "E0207",
-      "file": "Task.finish.action.entia",
-      "line": 3,
-      "column": 17
-    },
-    {
-      "code": "E0207",
       "file": "Task.approve.action.entia",
       "line": 3,
       "column": 18
@@ -23,6 +17,12 @@
       "file": "Task.approve.action.entia",
       "line": 3,
       "column": 40
+    },
+    {
+      "code": "E0207",
+      "file": "Task.finish.action.entia",
+      "line": 3,
+      "column": 17
     }
   ]
 }

@@ -1,4 +1,5 @@
 aggregate Cart {
+    identity key: String
     customer: Customer
     due: Option<Date>
     limit: Option<Int>

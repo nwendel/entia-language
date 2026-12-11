@@ -1,5 +1,5 @@
 command shipOrder() {
-    let order := Order.create(
+    let order := Order.create("order1", 
         "A-1001",
         [OrderLine.create("L1", 3), OrderLine.create("L2", 1)],
         ["web"],

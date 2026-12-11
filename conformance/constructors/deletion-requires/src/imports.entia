@@ -1,4 +1,5 @@
 import standard {
-    operator "not"(Bool)
+    type Identity
     value String
+    operator "not"(Bool)
 }

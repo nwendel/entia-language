@@ -8,17 +8,16 @@
   "verdict": "rejected",
   "diagnostics": [
     {
-      "code": "E0300",
-      "file": "Task.aggregate.entia",
-      "line": 4,
-      "column": 9,
-      "path": []
-    },
-    {
       "code": "W0301",
       "file": "Task.aggregate.entia",
-      "line": 2,
+      "line": 3,
       "column": 33
+    },
+    {
+      "code": "E0300",
+      "file": "Task.aggregate.entia",
+      "line": 5,
+      "column": 9
     }
   ]
 }

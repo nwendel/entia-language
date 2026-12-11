@@ -1,1 +1,3 @@
-aggregate Empty {}
+aggregate Empty {
+    identity key: String
+}

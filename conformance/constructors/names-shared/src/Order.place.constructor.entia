@@ -1,5 +1,6 @@
-constructor Order.place(number: String) {
+constructor Order.place(key: Identity<Order>, number: String) {
     return Order {
+        key := key
         number := number
         lifecycle: Draft
     }

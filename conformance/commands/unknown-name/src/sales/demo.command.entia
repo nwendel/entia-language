@@ -1,7 +1,7 @@
 command demo() {
     ordr.place("2026-11-30")
-    let order := Order.create("A", none, [])
+    let order := Order.create("order1", "A", none, [])
     oder.place("2026-11-30")
-    order.assign(ann)
-    let ann := Customer.register("Ann")
+    order.assign("customer1")
+    let ann := Customer.register("customer1", "Ann")
 }

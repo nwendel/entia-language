@@ -16,7 +16,7 @@
     {
       "code": "E0100",
       "file": "Order.create.constructor.entia",
-      "line": 3,
+      "line": 4,
       "column": 15
     },
     {
@@ -41,7 +41,7 @@
       "code": "E0100",
       "file": "demo.command.entia",
       "line": 4,
-      "column": 48
+      "column": 58
     }
   ]
 }

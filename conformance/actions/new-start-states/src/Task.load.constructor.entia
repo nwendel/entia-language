@@ -1,5 +1,6 @@
-constructor Task.load() {
+constructor Task.load(key: Identity<Task>) {
     return Task {
+        key := key
         lifecycle: Open
     }
 }

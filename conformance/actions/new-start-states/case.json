@@ -12,29 +12,8 @@
     {
       "code": "E0300",
       "file": "Task.aggregate.entia",
-      "line": 5,
-      "column": 9,
-      "path": [
-        {
-          "action": "Task.load",
-          "moves": [
-            {
-              "dimension": "lifecycle",
-              "to": "Open"
-            }
-          ]
-        },
-        {
-          "action": "Task.finish",
-          "moves": [
-            {
-              "dimension": "lifecycle",
-              "from": "Open",
-              "to": "Done"
-            }
-          ]
-        }
-      ]
+      "line": 6,
+      "column": 9
     }
   ]
 }

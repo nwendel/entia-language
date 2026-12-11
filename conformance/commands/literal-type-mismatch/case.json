@@ -3,44 +3,38 @@
   "spec": [
     "7.16.3"
   ],
-  "description": "Each literal fits its parameter's type.",
+  "description": "Each literal fits its parameter's type. (A reference to an aggregate is a literal of its identity since I8, so a reference of the wrong aggregate is not told apart here.)",
   "verdict": "rejected",
   "diagnostics": [
     {
       "code": "E0226",
       "file": "sales/demo.command.entia",
       "line": 2,
-      "column": 34
+      "column": 47
     },
     {
       "code": "E0226",
       "file": "sales/demo.command.entia",
       "line": 3,
-      "column": 31
+      "column": 41
     },
     {
       "code": "E0226",
       "file": "sales/demo.command.entia",
       "line": 3,
-      "column": 37
+      "column": 55
     },
     {
       "code": "E0226",
       "file": "sales/demo.command.entia",
       "line": 3,
-      "column": 45
+      "column": 75
     },
     {
       "code": "E0226",
       "file": "sales/demo.command.entia",
       "line": 3,
-      "column": 65
-    },
-    {
-      "code": "E0226",
-      "file": "sales/demo.command.entia",
-      "line": 3,
-      "column": 68
+      "column": 78
     },
     {
       "code": "E0226",
@@ -94,19 +88,7 @@
       "code": "E0226",
       "file": "sales/demo.command.entia",
       "line": 5,
-      "column": 34
-    },
-    {
-      "code": "E0226",
-      "file": "sales/demo.command.entia",
-      "line": 5,
-      "column": 40
-    },
-    {
-      "code": "E0226",
-      "file": "sales/demo.command.entia",
-      "line": 6,
-      "column": 18
+      "column": 48
     },
     {
       "code": "E0226",

@@ -1,2 +1,2 @@
-constructor Order.open() when payment is Paid {
+constructor Order.open(key: Identity<Order>) when payment is Paid {
 }

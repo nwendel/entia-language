@@ -1,5 +1,6 @@
-constructor Ticket.open(title: String) {
+constructor Ticket.open(key: Identity<Ticket>, title: String) {
     return Ticket {
+        key := key
         title := title
         phase: Draft
     }

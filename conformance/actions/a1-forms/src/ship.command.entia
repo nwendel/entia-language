@@ -1,5 +1,5 @@
 command ship() {
-    let order := Order.create("A-1", none, [OrderLine.create("L1", 2), OrderLine.create("L2", 1)])
+    let order := Order.create("order1", "A-1", none, [OrderLine.create("L1", 2), OrderLine.create("L2", 1)])
     order.confirm()
     order.pick("L1")
     order.removeLine("L2")

@@ -1,6 +1,6 @@
 command decide() {
-    let ann := Customer.register("Ann", true)
-    let cart := Cart.open(ann, none, none, none, [], [], [], [], [Item.create(1, Money { amount := 1, currency := "EUR" }, none)])
+    let ann := Customer.register("customer1", "Ann", true)
+    let cart := Cart.open("cart1", "customer1", none, none, none, [], [], [], [], [Item.create(1, Money { amount := 1, currency := "EUR" }, none)])
     cart.review("Eve", "2026-11-30T12:00:00Z")
     cart.decide("first")
     cart.reopen()
@@ -9,5 +9,5 @@ command decide() {
     cart.decide("second")
     cart.close()
     cart.discard()
-    let other := Cart.open(ann, none, none, none, [], [], [], [], [])
+    let other := Cart.open("cart2", "customer1", none, none, none, [], [], [], [], [])
 }

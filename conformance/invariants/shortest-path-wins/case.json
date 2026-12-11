@@ -9,30 +9,8 @@
     {
       "code": "E0300",
       "file": "Ticket.aggregate.entia",
-      "line": 5,
-      "column": 9,
-      "path": [
-        {
-          "action": "Ticket.triage",
-          "moves": [
-            {
-              "dimension": "stage",
-              "from": "New",
-              "to": "Triaged"
-            }
-          ]
-        },
-        {
-          "action": "Ticket.close",
-          "moves": [
-            {
-              "dimension": "stage",
-              "from": "Triaged",
-              "to": "Closed"
-            }
-          ]
-        }
-      ]
+      "line": 6,
+      "column": 9
     }
   ]
 }

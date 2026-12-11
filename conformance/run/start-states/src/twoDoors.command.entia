@@ -1,4 +1,4 @@
 command twoDoors() {
-    let a := Door.build("a")
-    let b := Door.buildArmed("b", "77")
+    let a := Door.build("door1", "a")
+    let b := Door.buildArmed("door2", "b", "77")
 }

@@ -10,35 +10,14 @@
     {
       "code": "W0301",
       "file": "Order.aggregate.entia",
-      "line": 10,
+      "line": 11,
       "column": 9
     },
     {
       "code": "E0300",
       "file": "Order.aggregate.entia",
-      "line": 15,
-      "column": 9,
-      "path": [
-        {
-          "action": "Order.create",
-          "moves": [
-            {
-              "dimension": "lifecycle",
-              "to": "Draft"
-            },
-            {
-              "dimension": "fulfillment",
-              "to": "Pending"
-            },
-            {
-              "list": "lines",
-              "entities": "none"
-            }
-          ]
-        }
-      ],
-      "found": "lifecycle is Draft, fulfillment is Pending, lines: none",
-      "approximate": false
+      "line": 16,
+      "column": 9
     },
     {
       "code": "W0301",

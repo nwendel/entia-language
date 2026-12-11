@@ -1,9 +1,9 @@
 command torture() {
-    let e := Empty.make()
-    let f := Empty.make()
+    let e := Empty.make("empty1")
+    let f := Empty.make("empty2")
     e.touch()
-    let board := Board.make(Tree { label := "root", children :=[Tree { label := "a", children :=[], weight := 1.0 }, Tree { label := "b", children :=[Tree { label := "c", children :=[], weight := none }], weight := none }], weight := 2 }, [1, none, 2, none], ["x", none, ""], [Tree { label := "a", children :=[], weight := 1.0 }, Tree { label := "a", children :=[], weight := 1 }], [[1, 2], [], [1, 2], [3]], none, none, [e, f, e], [Task.create("2026-01-01", none, none), Task.create("2026-01-02", "ann", true), Task.create("2026-01-03", none, false)], [Note.create(9223372036854775807, "max"), Note.create(0, "zero")])
-    board.prune(none, "", Tree { label := "a", children :=[], weight := 1.00 }, [1, 2], false, e)
+    let board := Board.make("board1", Tree { label := "root", children :=[Tree { label := "a", children :=[], weight := 1.0 }, Tree { label := "b", children :=[Tree { label := "c", children :=[], weight := none }], weight := none }], weight := 2 }, [1, none, 2, none], ["x", none, ""], [Tree { label := "a", children :=[], weight := 1.0 }, Tree { label := "a", children :=[], weight := 1 }], [[1, 2], [], [1, 2], [3]], none, none, ["empty1", "empty2", "empty1"], [Task.create("2026-01-01", none, none), Task.create("2026-01-02", "ann", true), Task.create("2026-01-03", none, false)], [Note.create(9223372036854775807, "max"), Note.create(0, "zero")])
+    board.prune(none, "", Tree { label := "a", children :=[], weight := 1.00 }, [1, 2], false, "empty1")
     board.work("2026-01-02", "2026-02-02", "bob", 0, "changed")
     board.sweep("carl", true, 3)
     board.swap(Task.create("2026-01-09", none, none), "2026-01-03", Note.create(5, "five"))

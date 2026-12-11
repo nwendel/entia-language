@@ -1,5 +1,5 @@
 command secureOnBattery() {
-    let door := Door.build("front")
+    let door := Door.build("door1", "front")
     door.rename("back")
     door.cut()
     door.secure("9999")

@@ -1,4 +1,5 @@
 aggregate Order {
+    identity key: String
     lifecycle: state { Draft {}, Confirmed {} }
     payment: state { Unpaid {}, Captured {} }
     fulfillment: state { NotShipped {}, Shipped {} }

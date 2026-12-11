@@ -1,4 +1,5 @@
 aggregate Task {
+    identity key: String
     lifecycle: state { Draft {}, Open {}, Done {} }
 
     invariants {

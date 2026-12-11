@@ -1,3 +1,4 @@
 aggregate Task {
+    identity key: String
     Lifecycle: state { Open {}, Done {} }
 }

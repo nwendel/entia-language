@@ -11,31 +11,31 @@
     {
       "code": "E0205",
       "file": "Order.aggregate.entia",
-      "line": 11,
+      "line": 12,
       "column": 16
     },
     {
       "code": "E0224",
       "file": "Order.aggregate.entia",
-      "line": 12,
+      "line": 13,
       "column": 23
     },
     {
       "code": "E0224",
       "file": "Order.aggregate.entia",
-      "line": 13,
+      "line": 14,
       "column": 26
     },
     {
       "code": "E0205",
       "file": "Order.aggregate.entia",
-      "line": 14,
+      "line": 15,
       "column": 36
     },
     {
       "code": "E0206",
       "file": "Order.aggregate.entia",
-      "line": 15,
+      "line": 16,
       "column": 51
     }
   ]

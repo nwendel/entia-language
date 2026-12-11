@@ -1,2 +1,2 @@
-constructor Order.empty(number: String) {
+constructor Order.empty(key: Identity<Order>, number: String) {
 }

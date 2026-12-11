@@ -1,5 +1,5 @@
 command demo() {
-    let order := Order.create("A", [OrderLine.noted("L1", 1, "fragile"), OrderLine {
+    let order := Order.create("order1", "A", [OrderLine.noted("L1", 1, "fragile"), OrderLine {
         lineId := "L2"
         quantity := 2
         note := none

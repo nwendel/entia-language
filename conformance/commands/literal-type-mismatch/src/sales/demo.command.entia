@@ -1,8 +1,8 @@
 command demo() {
-    let ann := Customer.register(1)
-    let order := Order.create(true, "Ann", [1, OrderLine.create(7, "3")])
+    let ann := Customer.register("customer1", 1)
+    let order := Order.create("order1", true, "Ann", [1, OrderLine.create(7, "3")])
     order.label("1", 1, "1.5", 1.5, OrderLine.create("L1", 1))
-    order.label(1.5, none, true, ann, [ann])
-    order.assign(order)
+    order.label(1.5, none, true, "customer1", ["customer1"])
+    order.assign("order1")
     order.label(1, true, 1, "x", [Order {}])
 }

@@ -1,3 +1,4 @@
 aggregate Invoice {
+    identity key: String
     number: String$
 }

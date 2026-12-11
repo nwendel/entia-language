@@ -1,3 +1,4 @@
 aggregate Order {
+    identity key: String
     customer: Custmer
 }

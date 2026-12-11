@@ -1,4 +1,5 @@
 aggregate Team {
+    identity key: String
     lead: Named
     members: List<Named>
 }

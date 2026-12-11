@@ -1,10 +1,12 @@
 constructor Order.open(
+    key: Identity<Order>,
     number: String,
     customer: Customer,
     lines: List<OrderLine>,
     note: Option<String>
 ) {
     return Order {
+        key := key
         number := number
         customer := customer
         lines := lines

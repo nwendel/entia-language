@@ -1,3 +1,3 @@
 command demo() {
-    let ann := Customer.register("a {name} here")
+    let ann := Customer.register("customer1", "a {name} here")
 }

@@ -11,32 +11,7 @@
       "code": "E0300",
       "file": "OrderLine.entity.entia",
       "line": 14,
-      "column": 9,
-      "path": [
-        {
-          "action": "Order.create",
-          "moves": [
-            {
-              "list": "lines",
-              "entities": "one"
-            }
-          ]
-        },
-        {
-          "action": "Order.shipLine",
-          "moves": [
-            {
-              "list": "lines",
-              "dimension": "status",
-              "from": "Open",
-              "to": "Shipped",
-              "entities": "one"
-            }
-          ]
-        }
-      ],
-      "found": "lines: status is Shipped and payment is Unpaid ×1",
-      "approximate": true
+      "column": 9
     }
   ]
 }

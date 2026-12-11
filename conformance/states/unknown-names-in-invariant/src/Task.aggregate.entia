@@ -1,4 +1,5 @@
 aggregate Task {
+    identity key: String
     lifecycle: state { Open {}, Done {} }
     invariants {
         sane: lifecycel is Closed or lifecycle is Open or Closd

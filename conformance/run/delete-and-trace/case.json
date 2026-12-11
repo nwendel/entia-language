@@ -21,6 +21,7 @@
             "aggregate": {
               "aggregate": "Order",
               "id": "Order/1",
+              "key": "order1",
               "number": "A",
               "note": null,
               "tags": [],
@@ -39,6 +40,7 @@
             "aggregate": {
               "aggregate": "Order",
               "id": "Order/2",
+              "key": "order2",
               "number": "B",
               "note": "keep",
               "tags": [],
@@ -57,6 +59,7 @@
             "aggregate": {
               "aggregate": "Order",
               "id": "Order/1",
+              "key": "order1",
               "number": "A",
               "note": null,
               "tags": [],
@@ -81,6 +84,7 @@
             "aggregate": {
               "aggregate": "Order",
               "id": "Order/3",
+              "key": "order3",
               "number": "C",
               "note": null,
               "tags": [],
@@ -98,6 +102,7 @@
           {
             "aggregate": "Order",
             "id": "Order/2",
+            "key": "order2",
             "number": "B",
             "note": "keep",
             "tags": [],
@@ -112,6 +117,7 @@
           {
             "aggregate": "Order",
             "id": "Order/3",
+            "key": "order3",
             "number": "C",
             "note": null,
             "tags": [],

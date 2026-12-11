@@ -1,4 +1,5 @@
 import standard {
+    type Identity
     type Option
     value String
     operator "and"(Bool, Bool)

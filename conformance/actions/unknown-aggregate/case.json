@@ -8,13 +8,13 @@
   "diagnostics": [
     {
       "code": "E0218",
-      "file": "Ordr.pay.action.entia",
+      "file": "Money.round.action.entia",
       "line": 1,
       "column": 8
     },
     {
       "code": "E0218",
-      "file": "Money.round.action.entia",
+      "file": "Ordr.pay.action.entia",
       "line": 1,
       "column": 8
     }

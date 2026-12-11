@@ -1,4 +1,4 @@
 command dropOpen() {
-    let order := Order.create("A-1", [OrderLine.create("L1"), OrderLine.create("L2")])
+    let order := Order.create("order1", "A-1", [OrderLine.create("L1"), OrderLine.create("L2")])
     order.dropLine("L1")
 }

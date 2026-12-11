@@ -1,5 +1,6 @@
-constructor Order.create(number: String, lines: List<Line>) {
+constructor Order.create(key: Identity<Order>, number: String, lines: List<Line>) {
     return Order {
+        key := key
         number: number
         note := number
         lines := lines

@@ -1,11 +1,11 @@
 command demoOrder() {
-    let ann := Customer.register("Ann")
-    let order := Order.create(
+    let ann := Customer.register("customer1", "Ann")
+    let order := Order.create("order1", 
         "A-1001",
         none,
         [OrderLine.create("L1", 3), OrderLine.create("L2", 1)]
     )
-    order.assign(ann)
+    order.assign("customer1")
     order.place("2026-11-30")
     order.pickLine("L1")
 }

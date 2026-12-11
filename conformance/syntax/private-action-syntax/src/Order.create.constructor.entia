@@ -1,5 +1,6 @@
-constructor Order.create(private: Bool) {
+constructor Order.create(key: Identity<Order>, private: Bool) {
     return Order {
+        key := key
         private := private
         lifecycle: Open
     }

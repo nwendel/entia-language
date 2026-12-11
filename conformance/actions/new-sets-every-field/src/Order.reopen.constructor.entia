@@ -1,5 +1,6 @@
-constructor Order.reopen(number: String, lines: List<Int>, note: Option<String>) {
+constructor Order.reopen(key: Identity<Order>, number: String, lines: List<Int>, note: Option<String>) {
     return Order {
+        key := key
         number := number
         note := note
         lines := lines

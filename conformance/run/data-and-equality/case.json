@@ -19,19 +19,22 @@
           {
             "aggregate": "Customer",
             "id": "Customer/1",
+            "key": "customer1",
             "name": "Ann \"A\" \\ O'Neil\n\ttab é",
             "vip": true
           },
           {
             "aggregate": "Customer",
             "id": "Customer/2",
+            "key": "customer2",
             "name": "Bob",
             "vip": false
           },
           {
             "aggregate": "Cart",
             "id": "Cart/1",
-            "customer": "Customer/1",
+            "key": "cart1",
+            "customer": "customer1",
             "due": "2027-01-01",
             "limit": 9,
             "nested": 7,
@@ -105,13 +108,15 @@
           {
             "aggregate": "Customer",
             "id": "Customer/1",
+            "key": "customer1",
             "name": "Ann",
             "vip": true
           },
           {
             "aggregate": "Cart",
             "id": "Cart/1",
-            "customer": "Customer/1",
+            "key": "cart1",
+            "customer": "customer1",
             "due": "2026-01-01",
             "limit": 0,
             "nested": null,

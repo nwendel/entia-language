@@ -3,26 +3,14 @@
   "spec": [
     "7.16.2"
   ],
-  "description": "After a delete action the let is gone, as a receiver and as a reference.",
+  "description": "After a delete action the let is gone as a receiver. (A reference is a literal of the identity since I8, so a reference to a deleted aggregate is not found at compile time.)",
   "verdict": "rejected",
   "diagnostics": [
     {
       "code": "E0244",
       "file": "sales/demo.command.entia",
-      "line": 5,
-      "column": 18
-    },
-    {
-      "code": "E0244",
-      "file": "sales/demo.command.entia",
       "line": 6,
       "column": 5
-    },
-    {
-      "code": "E0244",
-      "file": "sales/demo.command.entia",
-      "line": 7,
-      "column": 36
     }
   ]
 }

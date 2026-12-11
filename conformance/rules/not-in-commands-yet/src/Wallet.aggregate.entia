@@ -1,3 +1,4 @@
 aggregate Wallet {
+    identity key: String
     balance: Money
 }

@@ -1,5 +1,6 @@
-constructor Stock.open(count: PositiveInt) {
+constructor Stock.open(key: Identity<Stock>, count: PositiveInt) {
     return Stock {
+        key := key
         count := count
     }
 }

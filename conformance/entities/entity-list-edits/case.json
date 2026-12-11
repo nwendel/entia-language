@@ -19,6 +19,7 @@
           {
             "aggregate": "Order",
             "id": "Order/1",
+            "key": "order1",
             "lines": [
               {
                 "lineId": "L1",

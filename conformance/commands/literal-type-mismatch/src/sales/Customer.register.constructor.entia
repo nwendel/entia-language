@@ -1,5 +1,6 @@
-constructor Customer.register(name: String) {
+constructor Customer.register(key: Identity<Customer>, name: String) {
     return Customer {
+        key := key
         name := name
     }
 }

@@ -1,5 +1,6 @@
-private constructor Order.seed(note: String) {
+private constructor Order.seed(key: Identity<Order>, note: String) {
     return Order {
+        key := key
         note := note
         lifecycle: Placed
         fulfillment: Picking

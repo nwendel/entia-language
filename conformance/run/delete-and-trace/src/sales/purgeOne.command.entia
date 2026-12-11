@@ -1,7 +1,7 @@
 command purgeOne() {
-    let first := Order.create("A", [], [], none)
-    let second := Order.create("B", [], [], "keep")
+    let first := Order.create("order1", "A", [], [], none)
+    let second := Order.create("order2", "B", [], [], "keep")
     first.cancel("test")
     first.purge()
-    let third := Order.create("C", [], [], none)
+    let third := Order.create("order3", "C", [], [], none)
 }

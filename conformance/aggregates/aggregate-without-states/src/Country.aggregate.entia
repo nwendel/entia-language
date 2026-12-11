@@ -1,4 +1,5 @@
 aggregate Country {
+    identity key: String
     code: String
     name: String
 }

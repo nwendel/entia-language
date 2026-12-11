@@ -1,5 +1,6 @@
-constructor Order.open(number: String) {
+constructor Order.open(key: Identity<Order>, number: String) {
     return Order {
+        key := key
         number := number
         lifecycle: Draft
         payment: Unpaid

@@ -1,4 +1,4 @@
 command dropMissing() {
-    let order := Order.create("A-1", [OrderLine.create("L1")])
+    let order := Order.create("order1", "A-1", [OrderLine.create("L1")])
     order.dropLine("L9")
 }

@@ -1,5 +1,5 @@
 command demo() {
     let order := Order.place("2026-11-30")
-    let other := Order.create("A", none, [])
+    let other := Order.create("order1", "A", none, [])
     other.create("B", none, [])
 }

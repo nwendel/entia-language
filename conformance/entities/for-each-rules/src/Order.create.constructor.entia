@@ -1,5 +1,6 @@
-constructor Order.create(lines: List<OrderLine>, tags: List<String>) {
+constructor Order.create(key: Identity<Order>, lines: List<OrderLine>, tags: List<String>) {
     return Order {
+        key := key
         lines := lines
         tags := tags
         lifecycle: Draft

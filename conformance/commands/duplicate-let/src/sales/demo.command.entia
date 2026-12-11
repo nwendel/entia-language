@@ -1,4 +1,4 @@
 command demo() {
-    let order := Order.create("A", none, [])
-    let order := Order.create("B", none, [])
+    let order := Order.create("order1", "A", none, [])
+    let order := Order.create("order2", "B", none, [])
 }

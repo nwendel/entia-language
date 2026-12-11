@@ -10,25 +10,8 @@
     {
       "code": "E0300",
       "file": "Order.aggregate.entia",
-      "line": 6,
-      "column": 9,
-      "path": [
-        {
-          "action": "Order.writeOff",
-          "moves": [
-            {
-              "dimension": "lifecycle",
-              "from": "Open",
-              "to": "Cancelled"
-            },
-            {
-              "dimension": "fulfillment",
-              "from": "NotShipped",
-              "to": "Shipped"
-            }
-          ]
-        }
-      ]
+      "line": 7,
+      "column": 9
     }
   ]
 }

@@ -1,4 +1,5 @@
 import standard {
+    value String
     operator "and"(Bool, Bool)
     operator "not"(Bool)
 }

@@ -10,13 +10,13 @@
     {
       "code": "E0001",
       "file": "Order.aggregate.entia",
-      "line": 2,
+      "line": 3,
       "column": 19
     },
     {
       "code": "E0201",
       "file": "Order.aggregate.entia",
-      "line": 3,
+      "line": 4,
       "column": 12
     }
   ]

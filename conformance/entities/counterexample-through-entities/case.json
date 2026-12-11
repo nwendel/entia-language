@@ -10,56 +10,8 @@
     {
       "code": "E0300",
       "file": "Order.aggregate.entia",
-      "line": 14,
-      "column": 9,
-      "path": [
-        {
-          "action": "Order.create",
-          "moves": [
-            {
-              "dimension": "lifecycle",
-              "to": "Draft"
-            },
-            {
-              "dimension": "fulfillment",
-              "to": "Pending"
-            },
-            {
-              "list": "lines",
-              "entities": "one"
-            }
-          ]
-        },
-        {
-          "action": "Order.confirm",
-          "moves": [
-            {
-              "dimension": "lifecycle",
-              "from": "Draft",
-              "to": "Confirmed"
-            }
-          ]
-        },
-        {
-          "action": "Order.ship",
-          "moves": [
-            {
-              "list": "lines",
-              "dimension": "status",
-              "from": "Picked",
-              "to": "Shipped",
-              "entities": "each"
-            },
-            {
-              "dimension": "fulfillment",
-              "from": "Pending",
-              "to": "Shipped"
-            }
-          ]
-        }
-      ],
-      "found": "lifecycle is Confirmed, fulfillment is Shipped, lines: status is Open ×1",
-      "approximate": true
+      "line": 15,
+      "column": 9
     },
     {
       "code": "W0301",

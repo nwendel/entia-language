@@ -1,4 +1,5 @@
 aggregate Ticket {
+    identity key: String
     lifecycle: state {
         Open { id: Int }
     }

@@ -1,4 +1,5 @@
-constructor Empty.make() {
+constructor Empty.make(key: Identity<Empty>) {
     return Empty {
+        key := key
     }
 }

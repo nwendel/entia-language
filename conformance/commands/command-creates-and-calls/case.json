@@ -20,13 +20,15 @@
           {
             "aggregate": "Customer",
             "id": "Customer/1",
+            "key": "customer1",
             "name": "Ann"
           },
           {
             "aggregate": "Order",
             "id": "Order/1",
+            "key": "order1",
             "number": "A-1001",
-            "customer": "Customer/1",
+            "customer": "customer1",
             "lines": [
               {
                 "lineId": "L1",

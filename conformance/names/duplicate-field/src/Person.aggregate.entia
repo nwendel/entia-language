@@ -1,4 +1,5 @@
 aggregate Person {
+    identity key: String
     name: String
     name: String
     membership: state {

@@ -1,3 +1,4 @@
 aggregate Stock {
+    identity key: String
     count: PositiveInt
 }

@@ -7,38 +7,16 @@
   "verdict": "rejected",
   "diagnostics": [
     {
-      "code": "E0300",
-      "file": "Order.aggregate.entia",
-      "line": 7,
-      "column": 9,
-      "path": [
-        {
-          "action": "Order.confirm",
-          "moves": [
-            {
-              "dimension": "lifecycle",
-              "from": "Draft",
-              "to": "Confirmed"
-            }
-          ]
-        },
-        {
-          "action": "Order.ship",
-          "moves": [
-            {
-              "dimension": "fulfillment",
-              "from": "NotShipped",
-              "to": "Shipped"
-            }
-          ]
-        }
-      ]
-    },
-    {
       "code": "W0301",
       "file": "Order.aggregate.entia",
-      "line": 3,
+      "line": 4,
       "column": 33
+    },
+    {
+      "code": "E0300",
+      "file": "Order.aggregate.entia",
+      "line": 8,
+      "column": 9
     }
   ]
 }

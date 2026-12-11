@@ -11,13 +11,13 @@
     {
       "code": "E0001",
       "file": "Customer.aggregate.entia",
-      "line": 2,
+      "line": 3,
       "column": 17
     },
     {
       "code": "E0001",
       "file": "billing/Invoice.aggregate.entia",
-      "line": 2,
+      "line": 3,
       "column": 19
     }
   ]

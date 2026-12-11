@@ -1,5 +1,6 @@
 /// The showcase aggregate: three state dimensions and a cross-dimension invariant.
 aggregate Order {
+    identity key: String
     number: String
     customer: Customer
     lines: List<OrderLine>

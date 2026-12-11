@@ -1,4 +1,5 @@
 aggregate Basket {
+    identity key: String
     items: List
     name: String<Int>
 }

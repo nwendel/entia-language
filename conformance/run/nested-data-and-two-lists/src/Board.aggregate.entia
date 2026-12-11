@@ -1,4 +1,5 @@
 aggregate Board {
+    identity key: String
     tree: Tree
     maybe: List<Option<Int>>
     words: List<Option<String>>

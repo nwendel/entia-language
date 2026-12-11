@@ -1,5 +1,7 @@
 import standard {
+    type Identity
     value Int
+    value String
     operator ">"(Decimal, Decimal)
     operator ">"(Int, Int)
     operator ">"(Item, Item)
