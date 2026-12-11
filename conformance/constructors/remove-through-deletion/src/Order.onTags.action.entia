@@ -1,3 +1,3 @@
 action Order.onTags(tag: String) {
-    tags.remove(tags[tag].drop())
+    tags[tag].drop()
 }

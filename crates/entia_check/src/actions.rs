@@ -97,6 +97,12 @@ pub(crate) fn in_directory(dir: &str, file: &str) -> String {
 }
 
 /// Types are compared by name and arguments (SPEC.md §7.12.2).
+/// Whether `ty` is `Identity<entity>` (SPEC.md §7.14.3).
+pub(crate) fn is_identity_of(ty: &TypeRef, entity: &str) -> bool {
+    ty.name.text == "Identity"
+        && matches!(ty.args.as_deref(), Some([arg]) if arg.args.is_none() && arg.name.text == entity)
+}
+
 pub(crate) fn same_type(a: &TypeRef, b: &TypeRef) -> bool {
     a.name.text == b.name.text
         && match (&a.args, &b.args) {
@@ -645,17 +651,11 @@ impl<'b> Body<'b> {
                     let Some(line) = resolver.list(checker, list) else {
                         continue;
                     };
-                    // The key is a parameter of the key's type.
-                    let key_field = line.fields.iter().find(|f| f.identity.is_some());
-                    if let (Some(ty), Some(field)) = (self.param(checker, key), key_field)
-                        && !same_type(ty, &field.ty)
+                    // The key is a parameter of type `Identity<Entity>`.
+                    if let (Some(ty), Some(entity)) = (self.param(checker, key), &line.name)
+                        && !is_identity_of(ty, &entity.text)
                     {
-                        self.mismatch(
-                            checker,
-                            key,
-                            format!("`{}` (the key of the entity)", type_text(&field.ty)),
-                            ty,
-                        );
+                        self.mismatch(checker, key, format!("`Identity<{}>`", entity.text), ty);
                     }
                     match changed.lists.get(list.text.as_str()) {
                         None => {
@@ -1191,8 +1191,7 @@ impl<'b> Body<'b> {
     }
 
     /// An entity leaves an owned list only through one of its deletions:
-    /// `lines.remove(lines[key].drop())`, and a deletion is given only
-    /// there (SPEC.md §7.25.2). Returns whether to go on with the edit.
+    /// `lines[key].drop()`, on an owned list only (SPEC.md §7.25.2). Returns whether to go on with the edit.
     fn deletion_use(
         &self,
         checker: &mut Checker<'_>,
@@ -1228,13 +1227,9 @@ impl<'b> Body<'b> {
                         self.path,
                         deletion.name.span,
                         format!(
-                            "a deletion is given only to `remove` on an owned list; `{}` {}",
-                            name.text,
-                            if owned.is_some() {
-                                format!("is owned, but this is `{}`", operation.text)
-                            } else {
-                                "is not an owned list".to_string()
-                            }
+                            "`{}[key].{}()` removes an entity of an owned list; `{}` is not \
+                             an owned list",
+                            name.text, deletion.name.text, name.text
                         ),
                     )
                     .with_found(deletion.name.text.clone()),
@@ -1252,8 +1247,7 @@ impl<'b> Body<'b> {
                         operation.span,
                         format!(
                             "an entity leaves `{}` only through one of its deletions: \
-                             `{}.remove({}[key].{example}())`{}",
-                            name.text,
+                             `{}[key].{example}()`{}",
                             name.text,
                             name.text,
                             if candidates.is_empty() {
@@ -1362,26 +1356,21 @@ impl<'b> Body<'b> {
                     );
                     return;
                 };
-                // An owned list removes by key (SPEC.md §7.14.3).
-                let key = owned
-                    .filter(|_| operation.text == "remove")
-                    .and_then(|line| line.fields.iter().find(|f| f.identity.is_some()));
-                let (required, what) = match key {
-                    Some(key) => (&key.ty, " (the key of the entity)"),
-                    None => (element, ""),
-                };
-                // An entity without a key is reported where it is declared.
-                let keyless = owned.is_some() && operation.text == "remove" && key.is_none();
-                if let Some(ty) = self.param(checker, param)
-                    && !keyless
-                    && !same_type(ty, required)
-                {
-                    self.mismatch(
-                        checker,
-                        param,
-                        format!("`{}`{what}", type_text(required)),
-                        ty,
-                    );
+                // An owned list removes by identity (SPEC.md §7.14.3).
+                let owned_remove = owned.filter(|_| operation.text == "remove");
+                if let Some(ty) = self.param(checker, param) {
+                    match owned_remove.and_then(|line| line.name.as_ref()) {
+                        Some(entity) if !is_identity_of(ty, &entity.text) => self.mismatch(
+                            checker,
+                            param,
+                            format!("`Identity<{}>`", entity.text),
+                            ty,
+                        ),
+                        None if owned_remove.is_none() && !same_type(ty, element) => {
+                            self.mismatch(checker, param, format!("`{}`", type_text(element)), ty)
+                        }
+                        _ => {}
+                    }
                 }
                 // A new line starts in the first state of every line
                 // dimension; nothing can supply fields there yet.

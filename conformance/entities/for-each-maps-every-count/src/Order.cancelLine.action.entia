@@ -1,4 +1,4 @@
-action Order.cancelLine(lineId: String) {
+action Order.cancelLine(lineId: Identity<OrderLine>) {
     requires {
         isPending: fulfillment is Pending
     }

@@ -232,8 +232,9 @@ pub struct Move {
 pub enum FieldEdit {
     /// `field = param`
     Assign { field: Name, param: Name },
-    /// `field.operation(param)`, or `lines.remove(lines[key].drop())`:
-    /// then `param` is the key and `deletion` the rest (SPEC.md §7.25.2).
+    /// `field.operation(param)`, or `lines[key].drop()`: then `operation`
+    /// is `remove`, `param` the key and `deletion` the rest (SPEC.md
+    /// §7.25.2).
     List {
         field: Name,
         operation: Name,
@@ -242,8 +243,8 @@ pub enum FieldEdit {
     },
 }
 
-/// `lines[key].drop()` as the argument of `remove`: the list in front of
-/// `[`, and the deletion of the entity (SPEC.md §7.25.2).
+/// `lines[key].drop()`: the list in front of `[`, and the deletion of the
+/// entity (SPEC.md §7.25.2).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DeletionUse {
     pub list: Name,
@@ -2375,9 +2376,16 @@ impl Lower<'_> {
                         param: param.clone(),
                         deletion: None,
                     })),
-                    [field, operation, list, key, name] => Some(StmtKind::Edit(FieldEdit::List {
-                        field: field.clone(),
-                        operation: operation.clone(),
+                    _ => None,
+                },
+                // `lines[key].drop()` removes the entity (SPEC.md §7.25.2).
+                SyntaxKind::DropMember => match self.lower_names(&child).as_slice() {
+                    [list, key, name] => Some(StmtKind::Edit(FieldEdit::List {
+                        field: list.clone(),
+                        operation: Name {
+                            text: "remove".to_string(),
+                            span: name.span,
+                        },
                         param: key.clone(),
                         deletion: Some(DeletionUse {
                             list: list.clone(),
@@ -2727,7 +2735,7 @@ mod tests {
         assert!(matches!(a.guard, Some(Expr::And(..))));
         assert!(lower_text("deletion Order.Purge() {}").action.is_none());
         // An entity leaves an owned list through a deletion (SPEC.md §7.25.2).
-        let a = lower_text("action Order.drop(k: String) {\n    lines.remove(lines[k].drop())\n}")
+        let a = lower_text("action Order.drop(k: Identity<Line>) {\n    lines[k].drop()\n}")
             .action
             .unwrap();
         assert!(matches!(

@@ -339,7 +339,7 @@ impl Gen<'_> {
                             } else {
                                 "drop"
                             };
-                            let _ = writeln!(out, "{indent}{list}.remove({list}[k].{deletion}())");
+                            let _ = writeln!(out, "{indent}{list}[k].{deletion}()");
                         }
                     }
                 }
@@ -624,7 +624,7 @@ fn program(rng: &mut Rng, dir: &Path) -> Vec<(String, Vec<String>)> {
         let guard = g.guard(&used);
         write(
             &format!("Agg.{name}"),
-            format!("private action Agg.{name}({PARAMS}, k: {key}) {{\n{guard}{body}}}\n"),
+            format!("private action Agg.{name}({PARAMS}, k: Identity<Line>) {{\n{guard}{body}}}\n"),
         );
         helpers.push(Helper { name, used });
     }
@@ -635,7 +635,7 @@ fn program(rng: &mut Rng, dir: &Path) -> Vec<(String, Vec<String>)> {
         let guard = g.guard(&used);
         write(
             &format!("Agg.act{a}"),
-            format!("action Agg.act{a}({PARAMS}, k: {key}) {{\n{guard}{body}}}\n"),
+            format!("action Agg.act{a}({PARAMS}, k: Identity<Line>) {{\n{guard}{body}}}\n"),
         );
     }
     let wipe_guard = g.guard(&Used::default());

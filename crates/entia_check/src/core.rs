@@ -379,6 +379,17 @@ fn dimensions(declared: &Declared<'_>, decl: &Decl) -> Vec<Dimension> {
 pub(crate) fn ty(declared: &Declared<'_>, t: &TypeRef) -> Ty {
     let library = crate::standard::load();
     match t.name.text.as_str() {
+        // `Identity<OrderLine>` holds a value of the entity's `identity`
+        // field (SPEC.md §7.14.3).
+        "Identity"
+            if let Some([arg]) = t.args.as_deref()
+                && let Some((_, entity)) = declared
+                    .get(arg.name.text.as_str())
+                    .filter(|(_, d)| d.kind == DeclKind::Entity)
+                && let Some(field) = entity.fields.iter().find(|f| f.identity.is_some()) =>
+        {
+            ty(declared, &field.ty)
+        }
         name if library.is_type(name) => {
             let arg = t.args.as_ref().map(|args| ty(declared, &args[0]));
             library.ty(name, arg).expect("arity checked")

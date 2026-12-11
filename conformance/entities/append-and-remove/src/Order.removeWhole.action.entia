@@ -1,3 +1,3 @@
 action Order.removeWhole(line: OrderLine) {
-    lines.remove(lines[line].drop())
+    lines[line].drop()
 }

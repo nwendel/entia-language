@@ -486,6 +486,15 @@ impl<'a> Checker<'a> {
             }
             return;
         }
+        // `Identity<OrderLine>` is written as a value of the entity's
+        // `identity` field (SPEC.md §7.14.3).
+        if type_name == "Identity"
+            && let Some(entity) = argument().and_then(|e| self.line_decl(&e.name.text))
+            && let Some(field) = entity.fields.iter().find(|f| f.identity.is_some())
+        {
+            let ty = field.ty.clone();
+            return self.literal(path, command, literal, &ty, lets);
+        }
         match (type_name, &literal.kind) {
             ("Option", kind) => {
                 let Some(inner) = argument() else { return };

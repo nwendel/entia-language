@@ -522,6 +522,16 @@ impl<'a> Checker<'a> {
             return plain(ty.clone());
         }
         match t.name.text.as_str() {
+            // `Identity<OrderLine>` holds a value of the entity's `identity`
+            // field (SPEC.md §7.14.3).
+            "Identity"
+                if let Some([one]) = t.args.as_deref()
+                    && let Some(declared) = self.declared.get(one.name.text.as_str())
+                    && declared.kind == DeclKind::Entity =>
+            {
+                let field = declared.decl.fields.iter().find(|f| f.identity.is_some())?;
+                self.resolve(&field.ty)
+            }
             name if self.library.is_type(name) => match &t.args {
                 None => self.library.ty(name, None),
                 Some(_) => self.library.ty(name, Some(*arg()?)),

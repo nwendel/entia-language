@@ -1,4 +1,4 @@
-action Order.pickLine(lineId: String) {
+action Order.pickLine(lineId: Identity<OrderLine>) {
     requires {
         isConfirmed: lifecycle is Confirmed
     }

@@ -1,4 +1,4 @@
-command pickLine(id: Identity<Order>, lineId: String) {
+command pickLine(id: Identity<Order>, lineId: Identity<OrderLine>) {
     uses {
         FileDb
     }

@@ -1,7 +1,7 @@
-action Order.removeLine(lineId: String) {
+action Order.removeLine(lineId: Identity<OrderLine>) {
     requires {
         isDraft: lifecycle is Draft
     }
 
-    lines.remove(lines[lineId].drop())
+    lines[lineId].drop()
 }

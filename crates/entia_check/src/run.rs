@@ -73,7 +73,7 @@ pub enum Stmt {
         list: usize,
         param: usize,
     },
-    /// `lines.remove(lines[key].deletion())` on an owned list: the
+    /// `lines[key].deletion()` on an owned list: the
     /// entity must satisfy `guard`, the deletion's `requires` (SPEC.md
     /// §7.25.2), read with `Line` atoms on the entity's dimensions.
     Drop {

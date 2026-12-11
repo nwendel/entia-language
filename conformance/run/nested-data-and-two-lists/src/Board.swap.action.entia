@@ -1,8 +1,8 @@
-action Board.swap(task: Task, due: Date, note: Note) {
+action Board.swap(task: Task, due: Identity<Task>, note: Note) {
     if mode is Calm {
         tasks.append(task)
         notes.append(note)
     } else {
-        tasks.remove(tasks[due].drop())
+        tasks[due].drop()
     }
 }

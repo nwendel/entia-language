@@ -1,3 +1,3 @@
-action Cart.drop(sku: Int) {
-    items.remove(items[sku].drop())
+action Cart.drop(sku: Identity<Item>) {
+    items[sku].drop()
 }

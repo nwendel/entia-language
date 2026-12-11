@@ -1,3 +1,4 @@
-/// The id of an aggregate: `Order/1`.
-intrinsic type Identity<Item: Aggregate> {
+/// The identity of an aggregate or an entity: `Order/1` for an aggregate in a
+/// store, the value of its `identity` field for an entity (`"L1"`).
+intrinsic type Identity<Item: Entity> {
 }

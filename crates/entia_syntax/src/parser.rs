@@ -1805,13 +1805,26 @@ fn change_member(p: &mut Parser<'_>) -> SyntaxKind {
             p.expect_name(NameClass::Lower);
             SyntaxKind::Assign
         }
-        // `lines[key].` + a change of that line (SPEC.md §7.14.3).
+        // `lines[key].` + a change of that line (SPEC.md §7.14.3), or a
+        // deletion of it, `lines[key].drop()` (SPEC.md §7.25.2).
         Some(TokenKind::LowerName) if second == Some(TokenKind::LeftBracket) => {
             p.bump();
             p.bump();
             p.expect_name(NameClass::Lower);
             p.expect(TokenKind::RightBracket, "`]`");
             p.expect(TokenKind::Dot, "`.`");
+            if !p.failed()
+                && p.peek_kind() == Some(TokenKind::LowerName)
+                && p.nth_kind(1) == Some(TokenKind::LeftParen)
+            {
+                p.bump();
+                p.bump();
+                p.expect(
+                    TokenKind::RightParen,
+                    "`)`: a deletion takes no arguments here",
+                );
+                return SyntaxKind::DropMember;
+            }
             line_change(p);
             SyntaxKind::LineMember
         }
@@ -1839,22 +1852,6 @@ fn change_member(p: &mut Parser<'_>) -> SyntaxKind {
             p.expect_name(NameClass::Lower);
             p.expect(TokenKind::LeftParen, "`(`");
             p.expect_name(NameClass::Lower);
-            // `lines.remove(lines[key].drop())` (SPEC.md §7.25.2).
-            if p.at(TokenKind::LeftBracket) {
-                p.bump();
-                p.expect_name(NameClass::Lower);
-                p.expect(TokenKind::RightBracket, "`]`");
-                p.expect(
-                    TokenKind::Dot,
-                    "`.` and a deletion, as in `lines[key].drop()`",
-                );
-                p.expect_name(NameClass::Lower);
-                p.expect(TokenKind::LeftParen, "`(`");
-                p.expect(
-                    TokenKind::RightParen,
-                    "`)`: a deletion takes no arguments here",
-                );
-            }
             p.expect(TokenKind::RightParen, "`)`");
             SyntaxKind::ListEdit
         }
@@ -1862,7 +1859,7 @@ fn change_member(p: &mut Parser<'_>) -> SyntaxKind {
         _ => {
             p.error_unexpected(
                 "a move `dimension: From -> To`, `field := param`, `field.append(param)`, \
-                 a call `name(param)`, `if`, or `for each`",
+                 `list[key].deletion()`, a call `name(param)`, `if`, or `for each`",
             );
             SyntaxKind::Error
         }
@@ -3221,13 +3218,15 @@ mod tests {
             []
         );
         assert_eq!(codes("deletion O.d() {}"), []);
+        assert_eq!(codes("action O.d(k: K) {\n    lines[k].drop()\n}"), []);
+        assert_eq!(
+            codes("action O.d(k: K) {\n    lines[k].drop(k)\n}"),
+            [("E0100", 2, 19)]
+        );
+        // The old form is gone.
         assert_eq!(
             codes("action O.d(k: K) {\n    lines.remove(lines[k].drop())\n}"),
-            []
-        );
-        assert_eq!(
-            codes("action O.d(k: K) {\n    lines.remove(lines[k].drop(k))\n}"),
-            [("E0100", 2, 32)]
+            [("E0100", 2, 23)]
         );
         assert_eq!(codes("action O.d() {}"), []);
         assert_eq!(codes("action O.d {}"), [("E0100", 1, 12)]);

@@ -1,3 +1,0 @@
-action Order.onAppend(lineId: String) {
-    lines.append(lines[lineId].drop())
-}

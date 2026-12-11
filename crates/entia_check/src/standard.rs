@@ -941,9 +941,10 @@ pub fn read(files: &[(&'static str, &'static str)]) -> Library {
                 "Identity" => Some(Of::Identity),
                 _ => None,
             };
-            // `Identity` is for aggregates only (SPEC.md §7.28.2).
+            // `Identity` is for entities, aggregates included (SPEC.md
+            // §7.14.3, §7.28.2).
             let limit = match which {
-                Some(Of::Identity) => "Aggregate",
+                Some(Of::Identity) => "Entity",
                 _ => "Type",
             };
             let one = matches!(of.type_parameters.as_slice(), [s] if s.limit.text == limit);

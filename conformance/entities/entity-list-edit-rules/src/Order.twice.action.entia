@@ -1,4 +1,4 @@
-action Order.twice(lineId: String, note: String, count: Int) {
+action Order.twice(lineId: Identity<OrderLine>, note: String, count: Int) {
     lines[lineId].notes.append(count)
     lines[lineId].notes.remove(note)
 }

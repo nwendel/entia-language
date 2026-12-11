@@ -1,4 +1,4 @@
-action Order.pick(lineId: String, by: String) {
+action Order.pick(lineId: Identity<OrderLine>, by: String) {
     lines[lineId].status: Open -> Picked {
         by := by
     }

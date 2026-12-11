@@ -1,4 +1,4 @@
-action Order.keyAfterKey(lineId: String, quantity: Int) {
+action Order.keyAfterKey(lineId: Identity<OrderLine>, quantity: Int) {
     if lifecycle is Draft {
         lines[lineId].status: Open -> Picked
     }

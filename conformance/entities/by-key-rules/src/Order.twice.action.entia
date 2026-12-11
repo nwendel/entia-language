@@ -1,4 +1,4 @@
-action Order.twice(lineId: String, quantity: Int) {
+action Order.twice(lineId: Identity<OrderLine>, quantity: Int) {
     lines[lineId].status: Open -> Picked
     lines[lineId].status: Picked -> Shipped
     lines[lineId].quantity := quantity

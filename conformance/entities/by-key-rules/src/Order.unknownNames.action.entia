@@ -1,4 +1,4 @@
-action Order.unknownNames(lineId: String, quantity: Int) {
+action Order.unknownNames(lineId: Identity<OrderLine>, quantity: Int) {
     lines[lineId].phase: Open -> Picked
     lines[lineId].status: Open -> Lost
     lines[lineId].weight := quantity

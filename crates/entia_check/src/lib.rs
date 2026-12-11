@@ -640,7 +640,15 @@ impl<'a> Checker<'a> {
             );
         }
         for arg in ty.args.iter().flatten() {
-            self.line_type_use(path, arg, in_list && ty.name.text == "List", false);
+            // `Identity<OrderLine>` names an entity where the entity itself
+            // may be named (SPEC.md §7.14.1).
+            let identity = ty.name.text == "Identity" && direct;
+            self.line_type_use(
+                path,
+                arg,
+                identity || in_list && ty.name.text == "List",
+                false,
+            );
         }
     }
 

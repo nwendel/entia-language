@@ -1,4 +1,4 @@
-action Order.afterIf(lineId: String, quantity: Int) {
+action Order.afterIf(lineId: Identity<OrderLine>, quantity: Int) {
     if lifecycle is Draft {
         lines[lineId].quantity := quantity
     } else {

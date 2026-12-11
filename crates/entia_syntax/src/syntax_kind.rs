@@ -223,11 +223,13 @@ pub enum SyntaxKind {
     WhenStmt,
     /// One `is Case { ... }` of a `when`.
     WhenArm,
+    /// `lines[key].drop()`: an owned entity leaves through a deletion.
+    DropMember,
     /// A member or construct that holds a syntax error; dropped from checks.
     Error,
 }
 
-const ALL: [SyntaxKind; 130] = {
+const ALL: [SyntaxKind; 131] = {
     use SyntaxKind::*;
     [
         Whitespace,
@@ -359,6 +361,7 @@ const ALL: [SyntaxKind; 130] = {
         ChoiceCases,
         WhenStmt,
         WhenArm,
+        DropMember,
         Error,
     ]
 };
