@@ -687,7 +687,11 @@ def actionData (inp : Input) (j : Json) : Except String (List (List DAction)) :=
             return ({ dim := ← nat (← field rd "dim"), states,
                       unwrap := ← (← field rd "unwrap").getBool? } : StateRead)
         | .error _ => pure []
-      return { rules, body := ← (← arr (← field x "body")).mapM (dstmt inp n), checks, reads }
+      let tests ← match field x "tests" with
+        | .ok ts => (← arr ts).mapM lexpr
+        | .error _ => pure []
+      return { rules, body := ← (← arr (← field x "body")).mapM (dstmt inp n), checks, reads,
+               tests }
 
 /-- The run form with what actions work out and the functions. -/
 def full (j : Json) : Except String Input := do

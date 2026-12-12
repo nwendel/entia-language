@@ -66,6 +66,10 @@ structure DAction where
   body : List DStmt := []
   checks : List (Nat × List Nat × Nat) := []
   reads : List StateRead := []
+  /-- The tests of states that rules and conditions mixing states and data
+  read, on the aggregate before the step (§7.7.1): `Bool` parameters after
+  the arguments. -/
+  tests : List LExpr := []
   deriving Inhabited
 
 /-- The value of a state read on the aggregate before the step (§7.12.12). -/
@@ -127,7 +131,7 @@ rule that does not hold, nothing is worked out: `exec` fails `NotEnabled`. -/
 def prepare (call : Nat → List Value → Except Failure Value) (r : RAggregate)
     (act : RAction) (d : DAction) (a : AggVal) (args : List Value) :
     Except Failure (RAction × List Value) := do
-  let params := before r a :: args
+  let params := before r a :: args ++ d.tests.map (fun c => Value.bool (evalOn r a none c))
   let guards ← (act.guards.zip d.rules).mapM (dataGuard call params)
   let act := { act with guards := guards ++ act.guards.drop d.rules.length }
   if !guardsHold r a act.guards then return (act, args)

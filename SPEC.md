@@ -714,12 +714,13 @@ The model checker reads such a rule as a **tag expression**: `d is S`,
 `line.d is S`, `all` / `any` over an owned list as above, `not`, `and`,
 `or`, `implies`, `true`, `false`. Everything else is **data**. A rule
 with no test of states is a rule on data (§7.12.11). A rule that has both
-(`lifecycle is Placed and amount > 0`), or a form the model checker does
-not read (a lambda with two tests, `all` over something that is not an
-owned list) is `E0900`, construct "rule mixing states and data", at the
-first part it cannot read; write the state part and the data part as two
-rules. An invariant of an aggregate or an entity, a rule of a deletion and
-a `where` are on states only (`E0900`, construct "rule on data").
+(`lifecycle is Placed and amount > 0`) is a **mixed rule**: allowed as a
+`requires` rule or an `if` condition of a change action (§7.7.1), `E0900`
+anywhere else. A form the model checker does not read (a lambda with two
+tests, `all` over something that is not an owned list) is `E0900` at the
+first part it cannot read. An invariant of an aggregate or an entity, a
+rule of a deletion and a `where` are on states only (`E0900`, construct
+"rule on data").
 
 Tag expressions are evaluated over an abstract state: `d is S` holds
 when σ(d) ∈ S; `not`, `and`, `or`, `implies` have their classical meaning.
@@ -734,6 +735,46 @@ the operators `not`, `and`, `or`, `implies` like any operator; the model
 checker recognizes the call by name and shape and does not type-check it
 as a call. Proving in Lean that this reading equals the `standard`
 definitions is open (PLAN Q1).
+
+7.7.1 **Mixed rules (Q2).** In a change action, a `requires` rule or an
+`if` condition (outside `for each`) may mix tests of states with data:
+
+```
+action Account.withdraw(amount: Int) {
+    requires {
+        positive: amount > 0
+        canPay: status is Open and balance >= amount
+    }
+
+    balance := balance - amount
+}
+
+action Account.review() {
+    if status is Open and balance > 1000 {
+        status: Open to Frozen
+    } else {
+        reviews := reviews + 1
+    }
+}
+```
+
+The rule is a rule on data (§7.12.11) whose tests of states are values:
+each maximal test of states (a `d is S`, a quantifier of §7.14.5, or a
+`not` / `and` / `or` / `implies` of those) is evaluated on the aggregate
+**before the step** and passed to the action's data function as a `Bool`
+parameter, after the action's parameters and before the fields it reads
+(at most 16 such tests per action, `E0900` beyond). So it reads exactly
+like a rule on data: when it is false the action fails `NotEnabled` naming
+it (§7.15.1), and an `if` picks its branch by it. **[Lean]** (the Lean
+executor evaluates the tests with the evaluator of §7.7 and passes them
+the same way.)
+
+The model checker reads a mixed rule as the **weakest** state condition it
+allows: the rule with each data part replaced by "may be true or false",
+so it may hold in a state when some choice of the data parts makes it
+true. The action may run there; nothing is promised beyond that. A mixed
+`if` is taken as "either branch". A mixed rule may test a dimension the
+action moves (it is read before the step, so `E0207` does not apply).
 
 7.8 **Invariants.** Every invariant must hold in every reachable abstract
 state. If one does not, the program is rejected with `E0300
@@ -1024,7 +1065,8 @@ action Account.close() {
   amount }` makes `balance := balance - amount` fit a `Positive` field.
   The fields of the aggregate before the step are assumed to keep their
   types' invariants.
-- **Rules on data.** A rule is on data when it tests no states (§7.7), so
+- **Rules on data.** A rule is on data when it tests no states (§7.7) or
+  mixes tests of states with data (§7.7.1), so
   `amount > 0` and `isBig(amount)` are on data. A rule on data
   has type `Bool` (`E0226`). It is part of the guard: when it does not hold
   the action fails `NotEnabled`, naming it among the broken rules

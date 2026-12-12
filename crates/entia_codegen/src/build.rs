@@ -1253,8 +1253,9 @@ impl Gen<'_> {
         let shape = self.aggregates[a].clone();
         let own = 1 + action.params.len();
         let mut f = Fb::new(own as u32);
-        // The fields of states the values read: the parameters after the
-        // action's own, so their locals come first (SPEC.md §7.12.12).
+        // The tests of states (SPEC.md §7.7.1), then the fields of states the
+        // values read: the parameters after the action's own, so their
+        // locals come first (SPEC.md §7.12.12).
         let read_types: Vec<Ty> = action
             .data
             .iter()
@@ -1291,6 +1292,13 @@ impl Gen<'_> {
             },
             target: Target { shape, old: 0, cur },
         };
+        // The tests of states that mixed rules and conditions read, on the
+        // aggregate before the step: the first parameters after the
+        // action's own (SPEC.md §7.7.1).
+        for (test, local) in action.tests.iter().zip(&read_locals) {
+            self.cond(&mut f, &cx, test, None);
+            f.set(*local);
+        }
         // Every rule is read; the broken ones are named (SPEC.md §7.15.1).
         if !action.guards.is_empty() {
             let broken = self.broken_start(&mut f);
@@ -1329,7 +1337,13 @@ impl Gen<'_> {
             );
             f.op(I::End);
         }
-        for ((read, ty), local) in action.reads.iter().zip(&read_types).zip(&read_locals) {
+        let tests = action.tests.len();
+        for ((read, ty), local) in action
+            .reads
+            .iter()
+            .zip(&read_types[tests..])
+            .zip(&read_locals[tests..])
+        {
             self.state_read(&mut f, &cx.target, read, ty);
             f.set(*local);
         }

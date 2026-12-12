@@ -472,6 +472,14 @@ pub struct Action {
     /// A constructor's fields given by an expression (not supported yet).
     pub computed_inits: Vec<ComputedInit>,
     pub starts: Vec<StartState>,
+    /// The tests of states in rules and conditions that mix states and
+    /// data, in order: the data reads test `k` as the `Bool` named
+    /// `#test<k>` (SPEC.md §7.7.1).
+    pub tests: Vec<Expr>,
+    /// The `requires` rules that mix states and data, with each part on
+    /// data as `true`: what is checked of their tests of states (SPEC.md
+    /// §7.7.1).
+    pub mixed: Vec<Expr>,
     /// A body member (at any depth) had a syntax error and was dropped.
     pub has_broken_members: bool,
 }
@@ -1335,6 +1343,7 @@ pub fn lower_named(root: &SyntaxNode, text: &str, stem: &str, shared: &[String])
         shared,
         index: &index,
         broken: std::cell::Cell::new(false),
+        tests: std::cell::RefCell::new(Vec::new()),
     };
     let mut file = SourceFile::default();
     for node in root.children() {
@@ -1467,6 +1476,9 @@ struct Lower<'a> {
     index: &'a LineIndex<'a>,
     /// A body member of the action being lowered was dropped.
     broken: std::cell::Cell<bool>,
+    /// The tests of states lifted out of the action's rules and conditions
+    /// that mix states and data, in order (SPEC.md §7.7.1).
+    tests: std::cell::RefCell<Vec<Expr>>,
 }
 
 impl Lower<'_> {
@@ -2513,18 +2525,43 @@ impl Lower<'_> {
         let mut requires = Vec::new();
         let mut data_requires = Vec::new();
         let mut rule_is_data = Vec::new();
+        // What the state checker reads of the rules that mix states and
+        // data (SPEC.md §7.7.1).
+        let mut may = Vec::new();
+        let mut mixed = Vec::new();
+        self.tests.borrow_mut().clear();
         for block in node.children().filter(|n| n.kind() == SyntaxKind::Requires) {
             for rule in block.children() {
                 match rule.kind() {
                     // A rule on the states goes to the guard; a rule on
-                    // data only to the data rules (SPEC.md §7.12.1).
+                    // data only to the data rules (SPEC.md §7.12.1); a rule
+                    // of a change action that mixes both is a rule on data
+                    // with its tests of states lifted, and the guard gets
+                    // what may hold of it (§7.7.1).
                     SyntaxKind::RequiresRule => match self.invariant(&rule) {
                         Some(Invariant {
                             name,
                             expr: Expr::Data(expr),
-                        }) if !tests_states(&expr) => {
+                        }) if !tests_states(&expr) && kind == ActionKind::Change => {
                             data_requires.push(ValueInvariant { name, expr });
                             rule_is_data.push(true);
+                        }
+                        Some(Invariant { name, expr })
+                            if kind == ActionKind::Change && mixes(&expr) =>
+                        {
+                            let written = self.rule_value(&rule);
+                            match written {
+                                Some(v) => {
+                                    may.push(may_hold(&expr));
+                                    mixed.push(without_data(&expr));
+                                    data_requires.push(ValueInvariant {
+                                        name,
+                                        expr: self.lift(&v),
+                                    });
+                                    rule_is_data.push(true);
+                                }
+                                None => self.broken.set(true),
+                            }
                         }
                         Some(rule) => {
                             requires.push(rule);
@@ -2537,10 +2574,10 @@ impl Lower<'_> {
                 }
             }
         }
-        for rule in &requires {
+        for expr in requires.iter().map(|r| &r.expr).chain(&may) {
             guard = Some(match guard {
-                None => rule.expr.clone(),
-                Some(before) => Expr::And(Box::new(before), Box::new(rule.expr.clone())),
+                None => expr.clone(),
+                Some(before) => Expr::And(Box::new(before), Box::new(expr.clone())),
             });
         }
         // `return Order {` or `return Unidentified<Order> {`: the upper
@@ -2593,6 +2630,8 @@ impl Lower<'_> {
             body: Vec::new(),
             inits: Vec::new(),
             starts: Vec::new(),
+            tests: Vec::new(),
+            mixed,
             has_broken_members: false,
         };
         if kind == ActionKind::Change {
@@ -2602,6 +2641,7 @@ impl Lower<'_> {
             let params: Vec<String> = action.params.iter().map(|p| p.name.text.clone()).collect();
             name_values(&mut action.body, &params);
         }
+        action.tests = std::mem::take(&mut *self.tests.borrow_mut());
         if broken_rules {
             self.broken.set(true);
         }
@@ -2854,8 +2894,12 @@ impl Lower<'_> {
 
     fn if_stmt(&self, node: &SyntaxNode) -> Option<If> {
         let cond = node.children().find(|n| n.kind() == SyntaxKind::IfCond)?;
-        let (cond, data) = match rule_expr(&self.value_expr(&cond.children().next()?)?) {
+        let written = self.value_expr(&cond.children().next()?)?;
+        let (cond, data) = match rule_expr(&written) {
             Expr::Data(v) if !tests_states(&v) => (Expr::Literal(true), Some(v)),
+            // A condition that mixes states and data is a condition on
+            // data with its tests of states lifted (SPEC.md §7.7.1).
+            cond if mixes(&cond) => (Expr::Literal(true), Some(self.lift(&written))),
             cond => (cond, None),
         };
         let otherwise = match node.children().find(|n| n.kind() == SyntaxKind::ElseClause) {
@@ -3068,6 +3112,52 @@ impl Lower<'_> {
             .collect()
     }
 
+    /// The expression of a rule `name: expression` as written.
+    fn rule_value(&self, node: &SyntaxNode) -> Option<ValueExpr> {
+        let condition = node
+            .children()
+            .find(|n| n.kind() == SyntaxKind::Condition)?;
+        self.value_expr(&condition.children().next()?)
+    }
+
+    /// `v` with each test of states the state checker reads replaced by
+    /// the name `#test<k>` of a `Bool`, `k` counting the action's tests
+    /// (SPEC.md §7.7.1).
+    fn lift(&self, v: &ValueExpr) -> ValueExpr {
+        let e = v.ungrouped();
+        let kind = match &e.kind {
+            ValueExprKind::Unary {
+                op: UnaryOp::Not,
+                op_span,
+                of,
+            } => ValueExprKind::Unary {
+                op: UnaryOp::Not,
+                op_span: *op_span,
+                of: Box::new(self.lift(of)),
+            },
+            ValueExprKind::Binary {
+                op: op @ (BinaryOp::And | BinaryOp::Or | BinaryOp::Implies),
+                op_span,
+                left,
+                right,
+            } => ValueExprKind::Binary {
+                op: *op,
+                op_span: *op_span,
+                left: Box::new(self.lift(left)),
+                right: Box::new(self.lift(right)),
+            },
+            _ => match state_atom(e) {
+                Some(atom) => {
+                    let mut tests = self.tests.borrow_mut();
+                    tests.push(atom);
+                    ValueExprKind::Name(format!("#test{}", tests.len() - 1))
+                }
+                None => return e.clone(),
+            },
+        };
+        ValueExpr { kind, span: e.span }
+    }
+
     fn invariant(&self, node: &SyntaxNode) -> Option<Invariant> {
         let condition = node
             .children()
@@ -3112,6 +3202,76 @@ fn name_values(body: &mut [Stmt], params: &[String]) {
             _ => {}
         }
     }
+}
+
+/// Whether a rule tests states and reads data, with every part on data
+/// free of tests of states (SPEC.md §7.7.1).
+pub fn mixes(e: &Expr) -> bool {
+    let leaves = e.leaves();
+    leaves.iter().any(|l| {
+        matches!(
+            l,
+            Expr::Is { .. } | Expr::Quant { .. } | Expr::LineIs { .. }
+        )
+    }) && leaves.iter().any(|l| matches!(l, Expr::Data(_)))
+        && leaves
+            .iter()
+            .all(|l| !matches!(l, Expr::Data(v) if tests_states(v)))
+}
+
+/// `e` with every part on data `true`.
+pub fn without_data(e: &Expr) -> Expr {
+    let go = |a: &Expr| Box::new(without_data(a));
+    match e {
+        Expr::Data(_) => Expr::Literal(true),
+        Expr::Not(a) => Expr::Not(go(a)),
+        Expr::And(a, b) => Expr::And(go(a), go(b)),
+        Expr::Or(a, b) => Expr::Or(go(a), go(b)),
+        Expr::Implies(a, b) => Expr::Implies(go(a), go(b)),
+        atom => atom.clone(),
+    }
+}
+
+/// What the state checker reads of a rule with parts on data: it holds
+/// when some way of taking each part on data, true or false, makes it hold
+/// (SPEC.md §7.7.1). With more than six parts on data, it may always hold.
+pub fn may_hold(e: &Expr) -> Expr {
+    fn with(e: &Expr, ways: u32, next: &mut u32) -> Expr {
+        let go = |a: &Expr, next: &mut u32| Box::new(with(a, ways, next));
+        match e {
+            Expr::Data(_) => {
+                let k = *next;
+                *next += 1;
+                Expr::Literal(ways & (1 << k) != 0)
+            }
+            Expr::Not(a) => Expr::Not(go(a, next)),
+            Expr::And(a, b) => {
+                let a = go(a, next);
+                Expr::And(a, go(b, next))
+            }
+            Expr::Or(a, b) => {
+                let a = go(a, next);
+                Expr::Or(a, go(b, next))
+            }
+            Expr::Implies(a, b) => {
+                let a = go(a, next);
+                Expr::Implies(a, go(b, next))
+            }
+            atom => atom.clone(),
+        }
+    }
+    let parts = e
+        .leaves()
+        .iter()
+        .filter(|l| matches!(l, Expr::Data(_)))
+        .count() as u32;
+    if parts > 6 {
+        return Expr::Literal(true);
+    }
+    (0..1u32 << parts)
+        .map(|ways| with(e, ways, &mut 0))
+        .reduce(|a, b| Expr::Or(Box::new(a), Box::new(b)))
+        .unwrap_or(Expr::Literal(true))
 }
 
 /// A rule or condition as the state checker reads it (SPEC.md §7.7): the

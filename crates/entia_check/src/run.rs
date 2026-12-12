@@ -205,6 +205,11 @@ pub struct Action {
     /// and the proofs read of its values.
     #[serde(skip)]
     pub data: Option<Function>,
+    /// The tests of states that rules and conditions mixing states and
+    /// data read, on the aggregate before the step: the `Bool` parameters
+    /// of the data after the action's own (SPEC.md §7.7.1).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub tests: Vec<TagExpr>,
     /// The fields of states the values read (SPEC.md §7.12.12).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub reads: Vec<StateRead>,
@@ -1060,6 +1065,11 @@ pub fn elaborate(files: &[File<'_>]) -> Program {
                         guards,
                         body,
                         data: data.map(|d| d.function.clone()),
+                        tests: action
+                            .tests
+                            .iter()
+                            .map(|t| cx.names.expr(t, None))
+                            .collect(),
                         reads: data.map(|d| d.reads.clone()).unwrap_or_default(),
                         checks: data.map(|d| d.checks.clone()).unwrap_or_default(),
                     });

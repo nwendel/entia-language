@@ -429,8 +429,13 @@ impl<'a> Checker<'a> {
         // Every dimension some branch path moves (SPEC.md §7.12.3).
         let moves = action.moves();
         let moved: Vec<&str> = moves.iter().map(|m| m.dimension.text.as_str()).collect();
-        if let Some(guard) = &action.guard {
-            resolver.expr(self, guard, &moved, None);
+        for rule in &action.requires {
+            resolver.expr(self, &rule.expr, &moved, None);
+        }
+        // A rule that mixes states and data may test a dimension the
+        // action moves: the moves cannot say it (SPEC.md §7.7.1).
+        for rule in &action.mixed {
+            resolver.expr(self, rule, &[], None);
         }
 
         match action.kind {

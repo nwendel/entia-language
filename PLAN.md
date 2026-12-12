@@ -899,10 +899,12 @@ uniqueness, then shared state together with effect implementations.
         data.
     Quantifiers are `lines |> all(lambda line => line.d is S)` /
         `any`; `no` is `not (... |> any(...))` (SPEC §7.14.5).
-  - [ ] Q2 Rules that mix states and data in one rule (`E0900` today):
+  - [x] Q2 Rules that mix states and data in one rule (SPEC §7.7.1):
         the run form, the code generator and Lean evaluate a test of
         states inside an expression; the model checker takes the data
-        part as "may hold". Invariants that read data wait for V1.
+        part as "may hold". Only `requires` and `if` of change actions;
+        invariants, deletions, `where` and `if` in `for each` stay
+        `E0900` (invariants that read data wait for V1).
   - [ ] Prove in Lean that the model checker's reading of `all` / `any`
         equals their `standard` definitions (flagged compiler knowledge,
         SPEC §7.7); lambdas with several tests of states (Core `Each`).

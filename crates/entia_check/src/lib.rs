@@ -1843,9 +1843,9 @@ impl Resolver<'_> {
                         )
                     } else {
                         (
-                            "a rule that reads both states and data, or tests states in a way the state \
-                             checker cannot read yet, is not supported; write the state part and \
-                             the data part as two rules, and test one state in a lambda",
+                            "a rule here may read states only, and a test of states must be one the \
+                             state checker reads (one test in a lambda); rules that mix states \
+                             and data are supported in an action's `requires` and `if`",
                             "rule mixing states and data",
                         )
                     };

@@ -1,0 +1,5 @@
+command freezeAndClose() {
+    let account := Account.open("a1", 5000, 0)
+    account.review()
+    account.close()
+}

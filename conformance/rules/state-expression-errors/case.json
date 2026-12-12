@@ -1,10 +1,11 @@
 {
-  "milestone": "Q1",
+  "milestone": "Q2",
   "spec": [
     "7.7",
+    "7.7.1",
     "7.14.5"
   ],
-  "description": "What the state checker cannot read yet is E0900: data in an aggregate's invariant, a rule or an `if` that mixes states and data, a lambda with more than one test of states, a `where` on data, and a test of states inside another expression (a `let`).",
+  "description": "What the state checker cannot read is E0900: data in an aggregate's invariant or a deletion's rule, a rule there that mixes states and data, a lambda with more than one test of states, a condition on data (mixed or not) in `for each`, and a test of states inside another expression (a `let`).",
   "verdict": "rejected",
   "diagnostics": [
     {
@@ -22,25 +23,19 @@
     {
       "code": "E0900",
       "file": "Order.cancel.action.entia",
-      "line": 2,
-      "column": 34
+      "line": 3,
+      "column": 12
     },
     {
       "code": "E0900",
       "file": "Order.confirm.action.entia",
       "line": 3,
-      "column": 39
-    },
-    {
-      "code": "E0900",
-      "file": "Order.confirm.action.entia",
-      "line": 4,
       "column": 19
     },
     {
       "code": "E0900",
       "file": "Order.confirm.action.entia",
-      "line": 7,
+      "line": 6,
       "column": 18
     },
     {
@@ -48,6 +43,18 @@
       "file": "Order.pickAll.action.entia",
       "line": 2,
       "column": 34
+    },
+    {
+      "code": "E0900",
+      "file": "Order.purge.deletion.entia",
+      "line": 3,
+      "column": 17
+    },
+    {
+      "code": "E0900",
+      "file": "Order.purge.deletion.entia",
+      "line": 4,
+      "column": 39
     }
   ]
 }

@@ -17,6 +17,13 @@ use entia_syntax::ast::{
 };
 use std::collections::{HashMap, HashSet};
 
+/// The names of the tests of states in the data of an action (SPEC.md
+/// §7.7.1): not names a program can write.
+const TESTS: [&str; 16] = [
+    "#test0", "#test1", "#test2", "#test3", "#test4", "#test5", "#test6", "#test7", "#test8",
+    "#test9", "#test10", "#test11", "#test12", "#test13", "#test14", "#test15",
+];
+
 /// Whether an action has data of its own to work out.
 pub(super) fn has_data(action: &Action) -> bool {
     fn body(stmts: &[AstStmt]) -> bool {
@@ -74,6 +81,31 @@ impl<'a> Checker<'a> {
                 .params
                 .iter()
                 .map(|p| (p.name.text.as_str(), self.resolve(&p.ty))),
+        );
+        // The tests of states of rules and conditions that mix states and
+        // data, worked out on the aggregate before the step (SPEC.md
+        // §7.7.1).
+        if action.tests.len() > TESTS.len() {
+            self.report(
+                Diagnostic::new(
+                    Code::NotYetSupported,
+                    path,
+                    action.name.span,
+                    format!(
+                        "an action's rules and conditions that mix states and data may test \
+                         states at most {} times",
+                        TESTS.len()
+                    ),
+                )
+                .with_found("too many tests of states"),
+            );
+            return None;
+        }
+        params.extend(
+            TESTS
+                .iter()
+                .take(action.tests.len())
+                .map(|n| (*n, Some(Ty::Bool))),
         );
         let mut scope = Scope {
             path,

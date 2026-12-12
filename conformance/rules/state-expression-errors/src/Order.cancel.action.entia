@@ -1,5 +1,7 @@
 action Order.cancel() {
-    if lifecycle is Confirmed or total > 10 {
-        lifecycle: Confirmed to Cancelled
+    for each line in lines {
+        if line.status is Open and total > 10 {
+            line.status: Open to Picked
+        }
     }
 }

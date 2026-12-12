@@ -2164,8 +2164,11 @@ Thread "Design collections". What Niklas decided, in order:
   is a comparison; the model checker reads the parts it knows (tests of
   states, `all`/`any` over an owned list with one test, `not`/`and`/
   `or`/`implies`) and a rule with no test of states is a rule on data.
-  Mechanics (mine, not put to Niklas): a rule mixing both is `E0900` for
-  now (Q2: needs tests of states in the run form, codegen and Lean);
+  Mechanics (mine, not put to Niklas): a rule mixing both works in a
+  change action's `requires` and `if` (Q2, SPEC §7.7.1: each test of
+  states is evaluated before the step and passed to the data function as
+  a `Bool`; the model checker takes the data parts as "may be true or
+  false"), elsewhere `E0900`;
   `all`/`any` are recognized by name and shape (flagged compiler
   knowledge; a Lean proof that this equals `standard` is open); Core and
   Lean did not change.
