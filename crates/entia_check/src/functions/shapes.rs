@@ -4,7 +4,7 @@
 //! writes once for every type that fits a shape, and the proof that an
 //! operator of the program agrees with them.
 
-use super::{Cx, Scope, Signature, Typed, flexible, natural, operator_text, ty_text};
+use super::{Cx, Scope, Signature, Typed, flexible, natural, operator_text, stands_for, ty_text};
 use crate::Checker;
 use crate::core::Ty;
 use crate::standard::Template;
@@ -520,6 +520,93 @@ impl<'a> Checker<'a> {
         })
     }
 
+    /// Of the functions named `name`, the one these arguments are for
+    /// (SPEC.md §7.24.5): a function without type parameters that fits
+    /// them, or else the one function with type parameters that does.
+    pub(super) fn overload_of(
+        &self,
+        cx: &Cx<'_, 'a>,
+        scope: &Scope<'_>,
+        name: &str,
+        args: &[ValueExpr],
+    ) -> Option<&'a str> {
+        let fitting = self.fitting(cx, scope, name, args);
+        let plain: Vec<&'a str> = fitting
+            .iter()
+            .copied()
+            .filter(|k| cx.signatures[k].type_parameters.is_empty())
+            .collect();
+        match (plain.as_slice(), fitting.as_slice()) {
+            ([one, ..], _) => Some(one),
+            ([], [one]) => Some(one),
+            _ => None,
+        }
+    }
+
+    /// The functions named `name` that these arguments fit.
+    pub(super) fn fitting(
+        &self,
+        cx: &Cx<'_, 'a>,
+        scope: &Scope<'_>,
+        name: &str,
+        args: &[ValueExpr],
+    ) -> Vec<&'a str> {
+        let Some(candidates) = cx.overloads.get(name) else {
+            return Vec::new();
+        };
+        let types: Vec<Option<Ty>> = args
+            .iter()
+            .map(|a| {
+                self.peek(cx, scope, a)
+                    .or_else(|| natural(a))
+                    .or_else(|| self.guess(cx, scope, a))
+            })
+            .collect();
+        let fits = |key: &&'a str| {
+            cx.signatures.get(*key).is_some_and(|s| {
+                let mut bound: HashMap<String, Ty> = HashMap::new();
+                s.params.len() == args.len()
+                    && s.params
+                        .iter()
+                        .zip(args)
+                        .zip(&types)
+                        .all(|((p, arg), found)| {
+                            match (p, found) {
+                                (None, _) => true,
+                                (Some(Ty::Function { .. }), _) => match &arg.ungrouped().kind {
+                                    ValueExprKind::Lambda { .. } => true,
+                                    ValueExprKind::Name(given) => scope.named(given).is_none(),
+                                    _ => false,
+                                },
+                                // A lambda or a function where a value is asked.
+                                (Some(p), None) => match &arg.ungrouped().kind {
+                                    ValueExprKind::Lambda { .. } => false,
+                                    ValueExprKind::List(_) => matches!(p, Ty::List(_)),
+                                    _ => true,
+                                },
+                                (Some(p), Some(found)) => {
+                                    fits_pattern(p, found, &s.type_parameters, &mut bound)
+                                }
+                            }
+                        })
+            })
+        };
+        candidates.iter().copied().filter(fits).collect()
+    }
+
+    /// Whether a function of the program is the one a call of `name`
+    /// with these arguments means, where the standard library has a
+    /// function of that name too (SPEC.md §7.24.5).
+    pub(super) fn own(
+        &self,
+        cx: &Cx<'_, 'a>,
+        scope: &Scope<'_>,
+        name: &str,
+        args: &[ValueExpr],
+    ) -> bool {
+        cx.overloads.contains_key(name) && self.overload_of(cx, scope, name, args).is_some()
+    }
+
     /// Whether `name` names several functions, told apart by the types of
     /// their parameters (SPEC.md §7.24.5).
     pub(super) fn is_overloaded(cx: &Cx<'_, 'a>, name: &str) -> bool {
@@ -760,11 +847,27 @@ impl<'a> Checker<'a> {
         name: &str,
         args: &[ValueExpr],
     ) -> Option<Ty> {
-        let types: Vec<Ty> = args
+        let types: Option<Vec<Ty>> = args
             .iter()
             .map(|a| self.peek(cx, scope, a).or_else(|| natural(a)))
-            .collect::<Option<_>>()?;
-        self.find_function(cx, name, &types)?.result
+            .collect();
+        if let Some(types) = &types {
+            let erased: Vec<Ty> = types.iter().map(Ty::erased).collect();
+            if let Some(found) = self.asked_of_limit(false, name, &erased) {
+                return found.result;
+            }
+        }
+        let key = self.overload_of(cx, scope, name, args)?;
+        let signature = cx.signatures.get(key)?;
+        if signature.type_parameters.is_empty() {
+            return signature.result.clone();
+        }
+        let bound = self.peek_type_parameters(cx, scope, signature, args);
+        signature
+            .type_parameters
+            .iter()
+            .all(|(n, _)| bound.contains_key(n))
+            .then(|| signature.result.as_ref().map(|r| stands_for(r, &bound)))?
     }
 
     /// The operators of the program that the standard library also writes
@@ -939,6 +1042,30 @@ impl Checker<'_> {
 /// The functions of the program by the name a call uses: one name for
 /// several, each in a file named after it and its parameter types
 /// (SPEC.md §7.24.5).
+fn fits_pattern(
+    pattern: &Ty,
+    found: &Ty,
+    type_parameters: &[(String, bool)],
+    bound: &mut HashMap<String, Ty>,
+) -> bool {
+    match (pattern, found) {
+        (Ty::ValueRef(name), _) if type_parameters.iter().any(|(n, _)| n == name) => {
+            let found = found.erased();
+            match bound.get(name) {
+                Some(first) => *first == found,
+                None => {
+                    bound.insert(name.clone(), found);
+                    true
+                }
+            }
+        }
+        (Ty::List(pattern), Ty::List(found)) | (Ty::Option(pattern), Ty::Option(found)) => {
+            fits_pattern(pattern, found, type_parameters, bound)
+        }
+        _ => pattern.erased() == found.erased(),
+    }
+}
+
 pub(super) fn overloads<'a>(
     declared: &[(&'a str, &'a Function)],
 ) -> HashMap<&'a str, Vec<&'a str>> {

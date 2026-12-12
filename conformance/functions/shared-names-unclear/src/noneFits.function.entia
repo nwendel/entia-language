@@ -1,0 +1,3 @@
+function noneFits(): Int {
+    return pick("a", "b")
+}

@@ -1,0 +1,3 @@
+function described(): List<String> {
+    return [describe(5), describe(lines()), describe([1, 2]), describe(lines() |> firstOrNone(lambda line => line.price > 4))]
+}

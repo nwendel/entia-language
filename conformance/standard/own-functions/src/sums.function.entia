@@ -1,0 +1,5 @@
+function sums(): Int {
+    let own := sum(krona(2), krona(3))
+    let standard := lines() |> sum(lambda line => line.price)
+    return own.amount * 100 + standard
+}

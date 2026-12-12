@@ -2217,13 +2217,16 @@ L2 as built (SPEC §7.41): `where`, `select`, `any`, `all`, `sum` (of
 `Int`s) and `firstOrNone` are files of `standard` with a body in plain
 Entia; a program gets them as if they were its own files, so the
 compiler knows nothing about them (no magic: they could be written in
-any program). Left for later, each needing something first: a
-program's own function with one of these names (today `E0200`; needs
-functions of one name with type parameters told apart, which would
-also give `count(items, test)` and a `sum` of `Decimal`s), and
-`first(items, test)` (the function must be shown to always find an
-item; needs `ensures` or more knowledge in the proofs, Niklas to
-decide).
+any program). L3 (Niklas 2026-12-12, on a program not being able to
+have its own `sum`: "fix that"): functions that share a name may have
+type parameters, lists and function parameters, and may share the name
+with a function of `standard`; the arguments say which is meant (SPEC
+§7.24.5: one without type parameters wins, else the one with; only the
+same name with the same parameter types is refused). `standard` got
+`count(items, test)`. Left for later: `first(items, test)` (the
+function must be shown to always find an item; needs `ensures` or more
+knowledge in the proofs, Niklas to decide), and a `sum` of `Decimal`s
+(it would have the file name and import entry of the `sum` of `Int`s).
 
 Open, Niklas has not decided: the
 types: `Collection<Item>` as the shape that `List`, `Set` and

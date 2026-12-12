@@ -1,0 +1,15 @@
+import standard {
+    type List
+    type Option
+    value Int
+    value String
+    function at(List, Int)
+    function count(List)
+    function count(List, function)
+    function firstOrNone(List, function)
+    function length(String)
+    function sum(List, function)
+    operator "*"(Int, Int)
+    operator "+"(Int, Int)
+    operator ">"(Int, Int)
+}

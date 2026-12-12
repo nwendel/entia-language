@@ -879,12 +879,16 @@ uniqueness, then shared state together with effect implementations.
         goes with that", "for now"; no `fold` until a case asks for it).
         `where` is no longer a reserved word. A function of `standard`
         with a body is checked and built as the program's own.
-  - [ ] L3 What L2 left: functions of one name with type parameters
-        told apart, so that a program may have its own `sum` for other
-        types and `standard` a `count(items, test)` and a `sum` of
-        `Decimal`s; `first(items, test)`, which needs a way to prove
-        "there is one" (`ensures`, or the proofs knowing `any`: Niklas
-        to decide); `orderBy`.
+  - [x] L3 Functions of one name with type parameters, lists and
+        function parameters are told apart by the arguments (SPEC
+        §7.24.5), so a program has its own `sum`, `count`, `length` for
+        other types (Niklas 2026-12-12: "fix that"), and `standard` a
+        `count(items, test)`.
+  - [ ] L4 What is left: `first(items, test)`, which needs a way to
+        prove "there is one" (`ensures`, or the proofs knowing `any`:
+        Niklas to decide); `sum` of `Decimal`s (same file name and
+        import entry as the `sum` of `Int`s: needs a decision, perhaps a
+        shape with `+` and a zero); `orderBy`.
   - [ ] Later for lambdas (§7.39.8): a generic function, one with
         `requires` or one of `standard` given by its name; lambdas with
         statements; functions kept in a `let` or a field.

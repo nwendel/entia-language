@@ -1,0 +1,3 @@
+function pick<Item: Type>(other: Item, items: List<Item>): Int {
+    return 2
+}

@@ -1,0 +1,5 @@
+import standard {
+    type List
+    value Int
+    operator "+"(Int, Int)
+}

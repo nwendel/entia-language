@@ -1,3 +1,0 @@
-function where(n: Int): Int {
-    return n
-}

@@ -1,0 +1,3 @@
+function length(of: Line): Int {
+    return length(of.sku) + 100
+}

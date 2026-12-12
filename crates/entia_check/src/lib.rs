@@ -502,6 +502,13 @@ impl<'a> Checker<'a> {
         }
     }
 
+    /// A use of a function that the compiler provides (SPEC.md §7.21.3).
+    fn chose_provided(&mut self, path: &str, name: &entia_syntax::ast::Name) {
+        if let Some(stem) = self.library.provided_stem(&name.text).map(str::to_string) {
+            self.chose(path, name.span, &name.text, &stem);
+        }
+    }
+
     /// A use at `span` of `path` of the standard library's operator
     /// `symbol` for operands of these types (SPEC.md §1.5.3).
     fn chose_standard(&mut self, path: &str, span: Span, symbol: &str, operands: &[core::Ty]) {

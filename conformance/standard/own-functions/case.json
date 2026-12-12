@@ -1,0 +1,15 @@
+{
+  "milestone": "L3",
+  "spec": [
+    "7.24.5",
+    "7.41.1"
+  ],
+  "description": "A program has its own `sum`, `count`, `length` and `describe` for its types beside those of the standard library and beside its own with type parameters; each call means the one its arguments fit.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    { "command": "sums", "trace": false, "output": { "function": "sums", "result": "ok", "value": 509 } },
+    { "command": "counts", "trace": false, "output": { "function": "counts", "result": "ok", "value": [2, 3, 2, 105, 4] } },
+    { "command": "described", "trace": false, "output": { "function": "described", "result": "ok", "value": ["a number", "3 items", "2 items", "maybe one"] } }
+  ]
+}

@@ -26,7 +26,7 @@ macro_rules! file {
 
 /// Every file of the standard library, in path order: its path and its
 /// text.
-pub const FILES: [(&str, &str); 71] = [
+pub const FILES: [(&str, &str); 72] = [
     file!("Bool.value.entia"),
     file!("Console.ask.operation.entia"),
     file!("Console.effect.entia"),
@@ -70,6 +70,7 @@ pub const FILES: [(&str, &str); 71] = [
     file!("atMost.operator.Int.Int.entia"),
     file!("atMost.operator.Item.Item.entia"),
     file!("count.function.List.entia"),
+    file!("count.function.List.function.entia"),
     file!("equal.operator.Item.Item.entia"),
     file!("firstOrNone.function.List.function.entia"),
     file!("greaterThan.operator.Decimal.Decimal.entia"),
@@ -454,6 +455,39 @@ impl Library {
     pub fn of_list(&self, name: &str) -> bool {
         self.get(name)
             .is_some_and(|d| matches!(d.kind, Kind::OfList))
+    }
+
+    /// The function `name` of the standard library whose file is named
+    /// `stem`: the one for those parameter types (SPEC.md §7.24.5).
+    pub fn function_for(&self, name: &str, stem: &str) -> Option<&Declaration> {
+        self.declarations.iter().find(|d| {
+            d.name == name
+                && matches!(
+                    d.kind,
+                    Kind::Function { .. } | Kind::OfList | Kind::Written | Kind::Identify
+                )
+                && d.path
+                    .rsplit('/')
+                    .next()
+                    .and_then(|f| f.strip_suffix(".entia"))
+                    == Some(stem)
+        })
+    }
+
+    /// The name of the file, without `.entia`, of the function `name`
+    /// that the compiler provides (SPEC.md §1.5.3).
+    pub fn provided_stem(&self, name: &str) -> Option<&str> {
+        self.declarations
+            .iter()
+            .find(|d| {
+                d.name == name
+                    && matches!(
+                        d.kind,
+                        Kind::Function { .. } | Kind::OfList | Kind::Identify
+                    )
+            })
+            .and_then(|d| d.path.rsplit('/').next())
+            .and_then(|f| f.strip_suffix(".entia"))
     }
 
     /// Whether the standard library declares a function of this name.

@@ -1,13 +1,14 @@
 {
-  "milestone": "L2",
+  "milestone": "L3",
   "spec": [
     "2.4",
+    "7.24.5",
     "7.41.1"
   ],
-  "description": "`where` is a name, not a reserved word; a program declares no function with the name of one of the standard library.",
+  "description": "`where` is a name, not a reserved word; a program declares no function with the name and the parameter types of one of the standard library.",
   "verdict": "rejected",
   "diagnostics": [
-    { "code": "E0200", "file": "sum.function.Int.Int.entia", "line": 1, "column": 10 },
-    { "code": "E0200", "file": "where.function.Int.entia", "line": 1, "column": 10 }
+    { "code": "E0200", "file": "count.function.List.entia", "line": 1, "column": 10 },
+    { "code": "E0200", "file": "where.function.List.function.entia", "line": 1, "column": 10 }
   ]
 }

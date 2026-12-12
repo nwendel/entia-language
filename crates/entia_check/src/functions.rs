@@ -1228,6 +1228,10 @@ impl<'a> Checker<'a> {
                 _ => continue,
             };
             match first.get(name.text.as_str()) {
+                // A command may have the name of a function of the
+                // standard library that is written in Entia; a function
+                // of its name and types is reported below (§7.24.5).
+                Some((path, _, _)) if path.starts_with(".entia/libraries/") => {}
                 Some((path, span, first_is_function)) if is_function || *first_is_function => {
                     let kind = if !*first_is_function {
                         "command"
@@ -1300,7 +1304,13 @@ impl<'a> Checker<'a> {
             if function.operator.is_none()
                 && !self.standard
                 && !path.starts_with(".entia/libraries/")
-                && let Some(standard) = self.library.get(called_name(&function.name.text))
+                && let Some(standard) = self.library.function_for(
+                    called_name(&function.name.text),
+                    &entia_syntax::ast::function_file_name(
+                        called_name(&function.name.text),
+                        &function.params,
+                    ),
+                )
             {
                 self.report(
                     Diagnostic::new(
@@ -1308,12 +1318,13 @@ impl<'a> Checker<'a> {
                         *path,
                         function.name.span,
                         format!(
-                            "`{}` is declared in the standard library ({}) and cannot be \
-                             declared again",
-                            function.name.text, standard.path
+                            "`{}` is declared in the standard library for these types ({}) \
+                             and cannot be declared again",
+                            called_name(&function.name.text),
+                            standard.path
                         ),
                     )
-                    .with_found(function.name.text.clone()),
+                    .with_found(called_name(&function.name.text).to_string()),
                 );
             }
             let stem = file_stem(path);
@@ -1921,6 +1932,7 @@ impl<'a> Checker<'a> {
         cx: &Cx<'_, 'a>,
         scope: &Scope<'_>,
         name: &Name,
+        key: &str,
         args: &[ValueExpr],
         signature: &Signature,
     ) -> Typed {
@@ -1989,7 +2001,7 @@ impl<'a> Checker<'a> {
                     self.infer(cx, scope, arg, false);
                 }
             }
-            if self.out.len() == before && !self.unusable.contains(&name.text) {
+            if self.out.len() == before && !self.unusable.contains(key) {
                 self.report(
                     Diagnostic::new(
                         Code::TypeNotKnown,
@@ -2083,9 +2095,8 @@ impl<'a> Checker<'a> {
         // A function is given to a parameter that takes one (SPEC.md
         // §7.39): it is not an argument of the run form; what its calls
         // get after their own arguments comes after the other arguments.
-        let make = self.witnessing.is_none() && !self.unusable.contains(&name.text);
-        let own = self.witnessing.as_deref() == Some(name.text.as_str())
-            || self.checking.as_deref() == Some(name.text.as_str());
+        let make = self.witnessing.is_none() && !self.unusable.contains(key);
+        let own = self.witnessing.as_deref() == Some(key) || self.checking.as_deref() == Some(key);
         let mut functions: Vec<Option<(Given, Vec<Expr>)>> = Vec::new();
         let mut typed: Vec<Typed> = Vec::new();
         for (arg, param) in args.iter().zip(&signature.params) {
@@ -2130,7 +2141,7 @@ impl<'a> Checker<'a> {
             // Checked for every type: there is nothing to run. A function
             // calls itself with its own type parameters only, so that its
             // uses are finitely many.
-            if *own == name.text
+            if own == key
                 && signature
                     .type_parameters
                     .iter()
@@ -2155,7 +2166,7 @@ impl<'a> Checker<'a> {
                 expr: None,
             };
         }
-        if self.unusable.contains(&name.text) {
+        if self.unusable.contains(key) {
             return Typed {
                 ty: result,
                 expr: None,
@@ -2174,7 +2185,7 @@ impl<'a> Checker<'a> {
             given.push(function);
             exprs.extend(captured);
         }
-        let function = self.instance(&name.text, types, given);
+        let function = self.instance(key, types, given);
         Typed {
             ty: result,
             expr: Some(self.at(
@@ -2617,44 +2628,6 @@ impl<'a> Checker<'a> {
                 );
                 continue;
             }
-            if !self.standard && self.library.is_function(called) {
-                self.report(
-                    Diagnostic::new(
-                        Code::DuplicateDeclaration,
-                        *path,
-                        function.name.span,
-                        format!(
-                            "`{called}` is declared in the standard library and cannot be \
-                             declared again"
-                        ),
-                    )
-                    .with_found(called.to_string()),
-                );
-            }
-            if let Some(type_parameter) = function.type_parameters.first() {
-                self.report(
-                    Diagnostic::new(
-                        Code::NotYetSupported,
-                        *path,
-                        type_parameter.name.span,
-                        "a function that shares its name has no type parameters yet",
-                    )
-                    .with_found("type parameters on a function that shares its name"),
-                );
-            }
-            for param in &function.params {
-                if param.ty.args.is_some() {
-                    self.report(
-                        Diagnostic::new(
-                            Code::NotYetSupported,
-                            *path,
-                            param.ty.name.span,
-                            "a function that shares its name takes no list or option yet",
-                        )
-                        .with_found("list or option in a function that shares its name"),
-                    );
-                }
-            }
         }
     }
 
@@ -2991,7 +2964,7 @@ impl<'a> Checker<'a> {
             .take()
             .unwrap_or_else(|| function.name.text.clone());
         self.run_name = Some(run_name.clone());
-        self.checking = Some(called_name(&function.name.text).to_string());
+        self.checking = Some(function.name.text.clone());
         let mut params: Vec<(&'a str, Option<Ty>)> = Vec::new();
         let mut param_names: Vec<String> = Vec::new();
         let mut functions: Vec<FunctionParameter<'a>> = Vec::new();
@@ -4960,7 +4933,9 @@ impl<'a> Checker<'a> {
             ValueExprKind::Call { name, .. } if scope.function(&name.text).is_some() => {
                 scope.function(&name.text).map(|p| p.result.clone())
             }
-            ValueExprKind::Call { name, args, .. } if self.library.of_list(&name.text) => {
+            ValueExprKind::Call { name, args, .. }
+                if self.library.of_list(&name.text) && !self.own(cx, scope, &name.text, args) =>
+            {
                 match (name.text.as_str(), self.peek(cx, scope, args.first()?)?) {
                     ("count", _) => Some(Ty::Int),
                     ("at", Ty::List(element)) => Some(*element),
@@ -4968,28 +4943,38 @@ impl<'a> Checker<'a> {
                     _ => None,
                 }
             }
-            ValueExprKind::Call { name, .. }
-                if name.text == "toInt" && self.library.is_function("toInt") =>
+            ValueExprKind::Call { name, args, .. }
+                if name.text == "toInt"
+                    && self.library.is_function("toInt")
+                    && !self.own(cx, scope, &name.text, args) =>
             {
                 Some(Ty::Int)
             }
-            ValueExprKind::Call { name, .. }
-                if name.text == "isInt" && self.library.is_function("isInt") =>
+            ValueExprKind::Call { name, args, .. }
+                if name.text == "isInt"
+                    && self.library.is_function("isInt")
+                    && !self.own(cx, scope, &name.text, args) =>
             {
                 Some(Ty::Bool)
             }
-            ValueExprKind::Call { name, .. }
-                if name.text == "length" && self.library.is_function("length") =>
+            ValueExprKind::Call { name, args, .. }
+                if name.text == "length"
+                    && self.library.is_function("length")
+                    && !self.own(cx, scope, &name.text, args) =>
             {
                 Some(Ty::Int)
             }
-            ValueExprKind::Call { name, .. }
-                if name.text == "trim" && self.library.is_function("trim") =>
+            ValueExprKind::Call { name, args, .. }
+                if name.text == "trim"
+                    && self.library.is_function("trim")
+                    && !self.own(cx, scope, &name.text, args) =>
             {
                 Some(Ty::String)
             }
-            ValueExprKind::Call { name, .. }
-                if name.text == "remainder" && self.library.is_function("remainder") =>
+            ValueExprKind::Call { name, args, .. }
+                if name.text == "remainder"
+                    && self.library.is_function("remainder")
+                    && !self.own(cx, scope, &name.text, args) =>
             {
                 Some(Ty::Int)
             }
@@ -5884,8 +5869,11 @@ impl<'a> Checker<'a> {
             // `remainder` of the standard library (SPEC.md §7.26.7): its
             // rule is proved at each call.
             ValueExprKind::Call { name, args, close }
-                if name.text == "remainder" && self.library.is_function("remainder") =>
+                if name.text == "remainder"
+                    && self.library.is_function("remainder")
+                    && !self.own(cx, scope, &name.text, args) =>
             {
+                self.chose_provided(scope.path, name);
                 let [a, b] = args.as_slice() else {
                     self.report(
                         Diagnostic::new(
@@ -5914,7 +5902,10 @@ impl<'a> Checker<'a> {
             }
             // `count`, `at` and `append` of the standard library (SPEC.md
             // §7.40): for every list.
-            ValueExprKind::Call { name, args, close } if self.library.of_list(&name.text) => {
+            ValueExprKind::Call { name, args, close }
+                if self.library.of_list(&name.text) && !self.own(cx, scope, &name.text, args) =>
+            {
+                self.chose_provided(scope.path, name);
                 let takes = match name.text.as_str() {
                     "count" => 1,
                     _ => 2,
@@ -5996,8 +5987,10 @@ impl<'a> Checker<'a> {
             }
             ValueExprKind::Call { name, args, close }
                 if matches!(name.text.as_str(), "length" | "trim" | "isInt" | "toInt")
-                    && self.library.is_function(&name.text) =>
+                    && self.library.is_function(&name.text)
+                    && !self.own(cx, scope, &name.text, args) =>
             {
+                self.chose_provided(scope.path, name);
                 // `length`, `trim`, `isInt` and `toInt` of the standard
                 // library (SPEC.md §7.23.7, §7.23.8, §7.27.2).
                 let result = match name.text.as_str() {
@@ -6044,15 +6037,7 @@ impl<'a> Checker<'a> {
                 // arguments say which (SPEC.md §7.24.5).
                 let mut key = name.text.as_str();
                 if Self::is_overloaded(cx, key) {
-                    let types: Vec<Option<Ty>> = args
-                        .iter()
-                        .map(|a| self.peek(cx, scope, a).or_else(|| natural(a)))
-                        .collect();
-                    let found = types
-                        .iter()
-                        .cloned()
-                        .collect::<Option<Vec<Ty>>>()
-                        .and_then(|types| self.overload(cx, key, &types));
+                    let found = self.overload_of(cx, scope, key, args);
                     match found {
                         Some(found) => key = found,
                         None => {
@@ -6073,15 +6058,24 @@ impl<'a> Checker<'a> {
                                     true => "no arguments".to_string(),
                                     false => types.join(" and "),
                                 };
+                                let several = self.fitting(cx, scope, key, args);
+                                let message = match several.is_empty() {
+                                    true => format!(
+                                        "the program has no function `{}` for {found}",
+                                        name.text
+                                    ),
+                                    false => format!(
+                                        "more than one function `{}` fits {found}: {}",
+                                        name.text,
+                                        several.join(", ")
+                                    ),
+                                };
                                 self.report(
                                     Diagnostic::new(
                                         Code::UnknownFunction,
                                         scope.path,
                                         name.span,
-                                        format!(
-                                            "the program has no function `{}` for {found}",
-                                            name.text
-                                        ),
+                                        message,
                                     )
                                     .with_expected(format!("a function `{}`", name.text))
                                     .with_found(found),
@@ -6147,7 +6141,7 @@ impl<'a> Checker<'a> {
                         .iter()
                         .any(|p| matches!(p, Some(Ty::Function { .. })))
                 {
-                    return self.call_with_type_parameters(cx, scope, name, args, signature);
+                    return self.call_with_type_parameters(cx, scope, name, key, args, signature);
                 }
                 let typed: Vec<Typed> = args
                     .iter()

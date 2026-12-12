@@ -1,0 +1,12 @@
+{
+  "milestone": "L3",
+  "spec": [
+    "7.24.5"
+  ],
+  "description": "Functions that share a name may have type parameters and take lists; a call that no function fits, or that several with type parameters fit, is an error.",
+  "verdict": "rejected",
+  "diagnostics": [
+    { "code": "E0247", "file": "noneFits.function.entia", "line": 2, "column": 12 },
+    { "code": "E0247", "file": "unclear.function.entia", "line": 2, "column": 12 }
+  ]
+}

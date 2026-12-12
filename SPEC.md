@@ -2721,7 +2721,7 @@ value ShortText refines String {
 }
 ```
 
-A program cannot declare a function named `length` (`E0200`, §7.21.3).
+A program may declare a `length` of its own for other types (§7.24.5).
 In the proofs, the length of a text written in the program is its number
 of characters, and every length is at least 0; nothing else is known of
 the length of a text that comes in.
@@ -2730,8 +2730,8 @@ the length of a text that comes in.
 `trim(text: String): String`: the text without the spaces, tabs, line
 feeds and carriage returns at its start and its end. Other white space,
 such as a no-break space, stays. Like `length` it is `intrinsic` for now,
-until texts can be cut in Entia itself. A program cannot declare a
-function named `trim` (`E0200`).
+until texts can be cut in Entia itself. A program may declare a
+`trim` of its own for other types (§7.24.5).
 
 In the proofs, the trim of a text written in the program is worked out
 when the program is built. Of every text, three things are known:
@@ -2873,11 +2873,32 @@ A call `describe(x)` is matched by the types of its arguments: an
 argument that is not a literal has its own type, a literal is read as on
 its own (§7.20.4). No function for those types is `E0247`, at the name,
 naming the types. Such a function has at least one parameter (one
-without, beside others of its name, is `E0200` at its name), no type
-parameters, and no `List` or `Option` as the whole type of a parameter
-(`E0900`); it is not named like a function of the standard library
-(`E0200`). Functions that share a name must not call each other in a
-cycle (`E0248`, §7.20.5).
+without, beside others of its name, is `E0200` at its name). Functions
+that share a name must not call each other in a cycle (`E0248`,
+§7.20.5).
+
+As of L3 (Niklas, 2026-12-12: a program has its own `sum`), such a
+function may have type parameters (§7.22), a `List` or an `Option` as a
+parameter's type, and parameters that take a function (§7.39), and it
+may have the name of a function of the standard library. A function
+**fits** a call when it has as many parameters as the call has
+arguments and each argument fits its parameter: a type parameter stands
+for any type, the same one wherever it is written; a parameter that
+takes a function is fit by a lambda or the name of a function; any
+other type is fit by an argument of that type. The call means
+
+1. the function without type parameters that fits, when there is one;
+2. or else the one function with type parameters that fits; more than
+   one is `E0247`, at the name, naming the types and the functions;
+3. or else, when the name is that of a function that the compiler
+   provides (`count`, `at`, `append`, `length`, `trim`, `isInt`,
+   `toInt`, `remainder`), that one, with its own errors;
+4. or else nothing: `E0247`, as above.
+
+A program declares no function with the name and the parameter types
+(as the file name writes them, §1.3.1) of a function of the standard
+library: `E0200`, at its name. A command may have the name of a
+function of the standard library that is written in Entia (§7.41).
 
 7.24.6 **Nothing new when the program runs.** Shapes, limits, and the
 choice of operator or function are settled when the program is checked.
@@ -4681,9 +4702,9 @@ intrinsic function append<Item: Type>(items: List<Item>, item: Item): List<Item>
 ```
 
 They are imported as `function count(List)`, `function at(List, Int)`
-and `function append(List, Item)` (§1.5). As for every function of the
-standard library, a program declares no function of these names
-(`E0200`). The first argument is a list (`E0226`, expected `a list`);
+and `function append(List, Item)` (§1.5). A program may declare
+functions of these names for other parameter types (§7.24.5), not for
+these (`E0200`). The first argument is a list (`E0226`, expected `a list`);
 `Item` is what it holds. A wrong number of arguments is `E0230`.
 
 7.40.1 **`count(items)`** is how many items the list has, an `Int`.
@@ -4723,6 +4744,7 @@ function any<Item: Type>(items: List<Item>, test: function(Item): Bool): Bool
 function all<Item: Type>(items: List<Item>, test: function(Item): Bool): Bool
 function sum<Item: Type>(items: List<Item>, of: function(Item): Int): Int
 function firstOrNone<Item: Type>(items: List<Item>, test: function(Item): Bool): Option<Item>
+function count<Item: Type>(items: List<Item>, test: function(Item): Bool): Int
 ```
 
 `where` gives the items for which `keep` gives true, in their order;
@@ -4730,7 +4752,8 @@ function firstOrNone<Item: Type>(items: List<Item>, test: function(Item): Bool):
 whether `test` gives true for at least one item (false for an empty
 list) and `all` whether for every item (true for an empty list); `sum`
 the numbers added up (0 for an empty list; `Overflow` as `+`, §7.17.3);
-`firstOrNone` the first item for which `test` gives true, or `none`.
+`firstOrNone` the first item for which `test` gives true, or `none`;
+`count` with a `test` (L3) how many items it gives true for.
 They are imported as `function where(List, function)` and so on (§1.5:
 a parameter that takes a function is the word `function`).
 
@@ -4742,18 +4765,18 @@ lines |> where(lambda line => line.quantity > 0) |> sum(lambda line => line.pric
 standard library with a body, and a program has it as if one of its own
 files declared it (as the values of §7.21.5): it is checked, proved and
 built with the program, for the uses the program makes of it (§7.39.5).
-Nothing about them is built into the compiler. As for every function of
-the standard library, a program declares no function of these names
-(`E0200`, at its name).
+Nothing about them is built into the compiler. A program may declare
+functions of these names for other parameter types (L3, §7.24.5): its
+own `sum(a: Money, b: Money)` beside the `sum` of a list.
 
 7.41.2 **Type parameters.** In a function of the standard library a
 type parameter hides a type of the program that has its name: a program
 may declare an `Item` or a `Result` of its own.
 
 7.41.3 **Not yet.** `first` with a test (it needs a way to prove that
-there is such an item), `count` with a test, `sum` of `Decimal`s,
-`orderBy`, and a program's own function with one of these names for
-other types.
+there is such an item), `orderBy`, and `sum` of `Decimal`s: it would
+differ from `sum` only in what the function given gives back, which
+neither the file name (§1.3.1) nor an import entry (§1.5) says.
 
 ## 8. Formatting
 

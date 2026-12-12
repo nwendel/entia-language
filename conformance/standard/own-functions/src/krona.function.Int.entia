@@ -1,0 +1,6 @@
+function krona(amount: Int): Money {
+    return Money {
+        amount := amount
+        currency := "SEK"
+    }
+}

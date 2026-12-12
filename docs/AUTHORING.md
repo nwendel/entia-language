@@ -576,11 +576,13 @@ function demoMoney(): Money {
   `var kept: List<Item> := []`.
 - The list functions of `standard` (import each, as `function where(List,
   function)`): `where` (keep the items that match), `select` (change
-  each item), `any`, `all`, `sum` (of `Int`s) and `firstOrNone`. Written
+  each item), `any`, `all`, `sum` (of `Int`s), `count` with a test and
+  `firstOrNone`. Written
   as a chain: `lines |> where(lambda line => line.quantity > 0) |>
-  sum(lambda line => line.price)`. A program cannot name its own
-  function `where`, `select`, `any`, `all`, `sum`, `firstOrNone`,
-  `count`, `at` or `append` yet.
+  sum(lambda line => line.price)`. A program may have its own function of
+  one of these names for other parameter types (`sum(a: Money, b:
+  Money)` in `sum.function.Money.Money.entia`); a call means the one
+  its arguments fit.
 - A parameter can take a function: `keep: function(Item): Bool`. Call it
   in the body like any function, `keep(item)`. At the call give a
   lambda, `lines |> where(lambda line => line.quantity > 0)` (several

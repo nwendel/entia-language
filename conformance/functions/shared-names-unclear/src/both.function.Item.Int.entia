@@ -1,0 +1,3 @@
+function both<Item: Type>(a: Item, b: Int): Int {
+    return 1
+}

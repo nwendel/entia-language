@@ -1,0 +1,12 @@
+{
+  "milestone": "L3",
+  "spec": [
+    "7.24.5"
+  ],
+  "description": "Functions that share a name may have type parameters and take lists: a call means the one without type parameters that its arguments fit, or else the one with type parameters that they fit.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    { "command": "clear", "trace": false, "output": { "function": "clear", "result": "ok", "value": 9 } }
+  ]
+}

@@ -1,0 +1,4 @@
+function describe<Item: Type>(items: List<Item>): String {
+    let size := count(items)
+    return "{size} items"
+}

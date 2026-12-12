@@ -1,4 +1,6 @@
 import standard {
+    type List
+    value Bool
     value Int
     operator "+"(Int, Int)
 }

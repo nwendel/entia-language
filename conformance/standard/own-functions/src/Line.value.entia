@@ -1,0 +1,5 @@
+value Line {
+    sku: String
+    quantity: Int
+    price: Int
+}
