@@ -1,0 +1,4 @@
+action Order.twoParcels(line: Identity<OrderLine>, a: Identity<Parcel>, b: Identity<Parcel>) {
+    lines[line].parcels[a].shipping: Packed to Sent
+    lines[line].parcels[b].shipping: Packed to Sent
+}

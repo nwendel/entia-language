@@ -207,6 +207,11 @@ fn compile(
         return Ok(None);
     }
     let front = front_end(dir)?;
+    let not_yet = front.with_files(entia_check::levels::not_runnable);
+    if !not_yet.is_empty() {
+        print_text(&Report::new(not_yet));
+        return Ok(None);
+    }
     let program = front.with_files(entia_check::run::elaborate);
     let module = entia_codegen::compile(&program);
     Ok(Some((program, module)))
@@ -976,6 +981,7 @@ fn check(dir: &Path, model_checker: &ModelChecker) -> Result<Report, String> {
                 .program
                 .aggregates
                 .iter()
+                .chain(&elaborated.program.levels)
                 .map(entia_check::model::check_aggregate)
                 .collect(),
             ModelChecker::External(command) => external_model_check(command, &elaborated.program)?,

@@ -1492,8 +1492,8 @@ Nothing is checked at run time beyond reading a command's argument. That this ch
 identity it was not already, is `proofs/Entia/Core/Identity.lean`.
 **[Lean]**
 
-7.14.10 **Entities that own entities (decided 2026-12-04, E7; draft
-2026-12-12, not built yet).** An entity may own lists of entities, as an
+7.14.10 **Entities that own entities (decided 2026-12-04, E7; checking
+built 2026-12-12 as E7a).** An entity may own lists of entities, as an
 aggregate does (CONTEXT "Entities work like aggregates", full parity):
 
 ```
@@ -1567,8 +1567,9 @@ action Order.ship() {
    says to write an invariant in `OrderLine` and quantify over `lines`).
    A condition in `for each` that reads the loop entity's lists (`if all
    line.parcels.state is Sent`) is reserved (`E0900`, construct `condition
-   on an entity's lists in for each`), like a condition on data there; so
-   is a condition in an inner `for each` that reads the outer loop's entity.
+   on an entity's lists in for each`), like a condition on data there. A
+   condition or a change in an inner `for each` that names the outer
+   loop's entity is `E0225`: inside, only the inner loop's entity changes.
 5. **Checking, level by level.** The aggregate is checked as before
    (§7.14.7): its abstract state counts the tags of its direct entities
    only; changes deeper down count as "the line must exist". Then every
@@ -1595,9 +1596,10 @@ action Order.ship() {
    entity type that owns lists, built from the program by the front end
    (§11.4). An external model checker checks them after the aggregates and
    answers in the same order.
-7. **Not yet** (`E0900`): running or building a program with nested owned
-   lists (`entia run`, `entia build`; PLAN.md E7b), and the Lean
-   definition of levels and its soundness statement (PLAN.md E7c).
+7. **Not yet**: running or building a program with nested owned lists
+   (`E0900`, construct `running nested owned lists`, at the first owned
+   list of an entity; PLAN.md E7b), and the Lean definition of levels and
+   its soundness statement (PLAN.md E7c).
 
 7.15 **Failure (decided 2026-11-30, E5; changed 2026-12-11, A1).** An
 action either **succeeds**, making all its changes as one step, or
@@ -5046,6 +5048,26 @@ typed by the parameter it is given for: `Text` is a `String`, `Decimal`,
 `Date` or `Instant`; `Record` gives the fields of a value or entity in
 declaration order; a literal for an `Option<T>` parameter is `None` or
 `Some`.
+
+11.4 **Levels** (E7a, §7.14.10). `Program` gets `levels : [AggregateDecl]`,
+one per entity that owns lists of entities, in file path order, written
+only when there is one. A level's `dims` are the entity's, its `lists` the
+entity's owned lists, its `creates` the entity's constructors (with their
+start states; without constructors, the first `start` states as for an
+aggregate), and its `invariants` the entity's invariants that read its own
+lists (with `All` / `Any` on them). Its `actions` are, in the order of the
+aggregates and their actions (§7.12.8), and per data variant, branch path
+of the action outside the entity, and place that reaches one entity of
+this type: by identity, the moves of the entity (`Move`, a requirement),
+`Line` / `Touch` / `Append` / `Remove` on its lists; in a `for each` on
+it, its body with each move `m` as `If (Is m.dim m.sources) [Move m]`,
+its nested `for each` as `ForEach`, and every atom that reads outside the
+entity replaced by `Lit` once per way of choosing them. Each is named
+`Aggregate.action`, with guard `Lit true`, not private and not a
+deletion. The aggregate's own Core is unchanged except that a member by
+identity that changes something below the entity is `Touch` of its list,
+and a nested `for each` is left out. An external model checker answers one
+result per aggregate, then one per level.
 
 ## 12. Running a command (W1)
 

@@ -5,8 +5,8 @@ use crate::{Checker, File, Resolver, Seen, not_a_loop_line, suggestion};
 use entia_diagnostics::{Code, Diagnostic, Fix};
 use entia_syntax::ast::{
     Action, ActionKind, Call, ComputedInit, Decl, DeclKind, DeletionUse, Dimension, Field,
-    FieldEdit, FieldInit, If, LineChange, Move, Name, Param, StateCase, Stmt, StmtKind, Transition,
-    TypeRef, action_concept,
+    FieldEdit, FieldInit, ForEach, If, LineChange, Move, Name, Param, StateCase, Stmt, StmtKind,
+    Transition, TypeRef, action_concept,
 };
 use std::collections::{HashMap, HashSet};
 
@@ -18,15 +18,12 @@ struct Changed<'s> {
     lists: HashMap<&'s str, ListUse<'s>>,
 }
 
-/// How a path uses an owned list (SPEC.md §7.14.3): line members that
-/// address one line by a key, or one `append`, `remove` or `for each`.
+/// How a path uses an owned list (SPEC.md §7.14.3): members that address
+/// one entity by its identity, with what they changed on it, or one
+/// `append`, `remove` or `for each`.
 #[derive(Clone)]
 enum ListUse<'s> {
-    ByKey {
-        key: &'s Name,
-        dimensions: HashSet<&'s str>,
-        fields: HashSet<&'s str>,
-    },
+    ByKey { key: &'s Name, changed: Changed<'s> },
     Whole,
 }
 
@@ -37,18 +34,8 @@ impl<'s> Changed<'s> {
         self.fields.extend(branch.fields);
         for (list, used) in branch.lists {
             match (self.lists.get_mut(list), used) {
-                (
-                    Some(ListUse::ByKey {
-                        dimensions, fields, ..
-                    }),
-                    ListUse::ByKey {
-                        dimensions: more_dimensions,
-                        fields: more_fields,
-                        ..
-                    },
-                ) => {
-                    dimensions.extend(more_dimensions);
-                    fields.extend(more_fields);
+                (Some(ListUse::ByKey { changed, .. }), ListUse::ByKey { changed: more, .. }) => {
+                    changed.merge(more)
                 }
                 // One branch changes the whole list: so does the `if`.
                 (Some(slot), ListUse::Whole) => *slot = ListUse::Whole,
@@ -68,6 +55,9 @@ impl<'s> Changed<'s> {
 struct LineChanged<'s> {
     sources: HashMap<&'s str, Vec<&'s str>>,
     fields: HashSet<&'s str>,
+    /// The entity's owned lists a nested `for each` changes (SPEC.md
+    /// §7.14.10).
+    lists: HashSet<&'s str>,
 }
 
 impl<'s> LineChanged<'s> {
@@ -81,6 +71,7 @@ impl<'s> LineChanged<'s> {
             }
         }
         self.fields.extend(branch.fields);
+        self.lists.extend(branch.lists);
     }
 }
 
@@ -785,97 +776,18 @@ impl<'b> Body<'b> {
                     let Some(line) = resolver.list(checker, list) else {
                         continue;
                     };
-                    // The key is a parameter of type `Identity<Entity>`.
-                    if let (Some(ty), Some(entity)) = (self.param(checker, key), &line.name)
-                        && !is_identity_of(ty, &entity.text)
+                    if let Some(entity) =
+                        self.by_key(checker, &mut changed.lists, (list, line), key)
                     {
-                        self.mismatch(checker, key, format!("`Identity<{}>`", entity.text), ty);
-                    }
-                    match changed.lists.get(list.text.as_str()) {
-                        None => {
-                            changed.lists.insert(
-                                &list.text,
-                                ListUse::ByKey {
-                                    key,
-                                    dimensions: HashSet::new(),
-                                    fields: HashSet::new(),
-                                },
-                            );
-                        }
-                        Some(ListUse::ByKey { key: first, .. }) if first.text != key.text => {
-                            checker.report(
-                                Diagnostic::new(
-                                    Code::SeveralEntitiesAddressed,
-                                    self.path,
-                                    key.span,
-                                    format!(
-                                        "an action changes one entity of `{}` by key; this names \
-                                         `{}` but `{}` is already used. Use `for each` to \
-                                         change several entities",
-                                        list.text, key.text, first.text
-                                    ),
-                                )
-                                .with_expected(first.text.clone())
-                                .with_found(key.text.clone())
-                                .with_related(
-                                    self.path,
-                                    first.span,
-                                    "the first key",
-                                ),
-                            );
-                            continue;
-                        }
-                        Some(ListUse::ByKey { .. }) => {}
-                        Some(ListUse::Whole) => {
-                            self.conflict(checker, list, "owned list");
-                            continue;
-                        }
-                    }
-                    let Some(ListUse::ByKey {
-                        dimensions, fields, ..
-                    }) = changed.lists.get_mut(list.text.as_str())
-                    else {
-                        continue;
-                    };
-                    match change {
-                        LineChange::Move(m) if !m.computed.is_empty() => {
-                            checker.report(computed_in_entity(self.path, &m.computed[0].field));
-                        }
-                        LineChange::Move(m) => {
-                            if !dimensions.insert(&m.dimension.text) {
-                                self.conflict(checker, &m.dimension, "entity dimension");
-                            } else if let Some(dimension) =
-                                resolver.line_dimension(checker, line, &m.dimension)
-                            {
-                                self.move_states(checker, resolver, dimension, m);
-                            }
-                        }
-                        LineChange::Assign { field, param } => {
-                            if !fields.insert(&field.text) {
-                                self.conflict(checker, field, "field");
-                            } else {
-                                self.line_assign(checker, line, field, param);
-                            }
-                        }
-                        LineChange::Compute { field } => {
-                            checker.report(computed_in_entity(self.path, field));
-                        }
-                        LineChange::List {
-                            field,
-                            operation,
-                            param,
-                        } => {
-                            if !fields.insert(&field.text) {
-                                self.conflict(checker, field, "field");
-                            } else if let Some(declared) = self.line_field(checker, line, field) {
-                                self.list_edit(checker, declared, field, operation, param, None);
-                            }
-                        }
+                        self.entity_change(checker, resolver, line, change, entity);
                     }
                 }
                 StmtKind::Each { line, .. } => {
                     checker.report(not_a_loop_line(self.path, line, None));
                 }
+                StmtKind::ForEach(ForEach {
+                    owner: Some(owner), ..
+                }) => checker.report(not_a_loop_line(self.path, owner, None)),
                 StmtKind::ForEach(each) => {
                     let line = resolver.list(checker, &each.list);
                     if line.is_some() {
@@ -1010,6 +922,32 @@ impl<'b> Body<'b> {
                             param,
                         },
                     ..
+                } if checker
+                    .owned_lists(decl)
+                    .iter()
+                    .any(|(l, _)| *l == field.text) =>
+                {
+                    let _ = (operation, param);
+                    checker.report(Diagnostic::new(
+                        Code::NotAllowedInForEach,
+                        self.path,
+                        stmt.span,
+                        format!(
+                            "`{}` is an owned list of the loop's entity; inside `for each` its \
+                             entities change only through a nested `for each` over \
+                             `{}.{}`",
+                            field.text, name.text, field.text
+                        ),
+                    ));
+                }
+                StmtKind::Each {
+                    change:
+                        LineChange::List {
+                            field,
+                            operation,
+                            param,
+                        },
+                    ..
                 } => {
                     if !changed.fields.insert(&field.text) {
                         self.conflict(checker, field, "field");
@@ -1017,6 +955,48 @@ impl<'b> Body<'b> {
                         self.list_edit(checker, declared, field, operation, param, None);
                     }
                 }
+                // `for each parcel in line.parcels` (SPEC.md §7.14.10).
+                StmtKind::ForEach(each)
+                    if each.owner.as_ref().is_some_and(|o| o.text == name.text) =>
+                {
+                    let Some(child) = self.entity_list(checker, decl, &each.list) else {
+                        continue;
+                    };
+                    if !changed.lists.insert(&each.list.text) {
+                        self.conflict(checker, &each.list, "owned list");
+                        continue;
+                    }
+                    if each.line.text == name.text
+                        || self.params.contains_key(each.line.text.as_str())
+                    {
+                        checker.report(
+                            Diagnostic::new(
+                                Code::DuplicateParameter,
+                                self.path,
+                                each.line.span,
+                                format!(
+                                    "the entity of a `for each` needs a new name; `{}` is \
+                                     already used",
+                                    each.line.text
+                                ),
+                            )
+                            .with_found(each.line.text.clone()),
+                        );
+                    }
+                    if let Some(filter) = &each.filter {
+                        resolver.expr(checker, filter, &[], Some((&each.line.text, child)));
+                    }
+                    self.each_block(
+                        checker,
+                        resolver,
+                        &each.body,
+                        (&each.line, child),
+                        &mut LineChanged::default(),
+                    );
+                }
+                StmtKind::ForEach(ForEach {
+                    owner: Some(owner), ..
+                }) => checker.report(not_a_loop_line(self.path, owner, Some(&name.text))),
                 StmtKind::If(If {
                     data: Some(data), ..
                 }) => checker.report(
@@ -1048,6 +1028,192 @@ impl<'b> Body<'b> {
                         name.text, name.text, name.text
                     ),
                 )),
+            }
+        }
+    }
+
+    /// `list[key]` on a path (SPEC.md §7.14.3, §7.14.10): the key is an
+    /// identity parameter of the list's entity, and all members of one list
+    /// along a path use the same key and no `append`, `remove` or `for
+    /// each`. Gives what the path changed on that entity so far.
+    fn by_key<'s, 'm>(
+        &self,
+        checker: &mut Checker<'_>,
+        lists: &'m mut HashMap<&'s str, ListUse<'s>>,
+        list: (&'s Name, &Decl),
+        key: &'s Name,
+    ) -> Option<&'m mut Changed<'s>> {
+        let (list, line) = list;
+        // The key is a parameter of type `Identity<Entity>`.
+        if let (Some(ty), Some(entity)) = (self.param(checker, key), &line.name)
+            && !is_identity_of(ty, &entity.text)
+        {
+            self.mismatch(checker, key, format!("`Identity<{}>`", entity.text), ty);
+        }
+        match lists.get(list.text.as_str()) {
+            None => {
+                lists.insert(
+                    &list.text,
+                    ListUse::ByKey {
+                        key,
+                        changed: Changed::default(),
+                    },
+                );
+            }
+            Some(ListUse::ByKey { key: first, .. }) if first.text != key.text => {
+                checker.report(
+                    Diagnostic::new(
+                        Code::SeveralEntitiesAddressed,
+                        self.path,
+                        key.span,
+                        format!(
+                            "an action changes one entity of `{}` by key; this names `{}` but \
+                             `{}` is already used. Use `for each` to change several entities",
+                            list.text, key.text, first.text
+                        ),
+                    )
+                    .with_expected(first.text.clone())
+                    .with_found(key.text.clone())
+                    .with_related(self.path, first.span, "the first key"),
+                );
+                return None;
+            }
+            Some(ListUse::ByKey { .. }) => {}
+            Some(ListUse::Whole) => {
+                self.conflict(checker, list, "owned list");
+                return None;
+            }
+        }
+        match lists.get_mut(list.text.as_str()) {
+            Some(ListUse::ByKey { changed, .. }) => Some(changed),
+            _ => None,
+        }
+    }
+
+    /// An owned list of an entity (SPEC.md §7.14.10), or `E0224`.
+    fn entity_list<'d>(
+        &self,
+        checker: &mut Checker<'d>,
+        entity: &Decl,
+        name: &Name,
+    ) -> Option<&'d Decl> {
+        let lists = checker.owned_lists(entity);
+        if let Some((_, child)) = lists.iter().find(|(l, _)| *l == name.text) {
+            return Some(child);
+        }
+        if !entity.has_broken_members {
+            let of = entity.name.as_ref().map_or("", |n| n.text.as_str());
+            checker.report(
+                Diagnostic::new(
+                    Code::UnknownField,
+                    self.path,
+                    name.span,
+                    format!(
+                        "`{}` is not an owned list of entity `{of}` (a `List` field whose \
+                         element is an entity)",
+                        name.text
+                    ),
+                )
+                .with_expected(format!("an owned list of `{of}`"))
+                .with_found(name.text.clone())
+                .with_fix(suggestion(name, lists.iter().map(|(l, _)| l.as_str()))),
+            );
+        }
+        None
+    }
+
+    /// The change after `lines[key].` on that entity (SPEC.md §7.14.3,
+    /// §7.14.10). `changed` is what the path changed on it so far.
+    fn entity_change<'s>(
+        &self,
+        checker: &mut Checker<'_>,
+        resolver: &Resolver<'_>,
+        line: &Decl,
+        change: &'s LineChange,
+        changed: &mut Changed<'s>,
+    ) {
+        match change {
+            LineChange::Move(m) if !m.computed.is_empty() => {
+                checker.report(computed_in_entity(self.path, &m.computed[0].field));
+            }
+            LineChange::Move(m) => {
+                if !changed.dimensions.insert(&m.dimension.text) {
+                    self.conflict(checker, &m.dimension, "entity dimension");
+                } else if let Some(dimension) = resolver.line_dimension(checker, line, &m.dimension)
+                {
+                    self.move_states(checker, resolver, dimension, m);
+                }
+            }
+            LineChange::Assign { field, param } => {
+                if !changed.fields.insert(&field.text) {
+                    self.conflict(checker, field, "field");
+                } else {
+                    self.line_assign(checker, line, field, param);
+                }
+            }
+            LineChange::Compute { field } => {
+                checker.report(computed_in_entity(self.path, field));
+            }
+            LineChange::List {
+                field,
+                operation,
+                param,
+            } => {
+                let owned = checker
+                    .owned_lists(line)
+                    .into_iter()
+                    .find(|(l, _)| *l == field.text)
+                    .map(|(_, child)| child);
+                if changed.fields.contains(field.text.as_str())
+                    || changed.lists.contains_key(field.text.as_str())
+                {
+                    let what = if owned.is_some() {
+                        "owned list"
+                    } else {
+                        "field"
+                    };
+                    self.conflict(checker, field, what);
+                } else if let Some(declared) = self.line_field(checker, line, field) {
+                    if owned.is_some() {
+                        changed.lists.insert(&field.text, ListUse::Whole);
+                    } else {
+                        changed.fields.insert(&field.text);
+                    }
+                    if self.deletion_use(checker, field, operation, None, owned) {
+                        self.list_edit(checker, declared, field, operation, param, owned);
+                    }
+                }
+            }
+            LineChange::Nested { list, key, change } => {
+                let Some(child) = self.entity_list(checker, line, list) else {
+                    return;
+                };
+                if let Some(entity) = self.by_key(checker, &mut changed.lists, (list, child), key) {
+                    self.entity_change(checker, resolver, child, change, entity);
+                }
+            }
+            LineChange::Drop { list, key, name } => {
+                let Some(child) = self.entity_list(checker, line, list) else {
+                    return;
+                };
+                if changed.lists.contains_key(list.text.as_str()) {
+                    self.conflict(checker, list, "owned list");
+                    return;
+                }
+                changed.lists.insert(&list.text, ListUse::Whole);
+                let operation = Name {
+                    text: "remove".to_string(),
+                    span: name.span,
+                };
+                let deletion = DeletionUse {
+                    list: list.clone(),
+                    name: name.clone(),
+                };
+                if self.deletion_use(checker, list, &operation, Some(&deletion), Some(child))
+                    && let Some(declared) = self.line_field(checker, line, list)
+                {
+                    self.list_edit(checker, declared, list, &operation, key, Some(child));
+                }
             }
         }
     }

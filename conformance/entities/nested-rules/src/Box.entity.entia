@@ -1,0 +1,4 @@
+entity Box {
+    identity boxId: String
+    inner: List<Box>
+}

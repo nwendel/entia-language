@@ -245,11 +245,16 @@ pub enum SyntaxKind {
     WhenArm,
     /// `lines[key].drop()`: an owned entity leaves through a deletion.
     DropMember,
+    /// `parcels[key].` followed by a change, after `lines[key].` (SPEC.md
+    /// §7.14.10): one entity of a list of an entity.
+    NestedLine,
+    /// `parcels[key].drop()` after `lines[key].` (SPEC.md §7.14.10).
+    NestedDrop,
     /// A member or construct that holds a syntax error; dropped from checks.
     Error,
 }
 
-const ALL: [SyntaxKind; 139] = {
+const ALL: [SyntaxKind; 141] = {
     use SyntaxKind::*;
     [
         Whitespace,
@@ -390,6 +395,8 @@ const ALL: [SyntaxKind; 139] = {
         WhenStmt,
         WhenArm,
         DropMember,
+        NestedLine,
+        NestedDrop,
         Error,
     ]
 };

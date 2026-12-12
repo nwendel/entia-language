@@ -3,7 +3,7 @@
   "spec": [
     "7.14.1"
   ],
-  "description": "An entity lives only inside its aggregate: as the element of a `List` field declared directly in an aggregate, or as an action parameter. A field of a value, `Option`, a nested list, a plain field, a state field and a field of another entity are E0232.",
+  "description": "An entity lives only inside its aggregate: as the element of a `List` field declared directly in an aggregate or in an entity (E7), or as an action parameter. A field of a value, `Option`, a nested list, a plain field, a state field and a plain field of another entity are E0232.",
   "verdict": "rejected",
   "diagnostics": [
     {
@@ -46,7 +46,7 @@
       "code": "E0232",
       "file": "Parcel.entity.entia",
       "line": 3,
-      "column": 17
+      "column": 11
     }
   ]
 }

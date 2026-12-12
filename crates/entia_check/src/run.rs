@@ -1442,6 +1442,12 @@ impl Cx<'_> {
         match change {
             LineChange::Move(m) => Self::mv(&entity.dims, m, env, &[], &[]),
             LineChange::Compute { .. } => unreachable!("rejected by the checker (E0900)"),
+            // Nested owned lists do not run yet (E7b): nothing.
+            LineChange::Nested { .. } | LineChange::Drop { .. } => Stmt::If {
+                cond: TagExpr::Lit(true),
+                then: Vec::new(),
+                otherwise: Vec::new(),
+            },
             LineChange::Assign { field, param } => {
                 let index = core::position(entity.fields.iter().map(|f| &f.name), &field.text);
                 Stmt::Set {
@@ -1570,6 +1576,9 @@ impl Cx<'_> {
                     let list = line.expect("inside a `for each`");
                     out.push(self.line_change(list, change, env, params));
                 }
+                // Nested owned lists do not run yet (SPEC.md §7.14.10, E7b):
+                // `entia run` and `entia build` refuse such a program.
+                StmtKind::ForEach(each) if each.owner.is_some() => {}
                 StmtKind::ForEach(each) => {
                     let list = self.names.list(&each.list.text);
                     let inner = self.body(&each.body, env, params, guards, Some(list));

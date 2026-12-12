@@ -209,15 +209,32 @@ pub fn diagnostics(
     results: &[AggregateResult],
 ) -> Result<Vec<Diagnostic>, String> {
     let aggregates = &elaborated.program.aggregates;
-    if results.len() != aggregates.len() {
+    let levels = &elaborated.program.levels;
+    if results.len() != aggregates.len() + levels.len() {
         return Err(format!(
-            "model checker returned {} results for {} aggregates",
+            "model checker returned {} results for {} aggregates and {} levels",
             results.len(),
-            aggregates.len()
+            aggregates.len(),
+            levels.len()
         ));
     }
     let mut out = Vec::new();
-    for ((e, source), result) in aggregates.iter().zip(&elaborated.sources).zip(results) {
+    // The levels of entities that own entities follow the aggregates
+    // (SPEC.md §7.14.10).
+    let checked = aggregates
+        .iter()
+        .zip(&elaborated.sources)
+        .chain(levels.iter().zip(&elaborated.level_sources));
+    for ((e, source), result) in checked.zip(results) {
+        let level = source.level;
+        // A level's actions are named by the aggregate action they come from.
+        let shown = |name: &str| {
+            if level {
+                name.to_string()
+            } else {
+                format!("{}.{name}", e.name)
+            }
+        };
         let bad = |what: &str| format!("model checker result for `{}`: {what}", e.name);
         let lowered = lower(e);
         let layout = &lowered.layout;
@@ -227,9 +244,7 @@ pub fn diagnostics(
             .map(|s| ((s.origin, s.variant), s))
             .collect();
         let via = |via: &[usize]| -> Vec<String> {
-            via.iter()
-                .map(|&i| format!("{}.{}", e.name, e.actions[i].name))
-                .collect()
+            via.iter().map(|&i| shown(&e.actions[i].name)).collect()
         };
         let has_lines = |state: &[usize]| state[layout.dims..].iter().any(|&count| count != 0);
         for v in &result.violations {
@@ -247,7 +262,7 @@ pub fn diagnostics(
                     "start is not the first `new` action with that start state",
                 ));
             }
-            let mut approximate = has_lines(&state);
+            let mut approximate = level || has_lines(&state);
             let mut path = Vec::new();
             // Each `new` action has one initial state per combination of
             // counts of the owned lists.
@@ -343,7 +358,7 @@ pub fn diagnostics(
                     })
                     .collect();
                 path.push(PathStep {
-                    action: format!("{}.{}", e.name, a.name),
+                    action: shown(&a.name),
                     moves,
                 });
                 state = step.fire(&state);
@@ -359,12 +374,20 @@ pub fn diagnostics(
                 (0, Some(c)) => format!("right after `{}.{}`", e.name, c.name),
                 (n, _) => format!("after {n} action(s)"),
             };
+            let message = if level {
+                format!(
+                    "invariant `{}` of `{}` may be violated {how}",
+                    inv.name, e.name
+                )
+            } else {
+                format!("invariant `{}` is violated {how}", inv.name)
+            };
             out.push(
                 Diagnostic::new(
                     Code::InvariantViolated,
                     &source.invariants[v.invariant].0,
                     source.invariants[v.invariant].1,
-                    format!("invariant `{}` is violated {how}", inv.name),
+                    message,
                 )
                 .with_expected("holds in every reachable state")
                 .with_found(state_text(e, &lowered, &state))
@@ -372,7 +395,8 @@ pub fn diagnostics(
                 .approximate(approximate),
             );
         }
-        for &(i, j) in &result.unreachable {
+        // A level's own dimensions are reported on its owner.
+        for &(i, j) in result.unreachable.iter().filter(|_| !level) {
             let (file, span) = source
                 .states
                 .get(i)
@@ -406,7 +430,7 @@ pub fn diagnostics(
                 ),
             ));
         }
-        for &k in &result.dead {
+        for &k in result.dead.iter().filter(|_| !level) {
             let (file, span) = source
                 .actions
                 .get(k)

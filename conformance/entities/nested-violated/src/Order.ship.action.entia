@@ -1,0 +1,13 @@
+action Order.ship() {
+    requires {
+        allPicked: all lines.status is Picked
+    }
+
+    for each line in lines {
+        line.status: Picked to Shipped
+        for each parcel in line.parcels {
+            parcel.shipping: Packed to Sent
+        }
+    }
+    fulfillment: Pending to Shipped
+}

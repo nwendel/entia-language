@@ -913,6 +913,7 @@ fn rust_and_reference_checkers_agree() {
         values: vec![],
         entities: vec![],
         aggregates: aggregates.clone(),
+        levels: vec![],
     };
     let mut child = Command::new(&reference)
         .stdin(Stdio::piped())

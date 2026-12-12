@@ -227,7 +227,8 @@ forward; the phase list below stays the full map.
       read one level down, the 8-tag limit applies per level, an entity's
       check treats what lies outside the entity as unknown (sound,
       approximate). Split (2026-12-12, Claude):
-  - [ ] E7a Front end and checking: owned lists in entities, by-identity
+  - [x] E7a Front end and checking (done 2026-12-12, 340 cases, Rust and
+        Lean green, 0 sorry; not yet on device main): owned lists in entities, by-identity
         paths through several lists, nested `for each`, appends and drops
         on nested lists, entity invariants with quantifiers; the levels,
         built in Rust (`levels.rs`) as Core aggregates, so both model

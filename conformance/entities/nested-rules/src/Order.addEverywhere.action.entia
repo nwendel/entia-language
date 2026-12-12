@@ -1,0 +1,5 @@
+action Order.addEverywhere(parcel: Parcel) {
+    for each line in lines {
+        line.parcels.append(parcel)
+    }
+}

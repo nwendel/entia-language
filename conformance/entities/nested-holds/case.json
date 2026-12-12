@@ -1,0 +1,9 @@
+{
+  "milestone": "E7",
+  "spec": [
+    "7.14.10"
+  ],
+  "description": "An entity owns a list of entities: a parcel is sent by the identities of its line and itself, and shipping moves every line and every parcel of it with a nested for each. The line's invariant over its own parcels is checked on the line's level and holds.",
+  "verdict": "accepted",
+  "diagnostics": []
+}

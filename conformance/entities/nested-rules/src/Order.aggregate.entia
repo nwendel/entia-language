@@ -1,0 +1,10 @@
+aggregate Order {
+    identity key: String
+    lines: List<OrderLine>
+
+    invariants {
+        twoDown: all lines.parcels.shipping is Sent
+    }
+
+    fulfillment: Fulfillment
+}

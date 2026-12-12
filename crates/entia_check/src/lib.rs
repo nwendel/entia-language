@@ -10,6 +10,7 @@ pub mod core;
 mod expansion;
 mod functions;
 pub mod imports;
+pub mod levels;
 pub mod lower;
 pub mod model;
 pub mod run;
@@ -679,10 +680,11 @@ impl<'a> Checker<'a> {
             .map(|d| d.decl)
     }
 
-    /// The owned lists of an aggregate: its top-level `List<L>` fields with a
-    /// entity `L`, in field order.
+    /// The owned lists of an aggregate or an entity: its top-level
+    /// `List<L>` fields with an entity `L`, in field order (SPEC.md
+    /// §7.14.10).
     pub(crate) fn owned_lists(&self, decl: &Decl) -> Vec<(String, &'a Decl)> {
-        if decl.kind != DeclKind::Aggregate {
+        if !matches!(decl.kind, DeclKind::Aggregate | DeclKind::Entity) {
             return Vec::new();
         }
         decl.fields
@@ -693,6 +695,48 @@ impl<'a> Checker<'a> {
                 Some((f.name.text.clone(), line))
             })
             .collect()
+    }
+
+    /// An entity that owns itself, directly or through other entities, is
+    /// reserved (SPEC.md §7.14.10): reported at the owned list that leads
+    /// back to it.
+    fn owns_itself(&mut self, path: &str, decl: &Decl, name: &str) {
+        for field in &decl.fields {
+            let lookup = |n: &str| self.declared.get(n).map(|d| (d.path, d.decl));
+            let Some((_, child)) = core::line_type(field, lookup) else {
+                continue;
+            };
+            let mut seen: Vec<&str> = Vec::new();
+            let mut stack = vec![child];
+            let mut back = false;
+            while let Some(d) = stack.pop() {
+                let Some(n) = &d.name else { continue };
+                if n.text == name {
+                    back = true;
+                    break;
+                }
+                if seen.contains(&n.text.as_str()) {
+                    continue;
+                }
+                seen.push(&n.text);
+                stack.extend(self.owned_lists(d).into_iter().map(|(_, e)| e));
+            }
+            if back && let Some(args) = &field.ty.args {
+                self.report(
+                    Diagnostic::new(
+                        Code::NotYetSupported,
+                        path,
+                        args[0].name.span,
+                        format!(
+                            "`{name}` would own entities of its own type through `{}`; an \
+                             entity that owns itself is not supported yet",
+                            field.name.text
+                        ),
+                    )
+                    .with_found("entity that owns itself"),
+                );
+            }
+        }
     }
 
     /// An entity may be named only as the element of an owned list or in
@@ -954,7 +998,13 @@ impl<'a> Checker<'a> {
         }
 
         for field in own_fields {
-            self.field(path, field, aggregate, true);
+            // An entity owns lists as an aggregate does (SPEC.md §7.14.10).
+            self.field(
+                path,
+                field,
+                aggregate || decl.kind == DeclKind::Entity,
+                true,
+            );
         }
         if let Some(base) = &decl.refines {
             self.refinement(path, decl, base);
@@ -1012,6 +1062,11 @@ impl<'a> Checker<'a> {
                     .with_found("more than 8 entity tags"),
                 );
             }
+        }
+        if decl.kind == DeclKind::Entity
+            && let Some(name) = &decl.name
+        {
+            self.owns_itself(path, decl, &name.text);
         }
         let resolver = Resolver {
             path,
@@ -1667,6 +1722,49 @@ impl Resolver<'_> {
                         for state in states {
                             self.state(checker, d, state);
                         }
+                    }
+                }
+                Expr::Quant {
+                    owner: Some(owner),
+                    list,
+                    ..
+                } => {
+                    // Quantifiers read one level down (SPEC.md §7.14.10).
+                    if line.is_some_and(|(current, _)| current == owner.text) {
+                        checker.report(
+                            Diagnostic::new(
+                                Code::NotYetSupported,
+                                self.path,
+                                owner.span,
+                                format!(
+                                    "a condition in `for each` that reads the lists of `{}` is \
+                                     not supported yet",
+                                    owner.text
+                                ),
+                            )
+                            .with_found("condition on an entity's lists in for each"),
+                        );
+                    } else if let Some((_, entity)) =
+                        self.lists.iter().find(|(l, _)| *l == owner.text)
+                    {
+                        let of = entity.name.as_ref().map_or("", |n| n.text.as_str());
+                        checker.report(
+                            Diagnostic::new(
+                                Code::UnknownField,
+                                self.path,
+                                list.span,
+                                format!(
+                                    "`all`, `any` and `no` read one level down: `{}` is a list \
+                                     of `{of}`. Write an invariant in `{of}` over `{}` and \
+                                     quantify over `{}` here",
+                                    list.text, list.text, owner.text
+                                ),
+                            )
+                            .with_expected("a dimension of the entities of the list")
+                            .with_found(format!("{}.{}", owner.text, list.text)),
+                        );
+                    } else {
+                        checker.report(not_a_loop_line(self.path, owner, line.map(|l| l.0)));
                     }
                 }
                 Expr::Quant {

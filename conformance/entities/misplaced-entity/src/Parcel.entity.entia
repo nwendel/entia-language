@@ -1,4 +1,4 @@
 entity Parcel {
     identity parcelId: String
-    lines: List<OrderLine>
+    line: OrderLine
 }

@@ -277,6 +277,12 @@ pub struct Program {
     pub values: Vec<ValueDecl>,
     pub entities: Vec<EntityDecl>,
     pub aggregates: Vec<AggregateDecl>,
+    /// One per entity that owns lists of entities: what the actions of
+    /// every aggregate can do to one such entity, checked like an
+    /// aggregate (SPEC.md §7.14.10, §11.4). Absent from the JSON when
+    /// empty, so Core v3 programs read the same.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub levels: Vec<AggregateDecl>,
 }
 
 /// Where the pieces of one Core aggregate came from, for diagnostics.
@@ -294,6 +300,10 @@ pub struct AggregateSource {
     /// Per invariant, the file and the span of its name: the aggregate's
     /// own, then per owned list those of its entity (SPEC.md §7.14.8).
     pub invariants: Vec<(String, Span)>,
+    /// A level of an entity (SPEC.md §7.14.10): its actions are named by
+    /// the aggregate action they come from, its own dimensions are reported
+    /// on the owner, and it has no dead actions.
+    pub level: bool,
 }
 
 /// A Core program plus, for each aggregate, its source locations.
@@ -307,6 +317,8 @@ pub struct Elaborated {
     /// them.
     pub choices: Vec<ChoiceDecl>,
     pub sources: Vec<AggregateSource>,
+    /// For each of `program.levels`, its source locations.
+    pub level_sources: Vec<AggregateSource>,
 }
 
 /// A declared value or aggregate, by name.
@@ -374,10 +386,14 @@ pub fn elaborate(files: &[File<'_>]) -> Elaborated {
             }
         }
     }
+    for (level, source) in crate::levels::levels(&declared, files) {
+        out.program.levels.push(level);
+        out.level_sources.push(source);
+    }
     out
 }
 
-fn fields(declared: &Declared<'_>, fields: &[AstField]) -> Vec<Field> {
+pub(crate) fn fields(declared: &Declared<'_>, fields: &[AstField]) -> Vec<Field> {
     fields
         .iter()
         .map(|f| Field {
@@ -401,7 +417,7 @@ pub fn start_states(decl: &Decl) -> Vec<Vec<usize>> {
         .collect()
 }
 
-fn dimensions(declared: &Declared<'_>, decl: &Decl) -> Vec<Dimension> {
+pub(crate) fn dimensions(declared: &Declared<'_>, decl: &Decl) -> Vec<Dimension> {
     decl.dimensions
         .iter()
         .map(|d| Dimension {
@@ -526,6 +542,7 @@ impl Names<'_> {
                 list,
                 dimension,
                 states: s,
+                ..
             } => {
                 let l = self.list(&list.text);
                 let dims = &self.lists[l].dims;
@@ -592,9 +609,13 @@ impl Names<'_> {
                                 target: m.target,
                             }
                         }
+                        // A change further down needs the entity to exist;
+                        // its own level sees the rest (SPEC.md §7.14.10).
                         LineChange::Assign { .. }
                         | LineChange::Compute { .. }
-                        | LineChange::List { .. } => Stmt::Touch(l),
+                        | LineChange::List { .. }
+                        | LineChange::Nested { .. }
+                        | LineChange::Drop { .. } => Stmt::Touch(l),
                     });
                 }
                 StmtKind::Each { change, .. } => {
@@ -602,6 +623,9 @@ impl Names<'_> {
                         out.push(Stmt::Move(Self::mv(&self.lists[l].dims, m)));
                     }
                 }
+                // A `for each` over a list of the loop's entity changes
+                // nothing this level counts (SPEC.md §7.14.10).
+                StmtKind::ForEach(each) if each.owner.is_some() => {}
                 StmtKind::ForEach(each) => {
                     let l = self.list(&each.list.text);
                     let inner = self.body(&each.body, Some(l), calls);
@@ -629,7 +653,7 @@ impl Names<'_> {
 
 /// The bodies an action has with each condition on data taken one way or
 /// the other: one body when it has none.
-fn data_variants(body: &[AstStmt]) -> Vec<Vec<AstStmt>> {
+pub(crate) fn data_variants(body: &[AstStmt]) -> Vec<Vec<AstStmt>> {
     let mut out: Vec<Vec<AstStmt>> = vec![Vec::new()];
     for stmt in body {
         let ways: Vec<AstStmt> = match &stmt.kind {
@@ -680,6 +704,11 @@ fn data_variants(body: &[AstStmt]) -> Vec<Vec<AstStmt>> {
             .collect();
     }
     out
+}
+
+/// Whether a tag expression has a quantifier (SPEC.md §7.14.5).
+pub(crate) fn reads_lists(e: &Expr) -> bool {
+    e.leaves().iter().any(|l| matches!(l, Expr::Quant { .. }))
 }
 
 pub(crate) fn position<'n>(mut names: impl Iterator<Item = &'n String>, name: &str) -> usize {
@@ -815,7 +844,9 @@ fn aggregate(
             dims: &lists[l].dims,
             lists: &[],
         };
-        for i in &entity.invariants {
+        // One that reads the entity's own lists is checked on its level
+        // (SPEC.md §7.14.10).
+        for i in entity.invariants.iter().filter(|i| !reads_lists(&i.expr)) {
             invariants.push(Invariant {
                 name: format!("{}.{}", field.name.text, i.name.text),
                 expr: TagExpr::Each(l, Box::new(own.expr(&i.expr, None))),
@@ -843,6 +874,7 @@ fn aggregate(
             .collect(),
         actions: action_spans,
         invariants: invariant_spans,
+        level: false,
     };
     let aggregate = AggregateDecl {
         name,

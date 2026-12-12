@@ -1,0 +1,16 @@
+{
+  "milestone": "E7",
+  "spec": [
+    "7.14.10"
+  ],
+  "description": "A parcel appended to a shipped line breaks the line's invariant over its parcels. The line's level finds it: the error is at the invariant in the entity, names the entity, and is approximate.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0300",
+      "file": "OrderLine.entity.entia",
+      "line": 8,
+      "column": 9
+    }
+  ]
+}

@@ -2100,7 +2100,32 @@ fn line_change(p: &mut Parser<'_>) {
     if p.failed() {
         return;
     }
-    if at_field(p) {
+    if p.peek_kind() == Some(TokenKind::LowerName) && p.nth_kind(1) == Some(TokenKind::LeftBracket)
+    {
+        // `parcels[key].` + a change of that entity, or `parcels[key].drop()`
+        // (SPEC.md §7.14.10).
+        let checkpoint = p.checkpoint();
+        p.bump();
+        p.bump();
+        p.expect_name(NameClass::Lower);
+        p.expect(TokenKind::RightBracket, "`]`");
+        p.expect(TokenKind::Dot, "`.`");
+        if !p.failed()
+            && p.peek_kind() == Some(TokenKind::LowerName)
+            && p.nth_kind(1) == Some(TokenKind::LeftParen)
+        {
+            p.bump();
+            p.bump();
+            p.expect(
+                TokenKind::RightParen,
+                "`)`: a deletion takes no arguments here",
+            );
+            p.wrap(checkpoint, SyntaxKind::NestedDrop);
+            return;
+        }
+        line_change(p);
+        p.wrap(checkpoint, SyntaxKind::NestedLine);
+    } else if at_field(p) {
         p.start_node(SyntaxKind::Move);
         move_member(p);
         p.finish_node();
@@ -2235,6 +2260,12 @@ fn for_each(p: &mut Parser<'_>) -> SyntaxKind {
     p.expect_name(NameClass::Lower);
     p.expect(TokenKind::Keyword(Keyword::In), "`in`");
     p.expect_name(NameClass::Lower);
+    // `for each parcel in line.parcels`: a list of the loop's entity
+    // (SPEC.md §7.14.10).
+    if !p.failed() && p.at(TokenKind::Dot) {
+        p.bump();
+        p.expect_name(NameClass::Lower);
+    }
     if p.at_keyword(Keyword::Where) {
         block_condition(p, SyntaxKind::Where);
     }
@@ -3303,6 +3334,12 @@ fn atom(p: &mut Parser<'_>) {
             p.expect_name(NameClass::Lower);
             p.expect(TokenKind::Dot, "`.`");
             p.expect_name(NameClass::Lower);
+            // `all line.parcels.state is Sent`: a list one level further
+            // down (SPEC.md §7.14.10), parsed so it can be reported.
+            if !p.failed() && p.at(TokenKind::Dot) {
+                p.bump();
+                p.expect_name(NameClass::Lower);
+            }
             p.expect(TokenKind::Keyword(Keyword::Is), "`is`");
             state_set(p);
             p.finish_node();

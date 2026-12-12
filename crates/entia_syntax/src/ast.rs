@@ -123,6 +123,8 @@ pub enum Expr {
     /// `all | any | no list.dimension is States`.
     Quant {
         quantifier: Quantifier,
+        /// `line` in `all line.parcels.state is Sent` (SPEC.md §7.14.10).
+        owner: Option<Name>,
         list: Name,
         dimension: Name,
         states: Vec<Name>,
@@ -332,12 +334,28 @@ pub enum LineChange {
         operation: Name,
         param: Name,
     },
+    /// `parcels[key].change`: one entity of a list of this entity (SPEC.md
+    /// §7.14.10).
+    Nested {
+        list: Name,
+        key: Name,
+        change: Box<LineChange>,
+    },
+    /// `parcels[key].drop()`: the entity leaves the list of this entity
+    /// through the deletion `name` (SPEC.md §7.14.10).
+    Drop {
+        list: Name,
+        key: Name,
+        name: Name,
+    },
 }
 
 /// `for each line in lines [where c] { ... }` (SPEC.md §7.14.4).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ForEach {
     pub line: Name,
+    /// `line` in `for each parcel in line.parcels` (SPEC.md §7.14.10).
+    pub owner: Option<Name>,
     pub list: Name,
     pub filter: Option<Expr>,
     pub body: Vec<Stmt>,
@@ -2597,9 +2615,27 @@ impl Lower<'_> {
                     | SyntaxKind::Assign
                     | SyntaxKind::ComputedAssign
                     | SyntaxKind::ListEdit
+                    | SyntaxKind::NestedLine
+                    | SyntaxKind::NestedDrop
             )
         })?;
         match child.kind() {
+            SyntaxKind::NestedLine => {
+                let names = self.lower_names(&child);
+                Some(LineChange::Nested {
+                    list: names.first()?.clone(),
+                    key: names.get(1)?.clone(),
+                    change: Box::new(self.line_change(&child)?),
+                })
+            }
+            SyntaxKind::NestedDrop => match self.lower_names(&child).as_slice() {
+                [list, key, name] => Some(LineChange::Drop {
+                    list: list.clone(),
+                    key: key.clone(),
+                    name: name.clone(),
+                }),
+                _ => None,
+            },
             SyntaxKind::Move => Some(LineChange::Move(self.mv(&child)?)),
             SyntaxKind::ComputedAssign => Some(LineChange::Compute {
                 field: self.lower_names(&child).first()?.clone(),
@@ -2720,9 +2756,14 @@ impl Lower<'_> {
                         Some(w) => Some(self.expr(&w.children().find(|n| n.kind().is_expr())?)?),
                         None => None,
                     };
+                    let (owner, list) = match names.get(4) {
+                        Some(list) if names.len() == 5 => (Some(names.get(3)?.clone()), list),
+                        _ => (None, names.get(3)?),
+                    };
                     Some(StmtKind::ForEach(ForEach {
                         line: names.get(2)?.clone(),
-                        list: names.get(3)?.clone(),
+                        owner,
+                        list: list.clone(),
                         filter,
                         body: self.stmts(&child),
                     }))
@@ -2984,8 +3025,9 @@ impl Lower<'_> {
                         "any" => Quantifier::Any,
                         _ => Quantifier::No,
                     },
-                    list: names.get(1)?.clone(),
-                    dimension: names.get(2)?.clone(),
+                    owner: (names.len() == 4).then(|| names[1].clone()),
+                    list: names.get(names.len() - 2)?.clone(),
+                    dimension: names.last()?.clone(),
                     states: self
                         .state_set(&node.children().find(|n| n.kind() == SyntaxKind::StateSet)?),
                 }

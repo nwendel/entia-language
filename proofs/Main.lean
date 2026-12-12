@@ -1025,8 +1025,15 @@ def main (args : List String) : IO UInt32 := do
   if let "run" :: rest := args then return ← runMain rest false
   if let "--audit" :: "run" :: rest := args then return ← runMain rest true
   let input ← (← IO.getStdin).readToEnd
+  -- The levels of entities that own entities (SPEC.md §7.14.10) are checked
+  -- like aggregates, after them, and answered in the same order.
   match Json.parse input >>= fun j => do
-      (← Entia.Ref.arr (← Entia.Ref.field j "aggregates")).mapM Entia.Ref.aggregate with
+      let aggregates ← (← Entia.Ref.arr (← Entia.Ref.field j "aggregates")).mapM
+        Entia.Ref.aggregate
+      let levels ← match j.getObjVal? "levels" with
+        | .ok ls => (← Entia.Ref.arr ls).mapM Entia.Ref.aggregate
+        | .error _ => pure []
+      pure (aggregates ++ levels) with
   | .error msg =>
     IO.eprintln s!"entia-ref: {msg}"
     return 2
