@@ -3,7 +3,7 @@ aggregate Order {
     lines: List<OrderLine>
 
     invariants {
-        twoDown: all lines.parcels.shipping is Sent
+        twoDown: lines.parcels |> all(lambda parcel => parcel.shipping is Sent)
     }
 
     fulfillment: Fulfillment

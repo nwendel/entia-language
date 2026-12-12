@@ -6,6 +6,6 @@ aggregate Order {
     fulfillment: OrderFulfillment
 
     invariants {
-        shippedMeansLinesDone: fulfillment is Shipped implies all lines.status is Shipped or Cancelled
+        shippedMeansLinesDone: fulfillment is Shipped implies lines |> all(lambda line => line.status is Shipped or Cancelled)
     }
 }

@@ -1203,6 +1203,8 @@ fn entity_condition(dims: &[Dimension], expr: &AstExpr) -> TagExpr {
             dimension, states, ..
         } => atom(&dimension.text, states),
         AstExpr::Literal(b) => TagExpr::Lit(*b),
+        // Reported before lowering (SPEC.md §7.7).
+        AstExpr::Data(_) => unreachable!("a rule on data reaches the run form"),
         AstExpr::Not(e) => TagExpr::Not(Box::new(entity_condition(dims, e))),
         AstExpr::And(a, b) => TagExpr::And(
             Box::new(entity_condition(dims, a)),

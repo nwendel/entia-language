@@ -168,7 +168,8 @@ fn names_read<'e>(e: &'e ValueExpr, out: &mut Vec<&'e str>) {
         ValueExprKind::Field { of, .. }
         | ValueExprKind::Unary { of, .. }
         | ValueExprKind::Group(of)
-        | ValueExprKind::IsNone(of) => names_read(of, out),
+        | ValueExprKind::IsNone(of)
+        | ValueExprKind::IsStates { of, .. } => names_read(of, out),
         ValueExprKind::Lambda { body, .. } => names_read(body, out),
         ValueExprKind::Binary { left, right, .. } => {
             names_read(left, out);
@@ -4944,7 +4945,7 @@ impl<'a> Checker<'a> {
         match &e.kind {
             ValueExprKind::Group(inner) => self.peek(cx, scope, inner),
             ValueExprKind::Bool(_) => Some(Ty::Bool),
-            ValueExprKind::IsNone(_) => Some(Ty::Bool),
+            ValueExprKind::IsNone(_) | ValueExprKind::IsStates { .. } => Some(Ty::Bool),
             ValueExprKind::Template(_) => Some(self.structured_string().unwrap_or(Ty::String)),
             ValueExprKind::Name(name) => {
                 let (place, ty) = scope.named(name)?;
@@ -5586,6 +5587,24 @@ impl<'a> Checker<'a> {
                     _ if fallback.ty.is_none() => Typed::failed(),
                     _ => Typed::of(ty, None),
                 }
+            }
+            // `lifecycle is Draft` (SPEC.md §7.7): read by the state
+            // checker, in the rules and conditions of actions, deletions,
+            // aggregates and entities, not inside other expressions.
+            ValueExprKind::IsStates { .. } => {
+                self.report(
+                    Diagnostic::new(
+                        Code::NotYetSupported,
+                        scope.path,
+                        e.span,
+                        "a test of states (`dimension is State`) is supported only as a \
+                         rule or condition of an action, a deletion, an aggregate or an \
+                         entity, combined with `not`, `and`, `or`, `implies` and `all` / \
+                         `any` over an owned list",
+                    )
+                    .with_found("test of states inside an expression"),
+                );
+                Typed::failed()
             }
             // `name is none` (SPEC.md §7.27.3).
             ValueExprKind::IsNone(of) => {

@@ -1,0 +1,5 @@
+action Order.cancel() {
+    if lifecycle is Confirmed or total > 10 {
+        lifecycle: Confirmed to Cancelled
+    }
+}

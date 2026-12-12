@@ -2159,7 +2159,16 @@ Thread "Design collections". What Niklas decided, in order:
   regular expressions"): `all parcels.state is Sent` becomes `parcels |>
   all(lambda parcel => parcel.state is Sent)`; `no` becomes `not ... |>
   any(...)`. Built by the thread "Make state rules ordinary
-  expressions" on top of lambdas.
+  expressions" on top of lambdas (Q1, 2026-12-12, SPEC §7.7,
+  §7.14.5): every rule and condition is one expression; `d is S1 or S2`
+  is a comparison; the model checker reads the parts it knows (tests of
+  states, `all`/`any` over an owned list with one test, `not`/`and`/
+  `or`/`implies`) and a rule with no test of states is a rule on data.
+  Mechanics (mine, not put to Niklas): a rule mixing both is `E0900` for
+  now (Q2: needs tests of states in the run form, codegen and Lean);
+  `all`/`any` are recognized by name and shape (flagged compiler
+  knowledge; a Lean proof that this equals `standard` is open); Core and
+  Lean did not change.
 
 - **A parameter that takes a function is written like a header**:
   `keep: function(Item): Bool` (chosen over `lambda Item => Bool` and

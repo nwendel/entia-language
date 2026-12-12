@@ -14,6 +14,6 @@ aggregate Payment {
         // empty (it takes `refunds` as a parameter, GAPS.md G20), so a new
         // payment may come with requested refunds; only answered ones are
         // proved to belong to a captured payment.
-        answeredOnlyWhenCaptured: any refunds.status is Succeeded or Failed implies status is Captured
+        answeredOnlyWhenCaptured: refunds |> any(lambda refund => refund.status is Succeeded or Failed) implies status is Captured
     }
 }

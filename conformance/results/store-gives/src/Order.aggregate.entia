@@ -9,6 +9,6 @@ aggregate Order {
     status: OrderStatus
 
     invariants {
-        confirmedMeansPicked: status is Confirmed implies all lines.status is Picked
+        confirmedMeansPicked: status is Confirmed implies lines |> all(lambda line => line.status is Picked)
     }
 }

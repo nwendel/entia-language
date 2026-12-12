@@ -3,7 +3,7 @@ aggregate Order {
     lines: List<OrderLine>
 
     invariants {
-        shippedMeansSent: fulfillment is Shipped implies all lines.status is Shipped
+        shippedMeansSent: fulfillment is Shipped implies lines |> all(lambda line => line.status is Shipped)
     }
 
     fulfillment: Fulfillment

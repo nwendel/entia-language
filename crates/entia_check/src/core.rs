@@ -577,6 +577,8 @@ impl Names<'_> {
                 TagExpr::Line(d, states(dims, d, s))
             }
             Expr::Literal(b) => TagExpr::Lit(*b),
+            // Reported before lowering (SPEC.md §7.7).
+            Expr::Data(_) => unreachable!("a rule on data reaches the state checker"),
             Expr::Not(a) => TagExpr::Not(go(a)),
             Expr::And(a, b) => TagExpr::And(go(a), go(b)),
             Expr::Or(a, b) => TagExpr::Or(go(a), go(b)),

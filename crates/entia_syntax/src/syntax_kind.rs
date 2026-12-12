@@ -233,6 +233,8 @@ pub enum SyntaxKind {
     FunctionDefer,
     /// `name is none` in an expression of a function (SPEC.md §7.27.3).
     IsNoneExpr,
+    /// `lifecycle is Draft or Placed`: a test of the states (SPEC.md §7.7).
+    IsStatesExpr,
     /// `option else fallback` (SPEC.md §7.27.8).
     ElseExpr,
     /// `x.name(args)`: a call of an action of the aggregate in a let of a
@@ -262,7 +264,7 @@ pub enum SyntaxKind {
     Error,
 }
 
-const ALL: [SyntaxKind; 146] = {
+const ALL: [SyntaxKind; 147] = {
     use SyntaxKind::*;
     [
         Whitespace,
@@ -399,6 +401,7 @@ const ALL: [SyntaxKind; 146] = {
         FunctionDo,
         FunctionDefer,
         IsNoneExpr,
+        IsStatesExpr,
         ElseExpr,
         ActionCallExpr,
         ChoiceCases,

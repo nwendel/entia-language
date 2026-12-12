@@ -9,5 +9,6 @@ state OrderLineStatus {
     }
 
     transitions {
+        Open to Picked
     }
 }

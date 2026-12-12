@@ -6,7 +6,7 @@ aggregate Order {
     fulfillment: OrderFulfillment
 
     invariants {
-        startsOpen: all lines.status is Open
-        neverEmpty: any lines.status is Open
+        startsOpen: lines |> all(lambda line => line.status is Open)
+        neverEmpty: lines |> any(lambda line => line.status is Open)
     }
 }

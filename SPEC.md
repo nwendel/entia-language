@@ -334,7 +334,7 @@ state_case    = [ "start" ] UpperName "{" { field NL } "}" ;   (* `start`: A2, �
 state_set     = UpperName { "or" UpperName } ;               (* `or`: A1 *)
 
 invariants    = "invariants" "{" tag_rule NL { tag_rule NL } "}" ;
-tag_rule      = lowerName ":" tag_expr ;
+tag_rule      = lowerName ":" expression ;   (* a rule over states: S1, §7.7 *)
 
 action_decl   = [ "private" ] "action" UpperName "." lowerName params action_body ;
                 (* `private`: E4, §7.13 *)
@@ -342,7 +342,7 @@ params        = "(" [ param { "," param } [ "," ] ] ")" ;
 param         = lowerName ":" type ;
 action_body   = "{" [ "requires" "{" { action_rule NL } "}" NL ]  (* A1, §7.12.1 *)
                 { change_member NL } "}" ;
-action_rule   = tag_rule | lowerName ":" expr ;             (* a rule on data: A2, §7.12.11 *)
+action_rule   = lowerName ":" expression ;    (* on states or on data: S1, §7.7 *)
 constructor_decl = [ "private" ] "constructor" UpperName "." lowerName params
                 "{" "return" UpperName "{" { new_member NL } "}" NL "}" ;  (* D1, §7.25.1 *)
 deletion_decl = [ "private" ] "deletion" UpperName "." lowerName params
@@ -358,12 +358,12 @@ line_member   = lowerName "[" lowerName "]" "." line_change   (* list[identity].
 line_change   = lowerName ":" state_set "to" UpperName [ supplies ]
               | lowerName ":=" lowerName
               | list_edit ;                 (* E6: a list field of the entity *)
-for_each      = "for" "each" lowerName "in" lowerName [ "where" tag_expr ]
+for_each      = "for" "each" lowerName "in" lowerName [ "where" expression ]
                 "{" { each_member NL } "}" ;
 each_member   = lowerName "." line_change | each_if ;
-each_if       = "if" tag_expr "{" { each_member NL } "}"
+each_if       = "if" expression "{" { each_member NL } "}"
                 [ "else" ( each_if | "{" { each_member NL } "}" ) ] ;
-if_member     = "if" ( tag_expr | expr ) "{" { change_member NL } "}"  (* expr: A2, §7.12.11 *)
+if_member     = "if" expression "{" { change_member NL } "}"  (* S1, §7.7 *)
                 [ "else" ( if_member | "{" { change_member NL } "}" ) ] ;
 call          = lowerName "(" [ lowerName { "," lowerName } [ "," ] ] ")" ; (* E4, §7.13.2 *)
 move          = lowerName ":" state_set "to" UpperName [ supplies ] ;   (* `to`: A2, 2026-12-12, §7.1.1 *)
@@ -412,7 +412,8 @@ or_expr       = and_expr { "or" and_expr } ;
 and_expr      = not_expr { "and" not_expr } ;
 not_expr      = "not" not_expr | comparison ;
 comparison    = sum [ ( "=" | "<>" | "<" | "<=" | ">" | ">=" ) sum ]
-              | sum "is" "none" ;                 (* U2, §7.27.3: sum is a name *)
+              | sum "is" "none"                   (* U2, §7.27.3: sum is a name *)
+              | sum "is" state_set ;              (* S1, §7.7: a test of states *)
 sum           = product { ( "+" | "-" ) product } ;
 product       = negation { "*" negation } ;
 negation      = "-" negation | postfix ;
@@ -427,16 +428,6 @@ primary       = Integer | Decimal | String | "true" | "false"
               | "[" [ expression { "," expression } [ "," ] ] "]"
               | "(" expression ")" ;
 operation_call = UpperName "." lowerName "(" [ expression { "," expression } [ "," ] ] ")" ;
-
-tag_expr      = implies_expr ;
-implies_expr  = or_expr [ "implies" implies_expr ] ;      (* right-assoc *)
-or_expr       = and_expr { "or" and_expr } ;
-and_expr      = unary { "and" unary } ;
-unary         = "not" unary | atom ;
-atom          = lowerName "is" state_set | "true" | "false"
-              | ( "all" | "any" | "no" ) lowerName "." lowerName "is" state_set
-              | lowerName "." lowerName "is" state_set  (* loop entity, in for_each *)
-              | "(" tag_expr ")" ;
 ```
 
 `constructor` and `deletion` are not keywords: they are lowerNames that act
@@ -444,7 +435,7 @@ as markers only at the start of a declaration, before `Type.name`. From E5,
 `if` and `for` (before `each`) start a body member
 of that kind unless the member is a change of a field or dimension with
 that name (the next token is `:`, `:=`, `=`, `.`, `(` or `[`); `else`, `each`,
-`identity` (before a field name), `all`, `any` and `no` are markers only in
+`identity` (before a field name) and `where` (in `for each`) are markers only in
 the positions the grammar gives them. None of them is a keyword, so existing names stay
 valid. `shape` (X2) is a word with its meaning only as the first word of a
 file, before an UpperName. `effect`, `operation`, `supports` and `uses`
@@ -700,9 +691,49 @@ state that maps every dimension to its first `start` state (§7.1). The reachabl
 states are the closure of the initial states under the step relation.
 **[Lean]**
 
-7.7 **Tag expressions** are evaluated over an abstract state: `d is S` holds
+7.7 **Rules over states are ordinary expressions (decided 2026-12-12,
+Q1).** A rule or a condition (an invariant, a `requires` rule of an
+action or a deletion, an `if` condition, a `for each ... where`) is one
+`Bool` expression of §7.17.3. `d is S1 or S2` tests the states: it is a
+comparison (§3, `comparison`) whose left side names a dimension (or, in a
+`for each`, `line.d`), and the names after `is` joined by `or` are the
+set, so `lifecycle is Draft or Placed and paid` reads as `(lifecycle is
+Draft or Placed) and paid`. A test of states anywhere else (inside a
+call's argument, a `let`, a function) is `E0900`, construct "test of
+states inside an expression". Over an owned list, the standard library's
+`all` and `any` (§7.40) with a lambda that makes one test of the loop
+entity's states read the entities (§7.14.5):
+
+```
+invariants {
+    shippedMeansLinesDone: fulfillment is Shipped implies lines |> all(lambda line => line.status is Shipped or Cancelled)
+}
+```
+
+The model checker reads such a rule as a **tag expression**: `d is S`,
+`line.d is S`, `all` / `any` over an owned list as above, `not`, `and`,
+`or`, `implies`, `true`, `false`. Everything else is **data**. A rule
+with no test of states is a rule on data (§7.12.11). A rule that has both
+(`lifecycle is Placed and amount > 0`), or a form the model checker does
+not read (a lambda with two tests, `all` over something that is not an
+owned list) is `E0900`, construct "rule mixing states and data", at the
+first part it cannot read; write the state part and the data part as two
+rules. An invariant of an aggregate or an entity, a rule of a deletion and
+a `where` are on states only (`E0900`, construct "rule on data").
+
+Tag expressions are evaluated over an abstract state: `d is S` holds
 when σ(d) ∈ S; `not`, `and`, `or`, `implies` have their classical meaning.
 **[Lean]**
+
+**Flagged (compiler knowledge).** The model checker cannot run `all` and
+`any` from their Entia bodies over lists of any length, so it knows that
+`all` / `any` with such a lambda mean the quantifiers of §7.14.5. They are
+imported like any function of `standard` (`function all(List, function)`,
+`E0262` otherwise; a program cannot declare its own `all`, §7.41), and
+the operators `not`, `and`, `or`, `implies` like any operator; the model
+checker recognizes the call by name and shape and does not type-check it
+as a call. Proving in Lean that this reading equals the `standard`
+definitions is open (PLAN Q1).
 
 7.8 **Invariants.** Every invariant must hold in every reachable abstract
 state. If one does not, the program is rejected with `E0300
@@ -740,8 +771,7 @@ action that is enabled in no reachable abstract state (`W0302 dead-action`,
 at the action's name after the dot, in the action's file). constructors
 have no `W0302`.
 
-7.10 Data guards (`where`, preconditions) belong to actions and arrive in a
-later milestone. They will be over-approximated as "may be true" in the
+7.10 Rules on data (§7.12.11) are over-approximated as "may be true" in the
 abstraction, which keeps §7.8 sound (a counterexample may then be spurious,
 never a missed violation).
 
@@ -792,7 +822,7 @@ optional `requires` block, the first member of its body, as in a function
 action Order.ship() {
     requires {
         isConfirmed: lifecycle is Confirmed
-        allPicked: no lines.status is Open
+        allPicked: not (lines |> any(lambda line => line.status is Open))
     }
 
     for each line in lines {
@@ -994,10 +1024,8 @@ action Account.close() {
   amount }` makes `balance := balance - amount` fit a `Positive` field.
   The fields of the aggregate before the step are assumed to keep their
   types' invariants.
-- **Rules on data.** A rule is on data when it is more than `name is
-  States`, `all`/`any`/`no list.dimension is States`, `not`, `and`, `or`,
-  `implies`, `true`, `false` and parentheses (the parser decides by the
-  words, so `amount > 0` and `isBig(amount)` are on data). A rule on data
+- **Rules on data.** A rule is on data when it tests no states (§7.7), so
+  `amount > 0` and `isBig(amount)` are on data. A rule on data
   has type `Bool` (`E0226`). It is part of the guard: when it does not hold
   the action fails `NotEnabled`, naming it among the broken rules
   (§7.15.1). The model checker does not see data: it takes a rule on data
@@ -1210,7 +1238,7 @@ aggregate Order {
     fulfillment: Fulfillment    // state Fulfillment { start Pending {}, Shipped {} }
 
     invariants {
-        shippedMeansLinesDone: fulfillment is Shipped implies all lines.status is Shipped or Cancelled
+        shippedMeansLinesDone: fulfillment is Shipped implies lines |> all(lambda line => line.status is Shipped or Cancelled)
     }
 }
 
@@ -1227,7 +1255,7 @@ action Order.pickLine(line: Identity<OrderLine>) {
 action Order.ship() {
     requires {
         isConfirmed: lifecycle is Confirmed
-        allPicked: no lines.status is Open
+        allPicked: not (lines |> any(lambda line => line.status is Open))
     }
 
     for each line in lines {
@@ -1275,7 +1303,7 @@ lifecycle across aggregates is an aggregate, and nested sub-machines stay
 reserved (§7.11).
 
 7.14.2 **Reading entity tags.** An entity's dimension is never read with a
-plain `is` atom at the aggregate level (`E0205`). Entities are read through
+plain `is` test at the aggregate level (`E0205`). Entities are read through
 the quantifiers of §7.14.5, and inside a `for each` through the loop name
 (§7.14.4).
 
@@ -1350,21 +1378,25 @@ Anything else inside `for each` (aggregate moves and edits, members by key,
 list edits, calls, a nested `for each`) is `E0235 not-allowed-in-for-each`,
 at the member. A member or atom that names another entity than `x`, or an
 entity outside a `for each`, is `E0225`. `where c` is short for wrapping the
-members in `if c { ... }` (a condition on data is `E0900` there too). Conditions may read `x.d is S`, the aggregate's
+members in `if c { ... }` (a condition on data is `E0900` there, §7.7). Conditions may read `x.d is S`, the aggregate's
 tags and quantifiers. Every entity is changed independently, from the state
 before the step; an empty list changes nothing. **[Lean]**
 
-7.14.5 **Quantifiers.** `all lines.d is S`, `any lines.d is S` and
-`no lines.d is S` are atoms (§7.7) usable in `requires` rules, `if` conditions and
-invariants. `all` holds on an empty list, `any` does not, `no` is `not any`.
-`lines` must be an owned list (`E0224`), `d` and `S` follow §7.3 on the
-entity's dimensions. `E0207` does not apply to quantifiers: the rule `allPicked: no
-lines.status is Open` together with a `for each` that moves the statuses is
-the intended use.
+7.14.5 **Quantifiers (Q1, 2026-12-12).** `lines |> all(lambda line =>
+line.d is S)` and `lines |> any(lambda line => line.d is S)` (or
+`all(lines, lambda line => ...)`, §7.38) are atoms of a tag expression
+(§7.7) usable in `requires` rules, `if` conditions and invariants; "none
+is" is `not (lines |> any(...))`. `all` holds on an empty list, `any` does
+not. `lines` must be an owned list (`E0224`), the lambda has one name and
+its body is one test `name.d is S` of that name (otherwise §7.7's
+`E0900`); `d` and `S` follow §7.3 on the entity's dimensions. `E0207`
+does not apply to quantifiers: the rule `allPicked: not (lines |>
+any(lambda line => line.status is Open))` together with a `for each` that
+moves the statuses is the intended use.
 
 7.14.6 **`if`.** The body member `if c { members } [else if c2 { ... }]
 [else { members }]` is allowed in change actions (public and private) and
-inside `for each`. Its conditions are tag expressions with quantifiers and
+inside `for each`. Its conditions are tag expressions (§7.7) and
 read the state before the step, so unlike `requires` rules they may mention
 dimensions the action moves (`E0207` does not apply): `if` chooses which
 changes happen. A **branch path** is one way through the `if`s of a body.
@@ -1519,7 +1551,7 @@ entity OrderLine {
     status: LineStatus
 
     invariants {
-        shippedMeansSent: status is Shipped implies all parcels.state is Sent
+        shippedMeansSent: status is Shipped implies parcels |> all(lambda parcel => parcel.state is Sent)
     }
 }
 
@@ -1536,7 +1568,7 @@ action Order.sendParcel(line: Identity<OrderLine>, parcel: Identity<Parcel>) {
 // sales/Order.ship.action.entia
 action Order.ship() {
     requires {
-        allPicked: all lines.status is Picked
+        allPicked: lines |> all(lambda line => line.status is Picked)
     }
 
     for each line in lines {
@@ -1568,12 +1600,12 @@ action Order.ship() {
    `for each y in x.parcels { members }` changes every parcel of every
    line, with the members of §7.14.4 on `y`. Not allowed inside `for each`
    (`E0235`): appending to or dropping from `x.parcels`, and `x.parcels[p]`.
-4. **Quantifiers read one level down.** In an entity's invariants, `all
-   parcels.state is Sent` reads the entity's own list (§7.14.5). On the
-   aggregate, `all lines.parcels.state is Sent` is `E0224` (the message
+4. **Quantifiers read one level down.** In an entity's invariants, `parcels |>
+   all(lambda parcel => parcel.state is Sent)` reads the entity's own list (§7.14.5). On the
+   aggregate, `lines.parcels |> all(lambda parcel => parcel.state is Sent)` is `E0224` (the message
    says to write an invariant in `OrderLine` and quantify over `lines`).
-   A condition in `for each` that reads the loop entity's lists (`if all
-   line.parcels.state is Sent`) is reserved (`E0900`, construct `condition
+   A condition in `for each` that reads the loop entity's lists (`if line.parcels |> all(lambda parcel =>
+   parcel.state is Sent)`) is reserved (`E0900`, construct `condition
    on an entity's lists in for each`), like a condition on data there. A
    condition or a change in an inner `for each` that names the outer
    loop's entity is `E0225`: inside, only the inner loop's entity changes.

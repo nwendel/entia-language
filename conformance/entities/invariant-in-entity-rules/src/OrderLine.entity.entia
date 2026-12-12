@@ -8,6 +8,6 @@ entity OrderLine {
         known: status is Open or Shipped
         known: status is Gone
         outside: lifecycle is Draft or status is Open
-        reaching: all lines.status is Open and any parts.kind is Big
+        reaching: lines |> all(lambda line => line.status is Open) and parts |> any(lambda part => part.kind is Big)
     }
 }

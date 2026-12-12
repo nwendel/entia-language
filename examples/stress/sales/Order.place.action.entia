@@ -2,7 +2,7 @@
 /// (another aggregate); `placeOrder` reserves it there in the same command.
 action Order.place() {
     requires {
-        anyOpen: any lines.status is Open
+        anyOpen: lines |> any(lambda line => line.status is Open)
     }
 
     lifecycle: Draft to Placed

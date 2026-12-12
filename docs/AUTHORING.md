@@ -301,7 +301,7 @@ aggregate Order {
     lines: List<OrderLine>
     ...
     invariants {
-        shippedMeansLinesDone: fulfillment is Shipped implies all lines.status is Shipped
+        shippedMeansLinesDone: fulfillment is Shipped implies lines |> all(lambda line => line.status is Shipped)
     }
 }
 
@@ -318,7 +318,7 @@ action Order.pickLine(line: Identity<OrderLine>) {
 action Order.ship() {
     requires {
         isConfirmed: lifecycle is Confirmed
-        allPicked: no lines.status is Open
+        allPicked: not (lines |> any(lambda line => line.status is Open))
     }
 
     for each line in lines {
@@ -358,8 +358,11 @@ action Order.ship() {
   name: status is Shipped implies payment is Paid }`). They hold for every entity
   of every list that owns it and are checked with the aggregate; they cannot
   read the aggregate or other entities.
-- Read entity states with `all lines.d is S`, `any lines.d is S`,
-  `no lines.d is S`, in `requires` rules, `if` and invariants. Inside `for each`,
+- Read entity states with `lines |> all(lambda line => line.d is S)`, `lines |> any(lambda line => line.d is S)`,
+  `not (lines |> any(lambda line => line.d is S))`, in `requires` rules, `if` and invariants
+  (import `function all(List, function)`, `function any(List, function)`
+  and the operators you use from `standard`). A rule reads states or data,
+  not both: write `lifecycle is Draft` and `total > 0` as two rules. Inside `for each`,
   `x.d is S` reads the current entity. A plain `status is Open` at the
   aggregate level is `E0205`.
 - `if condition { ... } else if ... { ... } else { ... }` picks which changes

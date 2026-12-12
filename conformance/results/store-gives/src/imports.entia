@@ -5,8 +5,9 @@ import standard {
     value Int
     value String
     value TrimmedNotEmptyString
-    operator ">="(Int, Int)
+    function all(List, function)
     operator ">"(Int, Int)
+    operator ">="(Int, Int)
     operator "implies"(Bool, Bool)
     effect Console
     effect FileDb

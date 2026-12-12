@@ -10,7 +10,7 @@ action Board.sweep(newOwner: String, done: Bool, limit: Int) {
             task.review: Unseen to Seen
         }
     }
-    if no tasks.progress is Todo {
+    if not (tasks |> any(lambda task => task.progress is Todo)) {
         mode: Busy to Calm
     }
 }

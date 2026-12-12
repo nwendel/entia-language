@@ -5,5 +5,8 @@ import standard {
     value Instant
     value Int
     value String
+    function all(List, function)
+    function any(List, function)
     operator "implies"(Bool, Bool)
+    operator "not"(Bool)
 }

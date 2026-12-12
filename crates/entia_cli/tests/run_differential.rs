@@ -195,8 +195,11 @@ impl Gen<'_> {
                 let d = &shape.entity_dims[self.rng.below(shape.entity_dims.len())];
                 let of = self.rng.subset(d.states.len());
                 let list = shape.lists[self.rng.below(shape.lists.len())];
-                let quantifier = self.rng.pick(&["all", "any", "no"]);
-                format!("{quantifier} {list}.{} is {}", d.name, states(d, &of))
+                let test = format!("lambda y => y.{} is {}", d.name, states(d, &of));
+                match self.rng.pick(&["all", "any", "no"]) {
+                    "no" => format!("not ({list} |> any({test}))"),
+                    quantifier => format!("{list} |> {quantifier}({test})"),
+                }
             }
             2 if entity && !shape.entity_dims.is_empty() => {
                 let d = &shape.entity_dims[self.rng.below(shape.entity_dims.len())];
@@ -220,7 +223,7 @@ impl Gen<'_> {
                 let d = &shape.dims[0];
                 format!("{} is {}", d.name, d.states[0].0)
             }
-            _ => format!("all {}.qty is Nothing", shape.lists[0]),
+            _ => format!("{} |> all(lambda y => y.qty is Nothing)", shape.lists[0]),
         }
     }
 

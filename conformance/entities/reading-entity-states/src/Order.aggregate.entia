@@ -7,10 +7,10 @@ aggregate Order {
 
     invariants {
         plain: status is Open
-        notOwned: all tags.status is Open
-        unknownList: any rows.status is Open
-        unknownDimension: no lines.phase is Open
-        unknownState: all lines.status is Open or Lost
-        fine: no lines.status is Open or any lines.status is Open
+        notOwned: tags |> all(lambda tag => tag.status is Open)
+        unknownList: rows |> any(lambda row => row.status is Open)
+        unknownDimension: not (lines |> any(lambda line => line.phase is Open))
+        unknownState: lines |> all(lambda line => line.status is Open or Lost)
+        fine: not (lines |> any(lambda line => line.status is Open)) or lines |> any(lambda line => line.status is Open)
     }
 }

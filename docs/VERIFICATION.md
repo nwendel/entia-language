@@ -136,7 +136,7 @@ element only, because the formula says all other elements are equal.
 | `value` | a record datatype; its invariants hold for every value of the type (section 2, "Values") |
 | `Option<T>` | datatype `none | some(T)`; `x is set`, `x else d` |
 | `List<E>` of entities | sequence of records; `key` uniqueness is an invariant the compiler adds |
-| `all / any / no x in xs: P` | bounded quantifier over indexes, with generated triggers |
+| `xs |> all(lambda x => P)` / `any` | bounded quantifier over indexes, with generated triggers |
 | `sum x in xs: e`, `count of xs` | a function per distinct body, defined by its value on `[]` and on `xs ++ [x]` |
 
 Authors never see or write SMT, triggers, or the encoding.
@@ -480,7 +480,7 @@ conformance cases and Lean statements.
   the model checker's reachable tags as a fact; counterexamples re-run;
   `E0310`, `E0311`, `W0310`; caching and budgets. Lean: VC generator and
   `vc_sound` stated, and proved for this fragment.
-- **V2 Lists and entities.** `all / any / no x in xs: expr`, entity data
+- **V2 Lists and entities.** `xs |> all(lambda x => expr)` / `any`, entity data
   invariants, by-key edits, `append`, `remove`, `for each` as a map,
   nested levels per the E7 rule. `vc_sound` extended.
 - **V3 Sums, counts and hints.** `sum`, `count`; the lemma library proved

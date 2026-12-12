@@ -842,7 +842,7 @@ yet; one milestone each:
       as a fact, counterexamples re-run through the executor, `E0310`,
       `E0311`, `W0310`, cache and deterministic budgets. Lean: VC
       generator and `vc_sound`, proved for this fragment.
-- [ ] V2 Lists and entities: `all / any / no x in xs: expr`, entity data
+- [ ] V2 Lists and entities: `xs |> all(lambda x => expr)` / `any`, entity data
       invariants, by-key edits, `append`, `remove`, `for each` as a map,
       nested levels per the E7 rule; `vc_sound` extended.
 - [ ] V3 Sums, counts and hints: `sum`, `count`, lemma library proved in
@@ -890,13 +890,22 @@ uniqueness, then shared state together with effect implementations.
         statements; functions kept in a `let` or a field.
   - [ ] Not decided: `Collection<Item>` as the shared shape, `Set`,
         `Dictionary`, a lazy, finite, walk-once `Sequence`.
-- [ ] State rules as ordinary expressions (design in progress, thread
-      "Make state rules ordinary expressions"; Niklas: "i would like it
-      all to be regular expressions", `is` stays for states): one Bool
-      expression language for `requires`, invariants, `if` and `where`,
-      mixing states and data. S1 after E7 (no lambdas needed); S2 turns
-      `all / any / no` quantifiers into collection calls once the
-      collections design picks the lambda and dot/pipe forms.
+- [ ] State rules as ordinary expressions (thread "Make state rules
+      ordinary expressions"; Niklas: "i would like it all to be regular
+      expressions", `is` stays for states; go 2026-12-12).
+  - [x] Q1 One grammar: every rule and condition is an expression of
+        §7.17.3; `d is S` is a comparison; the model checker reads the
+        state part (SPEC §7.7); the parser no longer guesses state versus
+        data.
+    Quantifiers are `lines |> all(lambda line => line.d is S)` /
+        `any`; `no` is `not (... |> any(...))` (SPEC §7.14.5).
+  - [ ] Q2 Rules that mix states and data in one rule (`E0900` today):
+        the run form, the code generator and Lean evaluate a test of
+        states inside an expression; the model checker takes the data
+        part as "may hold". Invariants that read data wait for V1.
+  - [ ] Prove in Lean that the model checker's reading of `all` / `any`
+        equals their `standard` definitions (flagged compiler knowledge,
+        SPEC §7.7); lambdas with several tests of states (Core `Each`).
 - [ ] Uniqueness (`unique`, dropped from A1 2026-12-11): needs its own
       design discussion first.
 - [ ] Shared state (e.g. an effect's own data such as an id counter) and

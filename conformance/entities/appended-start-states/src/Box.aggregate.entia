@@ -5,6 +5,6 @@ aggregate Box {
     phase: BoxPhase
 
     invariants {
-        sealedChecked: phase is Open or all parts.status is Checked or Used
+        sealedChecked: phase is Open or parts |> all(lambda part => part.status is Checked or Used)
     }
 }

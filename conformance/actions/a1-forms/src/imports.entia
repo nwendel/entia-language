@@ -4,4 +4,6 @@ import standard {
     type Option
     value Int
     value String
+    function any(List, function)
+    operator "not"(Bool)
 }

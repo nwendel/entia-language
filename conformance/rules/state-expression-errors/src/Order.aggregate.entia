@@ -1,0 +1,12 @@
+aggregate Order {
+    identity key: String
+    total: Int
+    lines: List<OrderLine>
+
+    lifecycle: OrderLifecycle
+
+    invariants {
+        onData: total > 0
+        mixed: lifecycle is Confirmed implies total > 0
+    }
+}

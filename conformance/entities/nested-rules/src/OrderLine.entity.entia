@@ -5,6 +5,6 @@ entity OrderLine {
     status: LineStatus
 
     invariants {
-        shippedMeansSent: status is Shipped implies all parcels.shipping is Sent
+        shippedMeansSent: status is Shipped implies parcels |> all(lambda parcel => parcel.shipping is Sent)
     }
 }

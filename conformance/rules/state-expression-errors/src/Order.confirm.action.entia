@@ -1,0 +1,9 @@
+action Order.confirm() {
+    requires {
+        mixed: lifecycle is Draft and total > 0
+        twoTests: lines |> all(lambda line => line.status is Picked and line.quantity > 0)
+    }
+
+    let draft := lifecycle is Draft
+    total := 1
+}

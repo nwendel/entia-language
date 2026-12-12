@@ -136,6 +136,10 @@ pub enum Expr {
         states: Vec<Name>,
     },
     Literal(bool),
+    /// A part the state checker cannot read: data, or a form of state test
+    /// it does not know yet (SPEC.md §7.7). A whole rule that is `Data`
+    /// is a rule on data.
+    Data(ValueExpr),
     Not(Box<Expr>),
     And(Box<Expr>, Box<Expr>),
     Or(Box<Expr>, Box<Expr>),
@@ -148,6 +152,19 @@ impl Expr {
         let mut out = Vec::new();
         self.collect_atoms(&mut out);
         out
+    }
+
+    /// Whether some part is one the state checker cannot read.
+    pub fn has_data(&self) -> bool {
+        self.leaves().iter().any(|e| matches!(e, Expr::Data(_)))
+    }
+
+    /// The first part the state checker cannot read, if any.
+    pub fn first_data(&self) -> Option<&ValueExpr> {
+        self.leaves().into_iter().find_map(|e| match e {
+            Expr::Data(v) => Some(v),
+            _ => None,
+        })
     }
 
     /// Every atom (`is`, quantifier, loop line, literal), in source order.
@@ -166,7 +183,7 @@ impl Expr {
     fn collect_atoms<'a>(&'a self, out: &mut Vec<(&'a Name, &'a [Name])>) {
         match self {
             Expr::Is { dimension, states } => out.push((dimension, states)),
-            Expr::Literal(_) | Expr::Quant { .. } | Expr::LineIs { .. } => {}
+            Expr::Literal(_) | Expr::Quant { .. } | Expr::LineIs { .. } | Expr::Data(_) => {}
             Expr::Not(e) => e.collect_atoms(out),
             Expr::And(a, b) | Expr::Or(a, b) | Expr::Implies(a, b) => {
                 a.collect_atoms(out);
@@ -949,6 +966,12 @@ pub enum ValueExprKind {
     },
     /// `name is none` (SPEC.md §7.27.3): what is tested.
     IsNone(Box<ValueExpr>),
+    /// `lifecycle is Draft or Placed` (SPEC.md §7.7): what is tested, and
+    /// the states.
+    IsStates {
+        of: Box<ValueExpr>,
+        states: Vec<Name>,
+    },
     /// `option else fallback` (SPEC.md §7.27.8).
     Else {
         of: Box<ValueExpr>,
@@ -2326,6 +2349,13 @@ impl Lower<'_> {
                 ),
             },
             SyntaxKind::IsNoneExpr => ValueExprKind::IsNone(Box::new(exprs()?.into_iter().next()?)),
+            SyntaxKind::IsStatesExpr => ValueExprKind::IsStates {
+                of: Box::new(
+                    self.value_expr(&node.children().find(|n| n.kind() != SyntaxKind::StateSet)?)?,
+                ),
+                states: self
+                    .state_set(&node.children().find(|n| n.kind() == SyntaxKind::StateSet)?),
+            },
             SyntaxKind::ElseExpr => {
                 let mut parts = exprs()?.into_iter();
                 let of = Box::new(parts.next()?);
@@ -2486,29 +2516,16 @@ impl Lower<'_> {
         for block in node.children().filter(|n| n.kind() == SyntaxKind::Requires) {
             for rule in block.children() {
                 match rule.kind() {
-                    SyntaxKind::RequiresRule
-                        if rule
-                            .children()
-                            .any(|n| n.kind() == SyntaxKind::ValueCondition) =>
-                    {
-                        let data = (|| {
-                            let condition = rule
-                                .children()
-                                .find(|n| n.kind() == SyntaxKind::ValueCondition)?;
-                            Some(ValueInvariant {
-                                name: self.name(&rule, SyntaxKind::LowerName)?,
-                                expr: self.value_expr(&condition.children().next()?)?,
-                            })
-                        })();
-                        match data {
-                            Some(rule) => {
-                                data_requires.push(rule);
-                                rule_is_data.push(true);
-                            }
-                            None => self.broken.set(true),
-                        }
-                    }
+                    // A rule on the states goes to the guard; a rule on
+                    // data only to the data rules (SPEC.md §7.12.1).
                     SyntaxKind::RequiresRule => match self.invariant(&rule) {
+                        Some(Invariant {
+                            name,
+                            expr: Expr::Data(expr),
+                        }) if !tests_states(&expr) => {
+                            data_requires.push(ValueInvariant { name, expr });
+                            rule_is_data.push(true);
+                        }
                         Some(rule) => {
                             requires.push(rule);
                             rule_is_data.push(false);
@@ -2802,7 +2819,7 @@ impl Lower<'_> {
                     // `for each line in lines`: `for` and `each` are names too.
                     let names = self.lower_names(&child);
                     let filter = match child.children().find(|n| n.kind() == SyntaxKind::Where) {
-                        Some(w) => Some(self.expr(&w.children().find(|n| n.kind().is_expr())?)?),
+                        Some(w) => Some(rule_expr(&self.value_expr(&w.children().next()?)?)),
                         None => None,
                     };
                     let (owner, list) = match names.get(4) {
@@ -2837,16 +2854,9 @@ impl Lower<'_> {
 
     fn if_stmt(&self, node: &SyntaxNode) -> Option<If> {
         let cond = node.children().find(|n| n.kind() == SyntaxKind::IfCond)?;
-        let data = match cond
-            .children()
-            .find(|n| n.kind() == SyntaxKind::ValueCondition)
-        {
-            Some(c) => Some(self.value_expr(&c.children().next()?)?),
-            None => None,
-        };
-        let cond = match data {
-            Some(_) => Expr::Literal(true),
-            None => self.expr(&cond.children().find(|n| n.kind().is_expr())?)?,
+        let (cond, data) = match rule_expr(&self.value_expr(&cond.children().next()?)?) {
+            Expr::Data(v) if !tests_states(&v) => (Expr::Literal(true), Some(v)),
+            cond => (cond, None),
         };
         let otherwise = match node.children().find(|n| n.kind() == SyntaxKind::ElseClause) {
             Some(clause) => self.stmts(&clause),
@@ -3064,54 +3074,7 @@ impl Lower<'_> {
             .find(|n| n.kind() == SyntaxKind::Condition)?;
         Some(Invariant {
             name: self.name(node, SyntaxKind::LowerName)?,
-            expr: self.expr(&condition.children().find(|n| n.kind().is_expr())?)?,
-        })
-    }
-
-    fn expr(&self, node: &SyntaxNode) -> Option<Expr> {
-        let mut operands = node.children().filter(|n| n.kind().is_expr());
-        let mut binary = |make: fn(Box<Expr>, Box<Expr>) -> Expr| -> Option<Expr> {
-            let a = self.expr(&operands.next()?)?;
-            let b = self.expr(&operands.next()?)?;
-            Some(make(Box::new(a), Box::new(b)))
-        };
-        Some(match node.kind() {
-            SyntaxKind::IsExpr => Expr::Is {
-                dimension: self.name(node, SyntaxKind::LowerName)?,
-                states: self
-                    .state_set(&node.children().find(|n| n.kind() == SyntaxKind::StateSet)?),
-            },
-            SyntaxKind::QuantExpr => {
-                let names = self.lower_names(node);
-                Expr::Quant {
-                    quantifier: match names.first()?.text.as_str() {
-                        "all" => Quantifier::All,
-                        "any" => Quantifier::Any,
-                        _ => Quantifier::No,
-                    },
-                    owner: (names.len() == 4).then(|| names[1].clone()),
-                    list: names.get(names.len() - 2)?.clone(),
-                    dimension: names.last()?.clone(),
-                    states: self
-                        .state_set(&node.children().find(|n| n.kind() == SyntaxKind::StateSet)?),
-                }
-            }
-            SyntaxKind::LineIsExpr => {
-                let names = self.lower_names(node);
-                Expr::LineIs {
-                    line: names.first()?.clone(),
-                    dimension: names.get(1)?.clone(),
-                    states: self
-                        .state_set(&node.children().find(|n| n.kind() == SyntaxKind::StateSet)?),
-                }
-            }
-            SyntaxKind::LiteralExpr => Expr::Literal(tokens(node).any(|t| t.text() == "true")),
-            SyntaxKind::ParenExpr => return self.expr(&operands.next()?),
-            SyntaxKind::NotExpr => Expr::Not(Box::new(self.expr(&operands.next()?)?)),
-            SyntaxKind::AndExpr => binary(Expr::And)?,
-            SyntaxKind::OrExpr => binary(Expr::Or)?,
-            SyntaxKind::ImpliesExpr => binary(Expr::Implies)?,
-            _ => return None,
+            expr: rule_expr(&self.value_expr(&condition.children().next()?)?),
         })
     }
 }
@@ -3148,6 +3111,153 @@ fn name_values(body: &mut [Stmt], params: &[String]) {
             }
             _ => {}
         }
+    }
+}
+
+/// A rule or condition as the state checker reads it (SPEC.md §7.7): the
+/// parts it knows (`dimension is States`, `line.dimension is States`,
+/// `all` / `any` over an owned list with one test of the loop's states,
+/// `not`, `and`, `or`, `implies`, `true`, `false`) and [`Expr::Data`] for
+/// the rest. An expression with data and no test of states is one
+/// [`Expr::Data`].
+pub fn rule_expr(v: &ValueExpr) -> Expr {
+    let expr = mixed_expr(v);
+    let leaves = expr.leaves();
+    let reads_states = leaves.iter().any(|e| match e {
+        Expr::Is { .. } | Expr::Quant { .. } | Expr::LineIs { .. } => true,
+        Expr::Data(v) => tests_states(v),
+        _ => false,
+    });
+    let reads_data = leaves.iter().any(|e| matches!(e, Expr::Data(_)));
+    if reads_states || !reads_data {
+        expr
+    } else {
+        Expr::Data(v.clone())
+    }
+}
+
+/// Whether a test of states (`x is State`) is anywhere inside.
+pub fn tests_states(v: &ValueExpr) -> bool {
+    let any = |es: &[ValueExpr]| es.iter().any(tests_states);
+    match &v.kind {
+        ValueExprKind::IsStates { .. } => true,
+        ValueExprKind::Template(es) | ValueExprKind::List(es) => any(es),
+        ValueExprKind::Call { args, .. }
+        | ValueExprKind::Operation { args, .. }
+        | ValueExprKind::ActionCall { args, .. } => any(args),
+        ValueExprKind::Record { fields, .. } => fields.iter().any(|(_, e)| tests_states(e)),
+        ValueExprKind::With { base, fields } => {
+            tests_states(base) || fields.iter().any(|(_, e)| tests_states(e))
+        }
+        ValueExprKind::Field { of, .. }
+        | ValueExprKind::Unary { of, .. }
+        | ValueExprKind::Group(of)
+        | ValueExprKind::IsNone(of) => tests_states(of),
+        ValueExprKind::Lambda { body, .. } => tests_states(body),
+        ValueExprKind::Binary { left, right, .. } => tests_states(left) || tests_states(right),
+        ValueExprKind::Else { of, otherwise } => tests_states(of) || tests_states(otherwise),
+        ValueExprKind::Integer(_)
+        | ValueExprKind::Decimal(_)
+        | ValueExprKind::String(_)
+        | ValueExprKind::Bool(_)
+        | ValueExprKind::None
+        | ValueExprKind::Name(_) => false,
+    }
+}
+
+fn mixed_expr(v: &ValueExpr) -> Expr {
+    let e = v.ungrouped();
+    let both = |a: &ValueExpr, b: &ValueExpr| (Box::new(mixed_expr(a)), Box::new(mixed_expr(b)));
+    match &e.kind {
+        ValueExprKind::Unary {
+            op: UnaryOp::Not,
+            of,
+            ..
+        } => Expr::Not(Box::new(mixed_expr(of))),
+        ValueExprKind::Binary {
+            op: op @ (BinaryOp::And | BinaryOp::Or | BinaryOp::Implies),
+            left,
+            right,
+            ..
+        } => {
+            let (a, b) = both(left, right);
+            match op {
+                BinaryOp::And => Expr::And(a, b),
+                BinaryOp::Or => Expr::Or(a, b),
+                _ => Expr::Implies(a, b),
+            }
+        }
+        ValueExprKind::Bool(b) => Expr::Literal(*b),
+        _ => state_atom(e).unwrap_or_else(|| Expr::Data(e.clone())),
+    }
+}
+
+/// `name` as a [`Name`], when the expression is a plain name.
+fn plain_name(v: &ValueExpr) -> Option<Name> {
+    match &v.ungrouped().kind {
+        ValueExprKind::Name(text) => Some(Name {
+            text: text.clone(),
+            span: v.ungrouped().span,
+        }),
+        _ => None,
+    }
+}
+
+fn state_atom(e: &ValueExpr) -> Option<Expr> {
+    match &e.kind {
+        ValueExprKind::IsStates { of, states } => match &of.ungrouped().kind {
+            ValueExprKind::Name(_) => Some(Expr::Is {
+                dimension: plain_name(of)?,
+                states: states.clone(),
+            }),
+            ValueExprKind::Field { of: line, field } => Some(Expr::LineIs {
+                line: plain_name(line)?,
+                dimension: field.clone(),
+                states: states.clone(),
+            }),
+            _ => None,
+        },
+        // `lines |> all(lambda line => line.status is Shipped)` (SPEC.md
+        // §7.14.5).
+        ValueExprKind::Call { name, args, .. } if matches!(name.text.as_str(), "all" | "any") => {
+            let [list, lambda] = args.as_slice() else {
+                return None;
+            };
+            let (owner, list) = match &list.ungrouped().kind {
+                ValueExprKind::Name(_) => (None, plain_name(list)?),
+                ValueExprKind::Field { of, field } => (Some(plain_name(of)?), field.clone()),
+                _ => return None,
+            };
+            let ValueExprKind::Lambda { params, body, .. } = &lambda.ungrouped().kind else {
+                return None;
+            };
+            let [(param, _)] = params.as_slice() else {
+                return None;
+            };
+            let Some(Expr::LineIs {
+                line,
+                dimension,
+                states,
+            }) = state_atom(body.ungrouped())
+            else {
+                return None;
+            };
+            if line.text != param.text {
+                return None;
+            }
+            Some(Expr::Quant {
+                quantifier: if name.text == "all" {
+                    Quantifier::All
+                } else {
+                    Quantifier::Any
+                },
+                owner,
+                list,
+                dimension,
+                states,
+            })
+        }
+        _ => None,
     }
 }
 
@@ -3260,14 +3370,14 @@ mod tests {
     #[test]
     fn lowers_lines_and_logic() {
         let file = lower_text(
-            "action Order.ship(id: String) {\n    requires {\n        noneOpen: no lines.status is Open\n    }\n    lines[id].status: Open to Picked\n    lines[id].quantity := id\n    for each line in lines where line.status is Picked {\n        line.status: Picked to Shipped\n        if line.status is Open { line.quantity := id }\n    }\n    if all lines.status is Shipped { s: A to B } else if s is C { t: B to C } else { t: A to B }\n}\n",
+            "action Order.ship(id: String) {\n    requires {\n        noneOpen: not (lines |> any(lambda line => line.status is Open))\n    }\n    lines[id].status: Open to Picked\n    lines[id].quantity := id\n    for each line in lines where line.status is Picked {\n        line.status: Picked to Shipped\n        if line.status is Open { line.quantity := id }\n    }\n    if lines |> all(lambda line => line.status is Shipped) { s: A to B } else if s is C { t: B to C } else { t: A to B }\n}\n",
         );
         let a = file.action.unwrap();
         assert!(!a.has_broken_members);
         assert!(matches!(
-            a.guard,
-            Some(Expr::Quant {
-                quantifier: Quantifier::No,
+            &a.guard,
+            Some(Expr::Not(q)) if matches!(**q, Expr::Quant {
+                quantifier: Quantifier::Any,
                 ..
             })
         ));

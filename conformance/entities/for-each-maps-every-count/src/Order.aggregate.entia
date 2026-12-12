@@ -6,7 +6,7 @@ aggregate Order {
     fulfillment: OrderFulfillment
 
     invariants {
-        closedOut: fulfillment is Shipped implies no lines.status is Open or Picked
-        cancelledStays: lifecycle is Draft implies no lines.status is Shipped
+        closedOut: fulfillment is Shipped implies not (lines |> any(lambda line => line.status is Open or Picked))
+        cancelledStays: lifecycle is Draft implies not (lines |> any(lambda line => line.status is Shipped))
     }
 }

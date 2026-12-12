@@ -1,0 +1,10 @@
+{
+  "milestone": "Q1",
+  "spec": [
+    "7.7",
+    "7.14.5"
+  ],
+  "description": "Rules and conditions are ordinary expressions: `is` tests states as a comparison, quantifiers over an owned list are `lines |> all(lambda line => ...)`, `all(lines, ...)` and `not (lines |> any(...))`, a rule on data sits beside rules on states, and an `if` or `where` reads states with `and`, `or`, `true` and parentheses.",
+  "verdict": "accepted",
+  "diagnostics": []
+}

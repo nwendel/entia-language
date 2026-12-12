@@ -2,6 +2,8 @@ import standard {
     type Identity
     type List
     value String
+    function all(List, function)
+    function any(List, function)
     operator "and"(Bool, Bool)
     operator "or"(Bool, Bool)
 }

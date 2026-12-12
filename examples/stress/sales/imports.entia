@@ -19,6 +19,8 @@ import standard {
     type List
     value Int
     value String
+    function any(List, function)
     operator "and"(Bool, Bool)
     operator "implies"(Bool, Bool)
+    operator "not"(Bool)
 }

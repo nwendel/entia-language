@@ -1,6 +1,6 @@
 action Order.confirm(at: Instant) {
     requires {
-        anyOpen: any lines.status is Open
+        anyOpen: lines |> any(lambda line => line.status is Open)
     }
 
     lifecycle: Draft to Confirmed { confirmedAt := at }

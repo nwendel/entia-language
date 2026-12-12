@@ -470,32 +470,6 @@ impl Parser<'_> {
     /// §7.12.1): a state condition is made only of `name is States`,
     /// `all` / `any` / `no list.dimension is States`, `not`, `and`, `or`,
     /// `implies`, `true`, `false` and parentheses.
-    fn data_condition(&self, brace: bool) -> bool {
-        let rest = self.member_rest(brace);
-        for (k, t) in rest.iter().enumerate() {
-            let next = rest.get(k + 1).map(|t| t.kind);
-            let ok = match t.kind {
-                TokenKind::Keyword(
-                    Keyword::Not | Keyword::And | Keyword::Or | Keyword::Implies,
-                ) => true,
-                TokenKind::Keyword(Keyword::True | Keyword::False) => true,
-                TokenKind::LeftParen | TokenKind::RightParen | TokenKind::Dot => true,
-                TokenKind::Keyword(Keyword::Is) => next == Some(TokenKind::UpperName),
-                // A state after `is`, or after `or` in a list of states.
-                TokenKind::UpperName => true,
-                TokenKind::LowerName => {
-                    matches!(t.text.as_str(), "all" | "any" | "no")
-                        || matches!(next, Some(TokenKind::Keyword(Keyword::Is) | TokenKind::Dot))
-                }
-                _ => false,
-            };
-            if !ok {
-                return true;
-            }
-        }
-        false
-    }
-
     fn at_marker(&self, text: &str) -> bool {
         !self.failed()
             && self
@@ -1811,7 +1785,7 @@ fn tag_rule(p: &mut Parser<'_>) -> SyntaxKind {
     p.expect(TokenKind::Colon, "`:` after the name of the invariant");
     if !p.failed() {
         p.start_node(SyntaxKind::Condition);
-        expr(p);
+        value_expr(p);
         p.finish_node();
     }
     SyntaxKind::Invariant
@@ -2228,24 +2202,13 @@ fn if_member(p: &mut Parser<'_>) -> SyntaxKind {
     SyntaxKind::IfMember
 }
 
-/// The condition of an `if`: a tag expression. Anything else is a
-/// condition on data, which waits for expressions (`E0900`, SPEC.md
-/// §7.14.6); it is skipped up to the `{`.
+/// The condition of an `if`: a `Bool` expression (SPEC.md §7.14.6).
 fn if_cond(p: &mut Parser<'_>) {
-    // A condition on data (SPEC.md §7.14.6).
-    if !p.failed() && p.data_condition(true) {
-        p.start_node(SyntaxKind::IfCond);
-        p.start_node(SyntaxKind::ValueCondition);
-        value_expr(p);
-        p.finish_node();
-        p.finish_node();
-        return;
-    }
     block_condition(p, SyntaxKind::IfCond);
 }
 
-/// A condition before a `{`, in a node of the given kind. One that is not
-/// a tag expression is reserved (`E0900`, construct `expression`).
+/// A condition before a `{`, in a node of the given kind: a `Bool`
+/// expression, which may read states and data (SPEC.md §7.7).
 fn block_condition(p: &mut Parser<'_>, node: SyntaxKind) {
     if p.failed() {
         return;
@@ -2254,42 +2217,9 @@ fn block_condition(p: &mut Parser<'_>, node: SyntaxKind) {
     if node == SyntaxKind::Where {
         p.bump(); // where
     }
-    let start = p.current_span();
-    let empty = p.peek_kind() == Some(TokenKind::LeftBrace);
-    p.begin();
-    expr(p);
+    value_expr(p);
     if !p.failed() && p.peek_kind() != Some(TokenKind::LeftBrace) {
         p.error_unexpected("`{`");
-    }
-    let scope = p.scopes.pop().expect("balanced scopes");
-    if scope.failed && !empty {
-        if !scope.lexical {
-            p.reserved(
-                start,
-                "expression",
-                "a condition on data is not supported yet; conditions read state tags \
-                 (`dimension is State`, `all` / `any` / `no`)",
-            );
-        }
-        let mut depth = 0usize;
-        while let Some(kind) = p.nth_kind(0) {
-            match kind {
-                TokenKind::LeftBrace | TokenKind::RightBrace if depth == 0 => break,
-                TokenKind::LeftParen | TokenKind::LeftBracket => depth += 1,
-                TokenKind::RightParen | TokenKind::RightBracket => depth = depth.saturating_sub(1),
-                _ => {}
-            }
-            p.bump();
-        }
-    } else {
-        match p.scopes.last_mut() {
-            Some(outer) => {
-                outer.errors.extend(scope.errors);
-                outer.failed |= scope.failed;
-                outer.lexical |= scope.lexical;
-            }
-            None => p.out.extend(scope.errors),
-        }
     }
     p.finish_node();
 }
@@ -2413,15 +2343,9 @@ fn action_requires(p: &mut Parser<'_>) -> SyntaxKind {
             p.expect_name(NameClass::Lower);
             p.expect(TokenKind::Colon, "`:` after the name of the rule");
             if !p.failed() {
-                if p.data_condition(false) {
-                    p.start_node(SyntaxKind::ValueCondition);
-                    value_expr(p);
-                    p.finish_node();
-                } else {
-                    p.start_node(SyntaxKind::Condition);
-                    expr(p);
-                    p.finish_node();
-                }
+                p.start_node(SyntaxKind::Condition);
+                value_expr(p);
+                p.finish_node();
             }
             SyntaxKind::RequiresRule
         });
@@ -3097,13 +3021,21 @@ fn comparison(p: &mut Parser<'_>) {
         if p.at_marker("none") {
             p.bump();
             p.wrap(checkpoint, SyntaxKind::IsNoneExpr);
-            if at_comparison(p) || p.at_keyword(Keyword::Is) {
-                p.error_unexpected(
-                    "`and`, `or` or the end of the expression (comparisons do not chain)",
-                );
-            }
+        } else if p.at(TokenKind::UpperName) {
+            // `lifecycle is Draft or Placed` (SPEC.md §7.7): a test of the
+            // states; `or` before a state name continues the set.
+            state_set(p);
+            p.wrap(checkpoint, SyntaxKind::IsStatesExpr);
         } else {
-            p.error_unexpected("`none` (an expression tests an option with `name is none`)");
+            p.error_unexpected(
+                "a state (`lifecycle is Draft`) or `none` (`name is none`) after `is`",
+            );
+            return;
+        }
+        if at_comparison(p) || p.at_keyword(Keyword::Is) {
+            p.error_unexpected(
+                "`and`, `or` or the end of the expression (comparisons do not chain)",
+            );
         }
         return;
     }
@@ -3364,112 +3296,6 @@ fn primary(p: &mut Parser<'_>) {
     }
 }
 
-// ---- tag expressions (SPEC.md §3, `tag_expr`) ------------------------------
-
-fn expr(p: &mut Parser<'_>) {
-    let checkpoint = p.checkpoint();
-    or_expr(p);
-    if p.at_keyword(Keyword::Implies) {
-        p.bump();
-        expr(p); // right-associative
-        p.wrap(checkpoint, SyntaxKind::ImpliesExpr);
-    }
-}
-
-fn or_expr(p: &mut Parser<'_>) {
-    let checkpoint = p.checkpoint();
-    and_expr(p);
-    while p.at_keyword(Keyword::Or) {
-        p.bump();
-        and_expr(p);
-        p.wrap(checkpoint, SyntaxKind::OrExpr);
-    }
-}
-
-fn and_expr(p: &mut Parser<'_>) {
-    let checkpoint = p.checkpoint();
-    unary(p);
-    while p.at_keyword(Keyword::And) {
-        p.bump();
-        unary(p);
-        p.wrap(checkpoint, SyntaxKind::AndExpr);
-    }
-}
-
-fn unary(p: &mut Parser<'_>) {
-    if p.at_keyword(Keyword::Not) {
-        p.start_node(SyntaxKind::NotExpr);
-        p.bump();
-        unary(p);
-        p.finish_node();
-    } else {
-        atom(p);
-    }
-}
-
-fn atom(p: &mut Parser<'_>) {
-    if p.failed() {
-        return;
-    }
-    let quantifier = p.peek().is_some_and(|t| {
-        t.kind == TokenKind::LowerName && matches!(t.text.as_str(), "all" | "any" | "no")
-    }) && p.nth_kind(1).is_some_and(is_name)
-        && p.nth_kind(2) == Some(TokenKind::Dot);
-    match p.peek_kind() {
-        // `all | any | no list.dimension is States` (SPEC.md §7.14.5).
-        _ if quantifier => {
-            p.start_node(SyntaxKind::QuantExpr);
-            p.bump();
-            p.expect_name(NameClass::Lower);
-            p.expect(TokenKind::Dot, "`.`");
-            p.expect_name(NameClass::Lower);
-            // `all line.parcels.state is Sent`: a list one level further
-            // down (SPEC.md §7.14.10), parsed so it can be reported.
-            if !p.failed() && p.at(TokenKind::Dot) {
-                p.bump();
-                p.expect_name(NameClass::Lower);
-            }
-            p.expect(TokenKind::Keyword(Keyword::Is), "`is`");
-            state_set(p);
-            p.finish_node();
-        }
-        // `line.dimension is States`, in `for each` (SPEC.md §7.14.4).
-        Some(k)
-            if is_name(k)
-                && p.nth_kind(1) == Some(TokenKind::Dot)
-                && p.nth_kind(3) == Some(TokenKind::Keyword(Keyword::Is)) =>
-        {
-            p.start_node(SyntaxKind::LineIsExpr);
-            p.expect_name(NameClass::Lower);
-            p.expect(TokenKind::Dot, "`.`");
-            p.expect_name(NameClass::Lower);
-            p.expect(TokenKind::Keyword(Keyword::Is), "`is`");
-            state_set(p);
-            p.finish_node();
-        }
-        Some(k) if is_name(k) && p.nth_kind(1) == Some(TokenKind::Keyword(Keyword::Is)) => {
-            p.start_node(SyntaxKind::IsExpr);
-            p.expect_name(NameClass::Lower);
-            p.expect(TokenKind::Keyword(Keyword::Is), "`is`");
-            state_set(p);
-            p.finish_node();
-        }
-        Some(TokenKind::Keyword(Keyword::True | Keyword::False)) => {
-            p.start_node(SyntaxKind::LiteralExpr);
-            p.bump();
-            p.finish_node();
-        }
-        Some(TokenKind::LeftParen) => {
-            p.start_node(SyntaxKind::ParenExpr);
-            p.bump();
-            expr(p);
-            p.expect(TokenKind::RightParen, "`)`");
-            p.finish_node();
-        }
-        _ => p.error_unexpected("a tag expression (`dimension is State`, `not`, `true`, `(`)"),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -3525,22 +3351,31 @@ mod tests {
         let kinds: Vec<SyntaxKind> = root
             .descendants()
             .map(|n| n.kind())
-            .filter(|k| k.is_expr())
+            .filter(|k| {
+                use SyntaxKind::*;
+                matches!(
+                    k,
+                    BinaryExpr | IsStatesExpr | NameExpr | UnaryExpr | ValueLiteral
+                )
+            })
             .collect();
         use SyntaxKind::*;
         assert_eq!(
             kinds,
             [
-                ImpliesExpr,
-                OrExpr,
-                AndExpr,
-                IsExpr,
-                IsExpr,
-                NotExpr,
-                IsExpr,
-                ImpliesExpr,
-                LiteralExpr,
-                LiteralExpr
+                BinaryExpr,
+                BinaryExpr,
+                BinaryExpr,
+                IsStatesExpr,
+                NameExpr,
+                IsStatesExpr,
+                NameExpr,
+                UnaryExpr,
+                IsStatesExpr,
+                NameExpr,
+                BinaryExpr,
+                ValueLiteral,
+                ValueLiteral
             ]
         );
     }
@@ -3631,9 +3466,11 @@ mod tests {
         let body = |e: &str| format!("function f(a: Option<Int>): Bool {{\n    return {e}\n}}");
         assert_eq!(codes(&body("a is none")), []);
         assert_eq!(codes(&body("not (a is none) or a is none")), []);
-        // Only `none` follows `is` here (SPEC.md §7.27.3).
+        // `none` or states follow `is` (SPEC.md §7.27.3, §7.7).
         assert_eq!(codes(&body("a is some")), [("E0100", 2, 17)]);
-        assert_eq!(codes(&body("a is Open")), [("E0100", 2, 17)]);
+        // A state after `is` parses (SPEC.md §7.7); the checker says
+        // where it may stand.
+        assert_eq!(codes(&body("a is Open")), []);
         // It does not chain, as a comparison does not.
         assert_eq!(codes(&body("a is none = true")), [("E0100", 2, 22)]);
         assert_eq!(codes(&body("a = a is none")), [("E0100", 2, 18)]);

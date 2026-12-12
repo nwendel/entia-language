@@ -6,7 +6,7 @@ aggregate Order {
     fulfillment: OrderFulfillment
 
     invariants {
-        neverPickedInDraft: lifecycle is Draft implies no lines.status is Picked
-        neverEmptyAgain: lifecycle is Confirmed implies any lines.status is Open or Picked
+        neverPickedInDraft: lifecycle is Draft implies not (lines |> any(lambda line => line.status is Picked))
+        neverEmptyAgain: lifecycle is Confirmed implies lines |> any(lambda line => line.status is Open or Picked)
     }
 }

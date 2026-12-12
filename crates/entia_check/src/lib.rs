@@ -18,7 +18,7 @@ pub mod standard;
 
 use entia_diagnostics::{Code, Diagnostic, Fix, Span};
 use entia_syntax::ast::{
-    Decl, DeclKind, Dimension, Expr, Field, Name, SourceFile, TypeRef, concept_word,
+    Decl, DeclKind, Dimension, Expr, Field, Name, SourceFile, TypeRef, concept_word, tests_states,
 };
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -1792,7 +1792,7 @@ impl Resolver<'_> {
                                 self.path,
                                 list.span,
                                 format!(
-                                    "`all`, `any` and `no` read one level down: `{}` is a list \
+                                    "`all` and `any` read one level down: `{}` is a list \
                                      of `{of}`. Write an invariant in `{of}` over `{}` and \
                                      quantify over `{}` here",
                                     list.text, list.text, owner.text
@@ -1834,6 +1834,26 @@ impl Resolver<'_> {
                     }
                     _ => checker.report(not_a_loop_line(self.path, name, line.map(|l| l.0))),
                 },
+                // A part the state checker cannot read (SPEC.md §7.7).
+                Expr::Data(v) => {
+                    let (message, found) = if matches!(expr, Expr::Data(v) if !tests_states(v)) {
+                        (
+                            "a rule on data is not supported here yet; this rule may read states only",
+                            "rule on data",
+                        )
+                    } else {
+                        (
+                            "a rule that reads both states and data, or tests states in a way the state \
+                             checker cannot read yet, is not supported; write the state part and \
+                             the data part as two rules, and test one state in a lambda",
+                            "rule mixing states and data",
+                        )
+                    };
+                    checker.report(
+                        Diagnostic::new(Code::NotYetSupported, self.path, v.span, message)
+                            .with_found(found),
+                    );
+                }
                 _ => {}
             }
         }
@@ -1849,7 +1869,8 @@ fn not_a_loop_line(path: &str, name: &Name, current: Option<&str>) -> Diagnostic
         ),
         None => format!(
             "`{}` is not the entity of a `for each`; outside a loop, read entities with \
-             `all` / `any` / `no list.dimension is State` and change one with `list[key]`",
+             `lines |> all(lambda line => line.dimension is State)` and change one with \
+             `list[key]`",
             name.text
         ),
     };

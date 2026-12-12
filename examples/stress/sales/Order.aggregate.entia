@@ -16,8 +16,8 @@ aggregate Order {
         cancelledShipsNothing: lifecycle is Cancelled implies fulfillment is NotStarted
         cancelledHoldsNoMoney: lifecycle is Cancelled implies billing is Unpaid or Voided
         completedIsDelivered: lifecycle is Completed implies fulfillment is Delivered
-        shippedMeansNoOpenLines: fulfillment is Shipped or Delivered implies no lines.status is Open or Reserved
-        cancelledReleasesLines: lifecycle is Cancelled implies no lines.status is Reserved
-        placedHoldsStock: lifecycle is Placed and fulfillment is NotStarted implies no lines.status is Open or Shipped
+        shippedMeansNoOpenLines: fulfillment is Shipped or Delivered implies not (lines |> any(lambda line => line.status is Open or Reserved))
+        cancelledReleasesLines: lifecycle is Cancelled implies not (lines |> any(lambda line => line.status is Reserved))
+        placedHoldsStock: lifecycle is Placed and fulfillment is NotStarted implies not (lines |> any(lambda line => line.status is Open or Shipped))
     }
 }

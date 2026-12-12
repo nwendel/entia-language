@@ -7,6 +7,7 @@ import standard {
     type List
     value Int
     value String
+    function any(List, function)
     operator "+"(Int, Int)
     operator "-"(Int, Int)
     operator "<="(Int, Int)

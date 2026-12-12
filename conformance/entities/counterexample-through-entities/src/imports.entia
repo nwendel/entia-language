@@ -3,5 +3,6 @@ import standard {
     type List
     value Int
     value String
+    function all(List, function)
     operator "implies"(Bool, Bool)
 }

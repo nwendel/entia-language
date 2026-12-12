@@ -3,7 +3,7 @@ action Order.settle() {
         isConfirmed: lifecycle is Confirmed
     }
 
-    if no lines.status is Open {
+    if not (lines |> any(lambda line => line.status is Open)) {
         for each line in lines {
             line.status: Picked to Shipped
         }

@@ -1,0 +1,12 @@
+aggregate Order {
+    identity key: String
+    total: Int
+    lines: List<OrderLine>
+
+    lifecycle: OrderLifecycle
+
+    invariants {
+        confirmedMeansPicked: lifecycle is Confirmed implies lines |> all(lambda line => line.status is Picked)
+        cancelledHasNoPicked: lifecycle is Cancelled implies not (all(lines, lambda line => line.status is Open) and lines |> any(lambda line => line.status is Picked))
+    }
+}

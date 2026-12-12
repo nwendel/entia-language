@@ -28,13 +28,13 @@
       "code": "E0224",
       "file": "OrderLine.entity.entia",
       "line": 11,
-      "column": 23
+      "column": 19
     },
     {
       "code": "E0224",
       "file": "OrderLine.entity.entia",
       "line": 11,
-      "column": 52
+      "column": 72
     }
   ]
 }

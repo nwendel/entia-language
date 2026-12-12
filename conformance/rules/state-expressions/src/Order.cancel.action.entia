@@ -1,0 +1,9 @@
+action Order.cancel() {
+    requires {
+        nonePicked: not (lines |> any(lambda line => line.status is Picked))
+    }
+
+    if lifecycle is Draft or Confirmed and (true or false) {
+        lifecycle: Draft or Confirmed to Cancelled
+    }
+}

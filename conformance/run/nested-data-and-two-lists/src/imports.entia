@@ -7,5 +7,7 @@ import standard {
     value Decimal
     value Int
     value String
+    function any(List, function)
     operator "and"(Bool, Bool)
+    operator "not"(Bool)
 }

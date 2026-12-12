@@ -1,7 +1,7 @@
 action Order.confirm() {
     requires {
-        hasLines: any lines.status is Open or Picked
-        nonePicked: no lines.status is Picked
+        hasLines: lines |> any(lambda line => line.status is Open or Picked)
+        nonePicked: not (lines |> any(lambda line => line.status is Picked))
     }
 
     lifecycle: Draft to Confirmed
