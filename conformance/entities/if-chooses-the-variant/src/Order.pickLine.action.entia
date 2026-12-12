@@ -3,5 +3,5 @@ action Order.pickLine(lineId: Identity<OrderLine>) {
         isPending: fulfillment is Pending
     }
 
-    lines[lineId].status: Open -> Picked
+    lines[lineId].status: Open to Picked
 }

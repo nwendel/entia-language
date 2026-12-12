@@ -1308,7 +1308,7 @@ impl<'b> Body<'b> {
             .any(|d| d.name.text == name.text)
         {
             format!(
-                "`{}` is a state dimension; it changes only through a move `{}: From -> To`",
+                "`{}` is a state dimension; it changes only through a move `{}: From to To`",
                 name.text, name.text
             )
         } else {
@@ -1791,8 +1791,8 @@ fn transitions_allow(checker: &mut Checker<'_>, path: &str, dimension: &Dimensio
                 path,
                 source.span,
                 format!(
-                    "`{} -> {}` is not a transition of `{state}`: its `transitions` block has no `{} to {}`",
-                    source.text, m.target.text, source.text, m.target.text
+                    "`{} to {}` is not a transition of `{state}`; add it to its `transitions` block",
+                    source.text, m.target.text
                 ),
             )
             .with_expected(expected)

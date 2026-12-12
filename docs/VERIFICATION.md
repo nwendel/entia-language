@@ -110,7 +110,7 @@ pass:
 | --- | --- |
 | `requires` rules, invariants before | assumptions |
 | field edit `f := e` | `f' = e` (e reads the state before the step, as everywhere in an action) |
-| state move `d: A -> B { x := e }` | `d = A` on the path, `d' = B`, carried fields per §7.12.3 |
+| state move `d: A to B { x := e }` | `d = A` on the path, `d' = B`, carried fields per §7.12.3 |
 | `if c { ... } else { ... }` | both branches, with `c` / `not c` as path conditions |
 | `lines.append(x)` | `lines' = lines ++ [x]` |
 | `lines[k].drop()` | `lines'` = `lines` without the element whose identity is `k` |

@@ -1,5 +1,5 @@
 action Order.cancel(reason: String) {
-    lifecycle: Placed -> Cancelled { reason := reason }
+    lifecycle: Placed to Cancelled { reason := reason }
     stopFulfillment(reason)
     pack()
     cancel(reason)

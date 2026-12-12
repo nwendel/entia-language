@@ -166,7 +166,7 @@ be removed. Each is one per file, named `Aggregate.name` (file
 next to the aggregate's file (no per-aggregate folder). A value is set
 with `:=` (`number := number`, `{ placement := placement }`,
 `let order := ...`); `:` gives a type or names a dimension
-(`number: String`, `lifecycle: Draft -> Placed`), and `=` is kept for
+(`number: String`, `lifecycle: Draft to Placed`), and `=` is kept for
 comparisons:
 
 ```
@@ -181,7 +181,7 @@ constructor Order.open(number: String) {
 
 // sales/Order.place.action.entia
 action Order.place(placement: Placement) {
-    lifecycle: Draft -> Placed {
+    lifecycle: Draft to Placed {
         placement := placement
     }
 }
@@ -192,7 +192,7 @@ action Order.cancel(reason: String) {
         isUnpaid: payment is Unpaid
     }
 
-    lifecycle: Placed -> Cancelled {
+    lifecycle: Placed to Cancelled {
         reason := reason
     }
 }
@@ -203,7 +203,7 @@ action Order.capture(at: Instant) {
         isPlaced: lifecycle is Placed
     }
 
-    payment: Unpaid -> Captured {
+    payment: Unpaid to Captured {
         capturedAt := at
     }
 }
@@ -224,7 +224,7 @@ deletion Order.purge() {
   action fails with `NotEnabled`; that is the only way an action refuses
   (there is no `fail` in actions). Nothing goes between the parameters and
   `{` (`E0100`).
-- A change action holds moves (`dimension: From or Other -> To`) and field
+- A change action holds moves (`dimension: From or Other to To`) and field
   edits (`field := param`, `list.append(param)`, `list.remove(param)`). It may
   move several dimensions at once, but each only once. Its rules may
   only talk about dimensions it does not move (`E0207`). A parameter may not
@@ -305,7 +305,7 @@ action Order.pickLine(line: Identity<OrderLine>) {
         isConfirmed: lifecycle is Confirmed
     }
 
-    lines[line].status: Open -> Picked
+    lines[line].status: Open to Picked
 }
 
 // sales/Order.ship.action.entia
@@ -316,9 +316,9 @@ action Order.ship() {
     }
 
     for each line in lines {
-        line.status: Picked -> Shipped
+        line.status: Picked to Shipped
     }
-    fulfillment: Pending -> Shipped
+    fulfillment: Pending to Shipped
 }
 ```
 
@@ -330,7 +330,7 @@ action Order.ship() {
   state counts of the entity's dimensions; `E0900` beyond that).
 - One entity by identity: the parameter is `line: Identity<OrderLine>` (a
   command passes the identity's value, `order.pickLine("L1")`), then
-  `lines[line].dimension: From -> To`, `lines[line].field := param`, and on
+  `lines[line].dimension: From to To`, `lines[line].field := param`, and on
   a list field of the entity `lines[line].field.append(param)` /
   `.remove(param)`. One identity per list per action (`E0234`).
   `lines.append(entity)` adds one in its first states.
@@ -343,7 +343,7 @@ action Order.ship() {
   `status: Open`), never by `OrderLine { ... }` literals (`E0268`).
   An owned list gets one kind of change per action (`E0222`).
 - Every entity: `for each x in lines [where condition] { ... }`. Inside,
-  only `x` changes (`E0235`): `x.dimension: From -> To` is a filter (other
+  only `x` changes (`E0235`): `x.dimension: From to To` is a filter (other
   entities are left alone), several moves of one dimension need disjoint
   sources, plus `x.field := param`, `x.field.append(param)` /
   `.remove(param)` and `if`.

@@ -5,7 +5,7 @@ action Order.ship() {
     }
 
     for each line in lines {
-        line.status: Picked -> Shipped
+        line.status: Picked to Shipped
     }
-    fulfillment: Pending -> Shipped
+    fulfillment: Pending to Shipped
 }

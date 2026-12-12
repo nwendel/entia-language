@@ -3,7 +3,7 @@ action Order.cancelConfirmed(reason: String) {
         isNotShipped: fulfillment is NotShipped
     }
 
-    lifecycle: Confirmed -> Cancelled {
+    lifecycle: Confirmed to Cancelled {
         reason := reason
     }
 }

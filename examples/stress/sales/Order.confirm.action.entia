@@ -3,5 +3,5 @@ action Order.confirm(at: Instant) {
         allowed: payment is Authorized and fulfillment is Reserved
     }
 
-    lifecycle: Placed -> Confirmed { confirmedAt := at }
+    lifecycle: Placed to Confirmed { confirmedAt := at }
 }

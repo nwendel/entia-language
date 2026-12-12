@@ -119,7 +119,7 @@
           "name": "NotEnabled",
           "broken": [
             {
-              "move": "status: Open -> Closed"
+              "move": "status: Open to Closed"
             }
           ]
         },

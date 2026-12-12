@@ -3,5 +3,5 @@ private action Order.stopFulfillment(newNote: String) {
         isPlaced: lifecycle is Placed
     }
 
-    fulfillment: Picking or Packed -> Stopped { note := newNote }
+    fulfillment: Picking or Packed to Stopped { note := newNote }
 }

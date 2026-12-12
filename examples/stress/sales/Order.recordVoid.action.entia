@@ -3,5 +3,5 @@ action Order.recordVoid() {
         isNotStartedOrReserved: fulfillment is NotStarted or Reserved
     }
 
-    payment: Authorized -> Voided
+    payment: Authorized to Voided
 }

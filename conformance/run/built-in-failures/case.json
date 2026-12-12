@@ -38,7 +38,7 @@
           "name": "NotEnabled",
           "broken": [
             {
-              "move": "lifecycle: Draft -> Confirmed"
+              "move": "lifecycle: Draft to Confirmed"
             }
           ]
         },
@@ -88,7 +88,7 @@
           "name": "NotEnabled",
           "broken": [
             {
-              "move": "status: Open -> Picked",
+              "move": "status: Open to Picked",
               "key": "L1"
             }
           ]

@@ -3,5 +3,5 @@ action Order.recordCapture() {
         isConfirmed: lifecycle is Confirmed
     }
 
-    payment: Authorized -> Captured
+    payment: Authorized to Captured
 }

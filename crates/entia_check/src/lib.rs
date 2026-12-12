@@ -1845,7 +1845,7 @@ mod tests {
                     "T.aggregate.entia",
                     "aggregate T { s: state { start A {} } }"
                 ),
-                ("T.go.action.entia", "action T.go() { x: Q -> R }"),
+                ("T.go.action.entia", "action T.go() { x: Q to R }"),
             ]),
             ["E0205"]
         );
@@ -1857,7 +1857,7 @@ mod tests {
         assert_eq!(
             codes(&[
                 ("T.aggregate.entia", "aggregate T { s: state { b {} } }"),
-                ("T.go.action.entia", "action T.go() { s: A -> B }"),
+                ("T.go.action.entia", "action T.go() { s: A to B }"),
             ]),
             Vec::<&str>::new()
         );
@@ -1955,52 +1955,52 @@ mod tests {
             )
         };
         assert_eq!(
-            c("{ lifecycle: Draft -> Placed { at := d } }"),
+            c("{ lifecycle: Draft to Placed { at := d } }"),
             Vec::<&str>::new()
         );
-        // Placed -> Confirmed carries `at`; `by` must be supplied.
-        assert_eq!(c("{ lifecycle: Placed -> Confirmed }"), ["E0223"]);
+        // Placed to Confirmed carries `at`; `by` must be supplied.
+        assert_eq!(c("{ lifecycle: Placed to Confirmed }"), ["E0223"]);
         assert_eq!(
-            c("{ lifecycle: Placed -> Confirmed { by := s } }"),
+            c("{ lifecycle: Placed to Confirmed { by := s } }"),
             Vec::<&str>::new()
         );
-        // Draft or Placed -> Confirmed: `at` does not carry from Draft.
+        // Draft or Placed to Confirmed: `at` does not carry from Draft.
         assert_eq!(
-            c("{ lifecycle: Draft or Placed -> Confirmed { by := s } }"),
+            c("{ lifecycle: Draft or Placed to Confirmed { by := s } }"),
             ["E0223"]
         );
-        assert_eq!(c("{ lifecycle: Draft -> Placed { at := s } }"), ["E0226"]);
-        assert_eq!(c("{ lifecycle: Draft -> Placed { at := x } }"), ["E0225"]);
+        assert_eq!(c("{ lifecycle: Draft to Placed { at := s } }"), ["E0226"]);
+        assert_eq!(c("{ lifecycle: Draft to Placed { at := x } }"), ["E0225"]);
         assert_eq!(
-            c("{ lifecycle: Draft -> Placed { at := d, by := s } }"),
+            c("{ lifecycle: Draft to Placed { at := d, by := s } }"),
             ["E0224"]
         );
         assert_eq!(
-            c("{ lifecycle: Draft -> Placed { at := d, at := d } }"),
+            c("{ lifecycle: Draft to Placed { at := d, at := d } }"),
             ["E0222"]
         );
         assert_eq!(
-            c("{ lifecycle: Draft -> Placed { at := d }, lifecycle: Placed -> Draft }"),
+            c("{ lifecycle: Draft to Placed { at := d }, lifecycle: Placed to Draft }"),
             ["E0222"]
         );
         assert_eq!(
-            c("{ lifecycle: Draft -> Placed { at := d }, payment: Unpaid -> Paid }"),
+            c("{ lifecycle: Draft to Placed { at := d }, payment: Unpaid to Paid }"),
             Vec::<&str>::new()
         );
         assert_eq!(
             c(
-                "{\n    requires {\n        paid: payment is Paid\n    }\n    lifecycle: Draft -> Placed { at := d }\n}"
+                "{\n    requires {\n        paid: payment is Paid\n    }\n    lifecycle: Draft to Placed { at := d }\n}"
             ),
             Vec::<&str>::new()
         );
         assert_eq!(
             c(
-                "{\n    requires {\n        draft: lifecycle is Draft\n    }\n    lifecycle: Draft -> Placed { at := d }\n}"
+                "{\n    requires {\n        draft: lifecycle is Draft\n    }\n    lifecycle: Draft to Placed { at := d }\n}"
             ),
             ["E0207"]
         );
-        assert_eq!(c("{ lifecycl: Draft -> Placed }"), ["E0205"]);
-        assert_eq!(c("{ lifecycle: Draft -> Plced }"), ["E0206"]);
+        assert_eq!(c("{ lifecycl: Draft to Placed }"), ["E0205"]);
+        assert_eq!(c("{ lifecycle: Draft to Plced }"), ["E0206"]);
         // Field edits.
         assert_eq!(
             c("{ number := s, note := s, lines.append(i), lines.remove(i) }"),

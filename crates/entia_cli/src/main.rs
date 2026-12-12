@@ -1109,10 +1109,10 @@ fn print_diagnostic(d: &Diagnostic) {
                             format!("{list}.remove: {}{via}", text(from))
                         }
                         (Some(list), None, Some(from)) => {
-                            format!("{list} ({entities}).{dimension}: {from} -> {to}{via}")
+                            format!("{list} ({entities}).{dimension}: {from} to {to}{via}")
                         }
                         (Some(list), None, None) => format!("{list}: {entities}"),
-                        (None, _, Some(from)) => format!("{dimension}: {from} -> {to}{via}"),
+                        (None, _, Some(from)) => format!("{dimension}: {from} to {to}{via}"),
                         (None, _, None) => format!("{dimension}: {to}"),
                     }
                 })

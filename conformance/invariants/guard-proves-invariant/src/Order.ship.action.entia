@@ -3,5 +3,5 @@ action Order.ship() {
         isConfirmed: lifecycle is Confirmed
     }
 
-    fulfillment: NotShipped -> Shipped
+    fulfillment: NotShipped to Shipped
 }

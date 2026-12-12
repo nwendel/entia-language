@@ -1,4 +1,4 @@
 action Order.twoKeys(first: Identity<OrderLine>, second: Identity<OrderLine>) {
-    lines[first].status: Open -> Picked
-    lines[second].status: Open -> Cancelled
+    lines[first].status: Open to Picked
+    lines[second].status: Open to Cancelled
 }

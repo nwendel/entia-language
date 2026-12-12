@@ -1,6 +1,6 @@
 action Order.overlap() {
     for each line in lines {
-        line.status: Open or Picked -> Shipped
-        line.status: Picked -> Cancelled
+        line.status: Open or Picked to Shipped
+        line.status: Picked to Cancelled
     }
 }

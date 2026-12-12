@@ -3,5 +3,5 @@ action Order.refund() {
         isCancelled: lifecycle is Cancelled
     }
 
-    payment: Captured -> Refunded
+    payment: Captured to Refunded
 }

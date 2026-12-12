@@ -1384,14 +1384,14 @@ value Tag { // open
 
     #[test]
     fn actions() {
-        let input = "action  Order.confirm ( by :User , n:List< Int >, ) {requires{ok:s is A  or  B},s:A->C{f:=by},n:=m,lines . append ( line )}";
+        let input = "action  Order.confirm ( by :User , n:List< Int >, ) {requires{ok:s is A  or  B},s:A to C{f:=by},n:=m,lines . append ( line )}";
         let expected = "\
 action Order.confirm(by: User, n: List<Int>) {
     requires {
         ok: s is A or B
     }
 
-    s: A -> C {
+    s: A to C {
         f := by
     }
     n := m
@@ -1427,27 +1427,27 @@ action Order.confirm(by: User, n: List<Int>) {
 
     #[test]
     fn lines_and_logic() {
-        let input = "action  Order.ship( id:String ){requires{none:no lines . status is Open}\nlines [ id ] . status:Open->Picked{by:=id},lines[id].n:=id,for each line in lines where line.status is Picked{line.status:Picked  or  Open->Shipped,if line.status is Open{line.n:=id}},if all lines.status is Shipped{s:A->B}else if s is C{t:A->B}else{},if s is A{},lines.remove(id)}";
+        let input = "action  Order.ship( id:String ){requires{none:no lines . status is Open}\nlines [ id ] . status:Open to Picked{by:=id},lines[id].n:=id,for each line in lines where line.status is Picked{line.status:Picked  or  Open to Shipped,if line.status is Open{line.n:=id}},if all lines.status is Shipped{s:A to B}else if s is C{t:A to B}else{},if s is A{},lines.remove(id)}";
         let expected = "\
 action Order.ship(id: String) {
     requires {
         none: no lines.status is Open
     }
 
-    lines[id].status: Open -> Picked {
+    lines[id].status: Open to Picked {
         by := id
     }
     lines[id].n := id
     for each line in lines where line.status is Picked {
-        line.status: Picked or Open -> Shipped
+        line.status: Picked or Open to Shipped
         if line.status is Open {
             line.n := id
         }
     }
     if all lines.status is Shipped {
-        s: A -> B
+        s: A to B
     } else if s is C {
-        t: A -> B
+        t: A to B
     } else {
     }
     if s is A {
@@ -1465,7 +1465,7 @@ action Order.ship(id: String) {
 
     #[test]
     fn comments_in_if_chains_are_kept() {
-        let input = "action O.a() {\n    // before\n    if s is A { // open\n        // inner\n        t: A -> B // why\n    } // after then\n    else // dangling\n    if s is B {\n    } else { // last\n        t: A -> B\n        // end\n    } // done\n}\n";
+        let input = "action O.a() {\n    // before\n    if s is A { // open\n        // inner\n        t: A to B // why\n    } // after then\n    else // dangling\n    if s is B {\n    } else { // last\n        t: A to B\n        // end\n    } // done\n}\n";
         let once = fmt(input);
         assert_eq!(fmt(&once), once);
         for comment in [
@@ -1489,7 +1489,7 @@ action Order.ship(id: String) {
     fn an_if_inside_an_else_block_stays_a_statement_of_it() {
         let text = "function f(a: Int): Int {\n    if a < 0 {\n        return 0\n    } else {\n        let b := a\n        if b < 1 {\n            return 1\n        }\n        return b\n    }\n}\n";
         assert_eq!(fmt(text), text);
-        let action = "action O.a() {\n    if s is A {\n    } else {\n        t: A -> B\n        if s is B {\n            u: A -> B\n        }\n    }\n}\n";
+        let action = "action O.a() {\n    if s is A {\n    } else {\n        t: A to B\n        if s is B {\n            u: A to B\n        }\n    }\n}\n";
         assert_eq!(fmt(action), action);
     }
 

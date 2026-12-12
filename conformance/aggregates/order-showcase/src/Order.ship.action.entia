@@ -3,7 +3,7 @@ action Order.ship(on: Date) {
         allowed: lifecycle is Confirmed and payment is Captured
     }
 
-    fulfillment: NotShipped -> Shipped {
+    fulfillment: NotShipped to Shipped {
         shippedAt := on
     }
 }

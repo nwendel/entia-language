@@ -3,7 +3,7 @@ action Order.refund(at: Instant) {
         isCancelled: lifecycle is Cancelled
     }
 
-    payment: Captured -> Refunded {
+    payment: Captured to Refunded {
         refundedAt := at
     }
 }

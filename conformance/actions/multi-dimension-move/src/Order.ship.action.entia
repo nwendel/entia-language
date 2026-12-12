@@ -3,5 +3,5 @@ action Order.ship() {
         isOpen: lifecycle is Open
     }
 
-    fulfillment: NotShipped -> Shipped
+    fulfillment: NotShipped to Shipped
 }

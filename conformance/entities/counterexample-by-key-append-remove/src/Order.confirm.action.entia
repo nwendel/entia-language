@@ -3,5 +3,5 @@ action Order.confirm() {
         anyOpen: any lines.status is Open
     }
 
-    lifecycle: Draft -> Confirmed
+    lifecycle: Draft to Confirmed
 }

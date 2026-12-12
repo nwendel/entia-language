@@ -6,7 +6,7 @@ action Customer.anonymize(at: Instant) {
         isActiveOrSuspended: status is Active or Suspended
     }
 
-    status: Active or Suspended -> Anonymized { at := at }
+    status: Active or Suspended to Anonymized { at := at }
     email := concat("erased-", toString(id), "@invalid")
     name := ""
     addresses := []

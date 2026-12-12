@@ -1,6 +1,6 @@
 action Order.pickAll(note: String) {
     for each line in lines {
-        line.status: Open -> Picked
+        line.status: Open to Picked
         if line.status is Open {
             line.notes.append(note)
         }

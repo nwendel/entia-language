@@ -171,7 +171,7 @@ fn check_reports_counterexample_and_core_exports_ir() {
     .unwrap();
     std::fs::write(
         dir.join("Task.finish.action.entia"),
-        "action Task.finish() {\n    lifecycle: Open -> Done\n}\n",
+        "action Task.finish() {\n    lifecycle: Open to Done\n}\n",
     )
     .unwrap();
     let path = dir.to_str().unwrap();
@@ -179,7 +179,7 @@ fn check_reports_counterexample_and_core_exports_ir() {
     assert_eq!(code, 1);
     assert!(out.contains("error[E0300]"), "{out}");
     assert!(
-        out.contains("    Task.finish { lifecycle: Open -> Done }"),
+        out.contains("    Task.finish { lifecycle: Open to Done }"),
         "{out}"
     );
     let (code, out) = entia(&["core", path]);

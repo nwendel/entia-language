@@ -3,6 +3,6 @@ action Task.approve() {
         allowed: lifecycle is Done and review is Pending
     }
 
-    lifecycle: Done -> Done
-    review: Pending -> Approved
+    lifecycle: Done to Done
+    review: Pending to Approved
 }

@@ -3,8 +3,8 @@ action Order.afterIf(lineId: Identity<OrderLine>, quantity: Int) {
         lines[lineId].quantity := quantity
     } else {
         for each line in lines {
-            line.status: Open -> Shipped
+            line.status: Open to Shipped
         }
     }
-    lines[lineId].status: Open -> Picked
+    lines[lineId].status: Open to Picked
 }

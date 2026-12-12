@@ -255,7 +255,7 @@ pub struct ComputedInit {
     pub value: ValueExpr,
 }
 
-/// `d: A | B -> C { field: param }` (SPEC.md §7.12.3).
+/// `d: A | B to C { field: param }` (SPEC.md §7.12.3).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Move {
     pub dimension: Name,
@@ -3097,7 +3097,7 @@ mod tests {
     #[test]
     fn lowers_actions() {
         let file = lower_text(
-            "action Order.confirm(by: User) {\n    requires {\n        isA: p is A\n    }\n    s: A or B -> C { f := by }\n    n := by\n    lines.append(by)\n}\n",
+            "action Order.confirm(by: User) {\n    requires {\n        isA: p is A\n    }\n    s: A or B to C { f := by }\n    n := by\n    lines.append(by)\n}\n",
         );
         let a = file.action.unwrap();
         assert_eq!(a.dotted_name(), "Order.confirm");
@@ -3143,7 +3143,7 @@ mod tests {
     #[test]
     fn lowers_lines_and_logic() {
         let file = lower_text(
-            "action Order.ship(id: String) {\n    requires {\n        noneOpen: no lines.status is Open\n    }\n    lines[id].status: Open -> Picked\n    lines[id].quantity := id\n    for each line in lines where line.status is Picked {\n        line.status: Picked -> Shipped\n        if line.status is Open { line.quantity := id }\n    }\n    if all lines.status is Shipped { s: A -> B } else if s is C { t: B -> C } else { t: A -> B }\n}\n",
+            "action Order.ship(id: String) {\n    requires {\n        noneOpen: no lines.status is Open\n    }\n    lines[id].status: Open to Picked\n    lines[id].quantity := id\n    for each line in lines where line.status is Picked {\n        line.status: Picked to Shipped\n        if line.status is Open { line.quantity := id }\n    }\n    if all lines.status is Shipped { s: A to B } else if s is C { t: B to C } else { t: A to B }\n}\n",
         );
         let a = file.action.unwrap();
         assert!(!a.has_broken_members);

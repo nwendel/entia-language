@@ -1,5 +1,5 @@
 action Order.ifNoCondition() {
     if {
-        lifecycle: Draft -> Confirmed
+        lifecycle: Draft to Confirmed
     }
 }

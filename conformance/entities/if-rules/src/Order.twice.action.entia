@@ -1,6 +1,6 @@
 action Order.twice() {
-    lifecycle: Draft -> Confirmed
+    lifecycle: Draft to Confirmed
     if fulfillment is Pending {
-        lifecycle: Draft -> Confirmed
+        lifecycle: Draft to Confirmed
     }
 }

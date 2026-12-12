@@ -3,10 +3,10 @@ action Order.cancel(reason: String) {
         isPending: fulfillment is Pending
     }
 
-    lifecycle: Draft or Confirmed -> Cancelled {
+    lifecycle: Draft or Confirmed to Cancelled {
         reason := reason
     }
     for each line in lines {
-        line.status: Open or Picked -> Cancelled
+        line.status: Open or Picked to Cancelled
     }
 }

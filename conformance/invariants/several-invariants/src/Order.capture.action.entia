@@ -3,5 +3,5 @@ action Order.capture() {
         isConfirmed: lifecycle is Confirmed
     }
 
-    payment: Unpaid -> Captured
+    payment: Unpaid to Captured
 }

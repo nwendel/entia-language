@@ -164,7 +164,7 @@ impl Gen<'_> {
             .collect()
     }
 
-    /// `d: A | B -> C { why: s }`: the target's field is supplied, or
+    /// `d: A | B to C { why: s }`: the target's field is supplied, or
     /// carried when every source has it (SPEC.md §7.12.3).
     fn mv(&mut self, prefix: &str, d: &Dim) -> String {
         let sources = self.rng.subset(d.states.len());
@@ -176,7 +176,7 @@ impl Gen<'_> {
             ""
         };
         format!(
-            "{prefix}{}: {} -> {}{supply}",
+            "{prefix}{}: {} to {}{supply}",
             d.name,
             states(d, &sources),
             d.states[target].0

@@ -350,7 +350,7 @@ change_member = move | assign | list_edit | call
 let_member    = "let" lowerName [ ":" type ] ":=" expr ;
 line_member   = lowerName "[" lowerName "]" "." line_change   (* list[identity]... *)
               | lowerName "[" lowerName "]" "." lowerName "()" ; (* deletion, A1, §7.14.3 *)
-line_change   = lowerName ":" state_set "->" UpperName [ supplies ]
+line_change   = lowerName ":" state_set "to" UpperName [ supplies ]
               | lowerName ":=" lowerName
               | list_edit ;                 (* E6: a list field of the entity *)
 for_each      = "for" "each" lowerName "in" lowerName [ "where" tag_expr ]
@@ -361,7 +361,7 @@ each_if       = "if" tag_expr "{" { each_member NL } "}"
 if_member     = "if" ( tag_expr | expr ) "{" { change_member NL } "}"  (* expr: A2, §7.12.11 *)
                 [ "else" ( if_member | "{" { change_member NL } "}" ) ] ;
 call          = lowerName "(" [ lowerName { "," lowerName } [ "," ] ] ")" ; (* E4, §7.13.2 *)
-move          = lowerName ":" state_set "->" UpperName [ supplies ] ;
+move          = lowerName ":" state_set "to" UpperName [ supplies ] ;   (* `to`: A2, 2026-12-12, §7.1.1 *)
 assign        = lowerName ":=" expr ;                      (* field := param; any expression: A2 *)
 list_edit     = lowerName "." lowerName "(" lowerName ")" ;  (* field.append(param) *)
 new_member    = lowerName ":=" lowerName                   (* field := param *)
@@ -511,7 +511,7 @@ to a state (`Placed { placedOn := placedOn }`), a `let` in a command
 (`let order := Order.create(...)`), and a field of a `Name { }` literal
 (`OrderLine { lineId := "L1" }`). Declarations keep `:` (`placedOn:
 Date`, `lifecycle: OrderLifecycle`, parameters), and so do a move
-(`lifecycle: Draft -> Placed`) and a start state in a constructor
+(`lifecycle: Draft to Placed`) and a start state in a constructor
 (`lifecycle: Draft`): they name a dimension and its states, they do not
 set a field. `=` is left free for comparison. Where only a value can be
 set, a `:` or `=` in place of `:=` is `E0100` with a `fix` that replaces
@@ -660,9 +660,10 @@ transition-not-allowed`, at that source state (`found` "Draft to Draft",
 `expected` the transitions from that source, or "no transition from
 `Draft`"). The check runs only when every state of the move is known. A
 listed transition that no action makes is allowed. `transitions` is a word
-with this meaning only here, before `{`, and so is `to` between the states;
-moves in actions keep `->` for now (Niklas, 2026-12-11: the action side is
-discussed next). The formatter writes the block after the states, after a
+with this meaning only here, before `{`, and so is `to` between the states.
+A move in an action is written the same way, `lifecycle: Draft to
+Confirmed { at := at else now }` (decided 2026-12-12, Niklas, "for now to
+see how it feels"); `->` is no longer a form (`E0100`). The formatter writes the block after the states, after a
 blank line.
 
 7.2 Each state carries its own fields. A state's fields exist only while the
@@ -786,9 +787,9 @@ action Order.ship() {
     }
 
     for each line in lines {
-        line.status: Picked -> Shipped
+        line.status: Picked to Shipped
     }
-    fulfillment: Pending -> Shipped
+    fulfillment: Pending to Shipped
 }
 ```
 
@@ -813,7 +814,7 @@ be the element type `T` (`E0226 type-mismatch`, at the parameter, with the
 required type in `expected` and the parameter's type in `found`). Types are
 compared by name and arguments.
 
-7.12.3 **Moves** (change actions). A move `d: A or B -> C [{ field := param }]`
+7.12.3 **Moves** (change actions). A move `d: A or B to C [{ field := param }]`
 moves dimension `d` from one of the source states to the target state. An
 action has at most one move per dimension and edits each field at most once
 (`E0222 conflicting-change`, at the second one). The target state's fields
@@ -941,7 +942,7 @@ action Account.deposit(amount: Int) {
 }
 
 action Account.close() {
-    status: Open -> Closed {
+    status: Open to Closed {
         finalBalance := balance
     }
 }
@@ -1006,7 +1007,7 @@ It uses the action syntax with the marker `private` in front:
 ```
 // sales/Order.stopFulfillment.action.entia
 private action Order.stopFulfillment(note: String) {
-    fulfillment: Picking or Packed -> Stopped {
+    fulfillment: Picking or Packed to Stopped {
         note := note
     }
 }
@@ -1017,7 +1018,7 @@ action Order.cancel(reason: String) {
         isPlaced: lifecycle is Placed
     }
 
-    lifecycle: Placed -> Cancelled {
+    lifecycle: Placed to Cancelled {
         reason := reason
     }
     stopFulfillment(reason)
@@ -1143,7 +1144,7 @@ action Order.pickLine(line: Identity<OrderLine>) {
         isConfirmed: lifecycle is Confirmed
     }
 
-    lines[line].status: Open -> Picked
+    lines[line].status: Open to Picked
 }
 
 // sales/Order.ship.action.entia
@@ -1154,9 +1155,9 @@ action Order.ship() {
     }
 
     for each line in lines {
-        line.status: Picked -> Shipped
+        line.status: Picked to Shipped
     }
-    fulfillment: Pending -> Shipped
+    fulfillment: Pending to Shipped
 }
 ```
 
@@ -1197,7 +1198,7 @@ members that address one entity of an owned list by a parameter of type
 parameter of another type). A command passes the identity field's value as
 a literal (`order.pickLine("L1")`):
 
-- `lines[p].d: S -> T [supplies]` moves dimension `d` of that entity, like
+- `lines[p].d: S to T [supplies]` moves dimension `d` of that entity, like
   a move (§7.12.3) on the entity's dimensions and state fields (`E0205`,
   `E0206`, `E0222`, `E0223`, `E0224`).
 - `lines[p].f := q` sets the entity's top-level field `f` (§7.12.2 rules;
@@ -1246,11 +1247,11 @@ when any branch used `append`, `remove` or `for each`, no member may follow.
 `x` is a new lowerName for the current entity (`E0221` when it equals a
 parameter). Its members are:
 
-- `x.d: S -> T [supplies]`: a move of the entity's dimension. Inside
+- `x.d: S to T [supplies]`: a move of the entity's dimension. Inside
   `for each` a move is a filter, not a requirement: an entity whose tag for
   `d` is not in `S` is left as it is. A dimension may have several moves
   when their source sets are disjoint (`E0222` when they overlap), so
-  `x.status: Picked -> Shipped, x.status: Open -> Cancelled` is one
+  `x.status: Picked to Shipped, x.status: Open to Cancelled` is one
   mapping. Every move reads the tag before the step.
 - `x.f := p`: sets a field of the entity.
 - `x.f.append(p)`, `x.f.remove(p)`: edit a list field of the entity
@@ -1434,8 +1435,8 @@ beside its name, like `BrokenInvariant` (§7.26.6):
   rule written in a private action the action calls also names that
   action: `{ "rule": "isMains", "action": "Door.arm" }`.
 - When a move's dimension is in none of its sources, the move as
-  written: `{ "move": "lifecycle: Draft -> Confirmed" }`; for an entity's
-  move by identity, with its key: `{ "move": "status: Open -> Picked",
+  written: `{ "move": "lifecycle: Draft to Confirmed" }`; for an entity's
+  move by identity, with its key: `{ "move": "status: Open to Picked",
   "key": "L1" }`.
 - When an entity's deletion does not hold, every false rule of the
   deletion, with the deletion and the key: `{ "rule": "notShipped",
@@ -4151,7 +4152,7 @@ errors.
   state (`Placed {`, its fields, `}`), an `invariants` block
   (`invariants {`, one rule `name: expression` per line, `}`),
   an `if` or `for each` block, and a move or start state that
-  supplies fields (`lifecycle: Placed -> Confirmed {`, `confirmedBy := by`,
+  supplies fields (`lifecycle: Placed to Confirmed {`, `confirmedBy := by`,
   `}`) open `{` at the end of their header line, put each member on its own
   line with nothing after it, and close with `}` on its own line. An empty body is written open, the
   same way with no members (`Draft {` then `}`), so that adding the first
@@ -4812,7 +4813,7 @@ followed in order, and the first thing that fails decides the failure:
    `a`; an `if` on data takes its branch by its condition's value. A
    failure while working one out is the action's failure.
 3. Each member of the expanded body, in order:
-   - `d: S -> T { ... }`: when `a`'s state of `d` is not in `S`,
+   - `d: S to T { ... }`: when `a`'s state of `d` is not in `S`,
      `NotEnabled`. Otherwise `d` becomes `T`, its fields taken from the
      arguments, or carried from `a`'s state of `d` (§7.12.3), as an
      option where §7.12.3.1 says so.

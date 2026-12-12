@@ -1399,7 +1399,7 @@ impl Gen<'_> {
     }
 
     /// `NotEnabled` for a move whose dimension is in none of its sources:
-    /// the move as written, `status: Open or Picked -> Shipped`.
+    /// the move as written, `status: Open or Picked to Shipped`.
     fn move_not_enabled(
         &mut self,
         f: &mut Fb,
@@ -1415,7 +1415,7 @@ impl Gen<'_> {
             .map(|s| dimension.states[*s].name.as_str())
             .collect();
         let text = format!(
-            "{{\"move\":\"{}: {} -> {}\"}}",
+            "{{\"move\":\"{}: {} to {}\"}}",
             dimension.name,
             from.join(" or "),
             dimension.states[to].name

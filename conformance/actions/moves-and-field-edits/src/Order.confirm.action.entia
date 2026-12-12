@@ -1,3 +1,3 @@
 action Order.confirm(by: String) {
-    lifecycle: Placed -> Confirmed { confirmedBy := by }
+    lifecycle: Placed to Confirmed { confirmedBy := by }
 }

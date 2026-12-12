@@ -1,6 +1,6 @@
 action Order.place(on: Date, text: String) {
-    lifecycle: Draft -> Placed { placedOn := on, placedOn := on }
-    lifecycle: Placed -> Confirmed
+    lifecycle: Draft to Placed { placedOn := on, placedOn := on }
+    lifecycle: Placed to Confirmed
     note := text
     note := text
 }

@@ -1,5 +1,5 @@
 action Order.cancel(placement: Placement, reason: String) {
-    lifecycle: Draft or Placed -> Cancelled {
+    lifecycle: Draft or Placed to Cancelled {
         placement := placement
         reason := reason
     }

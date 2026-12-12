@@ -12,7 +12,7 @@ action Order.shipLines(shipment: Shipment, lineIds: List<String>) fails LineNotR
     for each line in lines {
         if lineIds.contains(line.lineId) { // GAP G6: data condition on a line
             if line.status is Reserved {
-                line.status: Reserved -> Shipped { shipment := shipment }
+                line.status: Reserved to Shipped { shipment := shipment }
             } else {
                 fail LineNotReserved { lineId := line.lineId }
             }
@@ -22,8 +22,8 @@ action Order.shipLines(shipment: Shipment, lineIds: List<String>) fails LineNotR
     // which cannot be, so it is no help. "All reserved lines are in lineIds"
     // is a data condition.
     if all lines.status is Shipped or Cancelled {
-        fulfillment: Reserved or PartiallyShipped -> Shipped
+        fulfillment: Reserved or PartiallyShipped to Shipped
     } else {
-        fulfillment: Reserved or PartiallyShipped -> PartiallyShipped
+        fulfillment: Reserved or PartiallyShipped to PartiallyShipped
     }
 }

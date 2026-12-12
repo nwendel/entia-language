@@ -1,4 +1,4 @@
 action Order.cancel(newNote: String) {
-    lifecycle: Draft or Confirmed -> Cancelled
+    lifecycle: Draft or Confirmed to Cancelled
     note := newNote
 }

@@ -1,5 +1,5 @@
 action Order.confirm(by: String) {
-    status: Draft -> Confirmed {
+    status: Draft to Confirmed {
         by := by
     }
 }

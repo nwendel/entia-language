@@ -1,5 +1,5 @@
 private action Cart.finishItems() {
     for each item in items where item.status is Open or Held {
-        item.status: Held -> Done
+        item.status: Held to Done
     }
 }

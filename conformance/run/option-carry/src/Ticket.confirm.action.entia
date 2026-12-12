@@ -1,3 +1,3 @@
 action Ticket.confirm(at: Instant, weight: Int) {
-    phase: Draft -> Confirmed { at := at, weight := weight }
+    phase: Draft to Confirmed { at := at, weight := weight }
 }

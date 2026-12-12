@@ -2086,7 +2086,7 @@ fn change_member(p: &mut Parser<'_>) -> SyntaxKind {
         }
         _ => {
             p.error_unexpected(
-                "a move `dimension: From -> To`, `field := value`, `field.append(param)`, \
+                "a transition `dimension: From to To`, `field := value`, `field.append(param)`, \
                  `list[key].deletion()`, a call `name(param)`, `let`, `if`, or `for each`",
             );
             SyntaxKind::Error
@@ -2133,7 +2133,7 @@ fn line_change(p: &mut Parser<'_>) {
         p.finish_node();
     } else {
         p.error_unexpected(
-            "a move `dimension: From -> To`, `field := param` or `field.append(param)`",
+            "a transition `dimension: From to To`, `field := param` or `field.append(param)`",
         );
     }
 }
@@ -2266,7 +2266,7 @@ fn move_member(p: &mut Parser<'_>) -> SyntaxKind {
     p.expect_name(NameClass::Lower);
     p.expect(TokenKind::Colon, "`:`");
     state_set(p);
-    p.expect(TokenKind::Arrow, "`->`");
+    expect_to(p);
     p.expect_name(NameClass::Upper);
     if p.at(TokenKind::LeftBrace) {
         supplies(p);
@@ -3539,7 +3539,7 @@ mod tests {
 
     #[test]
     fn actions() {
-        let text = "action Order.confirm(by: User, n: List<Int>,) {\n    requires {\n        isA: s is A\n    }\n\n    s: A or B -> C { f := by }\n    t: X -> Y\n    n := m\n    lines.append(line)\n}\n";
+        let text = "action Order.confirm(by: User, n: List<Int>,) {\n    requires {\n        isA: s is A\n    }\n\n    s: A or B to C { f := by }\n    t: X to Y\n    n := m\n    lines.append(line)\n}\n";
         let (root, diagnostics) = parse_text(text);
         assert!(diagnostics.is_empty(), "{diagnostics:?}");
         assert_eq!(root.text().to_string(), text);
@@ -3589,20 +3589,25 @@ mod tests {
             codes("constructor O.p() when s is A {}"),
             [("E0100", 1, 19)]
         );
-        assert_eq!(codes("deletion O.d() { s: A -> B }"), [("E0100", 1, 18)]);
+        assert_eq!(codes("deletion O.d() { s: A to B }"), [("E0100", 1, 18)]);
         assert_eq!(
             codes("constructor O.p() {\n    let x := 1\n    return O {}\n}"),
             [("E0900", 2, 5)]
         );
         assert_eq!(
-            codes("action O.d() {\n    s: A ->\n    t := u\n}"),
+            codes("action O.d() {\n    s: A to\n    t := u\n}"),
             [("E0100", 2, 12)]
+        );
+        // `->` is no longer a form (SPEC.md §7.1.1).
+        assert_eq!(
+            codes("action O.d() {\n    s: A -> B\n}"),
+            [("E0100", 2, 10)]
         );
     }
 
     #[test]
     fn action_header_error_drops_action() {
-        let (root, _) = parse_text("action O.D() { s: A -> B }");
+        let (root, _) = parse_text("action O.D() { s: A to B }");
         let decl = root.children().next().unwrap();
         assert_eq!(decl.kind(), SyntaxKind::ActionDecl);
         assert!(decl.children().any(|n| n.kind() == SyntaxKind::Error));

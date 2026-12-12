@@ -4,8 +4,8 @@ action Cart.decide(note: String) {
     }
 
     if all items.status is Done {
-        phase: Review -> Approved { note := note }
+        phase: Review to Approved { note := note }
     } else {
-        phase: Review -> Rejected
+        phase: Review to Rejected
     }
 }

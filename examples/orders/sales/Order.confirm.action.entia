@@ -3,7 +3,7 @@ action Order.confirm(at: Instant) {
         anyOpen: any lines.status is Open
     }
 
-    lifecycle: Draft -> Confirmed {
+    lifecycle: Draft to Confirmed {
         confirmedAt := at
     }
 }

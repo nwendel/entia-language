@@ -86,7 +86,7 @@ pub enum SyntaxKind {
     PrivateMarker,
     /// `name(arg, ...)`: a call of a private action (SPEC.md §7.13.2).
     Call,
-    /// `d: A | B -> C { field := param }` in a change action.
+    /// `d: A | B to C { field := param }` in a change action.
     Move,
     /// `{ field := param }` after a move or a start state.
     Supplies,
@@ -179,7 +179,7 @@ pub enum SyntaxKind {
     StateDecl,
     /// `transitions { ... }` of a state declaration (SPEC.md §7.1.1).
     Transitions,
-    /// `Draft or Placed -> Cancelled` in `transitions`.
+    /// `Draft or Placed to Cancelled` in `transitions`.
     Transition,
     /// `a op b` for every binary operator of SPEC.md §7.17.3.
     BinaryExpr,

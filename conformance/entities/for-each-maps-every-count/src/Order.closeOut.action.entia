@@ -5,10 +5,10 @@ action Order.closeOut() {
 
     for each line in lines {
         if line.status is Picked {
-            line.status: Picked -> Shipped
+            line.status: Picked to Shipped
         } else {
-            line.status: Open -> Cancelled
+            line.status: Open to Cancelled
         }
     }
-    fulfillment: Pending -> Shipped
+    fulfillment: Pending to Shipped
 }

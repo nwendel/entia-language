@@ -3,5 +3,5 @@ action Order.cancel(reason: String) {
         isPickingOrPacked: fulfillment is Picking or Packed
     }
 
-    lifecycle: Placed -> Cancelled { reason := reason }
+    lifecycle: Placed to Cancelled { reason := reason }
 }

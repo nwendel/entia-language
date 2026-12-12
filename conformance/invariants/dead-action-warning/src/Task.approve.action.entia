@@ -3,5 +3,5 @@ action Task.approve() {
         allowed: lifecycle is Open and lifecycle is Done
     }
 
-    review: Pending -> Approved
+    review: Pending to Approved
 }

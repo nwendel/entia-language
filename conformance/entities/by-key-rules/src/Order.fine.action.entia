@@ -1,4 +1,4 @@
 action Order.fine(lineId: Identity<OrderLine>, quantity: Int) {
-    lines[lineId].status: Open -> Picked
+    lines[lineId].status: Open to Picked
     lines[lineId].quantity := quantity
 }

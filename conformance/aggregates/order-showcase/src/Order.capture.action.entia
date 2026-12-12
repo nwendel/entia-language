@@ -3,7 +3,7 @@ action Order.capture(at: Instant) {
         isPlacedOrConfirmed: lifecycle is Placed or Confirmed
     }
 
-    payment: Unpaid -> Captured {
+    payment: Unpaid to Captured {
         capturedAt := at
     }
 }

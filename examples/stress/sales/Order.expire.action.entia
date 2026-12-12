@@ -3,6 +3,6 @@ action Order.expire(at: Instant) {
         isUnpaid: payment is Unpaid
     }
 
-    lifecycle: Placed -> Cancelled { reason := PaymentExpired {}, cancelledAt := at } // GAP G20: union literal
+    lifecycle: Placed to Cancelled { reason := PaymentExpired {}, cancelledAt := at } // GAP G20: union literal
     releaseLines()
 }

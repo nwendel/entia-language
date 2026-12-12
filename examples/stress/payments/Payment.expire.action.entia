@@ -1,3 +1,3 @@
 action Payment.expire() {
-    status: Authorized -> Expired
+    status: Authorized to Expired
 }

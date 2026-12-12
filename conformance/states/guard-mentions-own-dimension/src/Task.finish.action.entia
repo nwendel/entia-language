@@ -3,5 +3,5 @@ action Task.finish() {
         isOpen: lifecycle is Open
     }
 
-    lifecycle: Open -> Done
+    lifecycle: Open to Done
 }

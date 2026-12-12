@@ -3,5 +3,5 @@ action Task.finish() {
         isDone: review is Done
     }
 
-    lifecycle: Open -> Done
+    lifecycle: Open to Done
 }

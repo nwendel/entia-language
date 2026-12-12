@@ -6,6 +6,6 @@
 action Order.cancel(reason: CancelReason, at: Instant)
     when payment is Unpaid or Voided
 {
-    lifecycle: Draft or Placed or Confirmed -> Cancelled { reason := reason, cancelledAt := at }
+    lifecycle: Draft or Placed or Confirmed to Cancelled { reason := reason, cancelledAt := at }
     releaseLines()
 }

@@ -3,5 +3,5 @@ private action Door.arm(code: String) {
         isMains: power is Mains
     }
 
-    alarm: Off -> On { code := code }
+    alarm: Off to On { code := code }
 }

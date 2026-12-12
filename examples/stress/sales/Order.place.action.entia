@@ -5,9 +5,9 @@ action Order.place(at: Instant) {
         anyOpen: any lines.status is Open
     }
 
-    lifecycle: Draft -> Placed { placedAt := at }
-    fulfillment: NotStarted -> Reserved
+    lifecycle: Draft to Placed { placedAt := at }
+    fulfillment: NotStarted to Reserved
     for each line in lines {
-        line.status: Open -> Reserved
+        line.status: Open to Reserved
     }
 }

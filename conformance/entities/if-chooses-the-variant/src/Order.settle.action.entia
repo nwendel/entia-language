@@ -5,12 +5,12 @@ action Order.settle() {
 
     if no lines.status is Open {
         for each line in lines {
-            line.status: Picked -> Shipped
+            line.status: Picked to Shipped
         }
-        fulfillment: Pending -> Shipped
+        fulfillment: Pending to Shipped
     } else {
         for each line in lines {
-            line.status: Open -> Cancelled
+            line.status: Open to Cancelled
         }
     }
 }

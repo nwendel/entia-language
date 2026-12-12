@@ -3,5 +3,5 @@ action Order.complete(at: Instant) {
         isDelivered: fulfillment is Delivered
     }
 
-    lifecycle: Confirmed -> Completed { completedAt := at }
+    lifecycle: Confirmed to Completed { completedAt := at }
 }

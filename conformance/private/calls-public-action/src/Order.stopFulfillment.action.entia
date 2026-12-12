@@ -1,4 +1,4 @@
 private action Order.stopFulfillment(newNote: String) {
-    fulfillment: Picking or Packed -> Stopped { note := newNote }
+    fulfillment: Picking or Packed to Stopped { note := newNote }
     pack()
 }

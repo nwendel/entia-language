@@ -1,16 +1,16 @@
 action Board.sweep(newOwner: String, done: Bool, limit: Int) {
     for each task in tasks {
         if task.progress is Doing and mode is Busy {
-            task.progress: Doing -> Done
+            task.progress: Doing to Done
             task.done := done
         } else if task.review is Seen {
             task.done := done
         } else {
             task.owner := newOwner
-            task.review: Unseen -> Seen
+            task.review: Unseen to Seen
         }
     }
     if no tasks.progress is Todo {
-        mode: Busy -> Calm
+        mode: Busy to Calm
     }
 }

@@ -219,7 +219,7 @@ def moveBroken (dims : List Dimension) (d : Nat) (ss : List Nat) (t : Nat)
     (key : Option Value) : Failure :=
   let dim := dims.getD d ⟨"", []⟩
   let state (s : Nat) : Name := (dim.states.getD s ⟨"", []⟩).name
-  notEnabled [[("move", .text s!"{dim.name}: {" or ".intercalate (ss.map state)} -> {state t}")] ++
+  notEnabled [[("move", .text s!"{dim.name}: {" or ".intercalate (ss.map state)} to {state t}")] ++
     match key with
     | some k => [("key", k)]
     | none => []]
