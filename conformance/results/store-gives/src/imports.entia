@@ -1,0 +1,13 @@
+import standard {
+    type Identity
+    type List
+    type Option
+    value Int
+    value String
+    value TrimmedNotEmptyString
+    operator ">="(Int, Int)
+    operator ">"(Int, Int)
+    operator "implies"(Bool, Bool)
+    effect Console
+    effect FileDb
+}

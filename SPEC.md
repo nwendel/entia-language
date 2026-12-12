@@ -3303,8 +3303,8 @@ replaced as a whole (written to `db.json.next`, then renamed). A file that is
 not JSON of this form, or an aggregate in it that does not have the
 fields, states and types its declaration says, fails the command that
 reads it with `BrokenDatabase { reason }` and changes nothing; members it
-does not know are ignored, and left out when the aggregate is written back. An aggregate read from the file is not checked
-against its invariants yet.
+does not know are ignored, and left out when the aggregate is written back. An aggregate read from the file is checked
+against every invariant of its type (§7.37).
 
 `MemoryDb` keeps the same in the memory of the host, which starts empty:
 for `entia run` that is each run, for a host that runs many commands (a
@@ -3353,8 +3353,7 @@ semantics are tracked as open.
 
 7.28.9 **Not yet.** Deleting (`FileDb.delete(x.purge())` with
 `Deleted<T>`, CONTEXT "Deleting is a database effect"); queries; a
-reference parameter given an aggregate let; invariants checked on
-what a store gives; calling an action on a loop's name or a `var`; another
+reference parameter given an aggregate let; calling an action on a loop's name or a `var`; another
 place for the file; optimistic concurrency; making entities in a command
 (`OrderLine.create(...)` as an argument); a command named `memory`, which
 the module's exported memory already uses.
@@ -4173,6 +4172,75 @@ a field marked `identity` is `E0233`, at its name, as for an entity
 Where §7.28 and §12 still describe those, this section is what holds.
 The parts of the compiler that carried store-given ids are not all
 removed yet (PLAN.md, I8).
+
+7.37 **What an operation gives is checked (decided 2026-12-10 and
+2026-12-11, R1).** A value an operation of an effect gives back to a
+command comes from outside the program: a reply, a line typed by a
+person, an aggregate read from `db.json` that someone may have edited by
+hand. Nothing proved it, so before the command sees it, it is checked
+against every invariant of its type (CONTEXT "Functions never fail;
+invariants are checked at process boundaries"; Niklas, 2026-12-11:
+values returned from effects have their invariants checked at the
+border, `FileDb.get` from a hand-edited `db.json` included). The check
+follows from the type the operation declares and from nothing else: the
+same rule holds for every operation of every effect, and a type with
+nothing to check costs nothing (`Console.ask` gives a `String`).
+
+7.37.1 **What is checked.** At every place inside the value, the value
+there against its type:
+
+- a refinement (§7.23): first its base, then every rule of it and of the
+  refinements it refines, base-most first;
+- a value (§7.19): first each field, then its invariants, in the order
+  declared; a choice (§7.29): the case it holds;
+- an `Option`: what it holds, when it holds something; a `List`: each
+  element in order;
+- an entity (§7.14): first each field and the fields of the state each
+  dimension is in, then the invariants written inside it (§7.14.8);
+- an aggregate: first each field and the fields of the state each
+  dimension is in; then its identities (§7.14.1): in each owned list in
+  field order, an entity whose identity an entity before it has, earlier
+  in its list or in an earlier owned list of the same entity type, breaks
+  `uniqueIdentity` (one entry for it, in the order of §12.3, 4); then its
+  own invariants (those over its states and its owned lists, §7.8).
+
+7.37.2 **`BrokenInvariant`.** When one or more do not hold, the command
+fails at that call with `BrokenInvariant`, as an argument that breaks a
+rule does (§7.26.6), listing every broken one in the order of §7.37.1. Each
+entry names the operation, the identity of the aggregate when the value
+is or is in one, the place inside it when it is not the value itself, the
+type whose rule it is, and the rule's name:
+
+```json
+{ "name": "BrokenInvariant", "broken": [
+  { "operation": "FileDb.get", "identity": "A-2", "field": "total",
+    "type": "Money", "invariant": "notNegative" },
+  { "operation": "FileDb.get", "identity": "A-2", "field": "lines[L1].status.by",
+    "type": "TrimmedNotEmptyString", "invariant": "notEmpty" },
+  { "operation": "FileDb.get", "identity": "A-2", "type": "Order",
+    "invariant": "confirmedMeansPicked" } ] }
+```
+
+The place is the path of field names from the value, a dimension's name
+before the field of its state (`status.by`), an entity of a list by its
+identity (`lines[L1]`) and another element by its index from 0
+(`tags[2]`). The command changes nothing (§7.28.4); what `immediate`
+operations did before stays (§7.32.1). A rule that cannot be worked out
+(`Overflow`) fails the command with that failure instead. `FileDb.all`
+checks every aggregate it gives; `exists` gives a `Bool`, `insert`
+nothing.
+
+7.37.3 **Proofs.** Inside the command the value is then known to keep
+every invariant of its type, as one the program made.
+`proofs/Entia/Core/Results.lean` states the check on a model of a type
+(its parts and its rules) and proves that the list has every broken
+invariant at every place of the value and nothing else (`mem_broken`), so
+it is empty exactly when everything holds (`broken_nil`). Commands with
+stores are not in the run form yet (§7.28.8), so the external executor
+does not run this check.
+
+7.37.4 **Not yet.** Two aggregates of one type with the same identity in
+the file (§7.33.5); a value given by an operation of an effect written in Entia.
 
 ## 8. Formatting
 

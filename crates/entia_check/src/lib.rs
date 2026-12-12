@@ -125,7 +125,31 @@ pub(crate) fn typed_functions(files: &[File<'_>]) -> TypedProgram {
             (name.to_string(), types)
         })
         .collect();
+    // The fields of every aggregate and entity and of each of its states,
+    // with their refinements: what checking a value given by an operation
+    // reads (SPEC.md §7.37).
+    let resolve_all = |fields: &[entia_syntax::ast::Field]| -> Vec<Option<core::Ty>> {
+        fields.iter().map(|f| checker.resolve(&f.ty)).collect()
+    };
+    let refined_shapes = checker
+        .declared
+        .iter()
+        .filter(|(_, d)| matches!(d.decl.kind, DeclKind::Aggregate | DeclKind::Entity))
+        .map(|(name, d)| {
+            let shape = run::RefinedShape {
+                fields: resolve_all(&d.decl.fields),
+                states: d
+                    .decl
+                    .dimensions
+                    .iter()
+                    .map(|dim| dim.states.iter().map(|s| resolve_all(&s.fields)).collect())
+                    .collect(),
+            };
+            (name.to_string(), shape)
+        })
+        .collect();
     TypedProgram {
+        refined_shapes,
         aggregate_fields,
         functions,
         effect_commands: std::mem::take(&mut checker.effect_commands),
@@ -148,6 +172,8 @@ pub(crate) struct TypedProgram {
     pub(crate) value_fields: Vec<Vec<core::Ty>>,
     /// The field types of the aggregates, by name, with their refinements.
     pub(crate) aggregate_fields: HashMap<String, Vec<core::Ty>>,
+    /// The aggregates and entities, by name, with their refinements.
+    pub(crate) refined_shapes: HashMap<String, run::RefinedShape>,
 }
 
 /// The diagnostics and typed functions of a program checked with another

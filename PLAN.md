@@ -514,6 +514,17 @@ yet; one milestone each:
 - [x] `withIdentity(unidentified, identity)` in `standard` (Niklas
       2026-12-11, SPEC §7.34.7): for a store written in Entia.
 - [ ] I7 Generated identities for entities (Claude's proposal).
+- [x] R1 What an operation gives is checked at the boundary (Niklas
+      2026-12-11, built 2026-12-12; SPEC §7.37, CONTEXT "Functions never
+      fail; invariants are checked at process boundaries"): one rule for
+      every operation, driven by the result type only. `FileDb`/`MemoryDb`
+      `get` and `all` check refinement rules, value, entity and aggregate
+      invariants and entity identities shared in the aggregate (I9), and fail with
+      `BrokenInvariant` listing each (`operation`, `identity`, `field`,
+      `type`, `invariant`). Lean model `Entia/Core/Results.lean`
+      (`mem_broken`, `broken_nil`), no `sorry`.
+      `conformance/results/store-gives`. Open: duplicate aggregate
+      identities in `db.json`.
 - [x] I8 Every aggregate declares its identity (SPEC §7.36): all examples
       and conformance cases moved; `Order/1`, `order.id`, `E0286`, `E0215`
       and the `id` of a command's result are gone.

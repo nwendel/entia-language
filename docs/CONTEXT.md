@@ -1616,7 +1616,7 @@ value UserName refines TrimmedNotEmptyString {
   `User.create(...)` with an `ExternalId` cannot be called from a command
   yet (examples/users shows the values, a function and the aggregate).
 
-### Functions never fail; invariants are checked at process boundaries (decided 2026-12-10, not built)
+### Functions never fail; invariants are checked at process boundaries (decided 2026-12-10; operation results built as R1)
 
 Discussed with Niklas (thread "how functions can fail by design"). The
 question was how to make a refined value such as a `UserName` from text
@@ -1653,6 +1653,20 @@ comes from an external service".
   listed failure, or the command rolls back. Data the program saved itself
   is not a boundary (it was proved when written); migrations that change
   rules are a later question.
+- **Changed 2026-12-11 (Niklas), built 2026-12-12 as R1 (SPEC §7.37):**
+  every value an operation of an effect gives back is a boundary, data a
+  store reads included: `db.json` can be edited by hand, so `FileDb.get`
+  and `FileDb.all` check what they give like any other operation. No rule
+  is tied to an effect or an operation: what is checked follows from the
+  operation's result type alone (refinement rules, value, entity and
+  aggregate invariants, different identities in an owned list), and a type
+  with nothing to check makes no code. Claude's mechanics picks: the
+  command fails at the call with `BrokenInvariant`, entries `{ operation,
+  identity, field, type, invariant }` (`field` a path like
+  `lines[L1].status.by`, left out for the value itself), inner places
+  before the value's own rules; an entity sharing an identity with an
+  earlier one of its type in the aggregate (I9) breaks `uniqueIdentity`. Lean: `proofs/Entia/Core/Results.lean` proves the list
+  has every broken invariant and nothing else.
 - Settles "parsing inside the program": text that should be a `UserName`
   is typed as one at the boundary. If an in-program conversion is ever
   needed, a function returning `Option<T>` plus an `else` unwrap in the

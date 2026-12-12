@@ -33,6 +33,7 @@ const FAILED_TOO_DEEP: i32 = 2;
 /// The failure global: no line was left to read (SPEC.md §7.26.5).
 const FAILED_END_OF_INPUT: i32 = 3;
 
+mod results;
 mod stores;
 
 /// The functions a module may import (SPEC.md §7.26.6, §7.28.7), in this
@@ -261,6 +262,9 @@ enum Helper {
     Read(Ty),
     ReadAggregate(usize),
     ReadDim(bool, usize, usize),
+    /// Checks a value an operation gave against every invariant of its
+    /// type, which has its refinements (SPEC.md §7.37).
+    Check(Ty),
 }
 
 /// How an action function reports failure to its caller.
@@ -785,6 +789,7 @@ impl Gen<'_> {
                     vec![rf(shape.dim_base[*d])],
                 )
             }
+            Helper::Check(ty) => (format!("check {ty:?}"), self.check_params(ty), vec![]),
         };
         let index = self.funcs.len() as u32;
         self.funcs.push(Func {
@@ -834,6 +839,7 @@ impl Gen<'_> {
         match helper {
             Helper::Json(ty) => self.json(ty),
             Helper::Eq(ty) => self.eq(ty),
+            Helper::Check(ty) => self.check_helper(ty),
             Helper::Read(_) | Helper::ReadAggregate(_) | Helper::ReadDim(..) => {
                 self.read_helper(helper)
             }
@@ -3589,6 +3595,9 @@ impl Gen<'_> {
         self.leave(f, function, lets);
         f.ops([I::End, I::LocalGet(n), I::Call(self.mem_in_fn())]);
         f.set(lets[slot]);
+        // Like everything an operation gives (SPEC.md §7.37); a `String`
+        // has nothing to check.
+        self.check_result(f, function, lets, lets[slot], &Ty::String, "Console.ask");
     }
 
     /// A command with effects: its body as a function, and the exported

@@ -335,6 +335,11 @@ impl Gen<'_> {
                             f.op(self.import(IMPORT_LEAVE));
                             f.ops([I::I32Const(1), I::LocalSet(self.stored(*slot))]);
                             f.ops([I::I32Const(s), I::LocalSet(self.store_of(*slot))]);
+                            // What a store gives comes from outside
+                            // (SPEC.md §7.37).
+                            let ty = Ty::Aggregate(aggregate.clone());
+                            let operation = format!("{store}.get");
+                            self.check_result(f, function, lets, lets[*slot], &ty, &operation);
                         }
                     }
                     // An `Unidentified<...>` gets the next number of its
@@ -416,6 +421,11 @@ impl Gen<'_> {
                             f.op(self.import(IMPORT_LEAVE));
                             f.ops([I::I32Const(1), I::LocalSet(self.stored(*slot))]);
                             f.ops([I::I32Const(s), I::LocalSet(self.store_of(*slot))]);
+                            // What a store gives comes from outside
+                            // (SPEC.md §7.37).
+                            let ty = Ty::Aggregate(aggregate.clone());
+                            let operation = format!("{store}.get");
+                            self.check_result(f, function, lets, lets[*slot], &ty, &operation);
                         }
                     }
                     StoreOp::All => {
@@ -466,6 +476,9 @@ impl Gen<'_> {
                         f.op(self.import(IMPORT_LEAVE));
                         f.get(array);
                         f.set(lets[*slot]);
+                        let ty = Ty::List(Box::new(Ty::Aggregate(aggregate.clone())));
+                        let operation = format!("{store}.all");
+                        self.check_result(f, function, lets, lets[*slot], &ty, &operation);
                     }
                 }
             }

@@ -1,0 +1,82 @@
+{
+  "milestone": "R1",
+  "spec": [
+    "7.37",
+    "7.37.1",
+    "7.37.2"
+  ],
+  "description": "What a store gives a command comes from outside and is checked against every invariant of its type before the command sees it: in an aggregate written by hand in `db.json`, the rules of a refinement (also inside an `Option` and in a state's field), the invariants of a value, of an entity and of the aggregate, and that no two entities of one type in the aggregate share an identity, in one list or across lists. Each broken one is listed with the operation, the aggregate's identity and where it was found; the command fails with `BrokenInvariant` and changes nothing. An aggregate that keeps every invariant reads as before; `all` checks every aggregate it gives.",
+  "verdict": "accepted",
+  "diagnostics": [
+    {
+      "code": "W0301",
+      "file": "LineBilling.state.entia",
+      "line": 2
+    },
+    {
+      "code": "W0301",
+      "file": "LineBilling.state.entia",
+      "line": 2
+    },
+    {
+      "code": "W0301",
+      "file": "LineBilling.state.entia",
+      "line": 4
+    },
+    {
+      "code": "W0301",
+      "file": "LineBilling.state.entia",
+      "line": 4
+    },
+    {
+      "code": "W0301",
+      "file": "OrderLineStatus.state.entia",
+      "line": 2
+    },
+    {
+      "code": "W0301",
+      "file": "OrderLineStatus.state.entia",
+      "line": 2
+    },
+    {
+      "code": "W0301",
+      "file": "OrderLineStatus.state.entia",
+      "line": 4
+    },
+    {
+      "code": "W0301",
+      "file": "OrderLineStatus.state.entia",
+      "line": 4
+    },
+    {
+      "code": "W0301",
+      "file": "OrderStatus.state.entia",
+      "line": 4
+    }
+  ],
+  "run": [
+    {
+      "command": "showOrder",
+      "arguments": [
+        "A-1"
+      ],
+      "stdout": "A-1\n",
+      "external": false
+    },
+    {
+      "command": "showOrder",
+      "arguments": [
+        "A-2"
+      ],
+      "stdout": "{ \"command\": \"showOrder\", \"result\": \"failed\", \"failure\": { \"name\": \"BrokenInvariant\", \"broken\": [ { \"operation\": \"FileDb.get\", \"identity\": \"A-2\", \"field\": \"customer\", \"type\": \"TrimmedNotEmptyString\", \"invariant\": \"trimmed\" }, { \"operation\": \"FileDb.get\", \"identity\": \"A-2\", \"field\": \"total\", \"type\": \"Money\", \"invariant\": \"notNegative\" }, { \"operation\": \"FileDb.get\", \"identity\": \"A-2\", \"field\": \"note\", \"type\": \"TrimmedNotEmptyString\", \"invariant\": \"trimmed\" }, { \"operation\": \"FileDb.get\", \"identity\": \"A-2\", \"field\": \"lines[L1].quantity\", \"type\": \"Quantity\", \"invariant\": \"positive\" }, { \"operation\": \"FileDb.get\", \"identity\": \"A-2\", \"field\": \"lines[L1].price\", \"type\": \"Money\", \"invariant\": \"notNegative\" }, { \"operation\": \"FileDb.get\", \"identity\": \"A-2\", \"field\": \"lines[L1].status.by\", \"type\": \"TrimmedNotEmptyString\", \"invariant\": \"notEmpty\" }, { \"operation\": \"FileDb.get\", \"identity\": \"A-2\", \"field\": \"lines[L1]\", \"type\": \"OrderLine\", \"invariant\": \"billedMeansPicked\" }, { \"operation\": \"FileDb.get\", \"identity\": \"A-2\", \"field\": \"lines[L1]\", \"type\": \"OrderLine\", \"invariant\": \"uniqueIdentity\" }, { \"operation\": \"FileDb.get\", \"identity\": \"A-2\", \"field\": \"backorders[L1]\", \"type\": \"OrderLine\", \"invariant\": \"uniqueIdentity\" }, { \"operation\": \"FileDb.get\", \"identity\": \"A-2\", \"type\": \"Order\", \"invariant\": \"confirmedMeansPicked\" } ] } }\n",
+      "exit": 1,
+      "external": false
+    },
+    {
+      "command": "listOrders",
+      "stdout": "{ \"command\": \"listOrders\", \"result\": \"failed\", \"failure\": { \"name\": \"BrokenInvariant\", \"broken\": [ { \"operation\": \"FileDb.all\", \"identity\": \"A-2\", \"field\": \"customer\", \"type\": \"TrimmedNotEmptyString\", \"invariant\": \"trimmed\" }, { \"operation\": \"FileDb.all\", \"identity\": \"A-2\", \"field\": \"total\", \"type\": \"Money\", \"invariant\": \"notNegative\" }, { \"operation\": \"FileDb.all\", \"identity\": \"A-2\", \"field\": \"note\", \"type\": \"TrimmedNotEmptyString\", \"invariant\": \"trimmed\" }, { \"operation\": \"FileDb.all\", \"identity\": \"A-2\", \"field\": \"lines[L1].quantity\", \"type\": \"Quantity\", \"invariant\": \"positive\" }, { \"operation\": \"FileDb.all\", \"identity\": \"A-2\", \"field\": \"lines[L1].price\", \"type\": \"Money\", \"invariant\": \"notNegative\" }, { \"operation\": \"FileDb.all\", \"identity\": \"A-2\", \"field\": \"lines[L1].status.by\", \"type\": \"TrimmedNotEmptyString\", \"invariant\": \"notEmpty\" }, { \"operation\": \"FileDb.all\", \"identity\": \"A-2\", \"field\": \"lines[L1]\", \"type\": \"OrderLine\", \"invariant\": \"billedMeansPicked\" }, { \"operation\": \"FileDb.all\", \"identity\": \"A-2\", \"field\": \"lines[L1]\", \"type\": \"OrderLine\", \"invariant\": \"uniqueIdentity\" }, { \"operation\": \"FileDb.all\", \"identity\": \"A-2\", \"field\": \"backorders[L1]\", \"type\": \"OrderLine\", \"invariant\": \"uniqueIdentity\" }, { \"operation\": \"FileDb.all\", \"identity\": \"A-2\", \"type\": \"Order\", \"invariant\": \"confirmedMeansPicked\" } ] } }\n",
+      "exit": 1,
+      "external": false
+    }
+  ]
+}

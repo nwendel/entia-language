@@ -17,3 +17,4 @@ import Entia.Core.Types
 import Entia.Core.Combination
 import Entia.Core.Identity
 import Entia.Core.ActionData
+import Entia.Core.Results

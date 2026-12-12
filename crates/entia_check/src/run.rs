@@ -211,6 +211,22 @@ pub struct Aggregate {
     pub drafts: Vec<Create>,
     /// The public change and delete actions, in action order.
     pub actions: Vec<Action>,
+    /// The invariants (Core, SPEC.md §7.8): the aggregate's own, then per
+    /// owned list those of its entity as `Each`. Only checking a value an
+    /// operation gives reads them (SPEC.md §7.37).
+    #[serde(skip)]
+    pub invariants: Vec<core::Invariant>,
+}
+
+/// The fields of an aggregate or an entity and of each state of each of
+/// its dimensions, with their refinements; `None` for a type the checker
+/// gives none (the run form's type is then used). Only checking a value an
+/// operation gives reads them (SPEC.md §7.37).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct RefinedShape {
+    pub fields: Vec<Option<Ty>>,
+    /// Per dimension, per state, its fields.
+    pub states: Vec<Vec<Vec<Option<Ty>>>>,
 }
 
 /// A literal, typed by the parameter it is given for (SPEC.md §7.16.3).
@@ -829,6 +845,12 @@ pub struct Program {
     /// refinements: only the proofs read them.
     #[serde(skip)]
     pub aggregate_fields: Vec<Vec<Ty>>,
+    /// The aggregates (as in `aggregates`) and the entities (as in
+    /// `entities`) with their refinements (SPEC.md §7.37).
+    #[serde(skip)]
+    pub aggregate_shapes: Vec<RefinedShape>,
+    #[serde(skip)]
+    pub entity_shapes: Vec<RefinedShape>,
 }
 
 /// Elaborates an accepted program into its run form. Panics on a program
@@ -859,6 +881,8 @@ pub fn elaborate(files: &[File<'_>]) -> Program {
         refinements: Vec::new(),
         value_fields: Vec::new(),
         aggregate_fields: Vec::new(),
+        aggregate_shapes: Vec::new(),
+        entity_shapes: Vec::new(),
     };
     let typed = crate::typed_functions(files);
     // The constructors and deletions of entities (SPEC.md §7.25).
@@ -981,6 +1005,7 @@ pub fn elaborate(files: &[File<'_>]) -> Program {
             creates,
             drafts,
             actions: run_actions,
+            invariants: aggregate.invariants.clone(),
         });
     }
     for file in files {
@@ -1006,6 +1031,13 @@ pub fn elaborate(files: &[File<'_>]) -> Program {
                 .unwrap_or_default()
         })
         .collect();
+    let shape_of = |name: &str| typed.refined_shapes.get(name).cloned().unwrap_or_default();
+    program.aggregate_shapes = program
+        .aggregates
+        .iter()
+        .map(|a| shape_of(&a.name))
+        .collect();
+    program.entity_shapes = program.entities.iter().map(|e| shape_of(&e.name)).collect();
     program.effect_runs = effect_runs(files, &program);
     program
 }
