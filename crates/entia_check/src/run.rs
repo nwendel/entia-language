@@ -1241,11 +1241,31 @@ impl Cx<'_> {
     }
 
     fn entity(&self, list: usize) -> &EntityDecl {
-        let name = &self.names.lists[list].entity;
+        self.entity_named(&self.names.lists[list].entity)
+    }
+
+    fn entity_named(&self, name: &str) -> &EntityDecl {
         self.entities
             .iter()
-            .find(|e| &e.name == name)
+            .find(|e| e.name == name)
             .expect("entity of an owned list")
+    }
+
+    /// The owned lists of an entity (SPEC.md §7.14.10): its `List<E>`
+    /// fields of an entity `E`, in field order, with that entity. A list
+    /// index inside `At` and `ForEach` on the entity counts these.
+    fn entity_lists(&self, entity: &EntityDecl) -> Vec<(String, &EntityDecl)> {
+        entity
+            .fields
+            .iter()
+            .filter_map(|f| match &f.ty {
+                Ty::List(inner) => match inner.as_ref() {
+                    Ty::EntityRef(name) => Some((f.name.clone(), self.entity_named(name))),
+                    _ => None,
+                },
+                _ => None,
+            })
+            .collect()
     }
 
     /// The `requires` of the deletion an owned list's entity leaves
@@ -1257,7 +1277,14 @@ impl Cx<'_> {
         list: usize,
         deletion: Option<&DeletionUse>,
     ) -> (TagExpr, String, Vec<NamedRule>) {
-        let entity = self.entity(list);
+        self.entity_deletion_guard(self.entity(list), deletion)
+    }
+
+    fn entity_deletion_guard(
+        &self,
+        entity: &EntityDecl,
+        deletion: Option<&DeletionUse>,
+    ) -> (TagExpr, String, Vec<NamedRule>) {
         let Some(declared) = deletion.and_then(|d| {
             self.deletions
                 .get(&(entity.name.clone(), d.name.text.clone()))
@@ -1438,15 +1465,54 @@ impl Cx<'_> {
         env: &Env<'_>,
         params: &[Field],
     ) -> Stmt {
-        let entity = self.entity(list);
+        self.entity_change(self.entity(list), change, env, params)
+    }
+
+    /// A change of one entity, in its own terms: fields and dimensions of
+    /// `entity`, list indices among its owned lists (SPEC.md §7.14.10).
+    fn entity_change(
+        &self,
+        entity: &EntityDecl,
+        change: &LineChange,
+        env: &Env<'_>,
+        params: &[Field],
+    ) -> Stmt {
+        let lists = self.entity_lists(entity);
+        let owned = |name: &str| lists.iter().position(|(l, _)| l == name);
         match change {
             LineChange::Move(m) => Self::mv(&entity.dims, m, env, &[], &[]),
             LineChange::Compute { .. } => unreachable!("rejected by the checker (E0900)"),
-            // Nested owned lists do not run yet (E7b): nothing.
-            LineChange::Nested { .. } | LineChange::Drop { .. } => Stmt::If {
-                cond: TagExpr::Lit(true),
-                then: Vec::new(),
-                otherwise: Vec::new(),
+            LineChange::Nested { list, key, change } => {
+                let l = owned(&list.text).expect("an owned list of the entity");
+                Stmt::At {
+                    list: l,
+                    key: env[key.text.as_str()],
+                    change: Box::new(self.entity_change(lists[l].1, change, env, params)),
+                }
+            }
+            LineChange::Drop { list, key, name } => {
+                let l = owned(&list.text).expect("an owned list of the entity");
+                let deletion = DeletionUse {
+                    list: list.clone(),
+                    name: name.clone(),
+                };
+                let (guard, deletion, rules) =
+                    self.entity_deletion_guard(lists[l].1, Some(&deletion));
+                Stmt::Drop {
+                    list: l,
+                    key: env[key.text.as_str()],
+                    guard,
+                    deletion,
+                    rules,
+                }
+            }
+            LineChange::List {
+                field,
+                operation,
+                param,
+            } if operation.text == "append" && owned(&field.text).is_some() => Stmt::Add {
+                list: owned(&field.text).expect("checked"),
+                param: env[param.text.as_str()],
             },
             LineChange::Assign { field, param } => {
                 let index = core::position(entity.fields.iter().map(|f| &f.name), &field.text);
@@ -1479,7 +1545,7 @@ impl Cx<'_> {
         env: &Env<'_>,
         params: &[Field],
         guards: &mut Vec<NamedRule>,
-        line: Option<usize>,
+        line: Option<&EntityDecl>,
     ) -> Vec<Stmt> {
         let mut out = Vec::new();
         for stmt in body {
@@ -1573,18 +1639,30 @@ impl Cx<'_> {
                     });
                 }
                 StmtKind::Each { change, .. } => {
-                    let list = line.expect("inside a `for each`");
-                    out.push(self.line_change(list, change, env, params));
+                    let entity = line.expect("inside a `for each`");
+                    out.push(self.entity_change(entity, change, env, params));
                 }
-                // Nested owned lists do not run yet (SPEC.md §7.14.10, E7b):
-                // `entia run` and `entia build` refuse such a program.
-                StmtKind::ForEach(each) if each.owner.is_some() => {}
                 StmtKind::ForEach(each) => {
-                    let list = self.names.list(&each.list.text);
-                    let inner = self.body(&each.body, env, params, guards, Some(list));
+                    // Over a list of the aggregate, or of the loop's entity
+                    // (SPEC.md §7.14.10).
+                    let (list, entity) = match line.filter(|_| each.owner.is_some()) {
+                        Some(owner) => {
+                            let lists = self.entity_lists(owner);
+                            let l = lists
+                                .iter()
+                                .position(|(n, _)| *n == each.list.text)
+                                .expect("an owned list of the loop's entity");
+                            (l, lists[l].1)
+                        }
+                        None => {
+                            let l = self.names.list(&each.list.text);
+                            (l, self.entity(l))
+                        }
+                    };
+                    let inner = self.body(&each.body, env, params, guards, Some(entity));
                     let body = match &each.filter {
                         Some(c) => vec![Stmt::If {
-                            cond: self.names.expr(c, Some(list)),
+                            cond: self.names.expr_in(c, Some(&entity.dims)),
                             then: inner,
                             otherwise: Vec::new(),
                         }],
@@ -1593,7 +1671,7 @@ impl Cx<'_> {
                     out.push(Stmt::ForEach { list, body });
                 }
                 StmtKind::If(i) => out.push(Stmt::If {
-                    cond: self.names.expr(&i.cond, line),
+                    cond: self.names.expr_in(&i.cond, line.map(|e| &e.dims[..])),
                     then: self.body(&i.then, env, params, guards, line),
                     otherwise: self.body(&i.otherwise, env, params, guards, line),
                 }),

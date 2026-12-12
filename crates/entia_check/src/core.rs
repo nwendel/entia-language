@@ -522,7 +522,13 @@ impl Names<'_> {
     /// `implies` becomes `Or (Not a) b`, `no` becomes `Not (Any ..)`
     /// (SPEC.md §11). `line` is the list a `for each` runs over.
     pub(crate) fn expr(&self, e: &Expr, line: Option<usize>) -> TagExpr {
-        let go = |e: &Expr| Box::new(self.expr(e, line));
+        self.expr_in(e, line.map(|l| &self.lists[l].dims[..]))
+    }
+
+    /// `expr` with the loop's entity given by its dimensions: the entity
+    /// of a list of an entity too (SPEC.md §7.14.10).
+    pub(crate) fn expr_in(&self, e: &Expr, line: Option<&[Dimension]>) -> TagExpr {
+        let go = |e: &Expr| Box::new(self.expr_in(e, line));
         let states = |dims: &[Dimension], d: usize, states: &[entia_syntax::ast::Name]| {
             states
                 .iter()
@@ -559,7 +565,7 @@ impl Names<'_> {
                 states: s,
                 ..
             } => {
-                let dims = &self.lists[line.expect("loop line resolved")].dims;
+                let dims = line.expect("loop line resolved");
                 let d = position(dims.iter().map(|d| &d.name), &dimension.text);
                 TagExpr::Line(d, states(dims, d, s))
             }
