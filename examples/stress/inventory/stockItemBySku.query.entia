@@ -1,6 +1,0 @@
-// GAP G16: query syntax is open; this one is a unique lookup.
-query stockItemBySku(sku: Sku, warehouse: Warehouse) -> Result<StockItem, NotFound>
-    uses Db
-{
-    from StockItem where sku == sku and warehouse == warehouse single
-}

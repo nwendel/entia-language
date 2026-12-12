@@ -1,0 +1,8 @@
+command discontinueStock(sku: Identity<StockItem>) {
+    uses {
+        FileDb
+    }
+
+    let item := FileDb.get(sku)
+    item.discontinue()
+}

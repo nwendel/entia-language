@@ -3,13 +3,13 @@ state RefundStatus {
     }
     Succeeded {
         pspReference: String
-        at: Instant
     }
     Failed {
         error: String
-        at: Instant
     }
 
     transitions {
+        Requested to Succeeded
+        Requested to Failed
     }
 }

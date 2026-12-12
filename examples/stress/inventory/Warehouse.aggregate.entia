@@ -1,4 +1,0 @@
-aggregate Warehouse {
-    unique code: String
-    address: Address
-}

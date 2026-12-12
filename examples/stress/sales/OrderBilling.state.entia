@@ -1,0 +1,19 @@
+state OrderBilling {
+    start Unpaid {
+    }
+    Authorized {
+        payment: Payment
+    }
+    Paid {
+        payment: Payment
+    }
+    Voided {
+        payment: Payment
+    }
+
+    transitions {
+        Unpaid to Authorized
+        Authorized to Paid
+        Authorized to Voided
+    }
+}

@@ -1,5 +1,3 @@
-// GAP G1: a shipment is delivered, but an order with two shipments is
-// "delivered" only when every shipment is. That fact lives in shipping.
-action Order.markDelivered(at: Instant) {
-    fulfillment: Shipped to Delivered { deliveredAt := at }
+action Order.markDelivered() {
+    fulfillment: Shipped to Delivered
 }

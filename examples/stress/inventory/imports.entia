@@ -1,0 +1,14 @@
+import standard {
+    type Identity
+    type List
+    value Int
+    value String
+    operator "+"(Int, Int)
+    operator "-"(Int, Int)
+    operator "<="(Int, Int)
+    operator "="(Item, Item)
+    operator ">"(Int, Int)
+    operator ">="(Int, Int)
+    effect Console
+    effect FileDb
+}

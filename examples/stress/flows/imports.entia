@@ -1,0 +1,19 @@
+import customers {
+    aggregate Customer
+}
+
+import inventory {
+    aggregate StockItem
+}
+
+import payments {
+    aggregate Payment
+}
+
+import sales {
+    aggregate Order
+}
+
+import shipping {
+    aggregate Shipment
+}

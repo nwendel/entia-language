@@ -1,0 +1,8 @@
+constructor Refund.request(refundId: Identity<Refund>, amount: Int, reason: String) {
+    return Refund {
+        refundId := refundId
+        amount := amount
+        reason := reason
+        status: Requested
+    }
+}

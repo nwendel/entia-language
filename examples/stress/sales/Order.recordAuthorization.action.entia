@@ -3,5 +3,7 @@ action Order.recordAuthorization(payment: Payment) {
         isPlaced: lifecycle is Placed
     }
 
-    payment: Unpaid to Authorized { payment := payment }
+    billing: Unpaid to Authorized {
+        payment := payment
+    }
 }

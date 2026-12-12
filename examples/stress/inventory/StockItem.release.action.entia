@@ -1,6 +1,10 @@
+/// A reservation is given back, so the pieces are available again.
 action StockItem.release(quantity: Int) {
-    if quantity <= 0 or quantity > reserved {
-        fail InvalidQuantity { quantity := quantity }
+    requires {
+        positive: quantity > 0
+        held: quantity <= reserved
     }
+
+    available := available + quantity
     reserved := reserved - quantity
 }

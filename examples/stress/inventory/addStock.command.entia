@@ -1,0 +1,9 @@
+command addStock(sku: Identity<StockItem>, quantity: Int) {
+    uses {
+        FileDb
+    }
+
+    let item := StockItem.create(sku, 0)
+    item.receive(quantity)
+    FileDb.insert(item)
+}

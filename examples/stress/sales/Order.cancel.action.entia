@@ -1,11 +1,14 @@
-// GAP G11: an Authorized payment has to be voided at the PSP before the
-// order may be Cancelled (invariant cancelledHoldsNoMoney). That is an
-// external call, so it cannot happen inside this step. The command voids
-// first, in an earlier transaction; a real model needs a CancelRequested
-// state for the window in between.
-action Order.cancel(reason: CancelReason, at: Instant)
-    when payment is Unpaid or Voided
-{
-    lifecycle: Draft or Placed or Confirmed to Cancelled { reason := reason, cancelledAt := at }
-    releaseLines()
+/// Cancels an order that holds no money. Reserved lines are given back to
+/// the stock by the command that calls this.
+action Order.cancel(reason: String) {
+    requires {
+        holdsNoMoney: billing is Unpaid or Voided
+    }
+
+    lifecycle: Draft or Placed to Cancelled {
+        reason := reason
+    }
+    for each line in lines {
+        line.status: Open or Reserved to Cancelled
+    }
 }

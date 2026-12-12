@@ -1,55 +1,69 @@
-# Stress test: an order flow in the Entia we want
+# Stress test: an order flow
 
-These files are **not valid Entia today**. They are a realistic order flow
-(customers, stock with reservations, orders with lines, payments through an
-external payment service provider, refunds, shipping, cancellation,
-expiry) written in the syntax Entia *should* have, to find where the
-current design (SPEC v0, E0–E3, E4 private actions) cannot follow.
-
-The gap report is [GAPS.md](GAPS.md). Every `// GAP Gn` comment in a file
-points at a numbered gap there.
-
-The examples were first written against the owned-lines proposal and then
-aligned with SPEC §7.14 and §7.15 as committed in 496681a.
-
-`scripts/check.sh` and the conformance runner do not look at `examples/`,
-so these files never break the build. `entia check examples/stress` reports
-hundreds of `E0900` and `E0100` diagnostics, which is expected.
+A realistic order flow in five groups: customers, stock with
+reservations, orders with lines, payments through a payment service
+provider (PSP) with refunds, and shipping. It began on 2026-11-30 as a
+sketch in the Entia we wanted, to find where the design could not follow;
+on 2026-12-12 it became a program that checks and runs. What the language
+cannot express yet was cut. [GAPS.md](GAPS.md) says what happened to each
+gap of the sketch, what was cut and what was found on the way.
 
 ## Groups
 
-| Folder | Owns | Talks to others through |
-| --- | --- | --- |
-| `shared/` | `Money`, `Currency`, `Address`, `Sku`, money functions | (pure values and functions) |
-| `customers/` | `Customer` | read by everyone |
-| `inventory/` | `StockItem`, `Warehouse` | `onShipmentDispatched` handler, `reservationDrift` query |
-| `sales/` | `Order` with owned lines | `placeOrder`, `cancelOrder` call inventory actions (G5); handlers for payment and shipping events |
-| `payments/` | `Payment` with owned refunds | `onOrderPlaced` calls the PSP; `pspWebhook` inbound |
-| `shipping/` | `Shipment` | emits `ShipmentDispatched` |
+| Folder | Holds |
+| --- | --- |
+| `customers/` | `Customer`, kept by email; commands that keep customers in `db.json` |
+| `inventory/` | `StockItem` with `available` and `reserved` counts; commands that keep stock in `db.json` |
+| `sales/` | `Order` with its `OrderLine`s and three dimensions: `lifecycle`, `billing`, `fulfillment` |
+| `payments/` | `Payment` with its `Refund`s |
+| `shipping/` | `Shipment` |
+| `flows/` | Commands that run one story end to end across all groups |
 
-## Syntax used beyond SPEC v0
+The rules on numbers are the actions' `requires` (`reserve` needs
+`quantity <= available`, `requestRefund` needs `refunded + refundAmount
+<= amount`). The rules on states are invariants that `entia check` proves
+for every order and payment (`Order`: a cancelled order holds no money and
+no reserved line; nothing ships unpaid; a completed order was delivered).
 
-Marked by where it comes from, so nobody reads a guess as a decision.
+## Running
 
-| Construct | Example | Source |
-| --- | --- | --- |
-| aggregates, dimensions, tag invariants, change actions (constructors and deletions since D1), `when`, moves, `private action` | `Order.aggregate.entia`, `Order.cancel.action.entia` | SPEC §7.12, §7.13 (decided) |
-| owned entities (`entity OrderLine` with `key` and a dimension, `List<OrderLine>`), `lines[id].status: A -> B`, `for each`, `if` on tags, `all`/`any`/`no lines.status is S` | `OrderLine.entia`, `Order.place.action.entia` | SPEC §7.14 (decided, E5) |
-| `fails A | B` in the header, `fail Name { ... }`, built-in `NotEnabled`/`NotFound`/`DuplicateKey` | `StockItem.reserve.action.entia` | SPEC §7.15 (decided in E5, removed in A1, 2026-12-11) |
-| data conditions in `if` (`quantity <= 0`), quantifiers over line data (`all line in lines: line.quantity > 0`), `fail` payloads that are fields | `StockItem.reserve.action.entia` | not designed; E0900 `expression` in SPEC 7.14.6 (G6) |
-| expressions in action bodies (`reserved := reserved + quantity`) | everywhere | not designed (G6) |
-| `rule name { <bool expr>, }` data rules on aggregates | `StockItem.aggregate.entia` | CONTEXT sketch (`rule totalCoversLines`); semantics not designed (G3) |
-| derived fields `name: Type = expr` | `StockItem.available` | guess (G15) |
-| `union` kind | `Currency`, `CancelReason`, command failure sets | guess (G8) |
-| `fail` inside a creating action (a constructor since D1) | `Shipment.prepare.action.entia` | reserved in SPEC 7.15.2 (G13) |
-| `command`, `query`, `event`, `job`, `permission`, `function` | `placeOrder.command.entia` | reserved kinds; bodies sketched from CONTEXT |
-| `job ... on <event>`, `job ... for Order on enter ... at ...` | `expireUnpaidOrder.job.entia` | CONTEXT "instance scheduling", syntax guessed (G10) |
-| `endpoint ... authenticated by ...` | `pspWebhook.endpoint.entia` | new, no kind exists (G11) |
-| `transaction { ... }` inside a job | `onOrderPlaced.job.entia` | new (G11) |
+Install the tool once (see the top-level README), then in this folder:
 
-## Not modelled
+```
+entia check
+entia run happyPath           # placed, paid, shipped, delivered, completed
+entia run placeOrder          # two lines reserve their stock
+entia run cancelPlaced        # stock released, order cancelled
+entia run cancelAuthorized    # payment voided first, then cancelled
+entia run paymentDeclined     # the PSP says no; order cancelled
+entia run refundInParts       # one refund succeeds, one fails at the PSP
+entia run lostParcel          # the carrier loses the parcel
+entia run outOfStock          # NotEnabled: enough
+entia run cancelPaid          # NotEnabled: holdsNoMoney
+entia run shipUnpaid          # NotEnabled: isPaid
+entia run refundTooMuch       # NotEnabled: withinCapture
+```
 
-Returns (RMA), invoicing and bookkeeping export, promotions and discounts,
-per-country VAT, multi-warehouse allocation, backorders, partial capture.
-Each of them would add more of the same gaps (mostly G1, G3, G4), not new
-kinds of gaps.
+A flow runs in memory and starts from nothing each time: a command that
+keeps its data in a store cannot make or read order lines yet (GAPS.md
+G24). Customers and stock can be kept in `db.json`:
+
+```
+entia run registerCustomer ann@example.com Ann
+entia run suspendCustomer ann@example.com "too many returns"
+entia run anonymizeCustomer ann@example.com
+entia run addStock MUG-01 10
+entia run receiveStock MUG-01 4
+entia run countStock MUG-01 12
+entia run listStock           # MUG-01: 12 available, 0 reserved
+entia run discontinueStock MUG-01
+```
+
+Delete `db.json` to start over.
+
+## Cut from the sketch
+
+Jobs (payment expiry, reactions to events), events, queries other than
+`listStock`, permissions, the PSP webhook endpoint, money with currencies
+and VAT, times in states, partial shipments, shipments of some lines,
+order totals, and failures that carry data. GAPS.md says why for each.

@@ -1,0 +1,13 @@
+action Order.ship(shipment: Shipment) {
+    requires {
+        isPlaced: lifecycle is Placed
+        isPaid: billing is Paid
+    }
+
+    for each line in lines {
+        line.status: Reserved to Shipped
+    }
+    fulfillment: NotStarted to Shipped {
+        shipment := shipment
+    }
+}

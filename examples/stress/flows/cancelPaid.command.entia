@@ -1,0 +1,17 @@
+/// A paid order cannot be cancelled: `cancel` is not enabled
+/// (`holdsNoMoney`). It has to be refunded instead.
+command cancelPaid() {
+    let ann := Customer.register("ann@example.com", "Ann", true)
+    let mug := StockItem.create("MUG-01", 0)
+    mug.receive(10)
+    let order := Order.start("A-1005", ann, [OrderLine.create("L1", mug, 1, 1250)])
+    mug.reserve(1)
+    order.place()
+    let payment := Payment.start("P-5", order, 1250, 0, [])
+    payment.authorize("psp-81")
+    order.recordAuthorization(payment)
+    payment.capture()
+    order.recordCapture()
+    mug.release(1)
+    order.cancel("too late")
+}

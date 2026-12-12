@@ -1,12 +1,10 @@
+/// A parcel on its way. In the sketch it listed the order lines it holds
+/// (references into another aggregate, GAPS.md G7) and the carrier was a
+/// choice; both are cut: a shipment carries a whole order, and the carrier
+/// is a name (a choice cannot be a field of an aggregate yet, GAPS.md G8).
 aggregate Shipment {
+    identity trackingNumber: String
     order: Order
-    warehouse: Warehouse
-    lines: List<LineRef> // GAP G7: references to owned items of another aggregate
-    carrier: Carrier
-
+    carrier: String
     status: ShipmentStatus
-
-    // GAP G1: "every line of this shipment is Shipped on its order, pointing
-    // back at this shipment" is the invariant that ties the two together.
-    // It spans aggregates AND groups. Not expressible.
 }

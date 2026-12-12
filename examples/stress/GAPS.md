@@ -1,12 +1,82 @@
 # Gap report: order flow stress test
 
+## 2026-12-12: the sketch is now a program
+
+The order flow below was written on 2026-11-30 as a sketch in the Entia we
+wanted; it never compiled. On 2026-12-12 it was rewritten in the Entia that
+exists, so `entia check` accepts it and every command runs (see
+[README.md](README.md)). What the language could not express was cut; this
+section says what happened to each gap, and lists the gaps found while
+making it run (G23 to G28). The sketch itself is in the history of this
+folder (last at commit 9328f8a); the report of 2026-11-30 follows
+unchanged, and its file names point at the sketch.
+
+### What happened to each gap
+
+| Id | Now | In the program |
+| --- | --- | --- |
+| G1 | Open | `Order.billing` and `Payment.status`, and `StockItem.reserved` and the reserved lines, are kept in step only by the flows that call both. Nothing checks it. |
+| G2 | Decided (commands all or nothing) and built | `outOfStock` fails at `reserve` and keeps nothing. |
+| G3 | Open: an aggregate's invariants are about states only | Rules on numbers are `requires` of actions (`enough: quantity <= available`). `StockItem` keeps `available` and `reserved` instead of `onHand` and `reserved`, so `reserved <= onHand` cannot be broken. A field of a refinement type (`value Count refines Int`) would be proved by the prover in every action, but see G26. |
+| G4 | Avoided | `fulfillment` has no `PartiallyShipped`: an order ships whole. |
+| G5 | Decided (commands work across groups) and built | The commands in `flows/` call actions of all five groups. |
+| G6 | Built for fields and parameters | Actions compute (`reserved := reserved + quantity`) and have rules on data. Still missing: reading a field of an entity, given or in the list (`refund.amount`, `lines[k].item` in `requires`), and appending anything but a parameter. So `requestRefund` and `refundFailed` take the amount again, and nothing checks it against the refund. |
+| G7 | Cut | A shipment carries a whole order, not some of its lines. |
+| G8 | Choices built (C1), but not as fields | A choice cannot be a field or state field of an aggregate, nor a command parameter. The carrier and the cancel reason are `String`s; `PaymentMethod` is cut. |
+| G9 | Cut | Prices are `Int` cents in one currency. |
+| G10 | Open | No clock, and a command cannot take an `Instant`, so the states hold no times and nothing expires on its own (`Payment.expire` exists, no job calls it). |
+| G11 | Cut | No PSP call, job or webhook: commands stand in for the PSP's answers (`authorize`, `decline`, `refundSucceeded`). |
+| G12 | As described | Commands run their steps in order; an action reads its aggregate as it was before the action. |
+| G13 | `fail` removed (A1) | A broken rule is `NotEnabled` with the rules' names (`"broken": [{"rule": "enough"}]`). Failures with data (`OutOfStock { available }`) are cut. |
+| G14 | Cut | No order total: the payment's amount is given by the caller. Refunds keep a running `refunded` counter instead of a sum. |
+| G15 | Cut | No derived fields; `available` is stored. |
+| G16 | Partly | `listStock` reads every `StockItem` with `FileDb.all()`. Other queries are cut. |
+| G17 | Deletions built (D1) | `OrderLine.drop` removes a line from a draft. Anonymizing keeps the email, see G23. |
+| G18 | Open | `FileDb` holds the whole file while a command runs. |
+| G19 | Built (I5), not used | The flows give their numbers as literals. |
+| G20 | Open | A constructor sets fields from parameters only: `StockItem.create("MUG-01", 0)`, `Payment.start(..., 0, [])`. Because a new payment's refund list is a parameter, its invariant covers only answered refunds. |
+| G21 | Fine | `entia check` on the program takes well under a second. |
+| G22 | Refinements built (X10), `unique` dropped for now | SKUs and emails are plain `String` identities. |
+
+### Found while making it run
+
+- **G23. An identity cannot be erased.** `Customer` is kept by its email,
+  so `anonymize` cannot remove it. Personal data as an identity is a trap
+  a generated identity (I5) avoids; the program keeps the sketch's choice
+  to show it.
+- **G24. A command with effects cannot make or read entities.**
+  `OrderLine.create(...)` there is `E0900` ("does not make entities yet"),
+  and `line.item` on an element of `order.lines` is `E0226`. So the order
+  flow cannot be kept in `FileDb`: the flows are commands without effects
+  that run in memory, each from the start. Only customers and stock are
+  kept in `db.json`.
+- **G25. A command cannot look at an aggregate's states.** A dimension is
+  `E0224` in `x.field`, so a command cannot decide "release the stock only
+  if the order was placed"; each flow knows it.
+- **G26. A command without effects cannot give a refinement**
+  (`E0900`, "a command cannot prove its rules yet"), and a constructor has
+  no `requires`. So aggregate fields that a flow sets stay `Int`, and the
+  prover cannot keep stock at zero or above (G3).
+- **G27. A function cannot take entities** (`E0232`), so no
+  `orderTotal(lines)` (G14).
+- **G28. An entity's constructor needs no import.** `OrderLine.create` in
+  `flows/` works with only `aggregate Order` imported, and importing
+  `entity OrderLine` there is `E0263` (unused). Every other name must be
+  imported (SPEC.md §1.5).
+- **Fixed on the way:** in a program with commands of both kinds,
+  `entia run` could not run a command without effects ("expected 13
+  imports, found 0"); the host now links the imports of the others as
+  traps that are never called.
+
+## The report of 2026-11-30
+
 Date: 2026-11-30. Input: SPEC v0 (E3, plus E4 private actions as
 designed), SPEC §7.14 owned lines and §7.15 failure (decided, E5,
 commit 496681a, used as written and not redesigned here),
 docs/CONTEXT.md and PLAN.md. The example is in
 this folder; see [README.md](README.md) for the syntax it assumes.
 
-## Verdict
+### Verdict
 
 Nothing built in E0–E3 has to be thrown away. Aggregates, state dimensions
 with carried data, actions as the only mutation path, `new` start states,
@@ -37,7 +107,7 @@ ownership rule (G5). The data-rule checking design (G3) comes right after
 and decides whether the "proven at compile time" promise extends past
 tags.
 
-## Severity scale
+### Severity scale
 
 - **Critical**: threatens a decided principle or the proof story; needs a
   decision before the next kind (commands) is specified.
@@ -46,7 +116,7 @@ tags.
 - **Medium**: needed for a real application; can come later in phase 5.
 - **Low**: ergonomics.
 
-## Summary
+### Summary
 
 | Id | Gap | Severity | Threatens |
 | --- | --- | --- | --- |
@@ -75,9 +145,9 @@ tags.
 
 ---
 
-## Critical
+### Critical
 
-### G1. Cross-aggregate consistency is outside every proof
+#### G1. Cross-aggregate consistency is outside every proof
 
 **Where:** `inventory/StockItem.aggregate.entia` (comment), `inventory/reservationDrift.query.entia`,
 `sales/Order.aggregate.entia` (`payment` dimension), `shipping/Shipment.aggregate.entia`,
@@ -130,7 +200,7 @@ tags *in the command* (not in the action), the mirror would disappear.
 Stated design pressure worth recording: put facts that must agree in the
 same aggregate, accept bigger aggregates, and let G21 decide where that stops.
 
-### G2. "No mid-body business-rule failure" does not hold for multi-aggregate commands
+#### G2. "No mid-body business-rule failure" does not hold for multi-aggregate commands
 
 **Where:** `sales/placeOrder.command.entia`, `sales/cancelOrder.command.entia`.
 
@@ -160,7 +230,7 @@ Keep edge preconditions as a **derived** feature for single-action
 commands (the client's disabled-button can-checks), not as a language
 guarantee.
 
-### G3. Data rules cannot be checked by the tag checker
+#### G3. Data rules cannot be checked by the tag checker
 
 **Where:** `inventory/StockItem.aggregate.entia` (`reservedWithinStock`),
 `inventory/StockItem.reserve.action.entia`, `inventory/StockItem.adjust.action.entia`,
@@ -212,7 +282,7 @@ This is the decision that most affects how large Entia's "proven" claim
 can be. It is also the natural next step for the Lean work, since it
 reuses Core expressions (G6).
 
-### G5. Group ownership is contradictory; the strict reading makes the core flow event-driven
+#### G5. Group ownership is contradictory; the strict reading makes the core flow event-driven
 
 **Where:** `sales/placeOrder.command.entia`, `sales/cancelOrder.command.entia`,
 `shipping/shipOrder.command.entia`, `inventory/onShipmentDispatched.job.entia`,
@@ -250,9 +320,9 @@ to the same deployable, which the compiler already plans to report.
 
 ---
 
-## High
+### High
 
-### G4. Summary dimensions and data-decided targets give spurious counterexamples
+#### G4. Summary dimensions and data-decided targets give spurious counterexamples
 
 **Where:** `sales/Order.shipLines.action.entia`, `sales/Order.recordPartialRefund.action.entia`,
 `sales/Order.recordFullRefund.action.entia`, `sales/Order.aggregate.entia` (`fulfillment`).
@@ -289,7 +359,7 @@ that mean "a number crossed a threshold", and the model gets worse.
   and check it locally per action. The tag checker still over-approximates,
   but the author no longer needs extra states.
 
-### G6. Expressions in action bodies
+#### G6. Expressions in action bodies
 
 **Where:** almost every action (`reserved = reserved + quantity`,
 `captured = amount`, literals in `new`).
@@ -307,7 +377,7 @@ form and Lean semantics in one milestone. Keep it total (no partial
 operations) except for arithmetic overflow, which the semantics contract
 already makes a checked error.
 
-### G8. No union / enum kind
+#### G8. No union / enum kind
 
 **Where:** `shared/Currency.union.entia`, `sales/CancelReason.union.entia`,
 `payments/PaymentMethod.union.entia`, every `...Failure` union, `shipping/Carrier.union.entia`.
@@ -322,7 +392,7 @@ then "a field of a union type that only actions may move", which is a
 pleasant unification and makes the deferred reusable machines
 (`lifecycle: OrderLifecycle`) fall out.
 
-### G11. External calls, inbound webhooks, idempotency
+#### G11. External calls, inbound webhooks, idempotency
 
 **Where:** `payments/onOrderPlaced.job.entia`, `payments/pspWebhook.endpoint.entia`,
 `sales/cancelOrder.command.entia`.
@@ -350,7 +420,7 @@ on action calls: a call whose move's target already holds is a no-op
 instead of a failure. (d) Accept that external integrations add states;
 the authoring doc should show the Pending / Requested pattern.
 
-### G12. Commands are sequential, action bodies are pasted in
+#### G12. Commands are sequential, action bodies are pasted in
 
 **Where:** `sales/placeOrder.command.entia` (two lines with the same SKU),
 `sales/onPaymentEvent.job.entia` (`recordAuthorization` then `confirm` on
@@ -375,9 +445,9 @@ consistent with the per-aggregate proofs.
 
 ---
 
-## Medium
+### Medium
 
-### G7. References to an owned item from another aggregate
+#### G7. References to an owned item from another aggregate
 
 `Shipment.lines` must point at one line of one order (`sales/LineRef.value.entia`).
 SPEC 7.14.1 says lines that need a lifecycle across aggregates should be
@@ -390,7 +460,7 @@ caller-supplied (`refundOrder` has to invent a `refundId`). Direction: a
 built-in read-only `LineRef<Order.lines>` type resolved through its owner,
 no mutation through it; and an optional runtime-generated key.
 
-### G9. Money and decimal arithmetic
+#### G9. Money and decimal arithmetic
 
 No operator overloading means `addMoney(a, b)?` everywhere, and Money
 comparisons in `where` and `requires` (`refundOrder`) need a currency check
@@ -401,7 +471,7 @@ contract (Kani-verified, PLAN 1.8), or currency as a type parameter
 (`Money<SEK>`) so mismatches are type errors. The second fits "unrepresentable
 by types" best but complicates multi-currency orders.
 
-### G10. Time, durations, deadlines, instance-scheduled jobs
+#### G10. Time, durations, deadlines, instance-scheduled jobs
 
 `expireUnpaidOrder` needs `Duration`, `Instant + Duration`, `now()` under the
 Time effect, and a job scheduled per instance on entering a state, which
@@ -411,7 +481,7 @@ deadline is data (over-approximated). Direction: `Duration` built-in, `on
 enter` scheduling as designed in PLAN 5.4, re-check by calling the
 action (it is simply not enabled anymore).
 
-### G13. Failures
+#### G13. Failures
 
 SPEC 7.15 settles failure for actions (header `fails` list, built-in
 `NotEnabled` / `NotFound` / `DuplicateKey`, no change on failure). The
@@ -435,7 +505,7 @@ order flow still hits four things:
   same as actions, a `fails` list in the command header, with a `fix` that
   adds missing names (as E0238 already does).
 
-### G14. Sums over owned lines
+#### G14. Sums over owned lines
 
 `Payment.refundsWithinCapture` sums over refunds in some states.
 That is outside linear arithmetic over fields (G3 fragment) unless sums
@@ -448,14 +518,14 @@ it. Direction: allow
 keep running totals as fields maintained by the same action that changes
 an item, so G3 obligations stay linear.
 
-### G15. Derived fields
+#### G15. Derived fields
 
 `StockItem.available`, `Order.total`. Without them every caller recomputes,
 and rules restate the formula. Direction: `name: Type = expr`, pure,
 over the aggregate's own fields and items, never stored, usable in `where`,
 `rule` and queries. Not stored means queries over them need indexes (G16).
 
-### G16. Queries and aggregates
+#### G16. Queries and aggregates
 
 `ordersAwaitingShipment` filters on tags, reads state-carried fields
 (`lifecycle.confirmedAt`, only valid in some states), counts items,
@@ -464,7 +534,7 @@ example adds one concrete need: reading a state-carried field in a query
 must narrow (the `where order.lifecycle is Confirmed` before
 `order.lifecycle.confirmedAt`).
 
-### G17. Deletion, references, anonymization
+#### G17. Deletion, references, anonymization
 
 `Order.purge` would leave `Shipment.order` and `Payment.order` dangling,
 and law keeps orders for years. `Customer.anonymize` must keep the aggregate
@@ -473,7 +543,7 @@ referenced aggregate is refused unless the reference type says otherwise
 (`Option<Order>` cleared, or the referencing aggregate deleted too);
 anonymization is a normal action once G6 and G20 exist.
 
-### G18. Concurrency on hot aggregates
+#### G18. Concurrency on hot aggregates
 
 Two customers reserving the last unit both load the same `StockItem`;
 optimistic concurrency makes one fail with a conflict. That is correct,
@@ -483,7 +553,7 @@ conflict a bounded number of times (safe because commands are
 all-or-nothing, G2, and external calls are outside them, G11); only the
 final failure reaches the caller. Spec it with the TLA+ work (PLAN 5.14).
 
-### G21. State-space size
+#### G21. State-space size
 
 Order: lifecycle 5 x payment 6 x fulfillment 5 = 150 tag states. With
 the capped counts of SPEC 7.14.7 (none, one, many per line tag), 4 line states
@@ -497,20 +567,20 @@ product. Partial-order or symmetry reduction only if measurements demand.
 
 ---
 
-## Low
+### Low
 
-### G19. Generated sequence numbers
+#### G19. Generated sequence numbers
 
 `OrderNumber` "SO-2026-000123" needs a gap-free per-year sequence. A counter
 aggregate is a hot row (G18). Direction: a host-provided sequence effect, or
 accept gaps (RavenDB HiLo identities).
 
-### G20. Literals in `new` and edits
+#### G20. Literals in `new` and edits
 
 `new` must set every field from a parameter, so empty lists, zero counters,
 `false`, empty Money and union constructors need literals. Falls out of G6.
 
-### G22. Constrained values and `unique` on values
+#### G22. Constrained values and `unique` on values
 
 `Sku`, `CountryCode`: a value that is a String with a format. `unique` is
 limited to String, Int and Date (SPEC 5.4), so `sku: Sku unique` is E0211.
@@ -519,7 +589,7 @@ exist if valid), and `unique` on single-field values.
 
 ---
 
-## What held up
+### What held up
 
 - **Actions as the only mutation path.** Every change in the domain has a
   file and a name; the list `Order.*` is the honest answer to "how can an

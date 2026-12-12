@@ -1,0 +1,14 @@
+/// The PSP declines the card. Nothing was taken, so the order can be
+/// cancelled and its stock goes back.
+command paymentDeclined() {
+    let ann := Customer.register("ann@example.com", "Ann", true)
+    let mug := StockItem.create("MUG-01", 0)
+    mug.receive(10)
+    let order := Order.start("A-1010", ann, [OrderLine.create("L1", mug, 4, 1250)])
+    mug.reserve(4)
+    order.place()
+    let payment := Payment.start("P-10", order, 5000, 0, [])
+    payment.decline("insufficient funds")
+    mug.release(4)
+    order.cancel("payment declined")
+}

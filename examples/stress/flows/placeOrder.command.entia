@@ -1,0 +1,16 @@
+/// Ann orders two mugs and a tea. Placing reserves the stock of both lines.
+command placeOrder() {
+    let ann := Customer.register("ann@example.com", "Ann", true)
+    let mug := StockItem.create("MUG-01", 0)
+    mug.receive(10)
+    let tea := StockItem.create("TEA-07", 0)
+    tea.receive(5)
+    let order := Order.start(
+        "A-1001",
+        ann,
+        [OrderLine.create("L1", mug, 2, 1250), OrderLine.create("L2", tea, 1, 899)]
+    )
+    mug.reserve(2)
+    tea.reserve(1)
+    order.place()
+}

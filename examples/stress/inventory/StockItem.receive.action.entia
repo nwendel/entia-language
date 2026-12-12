@@ -1,9 +1,8 @@
-// SPEC 7.15 failure form: `fails` in the header, `fail` inside `if`.
-// GAP G6: `quantity <= 0` is a data condition (E0900 `expression` today), and
-// `onHand + quantity` is an expression in an edit.
 action StockItem.receive(quantity: Int) {
-    if quantity <= 0 {
-        fail InvalidQuantity { quantity := quantity }
+    requires {
+        isActive: status is Active
+        positive: quantity > 0
     }
-    onHand := onHand + quantity
+
+    available := available + quantity
 }

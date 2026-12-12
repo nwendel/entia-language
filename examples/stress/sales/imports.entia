@@ -1,0 +1,24 @@
+import customers {
+    aggregate Customer
+}
+
+import inventory {
+    aggregate StockItem
+}
+
+import payments {
+    aggregate Payment
+}
+
+import shipping {
+    aggregate Shipment
+}
+
+import standard {
+    type Identity
+    type List
+    value Int
+    value String
+    operator "and"(Bool, Bool)
+    operator "implies"(Bool, Bool)
+}

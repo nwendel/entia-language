@@ -647,7 +647,8 @@ have to change in the future". Directions only; no SPEC section yet.
      and nothing is saved.
   3. Rules across deployables (the later saga work): a declared
      reconciliation check that runs afterwards and alerts on drift
-     (example: `examples/stress/inventory/reservationDrift.query.entia`).
+     (example: `reservationDrift.query.entia` of the stress sketch, in the
+     history of `examples/stress` up to 9328f8a).
 - **Data rules** (`reserved <= onHand`): checked locally per action, not
   by state exploration. For each action and each rule of its aggregate
   the compiler proves "rule before, and the action did not fail, implies
@@ -2843,7 +2844,7 @@ Picked by us when building it (told to Niklas, not objected to):
   `not`, `and`, `or`, `implies`. An operator's name is its file name
   (`plus.operator.Money.Money`).
 - A type is written by its name alone (`List` for `List<Money>`).
-- Reserved concepts (§9) are not checked; the stress example names them
+- Reserved concepts (§9) are not checked; the stress sketch named them
   the same way (`Currency.union.entia`).
 - Side effect: `box.function.entia` and `Box.value.entia` no longer
   clash on Windows, where file names ignore case.
@@ -3460,7 +3461,13 @@ syntax Entia should have; `examples/stress/GAPS.md` lists 22 gaps. Decisions
 it asked for are now recorded: G5 (ownership) and the all-or-nothing part
 of G2 in "Commands coordinate across groups", G1 and G3 in "Guarantee
 levels and data rules". The other gaps (G4, G6 to G22) are open design
-work.
+work. On 2026-12-12 the sketch became a program that checks and runs
+(Niklas picked "Make it a real program"): what the language cannot say
+yet was cut, and the top of GAPS.md says what happened to each gap and
+lists the gaps found on the way (G23 to G28: identities that cannot be
+erased, commands with effects and entities, states in commands,
+refinements in commands without effects, functions over entities, entity
+constructors without an import).
 
 Field visibility across groups (moved here 2026-11-30, was a line in
 "Groups, files, browsing"): may an owning group mark fields private so

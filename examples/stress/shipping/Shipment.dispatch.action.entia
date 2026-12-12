@@ -1,3 +1,3 @@
-action Shipment.dispatch(trackingNumber: String, at: Instant) {
-    status: Preparing to Dispatched { trackingNumber := trackingNumber, at := at }
+action Shipment.dispatch() {
+    status: Preparing to Dispatched
 }

@@ -1,6 +1,4 @@
-// GAP G3: partial capture (ship half the order, capture half the money) is
-// normal in e-commerce; here capture is all at once for brevity.
-action Payment.capture(at: Instant) {
-    status: Authorized to Captured { capturedAt := at } // pspReference carries
-    captured := amount
+/// The PSP's reference carries over from `Authorized` (SPEC.md §7.12.3).
+action Payment.capture() {
+    status: Authorized to Captured
 }

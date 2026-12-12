@@ -1,0 +1,8 @@
+command countStock(sku: Identity<StockItem>, counted: Int) {
+    uses {
+        FileDb
+    }
+
+    let item := FileDb.get(sku)
+    item.adjust(counted)
+}

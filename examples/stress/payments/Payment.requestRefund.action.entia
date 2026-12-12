@@ -1,20 +1,12 @@
-// GAP G3: the second `if` is exactly what makes `refundsWithinCapture` hold
-// after the step. A local check (non-failing path + edit implies rule)
-// proves it; the tag checker does not. GAP G14: the sum ranges over owned
-// lines filtered by state, so the obligation is not plain linear
-// arithmetic over fields.
-// The new line starts in Requested (first state, SPEC 7.14.3).
-action Payment.requestRefund(refund: Refund)
-    fails CurrencyMismatch or InvalidAmount or RefundExceedsCapture
-    when status is Captured
-{
-    if refund.amount.currency != captured.currency {
-        fail CurrencyMismatch { left := captured.currency, right := refund.amount.currency }
-    } else if refund.amount.amount <= 0 {
-        fail InvalidAmount { amount := refund.amount }
-    } else if sum(line in refunds where line.status is Requested or Succeeded: line.amount.amount) + refund.amount.amount
-              > captured.amount {
-        fail RefundExceedsCapture { requested := refund.amount, refundable := refundable(this) }
+/// `amount` must be the refund's own amount: an action cannot read a field
+/// of an entity it is given yet (GAPS.md G6), so the caller passes it again as `refundAmount`.
+action Payment.requestRefund(refund: Refund, refundAmount: Int) {
+    requires {
+        isCaptured: status is Captured
+        positive: refundAmount > 0
+        withinCapture: refunded + refundAmount <= amount
     }
+
     refunds.append(refund)
+    refunded := refunded + refundAmount
 }

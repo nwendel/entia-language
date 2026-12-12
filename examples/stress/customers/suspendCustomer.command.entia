@@ -1,0 +1,8 @@
+command suspendCustomer(email: Identity<Customer>, reason: String) {
+    uses {
+        FileDb
+    }
+
+    let customer := FileDb.get(email)
+    customer.suspend(reason)
+}

@@ -1,0 +1,6 @@
+/// A line can be taken out while the order is still being put together.
+deletion OrderLine.drop() {
+    requires {
+        isOpen: status is Open
+    }
+}

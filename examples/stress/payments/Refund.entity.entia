@@ -1,0 +1,7 @@
+/// Money given back from a captured payment, in one or more parts.
+entity Refund {
+    identity refundId: String
+    amount: Int
+    reason: String
+    status: RefundStatus
+}

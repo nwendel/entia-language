@@ -1,7 +1,3 @@
 action Order.recordVoid() {
-    requires {
-        isNotStartedOrReserved: fulfillment is NotStarted or Reserved
-    }
-
-    payment: Authorized to Voided
+    billing: Authorized to Voided
 }

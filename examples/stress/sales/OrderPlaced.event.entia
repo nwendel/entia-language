@@ -1,4 +1,0 @@
-event OrderPlaced {
-    order: Order
-    total: Money
-}

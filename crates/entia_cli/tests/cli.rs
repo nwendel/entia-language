@@ -227,6 +227,41 @@ fn run_prints_the_result_in_member_order() {
     assert_eq!(entia(&["run", &orders]).0, 2);
 }
 
+/// examples/stress has commands with and without effects. A command
+/// without effects runs although the module imports the host functions of
+/// the others (they are never called).
+#[test]
+fn the_stress_example_runs_its_flows() {
+    let stress = example("stress");
+    let (code, out) = entia(&["check", &stress]);
+    assert_eq!(code, 0, "{out}");
+    for flow in [
+        "placeOrder",
+        "happyPath",
+        "cancelPlaced",
+        "cancelAuthorized",
+        "refundInParts",
+        "lostParcel",
+        "paymentDeclined",
+    ] {
+        let (code, out) = entia(&["run", &stress, flow, "--compact"]);
+        assert_eq!(code, 0, "{flow}: {out}");
+    }
+    for (flow, rule) in [
+        ("outOfStock", "enough"),
+        ("cancelPaid", "holdsNoMoney"),
+        ("shipUnpaid", "isPaid"),
+        ("refundTooMuch", "withinCapture"),
+    ] {
+        let (code, out) = entia(&["run", &stress, flow, "--compact"]);
+        assert_eq!(code, 1, "{flow}: {out}");
+        assert!(
+            out.contains(&format!("{{\"rule\":\"{rule}\"}}")),
+            "{flow}: {out}"
+        );
+    }
+}
+
 #[test]
 fn run_refuses_a_rejected_program() {
     let dir = scratch("run-rejected");

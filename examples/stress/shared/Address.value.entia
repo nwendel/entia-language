@@ -1,7 +1,0 @@
-value Address {
-    name: String
-    street: String
-    postalCode: String
-    city: String
-    country: CountryCode
-}

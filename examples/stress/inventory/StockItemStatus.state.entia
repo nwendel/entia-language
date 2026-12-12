@@ -2,7 +2,6 @@ state StockItemStatus {
     start Active {
     }
     Discontinued {
-        since: Date
     }
 
     transitions {

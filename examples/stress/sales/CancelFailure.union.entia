@@ -1,8 +1,0 @@
-union CancelFailure {
-    // GAP G13: `load` and `lines[key]` both fail with a NotFound, with
-    // different payloads; built-in failures need one declared shape.
-    NotFound {}
-    AlreadyPaid {}
-    InvalidQuantity { quantity: Int }
-    NotEnabled {} // built-in (7.15.1)
-}

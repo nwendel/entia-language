@@ -1,7 +1,0 @@
-function refundable(payment: Payment) -> Money {
-    return Money {
-        amount := payment.captured.amount
-            - sum(refund in payment.refunds where refund.status is Requested or Succeeded: refund.amount.amount)
-        currency := payment.captured.currency
-    }
-}

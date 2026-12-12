@@ -1,0 +1,17 @@
+/// More back than was captured: `requestRefund` is not enabled
+/// (`withinCapture`).
+command refundTooMuch() {
+    let ann := Customer.register("ann@example.com", "Ann", true)
+    let mug := StockItem.create("MUG-01", 0)
+    mug.receive(10)
+    let order := Order.start("A-1008", ann, [OrderLine.create("L1", mug, 1, 1250)])
+    mug.reserve(1)
+    order.place()
+    let payment := Payment.start("P-8", order, 1250, 0, [])
+    payment.authorize("psp-83")
+    order.recordAuthorization(payment)
+    payment.capture()
+    order.recordCapture()
+    payment.requestRefund(Refund.request("R1", 1000, "late delivery"), 1000)
+    payment.requestRefund(Refund.request("R2", 1000, "late delivery, again"), 1000)
+}

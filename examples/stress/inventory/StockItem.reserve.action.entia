@@ -1,21 +1,11 @@
-// The action that the whole order flow leans on.
-// GAP G3: proving `reservedWithinStock` after this action needs the
-// non-failing path condition plus linear arithmetic:
-//   reserved <= onHand and quantity <= onHand - reserved  implies  reserved + quantity <= onHand.
-// That is a local proof obligation, not something the state-graph BFS sees.
-// GAP G13: `OutOfStock` is only known by trying (SPEC 7.15.1). The client
-// cannot grey out "Buy" for an empty shelf from the action's contract.
+/// The action the whole order flow leans on.
 action StockItem.reserve(quantity: Int) {
     requires {
         isActive: status is Active
+        positive: quantity > 0
+        enough: quantity <= available
     }
 
-    if quantity <= 0 {
-        fail InvalidQuantity { quantity := quantity }
-    } else if available < quantity {
-        // GAP G6: payload values are parameters only (7.15.2); `available`
-        // and `sku` are fields.
-        fail OutOfStock { sku := sku, requested := quantity, available := available }
-    }
+    available := available - quantity
     reserved := reserved + quantity
 }

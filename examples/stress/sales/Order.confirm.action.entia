@@ -1,7 +1,0 @@
-action Order.confirm(at: Instant) {
-    requires {
-        allowed: payment is Authorized and fulfillment is Reserved
-    }
-
-    lifecycle: Placed to Confirmed { confirmedAt := at }
-}

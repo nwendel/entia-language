@@ -1,0 +1,10 @@
+command registerCustomer(email: Identity<Customer>, name: String) {
+    uses {
+        Console
+        FileDb
+    }
+
+    let customer := Customer.register(email, name, false)
+    FileDb.insert(customer)
+    defer Console.write("registered {name}")
+}

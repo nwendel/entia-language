@@ -1,27 +1,19 @@
+/// A payment through the payment service provider (PSP). In the sketch the
+/// PSP talked to the program through a job and a webhook; here commands
+/// stand in for those calls (GAPS.md G11).
 aggregate Payment {
+    identity reference: String
     order: Order
-    amount: Money
-    method: PaymentMethod
-    unique idempotencyKey: String // GAP G11: the PSP retries; so do we
-    captured: Money
-    refunded: Money
-
-    refunds: List<Refund> // owned lines (SPEC 7.14)
-
+    amount: Int
+    refunded: Int
+    refunds: List<Refund>
     status: PaymentStatus
 
     invariants {
-        refundsOnlyWhenCaptured: any refunds.status is Requested or Succeeded or Failed implies status is Captured
-    }
-
-    // GAP G3 + G9 + G14: the money rules. Comparisons of Money need a
-    // currency check; the sums range over owned items filtered by state.
-    rule captureWithinAuthorized { captured.amount <= amount.amount }
-    rule refundsWithinCapture {
-        sum(refund in refunds where refund.status is Requested or Succeeded: refund.amount.amount)
-            <= captured.amount
-    }
-    rule refundedIsSucceededSum {
-        refunded.amount == sum(refund in refunds where refund.status is Succeeded: refund.amount.amount)
+        // The sketch said `Requested` too. A constructor cannot start the list
+        // empty (it takes `refunds` as a parameter, GAPS.md G20), so a new
+        // payment may come with requested refunds; only answered ones are
+        // proved to belong to a captured payment.
+        answeredOnlyWhenCaptured: any refunds.status is Succeeded or Failed implies status is Captured
     }
 }

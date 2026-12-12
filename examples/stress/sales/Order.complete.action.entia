@@ -1,7 +1,7 @@
-action Order.complete(at: Instant) {
+action Order.complete() {
     requires {
         isDelivered: fulfillment is Delivered
     }
 
-    lifecycle: Confirmed to Completed { completedAt := at }
+    lifecycle: Placed to Completed
 }

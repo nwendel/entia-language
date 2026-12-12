@@ -1,40 +1,23 @@
+/// An order with its own lines. The payment and the shipment are their own
+/// aggregates; the order keeps what it needs to know about them in its
+/// `billing` and `fulfillment` states, which the commands keep in step
+/// (GAPS.md G1).
 aggregate Order {
-    unique number: OrderNumber // GAP G19: generated sequence; G22: unique on a value
+    identity number: String
     customer: Customer
-    currency: Currency
-    shippingAddress: Address
-    vatRate: Decimal
-
-    // Owned lines with their own state (SPEC 7.14, decided, E5).
     lines: List<OrderLine>
-    // GAP G15: derived, recomputed on read.
-    total: Money := sumMoney(lines.map(line -> lineTotal(line.quantity, line.unitPrice, vatRate)), currency)
-
     lifecycle: OrderLifecycle
-    // GAP G1: this dimension MIRRORS payments.Payment.status. The two are
-    // kept in step by events (G5); nothing relates them in a proof.
-    payment: OrderPayment
-    // GAP G4: this dimension is a SUMMARY of the line states. Keeping it as
-    // an independent dimension invites drift and spurious counterexamples;
-    // see Order.shipLines.
+    billing: OrderBilling
     fulfillment: OrderFulfillment
 
-    // Tag invariants: what E2/E3 prove today.
     invariants {
-        draftIsUntouched: lifecycle is Draft implies payment is Unpaid and fulfillment is NotStarted
-        noShippingUnpaid: fulfillment is PartiallyShipped or Shipped or Delivered implies payment is Captured or PartiallyRefunded or Refunded
+        draftIsUntouched: lifecycle is Draft implies billing is Unpaid and fulfillment is NotStarted
+        noShippingUnpaid: fulfillment is Shipped or Delivered implies billing is Paid
         cancelledShipsNothing: lifecycle is Cancelled implies fulfillment is NotStarted
-        cancelledHoldsNoMoney: lifecycle is Cancelled implies payment is Unpaid or Voided or Refunded
+        cancelledHoldsNoMoney: lifecycle is Cancelled implies billing is Unpaid or Voided
         completedIsDelivered: lifecycle is Completed implies fulfillment is Delivered
-        // Quantifiers over line states (SPEC 7.14.5, capped counts).
         shippedMeansNoOpenLines: fulfillment is Shipped or Delivered implies no lines.status is Open or Reserved
         cancelledReleasesLines: lifecycle is Cancelled implies no lines.status is Reserved
-        placedHasLines: lifecycle is Placed or Confirmed implies any lines.status is Reserved or Shipped
+        placedHoldsStock: lifecycle is Placed and fulfillment is NotStarted implies no lines.status is Open or Shipped
     }
-
-    // GAP G3: data rules over fields of lines. 7.14.5 quantifiers read tags
-    // only; these need expressions (G6) and are not provable by the tag
-    // checker.
-    rule positiveQuantities { all line in lines: line.quantity > 0 }
-    rule oneCurrency { all line in lines: line.unitPrice.currency == currency }
 }

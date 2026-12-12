@@ -1,5 +1,0 @@
-union PaymentMethod {
-    Card { lastFour: String, brand: String }
-    Invoice { dueDays: Int }
-    Swish { phone: String }
-}

@@ -1,9 +1,0 @@
-// A line type (SPEC 7.14.1) owned by Payment: each refund has its own
-// lifecycle at the payment service provider.
-value Refund {
-    identity refundId: String
-    amount: Money
-    reason: String
-    requestedBy: User
-    status: RefundStatus
-}

@@ -1,8 +1,7 @@
+/// Someone who buys. Orders refer to a customer by its email.
 aggregate Customer {
-    unique email: String
+    identity email: String
     name: String
-    addresses: List<Address>
     marketingConsent: Bool
-
     status: CustomerStatus
 }

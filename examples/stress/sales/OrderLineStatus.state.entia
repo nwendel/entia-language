@@ -4,13 +4,13 @@ state OrderLineStatus {
     Reserved {
     }
     Shipped {
-        shipment: Shipment
     }
     Cancelled {
     }
 
     transitions {
-        Open to Reserved
         Open or Reserved to Cancelled
+        Open to Reserved
+        Reserved to Shipped
     }
 }

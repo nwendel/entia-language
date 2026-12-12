@@ -1,0 +1,17 @@
+/// The money is only authorized, not taken: the payment is voided first,
+/// then the order can be cancelled.
+command cancelAuthorized() {
+    let ann := Customer.register("ann@example.com", "Ann", true)
+    let mug := StockItem.create("MUG-01", 0)
+    mug.receive(10)
+    let order := Order.start("A-1004", ann, [OrderLine.create("L1", mug, 1, 1250)])
+    mug.reserve(1)
+    order.place()
+    let payment := Payment.start("P-4", order, 1250, 0, [])
+    payment.authorize("psp-80")
+    order.recordAuthorization(payment)
+    payment.void()
+    order.recordVoid()
+    mug.release(1)
+    order.cancel("found it cheaper")
+}

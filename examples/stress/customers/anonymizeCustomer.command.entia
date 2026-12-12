@@ -1,0 +1,8 @@
+command anonymizeCustomer(email: Identity<Customer>) {
+    uses {
+        FileDb
+    }
+
+    let customer := FileDb.get(email)
+    customer.anonymize()
+}

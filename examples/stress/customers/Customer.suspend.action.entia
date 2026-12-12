@@ -1,3 +1,5 @@
-action Customer.suspend(reason: String, at: Instant) {
-    status: Active to Suspended { reason := reason, since := at }
+action Customer.suspend(reason: String) {
+    status: Active to Suspended {
+        reason := reason
+    }
 }

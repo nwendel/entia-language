@@ -1,3 +1,9 @@
-action Payment.authorize(pspReference: String, expiresAt: Instant) {
-    status: Pending to Authorized { pspReference := pspReference, expiresAt := expiresAt }
+action Payment.authorize(pspReference: String) {
+    requires {
+        positive: amount > 0
+    }
+
+    status: Pending to Authorized {
+        pspReference := pspReference
+    }
 }

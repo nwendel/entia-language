@@ -1,23 +1,14 @@
-/// Stock of one SKU in one warehouse. Reservations are counted here; which
-/// order holds which reservation lives on the order lines (another group).
+/// Stock of one SKU. Reservations are counted here; which order holds
+/// which reservation lives on the order lines.
+///
+/// The sketch kept `onHand` and `reserved` with the rule
+/// `reserved <= onHand`. An aggregate cannot state a rule on its data yet
+/// (GAPS.md G3), so the fields are chosen to make that rule unbreakable:
+/// what is on the shelf is `available + reserved`, and every action's
+/// `requires` keeps both at zero or above.
 aggregate StockItem {
-    unique sku: Sku // GAP G22: E0211 today, unique on a value type
-    warehouse: Warehouse
-    onHand: Int
+    identity sku: String
+    available: Int
     reserved: Int
-    // GAP G15: a derived field, never stored, never edited by an action.
-    available: Int := onHand - reserved
-
     status: StockItemStatus
-
-    // GAP G3: data rules. The tag-only model checker cannot see these. They
-    // must be preserved by every action (see StockItem.reserve / .adjust).
-    rule nonNegative { onHand >= 0 and reserved >= 0 }
-    rule reservedWithinStock { reserved <= onHand }
-
-    // GAP G1: the rule that actually matters is cross-aggregate and cannot be
-    // stated on this aggregate at all:
-    //   reserved == sum of quantity over every order line with this sku
-    //               whose status is Reserved
-    // See inventory/reservationDrift.entia for what replaces it.
 }

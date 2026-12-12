@@ -1,10 +1,10 @@
-constructor Order.start(customer: Customer, number: OrderNumber, currency: Currency, address: Address, vatRate: Decimal) {
+constructor Order.start(number: Identity<Order>, customer: Customer, lines: List<OrderLine>) {
     return Order {
         number := number
         customer := customer
-        currency := currency
-        shippingAddress := address
-        vatRate := vatRate
-        lines := [] // GAP G20
+        lines := lines
+        lifecycle: Draft
+        billing: Unpaid
+        fulfillment: NotStarted
     }
 }

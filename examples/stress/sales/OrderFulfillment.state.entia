@@ -1,19 +1,15 @@
 state OrderFulfillment {
     start NotStarted {
     }
-    Reserved {
-    }
-    PartiallyShipped {
-    }
     Shipped {
+        shipment: Shipment
     }
     Delivered {
-        deliveredAt: Instant
+        shipment: Shipment
     }
 
     transitions {
+        NotStarted to Shipped
         Shipped to Delivered
-        NotStarted to Reserved
-        NotStarted or Reserved to NotStarted
     }
 }

@@ -1,13 +1,9 @@
-// Stocktake: someone counted the shelf. GAP G3: this records a FACT. If the
-// count is below `reserved`, refusing the action does not make the goods
-// reappear; the real system must accept it and the rule `reservedWithinStock`
-// is then false. Rules over physical reality need an "oversold" state, not
-// a failure. Written here the naive way, which is wrong:
-action StockItem.adjust(counted: Int, reason: String) {
-    if counted < 0 {
-        fail InvalidQuantity { quantity := counted }
-    } else if counted < reserved {
-        fail StockBelowReserved { counted := counted, reserved := reserved }
+/// A stock count found `counted` pieces on the shelf. The reserved ones
+/// must be among them.
+action StockItem.adjust(counted: Int) {
+    requires {
+        coversReserved: counted >= reserved
     }
-    onHand := counted
+
+    available := counted - reserved
 }

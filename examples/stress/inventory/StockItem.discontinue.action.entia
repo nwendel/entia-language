@@ -1,6 +1,7 @@
-action StockItem.discontinue(since: Date) {
-    if reserved > 0 {
-        fail StillReserved { reserved := reserved }
+action StockItem.discontinue() {
+    requires {
+        nothingReserved: reserved = 0
     }
-    status: Active to Discontinued { since := since }
+
+    status: Active to Discontinued
 }

@@ -1,14 +1,7 @@
-// GAP G17: erasing personal data means writing literals and derived values
-// into fields (`email` stays unique, so it gets a generated placeholder).
-// Today a field edit can only copy a parameter (SPEC 7.12.2).
-action Customer.anonymize(at: Instant) {
-    requires {
-        isActiveOrSuspended: status is Active or Suspended
-    }
-
-    status: Active or Suspended to Anonymized { at := at }
-    email := concat("erased-", toString(id), "@invalid")
-    name := ""
-    addresses := []
+/// Erases what identifies the person. The email stays: it is the identity
+/// (GAPS.md G23).
+action Customer.anonymize() {
+    status: Active or Suspended to Anonymized
+    name := "erased"
     marketingConsent := false
 }

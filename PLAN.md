@@ -543,9 +543,10 @@ yet; one milestone each:
       in the Lean executor); SPEC §7.28, §7.33 and §12 rewritten in place;
       a let as a reference in a command without effects is back
       (`E0240`/`E0244`/`E0226` for references, CONTEXT "I8 leftovers").
-- [ ] `examples/stress` is in old syntax (never valid Entia: a sketch of
-      the language we want, GAPS.md); what to do with it is Niklas's
-      call.
+- [x] `examples/stress` is a real program (2026-12-12, Niklas picked
+      "Make it a real program"): the order flow in today's Entia, checks
+      and runs; what the language lacks is cut and listed in GAPS.md
+      (status of G1-G22, new gaps G23-G28).
 - [ ] Open, noted with Niklas 2026-12-11: `Identity<Item>` and
       `Unidentified<Item>` are filled in by the compiler (accepted magic);
       the language may need a general way to say "the identity of `Item`"

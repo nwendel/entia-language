@@ -1,7 +1,3 @@
 action Order.recordCapture() {
-    requires {
-        isConfirmed: lifecycle is Confirmed
-    }
-
-    payment: Authorized to Captured
+    billing: Authorized to Paid
 }

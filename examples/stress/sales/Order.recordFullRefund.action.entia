@@ -1,3 +1,0 @@
-action Order.recordFullRefund() {
-    payment: Captured or PartiallyRefunded to Refunded
-}

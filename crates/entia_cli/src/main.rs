@@ -392,13 +392,17 @@ fn run_run(
 /// Runs an exported command of a module in Wasmtime and returns the JSON
 /// it leaves in memory (SPEC.md §12.5).
 fn execute(module: &[u8], command: &str, trace: bool) -> wasmtime::Result<String> {
-    use wasmtime::{Config, Engine, Instance, Module, Store};
+    use wasmtime::{Config, Engine, Linker, Module, Store};
     let mut config = Config::new();
     config.wasm_gc(true).wasm_function_references(true);
     let engine = Engine::new(&config)?;
     let module = Module::new(&engine, module)?;
     let mut store = Store::new(&engine, ());
-    let instance = Instance::new(&mut store, &module, &[])?;
+    // A program that also has commands with effects imports their host
+    // functions; a command without effects never calls them.
+    let mut linker = Linker::new(&engine);
+    linker.define_unknown_imports_as_traps(&module)?;
+    let instance = linker.instantiate(&mut store, &module)?;
     let run = instance.get_typed_func::<i32, i32>(&mut store, command)?;
     let length = run.call(&mut store, i32::from(trace))? as usize;
     let memory = instance

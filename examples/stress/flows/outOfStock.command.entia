@@ -1,0 +1,10 @@
+/// Twelve mugs when ten are on the shelf: `reserve` is not enabled
+/// (`enough`), the command fails and keeps nothing.
+command outOfStock() {
+    let ann := Customer.register("ann@example.com", "Ann", true)
+    let mug := StockItem.create("MUG-01", 0)
+    mug.receive(10)
+    let order := Order.start("A-1002", ann, [OrderLine.create("L1", mug, 12, 1250)])
+    mug.reserve(12)
+    order.place()
+}
