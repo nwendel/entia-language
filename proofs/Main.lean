@@ -263,7 +263,7 @@ partial def estmt (n : Nat) (j : Json) : Except String EStmt :=
 /-- A member of an action's body as the checker sees it: a `let` does
 nothing, and of an `if` on data only the first branch is kept (the run
 works values out with `dstmt`, `Entia.Run.prepare`). -/
-partial def rstmt (n : Nat) (j : Json) : Except String RStmt :=
+partial def rstmt (n : Nat) (j : Json) (both : Bool := false) : Except String RStmt :=
   let two (k a b : String) (make : Nat → Nat → RStmt) : Except String RStmt := do
     let o ← field j k
     return make (← nat (← field o a)) (← nat (← field o b))
@@ -300,14 +300,16 @@ partial def rstmt (n : Nat) (j : Json) : Except String RStmt :=
     return .forEach (← nat (← field f "list")) (← (← arr (← field f "body")).mapM (estmt n))) <|>
   (do
     let i ← field j "if"
-    return .ite (← lexpr (← field i "cond")) (← (← arr (← field i "then")).mapM (rstmt n))
-      (← (← arr (← field i "else")).mapM (rstmt n))) <|>
+    return .ite (← lexpr (← field i "cond")) (← (← arr (← field i "then")).mapM (rstmt n · both))
+      (← (← arr (← field i "else")).mapM (rstmt n · both))) <|>
   (do
     let _ ← field j "let"
     return .ite (.lit true) [] []) <|>
   (do
     let i ← field j "ifData"
-    return .ite (.lit true) (← (← arr (← field i "then")).mapM (rstmt n)) []) <|>
+    -- For the levels (`both`), each branch is a way through the action.
+    let els ← if both then do (← arr (← field i "else")).mapM (rstmt n · both) else pure []
+    return .ite (.lit true) (← (← arr (← field i "then")).mapM (rstmt n · both)) els) <|>
   (do
     let f ← field j "fail"
     return .fail (← str (← field f "name")) (← payload (← field f "payload"))) <|>
@@ -368,7 +370,7 @@ partial def rentity (entities : List Shape) (name : Core.Name) : Except String R
     return { name, key := e.key, dims := e.dims, starts := e.starts, lists }
   | none => throw s!"unknown entity {name}"
 
-def input (j : Json) : Except String Input := do
+def input (j : Json) (both : Bool := false) : Except String Input := do
   let values ← (← arr (← field j "values")).mapM (shape · false false)
   let entities ← (← arr (← field j "entities")).mapM (shape · true true)
   let raw ← arr (← field j "aggregates")
@@ -393,7 +395,7 @@ def input (j : Json) : Except String Input := do
                     | .ok a => a
                     | .error _ => ""),
                 body := ← (← arr (← field x "body")).mapM
-                  (rstmt (← arr (← field x "params")).length) } : RAction)
+                  (rstmt (← arr (← field x "params")).length · both) } : RAction)
     return ({ name := sh.name, dims := sh.dims, lists, creates, actions } : RAggregate)
   let createParams ← raw.mapM fun a => do (← arr (← field a "creates")).mapM paramTypes
   let actionParams ← raw.mapM fun a => do (← arr (← field a "actions")).mapM paramTypes
@@ -1078,5 +1080,22 @@ def main (args : List String) : IO UInt32 := do
     IO.eprintln s!"entia-ref: {msg}"
     return 2
   | .ok aggregates =>
-    IO.println (Json.arr (aggregates.map Entia.Ref.result).toArray).compress
-    return 0
+    -- The levels as the front end built them must have every step the run
+    -- form says an action can make on one entity (`Entia.Run.covers`,
+    -- PLAN.md E7c).
+    match Json.parse input >>= fun j => do
+        match j.getObjVal? "run", j.getObjVal? "levels" with
+        | .ok run, .ok ls =>
+          let inp ← Entia.Ref.Run.input run true
+          let levels ← (← Entia.Ref.arr ls).mapM Entia.Ref.aggregate
+          return levels.filter fun lvl => !Entia.Run.covers lvl.name inp.aggregates lvl
+        | _, _ => return [] with
+    | .error msg =>
+      IO.eprintln s!"entia-ref: {msg}"
+      return 2
+    | .ok (_ :: _ ) =>
+      IO.eprintln "entia-ref: audit: a level misses a step an action can make on one entity"
+      return 3
+    | .ok [] =>
+      IO.println (Json.arr (aggregates.map Entia.Ref.result).toArray).compress
+      return 0

@@ -979,7 +979,14 @@ fn check(dir: &Path, model_checker: &ModelChecker) -> Result<Report, String> {
                 .chain(&elaborated.program.levels)
                 .map(entia_check::model::check_aggregate)
                 .collect(),
-            ModelChecker::External(command) => external_model_check(command, &elaborated.program)?,
+            ModelChecker::External(command) => {
+                // With levels, the run form goes along: the reference
+                // checks that each level has every step an action can make
+                // on one entity (SPEC.md §7.14.10, PLAN.md E7c).
+                let run = (!elaborated.program.levels.is_empty())
+                    .then(|| front.with_files(entia_check::run::elaborate));
+                external_model_check(command, &elaborated.program, run.as_ref())?
+            }
         };
         front
             .diagnostics
@@ -1018,6 +1025,7 @@ fn prove(program: &entia_check::run::Program) -> Result<Vec<Diagnostic>, String>
 fn external_model_check(
     command: &[String],
     program: &entia_check::core::Program,
+    run: Option<&entia_check::run::Program>,
 ) -> Result<Vec<entia_check::model::AggregateResult>, String> {
     use std::io::Write;
     use std::process::{Command, Stdio};
@@ -1028,7 +1036,14 @@ fn external_model_check(
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|e| format!("cannot run model checker `{}`: {e}", command[0]))?;
-    let input = serde_json::to_vec(program).expect("Core IR serializes");
+    let mut input = serde_json::to_value(program).expect("Core IR serializes");
+    if let (Some(run), Some(object)) = (run, input.as_object_mut()) {
+        object.insert(
+            "run".to_string(),
+            serde_json::to_value(run).expect("the run form serializes"),
+        );
+    }
+    let input = serde_json::to_vec(&input).expect("JSON serializes");
     if let Err(e) = child.stdin.take().expect("piped stdin").write_all(&input) {
         let _ = child.kill();
         let _ = child.wait();

@@ -10,6 +10,8 @@ import Entia.Core.Expr
 import Entia.Core.Tags
 import Entia.Core.Lowering
 import Entia.Core.RunProofs
+import Entia.Core.Levels
+import Entia.Core.LevelSound
 import Entia.Text.Trim
 import Entia.Text.Int
 import Entia.Core.Effects
