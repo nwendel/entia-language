@@ -1,0 +1,1 @@
+constant Money.pong: Int := Money.ping

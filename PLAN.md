@@ -913,6 +913,19 @@ uniqueness, then shared state together with effect implementations.
         equals their `standard` definitions (SPEC §7.7,
         `Quantifiers.lean`, audited per instance).
   - [ ] Lambdas with several tests of states (Core `Each`).
+- [x] N1 Constants (SPEC §7.42, thread "Design and build constants";
+      Niklas 2026-12-12: only on a type, values are constant expressions
+      proved and worked out at build, "like comp time ... but without
+      the keyword"): `constant Int.zero: Int := 0` in
+      `Int.zero.constant.entia`, used as `Int.zero`, imported as
+      `constant Int.zero`; shapes ask for `constant Item.zero: Item`;
+      `standard` has `Int.zero`, `Decimal.zero` and the shape `Addable`.
+      A constant is a function without parameters; `entia check` proves
+      the constants, runs each once in Wasmtime, puts the value in its
+      body, then proves the rest with the values. Open: the step that
+      puts the value in the body is tested (conformance, both
+      executors run the folded form), not proved in Lean; private
+      constants; constants of `List<Int>`.
 - [ ] Uniqueness (`unique`, dropped from A1 2026-12-11): needs its own
       design discussion first.
 - [ ] Shared state (e.g. an effect's own data such as an id counter) and

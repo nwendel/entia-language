@@ -50,6 +50,12 @@ pub enum SyntaxKind {
     /// `operator "<"(a: Item, b: Item): Bool` or `function name(of: Item):
     /// Type` in a shape (SPEC.md §7.24.1).
     ShapeSignature,
+    /// `constant Item.zero: Item` in a shape (SPEC.md §7.42.5).
+    ShapeConstant,
+    /// `constant Int.zero: Int := 0` (SPEC.md §7.42).
+    ConstantDecl,
+    /// `Int.zero`: a constant of a type (SPEC.md §7.42.3).
+    ConstantExpr,
     AggregateDecl,
     EntityDecl,
     /// A declaration of a reserved kind (SPEC.md §9).
@@ -264,7 +270,7 @@ pub enum SyntaxKind {
     Error,
 }
 
-const ALL: [SyntaxKind; 147] = {
+const ALL: [SyntaxKind; 150] = {
     use SyntaxKind::*;
     [
         Whitespace,
@@ -305,6 +311,9 @@ const ALL: [SyntaxKind; 147] = {
         ValueDecl,
         ShapeDecl,
         ShapeSignature,
+        ShapeConstant,
+        ConstantDecl,
+        ConstantExpr,
         AggregateDecl,
         EntityDecl,
         UnsupportedDecl,

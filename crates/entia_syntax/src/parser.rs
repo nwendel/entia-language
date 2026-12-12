@@ -827,6 +827,7 @@ impl Parser<'_> {
                 TokenKind::LowerName if t.text == "type" => Some("type"),
                 TokenKind::LowerName if t.text == "operator" => Some("operator"),
                 TokenKind::LowerName if t.text == "effect" => Some("effect"),
+                TokenKind::LowerName if t.text == "constant" => Some("constant"),
                 _ => None,
             },
             None => None,
@@ -839,6 +840,12 @@ impl Parser<'_> {
         let named = match concept {
             "function" => self.expect_name(NameClass::Lower),
             "operator" => self.expect(TokenKind::String, "an operator in quotes, as in `\"+\"`"),
+            // `constant Int.zero` (SPEC.md §7.42.4).
+            "constant" => {
+                self.expect_name(NameClass::Upper)
+                    && self.expect(TokenKind::Dot, "`.` and the name of the constant")
+                    && self.expect_name(NameClass::Lower)
+            }
             _ => self.expect_name(NameClass::Upper),
         };
         if named && !matches!(concept, "function" | "operator") && self.at(TokenKind::LeftParen) {
@@ -984,6 +991,13 @@ impl Parser<'_> {
                 self.command_decl()
             }
             Some(TokenKind::Keyword(Keyword::Function)) => self.function_decl(),
+            // `constant` is a word with this meaning only here, before
+            // `Type.name` (SPEC.md §7.42).
+            Some(TokenKind::LowerName)
+                if self.at_marker("constant") && self.nth_kind(1) == Some(TokenKind::UpperName) =>
+            {
+                self.constant_decl()
+            }
             // `operator` is a word with this meaning only here, before the
             // quoted operator (SPEC.md §7.20).
             Some(TokenKind::LowerName)
@@ -1553,6 +1567,36 @@ impl Parser<'_> {
     /// `function name(params): Type { lets, result }` (SPEC.md §7.17). The
     /// header is one error unit, like an action's: a syntax error in it
     /// wraps it in an `Error` node, which drops the function.
+    /// `constant Type.name: Type := expression` (SPEC.md §7.42.1).
+    fn constant_decl(&mut self) {
+        self.start_node(SyntaxKind::ConstantDecl);
+        self.begin();
+        self.start_node(SyntaxKind::Marker);
+        self.bump(); // constant
+        self.finish_node();
+        self.expect_name(NameClass::Upper);
+        self.expect(
+            TokenKind::Dot,
+            "`.` and the name of the constant, as in `Int.zero`",
+        );
+        self.expect_name(NameClass::Lower);
+        self.expect(TokenKind::Colon, "`:` and the type of the constant");
+        type_ref(self);
+        if self.expect(TokenKind::ColonEquals, "`:=` and the value of the constant") {
+            value_expr(self);
+        }
+        let failed = self.failed();
+        self.end();
+        if failed {
+            self.start_node(SyntaxKind::Error);
+            while self.peek().is_some() {
+                self.bump();
+            }
+            self.finish_node();
+        }
+        self.finish_node();
+    }
+
     fn function_decl(&mut self) {
         self.start_node(SyntaxKind::FunctionDecl);
         let header = self.checkpoint();
@@ -1714,6 +1758,21 @@ fn shape_member(p: &mut Parser<'_>) -> SyntaxKind {
             shape_signature(p)
         }
         Some(TokenKind::Keyword(Keyword::Function)) => shape_signature(p),
+        // `constant Item.zero: Item` (SPEC.md §7.42.5).
+        Some(TokenKind::LowerName)
+            if p.at_marker("constant") && p.nth_kind(1) == Some(TokenKind::UpperName) =>
+        {
+            p.bump(); // constant
+            p.expect_name(NameClass::Upper);
+            p.expect(TokenKind::Dot, "`.` and the name of the constant");
+            p.expect_name(NameClass::Lower);
+            p.expect(TokenKind::Colon, "`:` and the type of the constant");
+            type_ref(p);
+            if !p.failed() && p.at(TokenKind::ColonEquals) {
+                p.error_unexpected("the end of the line: what a shape asks for has no value");
+            }
+            SyntaxKind::ShapeConstant
+        }
         Some(k) if is_name(k) => field(p),
         Some(k) if is_unsupported_member(k) => unsupported_member(p),
         _ => {
@@ -3225,6 +3284,18 @@ fn primary(p: &mut Parser<'_>) {
         // (SPEC.md §7.23.2).
         Some(TokenKind::LowerName | TokenKind::Keyword(Keyword::Value)) => {
             p.start_node(SyntaxKind::NameExpr);
+            p.bump();
+            p.finish_node();
+        }
+        // `Type.name`, a constant (SPEC.md §7.42.3).
+        Some(TokenKind::UpperName)
+            if p.nth_kind(1) == Some(TokenKind::Dot)
+                && p.nth_kind(2) == Some(TokenKind::LowerName)
+                && p.nth_kind(3) != Some(TokenKind::LeftParen) =>
+        {
+            p.start_node(SyntaxKind::ConstantExpr);
+            p.bump();
+            p.bump();
             p.bump();
             p.finish_node();
         }

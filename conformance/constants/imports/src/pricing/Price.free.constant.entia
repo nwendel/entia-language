@@ -1,0 +1,3 @@
+constant Price.free: Price := Price {
+    cents := 0
+}

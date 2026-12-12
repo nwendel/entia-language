@@ -2242,6 +2242,34 @@ entities stay in `List`; the checker of states and the proofs must know
 what `all` / `any` / `count` mean, which is to be proved equal to the
 `standard` text in Lean (the other thread's proposal), not only tested.
 
+### Constants (decided and built 2026-12-12, N1; SPEC §7.42)
+
+Thread "Design and build constants". Origin: a generic `sum` over a
+shape with `+` needs a zero for an empty list; Niklas found `function
+zero(): Item` wrong: "looks more like a constant".
+
+- **Constants belong to a type, always** (Niklas picked "only on a
+  type" over free-standing constants and over both):
+  `constant Int.zero: Int := 0`, `constant Order.maxLines: Int := 50`.
+  Used as `Int.zero`. File `Int.zero.constant.entia`.
+- **Values are expressions, but only constant ones, proved at build**
+  (Niklas: "Constants should support expressions but only constant
+  expressions proven at Build"). A list constant with a sum constant
+  over it works.
+- **Worked out at build by running Entia** (Niklas: "running Entia code
+  at compile is fine", "like comp time in some language but without the
+  keyword"). The proofs then know each constant's value exactly.
+- My picks, told to Niklas: any type the file sees may get constants (a
+  program may add `Int.secondsPerDay`), so each constant has its own
+  import entry `constant Int.zero`, not brought along with the type; a
+  constant that uses itself is an error; shapes ask for
+  `constant Item.zero: Item`.
+- Mechanics (mine): a constant is a function without parameters named
+  `Int.zero` (so `entia run . Int.zero` works); `entia check` proves the
+  constants first, runs each in Wasmtime, replaces its body with the
+  literal, and proves the rest. Not magic for particular names: `Int.zero`,
+  `Decimal.zero` and `Addable` are plain Entia files of `standard`.
+
 ## Permissions and identity
 
 - Permission-based, never role-based in code. Permissions are declarations

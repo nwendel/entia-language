@@ -1,0 +1,5 @@
+shape Starts<Item: Type> {
+    constant Item.first: Item
+    constant Item.first: Item
+    constant Weight.first: Item
+}

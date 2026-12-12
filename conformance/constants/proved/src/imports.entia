@@ -1,0 +1,6 @@
+import standard {
+    type List
+    value Int
+    function sum(List, function)
+    operator "<="(Int, Int)
+}

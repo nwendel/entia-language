@@ -1,0 +1,11 @@
+{
+  "milestone": "N1",
+  "spec": [
+    "7.42.6"
+  ],
+  "description": "The proofs know the value of every constant: a sum over a constant list is 35, so a rule `<= 35` holds and a rule `<= 34` does not.",
+  "verdict": "rejected",
+  "diagnostics": [
+    { "code": "E0310", "file": "broken.function.entia", "line": 2, "column": 12 }
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "milestone": "N1",
+  "spec": ["7.42.1", "7.42.2", "7.42.3"],
+  "description": "A constant belongs to a type the file sees, not a shape and not a type that takes types; its file is named `Money.zero.constant.entia`; its value has its type, names no parameter, and is worked out without the constant itself.",
+  "verdict": "rejected",
+  "diagnostics": [
+    { "code": "E0226", "file": "List.empty.constant.entia", "line": 1, "column": 10 },
+    { "code": "E0248", "file": "Money.loop.constant.entia", "line": 1, "column": 10 },
+    { "code": "E0295", "file": "Money.missing.constant.entia", "line": 1, "column": 32 },
+    { "code": "E0248", "file": "Money.ping.constant.entia", "line": 1, "column": 10 },
+    { "code": "E0240", "file": "Money.reads.constant.entia", "line": 1, "column": 30 },
+    { "code": "E0226", "file": "Money.text.constant.entia", "line": 1, "column": 32 },
+    { "code": "E0213", "file": "Money.wrongFile.constant.entia", "line": 1, "column": 10 },
+    { "code": "E0226", "file": "Named.zero.constant.entia", "line": 1, "column": 10 },
+    { "code": "E0201", "file": "Nothing.zero.constant.entia", "line": 1, "column": 10 }
+  ]
+}

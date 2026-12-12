@@ -1,0 +1,3 @@
+shape Countable<Item: Type> {
+    constant Item.one: Item
+}

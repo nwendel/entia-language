@@ -1,0 +1,7 @@
+import standard {
+    value Int
+    function remainder(Int, Int)
+    operator "-"(Int, Int)
+    operator "="(Item, Item)
+    operator ">="(Int, Int)
+}

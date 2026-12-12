@@ -1,0 +1,1 @@
+constant Money.missing: Int := Money.nothing

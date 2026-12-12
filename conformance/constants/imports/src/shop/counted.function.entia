@@ -1,0 +1,8 @@
+import pricing {
+    constant Price.free
+}
+
+function counted(): Int {
+    let free := Price.free
+    return free.cents
+}

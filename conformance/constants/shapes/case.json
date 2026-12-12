@@ -1,0 +1,12 @@
+{
+  "milestone": "N1",
+  "spec": ["7.42.5", "7.42.7"],
+  "description": "A shape may ask for a constant: `Addable` of the standard library asks for `+` and `Item.zero`. In a function it limits, `Item.zero` is the zero of the type that stands for `Item`: `Int.zero` and `Decimal.zero` of the standard library, or the program's `Money.zero`.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    { "command": "ints", "trace": false, "output": { "function": "ints", "result": "ok", "value": 12 } },
+    { "command": "money", "trace": false, "output": { "function": "money", "result": "ok", "value": { "cents": 12 } } },
+    { "command": "empty", "trace": false, "output": { "function": "empty", "result": "ok", "value": "0" } }
+  ]
+}

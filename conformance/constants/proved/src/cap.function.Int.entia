@@ -1,0 +1,7 @@
+function cap(discount: Int): Int {
+    requires {
+        small: discount <= 35
+    }
+
+    return discount
+}

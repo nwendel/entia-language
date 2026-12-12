@@ -1,0 +1,7 @@
+function tooSmall(discount: Int): Int {
+    requires {
+        smaller: discount <= 34
+    }
+
+    return discount
+}

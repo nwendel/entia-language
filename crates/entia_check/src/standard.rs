@@ -26,13 +26,15 @@ macro_rules! file {
 
 /// Every file of the standard library, in path order: its path and its
 /// text.
-pub const FILES: [(&str, &str); 72] = [
+pub const FILES: [(&str, &str); 75] = [
+    file!("Addable.shape.entia"),
     file!("Bool.value.entia"),
     file!("Console.ask.operation.entia"),
     file!("Console.effect.entia"),
     file!("Console.write.operation.entia"),
     file!("Date.value.entia"),
     file!("Decimal.value.entia"),
+    file!("Decimal.zero.constant.entia"),
     file!("FileDb.all.operation.entia"),
     file!("FileDb.effect.entia"),
     file!("FileDb.exists.operation.entia"),
@@ -42,6 +44,7 @@ pub const FILES: [(&str, &str); 72] = [
     file!("Identity.type.entia"),
     file!("Instant.value.entia"),
     file!("Int.value.entia"),
+    file!("Int.zero.constant.entia"),
     file!("List.type.entia"),
     file!("MemoryDb.all.operation.entia"),
     file!("MemoryDb.effect.entia"),
@@ -1295,6 +1298,14 @@ pub fn read(files: &[(&'static str, &'static str)]) -> Library {
                 declare(name.to_string(), Kind::Type(ty.clone()));
             } else {
                 problem("the compiler provides no such type");
+            }
+        } else if let Some(constant) = &file.constant {
+            // A constant, written in Entia (SPEC.md §7.42.7): the program
+            // checks it, as one of its own.
+            if format!("{}.constant", constant.full_name()) != stem {
+                problem("the file is not named after its declaration");
+            } else {
+                declare(constant.full_name(), Kind::Written);
             }
         } else if let Some(function) = &file.function
             && function.operator.is_none()

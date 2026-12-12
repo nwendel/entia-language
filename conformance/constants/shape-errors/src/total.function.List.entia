@@ -1,0 +1,3 @@
+function total<Item: Addable>(items: List<Item>): Item {
+    return Item.zero
+}

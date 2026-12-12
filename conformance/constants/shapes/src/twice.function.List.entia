@@ -1,0 +1,3 @@
+function twice<Item: Addable>(items: List<Item>): Item {
+    return total(items) + total(items)
+}

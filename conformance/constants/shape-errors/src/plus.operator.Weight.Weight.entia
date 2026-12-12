@@ -1,0 +1,5 @@
+operator "+"(a: Weight, b: Weight): Weight {
+    return Weight {
+        grams := a.grams + b.grams
+    }
+}

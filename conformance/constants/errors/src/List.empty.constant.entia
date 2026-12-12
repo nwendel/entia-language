@@ -1,0 +1,1 @@
+constant List.empty: Int := 0

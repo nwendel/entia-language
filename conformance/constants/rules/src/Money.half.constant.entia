@@ -1,0 +1,1 @@
+constant Money.half: Int := half(3)

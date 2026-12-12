@@ -64,10 +64,10 @@ declaration is `E0100`.
 1.3.1 **File names (decided 2026-12-09).** Every file is named
 `name.concept.entia`, and a function or an operator adds the types of its
 parameters, in order: `name.concept.Type1.Type2.entia`. `name` is the
-declared name (for an action its dotted name `Aggregate.name`, §7.12.9;
+declared name (for an action or a constant its dotted name `Aggregate.name`, §7.12.9, §7.42.1;
 for an operator the word of §7.20.2), `concept` is the word that starts the
 declaration (`value`, `shape`, `aggregate`, `entity`, `action`, `command`,
-`function`, `operator`, `state`, `deployable`; `type` for an `intrinsic type`, §7.21.1), and a
+`function`, `operator`, `state`, `deployable`, `constant`; `type` for an `intrinsic type`, §7.21.1), and a
 type is written by its name alone (`List` for `List<Money>`):
 
 ```
@@ -78,6 +78,7 @@ Order.aggregate.entia              aggregate Order { ... }
 OrderLine.entity.entia             entity OrderLine { ... }
 OrderLifecycle.state.entia         state OrderLifecycle { ... }
 Order.confirm.action.entia         action Order.confirm() { ... }
+Int.zero.constant.entia            constant Int.zero: Int := 0
 shipOrder.command.entia            command shipOrder() { ... }
 total.function.entia               function total(): Int { ... }
 describe.function.Money.entia      function describe(of: Money): String { ... }
@@ -291,14 +292,17 @@ folder        = lowerName { "." lowerName } ;
 import_entry  = ( "value" | "shape" | "state" | "entity" | "aggregate" | "type" ) UpperName
               | "function" lowerName "(" [ UpperName { "," UpperName } ] ")"
               | "operator" String "(" [ UpperName { "," UpperName } ] ")"   (* X14, §1.5.1 *)
-              | "effect" UpperName ;                            (* U1, §7.26.2 *)
+              | "effect" UpperName                              (* U1, §7.26.2 *)
+              | "constant" UpperName "." lowerName ;            (* N1, §7.42.4 *)
 declaration   = value_decl | entity_decl | aggregate_decl | action_decl
               | command_decl                                    (* W1, §7.16 *)
               | function_decl                                   (* X1, §7.17 *)
               | shape_decl                                      (* X2, §7.18 *)
               | operator_decl                                   (* X6, §7.20 *)
               | state_decl                                      (* A2, §7.1 *)
-              | deployable_decl ;                               (* B1, §13 *)
+              | deployable_decl                                 (* B1, §13 *)
+              | constant_decl ;                                 (* N1, §7.42 *)
+constant_decl = "constant" UpperName "." lowerName ":" type ":=" expression ;  (* §7.42.1 *)
 deployable_decl = "deployable" lowerName "{" { lowerName ":=" lowerName NL } "}" ;  (* §13.1 *)
 (* X7, §7.21: in the standard library a value_decl, an operator_decl or a
    function_decl may begin with "intrinsic"; an intrinsic operator_decl
@@ -317,7 +321,8 @@ shape_decl    = "shape" UpperName [ type_parameters ]   (* type_parameters: §7.
                 "{" { shape_member NL } "}" ;
 shape_member  = field
               | "operator" String params ":" type                (* X12, §7.24.1 *)
-              | "function" lowerName params ":" type ;           (* X12, §7.24.1 *)
+              | "function" lowerName params ":" type            (* X12, §7.24.1 *)
+              | "constant" UpperName "." lowerName ":" type ;   (* N1, §7.42.5 *)
 entity_decl   = "entity" UpperName "{" { entity_member NL } "}" ;   (* E5, §7.14.1 *)
 entity_member = field | invariants ;     (* a field typed by a state is a dimension, §7.1; invariants: E6, §7.14.8 *)
 aggregate_decl   = "aggregate" UpperName "{" { aggregate_member NL } "}" ;
@@ -425,6 +430,7 @@ primary       = Integer | Decimal | String | "true" | "false"
               | lowerName [ "(" [ expression { "," expression } [ "," ] ] ")" ]
               | UpperName "{" { lowerName ":=" expression NL } "}"
               | operation_call                                  (* U1, §7.26.4 *)
+              | UpperName "." lowerName                         (* a constant, N1, §7.42.3 *)
               | "[" [ expression { "," expression } [ "," ] ] "]"
               | "(" expression ")" ;
 operation_call = UpperName "." lowerName "(" [ expression { "," expression } [ "," ] ] ")" ;
@@ -4778,6 +4784,115 @@ there is such an item), `orderBy`, and `sum` of `Decimal`s: it would
 differ from `sum` only in what the function given gives back, which
 neither the file name (§1.3.1) nor an import entry (§1.5) says.
 
+7.42 **Constants (decided 2026-12-12, N1).** Niklas, 2026-12-12: a
+zero for a generic `sum` "looks more like a constant" than a function
+`zero()`. He picked constants **only on a type** (no free-standing
+ones), values that are expressions "but only constant expressions
+proven at build", and running Entia code while building ("like comp
+time in some language but without the keyword").
+
+```
+/// Int.zero.constant.entia
+constant Int.zero: Int := 0
+
+/// Order.maxDiscount.constant.entia
+constant Order.maxDiscount: Int := Order.discountSteps |> sum(lambda step => step)
+```
+
+7.42.1 **Declaring.** `constant Type.name: Type := expression`, one per
+file, in `Type.name.constant.entia` (§1.3; another name is `E0213`).
+`constant` is a word with this meaning only at the start of a file and
+in a shape (§7.42.5). The type before the dot is the type the constant
+**belongs to**: any type the file sees (§1.5), a value, an entity, an
+aggregate, a choice or a type of the standard library, so a program may
+write `constant Int.secondsPerDay: Int := 86400`. An unknown type is
+`E0201`; a shape, or `List`, `Option`, `Identity` or `Unidentified`, is
+`E0226`. The constant's own type is any type (it need not be the type it
+belongs to: `constant Order.maxLines: Int := 50`). Two constants of one
+name, `Int.zero` in two files or a program's `Int.zero` beside the
+standard library's, are `E0200`. A constant and a field of its type may
+share a name: a field is read through a value, a constant through the
+type.
+
+7.42.2 **The value.** Any expression of a function (§7.17) without its
+names: a constant has no parameters and no lets (a name is `E0240`).
+It may use literals, values, other constants, operators, functions and
+lambdas; there are no effects in an expression (§7.26). Its type must be
+the declared type (`E0226`). Like the body of a function, it is proved:
+the invariants of the values it makes and the `requires` of what it
+calls (`E0310`, `E0311`). A constant that uses itself, directly or
+through other constants or functions, is `E0248`, at the first in the
+cycle.
+
+7.42.3 **Using.** `Type.name` is an expression wherever one may stand,
+in functions, commands and other constants: `Int.zero`,
+`Order.maxDiscount`. The type before the dot is not a value: `Money.zero`
+names the constant, never a field. A name that is no constant of that
+type is `E0295 unknown-constant`.
+
+7.42.4 **Imports.** A constant of another folder or of the standard
+library is imported by its own entry, `constant Int.zero`; importing the
+type does not bring its constants (§1.5.1). A constant of the same
+folder needs no entry. A constant a shape asks for (§7.42.5) and finds
+for a type needs no entry, as an operator it asks for.
+
+```
+import standard {
+    value Int
+    constant Int.zero
+}
+```
+
+7.42.5 **Shapes ask for constants.** A shape with a type parameter may
+ask for a constant of it: `constant Item.zero: Item`, without a value
+(`E0100` with one). Any other type before the dot is `E0226`; a name
+asked for twice is `E0200`. A type fits the shape only when it has every
+constant the shape asks for, of the type asked for with the type in
+place of `Item` (§7.24.3, `E0226` naming what is missing). In a function
+whose type parameter the shape limits, `Item.zero` is that constant: for
+each use, the constant of the type that stands for `Item` (§7.22.5). A
+constant the limit does not ask for, or one of a type parameter limited
+by `Type` or `Value`, is `E0295`.
+
+```
+shape Addable<Item: Type> {
+    operator "+"(a: Item, b: Item): Item
+    constant Item.zero: Item
+}
+
+function total<Item: Addable>(items: List<Item>): Item {
+    var sum: Item := Item.zero
+    for each position in 1 to count(items) {
+        sum := sum + (items |> at(position))
+    }
+    return sum
+}
+```
+
+7.42.6 **Worked out when the program is built.** A constant is checked
+and compiled as a function without parameters whose name is
+`Type.name`; a use is a call of it. When the program has no other error:
+first the constants' own rules are proved (§7.42.2); then every constant
+is run once, as `entia run` runs a function without parameters (§12.8);
+then the body of each becomes the value it gave, and the rest of the
+program is proved and built with those values. So the proofs know each
+constant exactly: with the value above, a rule `discount <= 35` holds
+for `Order.maxDiscount`. A run that fails (an `Int` that overflows,
+§7.17.3) is `E0296 constant-fails`, at the constant, naming the
+failure. Functions are total (§7.19), so working out a constant always
+ends. `entia run <folder> Int.zero` runs a constant as a function
+(§12.8). A value the run form cannot write as a literal (an entity)
+stays a body that runs at each use; the proofs then read the body.
+
+7.42.7 **In the standard library.** `Int.zero` (`0`), `Decimal.zero`
+(`0`) and the shape `Addable` are files of the standard library written
+in Entia; a program has the constants as if its own files declared them
+(§7.41.1). Nothing about them is built into the compiler.
+
+7.42.8 **Not yet.** Private constants; constants of a type with type
+parameters (`List<Int>.empty`); constants on a type of a type parameter's
+shape other than the one it limits.
+
 ## 8. Formatting
 
 8.1 `entia format [<path>...]` rewrites each `.entia` file (directories are
@@ -5109,6 +5224,8 @@ usage or I/O errors.
 | E0292 | misplaced-state | 7.1 | A2 |
 | E0293 | missing-transitions | 7.1.1 | A2 |
 | E0294 | transition-not-allowed | 7.1.1 | A2 |
+| E0295 | unknown-constant | 7.42.3, 7.42.5 | N1 |
+| E0296 | constant-fails | 7.42.6 | N1 |
 | E0300 | invariant-violated | 7.8 | E2 |
 | E0310 | rule-broken | 7.19.3 | X3 |
 | E0311 | cannot-prove | 7.19.3 | X3 |

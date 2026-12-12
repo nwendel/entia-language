@@ -1,0 +1,4 @@
+function empty(): Decimal {
+    let nothing: List<Decimal> := []
+    return total(nothing)
+}

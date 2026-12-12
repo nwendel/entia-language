@@ -1,0 +1,9 @@
+{
+  "milestone": "N1",
+  "spec": ["7.42.4"],
+  "description": "A constant of another folder is imported by its own entry, `constant Price.free`; importing its type does not bring it.",
+  "verdict": "rejected",
+  "diagnostics": [
+    { "code": "E0262", "file": "shop/cost.function.entia", "line": 2, "column": 12 }
+  ]
+}

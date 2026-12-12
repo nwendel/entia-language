@@ -1,0 +1,1 @@
+constant Money.note: Option<String> := none

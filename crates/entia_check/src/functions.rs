@@ -16,6 +16,7 @@ use entia_syntax::ast::{
 use std::collections::{HashMap, HashSet};
 
 mod action_data;
+mod constants;
 mod shapes;
 mod stores;
 
@@ -143,6 +144,16 @@ fn all_bound(
     }
 }
 
+/// Whether the function is a constant, `Int.zero` (SPEC.md §7.42.6):
+/// only a constant's name starts with a capital.
+pub(crate) fn is_constant(function: &Function) -> bool {
+    function.operator.is_none()
+        && function
+            .name
+            .text
+            .starts_with(|c: char| c.is_ascii_uppercase())
+}
+
 /// The names an expression reads and the functions it calls, by name, in
 /// the order they are written; the names of its own lambdas included.
 fn names_read<'e>(e: &'e ValueExpr, out: &mut Vec<&'e str>) {
@@ -156,6 +167,8 @@ fn names_read<'e>(e: &'e ValueExpr, out: &mut Vec<&'e str>) {
             args.iter().for_each(|a| names_read(a, out));
         }
         ValueExprKind::Operation { args, .. } => args.iter().for_each(|a| names_read(a, out)),
+        // A constant is a call of the function it is (SPEC.md §7.42.6).
+        ValueExprKind::Constant { .. } => {}
         ValueExprKind::ActionCall { target, args, .. } => {
             out.push(&target.text);
             args.iter().for_each(|a| names_read(a, out));
@@ -683,12 +696,18 @@ fn describe(e: &ValueExpr) -> &'static str {
 }
 
 /// The functions called in an expression, by name.
-fn calls<'e>(e: &'e ValueExpr, out: &mut Vec<&'e str>) {
+fn calls(e: &ValueExpr, out: &mut Vec<String>) {
     match &e.kind {
         ValueExprKind::Call { name, args, .. } => {
-            out.push(&name.text);
+            out.push(name.text.clone());
             args.iter().for_each(|a| calls(a, out));
         }
+        // A constant is a call of the function it is (SPEC.md §7.42.6).
+        ValueExprKind::Constant { owner, name } => {
+            out.push(format!("{}.{}", owner.text, name.text))
+        }
+        ValueExprKind::Template(parts) => parts.iter().for_each(|p| calls(p, out)),
+        ValueExprKind::IsNone(of) | ValueExprKind::IsStates { of, .. } => calls(of, out),
         ValueExprKind::Record { fields, .. } => fields.iter().for_each(|(_, v)| calls(v, out)),
         ValueExprKind::With { base, fields } => {
             calls(base, out);
@@ -1227,13 +1246,16 @@ impl<'a> Checker<'a> {
                 (None, Some(command)) => (&command.name, false),
                 _ => continue,
             };
+            let constant = file.syntax.constant.is_some();
             match first.get(name.text.as_str()) {
                 // A command may have the name of a function of the
                 // standard library that is written in Entia; a function
                 // of its name and types is reported below (§7.24.5).
-                Some((path, _, _)) if path.starts_with(".entia/libraries/") => {}
+                Some((path, _, _)) if path.starts_with(".entia/libraries/") && !constant => {}
                 Some((path, span, first_is_function)) if is_function || *first_is_function => {
-                    let kind = if !*first_is_function {
+                    let kind = if constant {
+                        "constant"
+                    } else if !*first_is_function {
                         "command"
                     } else if name.text.contains(".operator") {
                         "operator"
@@ -1334,6 +1356,7 @@ impl<'a> Checker<'a> {
                 .is_none_or(|o| operator_word(&o.text).is_some());
             let required = match &function.operator {
                 Some(_) => function.name.text.clone(),
+                None if is_constant(function) => format!("{}.constant", function.name.text),
                 None => entia_syntax::ast::function_file_name(
                     called_name(&function.name.text),
                     &function.params,
@@ -1347,6 +1370,9 @@ impl<'a> Checker<'a> {
                     stem,
                     &required,
                 ));
+            }
+            if is_constant(function) {
+                self.constant_owner(path, function);
             }
             let mut seen: HashMap<&str, Span> = HashMap::new();
             for param in &function.params {
@@ -2893,17 +2919,20 @@ impl<'a> Checker<'a> {
                 for (_, rule) in &function.requires {
                     calls(rule, &mut names);
                 }
-                let in_requires = names.contains(&function.name.text.as_str());
+                let in_requires = names.contains(&function.name.text);
                 for e in exprs {
                     calls(e, &mut names);
                 }
                 // A function may call itself in its body (SPEC.md
-                // §7.17.4), not in its `requires`.
-                if !in_requires {
+                // §7.17.4), not in its `requires`; a constant never
+                // uses itself (§7.42.2).
+                if !in_requires && !is_constant(function) {
                     names.retain(|n| *n != function.name.text);
                 }
-                let mut targets: Vec<usize> =
-                    names.iter().filter_map(|n| index.get(n).copied()).collect();
+                let mut targets: Vec<usize> = names
+                    .iter()
+                    .filter_map(|n| index.get(n.as_str()).copied())
+                    .collect();
                 targets.sort();
                 targets.dedup();
                 targets
@@ -2922,7 +2951,25 @@ impl<'a> Checker<'a> {
                 .iter()
                 .map(|&i| format!("`{}`", declared[i].1.name.text))
                 .collect();
-            let message = if members.len() == 1 {
+            let constants = members.iter().any(|&i| is_constant(declared[i].1));
+            let only_constants = members.iter().all(|&i| is_constant(declared[i].1));
+            let message = if constants && members.len() == 1 {
+                format!(
+                    "the constant {} uses itself; its value must be worked out without it",
+                    names[0]
+                )
+            } else if constants {
+                format!(
+                    "the {} {} use each other; a constant's value must be worked out \
+                     without itself",
+                    if only_constants {
+                        "constants"
+                    } else {
+                        "constants and functions"
+                    },
+                    names.join(", ")
+                )
+            } else if members.len() == 1 {
                 format!(
                     "the function {} calls itself in its `requires`; it may call itself \
                      only in its body",
@@ -2993,7 +3040,11 @@ impl<'a> Checker<'a> {
         }
         let mut scope = Scope {
             path,
-            names: "a parameter or an earlier let of this function",
+            names: if is_constant(function) {
+                "a name a constant can read: a constant has no parameters or lets"
+            } else {
+                "a parameter or an earlier let of this function"
+            },
             params,
             lets: Vec::new(),
             vars: HashSet::new(),
@@ -4917,6 +4968,7 @@ impl<'a> Checker<'a> {
     fn peek(&self, cx: &Cx<'_, 'a>, scope: &Scope<'_>, e: &ValueExpr) -> Option<Ty> {
         match &e.kind {
             ValueExprKind::Group(inner) => self.peek(cx, scope, inner),
+            ValueExprKind::Constant { owner, name } => self.peek_constant(cx, owner, name),
             ValueExprKind::Bool(_) => Some(Ty::Bool),
             ValueExprKind::IsNone(_) | ValueExprKind::IsStates { .. } => Some(Ty::Bool),
             ValueExprKind::Template(_) => Some(self.structured_string().unwrap_or(Ty::String)),
@@ -5406,6 +5458,9 @@ impl<'a> Checker<'a> {
             return typed;
         }
         match &e.kind {
+            ValueExprKind::Constant { owner, name } => {
+                self.constant_use(cx, scope, e, owner, name, quiet)
+            }
             ValueExprKind::Group(inner) => self.infer(cx, scope, inner, quiet),
             ValueExprKind::Integer(_) => self.check(cx, scope, e, &Ty::Int),
             ValueExprKind::Decimal(_) => self.check(cx, scope, e, &Ty::Decimal),

@@ -1,0 +1,3 @@
+function plain<Item: Type>(item: Item): Item {
+    return Item.one
+}

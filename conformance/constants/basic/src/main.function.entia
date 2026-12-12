@@ -1,0 +1,8 @@
+function main(): Int {
+    let zero := Money.zero
+    let note := Money.note
+    if zero.amount = 0 and note is none {
+        return Money.twice + Int.dozen
+    }
+    return 0
+}

@@ -1,0 +1,9 @@
+{
+  "milestone": "N1",
+  "spec": ["7.42.6"],
+  "description": "A constant whose value cannot be worked out, here because the number does not fit in an `Int`, is reported when the program is built.",
+  "verdict": "rejected",
+  "diagnostics": [
+    { "code": "E0296", "file": "Money.huge.constant.entia", "line": 1, "column": 10 }
+  ]
+}

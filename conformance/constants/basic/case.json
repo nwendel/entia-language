@@ -1,0 +1,17 @@
+{
+  "milestone": "N1",
+  "spec": [
+    "7.42.1",
+    "7.42.2",
+    "7.42.3",
+    "7.42.6"
+  ],
+  "description": "A constant belongs to a type and is used by its name, `Money.zero`; its value is any expression without effects, other constants included, worked out when the program is built. A constant is run like a function without parameters.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    { "command": "main", "trace": false, "output": { "function": "main", "result": "ok", "value": 82 } },
+    { "command": "Money.zero", "trace": false, "output": { "function": "Money.zero", "result": "ok", "value": { "amount": "0", "currency": "SEK" } } },
+    { "command": "Money.total", "trace": false, "output": { "function": "Money.total", "result": "ok", "value": 35 } }
+  ]
+}

@@ -239,6 +239,8 @@ pub struct Decl {
     pub body: Option<Span>,
     /// The operators and functions a shape asks for (SPEC.md §7.24.1).
     pub signatures: Vec<ShapeSignature>,
+    /// The constants a shape asks for (SPEC.md §7.42.5).
+    pub constants: Vec<ShapeConstant>,
     /// `<Item: Type>` after the name of a shape: what stands for the type
     /// that fits it (SPEC.md §7.24.1).
     pub type_parameters: Vec<TypeParameter>,
@@ -802,6 +804,10 @@ pub fn function_file_name(name: &str, params: &[Param]) -> String {
 /// The name a call uses for a function: `describe` for
 /// `describe.function.Money` (SPEC.md §7.24.5).
 pub fn called_name(name: &str) -> &str {
+    // A constant, `Int.zero`, is called by its whole name (SPEC.md §7.42.6).
+    if name.starts_with(|c: char| c.is_ascii_uppercase()) {
+        return name;
+    }
     name.split('.').next().unwrap_or(name)
 }
 
@@ -830,6 +836,9 @@ pub fn required_file_name(file: &SourceFile) -> Option<String> {
     }
     if let Some(command) = &file.command {
         return Some(format!("{}.command", command.name.text));
+    }
+    if let Some(constant) = &file.constant {
+        return Some(format!("{}.constant", constant.full_name()));
     }
     if let Some(function) = &file.function {
         return Some(match &function.operator {
@@ -984,6 +993,11 @@ pub enum ValueExprKind {
     Else {
         of: Box<ValueExpr>,
         otherwise: Box<ValueExpr>,
+    },
+    /// `Int.zero`: a constant of a type (SPEC.md §7.42.3).
+    Constant {
+        owner: Name,
+        name: Name,
     },
     /// `Effect.name(args)`: a call of an operation (SPEC.md §7.26.4).
     Operation {
@@ -1195,6 +1209,33 @@ impl Statement {
     }
 }
 
+/// `constant Int.zero: Int := 0` (SPEC.md §7.42.1).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConstantDecl {
+    /// The type the constant belongs to: `Int` of `Int.zero`.
+    pub owner: Name,
+    /// `zero` of `Int.zero`.
+    pub name: Name,
+    pub ty: TypeRef,
+    pub value: ValueExpr,
+}
+
+impl ConstantDecl {
+    /// `Int.zero`: how the constant is written where it is used.
+    pub fn full_name(&self) -> String {
+        format!("{}.{}", self.owner.text, self.name.text)
+    }
+}
+
+/// `constant Item.zero: Item` in a shape (SPEC.md §7.42.5).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ShapeConstant {
+    /// The shape's type parameter, `Item`.
+    pub owner: Name,
+    pub name: Name,
+    pub ty: TypeRef,
+}
+
 /// `operator "<"(a: Item, b: Item): Bool` or `function name(of: Item):
 /// Type` in a shape (SPEC.md §7.24.1). `Item`, the shape's type
 /// parameter, stands for the type that fits the shape.
@@ -1261,6 +1302,10 @@ pub struct SourceFile {
     pub effect: Option<EffectDecl>,
     /// `intrinsic operation Console.write(text: String) { }`.
     pub operation: Option<OperationDecl>,
+    /// `constant Int.zero: Int := 0` (SPEC.md §7.42).
+    pub constant: Option<ConstantDecl>,
+    /// The file holds a constant that did not parse.
+    pub broken_constant: bool,
     /// The names its `import` lines import, one entry per name, in source
     /// order (SPEC.md §1.5).
     pub imports: Vec<ImportEntry>,
@@ -1400,6 +1445,29 @@ pub fn lower_named(root: &SyntaxNode, text: &str, stem: &str, shared: &[String])
             }
             SyntaxKind::EffectDecl => file.effect = lower.effect(&node),
             SyntaxKind::OperationDecl => file.operation = lower.operation(&node),
+            // A constant is checked and run as a function without
+            // parameters named `Int.zero` (SPEC.md §7.42.6).
+            SyntaxKind::ConstantDecl => {
+                file.constant = lower.constant(&node);
+                file.broken_constant = file.constant.is_none();
+                file.function = file.constant.as_ref().map(|c| Function {
+                    name: Name {
+                        text: c.full_name(),
+                        span: Span {
+                            start: c.owner.span.start,
+                            end: c.name.span.end,
+                        },
+                    },
+                    operator: None,
+                    intrinsic: None,
+                    type_parameters: Vec::new(),
+                    params: Vec::new(),
+                    result: c.ty.clone(),
+                    requires: Vec::new(),
+                    body: vec![Statement::Return(c.value.clone())],
+                    has_broken_members: false,
+                });
+            }
             SyntaxKind::ImportDecl => file.imports.extend(lower.imports(&node)),
             SyntaxKind::UnsupportedDecl => {
                 file.unsupported_name = tokens(&node)
@@ -1534,6 +1602,20 @@ impl Lower<'_> {
                 let tokens = significant(entry);
                 let (concept, rest) = tokens.split_first()?;
                 let (name, rest) = rest.split_first()?;
+                // `constant Int.zero`: the name is `Int.zero` (SPEC.md §7.42.4).
+                let (name, rest) = match (concept.text(), rest) {
+                    ("constant", [dot, last, rest @ ..]) if dot.kind() == SyntaxKind::Dot => (
+                        Name {
+                            text: format!("{}.{}", name.text(), last.text()),
+                            span: Span {
+                                start: token_span(name).start,
+                                end: token_span(last).end,
+                            },
+                        },
+                        rest,
+                    ),
+                    _ => (name_of(name), rest),
+                };
                 let params =
                     (rest.first().map(|t| t.kind()) == Some(SyntaxKind::LeftParen)).then(|| {
                         rest.iter()
@@ -1551,7 +1633,7 @@ impl Lower<'_> {
                 Some(ImportEntry {
                     folder: folder.clone(),
                     concept: name_of(concept),
-                    name: name_of(name),
+                    name,
                     params,
                     span,
                     removal: line(span),
@@ -1619,6 +1701,7 @@ impl Lower<'_> {
                 .find(|t| t.kind() == SyntaxKind::LeftBrace)
                 .map(|t| self.index.span(t.text_range())),
             signatures: Vec::new(),
+            constants: Vec::new(),
             type_parameters: Vec::new(),
             has_broken_members: false,
         };
@@ -1690,6 +1773,10 @@ impl Lower<'_> {
                 }
                 SyntaxKind::ShapeSignature => match self.shape_signature(&child) {
                     Some(signature) => decl.signatures.push(signature),
+                    None => decl.has_broken_members = true,
+                },
+                SyntaxKind::ShapeConstant => match self.shape_constant(&child) {
+                    Some(constant) => decl.constants.push(constant),
                     None => decl.has_broken_members = true,
                 },
                 SyntaxKind::Error => decl.has_broken_members = true,
@@ -1892,6 +1979,42 @@ impl Lower<'_> {
         self.function_members(node, function)
     }
 
+    fn shape_constant(&self, node: &SyntaxNode) -> Option<ShapeConstant> {
+        Some(ShapeConstant {
+            owner: self.name(node, SyntaxKind::UpperName)?,
+            // After the word `constant`.
+            name: self.nth_name(node, 1)?,
+            ty: self.type_ref(&node.children().find(|n| n.kind() == SyntaxKind::Type)?)?,
+        })
+    }
+
+    /// `constant Int.zero: Int := 0` (SPEC.md §7.42.1); `None` when it is
+    /// broken.
+    fn constant(&self, node: &SyntaxNode) -> Option<ConstantDecl> {
+        if node.children().any(|n| n.kind() == SyntaxKind::Error) {
+            return None;
+        }
+        let names: Vec<SyntaxToken> = tokens(node)
+            .filter(|t| matches!(t.kind(), SyntaxKind::UpperName | SyntaxKind::LowerName))
+            .collect();
+        // `constant` (inside the marker), the owner, the name.
+        let owner = names.iter().find(|t| t.kind() == SyntaxKind::UpperName)?;
+        let name = names
+            .iter()
+            .find(|t| t.kind() == SyntaxKind::LowerName && t.text() != "constant")?;
+        let ty = self.type_ref(&node.children().find(|n| n.kind() == SyntaxKind::Type)?)?;
+        let value = node
+            .children()
+            .filter(|n| !matches!(n.kind(), SyntaxKind::Type | SyntaxKind::Marker))
+            .find_map(|n| self.value_expr(&n))?;
+        Some(ConstantDecl {
+            owner: self.token_name(owner),
+            name: self.token_name(name),
+            ty,
+            value,
+        })
+    }
+
     fn shape_signature(&self, node: &SyntaxNode) -> Option<ShapeSignature> {
         let symbol = tokens(node).find(|t| t.kind() == SyntaxKind::String);
         let name = match &symbol {
@@ -1953,6 +2076,7 @@ impl Lower<'_> {
                                 expanded: false,
                                 body: None,
                                 signatures: Vec::new(),
+                                constants: Vec::new(),
                                 type_parameters: Vec::new(),
                                 has_broken_members: false,
                             },
@@ -2287,6 +2411,10 @@ impl Lower<'_> {
                 args.insert(0, first);
                 ValueExprKind::Call { name, args, close }
             }
+            SyntaxKind::ConstantExpr => ValueExprKind::Constant {
+                owner: self.name(node, SyntaxKind::UpperName)?,
+                name: self.name(node, SyntaxKind::LowerName)?,
+            },
             SyntaxKind::OperationCallExpr => ValueExprKind::Operation {
                 effect: self.name(node, SyntaxKind::UpperName)?,
                 name: self.name(node, SyntaxKind::LowerName)?,
@@ -3321,6 +3449,7 @@ pub fn tests_states(v: &ValueExpr) -> bool {
         | ValueExprKind::String(_)
         | ValueExprKind::Bool(_)
         | ValueExprKind::None
+        | ValueExprKind::Constant { .. }
         | ValueExprKind::Name(_) => false,
     }
 }

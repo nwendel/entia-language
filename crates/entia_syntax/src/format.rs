@@ -45,7 +45,17 @@ pub fn format(root: &SyntaxNode) -> String {
                 for comment in leading.drain(..) {
                     out.line(0, comment);
                 }
-                if node
+                if node.kind() == SyntaxKind::ConstantDecl {
+                    // A constant is one line, its `Name { }` and `with { }`
+                    // written open as in a function (SPEC.md §7.42.1).
+                    for comment in comments_in(&node) {
+                        out.line(0, comment);
+                    }
+                    let tokens = significant(&SyntaxElement::Node(node.clone()));
+                    for (depth, line) in literal_lines(&tokens, 0) {
+                        out.line(depth, line);
+                    }
+                } else if node
                     .children_with_tokens()
                     .any(|e| e.kind() == SyntaxKind::LeftBrace)
                 {
@@ -151,7 +161,16 @@ fn write_imports(out: &mut Writer, imports: &[SyntaxNode]) {
                 })
                 .map(|t| t.text())
                 .collect();
-            let text = if rest.len() > 1 {
+            // `constant Int.zero` (SPEC.md §7.42.4).
+            let text = if concept.text() == "constant" {
+                let joined: String = rest.iter().map(|t| t.text()).collect();
+                entry.insert((
+                    concept_rank(concept.text()),
+                    joined.clone(),
+                    format!("constant {joined}"),
+                ));
+                continue;
+            } else if rest.len() > 1 {
                 format!("{} {}({})", concept.text(), name.text(), params.join(", "))
             } else {
                 format!("{} {}", concept.text(), name.text())
@@ -188,6 +207,7 @@ fn concept_rank(concept: &str) -> usize {
         "aggregate",
         "function",
         "operator",
+        "constant",
         "effect",
     ]
     .iter()

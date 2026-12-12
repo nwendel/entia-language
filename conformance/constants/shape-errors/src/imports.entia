@@ -1,0 +1,7 @@
+import standard {
+    type List
+    value Int
+    value String
+    shape Addable
+    operator "+"(Int, Int)
+}

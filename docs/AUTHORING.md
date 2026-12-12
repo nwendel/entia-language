@@ -803,6 +803,25 @@ function largest<Item: Ordered>(a: Item, b: Item): Item {
   shape `Described<Item: Type>` can then ask for `function describe(of: Item): String`.
 - See `examples/ordered`.
 
+## Constants: named values of a type
+
+- `constant Int.zero: Int := 0` in `Int.zero.constant.entia`, used as
+  `Int.zero` (SPEC.md §7.42). A constant always belongs to a type (any
+  type the file sees, also `Int`); its type may be another:
+  `constant Order.maxLines: Int := 50`.
+- The value is any expression without effects, other constants
+  included; it is proved, and worked out once when the program is
+  built, so the proofs know it: after
+  `constant Order.steps: List<Int> := [5, 10, 20]` and
+  `constant Order.maxDiscount: Int := Order.steps |> sum(lambda step => step)`,
+  `Order.maxDiscount` is 35 to the proofs.
+- Import one of another folder or of `standard` by its own entry:
+  `constant Int.zero`.
+- A shape may ask for one: `shape Addable<Item: Type> { operator "+"(a:
+  Item, b: Item): Item` / `constant Item.zero: Item }` (in `standard`).
+  In `function total<Item: Addable>(...)`, `Item.zero` is `Int.zero`
+  for a list of `Int`s.
+
 ## Shapes: a function for anything with these fields
 
 Types match by name. A shape is the exception: it lists fields, and a

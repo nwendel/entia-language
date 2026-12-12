@@ -1,0 +1,3 @@
+function first<Item: Countable>(item: Item): Item {
+    return Item.last
+}

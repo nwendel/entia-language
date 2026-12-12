@@ -1,0 +1,3 @@
+function cost(): Price {
+    return Price.free
+}

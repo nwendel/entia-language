@@ -954,6 +954,7 @@ impl<'a> Checker<'a> {
         self.keys(path, decl);
         if decl.kind == DeclKind::Shape {
             self.shape_signatures(path, decl);
+            self.shape_constants(path, decl);
             for dimension in &decl.dimensions {
                 self.report(Diagnostic::new(
                     Code::StateInValue,

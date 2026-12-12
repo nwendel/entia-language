@@ -1,0 +1,9 @@
+import standard {
+    type List
+    value Decimal
+    value Int
+    shape Addable
+    function at(List, Int)
+    function count(List)
+    operator "+"(Int, Int)
+}

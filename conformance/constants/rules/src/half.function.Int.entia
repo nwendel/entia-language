@@ -1,0 +1,7 @@
+function half(even: Int): Int {
+    requires {
+        isEven: remainder(even, 2) = 0
+    }
+
+    return even
+}

@@ -1,0 +1,14 @@
+{
+  "milestone": "N1",
+  "spec": ["7.42.5"],
+  "description": "A shape asks for constants of its type parameter, each name once. A type fits only with every constant the shape asks for, of the type asked for; a function names only the constants its type parameter's shape asks for.",
+  "verdict": "rejected",
+  "diagnostics": [
+    { "code": "E0200", "file": "Starts.shape.entia", "line": 3, "column": 19 },
+    { "code": "E0226", "file": "Starts.shape.entia", "line": 4, "column": 14 },
+    { "code": "E0295", "file": "first.function.Item.entia", "line": 2, "column": 12 },
+    { "code": "E0295", "file": "plain.function.Item.entia", "line": 2, "column": 12 },
+    { "code": "E0226", "file": "texts.function.entia", "line": 2, "column": 12 },
+    { "code": "E0226", "file": "weights.function.entia", "line": 2, "column": 12 }
+  ]
+}

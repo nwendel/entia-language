@@ -1,0 +1,1 @@
+constant Order.maxDiscount: Int := Order.steps |> sum(lambda step => step)

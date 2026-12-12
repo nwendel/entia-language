@@ -126,6 +126,8 @@ pub enum Code {
     MissingTransitions,
     /// A move that the transitions of its state do not allow.
     TransitionNotAllowed,
+    UnknownConstant,
+    ConstantFails,
     InvariantViolated,
     RuleBroken,
     CannotProve,
@@ -233,6 +235,8 @@ impl Code {
             MisplacedState => ("E0292", "misplaced-state"),
             MissingTransitions => ("E0293", "missing-transitions"),
             TransitionNotAllowed => ("E0294", "transition-not-allowed"),
+            UnknownConstant => ("E0295", "unknown-constant"),
+            ConstantFails => ("E0296", "constant-fails"),
             InvariantViolated => ("E0300", "invariant-violated"),
             RuleBroken => ("E0310", "rule-broken"),
             CannotProve => ("E0311", "cannot-prove"),

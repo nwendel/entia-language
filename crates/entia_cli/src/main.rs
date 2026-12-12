@@ -17,6 +17,7 @@
 //!   with an external executor of the run form instead of the compiled
 //!   module (the conformance suite uses this to run the Lean reference).
 
+mod constants;
 mod stores;
 use entia_diagnostics::{Diagnostic, Report, Verdict};
 use entia_syntax::{ParsedFile, parse_source};
@@ -207,7 +208,13 @@ fn compile(
         return Ok(None);
     }
     let front = front_end(dir)?;
-    let program = front.with_files(entia_check::run::elaborate);
+    let mut program = front.with_files(entia_check::run::elaborate);
+    // The constants were worked out by the check; again, for the code.
+    let failed = fold_constants(&front, &mut program)?;
+    if !failed.is_empty() {
+        print_text(&Report::new(failed));
+        return Ok(None);
+    }
     let module = entia_codegen::compile(&program);
     Ok(Some((program, module)))
 }
@@ -992,12 +999,77 @@ fn check(dir: &Path, model_checker: &ModelChecker) -> Result<Report, String> {
             .diagnostics
             .extend(entia_check::model::diagnostics(&elaborated, &results)?);
     }
-    // Then, still without errors, the proofs of SPEC.md §7.19.
+    // Then, still without errors, the proofs of SPEC.md §7.19. The
+    // constants are proved first, as written; then worked out, and the
+    // rest is proved with their values (SPEC.md §7.42.6).
     if !front.has_errors() {
-        let program = front.with_files(entia_check::run::elaborate);
-        front.diagnostics.extend(prove(&program)?);
+        let mut program = front.with_files(entia_check::run::elaborate);
+        let files = constants::files(&program);
+        if files.is_empty() {
+            front.diagnostics.extend(prove(&program)?);
+        } else {
+            let first: Vec<Diagnostic> = prove(&program)?
+                .into_iter()
+                .filter(|d| files.contains(&d.file))
+                .collect();
+            if first.is_empty() {
+                let failed = fold_constants(&front, &mut program)?;
+                if failed.is_empty() {
+                    front.diagnostics.extend(
+                        prove(&program)?
+                            .into_iter()
+                            .filter(|d| !files.contains(&d.file)),
+                    );
+                } else {
+                    front.diagnostics.extend(failed);
+                }
+            } else {
+                front.diagnostics.extend(first);
+            }
+        }
     }
     Ok(Report::new(front.diagnostics))
+}
+
+/// Works out every constant of an accepted program and puts its value in
+/// its body (SPEC.md §7.42.6); what fails is reported.
+fn fold_constants(
+    front: &FrontEnd,
+    program: &mut entia_check::run::Program,
+) -> Result<Vec<Diagnostic>, String> {
+    if constants::files(program).is_empty() {
+        return Ok(Vec::new());
+    }
+    let module = entia_codegen::compile(program);
+    let spans: Vec<(String, entia_diagnostics::Span)> = front.with_files(|files| {
+        files
+            .iter()
+            .filter_map(|f| {
+                let constant = f.syntax.constant.as_ref()?;
+                let span = entia_diagnostics::Span {
+                    start: constant.owner.span.start,
+                    end: constant.name.span.end,
+                };
+                Some((constant.full_name(), span))
+            })
+            .collect()
+    });
+    constants::fold(
+        program,
+        |name| {
+            execute(&module, name, false).map_err(|e| format!("cannot work out `{name}`: {e:?}"))
+        },
+        |name| {
+            spans
+                .iter()
+                .find(|(n, _)| n == name)
+                .map(|(_, span)| *span)
+                .unwrap_or(entia_diagnostics::Span {
+                    start: entia_diagnostics::Position { line: 1, column: 1 },
+                    end: entia_diagnostics::Position { line: 1, column: 1 },
+                })
+        },
+    )
 }
 
 #[cfg(feature = "prover")]

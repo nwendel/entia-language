@@ -1,0 +1,7 @@
+function total<Item: Addable>(items: List<Item>): Item {
+    var sum: Item := Item.zero
+    for each position in 1 to count(items) {
+        sum := sum + (items |> at(position))
+    }
+    return sum
+}

@@ -204,6 +204,8 @@ struct Declared {
     named: HashMap<(bool, String), Vec<Target>>,
     /// The effects, by name (SPEC.md §7.26.2).
     effects: HashMap<String, Target>,
+    /// The constants, by `Int.zero` (SPEC.md §7.42.4).
+    constants: HashMap<String, Target>,
 }
 
 /// What one file declares, as imports name it, with the keys the checker
@@ -239,6 +241,11 @@ fn declared_in(
     if let Some(effect) = &syntax.effect {
         return Some((target("effect", &effect.name.text, None), Vec::new()));
     }
+    // A constant is imported by its own entry, `constant Int.zero`
+    // (SPEC.md §7.42.4).
+    if let Some(constant) = &syntax.constant {
+        return Some((target("constant", &constant.full_name(), None), Vec::new()));
+    }
     if let Some(function) = &syntax.function {
         let params: Vec<String> = function
             .params
@@ -265,6 +272,7 @@ impl Declared {
             keys: HashMap::new(),
             named: HashMap::new(),
             effects: HashMap::new(),
+            constants: HashMap::new(),
         };
         for source in sources {
             let folder = dotted(folder_of(source.file.path));
@@ -286,6 +294,11 @@ impl Declared {
 
     fn add(&mut self, target: Target, keys: Vec<String>) {
         match target.params {
+            None if target.concept == "constant" => {
+                self.constants
+                    .entry(target.name.clone())
+                    .or_insert_with(|| target.clone());
+            }
             None if target.concept == "effect" => {
                 self.effects
                     .entry(target.name.clone())
@@ -447,6 +460,36 @@ fn references(source: &Source<'_>, declared: &Declared, choices: &Choices) -> Ve
                     .nth(1)
                 {
                     type_name(&token, &mut out);
+                }
+            }
+            // `constant Int.zero: ...` names the type `Int` (SPEC.md
+            // §7.42.1).
+            SyntaxKind::ConstantDecl => {
+                if let Some(token) = first_token(&node, SyntaxKind::UpperName) {
+                    type_name(&token, &mut out);
+                }
+            }
+            // `Int.zero`, a constant (SPEC.md §7.42.4); `Item.zero` of a
+            // type parameter is the shape's.
+            SyntaxKind::ConstantExpr => {
+                let (Some(owner), Some(name)) = (
+                    first_token(&node, SyntaxKind::UpperName),
+                    first_token(&node, SyntaxKind::LowerName),
+                ) else {
+                    continue;
+                };
+                if own.contains(owner.text()) {
+                    continue;
+                }
+                let full = format!("{}.{}", owner.text(), name.text());
+                if let Some(target) = declared.constants.get(&full) {
+                    out.push(Reference {
+                        span: Span {
+                            start: span_of(&index, &owner).start,
+                            end: span_of(&index, &name).end,
+                        },
+                        target: target.clone(),
+                    });
                 }
             }
             SyntaxKind::CallExpr => {

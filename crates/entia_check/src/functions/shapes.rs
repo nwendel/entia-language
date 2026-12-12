@@ -213,13 +213,13 @@ impl<'a> Checker<'a> {
         };
         let name = first.name.text.as_str();
         let mut problems = Vec::new();
-        if decl.signatures.is_empty() {
+        if decl.signatures.is_empty() && decl.constants.is_empty() {
             problems.push((
                 Code::TypeParameterNotInParameters,
                 first.name.span,
                 format!(
-                    "the shape asks for no operator or function, so nothing says what \
-                     `{name}` stands for"
+                    "the shape asks for no operator, function or constant, so nothing says \
+                     what `{name}` stands for"
                 ),
                 name.to_string(),
             ));
@@ -397,6 +397,33 @@ impl<'a> Checker<'a> {
                 }
                 Some(found) if found.requires => problems.push(format!(
                     "its {what} states `requires`, and the shape does not"
+                )),
+                Some(_) => {}
+            }
+        }
+        // The constants it asks for (SPEC.md §7.42.5): `Int.zero` for
+        // `constant Item.zero: Item`, or one the limit of a type parameter
+        // asks for.
+        for constant in &shape.constants {
+            let wanted = self.with_stand_in(shape, &constant.ty, ty);
+            let full = format!("{}.{}", ty_text(ty), constant.name.text);
+            let have = match ty.plain() {
+                Ty::ValueRef(type_parameter) if self.shape_limits.contains_key(type_parameter) => {
+                    let limit = self.shape_limits[type_parameter];
+                    limit
+                        .constants
+                        .iter()
+                        .find(|c| c.name.text == constant.name.text)
+                        .map(|c| self.with_stand_in(limit, &c.ty, ty))
+                }
+                _ => cx.signatures.get(full.as_str()).map(|s| s.result.clone()),
+            };
+            match have {
+                None => problems.push(format!("it has no constant `{full}`")),
+                Some(have) if have.is_some() && have != wanted => problems.push(format!(
+                    "its constant `{full}` is `{}`, not `{}`",
+                    have.as_ref().map(ty_text).unwrap_or_default(),
+                    wanted.as_ref().map(ty_text).unwrap_or_default()
                 )),
                 Some(_) => {}
             }
@@ -803,7 +830,7 @@ impl<'a> Checker<'a> {
     }
 
     /// The name of the shape a type parameter is limited to.
-    fn shape_limit_name(&self, type_parameter: &str) -> Option<String> {
+    pub(super) fn shape_limit_name(&self, type_parameter: &str) -> Option<String> {
         self.shape_limits
             .get(type_parameter)
             .and_then(|d| d.name.as_ref())

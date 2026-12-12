@@ -1,0 +1,5 @@
+function weights(): Weight {
+    return total([Weight {
+        grams := 1
+    }])
+}

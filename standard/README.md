@@ -19,6 +19,9 @@ What is here:
 - the operators on `Int`, `Decimal` and `Bool`, one file each, named as
   in a program (`plus.operator.Int.Int.entia`);
 - `=` and `<>` for every value, written with a type parameter (`Item`);
+- the constants `Int.zero` and `Decimal.zero` and the shape `Addable`
+  (anything with `+` and a constant `zero`), written in Entia (SPEC.md
+  §7.42.7);
 - the shape `Ordered` (anything with `<`), and `>`, `<=`, `>=` written
   once for it (SPEC.md §7.24.4). `Int` and `Decimal` keep their own
   intrinsic ones, which the compiler's tests prove equal to these;

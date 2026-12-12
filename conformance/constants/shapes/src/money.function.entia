@@ -1,0 +1,7 @@
+function money(): Money {
+    return total([Money {
+        cents := 5
+    }, Money {
+        cents := 7
+    }])
+}
