@@ -1,0 +1,4 @@
+command sameList() {
+    let order := Order.create("order1", [OrderLine.create("L1", 3)], [], [])
+    order.addLine(OrderLine.create("L1", 2))
+}

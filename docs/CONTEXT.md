@@ -2408,6 +2408,24 @@ store-given ids (`Ty::AggregateRef`, the numbered form in the host, the
 in the Lean executor). `examples/stress` was already stale (old syntax)
 and was left alone.
 
+**Entity identities (decided 2026-12-12, I9; SPEC §7.14.1).** Niklas
+chose: (1) an entity's identity is unique in its aggregate for each entity
+type, across all its owned lists (and nested ones, once E7 brings them),
+not only within one list; (2) "for now" entities are never
+`Unidentified`: the program sets every entity's identity, numbering with a
+counter field of the aggregate in plain Entia; `Unidentified<T>` stays for
+aggregates; (3) how an SQL store keys entities (a compound key with the
+aggregate's identity, or a hidden surrogate key) is up to that store's
+effect, maybe chosen in some start-up configuration of the effect (not
+designed). Built as I9: an action whose result has one identity in two
+owned lists of one entity type fails with `DuplicateKey` after its body
+(SPEC §12.3, 4), in the code generator and in the Lean executor
+(`finish`, `clash`; `KeysApart` is part of `AggVal.Wf`, proved kept by
+`exec_preserves_wf`); a constructor in a command gets no two list
+literals of one entity type with a shared literal identity (`E0246`). Not
+covered: lists a constructor gets from anywhere but literals (as before
+for one list), and entities read from a hand-written `db.json`.
+
 ## Effects and failing commands (design decided 2026-12-11; K1 built 2026-12-11)
 
 Discussed with Niklas in the thread "Decide how effects behave when

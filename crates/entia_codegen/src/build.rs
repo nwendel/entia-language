@@ -1317,9 +1317,66 @@ impl Gen<'_> {
         if action.delete {
             f.op(I::I32Const(1));
         } else {
+            self.keys_apart(&mut f, &cx);
             f.get(cur);
         }
         f
+    }
+
+    /// An identity is unique in its aggregate per entity type (SPEC.md
+    /// §7.14.1, §12.3, 4): `DuplicateKey` when an entity of an owned list
+    /// has the identity of an entity in an earlier owned list of the same
+    /// entity type. For each list, each earlier list of its type, then its
+    /// entities in order; the first such identity is the failure's key.
+    fn keys_apart(&mut self, f: &mut Fb, cx: &ActionCx<'_>) {
+        let lists = cx.aggregate.lists.len();
+        for later in 0..lists {
+            for earlier in 0..later {
+                let (index, shape) = self.entity_of(cx.aggregate, later);
+                if self.entity_of(cx.aggregate, earlier).0 != index {
+                    continue;
+                }
+                let key_field = self.program.entities[index].key;
+                let key_ty = shape.fields[key_field].ty.clone();
+                let (ty, array, slot) = self.owned(cx, later);
+                let Ty::List(element) = &ty else {
+                    unreachable!()
+                };
+                let (_, _, earlier_slot) = self.owned(cx, earlier);
+                let first = f.local(rf(array));
+                f.get(cx.target.cur);
+                f.op(get(cx.target.shape.ty, earlier_slot));
+                f.set(first);
+                let second = f.local(rf(array));
+                f.get(cx.target.cur);
+                f.op(get(cx.target.shape.ty, slot));
+                f.set(second);
+                let i = f.local(ValType::I32);
+                let n = f.local(ValType::I32);
+                f.get(second);
+                f.ops([I::ArrayLen, I::LocalSet(n)]);
+                let key = f.local(self.rep(&key_ty));
+                let mut read = Fb::new(0);
+                self.element(&mut read, element);
+                let (entity_ty, key_slot) = (shape.ty, shape.field_slot(key_field));
+                count_loop(f, i, n, |f| {
+                    f.get(second);
+                    f.op(I::LocalGet(i));
+                    f.ops(read.code);
+                    f.op(get(entity_ty, key_slot));
+                    f.set(key);
+                    let found = self.find(f, first, element, &shape, key_field, key);
+                    f.ops([
+                        I::LocalGet(found),
+                        I::I32Const(0),
+                        I::I32GeS,
+                        I::If(BlockType::Empty),
+                    ]);
+                    self.fail(f, cx, "DuplicateKey", Some((key, &key_ty)));
+                    f.op(I::End);
+                });
+            }
+        }
     }
 
     /// Sets the failure and returns from the action. `key` is the local

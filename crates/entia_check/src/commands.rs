@@ -5,7 +5,8 @@ use crate::actions::{directory, in_directory, type_text};
 use crate::{Checker, File, file_stem, suggestion};
 use entia_diagnostics::{Code, Diagnostic, Span};
 use entia_syntax::ast::{
-    Action, ActionKind, Command, CommandMember, Decl, DeclKind, Literal, LiteralKind, Name, TypeRef,
+    Action, ActionKind, Command, CommandMember, Decl, DeclKind, Literal, LiteralKind, Name, Param,
+    TypeRef,
 };
 use std::collections::HashMap;
 
@@ -361,6 +362,9 @@ impl<'a> Checker<'a> {
         } else {
             for (param, arg) in action.params.iter().zip(&member.args) {
                 self.literal(path, command, arg, &param.ty, lets);
+            }
+            if action.kind == ActionKind::New {
+                self.keys_across_lists(path, &action.params, &member.args);
             }
         }
         if action.kind == ActionKind::Delete
@@ -832,41 +836,41 @@ impl<'a> Checker<'a> {
         names
     }
 
-    fn duplicate_keys(&mut self, path: &str, entity: &Decl, items: &[Literal]) {
-        let Some(key) = entity.fields.iter().find(|f| f.identity.is_some()) else {
-            return;
-        };
+    /// The key an entity literal sets, as text, and where: the argument its
+    /// constructor sets the identity from, when that is a literal.
+    fn literal_key(&self, entity: &Decl, item: &Literal) -> Option<(String, Span)> {
+        let key = entity.fields.iter().find(|f| f.identity.is_some())?;
         let entity_name = entity.name.as_ref().map(|n| n.text.as_str()).unwrap_or("");
+        let LiteralKind::Construct { name, args, .. } = &item.kind else {
+            return None;
+        };
+        let c = self.constructor_of(entity_name, &name.text)?;
+        let init = c.inits.iter().find(|i| i.field.text == key.name.text)?;
+        let index = c
+            .params
+            .iter()
+            .position(|p| p.name.text == init.param.text)?;
+        let value = args.get(index)?;
+        let text = match &value.kind {
+            LiteralKind::Integer(digits) => digits.clone(),
+            LiteralKind::String(text) => format!("\"{text}\""),
+            _ => return None,
+        };
+        Some((text, value.span))
+    }
+
+    fn duplicate_keys(&mut self, path: &str, entity: &Decl, items: &[Literal]) {
         let mut seen: HashMap<String, Span> = HashMap::new();
         for item in items {
-            // The key is the argument the constructor sets it from.
-            let value = match &item.kind {
-                LiteralKind::Construct { name, args, .. } => {
-                    self.constructor_of(entity_name, &name.text).and_then(|c| {
-                        let init = c.inits.iter().find(|i| i.field.text == key.name.text)?;
-                        let index = c
-                            .params
-                            .iter()
-                            .position(|p| p.name.text == init.param.text)?;
-                        args.get(index)
-                    })
-                }
-                _ => None,
-            };
-            let Some(value) = value else {
+            let Some((text, span)) = self.literal_key(entity, item) else {
                 continue;
-            };
-            let text = match &value.kind {
-                LiteralKind::Integer(digits) => digits.clone(),
-                LiteralKind::String(text) => format!("\"{text}\""),
-                _ => continue,
             };
             match seen.get(&text) {
                 Some(first) => self.report(
                     Diagnostic::new(
                         Code::DuplicateKey,
                         path,
-                        value.span,
+                        span,
                         format!(
                             "two entities of this list have the key {text}; keys are unique \
                              within a list"
@@ -876,7 +880,55 @@ impl<'a> Checker<'a> {
                     .with_related(path, *first, "first used here"),
                 ),
                 None => {
-                    seen.insert(text, value.span);
+                    seen.insert(text, span);
+                }
+            }
+        }
+    }
+
+    /// An identity is unique in its aggregate per entity type (SPEC.md
+    /// §7.14.1, 2026-12-12): the list literals a constructor of an aggregate
+    /// is given for its owned lists share no key between them. A key
+    /// repeated within one list is `duplicate_keys`.
+    fn keys_across_lists(&mut self, path: &str, params: &[Param], args: &[Literal]) {
+        let mut seen: HashMap<(String, String), (usize, Span)> = HashMap::new();
+        for (index, (param, arg)) in params.iter().zip(args).enumerate() {
+            if param.ty.name.text != "List" {
+                continue;
+            }
+            let Some(inner) = param.ty.args.as_ref().and_then(|a| a.first()) else {
+                continue;
+            };
+            let Some(entity) = self.line_decl(&inner.name.text) else {
+                continue;
+            };
+            let LiteralKind::List(items) = &arg.kind else {
+                continue;
+            };
+            for item in items {
+                let Some((text, span)) = self.literal_key(entity, item) else {
+                    continue;
+                };
+                let slot = (inner.name.text.clone(), text.clone());
+                match seen.get(&slot) {
+                    Some((first_arg, first)) if *first_arg != index => self.report(
+                        Diagnostic::new(
+                            Code::DuplicateKey,
+                            path,
+                            span,
+                            format!(
+                                "two `{}` entities of this aggregate have the key {text}; an \
+                                 identity is unique in its aggregate for each entity type",
+                                inner.name.text
+                            ),
+                        )
+                        .with_found(text.clone())
+                        .with_related(path, *first, "first used here"),
+                    ),
+                    Some(_) => {}
+                    None => {
+                        seen.insert(slot, (index, span));
+                    }
                 }
             }
         }

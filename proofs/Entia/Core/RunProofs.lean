@@ -24,7 +24,8 @@ On top of these:
 * `run_safe` (PROVED): every aggregate a run produces satisfies every
   invariant of an accepted program.
 * `exec_preserves_wf` (PROVED): running keeps an aggregate well-formed:
-  every state in range and the keys of every owned list distinct.
+  every state in range, the keys of every owned list distinct, and no key
+  in two owned lists of one entity type (`KeysApart`, §7.14.1).
 * `fail_unchanged` (PROVED): a failed member ends the run with nothing kept.
 
 Every theorem here is proved outright: `#print axioms` shows only the
@@ -776,6 +777,13 @@ structure RunOk (r : RAggregate) (act : RAction) (a : AggVal) (args : List Value
   body : RStmt.AllOk r args act.body
   keys : ∃ key, RStmt.AllKeyIs r a key act.body
 
+theorem finish_ok (r : RAggregate) (x y : AggVal) (h : finish r x = .ok (some y)) :
+    y = x ∧ clash r x = none := by
+  unfold finish at h
+  split at h
+  · cases h
+  · next hc => cases h; exact ⟨rfl, hc⟩
+
 /-- `exec_tags`: a successful run of an action on real data is a run of the
 action as the checker sees it (data erased) on the tag states. -/
 theorem exec_tags (r : RAggregate) (hr : r.Ok) (act : RAction) (a a' : AggVal)
@@ -789,7 +797,7 @@ theorem exec_tags (r : RAggregate) (hr : r.Ok) (act : RAction) (a a' : AggVal)
     · cases h
     · split at h
       · next result hres =>
-        cases h
+        obtain ⟨rfl, -⟩ := finish_ok r result a' h
         obtain ⟨key, hkey⟩ := hok.keys
         obtain ⟨hin', hb⟩ := execSs_tags r hr a args key act.body a a' hok.body hkey hin hres
         exact ⟨hin', by rw [← hg, guardsHold_eq]; rfl, pickOf r a args key, hb⟩
@@ -1041,6 +1049,31 @@ end
 
 /-! ## The theorems (PLAN.md W1b) -/
 
+/-- No identity is in two owned lists of one entity type (§7.14.1,
+2026-12-12): an entity's identity is unique in its aggregate per entity
+type, not only within its list. -/
+def KeysApart (r : RAggregate) (a : AggVal) : Prop :=
+  ∀ l1 l2, l1 < l2 → l2 < r.lists.length → (r.entity l1).name = (r.entity l2).name →
+    ∀ u ∈ r.entities a l1, ∀ v ∈ r.entities a l2, (r.keyOf l1 u).eq (r.keyOf l2 v) = false
+
+/-- What `finish` checks is `KeysApart`. -/
+theorem clash_none (r : RAggregate) (a : AggVal) (h : clash r a = none) : KeysApart r a := by
+  intro l1 l2 h12 h2 hname u hu v hv
+  unfold clash at h
+  rw [List.findSome?_eq_none_iff] at h
+  have h2' := h l2 (List.mem_range.2 h2)
+  rw [List.findSome?_eq_none_iff] at h2'
+  have h1 := h2' l1 (List.mem_range.2 h12)
+  unfold clashIn at h1
+  rw [if_pos hname, List.findSome?_eq_none_iff] at h1
+  have hv' := h1 v hv
+  split at hv'
+  · cases hv'
+  · next hany =>
+    cases hk : (r.keyOf l1 u).eq (r.keyOf l2 v)
+    · rfl
+    · exact absurd (List.any_eq_true.2 ⟨u, hu, hk⟩) hany
+
 /-- A well-formed aggregate at run time: it has its owned lists, every
 state of the aggregate and of its entities is one its declaration has, and
 the keys of every owned list are distinct. -/
@@ -1048,6 +1081,8 @@ structure AggVal.Wf (r : RAggregate) (a : AggVal) : Prop where
   fields : FieldsIn r a
   tags : (tagState r a).Wf (r.erase [])
   keys : KeysOk r a
+  /-- No identity is in two owned lists of one entity type (§7.14.1). -/
+  apart : KeysApart r a
 
 /-- What the front end guarantees about the run form of an aggregate with
 its invariants: the owned lists are different fields, every index is in
@@ -1078,13 +1113,16 @@ theorem dimsOf_fun (r : RAggregate) (invs : List (Name × LExpr)) :
     rfl
 
 theorem exec_body (r : RAggregate) (act : RAction) (a a' : AggVal) (args : List Value)
-    (h : exec r act a args = .ok (some a')) : execSs r a args act.body a = .ok a' := by
+    (h : exec r act a args = .ok (some a')) :
+    execSs r a args act.body a = .ok a' ∧ clash r a' = none := by
   unfold exec at h
   split at h
   · split at h
     · cases h
     · split at h
-      · next result hres => cases h; exact hres
+      · next result hres =>
+        obtain ⟨rfl, hc⟩ := finish_ok r result a' h
+        exact ⟨hres, hc⟩
       · cases h
   · cases h
 
@@ -1096,11 +1134,12 @@ theorem exec_preserves_wf (r : RAggregate) (invs : List (Name × LExpr)) (hc : r
     a'.Wf r := by
   obtain ⟨hin', -, pick, hbody⟩ := exec_tags r hc.lists act a a' args hok ha.fields h
   have hmem : act.erase ∈ (r.erase invs).actions := List.mem_map.2 ⟨act, hact, rfl⟩
-  refine ⟨hin', ?_, ?_⟩
+  refine ⟨hin', ?_, ?_, ?_⟩
   · exact TBody_wf (r.erase invs) hc.wf.2.1 (tagState r a) ha.tags pick (dimsOf r)
       (dimsOf_eq r invs) act.erase.body _ _ hbody (hc.wf.2.2.1 _ hmem).2 ha.tags
   · exact (execSs_keys r hc.lists a ha.keys args act.body a a' hok.body ha.fields ha.keys
-      (exec_body r act a a' args h)).2
+      (exec_body r act a a' args h).1).2
+  · exact clash_none r a' (exec_body r act a a' args h).2
 
 /-- `exec_abstracts`: a successful action on real data is a step of the
 state graph the model checker explores (SPEC.md §12.3, §11.2). -/
@@ -1120,6 +1159,7 @@ one of them. -/
 inductive Produced (r : RAggregate) : AggVal → Prop where
   | create (c : RCreate) (id : Nat) (args : List Value) :
       c ∈ r.creates → FieldsIn r (create c id args) → KeysOk r (create c id args) →
+      KeysApart r (create c id args) →
       (∀ (l : Nat) (x : Nat × REntity), r.lists[l]? = some x →
         ∀ v ∈ r.entities (create c id args) l, v.tags = List.replicate x.2.dims.length 0) →
       Produced r (create c id args)
@@ -1131,7 +1171,7 @@ theorem produced_reach (r : RAggregate) (invs : List (Name × LExpr)) (hc : r.Ch
     (a : AggVal) (hp : Produced r a) :
     a.Wf r ∧ Reachable (r.erase invs).lower ((tagState r a).alpha (r.erase invs)) := by
   induction hp with
-  | create c id args hmem hfields hkeys hnew =>
+  | create c id args hmem hfields hkeys hapart hnew =>
     have hcreate : ({ name := c.name, start := c.start.map (·.1) } : Create) ∈
         (r.erase invs).creates := List.mem_map.2 ⟨c, hmem, rfl⟩
     have htags : (tagState r (create c id args)).tags = c.start.map (·.1) := by
@@ -1161,7 +1201,7 @@ theorem produced_reach (r : RAggregate) (invs : List (Name × LExpr)) (hc : r.Ch
         intro d _ hd'
         simp only [List.getElem_replicate]
         exact hc.wf.2.1 sizes (List.mem_of_getElem? hl) _ (List.getElem_mem hd')
-    exact ⟨⟨hfields, hwf, hkeys⟩,
+    exact ⟨⟨hfields, hwf, hkeys, hapart⟩,
       .init (lower_init (r.erase invs) hc.wf _ hcreate _ htags hlists)⟩
   | step act a a' args _ hact hok h ih =>
     exact ⟨exec_preserves_wf r invs hc act hact a a' args hok ih.1 h,

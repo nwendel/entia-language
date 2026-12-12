@@ -442,6 +442,35 @@ rule that is false (§12.3, 1; §7.15.1). -/
 def guardsHold (r : RAggregate) (a : AggVal) (guards : List LExpr) : Bool :=
   guards.all fun g => evalOn r a none g
 
+/-- The key of entity `v` of owned list `l`. -/
+def RAggregate.keyOf (r : RAggregate) (l : Nat) (v : Value) : Value :=
+  v.toEnt.fields.getD (r.entity l).key .none
+
+/-- An identity that an entity of owned list `l2` shares with an entity of
+list `l1` of the same entity type (§7.14.1, 2026-12-12): the first such
+entity of `l2`, in list order. -/
+def clashIn (r : RAggregate) (a : AggVal) (l1 l2 : Nat) : Option Value :=
+  if (r.entity l1).name = (r.entity l2).name then
+    (r.entities a l2).findSome? fun v =>
+      if (r.entities a l1).any (fun u => (r.keyOf l1 u).eq (r.keyOf l2 v)) then
+        some (r.keyOf l2 v)
+      else none
+  else none
+
+/-- §12.3, 4: an identity in two owned lists of one entity type. The lists
+are taken in field order: for each list, each earlier list of its entity
+type, then its entities in list order. -/
+def clash (r : RAggregate) (a : AggVal) : Option Value :=
+  (List.range r.lists.length).findSome? fun l2 =>
+    (List.range l2).findSome? fun l1 => clashIn r a l1 l2
+
+/-- §12.3, 4: the result of a change, unless two owned lists of one entity
+type share an identity (`DuplicateKey`). -/
+def finish (r : RAggregate) (result : AggVal) : Except Failure (Option AggVal) :=
+  match clash r result with
+  | some key => .error ⟨"DuplicateKey", [("key", key)], []⟩
+  | none => .ok (some result)
+
 /-- §12.3: runs action `act` on `a`. The result is the new aggregate, `none`
 for a delete action, or the failure. -/
 def exec (r : RAggregate) (act : RAction) (a : AggVal) (args : List Value) :
@@ -450,7 +479,7 @@ def exec (r : RAggregate) (act : RAction) (a : AggVal) (args : List Value) :
     if act.delete then .ok none
     else
       match execSs r a args act.body a with
-      | .ok result => .ok (some result)
+      | .ok result => finish r result
       | .error f => .error f
   else .error (notEnabled ((act.guards.zip act.ruleNames).filterMap fun (g, rule, action) =>
     if evalOn r a none g then none

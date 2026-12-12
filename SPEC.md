@@ -1185,8 +1185,19 @@ and zero or more state dimensions. Its dimensions follow §6.1 and §7.1–§7.2
 (§7.14.8). An entity has
 exactly one field marked `identity`, written in front of the field
 (`identity lineId: String`), of type `String`, `Int` or `Date`, or a value
-of those (§7.35); identities
-are unique within one list (§7.15.1). A missing identity (at the entity's
+of those (§7.35). An identity is **unique in its aggregate for each entity
+type** (decided 2026-12-12; before, only within one list): no two entities
+of one type have the same identity, whichever owned lists of the aggregate
+hold them, so `lines` and `backorders`, both `List<OrderLine>`, never
+share an identity. Entities of different types may. This also covers
+entities owned by entities, once those exist (PLAN.md E7). An action that
+would break this fails with `DuplicateKey` (§7.14.3, §12.3), and a command
+gives a constructor no two entities of one type with the same literal
+identity (`E0246`, §7.16.3). An entity always has its identity: the
+program sets it (a counter field of the aggregate numbers entities, in
+plain Entia), and `Unidentified<T>` (§7.34) is for aggregates only. How a
+store keys entities (a compound key with the aggregate's identity, or a
+hidden key of its own) is the store's business, not the language's. A missing identity (at the entity's
 name), a second one (at the second `identity`, with the first in
 `related`), an identity of another type, and `identity` on a field of a
 value or of a state are `E0233 invalid-key`, at `identity`
@@ -1239,8 +1250,10 @@ sources (otherwise `NotEnabled`).
 `lines.append(p)` takes a parameter of the entity type; the new entity
 starts in the first listed state of every dimension, and if one of those
 states carries fields, the append is `E0223`, at `append` (supplying them at
-an append is a later step). An existing identity makes the action fail with
-`DuplicateKey`. Entities are only ever made by their constructors (§7.25.4),
+an append is a later step). An identity already in the list makes the
+action fail with `DuplicateKey` at the append; one that, when the body has
+run, an entity of another owned list of the same entity type has too makes
+it fail with `DuplicateKey` then (§7.14.1, §12.3, 4). Entities are only ever made by their constructors (§7.25.4),
 so the argument comes from a command that wrote `Line.name(args)`.
 
 An entity of an owned list is removed by calling one of its deletions on
@@ -1438,7 +1451,8 @@ action either **succeeds**, making all its changes as one step, or
 `NotEnabled` (a `requires` rule is false, or a moved dimension is in none
 of its move's sources), and an action with members by identity, `append` or
 an entity deletion with `NotFound { key }` or `DuplicateKey { key }`
-(§7.14.3). These are the only failures. A `requires` rule is what a client
+(§7.14.3; `DuplicateKey` also when two owned lists of one entity type
+would share an identity, §12.3, 4). These are the only failures. A `requires` rule is what a client
 can show before trying (a disabled button with its reason).
 
 `NotEnabled` says what did not hold (A2, 2026-12-11), in a `broken` list
@@ -1568,7 +1582,11 @@ as at `append` (§7.14.3), and those states must carry no fields (`E0223`,
 at the constructor). In a list of constructor calls the keys must be
 distinct (`E0246 duplicate-key`, at the second key's argument, with the
 first in `related`), since a constructor takes its owned lists from such a
-list (§7.12.4) and keys are unique within a list.
+list (§7.12.4) and keys are unique within a list. Since 2026-12-12 the same
+holds across the lists one constructor of an aggregate is given: two list
+arguments of one entity type share no literal identity (`E0246`, at the
+later one, with the first in `related`), because identities are unique in
+the aggregate for each entity type (§7.14.1).
 
 7.16.4 **What a command means** is §12.2: its members run in order, and a
 failing action ends it with nothing kept (CONTEXT "Commands coordinate
@@ -4871,7 +4889,14 @@ followed in order, and the first thing that fails decides the failure:
    - `if`: the branch of the first condition that holds on `a` (and on the
      loop's entity), or the `else`; for an `if` on data, the branch step 2
      took.
-4. When nothing failed, the result replaces `a`. A deletion has only
+4. When nothing failed and an owned list of the result has an entity
+   whose identity an entity of an earlier owned list of the same entity
+   type has too (§7.14.1), `DuplicateKey { key }`: the lists in field
+   order, for each the earlier lists of its type in field order, then its
+   entities in list order; the first such identity is the key. So two
+   appends to two lists with one identity fail, and an entity removed from
+   one list may have its identity appended to another in the same action.
+   Otherwise, the result replaces `a`. A deletion has only
    step 1.
 
 A failed action changes nothing (§7.15). Which failure is reported when
@@ -4889,7 +4914,8 @@ every action (`execD_plain`: an action without data runs as before). What is sta
   that failure and no aggregate is kept.
 - `exec_preserves_wf` (proved): a successful action turns a well-formed
   aggregate (every state one its declaration has, the keys of every owned
-  list distinct) into a well-formed aggregate.
+  list distinct, and no key in two owned lists of one entity type) into a
+  well-formed aggregate.
 - `exec_tags` (proved): a successful action does to the tags and to the
   entities of the owned lists exactly what its body as written says
   (`proofs/Entia/Core/Tags.lean`: the action on real lists of entity tags,

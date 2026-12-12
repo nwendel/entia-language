@@ -1,0 +1,4 @@
+command dropThenAppend() {
+    let order := Order.create("order1", [OrderLine.create("L1", 3)], [], [])
+    order.backorder("L1", OrderLine.create("L1", 3))
+}

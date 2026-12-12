@@ -518,6 +518,13 @@ yet; one milestone each:
       and conformance cases moved; `Order/1`, `order.id`, `E0286`, `E0215`
       and the `id` of a command's result are gone.
       `conformance/identity/aggregate-required`.
+- [x] I9 An entity's identity is unique in its aggregate for each entity
+      type, across its owned lists (Niklas 2026-12-12; SPEC §7.14.1,
+      §12.3, 4; CONTEXT "Entity identities"). `DuplicateKey` after the
+      body, Rust and Lean; `E0246` across a constructor's list literals;
+      `KeysApart` proved kept by `exec_preserves_wf`.
+      `conformance/identity/unique-per-aggregate`,
+      `conformance/identity/unique-per-aggregate-literals`.
 - [ ] I8 leftovers: remove the unused code for store-given ids
       (`Ty::AggregateRef`, the numbered form in `entia_cli/src/stores.rs`,
       the `insert`/`entia.id` imports for it, the id slot of an aggregate
