@@ -576,7 +576,9 @@ function demoMoney(): Money {
   `var kept: List<Item> := []`.
 - The list functions of `standard` (import each, as `function where(List,
   function)`): `where` (keep the items that match), `select` (change
-  each item), `any`, `all`, `sum` (of `Int`s), `count` with a test and
+  each item), `any`, `all`, `sum` (of anything with `+` and a `zero`: `Int`, `Decimal`, your
+  own), `min`, `max` (the list must be shown not to be empty),
+  `minOrNone`, `maxOrNone`, `orderBy`, `contains`, `count` with a test and
   `firstOrNone`. Written
   as a chain: `lines |> where(lambda line => line.quantity > 0) |>
   sum(lambda line => line.price)`. A program may have its own function of

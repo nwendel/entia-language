@@ -26,7 +26,7 @@ macro_rules! file {
 
 /// Every file of the standard library, in path order: its path and its
 /// text.
-pub const FILES: [(&str, &str); 75] = [
+pub const FILES: [(&str, &str); 81] = [
     file!("Addable.shape.entia"),
     file!("Bool.value.entia"),
     file!("Console.ask.operation.entia"),
@@ -72,6 +72,7 @@ pub const FILES: [(&str, &str); 75] = [
     file!("atMost.operator.Decimal.Decimal.entia"),
     file!("atMost.operator.Int.Int.entia"),
     file!("atMost.operator.Item.Item.entia"),
+    file!("contains.function.List.Item.entia"),
     file!("count.function.List.entia"),
     file!("count.function.List.function.entia"),
     file!("equal.operator.Item.Item.entia"),
@@ -84,6 +85,10 @@ pub const FILES: [(&str, &str); 75] = [
     file!("length.function.String.entia"),
     file!("lessThan.operator.Decimal.Decimal.entia"),
     file!("lessThan.operator.Int.Int.entia"),
+    file!("max.function.List.entia"),
+    file!("maxOrNone.function.List.entia"),
+    file!("min.function.List.entia"),
+    file!("minOrNone.function.List.entia"),
     file!("minus.operator.Decimal.Decimal.entia"),
     file!("minus.operator.Int.Int.entia"),
     file!("negate.operator.Decimal.entia"),
@@ -91,6 +96,7 @@ pub const FILES: [(&str, &str); 75] = [
     file!("not.operator.Bool.entia"),
     file!("notEqual.operator.Item.Item.entia"),
     file!("or.operator.Bool.Bool.entia"),
+    file!("orderBy.function.List.function.entia"),
     file!("plus.operator.Decimal.Decimal.entia"),
     file!("plus.operator.Int.Int.entia"),
     file!("remainder.function.Int.Int.entia"),

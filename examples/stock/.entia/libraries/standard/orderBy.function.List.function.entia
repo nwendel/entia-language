@@ -1,0 +1,22 @@
+/// The items of a list from the least to the greatest of what `of` gives for each. Items for which it gives the same keep their order.
+function orderBy<Item: Type, Key: Ordered>(items: List<Item>, of: function(Item): Key): List<Item> {
+    var ordered: List<Item> := []
+    for each position in 1 to count(items) {
+        let item := items |> at(position)
+        var next: List<Item> := []
+        var placed := false
+        for each other in 1 to count(ordered) {
+            let before := ordered |> at(other)
+            if not placed and of(item) < of(before) {
+                next := next |> append(item)
+                placed := true
+            }
+            next := next |> append(before)
+        }
+        if not placed {
+            next := next |> append(item)
+        }
+        ordered := next
+    }
+    return ordered
+}

@@ -884,11 +884,15 @@ uniqueness, then shared state together with effect implementations.
         §7.24.5), so a program has its own `sum`, `count`, `length` for
         other types (Niklas 2026-12-12: "fix that"), and `standard` a
         `count(items, test)`.
-  - [ ] L4 What is left: `first(items, test)`, which needs a way to
+  - [x] L4 List functions written once for a shape (SPEC §7.41.4;
+        Niklas 2026-12-12: "couldn't sum work on a shape that supports +
+        operator", "and similar"): `sum` on `Addable` (with the constant
+        `zero`, N1), `min`, `max`, `minOrNone`, `maxOrNone` and
+        `orderBy` on `Ordered`, `contains` on values.
+  - [ ] L5 What is left: `first(items, test)`, which needs a way to
         prove "there is one" (`ensures`, or the proofs knowing `any`:
-        Niklas to decide); `sum` of `Decimal`s (same file name and
-        import entry as the `sum` of `Int`s: needs a decision, perhaps a
-        shape with `+` and a zero); `orderBy`.
+        Niklas to decide); operators with `requires` fitting a shape
+        (Money's `+`), so that they get `sum`, `min` and the rest.
   - [ ] Later for lambdas (§7.39.8): a generic function, one with
         `requires` or one of `standard` given by its name; lambdas with
         statements; functions kept in a `let` or a field.

@@ -1,0 +1,16 @@
+{
+  "milestone": "L4",
+  "spec": [
+    "7.41.4"
+  ],
+  "description": "`sum` for everything with `+` and a zero, `min`, `max`, `minOrNone`, `maxOrNone` and `orderBy` for everything with `<`, and `contains` for values: each written once in the standard library for a shape.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    { "command": "totals", "trace": false, "output": { "function": "totals", "result": "ok", "value": ["3.75", "0"] } },
+    { "command": "ordered", "trace": false, "output": { "function": "ordered", "result": "ok", "value": ["plum", "apple", "pear"] } },
+    { "command": "extremes", "trace": false, "output": { "function": "extremes", "result": "ok", "value": [1, 3, 7] } },
+    { "command": "maybe", "trace": false, "output": { "function": "maybe", "result": "ok", "value": [1, 3, null, null] } },
+    { "command": "has", "trace": false, "output": { "function": "has", "result": "ok", "value": [true, false, true] } }
+  ]
+}

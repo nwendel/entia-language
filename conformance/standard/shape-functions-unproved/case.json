@@ -1,0 +1,13 @@
+{
+  "milestone": "L4",
+  "spec": [
+    "7.41.4",
+    "7.19.3"
+  ],
+  "description": "`min` and `max` are for a list that is not empty: an empty one, and one that may be empty, are refused.",
+  "verdict": "rejected",
+  "diagnostics": [
+    { "code": "E0310", "file": "empty.function.entia", "line": 3, "column": 12 },
+    { "code": "E0310", "file": "unknown.function.List.entia", "line": 2, "column": 12 }
+  ]
+}

@@ -1,0 +1,3 @@
+function flags(): Bool {
+    return min([true, false])
+}

@@ -1,0 +1,6 @@
+import standard {
+    type List
+    value Int
+    function max(List)
+    function min(List)
+}

@@ -1,0 +1,4 @@
+function empty(): Int {
+    let nothing: List<Int> := []
+    return max(nothing)
+}

@@ -1,0 +1,15 @@
+/// The least item of a list that is not empty. Of several that are equally small, the first.
+function min<Item: Ordered>(items: List<Item>): Item {
+    requires {
+        notEmpty: count(items) >= 1
+    }
+
+    var least: Item := items |> at(1)
+    for each position in 1 to count(items) {
+        let item := items |> at(position)
+        if item < least {
+            least := item
+        }
+    }
+    return least
+}

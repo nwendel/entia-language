@@ -1,0 +1,3 @@
+function unknown(numbers: List<Int>): Int {
+    return min(numbers)
+}

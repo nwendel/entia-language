@@ -1,0 +1,4 @@
+function totals(): List<Decimal> {
+    let nothing: List<Line> := []
+    return [lines() |> sum(lambda line => line.weight), nothing |> sum(lambda line => line.weight)]
+}

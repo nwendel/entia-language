@@ -1,0 +1,3 @@
+function ordered(): List<String> {
+    return lines() |> orderBy(lambda line => line.price) |> select(lambda line => line.sku)
+}

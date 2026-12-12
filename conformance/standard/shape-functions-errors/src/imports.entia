@@ -1,0 +1,7 @@
+import standard {
+    type List
+    value Bool
+    value String
+    function min(List)
+    function sum(List, function)
+}

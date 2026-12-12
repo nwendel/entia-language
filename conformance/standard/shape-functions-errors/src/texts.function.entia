@@ -1,0 +1,3 @@
+function texts(): String {
+    return ["a", "b"] |> sum(lambda text => text)
+}

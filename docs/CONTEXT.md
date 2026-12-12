@@ -2225,8 +2225,19 @@ with a function of `standard`; the arguments say which is meant (SPEC
 same name with the same parameter types is refused). `standard` got
 `count(items, test)`. Left for later: `first(items, test)` (the
 function must be shown to always find an item; needs `ensures` or more
-knowledge in the proofs, Niklas to decide), and a `sum` of `Decimal`s
-(it would have the file name and import entry of the `sum` of `Int`s).
+knowledge in the proofs, Niklas to decide).
+
+L4 (Niklas 2026-12-12: "couldn't sum work on a shape that supports +
+operator", "and similar"; zero "looks more like a constant" led to
+constants, N1): `sum` is written once for `Addable` (`+` and the
+constant `zero`), `min`/`max`/`minOrNone`/`maxOrNone`/`orderBy` for
+`Ordered`, `contains` for values. No form of `sum` with a start value:
+the types it would serve (a Money whose `+` requires one currency) fit
+no shape anyway, because an operator with `requires` fits none; that
+is the open point (shapes that state rules, or `ensures`). `min` and
+`max` require a list that is not empty; the proofs do not know that
+`select` keeps the count, so after a chain one writes `if count(x) >=
+1` (another case for `ensures`).
 
 Open, Niklas has not decided: the
 types: `Collection<Item>` as the shape that `List`, `Set` and

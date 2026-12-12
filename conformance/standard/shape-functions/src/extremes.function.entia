@@ -1,0 +1,7 @@
+function extremes(): List<Int> {
+    let prices := lines() |> select(lambda line => line.price)
+    if count(prices) >= 1 {
+        return [min(prices), max(prices), min([7])]
+    }
+    return []
+}

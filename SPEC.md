@@ -4748,7 +4748,7 @@ function where<Item: Type>(items: List<Item>, keep: function(Item): Bool): List<
 function select<Item: Type, Result: Type>(items: List<Item>, change: function(Item): Result): List<Result>
 function any<Item: Type>(items: List<Item>, test: function(Item): Bool): Bool
 function all<Item: Type>(items: List<Item>, test: function(Item): Bool): Bool
-function sum<Item: Type>(items: List<Item>, of: function(Item): Int): Int
+function sum<Item: Type, Number: Addable>(items: List<Item>, of: function(Item): Number): Number
 function firstOrNone<Item: Type>(items: List<Item>, test: function(Item): Bool): Option<Item>
 function count<Item: Type>(items: List<Item>, test: function(Item): Bool): Int
 ```
@@ -4757,7 +4757,9 @@ function count<Item: Type>(items: List<Item>, test: function(Item): Bool): Int
 `select` what `change` gives for each item, in their order; `any`
 whether `test` gives true for at least one item (false for an empty
 list) and `all` whether for every item (true for an empty list); `sum`
-the numbers added up (0 for an empty list; `Overflow` as `+`, §7.17.3);
+what `of` gives added up, for every type that fits `Addable` (L4,
+§7.41.4): the zero of the type for an empty list; `Overflow` as `+`,
+§7.17.3;
 `firstOrNone` the first item for which `test` gives true, or `none`;
 `count` with a `test` (L3) how many items it gives true for.
 They are imported as `function where(List, function)` and so on (§1.5:
@@ -4780,9 +4782,40 @@ type parameter hides a type of the program that has its name: a program
 may declare an `Item` or a `Result` of its own.
 
 7.41.3 **Not yet.** `first` with a test (it needs a way to prove that
-there is such an item), `orderBy`, and `sum` of `Decimal`s: it would
-differ from `sum` only in what the function given gives back, which
-neither the file name (§1.3.1) nor an import entry (§1.5) says.
+there is such an item); a type whose `+` or `<` has a `requires` fits
+no shape (§7.24.2), so it has none of the functions of §7.41.4.
+
+7.41.4 **Written once for a shape (L4).** Niklas, 2026-12-12: "couldn't
+sum work on a shape that supports + operator", "and similar". These are
+written once, in Entia, for every type that fits a shape (§7.24), a
+program's own types included:
+
+```
+function sum<Item: Type, Number: Addable>(items: List<Item>, of: function(Item): Number): Number
+function min<Item: Ordered>(items: List<Item>): Item
+function max<Item: Ordered>(items: List<Item>): Item
+function minOrNone<Item: Ordered>(items: List<Item>): Option<Item>
+function maxOrNone<Item: Ordered>(items: List<Item>): Option<Item>
+function orderBy<Item: Type, Key: Ordered>(items: List<Item>, of: function(Item): Key): List<Item>
+function contains<Item: Value>(items: List<Item>, item: Item): Bool
+```
+
+- `sum` starts from the constant `Number.zero` (§7.42.5) and adds with
+  the `+` of the type: `Int`, `Decimal`, or a value of the program with
+  a `+` and a `zero`.
+- `min` and `max` give the least and the greatest item by `<`; of
+  several equal ones, the first. Each has the rule `notEmpty:
+  count(items) >= 1`, proved at the call (§7.19.3): of a list written in
+  the function it is known, of another list say it first (`if
+  count(prices) >= 1`). `minOrNone` and `maxOrNone` have no rule and
+  give `none` for an empty list.
+- `orderBy` gives the items from the least to the greatest of what `of`
+  gives for each; items for which it gives the same keep their order.
+- `contains` is whether an item of the list `=` `item`; for lists of
+  values.
+
+A type that does not fit the shape is `E0226`, saying what it lacks
+(§7.24.3).
 
 7.42 **Constants (decided 2026-12-12, N1).** Niklas, 2026-12-12: a
 zero for a generic `sum` "looks more like a constant" than a function

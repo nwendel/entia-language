@@ -1,0 +1,4 @@
+function maybe(): List<Option<Int>> {
+    let nothing: List<Int> := []
+    return [minOrNone([3, 1, 2]), maxOrNone([3, 1, 2]), minOrNone(nothing), maxOrNone(nothing)]
+}
