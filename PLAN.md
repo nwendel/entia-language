@@ -221,17 +221,26 @@ forward; the phase list below stays the full map.
       Not done: a fresh-eyes review (rule 4) of this change.
 - [ ] E7 Entities work like aggregates, part 2: an entity may own lists of
       entities. IN PROGRESS (2026-12-12, thread "Let entities own entities
-      (E7)"), after A2h/A2i and the examples/stress rewrite landed. Checked level by level (Niklas, 2026-12-04; CONTEXT, same
-      section): every entity type is its own small machine (own states plus
-      capped counts of its direct children), quantifiers read one level
-      down, the 8-tag limit applies per level, an entity's check treats
-      guards on its siblings as unknown (sound, approximate). Needs: the
-      entity-level machine in Rust and Lean (what every action of the
-      aggregate can do to one entity), nested `for each`, by-key paths
-      through two lists, the run form and code generator for nested lists,
-      and a soundness statement for the per-level check (state it; prove it
-      only as far as is proportionate, track the rest as an open
-      obligation).
+      (E7)"). Checked level by level (Niklas, 2026-12-04; CONTEXT, same
+      section; SPEC §7.14.10): every entity type is its own small machine
+      (own states plus capped counts of its direct children), quantifiers
+      read one level down, the 8-tag limit applies per level, an entity's
+      check treats what lies outside the entity as unknown (sound,
+      approximate). Split (2026-12-12, Claude):
+  - [ ] E7a Front end and checking: owned lists in entities, by-identity
+        paths through several lists, nested `for each`, appends and drops
+        on nested lists, entity invariants with quantifiers; the levels,
+        built in Rust (`levels.rs`) as Core aggregates, so both model
+        checkers (Rust, Lean) check them unchanged; Core v4 `levels`;
+        conformance cases. Running a program with nested lists is
+        `E0900` until E7b.
+  - [ ] E7b Running: the run form, the Lean executor and the code
+        generator for nested lists (paths, nested `for each`, identity
+        uniqueness at every depth).
+  - [ ] E7c Lean: the levels defined in Lean from Core (compared with
+        Rust in the conformance run), and the soundness statement: every
+        run, seen from one entity, is a path of its level. Prove it as far
+        as is proportionate; track the rest as an open obligation.
 
 Invariants proved for all inputs (proposed 2026-12-08; CONTEXT, same
 name; design and worked examples in docs/VERIFICATION.md). Not scheduled

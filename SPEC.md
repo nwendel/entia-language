@@ -1492,6 +1492,113 @@ Nothing is checked at run time beyond reading a command's argument. That this ch
 identity it was not already, is `proofs/Entia/Core/Identity.lean`.
 **[Lean]**
 
+7.14.10 **Entities that own entities (decided 2026-12-04, E7; draft
+2026-12-12, not built yet).** An entity may own lists of entities, as an
+aggregate does (CONTEXT "Entities work like aggregates", full parity):
+
+```
+// sales/Parcel.entity.entia
+entity Parcel {
+    identity parcelId: String
+
+    state: ParcelState        // state ParcelState { start Packed {}, Sent {} }
+}
+
+// sales/OrderLine.entity.entia
+entity OrderLine {
+    identity lineId: String
+    parcels: List<Parcel>
+
+    status: LineStatus
+
+    invariants {
+        shippedMeansSent: status is Shipped implies all parcels.state is Sent
+    }
+}
+
+// sales/Order.addParcel.action.entia
+action Order.addParcel(line: Identity<OrderLine>, parcel: Parcel) {
+    lines[line].parcels.append(parcel)
+}
+
+// sales/Order.sendParcel.action.entia
+action Order.sendParcel(line: Identity<OrderLine>, parcel: Identity<Parcel>) {
+    lines[line].parcels[parcel].state: Packed to Sent
+}
+
+// sales/Order.ship.action.entia
+action Order.ship() {
+    requires {
+        allPicked: all lines.status is Picked
+    }
+
+    for each line in lines {
+        line.status: Picked to Shipped
+        for each parcel in line.parcels {
+            parcel.state: Packed to Sent
+        }
+    }
+}
+```
+
+1. **Declaring.** A `List<E>` field of an entity, where `E` is an entity,
+   is an **owned list** of that entity (§7.14.1 lifts `E0232` for it). An
+   entity that owns itself, directly or through other entities, is
+   reserved (`E0900`, construct `entity that owns itself`, at the type
+   name). Identities stay unique in the aggregate per entity type, at any
+   depth (§7.14.1): `DuplicateKey` when an append would break it.
+2. **By identity, through several lists.** `lines[l].parcels[p]` names one
+   parcel of one line; every step needs a parameter of the identity of that
+   list's entity (`E0226`). After it come the members of §7.14.3:
+   a move `.d: S to T`, `.f := q`, `.f.append(q)`, `.f.remove(q)`, and
+   `.drop()` with a deletion of the parcel's entity. `lines[l].parcels.append(q)`
+   appends to the line's list (`q` of type `Parcel`). The action fails with
+   `NotFound` when the line or the parcel is missing. The rules of §7.14.3
+   (one identity per list along a branch path, `E0234`; one kind of change
+   per list, `E0222`) hold at every level: one line may have its own move
+   and changes in its parcels, all by the same `l`.
+3. **Nested `for each`.** Inside `for each x in lines`, the member
+   `for each y in x.parcels { members }` changes every parcel of every
+   line, with the members of §7.14.4 on `y`. Not allowed inside `for each`
+   (`E0235`): appending to or dropping from `x.parcels`, and `x.parcels[p]`.
+4. **Quantifiers read one level down.** In an entity's invariants, `all
+   parcels.state is Sent` reads the entity's own list (§7.14.5). On the
+   aggregate, `all lines.parcels.state is Sent` is `E0224` (the message
+   says to write an invariant in `OrderLine` and quantify over `lines`).
+   A condition in `for each` that reads the loop entity's lists (`if all
+   line.parcels.state is Sent`) is reserved (`E0900`, construct `condition
+   on an entity's lists in for each`), like a condition on data there; so
+   is a condition in an inner `for each` that reads the outer loop's entity.
+5. **Checking, level by level.** The aggregate is checked as before
+   (§7.14.7): its abstract state counts the tags of its direct entities
+   only; changes deeper down count as "the line must exist". Then every
+   entity type that owns lists is checked as its own small machine, its
+   **level**: its own dimensions plus capped counts of the tags of its
+   direct entities, the 8-tag limit applying per level. Its start states
+   come from the entity's constructors (they fill its lists from
+   parameters: none, one or many). Its steps are what each action of every
+   aggregate can do to one entity of that type: the members by identity
+   that reach it, and the `for each` bodies that run on it. Anything such
+   a step would read outside the entity (the aggregate's states, its
+   rules, the entity's siblings) is taken as "may hold either way". An
+   invariant of the entity that reads its own lists is checked here; one
+   that reads only its own dimensions stays exact on its owner (§7.14.8).
+   This is sound (a program whose entity can really break an invariant is
+   never accepted) and may give false alarms: every `E0300` of a level is
+   `"approximate": true`. Its message names the entity (`invariant
+   shippedMeansSent of OrderLine may be violated`), its path starts with
+   the entity's constructor and lists the actions as `Order.ship`, and
+   `found` shows the entity's tag and the counts of its lists (`status is
+   Shipped, parcels: state is Packed ×1`). `W0301` reports states of the
+   level's entities that no entity reaches; a level has no `W0302`.
+6. **Core** (§11) gets `levels`: one lowered-checkable aggregate per
+   entity type that owns lists, built from the program by the front end
+   (§11.4). An external model checker checks them after the aggregates and
+   answers in the same order.
+7. **Not yet** (`E0900`): running or building a program with nested owned
+   lists (`entia run`, `entia build`; PLAN.md E7b), and the Lean
+   definition of levels and its soundness statement (PLAN.md E7c).
+
 7.15 **Failure (decided 2026-11-30, E5; changed 2026-12-11, A1).** An
 action either **succeeds**, making all its changes as one step, or
 **fails**, making no change at all and returning one failure to its caller
