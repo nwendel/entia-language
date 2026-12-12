@@ -158,6 +158,12 @@ inductive ExprTy (env : Env) (Γ : Ctx) (D : Nat → Prop) : Expr → Ty → Pro
   | toInt {e : Expr} : ExprTy env Γ D e .string → ExprTy env Γ D (.toInt e) .int
   | isNone {e : Expr} {t : Ty} : ExprTy env Γ D e (.option t) → ExprTy env Γ D (.isNone e) .bool
   | held {e : Expr} {t : Ty} : ExprTy env Γ D e (.option t) → ExprTy env Γ D (.held e) t
+  /-- `option else fallback` (SPEC §7.27.8). -/
+  | orElse {e d : Expr} {t : Ty} :
+      ExprTy env Γ D e (.option t) → ExprTy env Γ D d t → ExprTy env Γ D (.orElse false e d) t
+  | orElseKeep {e d : Expr} {t : Ty} :
+      ExprTy env Γ D e (.option t) → ExprTy env Γ D d (.option t) →
+      ExprTy env Γ D (.orElse true e d) (.option t)
   /-- A case where its choice is expected (SPEC §7.29.4). -/
   | inCase {c n : Name} {i : Nat} {e : Expr} {cts : List Ty} {t : Ty} :
       env.cases c = some cts → cts[i]? = some t → ExprTy env Γ D e t →
@@ -597,6 +603,18 @@ theorem eval_sound (hc : CallOk env call) (hp : HasTys env params Γ.params)
     cases hv with
     | none => exact Safe.unproved
     | some hw => exact hw
+  | .orElse h hd => by
+    simp only [eval]
+    refine Safe.bind (eval_sound hc hp hl h) fun v hv => ?_
+    cases hv with
+    | none => exact eval_sound hc hp hl hd
+    | some hw => exact hw
+  | .orElseKeep h hd => by
+    simp only [eval]
+    refine Safe.bind (eval_sound hc hp hl h) fun v hv => ?_
+    cases hv with
+    | none => exact eval_sound hc hp hl hd
+    | some hw => exact HasTy.some hw
   | .inCase hc' hi he => by
     simp only [eval]
     exact Safe.bind (eval_sound hc hp hl he) fun v hv => HasTy.case hc' hi hv
@@ -957,6 +975,15 @@ def infer : Expr → Option Ty → Option Ty
     match infer e (exp.map .option) with
     | some (.option t) => some t
     | _ => none
+  | .orElse false e f, exp =>
+    match infer e (exp.map .option) with
+    | some (.option t) => if infer f (some t) = some t then some t else none
+    | _ => none
+  | .orElse true e f, exp =>
+    match infer e exp with
+    | some (.option t) =>
+      if infer f (some (.option t)) = some (.option t) then some (.option t) else none
+    | _ => none
   | .inCase i _ e, exp =>
     match exp with
     | some (.choice c) =>
@@ -1202,6 +1229,22 @@ theorem infer_sound : ∀ (e : Expr) (exp : Option Ty) (t : Ty),
     simp only [infer] at h
     split at h
     · cases h; exact .held (infer_sound e _ _ (by assumption))
+    · cases h
+  | .orElse false e f, exp, t, h => by
+    simp only [infer] at h
+    split at h
+    · rename_i u hu
+      split at h
+      · cases h; exact .orElse (infer_sound e _ _ hu) (infer_sound f _ _ (by assumption))
+      · cases h
+    · cases h
+  | .orElse true e f, exp, t, h => by
+    simp only [infer] at h
+    split at h
+    · rename_i u hu
+      split at h
+      · cases h; exact .orElseKeep (infer_sound e _ _ hu) (infer_sound f _ _ (by assumption))
+      · cases h
     · cases h
   | .inCase i n e, exp, t, h => by
     simp only [infer] at h

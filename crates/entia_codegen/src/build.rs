@@ -1626,6 +1626,57 @@ impl Gen<'_> {
             match how {
                 Fill::Param(p) => f.op(I::LocalGet(Self::param(cx, *p))),
                 Fill::Let(slot) => f.get(cx.lets[*slot]),
+                // The field of the state the dimension is in when it
+                // holds something, else the fallback (SPEC.md §7.12.3.2).
+                Fill::CarryElse(slot) => {
+                    let rep = self.rep(&field.ty);
+                    let fallback = cx.lets[*slot];
+                    let target_option = matches!(field.ty, Ty::Option(_));
+                    for (k, source) in sources.iter().enumerate() {
+                        let ty = base + 1 + *source as u32;
+                        let last = k + 1 == sources.len();
+                        if !last {
+                            f.get(from);
+                            f.ops([I::RefTestNonNull(heap(ty)), I::If(BlockType::Result(rep))]);
+                        }
+                        let found = states[*source]
+                            .fields
+                            .iter()
+                            .enumerate()
+                            .find(|(_, g)| g.name == field.name);
+                        match found {
+                            Some((slot, g)) => {
+                                f.get(from);
+                                f.ops([I::RefCastNonNull(heap(ty)), get(ty, slot as u32)]);
+                                match (&g.ty, target_option) {
+                                    (Ty::Option(_), _) => {
+                                        let held = f.local(self.rep(&g.ty));
+                                        f.ops([
+                                            I::LocalTee(held),
+                                            I::RefIsNull,
+                                            I::If(BlockType::Result(rep)),
+                                        ]);
+                                        f.get(fallback);
+                                        f.ops([I::Else, I::LocalGet(held)]);
+                                        if !target_option {
+                                            self.unwrap(f, &field.ty);
+                                        }
+                                        f.op(I::End);
+                                    }
+                                    (_, true) => self.wrap(f, &g.ty),
+                                    (_, false) => {}
+                                }
+                            }
+                            None => f.get(fallback),
+                        }
+                        if !last {
+                            f.op(I::Else);
+                        }
+                    }
+                    for _ in 1..sources.len() {
+                        f.op(I::End);
+                    }
+                }
                 Fill::Carry | Fill::CarryOption => {
                     let rep = self.rep(&field.ty);
                     // The field of the same name in whichever source it is
@@ -2648,6 +2699,10 @@ impl Gen<'_> {
                 Ty::Option(inner) => *inner,
                 other => unreachable!("what {other:?} holds"),
             },
+            Expr::Else { of, keep, .. } => match self.expr_ty(function, of) {
+                Ty::Option(inner) if !keep => *inner,
+                option => option,
+            },
             Expr::Case { choice, .. } => Ty::Choice(self.program.choices[*choice].name.clone()),
             Expr::CaseOf { of, case } => match self.expr_ty(function, of) {
                 Ty::Choice(name) => {
@@ -3021,6 +3076,32 @@ impl Gen<'_> {
                 let choice = self.choice_index(&name);
                 self.expr(f, function, lets, of);
                 self.take_case(f, choice, *case);
+            }
+            // What the option holds, or the fallback (SPEC.md §7.27.8).
+            Expr::Else {
+                of,
+                otherwise,
+                keep,
+            } => {
+                let option = self.expr_ty(function, of);
+                let Ty::Option(inner) = &option else {
+                    unreachable!("else on {option:?}");
+                };
+                let rep = self.rep(&option);
+                let held = f.local(rep);
+                let result = self.rep(&self.expr_ty(function, e));
+                self.expr(f, function, lets, of);
+                f.ops([
+                    I::LocalTee(held),
+                    I::RefIsNull,
+                    I::If(BlockType::Result(result)),
+                ]);
+                self.expr(f, function, lets, otherwise);
+                f.ops([I::Else, I::LocalGet(held)]);
+                if !keep {
+                    self.unwrap(f, inner);
+                }
+                f.op(I::End);
             }
             // A test told that it holds something (SPEC.md §7.27.4).
             Expr::Held(of) => {

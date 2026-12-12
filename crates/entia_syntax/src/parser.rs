@@ -3003,9 +3003,21 @@ fn at_comparison(p: &Parser<'_>) -> bool {
 }
 
 /// One comparison; comparisons do not chain (SPEC.md §7.17.3).
-fn comparison(p: &mut Parser<'_>) {
+/// `option else fallback` (SPEC.md §7.27.8): binds tighter than a
+/// comparison and looser than `+`; `a else b else c` is `a else (b else c)`.
+fn else_expr(p: &mut Parser<'_>) {
     let checkpoint = p.checkpoint();
     sum(p);
+    if p.at_marker("else") {
+        p.bump();
+        else_expr(p);
+        p.wrap(checkpoint, SyntaxKind::ElseExpr);
+    }
+}
+
+fn comparison(p: &mut Parser<'_>) {
+    let checkpoint = p.checkpoint();
+    else_expr(p);
     // `name is none` (SPEC.md §7.27.3): binds as a comparison does.
     if p.at_keyword(Keyword::Is) {
         p.bump();
@@ -3031,7 +3043,7 @@ fn comparison(p: &mut Parser<'_>) {
         return;
     }
     p.bump();
-    sum(p);
+    else_expr(p);
     p.wrap(checkpoint, SyntaxKind::BinaryExpr);
     if at_comparison(p) || p.at_keyword(Keyword::Is) {
         p.error_unexpected("`and`, `or` or the end of the expression (comparisons do not chain)");

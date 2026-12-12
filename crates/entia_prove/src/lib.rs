@@ -727,6 +727,29 @@ impl<'p> Unit<'p> {
                 Sym::Option { value, .. } => *value,
                 other => unreachable!("what {other:?} holds"),
             },
+            // The fallback is worked out where the option holds nothing
+            // (SPEC.md §7.27.8).
+            Expr::Else {
+                of,
+                otherwise,
+                keep,
+            } => {
+                let option = self.eval(env, of, path);
+                let Sym::Option { some, value } = option.clone() else {
+                    unreachable!("else on {option:?}")
+                };
+                let none = format!("(not {some})");
+                let inner: Option<Vec<String>> = path.map(|facts| {
+                    let mut facts = facts.to_vec();
+                    facts.push(none.clone());
+                    facts
+                });
+                self.guards.push(none);
+                let fallback = self.eval(env, otherwise, inner.as_deref());
+                self.guards.pop();
+                let held = if *keep { option } else { *value };
+                self.choose(&some, held, fallback)
+            }
             // The other cases hold values that mean nothing (SPEC.md
             // §7.29.7).
             Expr::Case { choice, case, of } => {

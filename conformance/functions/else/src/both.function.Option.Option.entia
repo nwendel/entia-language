@@ -1,0 +1,3 @@
+function both(a: Option<Int>, b: Option<Int>): Option<Int> {
+    return a else b
+}

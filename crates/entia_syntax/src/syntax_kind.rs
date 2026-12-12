@@ -231,6 +231,8 @@ pub enum SyntaxKind {
     FunctionDefer,
     /// `name is none` in an expression of a function (SPEC.md §7.27.3).
     IsNoneExpr,
+    /// `option else fallback` (SPEC.md §7.27.8).
+    ElseExpr,
     /// `x.name(args)`: a call of an action of the aggregate in a let of a
     /// command with effects (SPEC.md §7.28.2).
     ActionCallExpr,
@@ -247,7 +249,7 @@ pub enum SyntaxKind {
     Error,
 }
 
-const ALL: [SyntaxKind; 138] = {
+const ALL: [SyntaxKind; 139] = {
     use SyntaxKind::*;
     [
         Whitespace,
@@ -382,6 +384,7 @@ const ALL: [SyntaxKind; 138] = {
         FunctionDo,
         FunctionDefer,
         IsNoneExpr,
+        ElseExpr,
         ActionCallExpr,
         ChoiceCases,
         WhenStmt,

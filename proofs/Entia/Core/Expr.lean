@@ -84,6 +84,9 @@ inductive Expr where
   /-- What an option holds, where a test told that it holds something
   (SPEC §7.27.4). -/
   | held (e : Expr)
+  /-- `option else fallback` (SPEC §7.27.8): what `e` holds, or `d` when it
+  holds nothing; with `keep`, `e` itself when it holds something. -/
+  | orElse (keep : Bool) (e d : Expr)
   /-- The choice holding `e` as its case `index`, named `name` (SPEC
   §7.29.4). -/
   | inCase (index : Nat) (name : Name) (e : Expr)
@@ -357,6 +360,11 @@ def eval (call : Nat → List Value → Except Failure Value) (params lets : Lis
     match ← eval call params lets e with
     | .some v => return v
     | .none => .error unproved
+    | _ => .error stuck
+  | .orElse keep e d => do
+    match ← eval call params lets e with
+    | .some v => return (if keep then .some v else v)
+    | .none => eval call params lets d
     | _ => .error stuck
   | .inCase index name e => do return .case name index (← eval call params lets e)
   | .isCase index e => do

@@ -1,0 +1,4 @@
+aggregate Ticket {
+    identity key: String
+    lifecycle: TicketLifecycle
+}

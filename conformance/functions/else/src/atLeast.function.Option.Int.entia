@@ -1,0 +1,7 @@
+function atLeast(a: Option<Int>, n: Int): Bool {
+    requires {
+        big: (a else n) >= n
+    }
+
+    return a else n >= n
+}

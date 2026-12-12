@@ -1,0 +1,7 @@
+function need(n: Int): Int {
+    requires {
+        positive: n >= 1
+    }
+
+    return n
+}

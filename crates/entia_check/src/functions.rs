@@ -180,6 +180,10 @@ fn typed_calls(e: &Expr, out: &mut Vec<usize>) {
             out.push(*function);
             args.iter().for_each(|a| typed_calls(a, out));
         }
+        Expr::Else { of, otherwise, .. } => {
+            typed_calls(of, out);
+            typed_calls(otherwise, out);
+        }
         Expr::Arith { left, right, .. }
         | Expr::Order { left, right, .. }
         | Expr::Equal { left, right, .. }
@@ -578,6 +582,10 @@ fn calls<'e>(e: &'e ValueExpr, out: &mut Vec<&'e str>) {
         ValueExprKind::Binary { left, right, .. } => {
             calls(left, out);
             calls(right, out);
+        }
+        ValueExprKind::Else { of, otherwise } => {
+            calls(of, out);
+            calls(otherwise, out);
         }
         _ => {}
     }
@@ -4763,6 +4771,52 @@ impl<'a> Checker<'a> {
                         items,
                     }),
                 )
+            }
+            // `option else fallback` (SPEC.md §7.27.8).
+            ValueExprKind::Else { of, otherwise } => {
+                let option = self.infer(cx, scope, of, quiet);
+                let inner = match option.ty.clone() {
+                    Some(Ty::Option(inner)) => *inner,
+                    Some(other) => {
+                        if !quiet {
+                            self.type_mismatch(
+                                scope,
+                                of,
+                                "an option",
+                                &format!("`{}`", ty_text(&other)),
+                            );
+                        }
+                        self.infer(cx, scope, otherwise, true);
+                        return Typed::failed();
+                    }
+                    None => {
+                        self.infer(cx, scope, otherwise, true);
+                        return Typed::failed();
+                    }
+                };
+                let whole = Ty::Option(Box::new(inner.clone()));
+                // The fallback is an option too: the result stays one.
+                let keep = matches!(otherwise.ungrouped().kind, ValueExprKind::None)
+                    || self
+                        .peek(cx, scope, otherwise)
+                        .is_some_and(|t| matches!(t, Ty::Option(_)));
+                let (ty, fallback) = if keep {
+                    (whole.clone(), self.check(cx, scope, otherwise, &whole))
+                } else {
+                    (inner.clone(), self.check(cx, scope, otherwise, &inner))
+                };
+                match (option.expr, fallback.expr) {
+                    (Some(of), Some(otherwise)) => Typed::of(
+                        ty,
+                        Some(Expr::Else {
+                            of: Box::new(of),
+                            otherwise: Box::new(otherwise),
+                            keep,
+                        }),
+                    ),
+                    _ if fallback.ty.is_none() => Typed::failed(),
+                    _ => Typed::of(ty, None),
+                }
             }
             // `name is none` (SPEC.md §7.27.3).
             ValueExprKind::IsNone(of) => {

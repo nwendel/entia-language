@@ -840,7 +840,25 @@ kept as it is, and a state without `f` gives an empty option. So `Cancelled
 Cancelled` keeps the `confirmedAt` of a confirmed order and has none for a
 draft. When no source has `f`, or one has it with another type, the field is
 `E0223` as before: an option is never left empty only because nothing was
-said. An `Option<T>` never carries into a `T`.
+said. An `Option<T>` never carries into a `T` by itself: write `else`
+(§7.12.3.2).
+
+7.12.3.2 **`field := field else fallback`** (decided 2026-12-12, A2,
+Niklas). In a move's braces, `f := f else e` where `f` is the supplied
+field itself, names no parameter, `let` or field of the aggregate, and is a
+field of at least one source state, reads `f` of the state the dimension is
+in before the step: when that state's `f` holds something, the target gets
+it (what it holds for a `T` target, the option itself for an `Option<T>`
+target, a `T` wrapped for an `Option<T>` target); when it holds nothing, or
+that state has no `f`, the target gets `e`. `e` has the target field's
+type, and is worked out with the action's other values before any change
+(§7.12.11), whether or not it is used. Each source state's `f` must be the
+target's type `T` or `Option<T>` (`E0226`, at `f`). So `Draft { owner:
+Option<String> }` moved by `lifecycle: Draft to Open { owner := owner else
+fallback }` into `Open { owner: String }` keeps the draft's owner and takes
+`fallback` when it has none. Reading the old state's fields anywhere else
+in an action is not supported yet (`E0225`). The run form fills such a
+field with `carryElse` (the let slot of `e`, §11.3).
 
 7.12.4 **Creation** (D1, 2026-12-09). A constructor (§7.25.1) constructs
 an aggregate. Its `return Aggregate { ... }` sets every top-level field
@@ -3070,6 +3088,21 @@ decimal is read back as itself (`readInt_decimal`, `toInt_decimal`).
 `proofs/Entia/Core/Expr.lean` proves that `toInt` where `isInt` holds
 gives that number (`toInt_guarded`) and that after `is none` was false the
 name is what the option holds (`isNone_some`, `isNone_none`).
+
+7.27.8 **`else` (decided 2026-12-12, A2, Niklas).** `a else b`, where
+`a` is an `Option<T>`, is what `a` holds when it holds something and `b`
+otherwise. `b` is a `T` or an `Option<T>` (or `none`); the result has
+`b`'s type, so `Option<T> else T` is a `T` and `Option<T> else Option<T>`
+is an `Option<T>`. `else` binds tighter than a comparison and looser than
+`+` and `-` (`a else b >= c` is `(a else b) >= c`, `a else b + 1` is `a
+else (b + 1)`), and chains to the right: `a else b else c` is `a else (b
+else c)`, the first that holds something. `b` is worked out only when `a`
+holds nothing. A left side that is not an option is `E0226`. It is an
+expression like any other: in functions, commands, `let`, `requires`,
+invariants and after `:=` in actions. The run form is `Else { of,
+otherwise, keep }` (`keep` when the result is an option); in Lean
+`Expr.orElse`, typed by `ExprTy.orElse` and `ExprTy.orElseKeep`, and
+covered by the type soundness proof (`eval_sound`).
 
 7.27.7 **Not yet.** (Choices and `when` came in C1, §7.29.) `is none` on a field (`order.note is
 none`) or on any expression; a way to say why text is not a number;

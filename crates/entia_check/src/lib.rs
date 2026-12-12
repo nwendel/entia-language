@@ -51,6 +51,7 @@ fn checker_with<'a>(library: &'static standard::Library) -> Checker<'a> {
         refinement_order: Vec::new(),
         sites: Vec::new(),
         refine_sites: Vec::new(),
+        carried: Vec::new(),
         invariants: Vec::new(),
         limits: HashMap::new(),
         type_parameters: HashMap::new(),
@@ -276,6 +277,9 @@ struct Checker<'a> {
     /// The sites among `sites` where a refinement is proved, with the
     /// refinement (SPEC.md §7.23.3).
     refine_sites: Vec<(usize, usize)>,
+    /// The let slots of the action being checked that hold the fallback of
+    /// `field := field else fallback` in a move (SPEC.md §7.12.3.2).
+    carried: Vec<usize>,
     /// The typed invariants of the values (SPEC.md §7.19.1).
     invariants: Vec<run::Invariant>,
     /// The type parameters of the function whose header or body is being

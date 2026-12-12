@@ -1,0 +1,3 @@
+function bad(a: Option<Int>): Int {
+    return need(a else 0)
+}

@@ -1,0 +1,48 @@
+{
+  "milestone": "A2",
+  "spec": [
+    "7.12.3.2",
+    "7.27.8"
+  ],
+  "description": "`else` in a transition (A2): `owner := owner else fallback` takes the field of the state the dimension is in when it holds something and the fallback otherwise; into a required field what the option holds, into an optional one the option itself (`points := points else estimate`), and a literal fallback (`points else 1`).",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "claimed",
+      "output": {
+        "command": "claimed",
+        "result": "ok",
+        "aggregates": [
+          {
+            "aggregate": "Ticket",
+            "key": "t1",
+            "lifecycle": {
+              "state": "Done",
+              "owner": "ann",
+              "points": 1
+            }
+          }
+        ]
+      }
+    },
+    {
+      "command": "unclaimed",
+      "output": {
+        "command": "unclaimed",
+        "result": "ok",
+        "aggregates": [
+          {
+            "aggregate": "Ticket",
+            "key": "t2",
+            "lifecycle": {
+              "state": "Done",
+              "owner": "bob",
+              "points": 3
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

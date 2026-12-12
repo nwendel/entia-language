@@ -1,0 +1,17 @@
+{
+  "milestone": "A2",
+  "spec": [
+    "7.27.8",
+    "7.19"
+  ],
+  "description": "The prover follows `else` (A2): `need(a else 0)` breaks `positive` when `a` holds nothing (E0310 with the example).",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "bad.function.Option.entia",
+      "line": 2,
+      "column": 12
+    }
+  ]
+}

@@ -750,8 +750,11 @@ yet; one milestone each:
   - [x] `transitions { Draft to Confirmed }` block on every state
         declaration, moves checked against it (A2, Niklas 2026-12-11; SPEC
         §7.1.1, `E0293`, `E0294`).
-  - [ ] How actions write a transition (Niklas: discuss next; today
-        `lifecycle: Draft -> Confirmed`; idea `lifecycle to Confirmed`).
+  - [x] Actions write `lifecycle: Draft to Confirmed { }` (Niklas
+        2026-12-12, "for now to see how it feels"); `else` on options
+        (SPEC §7.27.8) and `field := field else fallback` in transitions
+        (§7.12.3.2). Open: reading the old state's fields elsewhere in
+        an action; revisit the form (named transitions) if A feels off.
   - [ ] Nested states (a dimension inside a state, typed by a state
         declaration, carried by same name and type) (Niklas, 2026-12-11):
         skipped for now.

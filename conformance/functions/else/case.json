@@ -1,0 +1,27 @@
+{
+  "milestone": "A2",
+  "spec": [
+    "7.27.8"
+  ],
+  "description": "`else` on an option in functions (A2): `a else b else c` takes the first that holds something (right to left: `a else (b else c)`); with an option on the right the result is an option (`both`); in `requires` and binding tighter than `>=`.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "demo",
+      "output": {
+        "function": "demo",
+        "result": "ok",
+        "value": 5
+      }
+    },
+    {
+      "command": "demo2",
+      "output": {
+        "function": "demo2",
+        "result": "ok",
+        "value": null
+      }
+    }
+  ]
+}

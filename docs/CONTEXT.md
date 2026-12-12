@@ -2046,6 +2046,18 @@ block is `E0293`. Niklas is not sure yet how actions should write a move,
 so they keep `lifecycle: Draft -> Confirmed`; he wants to discuss the
 action side next.
 
+**Transitions in actions use `to`; `else` (A2, 2026-12-12, Niklas: "lets
+go with a for now to see how it feels").** Niklas was not convinced by
+`->`. Options shown: A `lifecycle: Draft to Confirmed { }` (picked,
+tentative), C transitions named in the state file and called from actions
+(`lifecycle.confirm { }`), D `lifecycle from Draft to Confirmed`, E
+`lifecycle := Confirmed { }` (sources from the state file). He needs the
+new state's fields set in the same place, and an optional field moving to a
+required one with `else`. `else` is an ordinary expression on any option
+(`nickname else alias else name`, also in `requires`); in a transition
+`owner := owner else fallback` reads the old state's `owner` (SPEC
+§7.12.3.2, §7.27.8).
+
 **`unique` dropped (Niklas, 2026-12-11).** "drop the unique stuff from the
 implementation for now, we need to discuss that in a design discussion
 later before we add it, it is more complex than saying a single value is

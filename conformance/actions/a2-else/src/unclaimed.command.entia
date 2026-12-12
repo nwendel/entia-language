@@ -1,0 +1,5 @@
+command unclaimed() {
+    let t := Ticket.draft("t2", none, 3)
+    t.open("bob", 5)
+    t.finish()
+}

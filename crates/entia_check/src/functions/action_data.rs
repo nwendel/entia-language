@@ -12,6 +12,7 @@ use crate::run::{
 use entia_diagnostics::{Code, Diagnostic, Span};
 use entia_syntax::ast::{
     Action, ActionKind, FieldEdit, LineChange, Name, Stmt as AstStmt, StmtKind, ValueExpr,
+    ValueExprKind,
 };
 use std::collections::{HashMap, HashSet};
 
@@ -85,6 +86,7 @@ impl<'a> Checker<'a> {
         };
         self.sites.clear();
         self.refine_sites.clear();
+        self.carried.clear();
         let before = self.out.len();
         // The rules on data read the parameters and the fields.
         let mut rules = Vec::new();
@@ -162,6 +164,7 @@ impl<'a> Checker<'a> {
             action: action.name.text.clone(),
             function,
             values,
+            carried: std::mem::take(&mut self.carried),
         })
     }
 
@@ -228,6 +231,24 @@ impl<'a> Checker<'a> {
                             &m.target,
                             &supply.field,
                         );
+                        // `field := field else fallback`: the field of the
+                        // state the dimension is in (SPEC.md §7.12.3.2).
+                        if let Some(fallback) = self.carried_else(
+                            scope,
+                            aggregate,
+                            m,
+                            &supply.field,
+                            &supply.value,
+                            ty.as_ref(),
+                        ) {
+                            let e = self.data_value(cx, scope, fallback, ty.as_ref());
+                            let slot = self.data_slot(scope, let_types, values, "", ty, e.clone());
+                            self.carried.push(slot);
+                            if let Some(e) = e {
+                                out.push(Stmt::Let { slot, value: e });
+                            }
+                            continue;
+                        }
                         let e = self.data_value(cx, scope, &supply.value, ty.as_ref());
                         let slot = self.data_slot(scope, let_types, values, "", ty, e.clone());
                         if let Some(e) = e {
@@ -337,6 +358,76 @@ impl<'a> Checker<'a> {
         let_types.push(ty);
         values.push((slot, e));
         slot
+    }
+
+    /// The fallback of `field := field else fallback` in a move, where
+    /// `field` names no parameter, `let` or field of the aggregate and is
+    /// the supplied field itself, held by a source state (SPEC.md
+    /// §7.12.3.2). A source's field must be the target's type or an option
+    /// of it (`E0226`).
+    fn carried_else(
+        &mut self,
+        scope: &Scope<'a>,
+        aggregate: &str,
+        m: &'a entia_syntax::ast::Move,
+        field: &Name,
+        value: &'a ValueExpr,
+        ty: Option<&Ty>,
+    ) -> Option<&'a ValueExpr> {
+        let ValueExprKind::Else { of, otherwise } = &value.ungrouped().kind else {
+            return None;
+        };
+        let ValueExprKind::Name(name) = &of.ungrouped().kind else {
+            return None;
+        };
+        if *name != field.text || scope.named(name).is_some() {
+            return None;
+        }
+        let decl = self.declared.get(aggregate)?.decl;
+        let d = decl
+            .dimensions
+            .iter()
+            .find(|d| d.name.text == m.dimension.text)?;
+        let held: Vec<&entia_syntax::ast::Field> = m
+            .sources
+            .iter()
+            .filter_map(|s| d.states.iter().find(|x| x.name.text == s.text))
+            .filter_map(|s| s.fields.iter().find(|f| f.name.text == *name))
+            .collect();
+        if held.is_empty() {
+            return None;
+        }
+        if let Some(ty) = ty {
+            let inner = match ty {
+                Ty::Option(inner) => inner.as_ref().clone(),
+                other => other.clone(),
+            };
+            for f in &held {
+                let Some(found) = self.resolve(&f.ty) else {
+                    continue;
+                };
+                let fits = found == inner || found == Ty::Option(Box::new(inner.clone()));
+                if !fits {
+                    self.report(
+                        Diagnostic::new(
+                            Code::TypeMismatch,
+                            scope.path,
+                            of.span,
+                            format!(
+                                "`{name}` in the state the dimension is in has the type `{}`; \
+                                 `{}` takes a `{}` or an option of it",
+                                super::ty_text(&found),
+                                field.text,
+                                super::ty_text(&inner)
+                            ),
+                        )
+                        .with_expected(format!("`{}`", super::ty_text(&inner)))
+                        .with_found(format!("`{}`", super::ty_text(&found))),
+                    );
+                }
+            }
+        }
+        Some(otherwise)
     }
 
     fn aggregate_field_type(&self, aggregate: &str, field: &Name) -> Option<Ty> {

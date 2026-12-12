@@ -1,0 +1,35 @@
+{
+  "milestone": "A2",
+  "spec": [
+    "7.12.3.2",
+    "7.27.8"
+  ],
+  "description": "`else` errors (A2): the left side must be an option (E0226 for `fallback`, a `String`, and for `n` in a function); a name on the right is not read from the old state (E0225 `owner`); a carried field must have the target's type or be an option of it (E0226 `points`).",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0226",
+      "file": "Ticket.open.action.entia",
+      "line": 3,
+      "column": 18
+    },
+    {
+      "code": "E0225",
+      "file": "Ticket.open.action.entia",
+      "line": 3,
+      "column": 32
+    },
+    {
+      "code": "E0226",
+      "file": "Ticket.open.action.entia",
+      "line": 4,
+      "column": 19
+    },
+    {
+      "code": "E0226",
+      "file": "size.function.Int.entia",
+      "line": 2,
+      "column": 12
+    }
+  ]
+}

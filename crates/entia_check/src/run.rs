@@ -43,6 +43,11 @@ pub enum Fill {
     /// is when it is an `Option<T>`, wrapped when it is a `T`, and `None`
     /// when that state has no such field.
     CarryOption,
+    /// `field := field else fallback` (SPEC.md §7.12.3.2): the field of
+    /// the same name in the state the dimension is in, when it holds
+    /// something (what it holds, for a `T` field), and otherwise the
+    /// fallback worked out in this let slot.
+    CarryElse(usize),
 }
 
 /// A member of an expanded body. Inside `ForEach`, `Move` and `Set` change
@@ -132,6 +137,10 @@ pub struct ActionData {
     /// Each value in the order the action's body has it (`let`s, values
     /// after `:=`, conditions on data), with its let slot.
     pub values: Vec<(usize, Expr)>,
+    /// The let slots that hold the fallback of `field := field else
+    /// fallback` in a move (SPEC.md §7.12.3.2): such a field is carried
+    /// from the state the dimension is in, or is the fallback.
+    pub carried: Vec<usize>,
 }
 
 /// A `requires` rule by name, for the `broken` list of `NotEnabled`
@@ -374,6 +383,14 @@ pub enum Expr {
     /// What the option holds, where a test told that it holds something
     /// (SPEC.md §7.27.4).
     Held(Box<Expr>),
+    /// `option else fallback` (SPEC.md §7.27.8): what `of` holds, or
+    /// `otherwise` when it holds nothing. With `keep`, both are options
+    /// and the result is `of` itself when it holds something.
+    Else {
+        of: Box<Expr>,
+        otherwise: Box<Expr>,
+        keep: bool,
+    },
     /// A field of an aggregate in a command with effects (SPEC.md §7.28.2),
     /// by the aggregate's name and the field's index among its fields.
     AggregateField {
@@ -1275,7 +1292,13 @@ impl Cx<'_> {
         self.body(&action.body, env, params, guards, None)
     }
 
-    fn mv(dims: &[Dimension], m: &AstMove, env: &Env<'_>, computed: &[(String, usize)]) -> Stmt {
+    fn mv(
+        dims: &[Dimension],
+        m: &AstMove,
+        env: &Env<'_>,
+        computed: &[(String, usize)],
+        carried: &[usize],
+    ) -> Stmt {
         let core = Names::mv(dims, m);
         let fill = dims[core.dim].states[core.target]
             .fields
@@ -1285,7 +1308,11 @@ impl Cx<'_> {
                     Some(supply) => Fill::Param(env[supply.param.text.as_str()]),
                     None if computed.iter().any(|(n, _)| *n == f.name) => {
                         let (_, slot) = computed.iter().find(|(n, _)| *n == f.name).expect("found");
-                        Fill::Let(*slot)
+                        if carried.contains(slot) {
+                            Fill::CarryElse(*slot)
+                        } else {
+                            Fill::Let(*slot)
+                        }
                     }
                     None => {
                         let plain = core.sources.iter().all(|s| {
@@ -1321,7 +1348,7 @@ impl Cx<'_> {
     ) -> Stmt {
         let entity = self.entity(list);
         match change {
-            LineChange::Move(m) => Self::mv(&entity.dims, m, env, &[]),
+            LineChange::Move(m) => Self::mv(&entity.dims, m, env, &[], &[]),
             LineChange::Compute { .. } => unreachable!("rejected by the checker (E0900)"),
             LineChange::Assign { field, param } => {
                 let index = core::position(entity.fields.iter().map(|f| &f.name), &field.text);
@@ -1378,7 +1405,8 @@ impl Cx<'_> {
                         out.push(Stmt::Let { slot, value });
                         computed.push((supply.field.text.clone(), slot));
                     }
-                    out.push(Self::mv(self.names.dims, m, env, &computed));
+                    let carried = self.data.get().map_or(&[][..], |d| d.carried.as_slice());
+                    out.push(Self::mv(self.names.dims, m, env, &computed, carried));
                 }
                 StmtKind::If(i) if i.data.is_some() => {
                     let (slot, value) = self.next_value();

@@ -122,6 +122,9 @@ inductive Fill where
   | carry
   /-- §7.12.3.1: into an `Option<T>` field, from a `T`, an `Option<T>` or nothing. -/
   | carryOption
+  /-- §7.12.3.2: the field of the same name when it holds something, else
+  argument `p` (the fallback the action worked out). -/
+  | carryElse (p : Nat)
   deriving Repr, Inhabited
 
 inductive Payload where
@@ -295,6 +298,17 @@ def fillFields (decl : List Dimension) (old : List DimVal) (args : List Value)
         if (source.getD i field).ty = field.ty then held.getD i .none
         else .some (held.getD i .none)
       | none => .none
+    | .carryElse p =>
+      match findIdx (fun (g : Field) => g.name == field.name) source with
+      | some i =>
+        match (source.getD i field).ty, field.ty, held.getD i .none with
+        | .option _, .option _, .none => arg args p
+        | .option _, .option _, v => v
+        | .option _, _, .some v => v
+        | .option _, _, _ => arg args p
+        | _, .option _, v => .some v
+        | _, _, v => v
+      | none => arg args p
 
 def setDim (dims : List DimVal) (decl : List Dimension) (old : List DimVal) (args : List Value)
     (dim target : Nat) (fill : List Fill) : List DimVal :=

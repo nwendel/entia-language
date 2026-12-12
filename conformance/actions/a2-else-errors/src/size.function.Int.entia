@@ -1,0 +1,3 @@
+function size(n: Int): Int {
+    return n else 0
+}

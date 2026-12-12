@@ -205,6 +205,7 @@ def fill (n : Nat) (j : Json) : Except String Fill :=
   | .str "carry" => pure .carry
   | .str "carryOption" => pure .carryOption
   | _ => (do return .param (← nat (← field j "param"))) <|>
+    (do return .carryElse (n + (← nat (← field j "carryElse")))) <|>
     (do return .param (n + (← nat (← field j "let")))) <|> throw s!"not a fill: {j.compress}"
 
 def payload (j : Json) : Except String (List (Core.Name × Payload)) := do
@@ -536,6 +537,10 @@ partial def expr (inp : Input) (j : Json) : Except String Expr :=
     let index ← nat (← field c "case")
     let name := ((inp.choices.getD choice []).getD index "")
     return .inCase index name (← expr inp (← field c "of"))) <|>
+  (do
+    let c ← field j "else"
+    return .orElse (← (← field c "keep").getBool?) (← expr inp (← field c "of"))
+      (← expr inp (← field c "otherwise"))) <|>
   (do
     let c ← field j "caseOf"
     return .caseOf (← nat (← field c "case")) (← expr inp (← field c "of"))) <|>

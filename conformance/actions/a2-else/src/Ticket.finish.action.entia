@@ -1,0 +1,5 @@
+action Ticket.finish() {
+    lifecycle: Open to Done {
+        points := points else 1
+    }
+}

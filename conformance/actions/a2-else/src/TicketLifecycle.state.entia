@@ -1,0 +1,19 @@
+state TicketLifecycle {
+    start Draft {
+        owner: Option<String>
+        points: Option<Int>
+    }
+    Open {
+        owner: String
+        points: Option<Int>
+    }
+    Done {
+        owner: String
+        points: Int
+    }
+
+    transitions {
+        Draft to Open
+        Open to Done
+    }
+}
