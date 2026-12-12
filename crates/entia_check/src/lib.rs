@@ -67,6 +67,7 @@ fn checker_with<'a>(library: &'static standard::Library) -> Checker<'a> {
         run_name: None,
         checking: None,
         lambdas: Vec::new(),
+        hidden: Vec::new(),
         standard: false,
         choices: Choices::new(),
         effects: None,
@@ -354,6 +355,9 @@ struct Checker<'a> {
     /// what each is written in, its file and place, and its index in the
     /// run form.
     lambdas: Vec<(String, String, Span, usize)>,
+    /// The types of the program that the type parameters of a function
+    /// of the standard library hide while it is checked.
+    hidden: Vec<(&'a str, Declared<'a>)>,
     /// The files are those of the standard library (SPEC.md §7.21):
     /// `intrinsic`, `=` and `<>`, and generic operators are
     /// theirs to declare.

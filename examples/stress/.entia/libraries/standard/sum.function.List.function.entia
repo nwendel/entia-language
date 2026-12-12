@@ -1,0 +1,8 @@
+/// The numbers that `of` gives for the items of a list, added up. 0 for an empty list.
+function sum<Item: Type>(items: List<Item>, of: function(Item): Int): Int {
+    var total := 0
+    for each position in 1 to count(items) {
+        total := total + of(items |> at(position))
+    }
+    return total
+}

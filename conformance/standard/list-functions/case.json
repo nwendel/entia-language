@@ -1,0 +1,16 @@
+{
+  "milestone": "L2",
+  "spec": [
+    "7.41"
+  ],
+  "description": "`where`, `select`, `sum`, `any`, `all` and `firstOrNone` of the standard library, written in Entia, take a list and a function; a chain of them reads like a query.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    { "command": "openTotal", "trace": false, "output": { "function": "openTotal", "result": "ok", "value": 10 } },
+    { "command": "skus", "trace": false, "output": { "function": "skus", "result": "ok", "value": ["apple", "plum"] } },
+    { "command": "checks", "trace": false, "output": { "function": "checks", "result": "ok", "value": true } },
+    { "command": "found", "trace": false, "output": { "function": "found", "result": "ok", "value": { "sku": "pear", "quantity": 0, "price": 5 } } },
+    { "command": "missing", "trace": false, "output": { "function": "missing", "result": "ok", "value": null } }
+  ]
+}

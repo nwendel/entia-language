@@ -1,0 +1,20 @@
+import standard {
+    type List
+    type Option
+    value Bool
+    value Int
+    value String
+    function all(List, function)
+    function any(List, function)
+    function count(List)
+    function firstOrNone(List, function)
+    function length(String)
+    function select(List, function)
+    function sum(List, function)
+    function where(List, function)
+    operator "*"(Int, Int)
+    operator "="(Item, Item)
+    operator ">"(Int, Int)
+    operator "and"(Bool, Bool)
+    operator "not"(Bool)
+}

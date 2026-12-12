@@ -1,0 +1,3 @@
+function missing(): Option<Line> {
+    return lines() |> firstOrNone(lambda line => line.price > 40)
+}

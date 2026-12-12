@@ -1,0 +1,9 @@
+/// Whether `test` gives true for at least one item of a list. False for an empty list.
+function any<Item: Type>(items: List<Item>, test: function(Item): Bool): Bool {
+    for each position in 1 to count(items) {
+        if test(items |> at(position)) {
+            return true
+        }
+    }
+    return false
+}

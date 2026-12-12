@@ -571,6 +571,13 @@ function demoMoney(): Money {
   needs the position proved in the list, for example by `requires {
   notEmpty: count(items) > 0 }`. Start an empty list with its type:
   `var kept: List<Item> := []`.
+- The list functions of `standard` (import each, as `function where(List,
+  function)`): `where` (keep the items that match), `select` (change
+  each item), `any`, `all`, `sum` (of `Int`s) and `firstOrNone`. Written
+  as a chain: `lines |> where(lambda line => line.quantity > 0) |>
+  sum(lambda line => line.price)`. A program cannot name its own
+  function `where`, `select`, `any`, `all`, `sum`, `firstOrNone`,
+  `count`, `at` or `append` yet.
 - A parameter can take a function: `keep: function(Item): Bool`. Call it
   in the body like any function, `keep(item)`. At the call give a
   lambda, `lines |> where(lambda line => line.quantity > 0)` (several

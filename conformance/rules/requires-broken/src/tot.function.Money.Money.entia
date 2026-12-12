@@ -1,0 +1,3 @@
+function tot(a: Money, b: Money): Money {
+    return add(a, b)
+}

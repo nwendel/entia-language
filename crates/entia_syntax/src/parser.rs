@@ -880,7 +880,14 @@ impl Parser<'_> {
             )
         {
             if !self.at(TokenKind::RightParen) {
-                while self.expect_name(NameClass::Upper) {
+                // A parameter that takes a function is the word
+                // `function` (SPEC.md §7.39.1).
+                while if self.at_keyword(Keyword::Function) {
+                    self.bump();
+                    true
+                } else {
+                    self.expect_name(NameClass::Upper)
+                } {
                     if self.at(TokenKind::Comma) {
                         self.bump();
                     } else {
@@ -2300,7 +2307,8 @@ fn for_each(p: &mut Parser<'_>) -> SyntaxKind {
         p.bump();
         p.expect_name(NameClass::Lower);
     }
-    if p.at_keyword(Keyword::Where) {
+    // `where` is a word only here (SPEC.md §2.4): elsewhere it is a name.
+    if p.at_marker("where") {
         block_condition(p, SyntaxKind::Where);
     }
     if p.expect(TokenKind::LeftBrace, "`{`") {

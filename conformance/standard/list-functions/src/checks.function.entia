@@ -1,0 +1,7 @@
+function checks(): Bool {
+    let all := lines()
+    let someEmpty := all |> any(lambda line => line.quantity = 0)
+    let allFilled := all |> all(lambda line => line.quantity > 0)
+    let long := all |> where(lambda line => length(line.sku) > 4)
+    return someEmpty and not allFilled and count(long) = 1
+}

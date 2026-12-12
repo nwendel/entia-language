@@ -145,7 +145,10 @@ fn write_imports(out: &mut Writer, imports: &[SyntaxNode]) {
             };
             let params: Vec<&str> = params
                 .iter()
-                .filter(|t| t.kind() == SyntaxKind::UpperName)
+                .filter(|t| {
+                    t.kind() == SyntaxKind::UpperName
+                        || (t.kind() == SyntaxKind::Keyword && t.text() == "function")
+                })
                 .map(|t| t.text())
                 .collect();
             let text = if rest.len() > 1 {
@@ -387,8 +390,9 @@ fn wrap(tokens: &[Tok], indent: usize, lead: usize) -> Vec<(usize, String)> {
     }
     // A chain that is too wide has each `|>` start a line of its own, one
     // level deeper (SPEC.md §8.2).
-    let pipes = top_pipes(tokens);
-    if !pipes.is_empty() {
+    // Not where the chain is an operand: then the line is not one chain.
+    let pipes: Vec<usize> = top_pipes(tokens).into_iter().filter(|&p| p > 0).collect();
+    if !pipes.is_empty() && !top_operator(tokens) {
         let mut lines = wrap(&tokens[..pipes[0]], indent, lead);
         for (k, &start) in pipes.iter().enumerate() {
             let end = pipes.get(k + 1).copied().unwrap_or(tokens.len());
@@ -464,6 +468,27 @@ fn top_pipes(tokens: &[Tok]) -> Vec<usize> {
         }
     }
     pipes
+}
+
+/// Whether an operator (`+`, `=`, `and`, ...) is outside any brackets.
+fn top_operator(tokens: &[Tok]) -> bool {
+    let mut depth = 0usize;
+    for token in tokens {
+        if opens(token) {
+            depth += 1;
+        } else if closes(token) {
+            depth = depth.saturating_sub(1);
+        } else if depth == 0
+            && token.kind != SyntaxKind::PipeArrow
+            && token.kind != SyntaxKind::ColonEquals
+            && (token.operator
+                || (token.kind == SyntaxKind::Keyword
+                    && matches!(token.text.as_str(), "and" | "or" | "implies" | "not")))
+        {
+            return true;
+        }
+    }
+    false
 }
 
 fn opens(token: &Tok) -> bool {
@@ -1643,6 +1668,10 @@ function f(a: Int): Int {
 ";
         assert_eq!(fmt(input), expected);
         assert_eq!(fmt(expected), expected);
+        // A chain that is an operand stays in its line.
+        let operand = "function f(a: Int): Bool {\n    return firstQuiteLongArgumentName |> combineWithAnother(secondQuiteLongArgumentName) > firstQuiteLongArgumentName |> addOneMore(thirdQuiteLongArgumentName)\n}\n";
+        assert_eq!(fmt(&fmt(operand)), fmt(operand));
+        assert!(!fmt(operand).contains("\n        |>"));
     }
 
     #[test]

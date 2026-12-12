@@ -239,7 +239,10 @@ member.
 `value entity aggregate action function command state invariants
 when is not and or implies let true false import deployable` and, reserved for later
 concepts and clauses: `query job event screen component permission in rule
-scope audit requires where match return using may`.
+scope audit requires match return using may`. `where` is not reserved
+(L2): it is a word only after the list of a `for each` in an action
+(§7.14), and otherwise a name, as that of the function `where` of the
+standard library (§7.41).
 
 2.5 **Literals** (lexed in v0, used in later milestones):
 - Integer: `0` or `[1-9][0-9]*`, with optional `_` digit separators between
@@ -4625,6 +4628,50 @@ parameter as `count(name)`.
 and `listAppend { element, of, item }` (§11.3). **[Lean: `Expr.count`,
 `Expr.itemAt`, `Expr.append`; `eval` fails `unproved` outside the list;
 typing rules and their soundness in `Types.lean`]**
+
+7.41 **List functions of the standard library (L2).** Niklas,
+2026-12-12: the SQL names, "keep where ... so select goes with that",
+"for now". The standard library declares, written in Entia with `count`,
+`at` and `append` (§7.40) and a parameter that takes a function (§7.39):
+
+```
+function where<Item: Type>(items: List<Item>, keep: function(Item): Bool): List<Item>
+function select<Item: Type, Result: Type>(items: List<Item>, change: function(Item): Result): List<Result>
+function any<Item: Type>(items: List<Item>, test: function(Item): Bool): Bool
+function all<Item: Type>(items: List<Item>, test: function(Item): Bool): Bool
+function sum<Item: Type>(items: List<Item>, of: function(Item): Int): Int
+function firstOrNone<Item: Type>(items: List<Item>, test: function(Item): Bool): Option<Item>
+```
+
+`where` gives the items for which `keep` gives true, in their order;
+`select` what `change` gives for each item, in their order; `any`
+whether `test` gives true for at least one item (false for an empty
+list) and `all` whether for every item (true for an empty list); `sum`
+the numbers added up (0 for an empty list; `Overflow` as `+`, §7.17.3);
+`firstOrNone` the first item for which `test` gives true, or `none`.
+They are imported as `function where(List, function)` and so on (§1.5:
+a parameter that takes a function is the word `function`).
+
+```
+lines |> where(lambda line => line.quantity > 0) |> sum(lambda line => line.price)
+```
+
+7.41.1 **As the program's own.** Each of these is a file of the
+standard library with a body, and a program has it as if one of its own
+files declared it (as the values of §7.21.5): it is checked, proved and
+built with the program, for the uses the program makes of it (§7.39.5).
+Nothing about them is built into the compiler. As for every function of
+the standard library, a program declares no function of these names
+(`E0200`, at its name).
+
+7.41.2 **Type parameters.** In a function of the standard library a
+type parameter hides a type of the program that has its name: a program
+may declare an `Item` or a `Result` of its own.
+
+7.41.3 **Not yet.** `first` with a test (it needs a way to prove that
+there is such an item), `count` with a test, `sum` of `Decimal`s,
+`orderBy`, and a program's own function with one of these names for
+other types.
 
 ## 8. Formatting
 

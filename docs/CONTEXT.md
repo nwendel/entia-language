@@ -2200,6 +2200,18 @@ goes with that": `where` stops being a reserved word and becomes a
 function; the `for each ... where` clause of actions stays until state
 conditions are ordinary expressions.
 
+L2 as built (SPEC §7.41): `where`, `select`, `any`, `all`, `sum` (of
+`Int`s) and `firstOrNone` are files of `standard` with a body in plain
+Entia; a program gets them as if they were its own files, so the
+compiler knows nothing about them (no magic: they could be written in
+any program). Left for later, each needing something first: a
+program's own function with one of these names (today `E0200`; needs
+functions of one name with type parameters told apart, which would
+also give `count(items, test)` and a `sum` of `Decimal`s), and
+`first(items, test)` (the function must be shown to always find an
+item; needs `ensures` or more knowledge in the proofs, Niklas to
+decide).
+
 Open, Niklas has not decided: the
 types: `Collection<Item>` as the shape that `List`, `Set` and
 `Dictionary<Key, Item>` fit (walking a Dictionary gives `Entry<Key,

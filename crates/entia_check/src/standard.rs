@@ -26,7 +26,7 @@ macro_rules! file {
 
 /// Every file of the standard library, in path order: its path and its
 /// text.
-pub const FILES: [(&str, &str); 65] = [
+pub const FILES: [(&str, &str); 71] = [
     file!("Bool.value.entia"),
     file!("Console.ask.operation.entia"),
     file!("Console.effect.entia"),
@@ -58,7 +58,9 @@ pub const FILES: [(&str, &str); 65] = [
     file!("StructuredStringTemplate.value.entia"),
     file!("TrimmedNotEmptyString.value.entia"),
     file!("Unidentified.type.entia"),
+    file!("all.function.List.function.entia"),
     file!("and.operator.Bool.Bool.entia"),
+    file!("any.function.List.function.entia"),
     file!("append.function.List.Item.entia"),
     file!("at.function.List.Int.entia"),
     file!("atLeast.operator.Decimal.Decimal.entia"),
@@ -69,10 +71,12 @@ pub const FILES: [(&str, &str); 65] = [
     file!("atMost.operator.Item.Item.entia"),
     file!("count.function.List.entia"),
     file!("equal.operator.Item.Item.entia"),
+    file!("firstOrNone.function.List.function.entia"),
     file!("greaterThan.operator.Decimal.Decimal.entia"),
     file!("greaterThan.operator.Int.Int.entia"),
     file!("greaterThan.operator.Item.Item.entia"),
     file!("implies.operator.Bool.Bool.entia"),
+    file!("isInt.function.String.entia"),
     file!("length.function.String.entia"),
     file!("lessThan.operator.Decimal.Decimal.entia"),
     file!("lessThan.operator.Int.Int.entia"),
@@ -86,12 +90,14 @@ pub const FILES: [(&str, &str); 65] = [
     file!("plus.operator.Decimal.Decimal.entia"),
     file!("plus.operator.Int.Int.entia"),
     file!("remainder.function.Int.Int.entia"),
+    file!("select.function.List.function.entia"),
+    file!("sum.function.List.function.entia"),
     file!("times.operator.Decimal.Decimal.entia"),
     file!("times.operator.Int.Int.entia"),
-    file!("isInt.function.String.entia"),
-    file!("withIdentity.function.Unidentified.Identity.entia"),
     file!("toInt.function.String.entia"),
     file!("trim.function.String.entia"),
+    file!("where.function.List.function.entia"),
+    file!("withIdentity.function.Unidentified.Identity.entia"),
 ];
 
 /// The types the compiler can provide for an `intrinsic value`
@@ -140,6 +146,10 @@ pub enum Kind {
     /// `count`, `at` or `append`: what the compiler provides for every
     /// `List<Item>` (SPEC.md §7.40).
     OfList,
+    /// A function written in Entia: `function where<Item: Type>(...) { ... }`.
+    /// A program has it as if one of its own files declared it
+    /// ([`program_files`], SPEC.md §7.41).
+    Written,
     /// A value written in Entia: `value TrimmedNotEmptyString refines
     /// String { ... }`. A program has it as if one of its own files
     /// declared it ([`program_files`], SPEC.md §7.21.5).
@@ -868,7 +878,7 @@ pub fn program_files() -> impl Iterator<Item = (String, &'static str)> {
             library
                 .declarations
                 .iter()
-                .any(|d| d.path == *path && d.kind == Kind::Value)
+                .any(|d| d.path == *path && matches!(d.kind, Kind::Value | Kind::Written))
         })
         .map(|(path, text)| (format!(".entia/libraries/{path}"), *text))
 }
@@ -1285,6 +1295,19 @@ pub fn read(files: &[(&'static str, &'static str)]) -> Library {
                 problem("the compiler provides no function with these types");
             } else {
                 declare(function.name.text.clone(), Kind::Identify);
+            }
+        } else if let Some(function) = &file.function
+            && function.operator.is_none()
+            && function.intrinsic.is_none()
+        {
+            // A function written in Entia (SPEC.md §7.41): the program
+            // checks it, as one of its own.
+            if function_file_name(&function.name.text, &function.params) != stem {
+                problem("the file is not named after its declaration");
+            } else if function.has_broken_members || function.body.is_empty() {
+                problem("a function written in Entia has a body");
+            } else {
+                declare(function.name.text.clone(), Kind::Written);
             }
         } else if let Some(function) = &file.function
             && function.operator.is_none()

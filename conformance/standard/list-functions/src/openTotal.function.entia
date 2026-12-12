@@ -1,0 +1,5 @@
+function openTotal(): Int {
+    return lines()
+        |> where(lambda line => line.quantity > 0)
+        |> sum(lambda line => line.quantity * line.price)
+}

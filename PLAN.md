@@ -873,13 +873,18 @@ uniqueness, then shared state together with effect implementations.
         proofs (a list's count is known) and Lean. Open: a program cannot
         name a function `count`, `at` or `append`; an item read from a
         list is not known to keep the invariants of a refinement.
-  - [ ] L2 List functions in `standard`, written in Entia: `where`,
-        `select`, `sum`, `count`, `any`, `all`, `first`, `firstOrNone`
-        (Niklas 2026-12-12: the SQL/LINQ names "for now, but i am not
-        convinced"; no `fold` until a case asks for it). Needs functions
-        of one name with type parameters told apart (`count(items)`,
-        `count(items, match)`), and for `first` a way to prove "there
-        is one" (`ensures`, or the proofs knowing `any`).
+  - [x] L2 List functions in `standard`, written in Entia (SPEC
+        §7.41): `where`, `select`, `sum`, `any`, `all`, `firstOrNone`
+        (Niklas 2026-12-12: the SQL names, "keep where ... so select
+        goes with that", "for now"; no `fold` until a case asks for it).
+        `where` is no longer a reserved word. A function of `standard`
+        with a body is checked and built as the program's own.
+  - [ ] L3 What L2 left: functions of one name with type parameters
+        told apart, so that a program may have its own `sum` for other
+        types and `standard` a `count(items, test)` and a `sum` of
+        `Decimal`s; `first(items, test)`, which needs a way to prove
+        "there is one" (`ensures`, or the proofs knowing `any`: Niklas
+        to decide); `orderBy`.
   - [ ] Later for lambdas (§7.39.8): a generic function, one with
         `requires` or one of `standard` given by its name; lambdas with
         statements; functions kept in a `let` or a field.

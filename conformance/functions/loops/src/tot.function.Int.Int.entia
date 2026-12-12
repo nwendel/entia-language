@@ -1,4 +1,4 @@
-function sum(first: Int, last: Int): Int {
+function tot(first: Int, last: Int): Int {
     var total := 0
     for each k in first to last {
         total := total + k

@@ -1,0 +1,4 @@
+function whereabouts(): Int {
+    let where := 1
+    return where + 1
+}

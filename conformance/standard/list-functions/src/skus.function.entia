@@ -1,0 +1,4 @@
+function skus(): List<String> {
+    let least := 1
+    return lines() |> where(lambda line => line.quantity > least) |> select(lambda line => line.sku)
+}

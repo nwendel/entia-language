@@ -1298,7 +1298,8 @@ impl<'a> Checker<'a> {
             // (SPEC.md §7.21.3).
             if function.operator.is_none()
                 && !self.standard
-                && let Some(standard) = self.library.get(&function.name.text)
+                && !path.starts_with(".entia/libraries/")
+                && let Some(standard) = self.library.get(called_name(&function.name.text))
             {
                 self.report(
                     Diagnostic::new(
@@ -1652,7 +1653,7 @@ impl<'a> Checker<'a> {
                     type_parameter.name.span,
                     format!("the type parameter `{name}` is declared twice"),
                 ));
-            } else if self.declared.contains_key(name)
+            } else if (self.declared.contains_key(name) && !path.starts_with(".entia/libraries/"))
                 || self.library.is_type(name)
                 || matches!(name, "Type" | "Value" | "Entity" | "Aggregate")
             {
@@ -1722,7 +1723,9 @@ impl<'a> Checker<'a> {
         for (type_parameter, shape) in function.type_parameters.iter().zip(shapes) {
             // Limited by a shape, the type parameter has its fields
             // (SPEC.md §7.24.3).
-            self.declared.insert(
+            // In a function of the standard library a type parameter
+            // hides a type of the program with its name (SPEC.md §7.41.2).
+            let hidden = self.declared.insert(
                 &type_parameter.name.text,
                 crate::Declared {
                     kind: DeclKind::Shape,
@@ -1730,6 +1733,9 @@ impl<'a> Checker<'a> {
                     decl: shape.unwrap_or(&type_parameter.unknown),
                 },
             );
+            if let Some(hidden) = hidden {
+                self.hidden.push((&type_parameter.name.text, hidden));
+            }
             self.limits.insert(
                 type_parameter.name.text.clone(),
                 type_parameter.limit.text == "Value" || shape.is_some(),
@@ -1747,6 +1753,9 @@ impl<'a> Checker<'a> {
             self.declared.remove(type_parameter.name.text.as_str());
             self.limits.remove(&type_parameter.name.text);
             self.shape_limits.remove(&type_parameter.name.text);
+        }
+        for (name, hidden) in std::mem::take(&mut self.hidden) {
+            self.declared.insert(name, hidden);
         }
     }
 
@@ -2572,7 +2581,9 @@ impl<'a> Checker<'a> {
         overloads: &HashMap<&'a str, Vec<&'a str>>,
     ) {
         for (path, function) in declared {
-            if function.operator.is_some() {
+            // A function of the standard library: the program's function
+            // of its name is the one reported (`E0200`).
+            if function.operator.is_some() || path.starts_with(".entia/libraries/") {
                 continue;
             }
             let name = function.name.text.as_str();

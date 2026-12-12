@@ -1502,7 +1502,10 @@ impl Lower<'_> {
                 let params =
                     (rest.first().map(|t| t.kind()) == Some(SyntaxKind::LeftParen)).then(|| {
                         rest.iter()
-                            .filter(|t| t.kind() == SyntaxKind::UpperName)
+                            .filter(|t| {
+                                t.kind() == SyntaxKind::UpperName
+                                    || (t.kind() == SyntaxKind::Keyword && t.text() == "function")
+                            })
                             .map(name_of)
                             .collect()
                     });

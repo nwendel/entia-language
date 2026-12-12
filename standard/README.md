@@ -29,6 +29,10 @@ What is here:
 - the functions of every list, `count(items)`, `at(items, position)` and
   `append(items, item)` (SPEC.md §7.40): the built-in core that the
   other list functions are to be written with, in Entia;
+- the list functions `where`, `select`, `any`, `all`, `sum` and
+  `firstOrNone` (SPEC.md §7.41), written in Entia with those three and a
+  parameter that takes a function: a program has them as if they were
+  its own files;
 - the value `TrimmedNotEmptyString`, a `String` with at least one
   character and nothing to trim, the first value written in Entia: a
   program has it as if it were one of its own files (SPEC.md §7.21.5);
