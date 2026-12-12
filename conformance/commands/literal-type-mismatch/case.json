@@ -3,7 +3,7 @@
   "spec": [
     "7.16.3"
   ],
-  "description": "Each literal fits its parameter's type. (A reference to an aggregate is a literal of its identity since I8, so a reference of the wrong aggregate is not told apart here.)",
+  "description": "Each literal fits its parameter's type.",
   "verdict": "rejected",
   "diagnostics": [
     {
@@ -88,7 +88,19 @@
       "code": "E0226",
       "file": "sales/demo.command.entia",
       "line": 5,
-      "column": 48
+      "column": 34
+    },
+    {
+      "code": "E0226",
+      "file": "sales/demo.command.entia",
+      "line": 5,
+      "column": 40
+    },
+    {
+      "code": "E0226",
+      "file": "sales/demo.command.entia",
+      "line": 6,
+      "column": 18
     },
     {
       "code": "E0226",

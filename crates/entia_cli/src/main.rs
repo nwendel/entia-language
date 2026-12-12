@@ -679,15 +679,6 @@ fn link_stores(linker: &mut wasmtime::Linker<Console>) -> wasmtime::Result<()> {
     linker.func_wrap("entia", "count", |mut caller: C<'_>| {
         caller.data_mut().stores.count()
     })?;
-    linker.func_wrap("entia", "id", |caller: C<'_>| caller.data().stores.id())?;
-    linker.func_wrap(
-        "entia",
-        "reference",
-        move |mut caller: C<'_>, length: i32| -> wasmtime::Result<i64> {
-            let ty = text(&mut caller, length)?;
-            caller.data_mut().stores.reference(&ty)
-        },
-    )?;
     linker.func_wrap(
         "entia",
         "broken",

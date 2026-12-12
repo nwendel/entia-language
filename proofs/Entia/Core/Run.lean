@@ -40,7 +40,6 @@ inductive Value where
   | list (items : List Value)
   | record (name : Name) (fields : List Value)
   | entity (name : Name) (fields : List Value) (dims : List (Nat × List Value))
-  | ref (aggregate : Name) (id : Nat)
   /-- A choice holding its case `index` (SPEC §7.29.6); `name` is the
   case's name, as JSON writes it. -/
   | case (name : Name) (index : Nat) (v : Value)
@@ -68,7 +67,6 @@ def Value.eq : Value → Value → Bool
   | .some a, .some b => Value.eq a b
   | .list as, .list bs => Value.eqAll as bs
   | .record _ as, .record _ bs => Value.eqAll as bs
-  | .ref _ a, .ref _ b => a == b
   | .case _ i a, .case _ j b => i == j && Value.eq a b
   | _, _ => false
 
@@ -95,9 +93,9 @@ def Value.toEnt : Value → Ent
 
 def Ent.toValue (e : Ent) : Value := .entity e.name e.fields e.dims
 
-/-- An aggregate at run time (§12.2): its id, fields and dimensions. -/
+/-- An aggregate at run time (§12.2): its fields, the identity among them
+(§7.36), and its dimensions. -/
 structure AggVal where
-  id : Nat
   fields : List Value
   dims : List DimVal
   deriving Repr, Inhabited
@@ -488,18 +486,16 @@ def exec (r : RAggregate) (act : RAction) (a : AggVal) (args : List Value) :
 
 /-- §12.2: a `new` action. Every field from the arguments, every dimension
 in the action's start state. -/
-def create (c : RCreate) (id : Nat) (args : List Value) : AggVal :=
-  { id,
-    fields := c.fields.map (·.eval args .none),
+def create (c : RCreate) (args : List Value) : AggVal :=
+  { fields := c.fields.map (·.eval args .none),
     dims := c.start.map fun (state, fields) => (state, fields.map (arg args)) }
 
 /-! ## Running a command (SPEC §12.2) -/
 
 /-- What a run holds: per let its aggregate (none before its member ran and
-after a delete), and per aggregate type the number of ids given out. -/
+after a delete). -/
 structure Store where
   lets : List (Option AggVal) := []
-  made : List Nat := []
   deriving Repr, Inhabited
 
 inductive Traced where
@@ -513,10 +509,8 @@ inductive Traced where
 def runStep (program : List RAggregate) (store : Store) : Step → Except Failure (Store × Traced)
   | .create bind aggregate c args =>
     let r := program.getD aggregate {}
-    let id := store.made.getD aggregate 0 + 1
-    let made := create (r.creates.getD c {}) id args
-    .ok ({ lets := store.lets.set bind (some made), made := store.made.set aggregate id },
-         .aggregate aggregate made)
+    let made := create (r.creates.getD c {}) args
+    .ok ({ lets := store.lets.set bind (some made) }, .aggregate aggregate made)
   | .call target aggregate action args =>
     let r := program.getD aggregate {}
     match store.lets.getD target none with
@@ -551,6 +545,6 @@ def runSteps (program : List RAggregate) :
 /-- §12.2: a run starts with no aggregates. -/
 def run (program : List RAggregate) (command : Command) : Outcome :=
   runSteps program command.steps 1
-    { lets := command.lets.map fun _ => none, made := program.map fun _ => 0 } []
+    { lets := command.lets.map fun _ => none } []
 
 end Entia.Run

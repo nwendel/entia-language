@@ -4,9 +4,9 @@
 //! `for each` over a list.
 
 use super::{
-    BUF, BYTES, Fb, Gen, Helper, IMPORT_BOOL, IMPORT_BROKEN, IMPORT_COUNT, IMPORT_ENTER, IMPORT_ID,
-    IMPORT_INT, IMPORT_IS_NULL, IMPORT_ITEM, IMPORT_LEAVE, IMPORT_REFERENCE, IMPORT_TEXT,
-    STORE_IMPORTS, get, nullable, rf,
+    BUF, BYTES, Fb, Gen, Helper, IMPORT_BOOL, IMPORT_BROKEN, IMPORT_COUNT, IMPORT_ENTER,
+    IMPORT_INT, IMPORT_IS_NULL, IMPORT_ITEM, IMPORT_LEAVE, IMPORT_TEXT, STORE_IMPORTS, get,
+    nullable, rf,
 };
 use crate::runtime as rt;
 use entia_check::core::Ty;
@@ -63,51 +63,17 @@ impl Gen<'_> {
         self.leave(f, function, lets);
     }
 
-    /// `"Order/7"` into the buffer in local `buf`, for the id on the stack.
-    pub(super) fn put_id(&mut self, f: &mut Fb, buf: u32, aggregate: &str, quoted: bool) {
-        let id = f.local(ValType::I64);
-        f.op(I::LocalSet(id));
-        let quote = if quoted { "\"" } else { "" };
-        self.put(f, buf, &format!("{quote}{aggregate}/"));
-        f.get(buf);
-        f.ops([I::LocalGet(id), I::Call(rt::PUT_I64)]);
-        if quoted {
-            self.put(f, buf, "\"");
-        }
-    }
-
-    /// A failure of a store with the id on the stack: `NotFound`,
-    /// `AlreadyStored` (SPEC.md §7.28.3).
-    fn id_failure(
-        &mut self,
-        f: &mut Fb,
-        function: &RunFunction,
-        lets: &[u32],
-        name: &str,
-        aggregate: &str,
-    ) {
-        let buf = f.local(rf(BUF));
-        let id = f.local(ValType::I64);
-        f.op(I::LocalSet(id));
-        f.ops([I::Call(rt::BUF_NEW), I::LocalSet(buf)]);
-        self.put(f, buf, &format!("\"name\":\"{name}\",\"fields\":{{\"id\":"));
-        f.op(I::LocalGet(id));
-        self.put_id(f, buf, aggregate, true);
-        self.put(f, buf, "}");
-        self.store_failure(f, function, lets, buf);
-    }
-
-    /// The type of the identity an aggregate declares (SPEC.md §7.33.1),
-    /// with the field's index; `None` when a store gives its id.
-    fn key_of(&self, a: usize) -> Option<(usize, Ty)> {
+    /// The type of the identity an aggregate declares (SPEC.md §7.33.1,
+    /// §7.36), with the field's index.
+    fn key_of(&self, a: usize) -> (usize, Ty) {
         let declared = &self.program.aggregates[a];
-        declared.key.map(|k| (k, declared.fields[k].ty.clone()))
+        (declared.key, declared.fields[declared.key].ty.clone())
     }
 
     /// What a store is asked for (SPEC.md §7.33.6) into the buffer in local
     /// `buf`: `Order/number/` and the identity in local `key` as JSON.
     fn put_key(&mut self, f: &mut Fb, buf: u32, a: usize, key: u32) {
-        let (k, ty) = self.key_of(a).expect("a declared identity");
+        let (k, ty) = self.key_of(a);
         let declared = &self.program.aggregates[a];
         let prefix = format!("{}/{}/", declared.name, declared.fields[k].name);
         self.put(f, buf, &prefix);
@@ -127,7 +93,7 @@ impl Gen<'_> {
         a: usize,
         key: u32,
     ) {
-        let (_, ty) = self.key_of(a).expect("a declared identity");
+        let (_, ty) = self.key_of(a);
         let buf = f.local(rf(BUF));
         f.ops([I::Call(rt::BUF_NEW), I::LocalSet(buf)]);
         self.put(f, buf, &format!("\"name\":\"{name}\",\"fields\":{{\"id\":"));
@@ -156,11 +122,7 @@ impl Gen<'_> {
         f.ops([I::Call(rt::BUF_NEW), I::LocalSet(buf)]);
         f.get(buf);
         f.get(value);
-        let helper = match self.key_of(a) {
-            Some(_) => Helper::JsonKept(a),
-            None => Helper::JsonAggregate(a),
-        };
-        f.op(I::Call(self.helper_fn(helper)));
+        f.op(I::Call(self.helper_fn(Helper::JsonKept(a))));
         f.get(buf);
         f.op(I::Call(rt::OUT));
         f.op(self.store_import(store, StoreImport::Save));
@@ -261,7 +223,7 @@ impl Gen<'_> {
                 identity,
             } => {
                 let a = self.aggregate_index(aggregate);
-                let (k, key_ty) = self.key_of(a).expect("a generated identity");
+                let (k, key_ty) = self.key_of(a);
                 let shape = self.aggregates[a].clone();
                 let given = f.local(self.rep(&key_ty));
                 self.expr(f, function, lets, identity);
@@ -289,11 +251,13 @@ impl Gen<'_> {
                 let a = self.aggregate_index(aggregate);
                 let shape = self.aggregates[a].clone();
                 let s = self.store_number(store);
-                let keyed = self.key_of(a);
+                let (k, ty) = self.key_of(a);
                 match op {
-                    // An aggregate that declares its identity is kept by
-                    // it (SPEC.md §7.33.4).
-                    StoreOp::Insert if let Some((k, ty)) = &keyed => {
+                    // An aggregate is kept by its identity (SPEC.md
+                    // §7.33.4).
+                    StoreOp::Insert => {
+                        let ty = &ty;
+                        let k = &k;
                         let key = f.local(self.rep(ty));
                         let found = f.local(ValType::I32);
                         f.get(lets[*slot]);
@@ -313,7 +277,8 @@ impl Gen<'_> {
                         f.ops([I::I32Const(s), I::LocalSet(self.store_of(*slot))]);
                         self.save(f, store, a, lets[*slot]);
                     }
-                    StoreOp::Get | StoreOp::Exists if let Some((_, ty)) = &keyed => {
+                    StoreOp::Get | StoreOp::Exists => {
+                        let ty = &ty;
                         let key = f.local(self.rep(ty));
                         let found = f.local(ValType::I32);
                         self.expr(f, function, lets, id.as_ref().expect("an id"));
@@ -345,7 +310,6 @@ impl Gen<'_> {
                     // An `Unidentified<...>` gets the next number of its
                     // type as its identity (SPEC.md §7.34.3).
                     StoreOp::Assign => {
-                        let (k, _) = keyed.clone().expect("a generated identity");
                         let Some(entia_check::run::Expr::Let(source)) = id else {
                             unreachable!("the let of an `Unidentified<...>`");
                         };
@@ -369,79 +333,15 @@ impl Gen<'_> {
                         f.ops([I::I32Const(s), I::LocalSet(self.store_of(*slot))]);
                         self.save(f, store, a, lets[*slot]);
                     }
-                    StoreOp::Insert => {
-                        // A stored aggregate is not inserted again.
-                        f.ops([I::LocalGet(self.stored(*slot)), I::If(BlockType::Empty)]);
-                        f.get(lets[*slot]);
-                        f.op(get(shape.ty, 0));
-                        self.id_failure(f, function, lets, "AlreadyStored", aggregate);
-                        f.op(I::End);
-                        let number = f.local(ValType::I64);
-                        self.name_out(f, aggregate);
-                        f.op(self.store_import(store, StoreImport::Insert));
-                        f.op(I::LocalSet(number));
-                        // The aggregate with its id.
-                        f.op(I::LocalGet(number));
-                        for k in 1..shape.slots() {
-                            f.get(lets[*slot]);
-                            f.op(get(shape.ty, k));
-                        }
-                        f.op(I::StructNew(shape.ty));
-                        f.set(lets[*slot]);
-                        f.ops([I::I32Const(1), I::LocalSet(self.stored(*slot))]);
-                        f.ops([I::I32Const(s), I::LocalSet(self.store_of(*slot))]);
-                        self.save(f, store, a, lets[*slot]);
-                    }
-                    StoreOp::Get | StoreOp::Exists => {
-                        let number = f.local(ValType::I64);
-                        let buf = f.local(rf(BUF));
-                        let found = f.local(ValType::I32);
-                        self.expr(f, function, lets, id.as_ref().expect("an id"));
-                        f.op(I::LocalSet(number));
-                        self.unless_failed(f, function, lets);
-                        f.ops([I::Call(rt::BUF_NEW), I::LocalSet(buf)]);
-                        f.op(I::LocalGet(number));
-                        self.put_id(f, buf, aggregate, false);
-                        f.get(buf);
-                        f.op(I::Call(rt::OUT));
-                        f.op(self.store_import(store, StoreImport::Get));
-                        f.op(I::LocalSet(found));
-                        if *op == StoreOp::Exists {
-                            f.ops([I::LocalGet(found), I::If(BlockType::Empty)]);
-                            f.op(self.import(IMPORT_LEAVE));
-                            f.ops([I::End, I::LocalGet(found)]);
-                            f.set(lets[*slot]);
-                        } else {
-                            f.ops([I::LocalGet(found), I::I32Eqz, I::If(BlockType::Empty)]);
-                            f.op(I::LocalGet(number));
-                            self.id_failure(f, function, lets, "NotFound", aggregate);
-                            f.op(I::End);
-                            f.op(I::Call(self.helper_fn(Helper::ReadAggregate(a))));
-                            f.set(lets[*slot]);
-                            f.op(self.import(IMPORT_LEAVE));
-                            f.ops([I::I32Const(1), I::LocalSet(self.stored(*slot))]);
-                            f.ops([I::I32Const(s), I::LocalSet(self.store_of(*slot))]);
-                            // What a store gives comes from outside
-                            // (SPEC.md §7.37).
-                            let ty = Ty::Aggregate(aggregate.clone());
-                            let operation = format!("{store}.get");
-                            self.check_result(f, function, lets, lets[*slot], &ty, &operation);
-                        }
-                    }
                     StoreOp::All => {
                         let n = f.local(ValType::I32);
                         let i = f.local(ValType::I32);
                         let array_ty = self.array_of(rf(shape.ty));
                         let array = f.local(rf(array_ty));
-                        // A type that declares its identity is asked for
-                        // with the field (SPEC.md §7.33.6).
-                        let asked = match &keyed {
-                            Some((k, _)) => format!(
-                                "{aggregate}/{}",
-                                self.program.aggregates[a].fields[*k].name
-                            ),
-                            None => aggregate.clone(),
-                        };
+                        // A type is asked for with its identity's field
+                        // (SPEC.md §7.33.6).
+                        let asked =
+                            format!("{aggregate}/{}", self.program.aggregates[a].fields[k].name);
                         self.name_out(f, &asked);
                         f.op(self.store_import(store, StoreImport::All));
                         f.ops([
@@ -553,12 +453,7 @@ impl Gen<'_> {
         match helper {
             Helper::Read(ty) => self.read(&mut f, ty),
             Helper::ReadAggregate(a) => {
-                // The id a store gave; an aggregate that declares its
-                // identity has it among its fields (SPEC.md §7.33.6).
-                match self.key_of(*a) {
-                    Some(_) => f.op(I::I64Const(0)),
-                    None => f.op(self.import(IMPORT_ID)),
-                }
+                // The identity is among the fields (SPEC.md §7.33.6).
                 self.read_members(&mut f, true, *a);
                 f.op(I::StructNew(self.aggregates[*a].ty));
             }
@@ -619,10 +514,6 @@ impl Gen<'_> {
             Ty::Decimal | Ty::String | Ty::Date | Ty::Instant => {
                 f.op(self.import(IMPORT_TEXT));
                 f.op(I::Call(self.mem_in_fn()));
-            }
-            Ty::AggregateRef(name) => {
-                self.name_out(f, name);
-                f.op(self.import(IMPORT_REFERENCE));
             }
             Ty::Option(inner) => {
                 let rep = self.rep(ty);
@@ -691,81 +582,6 @@ impl Gen<'_> {
                 unreachable!("not a field of an aggregate: {ty:?}")
             }
         }
-    }
-
-    /// Reads the text in local `line` as the id of an aggregate (SPEC.md
-    /// §7.28.7): `Order/` and a number from 1 on, without a sign or a
-    /// leading zero. Leaves the number and whether it was one.
-    pub(super) fn parse_id(&mut self, f: &mut Fb, line: u32, aggregate: &str) {
-        let prefix = format!("{aggregate}/");
-        let p = prefix.len() as i32;
-        let rest = f.local(rf(BYTES));
-        let n = f.local(ValType::I32);
-        let ok = f.local(ValType::I32);
-        let value = f.local(ValType::I64);
-        f.get(line);
-        f.ops([I::ArrayLen, I::LocalSet(n)]);
-        f.ops([
-            I::I64Const(0),
-            I::LocalSet(value),
-            I::I32Const(0),
-            I::LocalSet(ok),
-        ]);
-        // Longer than the prefix, which it starts with.
-        f.ops([
-            I::LocalGet(n),
-            I::I32Const(p),
-            I::I32GtU,
-            I::If(BlockType::Empty),
-        ]);
-        f.get(line);
-        f.op(I::I32Const(p));
-        self.text(f, prefix.as_bytes());
-        f.ops([
-            I::I32Const(p),
-            I::Call(rt::PREFIX_EQ),
-            I::If(BlockType::Empty),
-        ]);
-        // The first digit is 1 to 9.
-        f.get(line);
-        f.ops([
-            I::I32Const(p),
-            I::ArrayGetU(BYTES),
-            I::I32Const(49),
-            I::I32Sub,
-            I::I32Const(9),
-            I::I32LtU,
-            I::If(BlockType::Empty),
-            I::LocalGet(n),
-            I::I32Const(p),
-            I::I32Sub,
-            I::ArrayNewDefault(BYTES),
-            I::LocalSet(rest),
-        ]);
-        f.get(rest);
-        f.op(I::I32Const(0));
-        f.get(line);
-        f.ops([
-            I::I32Const(p),
-            I::LocalGet(n),
-            I::I32Const(p),
-            I::I32Sub,
-            I::ArrayCopy {
-                array_type_index_dst: BYTES,
-                array_type_index_src: BYTES,
-            },
-        ]);
-        f.get(rest);
-        f.ops([
-            I::Call(self.parse_int_fn()),
-            I::LocalSet(ok),
-            I::LocalSet(value),
-            I::End,
-            I::End,
-            I::End,
-            I::LocalGet(value),
-            I::LocalGet(ok),
-        ]);
     }
 }
 

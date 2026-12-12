@@ -145,7 +145,7 @@ expression is one level deep. -/
 def runD (fns : List RFunction) (program : List RAggregate) (data : List (List DAction))
     (command : Command) : Outcome :=
   runStepsD (callFn fns (callDepth - 1)) program data command.steps 1
-    { lets := command.lets.map fun _ => none, made := program.map fun _ => 0 } []
+    { lets := command.lets.map fun _ => none } []
 
 theorem workAll_plain (call : Nat → List Value → Except Failure Value) (params : List Value)
     (r : RAggregate) (a : AggVal) (lets : List Value) :

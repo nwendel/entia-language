@@ -6,7 +6,7 @@
     "7.33.3",
     "7.33.7"
   ],
-  "description": "An aggregate has at most one identity, of type String, Int or Date (E0233). A constructor sets it from an `Identity<Order>`, not from its base (E0226), and an action does not change it (E0900). In a command the identity follows the rules of every identity: it is not a `String`, not named inside a text, not mixed with the identity of another aggregate, and a `String` does not become one (E0226); an aggregate that declares its identity has no `id` of a store (E0224). A command without effects does not pass a let as a reference to such an aggregate (E0900).",
+  "description": "An aggregate has at most one identity, of type String, Int or Date (E0233). A constructor sets it from an `Identity<Order>`, not from its base (E0226), and an action does not change it (E0900). In a command the identity follows the rules of every identity: it is not a `String`, not named inside a text, not mixed with the identity of another aggregate, and a `String` does not become one (E0226); an aggregate that declares its identity has no `id` of a store (E0224). In a command without effects a let stands for its aggregate's identity where a reference to it is expected (`old`).",
   "verdict": "rejected",
   "diagnostics": [
     {
@@ -74,12 +74,6 @@
       "file": "misuse.command.entia",
       "line": 16,
       "column": 30
-    },
-    {
-      "code": "E0900",
-      "file": "old.command.entia",
-      "line": 4,
-      "column": 39
     }
   ]
 }

@@ -67,7 +67,6 @@ fn checker_with<'a>(library: &'static standard::Library) -> Checker<'a> {
         effect_commands: Vec::new(),
         action_data: Vec::new(),
         loop_slots: HashSet::new(),
-        stored_slots: HashSet::new(),
         inserted_slots: HashSet::new(),
         loop_floor: 0,
         out: Vec::new(),
@@ -349,10 +348,6 @@ struct Checker<'a> {
     /// The let slots of `for each` loops over a list in the command being
     /// checked: their names cannot be given to an action (SPEC.md §7.28.2).
     loop_slots: HashSet<usize>,
-    /// The let slots that hold a stored aggregate at this point of the
-    /// command: after `get` or `insert`, and a loop over `all`. Only these
-    /// have an id, `x.id` (SPEC.md §7.28.2).
-    stored_slots: HashSet<usize>,
     /// The let slots of an `Unidentified<...>` that were given to a
     /// store's `insert` before this point (SPEC.md §7.34.4).
     inserted_slots: HashSet<usize>,

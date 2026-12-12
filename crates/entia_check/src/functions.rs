@@ -164,10 +164,7 @@ fn typed_calls(e: &Expr, out: &mut Vec<usize>) {
         | Expr::Held(of)
         | Expr::Case { of, .. }
         | Expr::CaseOf { of, .. }
-        | Expr::AggregateField { of, .. }
-        | Expr::AggregateId { of, .. }
-        | Expr::IdValue(of)
-        | Expr::IdOf { of, .. } => typed_calls(of, out),
+        | Expr::AggregateField { of, .. } => typed_calls(of, out),
         Expr::List { items, .. } | Expr::Join(items) => {
             items.iter().for_each(|i| typed_calls(i, out));
         }
@@ -259,10 +256,7 @@ pub(crate) struct EffectScope {
 /// (SPEC.md §7.26.4): `Int`, `String`, `Bool` or a refinement of one of
 /// them.
 fn readable(ty: &Ty) -> bool {
-    matches!(
-        ty.plain(),
-        Ty::Int | Ty::String | Ty::Bool | Ty::AggregateRef(_)
-    )
+    matches!(ty.plain(), Ty::Int | Ty::String | Ty::Bool)
 }
 
 const READABLE: &str =
@@ -377,9 +371,6 @@ pub(crate) fn ty_text(ty: &Ty) -> String {
         Ty::List(element) => format!("List<{}>", ty_text(element)),
         Ty::Option(inner) => format!("Option<{}>", ty_text(inner)),
         Ty::ValueRef(name) | Ty::EntityRef(name) | Ty::Aggregate(name) => name.clone(),
-        // In a command with effects a reference is written as the id it
-        // holds (SPEC.md §7.28.2).
-        Ty::AggregateRef(name) => format!("Identity<{name}>"),
         Ty::Refined { name, .. } => name.clone(),
         Ty::Choice(name) => name.clone(),
         Ty::Identity { entity, .. } => format!("Identity<{entity}>"),
@@ -450,13 +441,12 @@ fn read_as(ty: &Ty) -> Ty {
 /// The one field of an identity: the value it holds (SPEC.md §7.14.9).
 const IDENTITY_VALUE: &str = "value";
 
-/// What an identity holds, its `.value`: the base of an entity's
-/// identity, the number of an aggregate's id (SPEC.md §7.14.9). `None`
+/// What an identity holds, its `.value`: the base of the identity of an
+/// entity or an aggregate (SPEC.md §7.14.9, §7.33.2). `None`
 /// for a type that is not an identity.
 fn identity_base(ty: &Ty) -> Option<Ty> {
     match ty {
         Ty::Identity { base, .. } => Some((**base).clone()),
-        Ty::AggregateRef(_) => Some(Ty::Int),
         _ => None,
     }
 }
@@ -473,23 +463,18 @@ fn identity_note(found: &Ty, expected: &Ty) -> Option<String> {
                 ty_text(expected),
             ))
         }
-        (Ty::AggregateRef(_), Ty::AggregateRef(_)) => None,
-        (Ty::Identity { .. } | Ty::AggregateRef(_), _) => Some(format!(
+        (Ty::Identity { .. }, _) => Some(format!(
             "; an identity is never a `{}`; `.value` is the `{}` it holds",
             ty_text(expected),
             ty_text(&identity_base(found)?),
         )),
-        (_, Ty::Identity { .. } | Ty::AggregateRef(_))
-            if widens(found, &identity_base(expected)?) =>
-        {
-            Some(format!(
-                "; a `{}` never becomes an `{}`: make one with `{} {{ value := ... }}`, \
+        (_, Ty::Identity { .. }) if widens(found, &identity_base(expected)?) => Some(format!(
+            "; a `{}` never becomes an `{}`: make one with `{} {{ value := ... }}`, \
              or write a literal",
-                ty_text(found),
-                ty_text(expected),
-                ty_text(expected),
-            ))
-        }
+            ty_text(found),
+            ty_text(expected),
+            ty_text(expected),
+        )),
         _ => None,
     }
 }
@@ -643,15 +628,12 @@ impl<'a> Checker<'a> {
                     DeclKind::State => unreachable!(),
                     DeclKind::Value | DeclKind::Shape => Ty::ValueRef(name.to_string()),
                     DeclKind::Entity => Ty::EntityRef(name.to_string()),
-                    // A reference holds the identity of its aggregate: the
-                    // declared one (SPEC.md §7.33.2), or the id a store
-                    // gives (SPEC.md §7.28.2).
-                    DeclKind::Aggregate => match self.declared_identity(name) {
-                        Some(field) => Ty::Identity {
-                            entity: name.to_string(),
-                            base: Box::new(self.resolve(&field.ty)?),
-                        },
-                        None => Ty::AggregateRef(name.to_string()),
+                    // A reference holds the identity of its aggregate
+                    // (SPEC.md §7.33.2); one without an identity is
+                    // `E0233`, reported at its declaration (§7.36).
+                    DeclKind::Aggregate => Ty::Identity {
+                        entity: name.to_string(),
+                        base: Box::new(self.resolve(&self.declared_identity(name)?.ty)?),
                     },
                 })
             }
@@ -659,8 +641,8 @@ impl<'a> Checker<'a> {
     }
 
     /// The field an aggregate declares as its identity (SPEC.md §7.33.1);
-    /// `None` for one that leaves its id to the store, and for a name that
-    /// is not an aggregate.
+    /// `None` for a name that is not an aggregate, and for one that
+    /// declares none (`E0233`, §7.36).
     pub(crate) fn declared_identity(
         &self,
         aggregate: &str,
@@ -674,7 +656,6 @@ impl<'a> Checker<'a> {
     /// store takes it (SPEC.md §7.28.2, §7.33.2).
     pub(crate) fn identity_of_aggregate(&self, ty: &Ty) -> Option<String> {
         match ty {
-            Ty::AggregateRef(name) => Some(name.clone()),
             Ty::Identity { entity, .. } if self.is_aggregate(entity) => Some(entity.clone()),
             _ => None,
         }
@@ -727,7 +708,7 @@ impl<'a> Checker<'a> {
             next = further;
         }
         match self.resolve(base)? {
-            Ty::List(_) | Ty::Option(_) | Ty::EntityRef(_) | Ty::AggregateRef(_) => None,
+            Ty::List(_) | Ty::Option(_) | Ty::EntityRef(_) => None,
             Ty::ValueRef(name) if self.is_shape(&name) => None,
             ty => Some(ty),
         }
@@ -885,11 +866,7 @@ impl<'a> Checker<'a> {
         };
         let mut placeholders = Vec::new();
         for (name, (ty, expr)) in names.into_iter().zip(values) {
-            // An id is its text (SPEC.md §7.28.2).
-            let (ty, expr) = match ty.plain() {
-                Ty::AggregateRef(_) => (Ty::String, Expr::Join(vec![expr])),
-                plain => (plain.clone(), expr),
-            };
+            let ty = ty.plain().clone();
             let Some(case) = self.case_of(&ty, TEXT_VALUE) else {
                 return Typed::of(Ty::String, Some(joined));
             };
@@ -2029,9 +2006,7 @@ impl<'a> Checker<'a> {
                     known = false;
                 }
                 Some(Ty::ValueRef(name)) if !self.is_shape(&name) => own = true,
-                Some(Ty::ValueRef(_) | Ty::EntityRef(_) | Ty::AggregateRef(_)) | None => {
-                    known = false
-                }
+                Some(Ty::ValueRef(_) | Ty::EntityRef(_)) | None => known = false,
                 Some(_) => {}
             }
         }
@@ -2479,7 +2454,6 @@ impl<'a> Checker<'a> {
             .cloned()
             .collect();
         self.loop_slots.clear();
-        self.stored_slots.clear();
         self.inserted_slots.clear();
         self.loop_floor = 0;
         self.effects = Some(EffectScope {
@@ -3065,9 +3039,6 @@ impl<'a> Checker<'a> {
         block: &'a [Statement],
     ) -> Option<Vec<Stmt>> {
         let start = scope.lets.len();
-        // An aggregate stored in this block is stored only in it: after an
-        // `if` it may not be (SPEC.md §7.28.2).
-        let stored_before = self.stored_slots.clone();
         let mut told_here: Vec<Place> = Vec::new();
         let mut out = Some(Vec::new());
         let push = |out: &mut Option<Vec<Stmt>>, stmt: Option<Stmt>| match (out.as_mut(), stmt) {
@@ -3121,10 +3092,6 @@ impl<'a> Checker<'a> {
                     scope.lets.push((name.text.as_str(), element.clone()));
                     let_types.push(element.clone());
                     self.loop_slots.insert(slot);
-                    // A list of aggregates comes only from `all`.
-                    if matches!(element, Some(Ty::Aggregate(_))) {
-                        self.stored_slots.insert(slot);
-                    }
                     let floor = std::mem::replace(&mut self.loop_floor, scope.lets.len());
                     let body = self.block(cx, scope, first, let_types, result, body);
                     self.loop_floor = floor;
@@ -3472,7 +3439,6 @@ impl<'a> Checker<'a> {
         for place in told_here {
             scope.known.remove(&place);
         }
-        self.stored_slots = stored_before;
         // The lets of the block are out of scope; their names are free
         // again.
         for (name, _) in &mut scope.lets[start..] {
@@ -4024,18 +3990,6 @@ impl<'a> Checker<'a> {
                     expr: typed.expr,
                 }
             }
-            // A number for an aggregate's id is the id with that number
-            // (SPEC.md §7.14.9).
-            (ValueExprKind::Integer(_), Ty::AggregateRef(aggregate)) => {
-                let typed = self.check(cx, scope, e, &Ty::Int);
-                Typed {
-                    ty: typed.ty.map(|_| expected.clone()),
-                    expr: typed.expr.map(|of| Expr::IdOf {
-                        of: Box::new(of),
-                        aggregate: aggregate.clone(),
-                    }),
-                }
-            }
             (ValueExprKind::None, Ty::Option(inner)) => done(Expr::None { of: inner.erased() }),
             // A literal for a choice is the case its type is (SPEC.md
             // §7.29.4).
@@ -4269,9 +4223,6 @@ impl<'a> Checker<'a> {
                 // `id.value` (SPEC.md §7.14.9).
                 if let Ty::Identity { base, .. } = &of {
                     return (field.text == IDENTITY_VALUE).then(|| (**base).clone());
-                }
-                if matches!(of, Ty::AggregateRef(_)) {
-                    return (field.text == IDENTITY_VALUE).then_some(Ty::Int);
                 }
                 let (Ty::ValueRef(name) | Ty::Aggregate(name) | Ty::Unidentified(name)) =
                     of.plain().clone()
@@ -4700,7 +4651,7 @@ impl<'a> Checker<'a> {
                                 part,
                                 "an `Int`, a `String` or a `Bool`",
                                 &match ty {
-                                    Ty::Identity { .. } | Ty::AggregateRef(_) => format!(
+                                    Ty::Identity { .. } => format!(
                                         "`{}`; an identity is never a `String`: name a `let` of \
                                          its `.value` instead",
                                         ty_text(ty)
@@ -5394,15 +5345,10 @@ impl<'a> Checker<'a> {
                     && let Some(base) = identity_base(ty)
                 {
                     if field.text == IDENTITY_VALUE {
-                        // An aggregate's id and its number differ in the
-                        // run form; an entity's identity is its base there.
-                        let expr = match ty {
-                            Ty::AggregateRef(_) => typed.expr.map(|of| Expr::IdValue(Box::new(of))),
-                            _ => typed.expr,
-                        };
+                        // An identity is its base in the run form.
                         return Typed {
                             ty: Some(base),
-                            expr,
+                            expr: typed.expr,
                         };
                     }
                     let found = typed.ty.as_ref().map(ty_text).unwrap_or_default();
@@ -5742,16 +5688,7 @@ impl<'a> Checker<'a> {
             made = Some(self.check(cx, scope, value, &base).expr);
         }
         match made {
-            Some(expr) => {
-                let expr = match &ty {
-                    Ty::AggregateRef(aggregate) => expr.map(|of| Expr::IdOf {
-                        of: Box::new(of),
-                        aggregate: aggregate.clone(),
-                    }),
-                    _ => expr,
-                };
-                Typed { ty: Some(ty), expr }
-            }
+            Some(expr) => Typed { ty: Some(ty), expr },
             None => {
                 self.report(
                     Diagnostic::new(

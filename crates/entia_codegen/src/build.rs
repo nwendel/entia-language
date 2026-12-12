@@ -38,7 +38,7 @@ mod stores;
 
 /// The functions a module may import (SPEC.md §7.26.6, §7.28.7), in this
 /// order: module, name, parameters, results.
-const IMPORTS: [(&str, &str, &[ValType], &[ValType]); 25] = [
+const IMPORTS: [(&str, &str, &[ValType], &[ValType]); 23] = [
     ("Console", "write", &[ValType::I32], &[]),
     ("Console", "prompt", &[ValType::I32], &[]),
     ("Console", "read", &[], &[ValType::I32]),
@@ -61,8 +61,6 @@ const IMPORTS: [(&str, &str, &[ValType], &[ValType]); 25] = [
     ("entia", "isNull", &[], &[ValType::I32]),
     ("entia", "text", &[], &[ValType::I32]),
     ("entia", "count", &[], &[ValType::I32]),
-    ("entia", "id", &[], &[ValType::I64]),
-    ("entia", "reference", &[ValType::I32], &[ValType::I64]),
     ("entia", "broken", &[], &[]),
     // The `commit` of an effect that has one (SPEC.md §7.32.2), run when a
     // command that uses it ends well.
@@ -82,9 +80,7 @@ const IMPORT_BOOL: usize = 16;
 const IMPORT_IS_NULL: usize = 17;
 const IMPORT_TEXT: usize = 18;
 const IMPORT_COUNT: usize = 19;
-const IMPORT_ID: usize = 20;
-const IMPORT_REFERENCE: usize = 21;
-const IMPORT_BROKEN: usize = 22;
+const IMPORT_BROKEN: usize = 20;
 /// A call of import `k` is written `Call(IMPORTED + k)` until the module is
 /// finished: the imports come first in the index space, and only those
 /// used are imported.
@@ -220,14 +216,12 @@ struct Func {
     body: Option<Fb>,
 }
 
-/// The layout of an aggregate or an entity as a struct: `off` leading
-/// slots (the id of an aggregate), then the fields, then one reference per
-/// dimension. `dim_base[d]` is the type of dimension `d`; its state `s` is
+/// The layout of an aggregate or an entity as a struct: the fields, then
+/// one reference per dimension. `dim_base[d]` is the type of dimension `d`; its state `s` is
 /// the subtype `dim_base[d] + 1 + s`.
 #[derive(Clone)]
 struct Shape {
     ty: u32,
-    off: u32,
     fields: Vec<Field>,
     dims: Vec<Dimension>,
     dim_base: Vec<u32>,
@@ -235,15 +229,15 @@ struct Shape {
 
 impl Shape {
     fn field_slot(&self, field: usize) -> u32 {
-        self.off + field as u32
+        field as u32
     }
 
     fn dim_slot(&self, dim: usize) -> u32 {
-        self.off + (self.fields.len() + dim) as u32
+        (self.fields.len() + dim) as u32
     }
 
     fn slots(&self) -> u32 {
-        self.off + (self.fields.len() + self.dims.len()) as u32
+        (self.fields.len() + self.dims.len()) as u32
     }
 }
 
@@ -472,7 +466,6 @@ impl Gen<'_> {
             let dim_base = dims(self, &entity.dims);
             self.entities.push(Shape {
                 ty,
-                off: 0,
                 fields: entity.fields.clone(),
                 dims: entity.dims.clone(),
                 dim_base,
@@ -483,7 +476,6 @@ impl Gen<'_> {
             let dim_base = dims(self, &aggregate.dims);
             self.aggregates.push(Shape {
                 ty,
-                off: 1,
                 fields: aggregate.fields.clone(),
                 dims: aggregate.dims.clone(),
                 dim_base,
@@ -509,9 +501,6 @@ impl Gen<'_> {
             .chain(self.aggregates.clone())
         {
             let mut slots = Vec::new();
-            if shape.off == 1 {
-                slots.push((ValType::I64, false));
-            }
             for field in &shape.fields {
                 slots.push((self.rep(&field.ty), false));
             }
@@ -571,7 +560,7 @@ impl Gen<'_> {
                 unreachable!("the run form has no refinements or identities (SPEC.md §7.23.6)")
             }
             Ty::Bool => ValType::I32,
-            Ty::Int | Ty::AggregateRef(_) => ValType::I64,
+            Ty::Int => ValType::I64,
             Ty::Decimal | Ty::String | Ty::Date | Ty::Instant => rf(BYTES),
             Ty::List(element) => {
                 let element = self.rep(element);
@@ -854,9 +843,7 @@ impl Gen<'_> {
             Helper::JsonKept(a) => {
                 let mut f = Fb::new(2);
                 let declared = &self.program.aggregates[*a];
-                let key = declared
-                    .key
-                    .expect("an aggregate that declares its identity");
+                let key = declared.key;
                 let prefix = format!(
                     "{{\"aggregate\":\"{}\",\"identity\":\"{}\"",
                     declared.name, declared.fields[key].name
@@ -956,11 +943,6 @@ impl Gen<'_> {
                 self.put(&mut f, 0, "false");
                 f.op(I::End);
             }
-            Ty::AggregateRef(name) => {
-                self.put(&mut f, 0, &format!("\"{name}/"));
-                f.ops([I::LocalGet(0), I::LocalGet(1), I::Call(rt::PUT_I64)]);
-                self.put(&mut f, 0, "\"");
-            }
             Ty::List(element) => {
                 let i = f.local(ValType::I32);
                 let n = f.local(ValType::I32);
@@ -1058,7 +1040,7 @@ impl Gen<'_> {
                 f.op(I::I32Const(0));
             }
             Ty::Bool => f.ops([I::LocalGet(0), I::LocalGet(1), I::I32Eq]),
-            Ty::Int | Ty::AggregateRef(_) => f.ops([I::LocalGet(0), I::LocalGet(1), I::I64Eq]),
+            Ty::Int => f.ops([I::LocalGet(0), I::LocalGet(1), I::I64Eq]),
             Ty::List(element) => {
                 let i = f.local(ValType::I32);
                 let n = f.local(ValType::I32);
@@ -1209,7 +1191,7 @@ impl Gen<'_> {
                 self.funcs[index as usize].body = Some(body);
             }
             for (k, create) in aggregate.drafts.iter().enumerate() {
-                let body = self.create(a, create, aggregate.key);
+                let body = self.create(a, create, Some(aggregate.key));
                 let index = self.drafts[a][k];
                 self.funcs[index as usize].body = Some(body);
             }
@@ -1221,20 +1203,12 @@ impl Gen<'_> {
         }
     }
 
-    /// A `new` action: the next id, every field, every start state.
+    /// A constructor: every field, every start state.
     /// `without`: the identity's field, which an `Unidentified<...>`
     /// leaves to a store (SPEC.md §7.34.2); it holds 0 until then.
     fn create(&mut self, a: usize, create: &Create, without: Option<usize>) -> Fb {
         let shape = self.aggregates[a].clone();
         let mut f = Fb::new(create.params.len() as u32);
-        let counter = 1 + a as u32;
-        f.ops([
-            I::GlobalGet(counter),
-            I::I64Const(1),
-            I::I64Add,
-            I::GlobalSet(counter),
-            I::GlobalGet(counter),
-        ]);
         let mut values = create.fields.iter();
         for (k, field) in shape.fields.iter().enumerate() {
             if without == Some(k) {
@@ -2306,7 +2280,7 @@ impl Gen<'_> {
 
     /// Leaves the value of a literal of type `ty`. `lets` are the locals
     /// of the command's lets.
-    fn literal(&mut self, f: &mut Fb, literal: &Lit, ty: &Ty, lets: &[(u32, usize)]) {
+    fn literal(&mut self, f: &mut Fb, literal: &Lit, ty: &Ty) {
         match (literal, ty) {
             (Lit::Bool(b), _) => f.op(I::I32Const(i32::from(*b))),
             (Lit::Int(n), _) => f.op(I::I64Const(*n)),
@@ -2316,12 +2290,12 @@ impl Gen<'_> {
                 f.op(I::RefNull(heap_of(rep)));
             }
             (Lit::Some(inner), Ty::Option(of)) => {
-                self.literal(f, inner, of, lets);
+                self.literal(f, inner, of);
                 self.wrap(f, of);
             }
             (Lit::List(items), Ty::List(element)) => {
                 for item in items {
-                    self.literal(f, item, element, lets);
+                    self.literal(f, item, element);
                 }
                 let rep = self.rep(element);
                 f.op(I::ArrayNewFixed {
@@ -2333,25 +2307,20 @@ impl Gen<'_> {
                 let index = self.value_index(name);
                 let declared = self.program.values[index].fields.clone();
                 for (field, value) in declared.iter().zip(fields) {
-                    self.literal(f, value, &field.ty, lets);
+                    self.literal(f, value, &field.ty);
                 }
                 f.op(I::StructNew(self.values[index]));
             }
             (Lit::Record(fields), Ty::EntityRef(name)) => {
                 let shape = self.entities[self.entity_index(name)].clone();
                 for (field, value) in shape.fields.iter().zip(fields) {
-                    self.literal(f, value, &field.ty, lets);
+                    self.literal(f, value, &field.ty);
                 }
                 // A new entity is in the first state of every dimension.
                 for base in &shape.dim_base {
                     f.op(I::StructNew(base + 1));
                 }
                 f.op(I::StructNew(shape.ty));
-            }
-            (Lit::Ref(target), _) => {
-                let (local, aggregate) = lets[*target];
-                f.op(I::LocalGet(local));
-                f.ops([I::RefAsNonNull, get(self.aggregates[aggregate].ty, 0)]);
             }
             _ => unreachable!("a literal typed by the checker"),
         }
@@ -2370,9 +2339,6 @@ impl Gen<'_> {
         let out = f.local(rf(BUF));
         let some = f.local(ValType::I32);
         f.ops([I::RefNull(heap(BUF)), I::GlobalSet(FAIL)]);
-        for a in 0..program.aggregates.len() {
-            f.ops([I::I64Const(0), I::GlobalSet(1 + a as u32)]);
-        }
         f.ops([I::Call(rt::BUF_NEW), I::LocalSet(trace)]);
         for (k, step) in command.steps.iter().enumerate() {
             let number = k + 1;
@@ -2396,7 +2362,7 @@ impl Gen<'_> {
                 Step::Create { create, .. } => {
                     let create_ = &program.aggregates[aggregate].creates[*create];
                     for (arg, param) in args.iter().zip(&create_.params) {
-                        self.literal(&mut f, arg, &param.ty, &lets);
+                        self.literal(&mut f, arg, &param.ty);
                     }
                     f.ops([
                         I::Call(self.creates[aggregate][*create]),
@@ -2409,7 +2375,7 @@ impl Gen<'_> {
                     let dotted = format!("{name}.{}", action_.name);
                     f.ops([I::LocalGet(local), I::RefAsNonNull]);
                     for (arg, param) in args.iter().zip(&action_.params) {
-                        self.literal(&mut f, arg, &param.ty, &lets);
+                        self.literal(&mut f, arg, &param.ty);
                     }
                     f.op(I::Call(self.actions[aggregate][*action]));
                     // A failed action ends the command: nothing is kept.
@@ -2447,7 +2413,7 @@ impl Gen<'_> {
             if deletes {
                 // The identity of the one that is gone (SPEC.md §12.4).
                 let declared = &self.program.aggregates[aggregate];
-                let k = declared.key.expect("an aggregate declares its identity");
+                let k = declared.key;
                 let key_ty = declared.fields[k].ty.clone();
                 let shape = self.aggregates[aggregate].clone();
                 f.ops([
@@ -2509,7 +2475,7 @@ impl Gen<'_> {
 
     /// The global that is 1 when a number went out of range in this run.
     fn overflow(&self) -> u32 {
-        1 + self.program.aggregates.len() as u32
+        1
     }
 
     /// How deep the calls are nested right now (SPEC.md §12.8).
@@ -2541,7 +2507,7 @@ impl Gen<'_> {
                 unreachable!("the run form has no refinements or identities (SPEC.md §7.23.6)")
             }
             Ty::Bool => Expr::Bool(false),
-            Ty::Int | Ty::AggregateRef(_) => Expr::Int(0),
+            Ty::Int => Expr::Int(0),
             Ty::Decimal => Expr::Dec("0".to_string()),
             Ty::String | Ty::Date | Ty::Instant => Expr::Text(String::new()),
             Ty::List(element) => Expr::List {
@@ -2794,9 +2760,6 @@ impl Gen<'_> {
                 let a = self.aggregate_index(aggregate);
                 self.program.aggregates[a].fields[*field].ty.clone()
             }
-            Expr::AggregateId { aggregate, .. } => Ty::AggregateRef(aggregate.clone()),
-            Expr::IdValue(_) => Ty::Int,
-            Expr::IdOf { aggregate, .. } => Ty::AggregateRef(aggregate.clone()),
             Expr::Param(p) => function.params[*p].ty.clone(),
             Expr::Let(k) => function.let_types[*k].clone(),
             Expr::Call {
@@ -2910,14 +2873,6 @@ impl Gen<'_> {
                 self.expr(f, function, lets, of);
                 f.op(get(shape.ty, shape.field_slot(*field)));
             }
-            // The id is the aggregate's first slot (SPEC.md §7.28.2).
-            Expr::AggregateId { of, aggregate } => {
-                let shape = self.aggregates[self.aggregate_index(aggregate)].clone();
-                self.expr(f, function, lets, of);
-                f.op(get(shape.ty, 0));
-            }
-            // An id and its number are the same `i64` (SPEC.md §7.14.9).
-            Expr::IdValue(of) | Expr::IdOf { of, .. } => self.expr(f, function, lets, of),
             Expr::Param(p) => f.op(I::LocalGet(*p as u32)),
             Expr::Let(k) => f.get(lets[*k]),
             Expr::Call {
@@ -3108,11 +3063,6 @@ impl Gen<'_> {
                             f.get(buf);
                             self.expr(f, function, lets, part);
                             f.op(I::Call(rt::PUT_BYTES));
-                        }
-                        // An id as `Order/7` (SPEC.md §7.28.2).
-                        Ty::AggregateRef(aggregate) => {
-                            self.expr(f, function, lets, part);
-                            self.put_id(f, buf, aggregate, false);
                         }
                         other => unreachable!("a part of a text of type {other:?}"),
                     }
@@ -3536,10 +3486,6 @@ impl Gen<'_> {
                 self.text(f, b"false");
                 f.ops([I::Call(rt::BYTES_EQ), I::LocalGet(yes), I::I32Or]);
             }
-            Ty::AggregateRef(aggregate) => {
-                let aggregate = aggregate.clone();
-                self.parse_id(f, line, &aggregate);
-            }
             other => unreachable!("a readable type, not {other:?}"),
         }
     }
@@ -3704,11 +3650,11 @@ impl Gen<'_> {
             f.op(I::LocalSet(ok));
             f.set(values[p]);
             f.ops([I::LocalGet(ok), I::I32Eqz, I::If(BlockType::Empty)]);
-            // An id that is not one breaks `Identity` (SPEC.md §7.28.7).
-            let invariant = match ty.plain() {
-                Ty::AggregateRef(_) => "Identity".to_string(),
-                _ if matches!(ty, Ty::Identity { .. }) => "Identity".to_string(),
-                plain => readable_type_name(plain),
+            // An identity that is not one breaks `Identity` (SPEC.md
+            // §7.28.7).
+            let invariant = match ty {
+                Ty::Identity { .. } => "Identity".to_string(),
+                _ => readable_type_name(ty.plain()),
             };
             entry(self, &mut f, &invariant);
             f.op(I::Else);
@@ -3917,16 +3863,6 @@ impl Gen<'_> {
             },
             &ConstExpr::ref_null(heap(BUF)),
         );
-        for _ in &self.program.aggregates {
-            globals.global(
-                GlobalType {
-                    val_type: ValType::I64,
-                    mutable: true,
-                    shared: false,
-                },
-                &ConstExpr::i64_const(0),
-            );
-        }
         // The failure of a function run, 0 for none, and how deep its
         // calls are nested (SPEC.md §12.8).
         for _ in 0..2 {

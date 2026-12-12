@@ -1431,8 +1431,7 @@ for each entity. A general way to say it in Entia (an open idea:
 aggregates and entity ids to behave the same way").** An aggregate that
 declares its identity (§7.33, I4) has an `Identity<A>` exactly as an entity
 has, over the type of its identity field. Every aggregate declares one
-(§7.36, I8). (I3 to I7 also had `Identity<A>` of an aggregate without a
-declared identity: the number of an id `Order/1` that a store gave.)
+(§7.36, I8).
 
 When the program runs an entity's identity is its base: Core (§11) and the
 run form (§11.3) have the base, and `id.value` and `Identity<E> { value :=
@@ -1557,7 +1556,7 @@ type in `expected`):
 | `[a, b]` | `List<T>` when every element fits `T` |
 | `Name { field := literal }` | the value `Name` (an entity here is `E0268 entity-literal`) |
 | `Line.name(literal, ...)` | the entity `Line`, made by its constructor `name` (D1) |
-| a let name `x` | the aggregate that `x` names: a reference to it (§4.2) |
+| a let name `x` | the aggregate that `x` names: a reference to it (§4.2), which holds the identity its constructor was given (§7.33.7) |
 
 A let name is looked up whatever the parameter's type (`E0240`, `E0244`).
 An Integer above 9223372036854775807, and a String given for a `Date` or
@@ -3129,18 +3128,25 @@ other conversions of text (`Decimal`, `Bool`, dates).
 7.28 **FileDb and MemoryDb (decided 2026-12-10, S1).** The first
 databases: a key-value store of aggregates, kept in one JSON file
 (`FileDb`) or in memory (`MemoryDb`). A command gets one aggregate by its
-id or all aggregates of one type; querying comes later. Decided by Niklas,
+identity (§7.33) or all aggregates of one type; querying comes later. Decided by Niklas,
 2026-12-10, in the thread "Design the first database (FileDb)": FileDb
 first and in a single file, so that the data can be read as JSON; no
-shared `Db` abstraction, the code names the store it uses; getting an id
-that is not there fails the command; "get all" takes its type from a typed
+shared `Db` abstraction, the code names the store it uses; getting an
+identity that is not there fails the command; "get all" takes its type from a typed
 `let`, because a type is never passed as an argument; simple blocking
 concurrency, ready for running under a web server. The rest are Claude's
 choices (CONTEXT "First databases").
 
 ```entia
+// shop/Order.aggregate.entia
+aggregate Order {
+    identity number: String
+
+    status: OrderStatus
+}
+
 // shop/openOrder.command.entia
-command openOrder(number: String) {
+command openOrder(number: Identity<Order>) {
     uses {
         FileDb
     }
@@ -3150,12 +3156,12 @@ command openOrder(number: String) {
 }
 
 // shop/confirmOrder.command.entia
-command confirmOrder(id: Identity<Order>) {
+command confirmOrder(number: Identity<Order>) {
     uses {
         FileDb
     }
 
-    let order := FileDb.get(id)
+    let order := FileDb.get(number)
     order.confirm()
 }
 
@@ -3201,7 +3207,8 @@ with effects (§7.26.4), which no longer reserves them:
   of its constructors (`E0228`, with a `fix`). The arguments are
   expressions, checked against the parameters as for a function call
   (§7.17.5, `E0230`, `E0226`, refinement obligations of §7.23.3). The let's
-  type is the aggregate. The new aggregate has no id yet.
+  type is the aggregate, with its identity set by the constructor (§7.33),
+  or an `Unidentified<...>` that a store gives its identity (§7.34).
 - `x.name(args)` as a statement of its own calls a public action of the
   aggregate in the let `x` (`E0228` with a `fix`; `E0242` for a private
   one; a deletion is `E0900`, construct `deleting from a store`). `x` must
@@ -3210,49 +3217,41 @@ with effects (§7.26.4), which no longer reserves them:
   replaces the aggregate in `x`. When it fails, the command fails with the
   action's failure (§7.26.6).
 - `x.field` reads a field of the aggregate (not a dimension, `E0224`).
-- `x.id` (S2, gone with I8, §7.36: the identity is a field the aggregate
-  declares, §7.33.3) was the id of the aggregate in `x`, an
-  `Identity<Aggregate>`, for an aggregate that did not declare its
-  identity.
-  The aggregate had to be **stored** at that point: `x` was given by `get`,
-  or an `insert(x)` came before it in the same block or a block around it,
-  or `x` is the name of a `for each` over a list of aggregates (which only
-  `all` gives). Otherwise it is `E0286 not-stored`, at `x`: an aggregate
-  has no id before it is inserted, and after an `if` whose branch inserted
-  it, it may not have one. An id follows the rules of every identity
-  (§7.14.9, I3): `x.id.value` is its number (an `Int`), and it is not named
-  inside a text (§7.30); write `"Order/{number}"` with a `let` of the
-  number.
+- The identity is a field like the others, `x.number`, read as an
+  `Identity<Aggregate>` (§7.33.3). There is no `x.id` (S2 had one, given
+  by the store; gone with I8, §7.36).
 - An expression whose type is an aggregate is allowed only as such a let,
   as the receiver of an action, in `x.field`, and as the argument of
   `insert`: elsewhere it is `E0226`, expecting a value.
 - A parameter of a constructor or action whose type is a reference to an
   aggregate (§4.2) takes an expression of type `Identity<Aggregate>`.
 
-`Identity<Aggregate>` is the type of an aggregate's id. A command with
-effects may have a parameter of that type (§7.26.4); `Identity` takes one
-type argument, an aggregate (`E0209`, `E0226`). Ids are compared with `=`
-and `<>`, with an id of the same aggregate or a literal number (§7.14.9).
+`Identity<Aggregate>` is the type of an aggregate's identity (§7.33.2). A
+command with effects may have a parameter of that type (§7.26.4);
+`Identity` takes one type argument, an aggregate or an entity (`E0209`,
+`E0226`). Identities are compared with `=` and `<>`, with an identity of
+the same aggregate or a literal of its base (§7.14.9).
 
 7.28.3 **The operations.** Each is called as §7.26.4 says (one with a
 result only as the whole value of a `let`, `var` or assignment):
 
 - `FileDb.insert(x)`: `x` is a let holding an aggregate (`E0226`
-  otherwise). The aggregate gets the next id of its type in the store, one
-  more than the highest number that type has there, and is put into the
-  store. From then on `x` is **stored**. (An aggregate that declares its
-  identity is kept by it instead, §7.33.4.)
-- `FileDb.get(id)`: the aggregate with that id. When the store has none,
-  the command fails with `NotFound { id }`. The let is stored.
-- `FileDb.exists(id)`: whether the store has an aggregate with that id.
+  otherwise). The aggregate is put into the store, kept by its identity
+  (§7.33.4). From then on `x` is **stored**. `insert` of an
+  `Unidentified<...>` gives it its identity first (§7.34).
+- `FileDb.get(id)`: the aggregate with that identity. When the store has
+  none, the command fails with `NotFound { id }`. The let is stored.
+- `FileDb.exists(id)`: whether the store has an aggregate with that
+  identity.
 - `FileDb.all()`: every aggregate of one type in the store, in the order
-  of their numbers. The type comes from the place the value goes: `let
+  of their identities (§7.33.4). The type comes from the place the value goes: `let
   orders: List<Order> := FileDb.all()`; without a type there it is
   `E0249 type-not-known`, and a type that is not a `List` of an aggregate
   is `E0226`.
 - When an action changes a stored let, the store gets the changed
-  aggregate. An aggregate given to `insert` a second time, or a stored one
-  given to `insert`, fails the command with `AlreadyStored { id }`.
+  aggregate. An aggregate given to `insert` a second time, a stored one
+  given to `insert`, or one whose identity the store has, fails the command
+  with `AlreadyStored { id }`.
 
 `for each name in list { ... }` in a command with effects runs its body
 once for every element of a list, in order, with the element in `name`.
@@ -3279,21 +3278,21 @@ on one folder wait for each other too. Finer locking comes later.
 7.28.6 **The file.** `FileDb` keeps its store in `db.json` in the
 program's folder (the folder `entia run` was given). A missing file is an
 empty store. The file is one JSON object with one member per aggregate
-type, in the order the types first got an aggregate; each is an object
-with one member per aggregate, keyed by its id and in the order of the
-ids' numbers; the aggregate is written as §12.4 writes it, without the
-members `aggregate` and `id`:
+type, in the order the types first got an aggregate; each is a **list** of
+the type's aggregates, in the order of their identities (§7.33.4), each
+written as §12.4 writes it without the member `aggregate`, so with the
+identity among its fields (§7.33.5):
 
 ```json
 {
-  "Order": {
-    "Order/1": {
+  "Order": [
+    {
       "number": "A-1001",
       "status": {
         "state": "Confirmed"
       }
     }
-  }
+  ]
 }
 ```
 
@@ -3312,11 +3311,11 @@ web server, later) for as long as it runs.
 
 7.28.7 **Running.** `entia run [<dir>] <command> [<argument>...]` runs a
 command with stores as §7.26.6 says. An argument for an
-`Identity<Order>` is the id as text, `Order/` and a number from 1 on;
-anything else is a `BrokenInvariant` with `invariant` `"Identity"`. A
-failure of the store is reported like any other: `{ "command":
+`Identity<Order>` is read as its base (§7.33.2); one that is not is a
+`BrokenInvariant` with `invariant` `"Identity"`. A failure of the store is
+reported like any other, the identity as JSON: `{ "command":
 "confirmOrder", "result": "failed", "failure": { "name": "NotFound",
-"fields": { "id": "Order/7" } } }`, and a failing action as `{ "name":
+"fields": { "id": "A-1001" } } }`, and a failing action as `{ "name":
 "NotEnabled", "broken": [ ... ] }` (§7.15.1) or its built-in failure with
 its fields.
 
@@ -3327,10 +3326,10 @@ done by the module through a cursor the host keeps on the JSON it found.
 
 | Import | Type | Meaning |
 |---|---|---|
-| `insert` | `(type: i32) -> i64` | the next number of the type named in memory |
-| `save` | `(length: i32)` | keep the aggregate whose JSON (§12.4) is in memory |
-| `get` | `(length: i32) -> i32` | 1 and the cursor on the aggregate with the id in memory, or 0 |
-| `all` | `(type: i32) -> i32` | the cursor on the type's aggregates; their count |
+| `insert` | `(type: i32) -> i64` | the next number of the `generated` identity named in memory (`Order/number`, §7.34.5) |
+| `save` | `(length: i32)` | keep the aggregate whose JSON (§7.33.6) is in memory |
+| `get` | `(length: i32) -> i32` | 1 and the cursor on the aggregate with the identity named in memory (§7.33.6), or 0 |
+| `all` | `(type: i32) -> i32` | the cursor on the aggregates of the type named in memory (§7.33.6); their count |
 | `commit` | `()` | keep what the run did to the store (§7.32.2, K1) |
 | `entia.enter` | `(length: i32)` | the cursor goes to the member named in memory |
 | `entia.item` | `(index: i32)` | the cursor goes to that element, or that aggregate of `all` |
@@ -3338,15 +3337,14 @@ done by the module through a cursor the host keeps on the JSON it found.
 | `entia.int`, `entia.bool`, `entia.isNull` | `() -> i64`, `() -> i32`, `() -> i32` | what the cursor is on |
 | `entia.text` | `() -> i32` | the text the cursor is on, copied into memory; its length |
 | `entia.count` | `() -> i32` | the number of elements of the array the cursor is on |
-| `entia.id` | `() -> i64` | the number of the aggregate the cursor is on |
 
 A cursor on something of another form than the module asks stops the run
 with `BrokenDatabase`.
 
 7.28.8 **Proofs and Core.** The arguments of constructors and actions
 carry the obligations of §7.23.3; nothing is known about an aggregate a
-store gives, beyond its type. A command with an `Identity` parameter or a
-statement of this section is not in Core or the run form yet: the run form's
+store gives, beyond its type. A command with a statement of this section
+is not in Core or the run form yet: the run form's
 `effectCommands` leave it out, an external executor (§12.7) is not asked to
 run it (`entia --executor ... run` refuses with exit code 2), and its Lean
 semantics are tracked as open.
@@ -3748,7 +3746,7 @@ intrinsic effect FileDb {
 }
 
 // .entia/libraries/standard/FileDb.insert.operation.entia
-/// Puts a new aggregate into the store; it gets the next id of its type.
+/// Puts a new aggregate into the store, kept by its identity.
 intrinsic atomic operation FileDb.insert(stored: Aggregate) {
 }
 
@@ -3909,9 +3907,8 @@ invalid-key`, at `identity`. A constructor sets it like every field
 its base is `E0226`, §7.14.9). An action does not change it: `number :=
 p` in a change action is `E0900`, construct `assign identity`.
 
-From I4 to I7 an aggregate could still leave the identity out; a store
-then gave it an id as §7.28 says (`Order/1`, `x.id`). Since I8 every
-aggregate declares its identity (§7.36).
+Since I8 every aggregate declares its identity (§7.36); from I4 to I7 one
+could still leave it to a store, which numbered it `Order/1`.
 
 7.33.2 **`Identity<Aggregate>`.** `Identity<A>` of an aggregate `A` that
 declares its identity is the type of that identity, with every rule of
@@ -3932,7 +3929,7 @@ Core and the run form have the base where a reference or an
 7.33.3 **In a command with effects** (§7.28.2), the identity is a field
 like the others: `x.number`. The aggregate has it from the moment the
 constructor made it, so nothing asks whether `x` is stored. `x.id` names a
-field called `id` or is `E0224 unknown-field`; `E0286` does not arise.
+field called `id` or is `E0224 unknown-field`.
 
 7.33.4 **Stores.** The operations of §7.28.3 keep the aggregate by its
 identity:
@@ -3966,28 +3963,30 @@ identity among its fields, in the order of §7.33.4:
 }
 ```
 
-A type is kept one way. A type the file has as an object of ids (§7.28.6)
-while the program declares its identity, or as a list while the program
-leaves its id to the store, fails the command that uses it with
-`BrokenDatabase`; a type without aggregates is kept either way. Two
+A type the file has as an object with aggregates in it (how a store kept
+the ids it gave before I8, §7.36) fails the command that uses it with
+`BrokenDatabase`, and is left as it is while no command uses it; an empty
+object is read as a type without aggregates. Two
 aggregates of one type with the same identity in a file written by hand
 are not told apart: `get` gives the first.
 
-7.33.6 **Running.** The imports of §7.28.7 are the same. For a type that
-declares its identity the module names the identity's field: `get` is
+7.33.6 **Running.** With the imports of §7.28.7, the module names the
+identity's field: `get` is
 given `Order/number/` and the identity as JSON (`Order/number/"A-1001"`,
 `Item/id/7`), `all` is given `Order/number`, and the JSON given to `save`
-has the member `identity` with the field's name in place of `id`
+has the member `identity` with the field's name
 (`{"aggregate":"Order","identity":"number","number":"A-1001",...}`).
-`insert` and `entia.id` are not called for it.
+`insert` is called only for a `generated` identity (§7.34.5).
 
-7.33.7 **A command without effects** (§7.16) creates such an aggregate
-with a literal for its identity (`Order.create("A-1", 3)`), and a
-reference to one is written as a literal of the identity too. Giving a
-let where a reference to an aggregate that declares its identity is
-expected is `E0900`, construct `a let as a reference to an aggregate with
-an identity`. Its result (§12.4) has the identity among the fields and no
-other id (§7.36).
+7.33.7 **A command without effects** (§7.16) creates an aggregate with a
+literal for its identity (`Order.create("A-1", 3)`). A reference to one is
+written as a literal of the identity, or as a let of an earlier member
+that holds an aggregate of that type (§7.16.3): the let stands for the
+identity its constructor was given (a constructor sets every field from a
+parameter, §7.25.1). A let of another aggregate is `E0226`, one that is
+not there `E0240`, one that was deleted `E0244`. Its result (§12.4) has
+the identity among the fields and no other id (§7.36). (From I4 until the
+I8 leftovers, 2026-12-12, a let as such a reference was `E0900`.)
 
 7.33.8 **Not yet.** Identities for entities that a store gives (I7).
 
@@ -4163,15 +4162,13 @@ a field marked `identity` is `E0233`, at its name, as for an entity
 - the implicit `id` and `E0215` (§4.3);
 - the member `id` of an aggregate in a command's result, and the id in a
   trace entry of a deletion: `"deleted"` is the identity of the aggregate
-  that is gone (§12.4);
-- a let as a reference to an aggregate in a command without effects: a
-  reference is written as a literal of the identity (§7.33.7), so the
-  compiler no longer tells a reference to a let that is not there or was
-  deleted (`E0240`, `E0244` for a reference) or to the wrong aggregate.
+  that is gone (§12.4).
 
-Where §7.28 and §12 still describe those, this section is what holds.
-The parts of the compiler that carried store-given ids are not all
-removed yet (PLAN.md, I8).
+A let as a reference to an aggregate in a command without effects now
+stands for the aggregate's identity (§7.33.7). The parts of the compiler,
+the host and the Lean executor that carried store-given ids are gone
+(PLAN.md, I8 leftovers, 2026-12-12): the id slot of an aggregate at run
+time, the import `entia.id`, and `db.json` types kept by number.
 
 7.37 **What an operation gives is checked (decided 2026-12-10 and
 2026-12-11, R1).** A value an operation of an effect gives back to a
@@ -4915,7 +4912,6 @@ the command run in order (§7.16.2):
   nothing.
 
 There is no store: the result shows what a store would have been given.
-Ids are never reused within a run.
 
 12.3 **Running an action** (refines §7.12.5, §7.14, §7.15). An action runs
 on an aggregate `a`, the state before the step, with its arguments. Every
@@ -5007,8 +5003,8 @@ never assigned, and entities that are new where they are appended.
 12.3.1 **Equality.** `Bool` and `Int` are equal by value; `String`, `Date`
 and `Instant` by their text; `Decimal` by numeric value (`12.50` equals
 `12.5`); a value when all its fields are equal; lists element by element;
-options when both are `none` or both hold equal values; references when
-they name the same aggregate. Keys are compared the same way.
+options when both are `none` or both hold equal values; references and
+identities when their bases are equal. Keys are compared the same way.
 
 12.4 **The result** is one JSON object. Members appear in the order given
 here.
@@ -5043,15 +5039,15 @@ here.
 - `aggregates`: the aggregates that exist at the end, in the order their
   lets were written; empty when the command failed.
 
-An aggregate is an object with `aggregate` (its type's name), `id`, then
-its fields in declaration order, then its dimensions in declaration order.
+An aggregate is an object with `aggregate` (its type's name), then
+its fields in declaration order (the identity among them, §7.36), then its dimensions in declaration order.
 An entity and a value are objects with their fields in order, an entity
 then its dimensions. A dimension is `{ "state": Name, ...the state's
 fields }`. `Int` is a JSON number, `Bool` a JSON boolean, `String`, `Date`
 and `Instant` JSON strings; a `Decimal` is a JSON string with the digits as
 written (`"12.50"`), so that no host rounds it; `none` is `null` and an
-option that holds a value is that value; a list is an array; a reference is
-the id of its aggregate as a string (`"Customer/1"`). So an option that
+option that holds a value is that value; a list is an array; a reference or
+an identity is its base, the identity of its aggregate (`"customer1"`). So an option that
 holds `none` (in an `Option<Option<T>>`) prints as `null` too. In a string,
 `"` and `\` are written `\"` and `\\`, newline, tab and carriage return
 `\n`, `\t` and `\r`, any other character below U+0020 `\u00XX` with
@@ -5070,10 +5066,10 @@ the JSON):
 | Entia | WebAssembly |
 |---|---|
 | `Bool` | `i32` |
-| `Int`, a reference to an aggregate | `i64` (the reference is the id's number) |
+| `Int` | `i64` (a reference or an identity is its base) |
 | `String`, `Decimal`, `Date`, `Instant` | `(ref $bytes)`, an `array (mut i8)` of UTF-8 text |
 | a value | a struct with one immutable field per field |
-| an aggregate | a struct: the id, the fields, one reference per dimension |
+| an aggregate | a struct: the fields, one reference per dimension |
 | an entity | a struct: the fields, one reference per dimension |
 | a dimension | an empty struct type with one final subtype per state, which holds that state's fields; `is` is `ref.test` |
 | `List<T>` | an array of `T` (never changed after it is built) |

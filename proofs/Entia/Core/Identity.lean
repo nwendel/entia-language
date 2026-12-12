@@ -1,7 +1,7 @@
 import Entia.Core.Syntax
 
 /-!
-# `Identity<Entity>` is a type of its own (SPEC.md §7.14.9, §7.33.2, I1 to I4)
+# `Identity<Entity>` is a type of its own (SPEC.md §7.14.9, §7.33.2, §7.36, I1 to I8)
 
 The checker knows more types than Core: a refinement (§7.23) and the
 identity of an entity (§7.14.9) are types of their own over a **base**,
@@ -22,12 +22,8 @@ facts it gives:
   (`identity_not_base`); the explicit ways across, `id.value` and
   `Identity<E> { value := x }`, are the value itself when the program runs
   (`value_erases`);
-* since I3 the id of an aggregate follows the same rules: it is the Core type
-  `aggregateRef`, which fits nothing but itself, so it is never its number
-  or a `String` (`aggregate_id_apart`); `id.value` and making one from a
-  number are explicit conversions in the run form;
-* since I4 an aggregate may declare its identity (§7.33): its
-  `Identity<A>`, and a reference to it, are then `.identity a base` like an
+* since I8 every aggregate declares its identity (§7.33, §7.36): its
+  `Identity<A>`, and a reference to it, are `.identity a base` like an
   entity's, so every fact above holds for it as stated (`entity` is any
   name), and it is its base when the program runs (`value_erases`).
 
@@ -158,14 +154,5 @@ theorem identity_not_core (e : Name) (t t' : Ty) :
 `Identity<E> { value := x }`, change nothing that runs: both types are the
 same type of Core. -/
 theorem value_erases (e : Name) (b : STy) : erase (.identity e b) = erase b := rfl
-
-/-- An aggregate's id fits only an id of the same aggregate: never an `Int`,
-a `String` or the id of another aggregate (I3). -/
-theorem aggregate_id_apart (a : Name) (t : Ty) (h : t ≠ .aggregateRef a) :
-    ¬ Fits (.core (.aggregateRef a)) (.core t) := by
-  intro hf
-  have := fits_erase hf
-  simp [erase] at this
-  exact h this.symm
 
 end Entia.Identity

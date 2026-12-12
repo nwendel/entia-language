@@ -480,9 +480,6 @@ impl Library {
             (Kind::Type(ty), None) => Some(ty.clone()),
             (Kind::TypeOf(Of::List), Some(arg)) => Some(Ty::List(Box::new(arg))),
             (Kind::TypeOf(Of::Option), Some(arg)) => Some(Ty::Option(Box::new(arg))),
-            // The id of an aggregate is what a reference holds (SPEC.md
-            // §7.28.2).
-            (Kind::TypeOf(Of::Identity), Some(arg @ Ty::AggregateRef(_))) => Some(arg),
             _ => None,
         }
     }

@@ -536,13 +536,16 @@ yet; one milestone each:
       `KeysApart` proved kept by `exec_preserves_wf`.
       `conformance/identity/unique-per-aggregate`,
       `conformance/identity/unique-per-aggregate-literals`.
-- [ ] I8 leftovers: remove the unused code for store-given ids
-      (`Ty::AggregateRef`, the numbered form in `entia_cli/src/stores.rs`,
-      the `insert`/`entia.id` imports for it, the id slot of an aggregate
-      at run time in the code generator and in the Lean executor); rewrite
-      SPEC §7.28 and §12 in place (§7.36 says what holds); a let as a
-      reference in a command without effects (brings back `E0240`/`E0244`
-      for references); `examples/stress` is in old syntax.
+- [x] I8 leftovers (2026-12-12): the unused code for store-given ids is
+      gone (`Ty::AggregateRef`, the numbered form in
+      `entia_cli/src/stores.rs`, the `entia.id`/`entia.reference` imports,
+      the id slot of an aggregate at run time in the code generator and
+      in the Lean executor); SPEC §7.28, §7.33 and §12 rewritten in place;
+      a let as a reference in a command without effects is back
+      (`E0240`/`E0244`/`E0226` for references, CONTEXT "I8 leftovers").
+- [ ] `examples/stress` is in old syntax (never valid Entia: a sketch of
+      the language we want, GAPS.md); what to do with it is Niklas's
+      call.
 - [ ] Open, noted with Niklas 2026-12-11: `Identity<Item>` and
       `Unidentified<Item>` are filled in by the compiler (accepted magic);
       the language may need a general way to say "the identity of `Item`"

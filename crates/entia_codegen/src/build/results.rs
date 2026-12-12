@@ -345,18 +345,11 @@ impl Gen<'_> {
                 f.op(I::Call(rt::PUT_BUF));
                 self.put(&mut f, named, ",\"identity\":");
                 let shape = self.aggregates[a].clone();
-                match self.program.aggregates[a].key {
-                    Some(k) => {
-                        let ty = self.program.aggregates[a].fields[k].ty.clone();
-                        f.get(named);
-                        f.ops([I::LocalGet(value), get(shape.ty, shape.field_slot(k))]);
-                        f.op(I::Call(self.json_fn(&ty)));
-                    }
-                    None => {
-                        f.ops([I::LocalGet(value), get(shape.ty, 0)]);
-                        self.put_id(&mut f, named, name, true);
-                    }
-                }
+                let k = self.program.aggregates[a].key;
+                let ty = self.program.aggregates[a].fields[k].ty.clone();
+                f.get(named);
+                f.ops([I::LocalGet(value), get(shape.ty, shape.field_slot(k))]);
+                f.op(I::Call(self.json_fn(&ty)));
                 self.check_members(&mut f, true, a, value, broken, named, path);
                 self.check_identities(&mut f, a, value, broken, named, path);
                 let invariants = self.program.aggregates[a].invariants.clone();

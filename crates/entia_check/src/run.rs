@@ -198,9 +198,8 @@ pub struct Aggregate {
     pub name: String,
     pub fields: Vec<Field>,
     /// The field declared as the aggregate's identity, as an index into
-    /// `fields` (SPEC.md §7.33.1); none when a store gives its id.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub key: Option<usize>,
+    /// `fields` (SPEC.md §7.33.1, §7.36).
+    pub key: usize,
     pub dims: Vec<Dimension>,
     /// The owned lists, as indices into `fields`.
     pub lists: Vec<usize>,
@@ -242,8 +241,6 @@ pub enum Lit {
     List(Vec<Lit>),
     /// A value or an entity: its fields in declaration order.
     Record(Vec<Lit>),
-    /// A reference to the aggregate of a let, by the let's index.
-    Ref(usize),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -414,22 +411,6 @@ pub enum Expr {
         aggregate: String,
         field: usize,
     },
-    /// The id of a stored aggregate, `x.id` (SPEC.md §7.28.2): an
-    /// `Identity<aggregate>`.
-    AggregateId {
-        of: Box<Expr>,
-        aggregate: String,
-    },
-    /// `id.value` of an aggregate's id (SPEC.md §7.14.9): the number it
-    /// holds, an `Int`.
-    IdValue(Box<Expr>),
-    /// `Identity<Order> { value := n }`, or a literal where an
-    /// `Identity<Order>` is expected (SPEC.md §7.14.9): the id with that
-    /// number.
-    IdOf {
-        of: Box<Expr>,
-        aggregate: String,
-    },
     /// The choice `choice` holding `of` as its case `case` (SPEC.md
     /// §7.29.4).
     Case {
@@ -482,15 +463,12 @@ pub fn readable_type_name(ty: &Ty) -> String {
         Ty::Int => "Int".to_string(),
         Ty::String => "String".to_string(),
         Ty::Bool => "Bool".to_string(),
-        // An id (SPEC.md §7.28.2).
-        Ty::AggregateRef(aggregate) => format!("Identity<{aggregate}>"),
         other => unreachable!("a readable type, not {other:?}"),
     }
 }
 
 /// Whether the run form carries what a command with effects does: not yet
-/// when it has an `Identity` parameter or a statement of SPEC.md §7.28
-/// (§7.28.8).
+/// when it has a statement of SPEC.md §7.28 (§7.28.8).
 pub fn carried(command: &Function) -> bool {
     fn plain(body: &[FnStmt]) -> bool {
         body.iter().all(|statement| match statement {
@@ -506,11 +484,7 @@ pub fn carried(command: &Function) -> bool {
             _ => true,
         })
     }
-    !command
-        .params
-        .iter()
-        .any(|p| matches!(p.ty, Ty::AggregateRef(_)))
-        && plain(&command.body)
+    plain(&command.body)
 }
 
 /// The base of a parameter of a command with effects (SPEC.md §7.26.4).
@@ -999,7 +973,8 @@ pub fn elaborate(files: &[File<'_>]) -> Program {
             fields: aggregate.fields.clone(),
             key: declared
                 .get(aggregate.name.as_str())
-                .and_then(|(_, decl)| decl.fields.iter().position(|f| f.identity.is_some())),
+                .and_then(|(_, decl)| decl.fields.iter().position(|f| f.identity.is_some()))
+                .expect("an aggregate declares its identity (SPEC.md §7.36)"),
             dims: aggregate.dims.clone(),
             lists,
             creates,
@@ -1535,15 +1510,19 @@ impl Cx<'_> {
 }
 
 fn command_steps(program: &Program, constructors: &Constructors, command: &Command) -> RunCommand {
-    let mut names: HashMap<&str, usize> = HashMap::new();
+    // Per let, its index and the identity of its aggregate: a let where a
+    // reference to its aggregate is expected stands for that identity
+    // (SPEC.md §7.16.3). A constructor sets the identity from one of its
+    // parameters (§7.25.1), so it is the literal given for it.
+    let mut names: HashMap<&str, (usize, Lit)> = HashMap::new();
     let mut lets = Vec::new();
     let mut steps = Vec::new();
     for member in &command.members {
-        let lit = |args: &[Literal], params: &[Field], names: &HashMap<&str, usize>| -> Vec<Lit> {
+        let lit = |args: &[Literal], params: &[Field], names: &HashMap<&str, (usize, Lit)>| {
             args.iter()
                 .zip(params)
                 .map(|(a, p)| literal(program, constructors, a, &p.ty, names))
-                .collect()
+                .collect::<Vec<Lit>>()
         };
         match &member.binding {
             Some(binding) => {
@@ -1552,12 +1531,19 @@ fn command_steps(program: &Program, constructors: &Constructors, command: &Comma
                     .iter()
                     .position(|a| a.name == member.target.text)
                     .expect("accepted program");
-                let creates = &program.aggregates[aggregate].creates;
-                let create = core::position(creates.iter().map(|c| &c.name), &member.action.text);
-                let args = lit(&member.args, &creates[create].params, &names);
+                let declared = &program.aggregates[aggregate];
+                let create = core::position(
+                    declared.creates.iter().map(|c| &c.name),
+                    &member.action.text,
+                );
+                let args = lit(&member.args, &declared.creates[create].params, &names);
+                let identity = match declared.creates[create].fields[declared.key] {
+                    Val::Param(param) => args[param].clone(),
+                    _ => unreachable!("a constructor sets each field from a parameter"),
+                };
                 let bind = lets.len();
                 lets.push(aggregate);
-                names.insert(&binding.text, bind);
+                names.insert(&binding.text, (bind, identity));
                 steps.push(Step::Create {
                     bind,
                     aggregate,
@@ -1566,7 +1552,7 @@ fn command_steps(program: &Program, constructors: &Constructors, command: &Comma
                 });
             }
             None => {
-                let target = names[member.target.text.as_str()];
+                let target = names[member.target.text.as_str()].0;
                 let aggregate = lets[target];
                 let actions = &program.aggregates[aggregate].actions;
                 let action = core::position(actions.iter().map(|a| &a.name), &member.action.text);
@@ -1591,7 +1577,7 @@ fn literal(
     constructors: &Constructors,
     literal_: &Literal,
     ty: &Ty,
-    names: &HashMap<&str, usize>,
+    names: &HashMap<&str, (usize, Lit)>,
 ) -> Lit {
     let fields = |declared: &[Field], given: &[(entia_syntax::ast::Name, Literal)]| {
         Lit::Record(
@@ -1636,7 +1622,8 @@ fn literal(
             let entity = program.entities.iter().find(|e| &e.name == name);
             fields(&entity.expect("accepted program").fields, given)
         }
-        (Ty::AggregateRef(_), LiteralKind::Name(name)) => Lit::Ref(names[name.as_str()]),
+        // A let as a reference to its aggregate (SPEC.md §7.16.3).
+        (_, LiteralKind::Name(name)) => names[name.as_str()].1.clone(),
         // `OrderLine.create(args)`: each field from the argument of the
         // parameter that sets it (SPEC.md §7.25.1).
         (Ty::EntityRef(entity), LiteralKind::Construct { name, args, .. }) => {

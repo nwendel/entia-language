@@ -2,7 +2,7 @@ command demo() {
     let ann := Customer.register("customer1", "Ann")
     let order := Order.create("order1", "A", none, [])
     ann.forget()
-    order.assign("customer1")
+    order.assign(ann)
     ann.forget()
-    let other := Order.create("order2", "B", "customer1", [])
+    let other := Order.create("order2", "B", ann, [])
 }

@@ -44,7 +44,6 @@ pub enum Code {
     WrongTypeArity,
     OneDeclarationPerFile,
     FileNameMismatch,
-    ReservedFieldName,
     DuplicateInvariant,
     EmptyDimension,
     UnknownAggregate,
@@ -107,8 +106,6 @@ pub enum Code {
     /// A `when` that does not name every case.
     MissingCase,
     ParameterNamesField,
-    /// `x.id` of an aggregate that is not stored at that point.
-    NotStored,
     /// A combination that is not well declared (SPEC.md §7.31).
     InvalidCombination,
     /// `defer` in front of a call of an operation that is not `immediate`
@@ -170,7 +167,6 @@ impl Code {
             WrongTypeArity => ("E0209", "wrong-type-arity"),
             OneDeclarationPerFile => ("E0212", "one-declaration-per-file"),
             FileNameMismatch => ("E0213", "file-name-mismatch"),
-            ReservedFieldName => ("E0215", "reserved-field-name"),
             DuplicateInvariant => ("E0216", "duplicate-invariant"),
             EmptyDimension => ("E0217", "empty-dimension"),
             UnknownAggregate => ("E0218", "unknown-aggregate"),
@@ -229,7 +225,6 @@ impl Code {
             NotACase => ("E0283", "not-a-case"),
             MissingCase => ("E0284", "missing-case"),
             ParameterNamesField => ("E0285", "parameter-names-a-field"),
-            NotStored => ("E0286", "not-stored"),
             InvalidCombination => ("E0287", "invalid-combination"),
             DeferNotImmediate => ("E0288", "defer-not-immediate"),
             InsertedAlready => ("E0289", "inserted-already"),

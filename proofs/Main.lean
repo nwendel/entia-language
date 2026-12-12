@@ -41,7 +41,6 @@ partial def ty (j : Json) : Except String Ty :=
     (do return .option (← ty (← field j "option"))) <|>
     (do return .valueRef (← str (← field j "valueRef"))) <|>
     (do return .entityRef (← str (← field j "entityRef"))) <|>
-    (do return .aggregateRef (← str (← field j "aggregateRef"))) <|>
     (do return .choice (← str (← field j "choice"))) <|>
     throw s!"not a Core type: {j.compress}"
 
@@ -384,8 +383,8 @@ def input (j : Json) : Except String Input := do
            choices, choiceTypes }
 
 /-- A literal as the value of a parameter of type `t` (SPEC.md §7.16.3).
-`ids` gives, per let, its aggregate's name and the id it gets. -/
-partial def literal (inp : Input) (ids : List (Core.Name × Nat)) (t : Ty) (j : Json) :
+A let given as a reference is already the identity of its aggregate. -/
+partial def literal (inp : Input) (t : Ty) (j : Json) :
     Except String Value :=
   match j with
   | .str "none" => pure .none
@@ -398,12 +397,12 @@ partial def literal (inp : Input) (ids : List (Core.Name × Nat)) (t : Ty) (j : 
     (do
       let inner ← field j "some"
       match t with
-      | .option of => return .some (← literal inp ids of inner)
+      | .option of => return .some (← literal inp of inner)
       | _ => throw "`some` for a parameter that is not an Option") <|>
     (do
       let items ← arr (← field j "list")
       match t with
-      | .list of => return .list (← items.mapM (literal inp ids of))
+      | .list of => return .list (← items.mapM (literal inp of))
       | _ => throw "a list for a parameter that is not a List") <|>
     (do
       let given ← arr (← field j "record")
@@ -411,31 +410,23 @@ partial def literal (inp : Input) (ids : List (Core.Name × Nat)) (t : Ty) (j : 
       | .valueRef name =>
         match inp.values.find? (·.name == name) with
         | some v => return .record name (← (v.fields.zip given).mapM fun (f, g) =>
-            literal inp ids f.ty g)
+            literal inp f.ty g)
         | none => throw s!"unknown value {name}"
       | .entityRef name =>
         match inp.entities.find? (·.name == name) with
         | some e =>
           -- A new entity is in the first state of every dimension (§7.14.3).
-          return .entity name (← (e.fields.zip given).mapM fun (f, g) => literal inp ids f.ty g)
+          return .entity name (← (e.fields.zip given).mapM fun (f, g) => literal inp f.ty g)
             (e.dims.map fun _ => (0, []))
         | none => throw s!"unknown entity {name}"
       | _ => throw "a record for a parameter that is neither a value nor an entity") <|>
-    (do
-      let k ← nat (← field j "ref")
-      match ids[k]? with
-      | some (name, id) => return .ref name id
-      | none => throw "a reference to an unknown let") <|>
     throw s!"not a literal: {j.compress}"
 
 def command (inp : Input) (j : Json) : Except String Run.Command := do
   let lets ← nats (← field j "lets")
-  -- Ids are counted per aggregate (§12.2); every let is one `new` action.
-  let ids := lets.zipIdx.map fun (a, k) =>
-    ((inp.shapes.getD a ⟨"", [], [], 0⟩).name, ((lets.take k).filter (· == a)).length + 1)
   let steps ← (← arr (← field j "steps")).mapM fun s => do
     let args (o : Json) (types : List Ty) : Except String (List Value) := do
-      ((← arr (← field o "args")).zip types).mapM fun (g, t) => literal inp ids t g
+      ((← arr (← field o "args")).zip types).mapM fun (g, t) => literal inp t g
     (do
       let c ← field s "create"
       let a ← nat (← field c "aggregate")
@@ -696,7 +687,6 @@ partial def value (inp : Input) : Value → String
     match inp.entities.find? (·.name == name) with
     | some e => object (members inp e fs ds)
     | none => "null"
-  | .ref name id => text s!"{name}/{id}"
   | .case name _ v => object [(name, value inp v)]
 
 partial def members (inp : Input) (sh : Shape) (fs : List Value) (ds : List DimVal) :
@@ -826,7 +816,7 @@ def audit (inp : Input) (c : Run.Command) : List String := Id.run do
     if !(check low).violations.isEmpty then
       problems := s!"the Lean checker rejects {e.name} as the run form has it" :: problems
   let mut store : Store :=
-    { lets := c.lets.map fun _ => none, made := inp.aggregates.map fun _ => 0 }
+    { lets := c.lets.map fun _ => none }
   let mut number := 0
   for step in c.steps do
     number := number + 1

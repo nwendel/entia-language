@@ -501,27 +501,8 @@ impl<'a> Checker<'a> {
                 .declared
                 .get(type_name)
                 .is_some_and(|d| d.kind == DeclKind::Aggregate);
-            // A reference to an aggregate that declares its identity holds
-            // that identity (SPEC.md §7.33.2); a let does not give it here.
-            if is_aggregate
-                && aggregate == Some(type_name)
-                && self.declared_identity(type_name).is_some()
-            {
-                self.report(
-                    Diagnostic::new(
-                        Code::NotYetSupported,
-                        path,
-                        literal.span,
-                        format!(
-                            "`{type_name}` declares its identity; a command without effects \
-                             does not pass an aggregate as a reference to it yet: write the \
-                             identity"
-                        ),
-                    )
-                    .with_found("a let as a reference to an aggregate with an identity"),
-                );
-                return;
-            }
+            // A let where a reference to its aggregate is expected stands
+            // for the aggregate's identity (SPEC.md §7.16.3, §7.33.2).
             if (aggregate.is_some() || !is_aggregate)
                 && (aggregate != Some(type_name) || expected.args.is_some())
                 && self.known_type(expected)

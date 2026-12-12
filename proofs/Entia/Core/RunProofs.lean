@@ -1157,12 +1157,12 @@ from literals (every owned list is a field, its keys are distinct, `E0246`,
 and its entities are new, §7.16.3), or the result of a successful action on
 one of them. -/
 inductive Produced (r : RAggregate) : AggVal → Prop where
-  | create (c : RCreate) (id : Nat) (args : List Value) :
-      c ∈ r.creates → FieldsIn r (create c id args) → KeysOk r (create c id args) →
-      KeysApart r (create c id args) →
+  | create (c : RCreate) (args : List Value) :
+      c ∈ r.creates → FieldsIn r (create c args) → KeysOk r (create c args) →
+      KeysApart r (create c args) →
       (∀ (l : Nat) (x : Nat × REntity), r.lists[l]? = some x →
-        ∀ v ∈ r.entities (create c id args) l, v.tags = List.replicate x.2.dims.length 0) →
-      Produced r (create c id args)
+        ∀ v ∈ r.entities (create c args) l, v.tags = List.replicate x.2.dims.length 0) →
+      Produced r (create c args)
   | step (act : RAction) (a a' : AggVal) (args : List Value) :
       Produced r a → act ∈ r.actions → RunOk r act a args →
       exec r act a args = .ok (some a') → Produced r a'
@@ -1171,13 +1171,13 @@ theorem produced_reach (r : RAggregate) (invs : List (Name × LExpr)) (hc : r.Ch
     (a : AggVal) (hp : Produced r a) :
     a.Wf r ∧ Reachable (r.erase invs).lower ((tagState r a).alpha (r.erase invs)) := by
   induction hp with
-  | create c id args hmem hfields hkeys hapart hnew =>
+  | create c args hmem hfields hkeys hapart hnew =>
     have hcreate : ({ name := c.name, start := c.start.map (·.1) } : Create) ∈
         (r.erase invs).creates := List.mem_map.2 ⟨c, hmem, rfl⟩
-    have htags : (tagState r (create c id args)).tags = c.start.map (·.1) := by
+    have htags : (tagState r (create c args)).tags = c.start.map (·.1) := by
       simp [tagState, tagsOf, create]
     have hlists : ∀ (l : Nat) (sizes : List Nat), (r.erase invs).lists[l]? = some sizes →
-        ∀ x ∈ (tagState r (create c id args)).lists l, x = List.replicate sizes.length 0 := by
+        ∀ x ∈ (tagState r (create c args)).lists l, x = List.replicate sizes.length 0 := by
       intro l sizes hl x hx
       simp only [RAggregate.erase, List.getElem?_map] at hl
       cases hrl : r.lists[l]? with
@@ -1186,7 +1186,7 @@ theorem produced_reach (r : RAggregate) (invs : List (Name × LExpr)) (hc : r.Ch
         simp [hrl] at hl
         obtain ⟨v, hv, rfl⟩ := List.mem_map.1 hx
         rw [hnew l y hrl v hv, ← hl]; simp
-    have hwf : (tagState r (create c id args)).Wf (r.erase invs) := by
+    have hwf : (tagState r (create c args)).Wf (r.erase invs) := by
       refine ⟨?_, ?_⟩
       · rw [htags]
         obtain ⟨hlen, hrange⟩ := hc.wf.2.2.2.1 _ hcreate

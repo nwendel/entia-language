@@ -26,7 +26,6 @@ pub enum Ty {
     Option(Box<Ty>),
     ValueRef(std::string::String),
     EntityRef(std::string::String),
-    AggregateRef(std::string::String),
     /// An aggregate itself, with its fields and states: what a `let` of a
     /// command with effects holds after a constructor or a store gave it
     /// (SPEC.md §7.28.2). Core and the run form of a command without
@@ -427,12 +426,12 @@ pub(crate) fn ty(declared: &Declared<'_>, t: &TypeRef) -> Ty {
             Some((DeclKind::Value | DeclKind::Shape, _)) => Ty::ValueRef(name.to_string()),
             Some((DeclKind::Entity, _)) => Ty::EntityRef(name.to_string()),
             Some((DeclKind::State, _)) => panic!("a state as a type in an accepted program"),
-            // A reference holds the identity of its aggregate: the declared
-            // one, as its type (SPEC.md §7.33.2), or the id a store gives.
+            // A reference holds the identity of its aggregate, as its type
+            // (SPEC.md §7.33.2, §7.36).
             Some((DeclKind::Aggregate, d)) => {
                 match d.fields.iter().find(|f| f.identity.is_some()) {
                     Some(field) => ty(declared, &field.ty),
-                    None => Ty::AggregateRef(name.to_string()),
+                    None => panic!("an aggregate without an identity in an accepted program"),
                 }
             }
             None => panic!("unresolved type `{name}` in an accepted program"),

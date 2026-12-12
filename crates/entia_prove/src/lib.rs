@@ -267,7 +267,7 @@ impl<'p> Unit<'p> {
             Ty::Bool => Sym::Bool(self.constant(name, "Bool", shown)),
             Ty::Int => Sym::Int(self.constant(name, "Int", shown)),
             Ty::Decimal => Sym::Dec(self.constant(name, "Real", shown)),
-            Ty::String | Ty::Date | Ty::Instant | Ty::AggregateRef(_) | Ty::EntityRef(_) => {
+            Ty::String | Ty::Date | Ty::Instant | Ty::EntityRef(_) => {
                 let term = self.constant(name, "Int", shown);
                 self.text_names.push(term.clone());
                 Sym::Text(term)
@@ -549,21 +549,6 @@ impl<'p> Unit<'p> {
             Expr::AggregateField { of, field, .. } => match self.eval(env, of, path) {
                 Sym::Aggregate(mut fields) => fields.swap_remove(*field),
                 other => unreachable!("a field of {other:?}"),
-            },
-            // Nothing is known about a stored aggregate's id but its type
-            // (SPEC.md §7.28.8).
-            Expr::AggregateId { of, aggregate } => {
-                self.eval(env, of, path);
-                self.answer(&Ty::AggregateRef(aggregate.clone()))
-            }
-            // An id is its number (SPEC.md §7.14.9).
-            Expr::IdValue(of) => match self.eval(env, of, path) {
-                Sym::Text(term) => Sym::Int(term),
-                other => unreachable!("an id is not {other:?}"),
-            },
-            Expr::IdOf { of, .. } => match self.eval(env, of, path) {
-                Sym::Int(term) => Sym::Text(term),
-                other => unreachable!("an id's number is not {other:?}"),
             },
             Expr::Record { value, fields } => Sym::Record(
                 *value,

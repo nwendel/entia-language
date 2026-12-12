@@ -1,7 +1,5 @@
 {
-  "Order": {
-    "Order/one": {
-      "number": "A-1"
-    }
-  }
+  "Order": [
+    1
+  ]
 }

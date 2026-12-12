@@ -10,22 +10,14 @@ use std::path::{Path, PathBuf};
 /// The aggregates of one type in a store (SPEC.md §7.28.6, §7.33.5).
 #[derive(Clone)]
 enum Kept {
-    /// The store gives the ids: the aggregates by number, in the order of
-    /// their numbers.
-    Numbered(Vec<(i64, Value)>),
-    /// The aggregate declares its identity: the aggregates as they are,
-    /// the identity among their fields, in the order of their identities
-    /// once the program has put one.
+    /// The aggregates as they are, each with its identity among its
+    /// fields, in the order of their identities once the program has put
+    /// one.
     Listed(Vec<Value>),
-}
-
-impl Kept {
-    fn is_empty(&self) -> bool {
-        match self {
-            Kept::Numbered(items) => items.is_empty(),
-            Kept::Listed(items) => items.is_empty(),
-        }
-    }
+    /// A type the file has as an object: read as no aggregates when the
+    /// object is empty, and otherwise not a store's (§7.36); kept as it
+    /// is while the program does not use the type.
+    Object(Map<String, Value>),
 }
 
 /// The aggregates of one store: per type, in the order the types first got
@@ -52,57 +44,23 @@ fn key_order(a: &Value, b: &Value) -> std::cmp::Ordering {
     }
 }
 
-/// Why a type the file keeps one way cannot be used the other way.
-fn other_way(ty: &str, listed: bool) -> String {
-    if listed {
-        format!(
-            "`{ty}` is kept as a list of aggregates with their identities, but the program \
-             lets the store give `{ty}` its ids"
-        )
-    } else {
-        format!(
-            "`{ty}` is an object in the file; a type is kept as a list of its aggregates, each \
-             with its identity"
-        )
-    }
+/// Why a type the file has as an object with aggregates in it is not used.
+fn object(ty: &str) -> String {
+    format!(
+        "`{ty}` is an object in the file; a type is kept as a list of its aggregates, each \
+         with its identity"
+    )
 }
 
 impl Data {
-    fn of(&self, ty: &str) -> Option<&Kept> {
-        self.types
-            .iter()
-            .find(|(name, _)| name == ty)
-            .map(|(_, kept)| kept)
-    }
-
-    /// The aggregates of a type the store numbers.
-    fn numbered(&self, ty: &str) -> Result<&[(i64, Value)], String> {
-        match self.of(ty) {
-            None => Ok(&[]),
-            Some(Kept::Numbered(items)) => Ok(items),
-            Some(Kept::Listed(items)) if items.is_empty() => Ok(&[]),
-            Some(Kept::Listed(_)) => Err(other_way(ty, true)),
-        }
-    }
-
-    /// The aggregates of a type that declares its identity.
+    /// The aggregates of a type.
     fn listed(&self, ty: &str) -> Result<&[Value], String> {
-        match self.of(ty) {
+        match self.types.iter().find(|(name, _)| name == ty) {
             None => Ok(&[]),
-            Some(Kept::Listed(items)) => Ok(items),
-            Some(Kept::Numbered(items)) if items.is_empty() => Ok(&[]),
-            Some(Kept::Numbered(_)) => Err(other_way(ty, false)),
+            Some((_, Kept::Listed(items))) => Ok(items),
+            Some((_, Kept::Object(members))) if members.is_empty() => Ok(&[]),
+            Some((_, Kept::Object(_))) => Err(object(ty)),
         }
-    }
-
-    fn next(&self, ty: &str) -> Result<i64, String> {
-        Ok(self
-            .numbered(ty)?
-            .iter()
-            .map(|(n, _)| *n)
-            .max()
-            .unwrap_or(0)
-            + 1)
     }
 
     /// One more than the highest number the identity `field` has among
@@ -120,53 +78,33 @@ impl Data {
             .ok_or_else(|| format!("`{ty}` has no number left for a new `{field}`"))
     }
 
-    fn slot(&mut self, ty: &str, empty: Kept) -> &mut Kept {
+    /// Keeps an aggregate whose identity is its member `field`: in place
+    /// of the one with that identity, or as a new one.
+    fn put_listed(&mut self, ty: &str, field: &str, value: Value) -> Result<(), String> {
         let index = match self.types.iter().position(|(name, _)| name == ty) {
             Some(index) => index,
             None => {
-                self.types.push((ty.to_string(), empty.clone()));
+                self.types.push((ty.to_string(), Kept::Listed(Vec::new())));
                 self.types.len() - 1
             }
         };
         let kept = &mut self.types[index].1;
-        // A type without aggregates is kept either way.
-        if kept.is_empty() {
-            *kept = empty;
+        if matches!(kept, Kept::Object(members) if members.is_empty()) {
+            *kept = Kept::Listed(Vec::new());
         }
-        kept
-    }
-
-    fn put(&mut self, ty: &str, number: i64, value: Value) -> Result<(), String> {
-        match self.slot(ty, Kept::Numbered(Vec::new())) {
-            Kept::Numbered(items) => {
-                match items.binary_search_by_key(&number, |(n, _)| *n) {
-                    Ok(at) => items[at].1 = value,
-                    Err(at) => items.insert(at, (number, value)),
-                }
-                Ok(())
-            }
-            Kept::Listed(_) => Err(other_way(ty, true)),
+        let Kept::Listed(items) = kept else {
+            return Err(object(ty));
+        };
+        let key = value.get(field).cloned().unwrap_or(Value::Null);
+        match items.iter().position(|item| item.get(field) == Some(&key)) {
+            Some(at) => items[at] = value,
+            None => items.push(value),
         }
-    }
-
-    /// Keeps an aggregate whose identity is its member `field`: in place
-    /// of the one with that identity, or as a new one.
-    fn put_listed(&mut self, ty: &str, field: &str, value: Value) -> Result<(), String> {
-        match self.slot(ty, Kept::Listed(Vec::new())) {
-            Kept::Listed(items) => {
-                let key = value.get(field).cloned().unwrap_or(Value::Null);
-                match items.iter().position(|item| item.get(field) == Some(&key)) {
-                    Some(at) => items[at] = value,
-                    None => items.push(value),
-                }
-                let null = Value::Null;
-                items.sort_by(|a, b| {
-                    key_order(a.get(field).unwrap_or(&null), b.get(field).unwrap_or(&null))
-                });
-                Ok(())
-            }
-            Kept::Numbered(_) => Err(other_way(ty, false)),
-        }
+        let null = Value::Null;
+        items.sort_by(|a, b| {
+            key_order(a.get(field).unwrap_or(&null), b.get(field).unwrap_or(&null))
+        });
+        Ok(())
     }
 
     /// The store as the file has it (SPEC.md §7.28.6, §7.33.5).
@@ -174,14 +112,8 @@ impl Data {
         let mut out = Map::new();
         for (ty, kept) in &self.types {
             let value = match kept {
-                Kept::Numbered(items) => {
-                    let mut aggregates = Map::new();
-                    for (number, value) in items {
-                        aggregates.insert(format!("{ty}/{number}"), value.clone());
-                    }
-                    Value::Object(aggregates)
-                }
                 Kept::Listed(items) => Value::Array(items.clone()),
+                Kept::Object(members) => Value::Object(members.clone()),
             };
             out.insert(ty.clone(), value);
         }
@@ -195,82 +127,50 @@ impl Data {
         };
         let mut data = Data::default();
         for (ty, aggregates) in types {
-            match aggregates {
-                Value::Object(aggregates) => {
-                    data.types.push((ty.clone(), Kept::Numbered(Vec::new())));
-                    for (id, value) in aggregates {
-                        let number = number_of(id, ty)
-                            .ok_or_else(|| format!("`{id}` is not an id of `{ty}`"))?;
-                        if !value.is_object() {
-                            return Err(format!("`{id}` is not an object"));
-                        }
-                        data.put(ty, number, value.clone())?;
-                    }
-                }
+            let kept = match aggregates {
                 Value::Array(items) => {
                     if let Some(at) = items.iter().position(|item| !item.is_object()) {
                         return Err(format!("`{ty}[{at}]` is not an object"));
                     }
-                    data.types.push((ty.clone(), Kept::Listed(items.clone())));
+                    Kept::Listed(items.clone())
                 }
-                _ => {
-                    return Err(format!("`{ty}` is not an object or a list of aggregates"));
-                }
-            }
+                Value::Object(members) => Kept::Object(members.clone()),
+                _ => return Err(format!("`{ty}` is not a list of aggregates")),
+            };
+            data.types.push((ty.clone(), kept));
         }
         Ok(data)
     }
 }
 
-/// The number of an id `Order/7` of the type `ty`: a number from 1 on.
-fn number_of(id: &str, ty: &str) -> Option<i64> {
-    let digits = id.strip_prefix(ty)?.strip_prefix('/')?;
-    let first = digits.bytes().next()?;
-    if !(b'1'..=b'9').contains(&first) || !digits.bytes().all(|b| b.is_ascii_digit()) {
-        return None;
-    }
-    digits.parse().ok()
-}
-
 /// What the module names when it asks a store for aggregates (SPEC.md
-/// §7.28.7, §7.33.6): `Order` or `Order/7` for a type the store numbers,
-/// `Order/number` or `Order/number/"A-1"` for one that declares its
-/// identity `number`, the identity written as JSON.
+/// §7.28.7, §7.33.6): `Order/number` for the aggregates of a type whose
+/// identity is `number`, `Order/number/"A-1"` for one of them, the
+/// identity written as JSON.
 struct Asked<'t> {
     ty: &'t str,
-    /// The identity field, for a type that declares one.
-    field: Option<&'t str>,
-    /// What follows: the number, or the identity as JSON.
-    rest: Option<&'t str>,
+    /// The identity field.
+    field: &'t str,
+    /// The identity as JSON, when one aggregate is asked for.
+    key: Option<&'t str>,
 }
 
-fn asked(text: &str) -> Asked<'_> {
+fn asked(text: &str) -> Result<Asked<'_>, Trap> {
     let Some((ty, rest)) = text.split_once('/') else {
-        return Asked {
-            ty: text,
-            field: None,
-            rest: None,
-        };
+        return Err(Trap::msg(format!("`{text}` does not name an identity")));
     };
-    if !rest.starts_with(|c: char| c.is_ascii_lowercase()) {
-        return Asked {
-            ty,
-            field: None,
-            rest: Some(rest),
-        };
-    }
-    match rest.split_once('/') {
+    Ok(match rest.split_once('/') {
         Some((field, key)) => Asked {
             ty,
-            field: Some(field),
-            rest: Some(key),
+            field,
+            key: Some(key),
         },
         None => Asked {
             ty,
-            field: Some(rest),
-            rest: None,
+            field: rest,
+            key: None,
         },
-    }
+    })
 }
 
 /// A store as a run sees it: what was there when it started, and what the
@@ -290,15 +190,11 @@ struct FileDb {
     _lock: File,
 }
 
-/// Where the cursor is: the value, its path for a message, and for an
-/// aggregate its number; for what `all` gave, the numbers of its items.
+/// Where the cursor is: the value and its path for a message; for what
+/// `all` gave, the path of each item.
 struct Frame {
     value: Value,
     path: String,
-    id: Option<i64>,
-    ids: Option<Vec<i64>>,
-    /// For what `all` gave of a type that declares its identity: the path
-    /// of each item.
     paths: Option<Vec<String>>,
 }
 
@@ -402,22 +298,16 @@ impl Stores {
 
     // ---- the operations (SPEC.md §7.28.7) ---------------------------------
 
-    /// The next number of a type: of its ids when the store gives them,
-    /// or of the identity field named after the type (`Order/number`) when
-    /// the store gives a `generated` identity (SPEC.md §7.34.5).
+    /// The next number of the identity field named after the type
+    /// (`Order/number`), for a `generated` identity (SPEC.md §7.34.5).
     pub fn insert(&mut self, store: &str, ty: &str) -> Result<i64, Trap> {
-        let asked = asked(ty);
-        let working = &self.db(store)?.working;
-        let next = match asked.field {
-            None => working.next(asked.ty),
-            Some(field) => working.next_identity(asked.ty, field),
-        };
+        let asked = asked(ty)?;
+        let next = self.db(store)?.working.next_identity(asked.ty, asked.field);
         next.map_err(|reason| self.broken(reason))
     }
 
-    /// Keeps an aggregate written as §12.4 writes it; one that declares
-    /// its identity names the field as `identity` in place of an `id`
-    /// (SPEC.md §7.33.6).
+    /// Keeps an aggregate written as §12.4 writes it, with its identity's
+    /// field named as `identity` (SPEC.md §7.33.6).
     pub fn save(&mut self, store: &str, json: &[u8]) -> Result<(), Trap> {
         let value: Value = serde_json::from_slice(json)?;
         let Value::Object(mut members) = value else {
@@ -427,63 +317,31 @@ impl Stores {
             Some(Value::String(ty)) => ty,
             _ => return Err(Trap::msg("an aggregate names its type")),
         };
-        let put = match members.shift_remove("identity") {
-            Some(Value::String(field)) => {
-                let db = self.db(store)?;
-                db.changed = true;
-                db.working.put_listed(&ty, &field, Value::Object(members))
-            }
-            _ => {
-                let number = match members.shift_remove("id") {
-                    Some(Value::String(id)) => number_of(&id, &ty),
-                    _ => None,
-                }
-                .ok_or_else(|| Trap::msg("an aggregate has an id"))?;
-                let db = self.db(store)?;
-                db.changed = true;
-                db.working.put(&ty, number, Value::Object(members))
-            }
+        let Some(Value::String(field)) = members.shift_remove("identity") else {
+            return Err(Trap::msg("an aggregate names its identity"));
         };
+        let db = self.db(store)?;
+        db.changed = true;
+        let put = db.working.put_listed(&ty, &field, Value::Object(members));
         put.map_err(|reason| self.broken(reason))
     }
 
-    /// 1 and the cursor on the aggregate with this id, or 0.
+    /// 1 and the cursor on the aggregate with this identity, or 0.
     pub fn get(&mut self, store: &str, id: &str) -> Result<i32, Trap> {
-        let asked = asked(id);
-        let ty = asked.ty.to_string();
-        let found: Result<Option<(Value, Option<i64>)>, String> = match asked.field {
-            None => {
-                let Some(number) = number_of(id, &ty) else {
-                    return Ok(0);
-                };
-                self.db(store)?.working.numbered(&ty).map(|items| {
-                    items
-                        .iter()
-                        .find(|(n, _)| *n == number)
-                        .map(|(_, value)| (value.clone(), Some(number)))
-                })
-            }
-            Some(field) => {
-                let key: Value = serde_json::from_str(asked.rest.unwrap_or("null"))?;
-                self.db(store)?.working.listed(&ty).map(|items| {
-                    items
-                        .iter()
-                        .find(|item| item.get(field) == Some(&key))
-                        .map(|value| (value.clone(), None))
-                })
-            }
-        };
-        let path = match (asked.field, asked.rest) {
-            (Some(_), Some(key)) => format!("{ty}/{key}"),
-            _ => id.to_string(),
-        };
+        let asked = asked(id)?;
+        let key_text = asked.key.unwrap_or("null");
+        let key: Value = serde_json::from_str(key_text)?;
+        let found = self.db(store)?.working.listed(asked.ty).map(|items| {
+            items
+                .iter()
+                .find(|item| item.get(asked.field) == Some(&key))
+                .cloned()
+        });
         Ok(match found.map_err(|reason| self.broken(reason))? {
-            Some((value, id)) => {
+            Some(value) => {
                 self.cursor.push(Frame {
                     value,
-                    path,
-                    id,
-                    ids: None,
+                    path: format!("{}/{key_text}", asked.ty),
                     paths: None,
                 });
                 1
@@ -494,40 +352,23 @@ impl Stores {
 
     /// The cursor on the type's aggregates; their count.
     pub fn all(&mut self, store: &str, ty: &str) -> Result<i32, Trap> {
-        let asked = asked(ty);
-        let ty = asked.ty.to_string();
-        let frame = match asked.field {
-            None => {
-                let items = self.db(store)?.working.numbered(&ty).map(<[_]>::to_vec);
-                let items = items.map_err(|reason| self.broken(reason))?;
-                Frame {
-                    ids: Some(items.iter().map(|(n, _)| *n).collect()),
-                    value: Value::Array(items.into_iter().map(|(_, v)| v).collect()),
-                    path: ty,
-                    id: None,
-                    paths: None,
-                }
-            }
-            Some(field) => {
-                let items = self.db(store)?.working.listed(&ty).map(<[_]>::to_vec);
-                let mut items = items.map_err(|reason| self.broken(reason))?;
-                let null = Value::Null;
-                items.sort_by(|a, b| {
-                    key_order(a.get(field).unwrap_or(&null), b.get(field).unwrap_or(&null))
-                });
-                Frame {
-                    paths: Some(
-                        items
-                            .iter()
-                            .map(|item| format!("{ty}/{}", item.get(field).unwrap_or(&null)))
-                            .collect(),
-                    ),
-                    value: Value::Array(items),
-                    path: ty,
-                    id: None,
-                    ids: None,
-                }
-            }
+        let asked = asked(ty)?;
+        let field = asked.field;
+        let items = self.db(store)?.working.listed(asked.ty).map(<[_]>::to_vec);
+        let mut items = items.map_err(|reason| self.broken(reason))?;
+        let null = Value::Null;
+        items.sort_by(|a, b| {
+            key_order(a.get(field).unwrap_or(&null), b.get(field).unwrap_or(&null))
+        });
+        let frame = Frame {
+            paths: Some(
+                items
+                    .iter()
+                    .map(|item| format!("{}/{}", asked.ty, item.get(field).unwrap_or(&null)))
+                    .collect(),
+            ),
+            value: Value::Array(items),
+            path: asked.ty.to_string(),
         };
         let count = i32::try_from(frame.value.as_array().map_or(0, Vec::len))?;
         self.cursor.push(frame);
@@ -561,8 +402,6 @@ impl Stores {
         self.cursor.push(Frame {
             value,
             path,
-            id: None,
-            ids: None,
             paths: None,
         });
         Ok(())
@@ -572,11 +411,9 @@ impl Stores {
         let index = usize::try_from(index)?;
         let frame = self.here();
         let value = frame.value.as_array().and_then(|a| a.get(index)).cloned();
-        let id = frame.ids.as_ref().map(|ids| ids[index]);
-        let path = match (id, &frame.paths) {
-            (Some(number), _) => format!("{}/{number}", frame.path),
-            (None, Some(paths)) => paths[index].clone(),
-            (None, None) => format!("{}[{index}]", frame.path),
+        let path = match &frame.paths {
+            Some(paths) => paths[index].clone(),
+            None => format!("{}[{index}]", frame.path),
         };
         let Some(value) = value else {
             return Err(self.not("a list"));
@@ -584,8 +421,6 @@ impl Stores {
         self.cursor.push(Frame {
             value,
             path,
-            id,
-            ids: None,
             paths: None,
         });
         Ok(())
@@ -627,18 +462,6 @@ impl Stores {
         }
     }
 
-    pub fn id(&self) -> i64 {
-        self.here().id.expect("the cursor is on an aggregate")
-    }
-
-    /// The number of the id of a `ty` the cursor is on.
-    pub fn reference(&mut self, ty: &str) -> Result<i64, Trap> {
-        match self.here().value.as_str().and_then(|id| number_of(id, ty)) {
-            Some(n) => Ok(n),
-            None => Err(self.not(&format!("an id of `{ty}`"))),
-        }
-    }
-
     pub fn undeclared_state(&mut self) -> Trap {
         let frame = self.here();
         let reason = format!("{} is a state that is not declared", frame.path);
@@ -651,43 +474,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn ids_are_numbers_from_one() {
-        assert_eq!(number_of("Order/7", "Order"), Some(7));
-        assert_eq!(number_of("Order/0", "Order"), None);
-        assert_eq!(number_of("Order/07", "Order"), None);
-        assert_eq!(number_of("Order/-1", "Order"), None);
-        assert_eq!(number_of("Orders/1", "Order"), None);
-        assert_eq!(number_of("Order/", "Order"), None);
-    }
-
-    #[test]
-    fn aggregates_are_kept_in_the_order_of_their_numbers() {
-        let mut data = Data::default();
-        data.put("Order", 2, Value::Null).unwrap();
-        data.put("Item", 1, Value::Null).unwrap();
-        data.put("Order", 1, Value::Bool(true)).unwrap();
-        assert_eq!(data.next("Order"), Ok(3));
-        assert_eq!(data.next("Line"), Ok(1));
-        let numbers: Vec<i64> = data
-            .numbered("Order")
-            .unwrap()
-            .iter()
-            .map(|(n, _)| *n)
-            .collect();
-        assert_eq!(numbers, [1, 2]);
-        assert_eq!(data.types[0].0, "Order");
-    }
-
-    #[test]
-    fn a_declared_identity_keys_a_list_in_the_order_of_the_identities() {
+    fn an_identity_keys_a_list_in_the_order_of_the_identities() {
         use serde_json::json;
         let mut data = Data::default();
-        data.put_listed("Order", "number", json!({"number": "B", "n": 1}))
-            .unwrap();
-        data.put_listed("Order", "number", json!({"number": "A", "n": 2}))
-            .unwrap();
-        data.put_listed("Order", "number", json!({"number": "B", "n": 3}))
-            .unwrap();
+        for (number, n) in [("B", 1), ("A", 2), ("B", 3)] {
+            data.put_listed("Order", "number", json!({"number": number, "n": n}))
+                .unwrap();
+        }
         assert_eq!(
             data.to_json(),
             json!({"Order": [{"number": "A", "n": 2}, {"number": "B", "n": 3}]})
@@ -701,29 +494,24 @@ mod tests {
             data.to_json(),
             json!({"Item": [{"id": -1}, {"id": 9}, {"id": 10}]})
         );
-        // One type is kept one way.
-        assert!(data.put("Item", 1, Value::Null).is_err());
-        assert!(data.next("Item").is_err());
+        assert_eq!(data.next_identity("Item", "id"), Ok(11));
+        assert_eq!(data.next_identity("Line", "id"), Ok(1));
+        // A type is kept as a list; an empty object is read as one.
         let read =
-            Data::from_json(&json!({"Order": {"Order/1": {}}, "Item": [{"id": 1}]})).unwrap();
+            Data::from_json(&json!({"Order": {"Order/1": {}}, "Item": [{"id": 1}], "Note": {}}))
+                .unwrap();
         assert!(read.listed("Order").is_err());
-        assert!(read.numbered("Item").is_err());
         assert_eq!(read.listed("Item").unwrap().len(), 1);
+        assert_eq!(read.listed("Note").unwrap().len(), 0);
     }
 
     #[test]
     fn what_the_module_asks_for() {
-        let a = asked("Order");
-        assert_eq!((a.ty, a.field, a.rest), ("Order", None, None));
-        let a = asked("Order/7");
-        assert_eq!((a.ty, a.field, a.rest), ("Order", None, Some("7")));
-        let a = asked("Order/number");
-        assert_eq!((a.ty, a.field, a.rest), ("Order", Some("number"), None));
-        let a = asked("Order/number/\"A/1\"");
-        assert_eq!(
-            (a.ty, a.field, a.rest),
-            ("Order", Some("number"), Some("\"A/1\""))
-        );
+        assert!(asked("Order").is_err());
+        let a = asked("Order/number").unwrap();
+        assert_eq!((a.ty, a.field, a.key), ("Order", "number", None));
+        let a = asked("Order/number/\"A/1\"").unwrap();
+        assert_eq!((a.ty, a.field, a.key), ("Order", "number", Some("\"A/1\"")));
     }
 
     fn folder(name: &str) -> PathBuf {
@@ -737,11 +525,11 @@ mod tests {
     fn the_file_is_pretty_json_in_order_and_written_only_on_commit() {
         let dir = folder("commit");
         let mut stores = Stores::new(&dir);
-        assert_eq!(stores.insert("FileDb", "Order").unwrap(), 1);
+        assert_eq!(stores.insert("FileDb", "Order/id").unwrap(), 1);
         stores
             .save(
                 "FileDb",
-                br#"{"aggregate":"Order","id":"Order/1","number":"A-1","quantity":3}"#,
+                br#"{"aggregate":"Order","identity":"id","id":1,"number":"A-1","quantity":3}"#,
             )
             .unwrap();
         assert!(!dir.join("db.json").exists());
@@ -749,15 +537,15 @@ mod tests {
         let text = std::fs::read_to_string(dir.join("db.json")).unwrap();
         assert_eq!(
             text,
-            "{\n  \"Order\": {\n    \"Order/1\": {\n      \"number\": \"A-1\",\n      \"quantity\": 3\n    }\n  }\n}\n"
+            "{\n  \"Order\": [\n    {\n      \"id\": 1,\n      \"number\": \"A-1\",\n      \"quantity\": 3\n    }\n  ]\n}\n"
         );
         // A run that fails does not commit: the file stays.
         let mut stores = Stores::new(&dir);
-        assert_eq!(stores.insert("FileDb", "Order").unwrap(), 2);
+        assert_eq!(stores.insert("FileDb", "Order/id").unwrap(), 2);
         stores
             .save(
                 "FileDb",
-                br#"{"aggregate":"Order","id":"Order/2","number":"B"}"#,
+                br#"{"aggregate":"Order","identity":"id","id":2,"number":"B"}"#,
             )
             .unwrap();
         drop(stores);
@@ -769,12 +557,12 @@ mod tests {
         use std::time::{Duration, Instant};
         let dir = folder("lock");
         let mut first = Stores::new(&dir);
-        first.insert("FileDb", "Order").unwrap();
+        first.insert("FileDb", "Order/id").unwrap();
         let other = dir.clone();
         let started = Instant::now();
         let second = std::thread::spawn(move || {
             let mut second = Stores::new(&other);
-            second.insert("FileDb", "Order").unwrap();
+            second.insert("FileDb", "Order/id").unwrap();
             started.elapsed()
         });
         std::thread::sleep(Duration::from_millis(300));

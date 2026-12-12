@@ -2440,6 +2440,24 @@ literals of one entity type with a shared literal identity (`E0246`). Not
 covered: lists a constructor gets from anywhere but literals (as before
 for one list), and entities read from a hand-written `db.json`.
 
+**I8 leftovers (built 2026-12-12, thread "Clean up old store-given
+identities").** The unused paths are gone: `Ty::AggregateRef` and the run
+form's `AggregateId`/`IdValue`/`IdOf`/`Lit::Ref`, `E0286`/`E0215` from the
+diagnostics enum, the id slot and the per-type id counters of the code
+generator, the imports `entia.id` and `entia.reference`, the host's
+numbered form of a type (a type that `db.json` has as an object with
+aggregates in it is still `BrokenDatabase` when a command uses it, and an
+empty object is read as no aggregates), and in Lean `Value.ref`,
+`Ty.aggregateRef`, `AggVal.id`, `Store.made` and `aggregate_id_apart`.
+A let as a reference in a command without effects is back (Claude's
+choice, no design change: §7.16.3 always said a let name fits a
+reference): it stands for the identity its constructor was given, which
+the run form resolves when the command is lowered, because a constructor
+sets every field from a parameter. So `E0240`, `E0244` and `E0226` on
+references came back in `commands/unknown-name`, `used-after-delete` and
+`literal-type-mismatch`; `command-creates-and-calls` runs one. SPEC
+§7.28, §7.33 and §12 were rewritten in place.
+
 ## Effects and failing commands (design decided 2026-12-11; K1 built 2026-12-11)
 
 Discussed with Niklas in the thread "Decide how effects behave when

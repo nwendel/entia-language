@@ -15,7 +15,6 @@ inductive Ty where
   | option (elem : Ty)
   | valueRef (name : Name)
   | entityRef (name : Name)
-  | aggregateRef (name : Name)
   /-- A choice (SPEC.md §7.29): one of its cases. -/
   | choice (name : Name)
   deriving Repr, DecidableEq
