@@ -462,11 +462,11 @@ theorem findKey_lt (ent : REntity) (items : List Value) (k : Value) (i : Nat)
 level the body `ownE` says, with `pick` at the entity it names. -/
 theorem own_step (r : RAggregate) (ent : REntity) (hent : ent.Ok) (a : AggVal)
     (args : List Value) (before cur cur' : Ent) (c : EStmt) (hok : OwnOk ent args c)
-    (hfo : FieldsOk ent cur) (pick : Nat → Nat)
+    (hfo : FieldsOk ent cur) (pick : Nat → Nat) (dims : Nat → List (List Nat))
+    (hdims : ∀ l, l < ent.lists.length → dims l = tuples (ent.list l).2.starts)
     (hpick : ∀ l k, c.keyOf = some (l, k) → pick l = keyPos ent before args l k)
     (h : execE r ent a args before c cur = .ok cur') :
-    FieldsOk ent cur' ∧ TBody (lv ent before) pick (fun l => tuples (ent.list l).2.starts)
-      (ownE c) (lv ent cur) (lv ent cur') := by
+    FieldsOk ent cur' ∧ TBody (lv ent before) pick dims (ownE c) (lv ent cur) (lv ent cur') := by
   cases c with
   | add l p =>
     obtain ⟨hl, hnew⟩ := hok
@@ -476,8 +476,8 @@ theorem own_step (r : RAggregate) (ent : REntity) (hent : ent.Ok) (a : AggVal)
     · cases h
       refine ⟨fieldsOk_setItems ent cur hfo _ _, ?_⟩
       rw [lv_setItems ent hent cur hfo l hl]
-      have := TStmt.append (t := lv ent before) (pick := pick)
-        (dims := fun l => tuples (ent.list l).2.starts) l _ (lv ent cur) hnew
+      have := TStmt.append (t := lv ent before) (pick := pick) (dims := dims) l _ (lv ent cur)
+        (by rw [hdims l hl]; exact hnew)
       simp only [ownE]
       refine .cons _ _ _ _ _ ?_ (.nil _)
       simpa [lv, hl] using this
@@ -493,7 +493,7 @@ theorem own_step (r : RAggregate) (ent : REntity) (hent : ent.Ok) (a : AggVal)
         rw [lv_setItems ent hent cur hfo (l := l) hok]
         have hlt := findKey_lt _ _ _ _ hfind
         have := TStmt.remove (t := lv ent before) (pick := pick)
-          (dims := fun l => tuples (ent.list l).2.starts) l i (lv ent cur)
+          (dims := dims) l i (lv ent cur)
           (by simpa [lv, hok] using hlt)
         simp only [ownE]
         refine .cons _ _ _ _ _ ?_ (.nil _)
@@ -514,7 +514,7 @@ theorem own_step (r : RAggregate) (ent : REntity) (hent : ent.Ok) (a : AggVal)
         have hp : pick l = i := by
           rw [hpick l k rfl]; simp [keyPos, hfind]
         have := TStmt.line (t := lv ent before) (pick := pick)
-          (dims := fun l => tuples (ent.list l).2.starts) l d ss tg (lv ent cur)
+          (dims := dims) l d ss tg (lv ent cur)
           (by rw [hp]; simpa [lv, hok] using hlt)
           (by
             have hll : (lv ent before).lists l = (before.items (ent.list l).1).map Value.tags := by

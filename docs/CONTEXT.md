@@ -853,6 +853,14 @@ Steps (PLAN.md E6, E7):
   runs after the per-list one, so the reported key of the old programs is
   unchanged. No new syntax: paths
   `lines[l].parcels[p]`, `for each parcel in line.parcels`.
+  E7c (proved 2026-12-12, Niklas picked "Full proof"): Lean computes the
+  level bodies itself from the run form and the audit checks Rust's
+  levels cover them; `levels_safe` proves an accepted level's invariants
+  for every entity of its type at every depth. Mechanics (mine): the
+  aggregate's own lists are treated as an entity's (`RAggregate.asEnt`),
+  so one proof covers every depth; the changes of one entity by
+  identity are run as a group (`Chg`, `childChgs`), which is one level
+  step; what the front end guarantees is a hypothesis (`PathOk`).
 - **E7 (next).** Entities that own lists of entities, checked level by
   level as above; nested `for each`; entity invariants with quantifiers over
   the entity's own lists. Also still different from aggregates and to be

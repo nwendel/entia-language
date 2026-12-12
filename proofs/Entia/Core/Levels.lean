@@ -197,35 +197,79 @@ def ownE : EStmt → List Stmt
   | .byKey l _ _ => [.touch l]
   | _ => []
 
-/-- The changes by identity, grouped by the chain of `(list, key
-parameter)` steps that reaches a target. -/
-abbrev Groups := List (List (Nat × Nat) × List Stmt)
+/-- A change of one entity by identity: a move of its own, from its owner
+(`lines[k].status: A to B`, which, unlike a move in `for each`, needs the
+entity in a source state), or a change run on it. -/
+inductive Chg where
+  | own (dim : Nat) (sources : List Nat) (target : Nat) (fill : List Fill)
+  | inner (c : EStmt)
+  deriving Inhabited
 
-def Groups.add (gs : Groups) (chain : List (Nat × Nat)) (body : List Stmt) : Groups :=
-  if gs.any (·.1 == chain) then gs.map fun (c, b) => if c == chain then (c, b ++ body) else (c, b)
-  else gs ++ [(chain, body)]
+/-- The changes of one target entity, in its level: the group of members by
+identity that reach it. -/
+def ownBody : List Chg → List Stmt
+  | [] => []
+  | .own d ss t _ :: rest => .move ⟨d, ss, t⟩ :: ownBody rest
+  | .inner c :: rest => ownE c ++ ownBody rest
 
-/-- Change `c` of entity `ent`, reached by `chain`: a change of a target
-joins its chain's group; a change further down follows the chain. -/
-def walkE (T : Name) (ent : REntity) (chain : List (Nat × Nat)) (gs : Groups) : EStmt → Groups
-  | .byKey l k c =>
-    let gs := if ent.name = T then gs.add chain (ownE (.byKey l k c)) else gs
-    walkE T (ent.list l).2 (chain ++ [(l, k)]) gs c
-  | .atMove l k d ss t f =>
-    let gs := if ent.name = T then gs.add chain (ownE (.atMove l k d ss t f)) else gs
-    if (ent.list l).2.name = T then gs.add (chain ++ [(l, k)]) [.move ⟨d, ss, t⟩] else gs
-  | c => if ent.name = T then gs.add chain (ownE c) else gs
+/-- The changes of the entity that key parameter `k` names in owned list
+`l` of the aggregate, in a branch path. -/
+def chgsTop (l k : Nat) : List RStmt → List Chg
+  | [] => []
+  | .atMove l' k' d ss t f :: rest =>
+    (if l' = l ∧ k' = k then [.own d ss t f] else []) ++ chgsTop l k rest
+  | .atSet l' k' f v :: rest =>
+    (if l' = l ∧ k' = k then [.inner (.set f v)] else []) ++ chgsTop l k rest
+  | .atE l' k' c :: rest =>
+    (if l' = l ∧ k' = k then [.inner c] else []) ++ chgsTop l k rest
+  | _ :: rest => chgsTop l k rest
 
-/-- The members of one branch path of an aggregate action that change one
-target entity by identity, grouped per chain. -/
-def groupsOf (T : Name) (r : RAggregate) : List RStmt → Groups → Groups
-  | [], gs => gs
-  | .atMove l k d ss t _ :: rest, gs =>
-    groupsOf T r rest (if (r.entity l).name = T then gs.add [(l, k)] [.move ⟨d, ss, t⟩] else gs)
-  | .atSet l k _ _ :: rest, gs =>
-    groupsOf T r rest (if (r.entity l).name = T then gs.add [(l, k)] [] else gs)
-  | .atE l k c :: rest, gs => groupsOf T r rest (walkE T (r.entity l) [(l, k)] gs c)
-  | _ :: rest, gs => groupsOf T r rest gs
+/-- The changes of the entity that key parameter `k` names in owned list
+`l` of an entity, given that entity's changes. -/
+def childChgs (l k : Nat) : List Chg → List Chg
+  | [] => []
+  | .inner (.atMove l' k' d ss t f) :: rest =>
+    (if l' = l ∧ k' = k then [.own d ss t f] else []) ++ childChgs l k rest
+  | .inner (.byKey l' k' c) :: rest =>
+    (if l' = l ∧ k' = k then [.inner c] else []) ++ childChgs l k rest
+  | _ :: rest => childChgs l k rest
+
+/-- The changes of the entity at the end of chain `D` of `(list, key
+parameter)` steps, given the changes of the entity it starts at. -/
+def chgsFrom (cs : List Chg) : List (Nat × Nat) → List Chg
+  | [] => cs
+  | (l, k) :: D => chgsFrom (childChgs l k cs) D
+
+/-- The entity type at the end of chain `D` from `ent`. -/
+def entAt (ent : REntity) : List (Nat × Nat) → REntity
+  | [] => ent
+  | (l, _) :: D => entAt (ent.list l).2 D
+
+/-- The chains below an entity that a change of it reaches. -/
+def chainsE : EStmt → List (List (Nat × Nat))
+  | .atMove l k _ _ _ _ => [[(l, k)]]
+  | .byKey l k c => [(l, k)] :: (chainsE c).map ((l, k) :: ·)
+  | _ => []
+
+def chainsC : Chg → List (List (Nat × Nat))
+  | .own _ _ _ _ => []
+  | .inner c => chainsE c
+
+/-- The chains from the aggregate that a branch path changes by identity. -/
+def chainsTop : List RStmt → List (List (Nat × Nat))
+  | [] => []
+  | .atMove l k _ _ _ _ :: rest => [(l, k)] :: chainsTop rest
+  | .atSet l k _ _ :: rest => [(l, k)] :: chainsTop rest
+  | .atE l k c :: rest => ([(l, k)] :: (chainsE c).map ((l, k) :: ·)) ++ chainsTop rest
+  | _ :: rest => chainsTop rest
+
+/-- The members of one branch path that change one target entity by
+identity, per chain that reaches a target. -/
+def groupsOf (T : Name) (r : RAggregate) (p : List RStmt) : List (List Stmt) :=
+  (chainsTop p).filterMap fun
+    | (l, k) :: D =>
+      if (entAt (r.entity l) D).name = T then some (ownBody (chgsFrom (chgsTop l k p) D)) else none
+    | [] => none
 
 /-- `for each` over the entities of a list of `ent`'s type with `body`:
 when they are targets, the body on one of them; otherwise the loops of the
@@ -233,7 +277,7 @@ body (in any branch) over their own lists. -/
 def loopIn (T : Name) (ent : REntity) : List EStmt → List (List Stmt)
   | [] => []
   | .forEach l b :: rest =>
-    (if (ent.list l).2.name = T then targetLoop b else loopIn T (ent.list l).2 b) ++
+    ((if (ent.list l).2.name = T then targetLoop b else []) ++ loopIn T (ent.list l).2 b) ++
       loopIn T ent rest
   | .ite _ thn els :: rest => loopIn T ent thn ++ loopIn T ent els ++ loopIn T ent rest
   | _ :: rest => loopIn T ent rest
@@ -242,7 +286,7 @@ def loopIn (T : Name) (ent : REntity) : List EStmt → List (List Stmt)
 def loopsOf (T : Name) (r : RAggregate) : List RStmt → List (List Stmt)
   | [] => []
   | .forEach l b :: rest =>
-    (if (r.entity l).name = T then targetLoop b else loopIn T (r.entity l) b) ++
+    ((if (r.entity l).name = T then targetLoop b else []) ++ loopIn T (r.entity l) b) ++
       loopsOf T r rest
   | _ :: rest => loopsOf T r rest
 
@@ -250,7 +294,7 @@ def loopsOf (T : Name) (r : RAggregate) : List RStmt → List (List Stmt)
 `T` (an empty body is no step). -/
 def levelBodies (T : Name) (r : RAggregate) (act : RAction) : List (List Stmt) :=
   ((pathsR act.body).flatMap fun p =>
-    (groupsOf T r p []).map (·.2) ++ loopsOf T r p).filter (!·.isEmpty)
+    groupsOf T r p ++ loopsOf T r p).filter (!·.isEmpty)
 
 /-- The level `lvl` of entity type `T` has a step for everything every
 action of every aggregate of the program can do to one such entity. -/

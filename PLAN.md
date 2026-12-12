@@ -241,10 +241,14 @@ forward; the phase list below stays the full map.
         depth); the run proofs still hold for them (a change of an
         entity's own lists leaves its states and key alone); cases
         run/nested-entities, run/nested-three-levels.
-  - [ ] E7c Lean: the levels defined in Lean from Core (compared with
-        Rust in the conformance run), and the soundness statement: every
-        run, seen from one entity, is a path of its level. Prove it as far
-        as is proportionate; track the rest as an open obligation.
+  - [x] E7c Lean (done 2026-12-12; Niklas picked "Full proof"): Lean
+        works out every level body from the run form (`Levels.lean`,
+        `levelBodies`); the audit checks the Rust level `covers` them;
+        `levels_safe` (`LevelRun.lean`, no `sorry`, axioms as `run_safe`):
+        an accepted level that covers the program holds for every entity
+        of its type at every depth of every produced aggregate. Open, like
+        W1b: the front-end guarantees `PathOk` / `LevelOk` / `AllOk` are
+        assumed, not checked by the audit.
 
 Invariants proved for all inputs (proposed 2026-12-08; CONTEXT, same
 name; design and worked examples in docs/VERIFICATION.md). Not scheduled

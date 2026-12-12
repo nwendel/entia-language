@@ -1608,8 +1608,13 @@ action Order.ship() {
    over the loop entity's list as it was before the step. Identities stay
    unique per entity type in the whole aggregate at every depth (§12.3,
    4).
-8. **Not yet**: the Lean definition of levels and its soundness statement
-   (PLAN.md E7c).
+8. **Proved** (E7c): Lean works out, from the run form alone, every body
+   an action can be on one entity of a type that owns lists
+   (`proofs/Entia/Core/Levels.lean`), and the audit checks that the
+   front end's level has each one (§11.4). `levels_safe`
+   (`LevelRun.lean`, no `sorry`): when the checker accepts a level that
+   covers the program, every entity of its type, at any depth, in every
+   aggregate a command produces, satisfies the level's invariants.
 
 7.15 **Failure (decided 2026-11-30, E5; changed 2026-12-11, A1).** An
 action either **succeeds**, making all its changes as one step, or
@@ -5292,7 +5297,14 @@ entity replaced by `Lit` once per way of choosing them. Each is named
 deletion. The aggregate's own Core is unchanged except that a member by
 identity that changes something below the entity is `Touch` of its list,
 and a nested `for each` is left out. An external model checker answers one
-result per aggregate, then one per level.
+result per aggregate, then one per level. With the run form (§11.3) of the
+program's aggregates as `run` next to `levels`, the reference checker first checks
+that each level **covers** the program (E7c): every body Lean works out
+from the run form (by identity: the group of members along one chain of
+`list[key]` steps per branch path; in a `for each`: the body on one
+entity, per way of choosing what it reads outside the entity) is the body
+of one of the level's actions. A level that misses one is reported on
+stderr and exits 3.
 
 ## 12. Running a command (W1)
 
@@ -5417,10 +5429,24 @@ every action (`execD_plain`: an action without data runs as before). What is sta
   is the Core aggregate the checker was given; the audit checks the second
   on every run.
 
+- `levels_safe` (proved, E7c, `proofs/Entia/Core/LevelRun.lean`): when
+  the checker accepts the level of an entity type and the level covers
+  every action of the program (`covers`, checked by the audit, §11.4),
+  then in every aggregate made by a constructor and changed by successful
+  actions, every entity of that type at any depth satisfies the level's
+  invariants. One step on one entity is a step of its level
+  (`loop_step`, `own_step`, `LevelSound.lean`); the changes along one
+  chain of keys are one group (`bykey_good`), a loop body runs on every
+  depth of nested loops (`loop_good`), and an action runs one branch path
+  (`path_exists`).
+
 The theorems assume what the front end guarantees (`RStmt.Ok`, `RunOk`,
-`RAggregate.Checked`): `E0222` and `E0234` along the branch path taken,
-owned lists that are distinct fields and never assigned, keys that are
-never assigned, and entities that are new where they are appended.
+`RAggregate.Checked`; for levels `PathOk`, `LevelOk`): `E0222` and `E0234`
+along the branch path taken (at every depth for levels), owned lists that
+are distinct fields and never assigned, keys that are never assigned, and
+entities that are new where they are appended (for levels: made by a
+constructor, so in one of the level's start states, with new entities
+below).
 
 12.3.1 **Equality.** `Bool` and `Int` are equal by value; `String`, `Date`
 and `Instant` by their text; `Decimal` by numeric value (`12.50` equals
