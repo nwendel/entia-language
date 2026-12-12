@@ -1,0 +1,31 @@
+{
+  "milestone": "P1",
+  "spec": [
+    "7.38"
+  ],
+  "description": "`a |> f(b)` is the call `f(a, b)`: chains go to the left, bind tighter than operators, and continue over lines that start with `|>`.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "chained",
+      "trace": false,
+      "output": { "function": "chained", "result": "ok", "value": 14 }
+    },
+    {
+      "command": "binds",
+      "trace": false,
+      "output": { "function": "binds", "result": "ok", "value": 506 }
+    },
+    {
+      "command": "compares",
+      "trace": false,
+      "output": { "function": "compares", "result": "ok", "value": true }
+    },
+    {
+      "command": "overLines",
+      "trace": false,
+      "output": { "function": "overLines", "result": "ok", "value": 9 }
+    }
+  ]
+}

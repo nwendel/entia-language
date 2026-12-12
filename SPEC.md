@@ -252,8 +252,8 @@ scope audit requires where match return using may`.
   starts a name inside the text, `{name}` (§7.30.1); any other `{` is
   `E0006 invalid-name-in-text`.
 
-2.6 **Punctuation**: `{ } ( ) [ ] < > , : := . | -> == = <> <= >= + - *`.
-`:=` is one token (§3.5), and so are `->`, `==`, `<>`, `<=` and `>=`: the
+2.6 **Punctuation**: `{ } ( ) [ ] < > , : := . | |> -> == = <> <= >= + - *`.
+`:=` is one token (§3.5), and so are `|>` (§7.38), `->`, `==`, `<>`, `<=` and `>=`: the
 longest one that fits is taken. `=`, `<>`, `<`, `<=`, `>`, `>=`, `+`, `-`
 and `*` are the operators of expressions (§7.17.3); `==` is not used by
 the grammar and gets a `fix` to `=` there.
@@ -412,7 +412,8 @@ sum           = product { ( "+" | "-" ) product } ;
 product       = negation { "*" negation } ;
 negation      = "-" negation | postfix ;
 postfix       = primary { "." lowerName
-                        | "with" "{" { lowerName ":=" expression NL } "}" } ;
+                        | "with" "{" { lowerName ":=" expression NL } "}"
+                        | "|>" lowerName "(" [ expression { "," expression } [ "," ] ] ")" } ; (* P1, §7.38 *)
 primary       = Integer | Decimal | String | "true" | "false"
               | lowerName [ "(" [ expression { "," expression } [ "," ] ] ")" ]
               | UpperName "{" { lowerName ":=" expression NL } "}"
@@ -1892,6 +1893,7 @@ function fibonacciLoop(n: Int): Int {
 | `-a` | negation |
 | `a.field` | the field of a value |
 | `a with { field := b }` | a copy of the value `a` with the named fields replaced |
+| `a \|> name(b)` | the call `name(a, b)`, written as a chain (§7.38) |
 | `name(a, b)` | a function call |
 | `Name { field := a }` | a new value |
 | `[a, b]` | a list |
@@ -4407,6 +4409,48 @@ does not run this check.
 7.37.4 **Not yet.** Two aggregates of one type with the same identity in
 the file (§7.33.5); a value given by an operation of an effect written in Entia.
 
+7.38 **Chains: `|>` (decided 2026-12-12, P1).** Niklas, 2026-12-12: the
+dot is for the fields of a value only (`order.lines`); several calls after
+each other are written as a **chain**, with `|>` ("i like if . is separate
+from the chaining", "lets do pipe"). A chain is only a way of writing
+calls: `a |> f(b, c)` is the call `f(a, b, c)`, and `a |> f()` is `f(a)`.
+The ordinary call stays, so both are written; neither is rewritten into
+the other by the formatter.
+
+```
+function shout(name: String): Int {
+    return name |> trim() |> length()      // length(trim(name))
+}
+```
+
+7.38.1 **Form.** `|>` is one token (§2.6). It follows an expression and is
+followed by a call `name(arguments)` of a function (§7.17.4); anything
+else after it is `E0100`. It binds as `.field` and `with` do, tighter
+than every operator, and to the left: `a |> f() |> g()` is `g(f(a))`,
+`lines |> count() > 0` compares the count, and `a + b |> f()` is `a +
+f(b)`; a left side with an operator is written in parentheses, `(a + b)
+|> f()`. An operation of an effect (§7.26.4) and an action (§7.28.2) are
+not called this way.
+
+7.38.2 **Meaning.** The expression on the left is the first argument of the
+call, before the arguments written. Everything about a call holds for it
+as if it were written `name(a, b)`: the function that is meant (§7.24.5),
+the number and the types of the arguments (`E0230`, `E0226`), what
+`requires` asks (§7.19.3) and generics (§7.22.4). Nothing of a chain is
+left in Core or in the run form (§11).
+
+7.38.3 **Lines.** A line that starts with `|>` continues the line before
+it (§3). The formatter (§8.2) keeps a chain that fits on its line; in a
+line that is too wide, every `|>` outside brackets starts a line of its
+own, one level deeper.
+
+```
+return lines
+    |> where(lambda line => line.quantity > 0)
+    |> sum(lambda line => line.price)
+```
+(The `lambda` of this example comes with the next milestone.)
+
 ## 8. Formatting
 
 8.1 `entia format [<path>...]` rewrites each `.entia` file (directories are
@@ -4506,6 +4550,11 @@ errors.
   ```
   (The width rule keeps short lists like `add(a, b)` on one line; a list
   that grows past the width changes layout, and so its diff, once.)
+- A chain (§7.38) of at most 100 characters stays on its line. In a wider
+  line that has `|>` outside brackets, every such `|>` starts a line of
+  its own, one level deeper than the line the chain starts on; each of
+  these lines is then laid out by the rule above. `|>` has a space on
+  both sides.
 - Spacing inside a line: one space between tokens, except none before `,`
   `:` `)` `<` `>` `.`, none after `(` `<` `.`, none before a `(` that follows
   a name or the quoted operator of a declaration (`Order.confirm(by: User)`,

@@ -558,6 +558,12 @@ function demoMoney(): Money {
 - `if condition { ... }` with a `return` inside is an early return: what
   follows it runs only when the condition is false. `else if` and `else`
   work as usual. A let lives until the end of its block.
+- Several calls after each other are written as a chain: `a |> f(b)` is
+  the call `f(a, b)`, so `name |> trim() |> length()` is
+  `length(trim(name))`. The dot is for fields only (`order.lines`), never
+  for a call. `|>` binds as tightly as `.field`: `lines |> count() > 0`
+  compares the count, and `(a + b) |> f()` needs its parentheses. A long
+  chain goes on over lines that each start with `|>`.
 - `var name := expression` is a name that can change; `name :=
   expression` gives it a new value (only a `var`: `E0252`). A `let`
   never changes. `a, b := b, a + b` gives several at once: all the

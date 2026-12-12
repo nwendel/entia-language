@@ -1,0 +1,5 @@
+function binds(): Int {
+    let a := 1 + 2 |> double()
+    let b := (1 + 2) |> double()
+    return a * 100 + b
+}

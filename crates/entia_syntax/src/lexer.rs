@@ -113,6 +113,8 @@ pub enum TokenKind {
     ColonEquals,
     Dot,
     Pipe,
+    /// `|>`, which chains a call (SPEC.md §7.38).
+    PipeArrow,
     Arrow,
     EqualEqual,
     Equals,
@@ -262,6 +264,11 @@ impl Lexer<'_> {
                 self.bump();
                 self.bump();
                 TokenKind::Arrow
+            }
+            '|' if self.peek(1) == Some('>') => {
+                self.bump();
+                self.bump();
+                TokenKind::PipeArrow
             }
             ':' if self.peek(1) == Some('=') => {
                 self.bump();

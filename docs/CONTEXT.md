@@ -2113,6 +2113,63 @@ tentative: Niklas (2026-12-11) "the removal of failures from actions seem
 limiting, but we will go with your suggestion for now", so named failures
 may come back once real programs need them.
 
+### Collections (decided 2026-12-12; P1 built 2026-12-12)
+
+Thread "Design collections". What Niklas decided, in order:
+
+- **Chains are written with `|>`; the dot is for fields only.** "i like
+  if . is separate from the chaining", "lets do pipe". `a |> f(b, c)` is
+  the call `f(a, b, c)`: only a way of writing a call. The ordinary call
+  stays (`count(lines)` and `lines |> count()` are both written); the
+  formatter leaves both. The dot form for functions (`name.length`,
+  deferred 2026-12-09) is thereby closed: not wanted. Built as P1 (SPEC
+  §7.38). Claude's mechanics: `|>` binds like `.field`, tighter than
+  every operator, so `lines |> count() > 0` needs no parentheses and a
+  rule can read `fulfillment is Shipped implies parcels |> all(...)`; a
+  chain that is too wide is laid out one `|>` per line.
+- **Lambdas.** Function values exist; `where`, `sum`, `all` and the like
+  are ordinary Entia in `standard` that take a function (chosen over a
+  list-building expression `[x for each x in xs where ...]`, which would
+  have needed special forms for sorting and grouping).
+- **A lambda is written `lambda line => line.quantity > 0`**: the word
+  `lambda`, the names with `,` between them and no parentheses, `=>`,
+  one expression. `lambda total, line => total + line.price`; with a
+  type `lambda order: Order => ...`; with no names `lambda => 0`.
+  Weighed and rejected: `line => ...` with `(a, b) => ...` (Niklas: "i
+  don't like that single and multiple differs"), always parentheses
+  `(line) => ...`, `function line => ...` ("looks different than other
+  functions"), Python's `lambda line: ...` (the `:` already says "has
+  type"). The keyword may change later ("we can always change keyword
+  later"). A named function can be given where a lambda can
+  (`lines |> where(isOpen)`). No implicit name like `it`.
+- **Check first instead of `Option`** for an item that may not be there,
+  as for `isInt` / `toInt`: `first` requires that there is one (`any`
+  before `first`), and a Dictionary's `get` requires `contains`. Beside
+  it `firstOrNone` (Niklas's idea) gives an `Option`; `...OrNone` is the
+  pattern (`getOrNone`).
+- **State rules use the same form** (Niklas: "i would like it all to be
+  regular expressions"): `all parcels.state is Sent` becomes `parcels |>
+  all(lambda parcel => parcel.state is Sent)`; `no` becomes `not ... |>
+  any(...)`. Built by the thread "Make state rules ordinary
+  expressions" on top of lambdas.
+
+Open, Niklas has not decided: the names of the functions (LINQ: `where`,
+`select`, `orderBy`, recommended; or `filter`, `map`, `sortBy`); how a
+parameter that takes a function is written (`keep: function(Item):
+Bool`, recommended; `lambda Item => Bool`; `Function<Item, Bool>`); the
+types: `Collection<Item>` as the shape that `List`, `Set` and
+`Dictionary<Key, Item>` fit (walking a Dictionary gives `Entry<Key,
+Item>`), `Dictionary` rather than `Map`, and `Sequence` for something
+lazy that is walked once (he is "considering streaming/lazy for
+sequences"; Claude's proposal: always finite, so functions stay total;
+`where` on a Sequence gives a Sequence, on a List a List).
+
+Claude's mechanics (not put to Niklas): everything stays immutable; a
+Set keeps the order things were put in but has no positions; owned
+entities stay in `List`; the checker of states and the proofs must know
+what `all` / `any` / `count` mean, which is to be proved equal to the
+`standard` text in Lean (the other thread's proposal), not only tested.
+
 ## Permissions and identity
 
 - Permission-based, never role-based in code. Permissions are declarations

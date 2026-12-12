@@ -1,0 +1,6 @@
+function overLines(): Int {
+    return "  hello  "
+        |> trim()
+        |> length()
+        |> add(length("ab") |> double())
+}

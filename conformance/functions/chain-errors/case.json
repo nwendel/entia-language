@@ -1,0 +1,16 @@
+{
+  "milestone": "P1",
+  "spec": [
+    "7.38.1",
+    "7.38.2"
+  ],
+  "description": "Only a call follows `|>`; the call is checked with the left side as its first argument.",
+  "verdict": "rejected",
+  "diagnostics": [
+    { "code": "E0100", "file": "notACall.function.entia", "line": 2, "column": 17 },
+    { "code": "E0100", "file": "notAName.function.entia", "line": 2, "column": 17 },
+    { "code": "E0230", "file": "tooMany.function.entia", "line": 2, "column": 25 },
+    { "code": "E0247", "file": "unknown.function.entia", "line": 2, "column": 17 },
+    { "code": "E0226", "file": "wrongType.function.entia", "line": 2, "column": 12 }
+  ]
+}

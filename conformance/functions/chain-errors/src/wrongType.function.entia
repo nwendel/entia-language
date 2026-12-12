@@ -1,0 +1,3 @@
+function wrongType(): Int {
+    return "three" |> double()
+}

@@ -28,6 +28,7 @@ pub enum SyntaxKind {
     ColonEquals,
     Dot,
     Pipe,
+    PipeArrow,
     Arrow,
     EqualEqual,
     Equals,
@@ -250,11 +251,13 @@ pub enum SyntaxKind {
     NestedLine,
     /// `parcels[key].drop()` after `lines[key].` (SPEC.md §7.14.10).
     NestedDrop,
+    /// `value |> name(args)`: a call written as a chain (SPEC.md §7.38).
+    PipeExpr,
     /// A member or construct that holds a syntax error; dropped from checks.
     Error,
 }
 
-const ALL: [SyntaxKind; 141] = {
+const ALL: [SyntaxKind; 143] = {
     use SyntaxKind::*;
     [
         Whitespace,
@@ -279,6 +282,7 @@ const ALL: [SyntaxKind; 141] = {
         ColonEquals,
         Dot,
         Pipe,
+        PipeArrow,
         Arrow,
         EqualEqual,
         Equals,
@@ -397,6 +401,7 @@ const ALL: [SyntaxKind; 141] = {
         DropMember,
         NestedLine,
         NestedDrop,
+        PipeExpr,
         Error,
     ]
 };
@@ -458,6 +463,7 @@ impl From<TokenKind> for SyntaxKind {
             TokenKind::ColonEquals => SyntaxKind::ColonEquals,
             TokenKind::Dot => SyntaxKind::Dot,
             TokenKind::Pipe => SyntaxKind::Pipe,
+            TokenKind::PipeArrow => SyntaxKind::PipeArrow,
             TokenKind::Arrow => SyntaxKind::Arrow,
             TokenKind::EqualEqual => SyntaxKind::EqualEqual,
             TokenKind::Equals => SyntaxKind::Equals,

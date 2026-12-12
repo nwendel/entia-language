@@ -1,0 +1,3 @@
+function notAName(): Int {
+    return 3 |> 4
+}

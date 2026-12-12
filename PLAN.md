@@ -853,12 +853,19 @@ yet; one milestone each:
 After E7 (2026-12-12, order Niklas suggested): collections,
 uniqueness, then shared state together with effect implementations.
 
-- [ ] Collections (design in progress, thread "Design collections";
-      no build until Niklas says go): `Collection<Item>`, `List`, `Set`,
-      `Dictionary` (Dictionary waits for this design), maybe a lazy,
-      finite `Sequence`; function values (lambdas) or list-building
-      expressions; dot form `a.f(b)` or a pipe; check first instead of
-      `Option` for missing items.
+- [ ] Collections (thread "Design collections"; Niklas said go
+      2026-12-12 for what is decided; docs/CONTEXT.md "Collections").
+      Decided: chains with `|>` (the dot is for fields only), lambdas
+      `lambda line => ...`, check first instead of `Option` for missing
+      items, with `firstOrNone` beside `first`.
+  - [x] P1 `|>`: `a |> f(b)` is the call `f(a, b)` (SPEC §7.38).
+  - [ ] L1 Lambdas and parameters that take a function; walking a list
+        in a function.
+  - [ ] L2 List functions in `standard`, written in Entia: `where`,
+        `select`, `sum`, `count`, `any`, `all`, `first`, `firstOrNone`
+        (names: Niklas's pick is open, LINQ names until then).
+  - [ ] Not decided: `Collection<Item>` as the shared shape, `Set`,
+        `Dictionary`, a lazy, finite, walk-once `Sequence`.
 - [ ] State rules as ordinary expressions (design in progress, thread
       "Make state rules ordinary expressions"; Niklas: "i would like it
       all to be regular expressions", `is` stays for states): one Bool

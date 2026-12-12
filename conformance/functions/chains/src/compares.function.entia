@@ -1,0 +1,3 @@
+function compares(): Bool {
+    return 2 |> double() > 3
+}

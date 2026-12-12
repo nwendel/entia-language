@@ -402,29 +402,37 @@ impl Parser<'_> {
     fn member_rest(&self, brace: bool) -> Vec<&Token> {
         let mut out: Vec<&Token> = Vec::new();
         let mut depth = 0usize;
-        for t in &self.tokens[self.pos..] {
+        for (k, t) in self.tokens[self.pos..].iter().enumerate() {
             match t.kind {
                 TokenKind::Comment | TokenKind::DocComment | TokenKind::Error => continue,
                 TokenKind::Whitespace => {
-                    let continues = out.last().is_some_and(|l| {
-                        matches!(
-                            l.kind,
-                            TokenKind::Keyword(
-                                Keyword::And | Keyword::Or | Keyword::Not | Keyword::Implies
-                            ) | TokenKind::LeftParen
-                                | TokenKind::LeftBracket
-                                | TokenKind::Comma
-                                | TokenKind::Plus
-                                | TokenKind::Minus
-                                | TokenKind::Star
-                                | TokenKind::Equals
-                                | TokenKind::NotEquals
-                                | TokenKind::LessEquals
-                                | TokenKind::GreaterEquals
-                                | TokenKind::LeftAngle
-                                | TokenKind::RightAngle
-                        )
-                    });
+                    // A line that starts with `|>` continues the one before
+                    // it (SPEC.md §7.38).
+                    let chained = self.tokens[self.pos + k + 1..]
+                        .iter()
+                        .find(|t| !Self::is_trivia(t))
+                        .is_some_and(|t| t.kind == TokenKind::PipeArrow);
+                    let continues = chained
+                        || out.last().is_some_and(|l| {
+                            matches!(
+                                l.kind,
+                                TokenKind::Keyword(
+                                    Keyword::And | Keyword::Or | Keyword::Not | Keyword::Implies
+                                ) | TokenKind::LeftParen
+                                    | TokenKind::LeftBracket
+                                    | TokenKind::Comma
+                                    | TokenKind::Plus
+                                    | TokenKind::Minus
+                                    | TokenKind::Star
+                                    | TokenKind::Equals
+                                    | TokenKind::NotEquals
+                                    | TokenKind::LessEquals
+                                    | TokenKind::GreaterEquals
+                                    | TokenKind::LeftAngle
+                                    | TokenKind::RightAngle
+                                    | TokenKind::PipeArrow
+                            )
+                        });
                     if !brace
                         && depth == 0
                         && t.text.contains('\n')
@@ -3137,6 +3145,20 @@ fn postfix(p: &mut Parser<'_>) {
                 p.close_brace();
             }
             p.wrap(checkpoint, SyntaxKind::WithExpr);
+        } else if p.at(TokenKind::PipeArrow) {
+            // `value |> name(args)` (SPEC.md §7.38): the call `name(value,
+            // args)`.
+            p.bump();
+            if p.at(TokenKind::LowerName) && p.nth_kind(1) == Some(TokenKind::LeftParen) {
+                p.start_node(SyntaxKind::CallExpr);
+                p.bump();
+                p.bump();
+                expressions(p, TokenKind::RightParen, "`,` or `)`");
+                p.finish_node();
+            } else {
+                p.error_unexpected("a call `name(...)` (`|>` gives its left side to a function)");
+            }
+            p.wrap(checkpoint, SyntaxKind::PipeExpr);
         } else {
             return;
         }
@@ -3454,6 +3476,37 @@ mod tests {
                 LiteralExpr
             ]
         );
+    }
+
+    #[test]
+    fn chains() {
+        let body = |e: &str| format!("function f(a: Int): Int {{\n    return {e}\n}}");
+        assert_eq!(codes(&body("a |> g()")), []);
+        assert_eq!(codes(&body("a |> g(1) |> h()")), []);
+        assert_eq!(codes(&body("a\n        |> g(1)\n        |> h()")), []);
+        assert_eq!(codes(&body("(a + 1) |> g() + a.b |> h(2)")), []);
+        // Only a call follows `|>` (SPEC.md §7.38.1).
+        assert_eq!(codes(&body("a |> g")), [("E0100", 2, 17)]);
+        assert_eq!(codes(&body("a |> 4")), [("E0100", 2, 17)]);
+        assert_eq!(codes(&body("a |> Console.write()")), [("E0100", 2, 17)]);
+        // It is the call with the left side first.
+        let text = body("a |> g(1) |> h()");
+        let (root, _) = parse_text(&text);
+        let function = crate::ast::lower(&root, &text)
+            .function
+            .expect("a function");
+        let crate::ast::Statement::Return(result) = &function.body[0] else {
+            panic!("a return");
+        };
+        let crate::ast::ValueExprKind::Call { name, args, .. } = &result.kind else {
+            panic!("a call");
+        };
+        assert_eq!(name.text, "h");
+        let crate::ast::ValueExprKind::Call { name, args, .. } = &args[0].kind else {
+            panic!("a call");
+        };
+        assert_eq!(name.text, "g");
+        assert_eq!(args.len(), 2);
     }
 
     #[test]

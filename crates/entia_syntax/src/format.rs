@@ -287,7 +287,7 @@ fn tok(token: &SyntaxToken) -> Tok {
     Tok {
         kind: token.kind(),
         text: token.text().to_string(),
-        operator: parent == Some(SyntaxKind::BinaryExpr),
+        operator: parent == Some(SyntaxKind::BinaryExpr) || token.kind() == SyntaxKind::PipeArrow,
         negation: parent == Some(SyntaxKind::UnaryExpr) && token.kind() == SyntaxKind::Minus,
         list: token.kind() == SyntaxKind::LeftParen
             && matches!(
@@ -379,6 +379,21 @@ fn wrap(tokens: &[Tok], indent: usize, lead: usize) -> Vec<(usize, String)> {
     if fits(&line) {
         return vec![(0, line)];
     }
+    // A chain that is too wide has each `|>` start a line of its own, one
+    // level deeper (SPEC.md §8.2).
+    let pipes = top_pipes(tokens);
+    if !pipes.is_empty() {
+        let mut lines = wrap(&tokens[..pipes[0]], indent, lead);
+        for (k, &start) in pipes.iter().enumerate() {
+            let end = pipes.get(k + 1).copied().unwrap_or(tokens.len());
+            lines.extend(
+                wrap(&tokens[start..end], indent + 1, 0)
+                    .into_iter()
+                    .map(|(depth, text)| (depth + 1, text)),
+            );
+        }
+        return lines;
+    }
     let breakable = top_lists(tokens).into_iter().find(|&(open, close)| {
         let mut without = tokens[..=open].to_vec();
         without.extend_from_slice(&tokens[close..]);
@@ -427,6 +442,22 @@ fn top_lists(tokens: &[Tok]) -> Vec<(usize, usize)> {
         }
     }
     lists
+}
+
+/// The positions of the `|>` outside any brackets.
+fn top_pipes(tokens: &[Tok]) -> Vec<usize> {
+    let mut pipes = Vec::new();
+    let mut depth = 0usize;
+    for (i, token) in tokens.iter().enumerate() {
+        if opens(token) {
+            depth += 1;
+        } else if closes(token) {
+            depth = depth.saturating_sub(1);
+        } else if depth == 0 && token.kind == SyntaxKind::PipeArrow {
+            pipes.push(i);
+        }
+    }
+    pipes
 }
 
 fn opens(token: &Tok) -> bool {
@@ -1586,6 +1617,26 @@ function f(a: Int): Int {
             ["a"; 60].join(" + ")
         );
         assert_eq!(fmt(&group), group);
+    }
+
+    #[test]
+    fn chains_are_laid_out_by_width() {
+        let short = "function f(a: Int): Int {\n    return a |> double() |> add(1)\n}\n";
+        assert_eq!(fmt(short), short);
+        assert_eq!(
+            fmt("function f(a: Int): Int {\n    return a\n        |>double()|>  add(1)\n}\n"),
+            short
+        );
+        let input = "function f(a: Int): Int {\n    return firstQuiteLongArgumentName |> combineWithAnother(secondQuiteLongArgumentName) |> addOneMore(thirdQuiteLongArgumentName)\n}\n";
+        let expected = "\
+function f(a: Int): Int {
+    return firstQuiteLongArgumentName
+        |> combineWithAnother(secondQuiteLongArgumentName)
+        |> addOneMore(thirdQuiteLongArgumentName)
+}
+";
+        assert_eq!(fmt(input), expected);
+        assert_eq!(fmt(expected), expected);
     }
 
     #[test]

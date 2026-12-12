@@ -2225,6 +2225,23 @@ impl Lower<'_> {
                     .last()
                     .map(|t| self.index.span(t.text_range()))?,
             },
+            // `value |> name(args)` is the call `name(value, args)` (SPEC.md
+            // §7.38).
+            SyntaxKind::PipeExpr => {
+                let mut parts = exprs()?.into_iter();
+                let first = parts.next()?;
+                let call = parts.next()?;
+                let ValueExprKind::Call {
+                    name,
+                    mut args,
+                    close,
+                } = call.kind
+                else {
+                    return None;
+                };
+                args.insert(0, first);
+                ValueExprKind::Call { name, args, close }
+            }
             SyntaxKind::OperationCallExpr => ValueExprKind::Operation {
                 effect: self.name(node, SyntaxKind::UpperName)?,
                 name: self.name(node, SyntaxKind::LowerName)?,

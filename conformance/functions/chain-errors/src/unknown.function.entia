@@ -1,0 +1,3 @@
+function unknown(): Int {
+    return 3 |> triple()
+}
