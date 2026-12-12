@@ -1,0 +1,34 @@
+{
+  "milestone": "A2",
+  "spec": [
+    "7.12.12"
+  ],
+  "description": "Reading the old state's fields (A2): only where a top-level move or rule says which states the dimension can be in (E0225 `owner` in `rename`), not in the rules themselves, which are read first (E0225 `since` in `requires`); a `let` may not take such a field's name (E0241); a field some source lacks is an option (E0226 `day - since` from `Open or Assigned`).",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0225",
+      "file": "Ticket.check.action.entia",
+      "line": 3,
+      "column": 16
+    },
+    {
+      "code": "E0241",
+      "file": "Ticket.close.action.entia",
+      "line": 2,
+      "column": 9
+    },
+    {
+      "code": "E0226",
+      "file": "Ticket.close.action.entia",
+      "line": 5,
+      "column": 23
+    },
+    {
+      "code": "E0225",
+      "file": "Ticket.rename.action.entia",
+      "line": 2,
+      "column": 31
+    }
+  ]
+}

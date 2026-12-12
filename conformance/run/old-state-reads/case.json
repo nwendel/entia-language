@@ -1,0 +1,88 @@
+{
+  "milestone": "A2",
+  "spec": [
+    "7.12.12",
+    "7.12.11",
+    "12.3"
+  ],
+  "description": "An action reads the fields of the state its dimension is in before the step by name, where a top-level move or a rule says which states that can be: `owner` and `since` of `Assigned` in `Assigned to Closed` and after `requires { isAssigned: status is Assigned }`; from `Open or Assigned` a field not every source has as a plain value is an option (`since else day`, `owner else \"nobody\"`). The move is checked before the values: `finish` on an open ticket fails `NotEnabled` with the move.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "assigned",
+      "output": {
+        "command": "assigned",
+        "result": "ok",
+        "aggregates": [
+          {
+            "aggregate": "Ticket",
+            "key": "t1",
+            "title": "Fix front door for ann",
+            "status": {
+              "state": "Closed",
+              "summary": "Fix front door for ann done by ann",
+              "took": 7
+            }
+          }
+        ]
+      }
+    },
+    {
+      "command": "unassigned",
+      "output": {
+        "command": "unassigned",
+        "result": "ok",
+        "aggregates": [
+          {
+            "aggregate": "Ticket",
+            "key": "t2",
+            "title": "Paint",
+            "status": {
+              "state": "Closed",
+              "summary": "Paint, owner nobody",
+              "took": 0
+            }
+          }
+        ]
+      }
+    },
+    {
+      "command": "closedEarly",
+      "output": {
+        "command": "closedEarly",
+        "result": "ok",
+        "aggregates": [
+          {
+            "aggregate": "Ticket",
+            "key": "t3",
+            "title": "Oil",
+            "status": {
+              "state": "Closed",
+              "summary": "Oil, owner bo",
+              "took": 0
+            }
+          }
+        ]
+      }
+    },
+    {
+      "command": "notAssigned",
+      "output": {
+        "command": "notAssigned",
+        "result": "failed",
+        "failure": {
+          "step": 2,
+          "action": "Ticket.finish",
+          "name": "NotEnabled",
+          "broken": [
+            {
+              "move": "status: Assigned to Closed"
+            }
+          ]
+        },
+        "aggregates": []
+      }
+    }
+  ]
+}

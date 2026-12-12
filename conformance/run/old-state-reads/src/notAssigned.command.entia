@@ -1,0 +1,4 @@
+command notAssigned() {
+    let t := Ticket.create("t4", "Sweep", "bo")
+    t.finish(9)
+}

@@ -4,7 +4,7 @@ use crate::runtime::{self as rt, count_loop};
 use entia_check::core::{Dimension, Field, TagExpr, Ty};
 use entia_check::run::{
     Action, Aggregate, ArithOp, Create, Expr, Fill, FnStmt, Function as RunFunction, Lit, OrderOp,
-    Program, Step, Stmt, Val, readable_type_name,
+    Program, StateRead, Step, Stmt, Val, readable_type_name,
 };
 use std::collections::HashMap;
 use wasm_encoder::{
@@ -1242,7 +1242,23 @@ impl Gen<'_> {
 
     fn action(&mut self, a: usize, aggregate: &Aggregate, action: &Action) -> Fb {
         let shape = self.aggregates[a].clone();
-        let mut f = Fb::new(1 + action.params.len() as u32);
+        let own = 1 + action.params.len();
+        let mut f = Fb::new(own as u32);
+        // The fields of states the values read: the parameters after the
+        // action's own, so their locals come first (SPEC.md §7.12.12).
+        let read_types: Vec<Ty> = action
+            .data
+            .iter()
+            .flat_map(|d| d.params.iter().skip(own))
+            .map(|p| p.ty.clone())
+            .collect();
+        let read_locals: Vec<u32> = read_types
+            .iter()
+            .map(|ty| {
+                let rep = self.rep(ty);
+                f.local(rep)
+            })
+            .collect();
         let cur = f.local(rf(shape.ty));
         f.ops([I::LocalGet(0), I::LocalSet(cur)]);
         let lets: Vec<u32> = action
@@ -1288,6 +1304,25 @@ impl Gen<'_> {
                 f.op(I::End);
             }
             self.broken_end(&mut f, &cx, broken);
+        }
+        // The moves of a dimension whose state's fields are read, then the
+        // fields (SPEC.md §7.12.12).
+        for check in &action.checks {
+            self.sources_hold(&mut f, &cx.target, check.dim, &check.sources);
+            f.ops([I::I32Eqz, I::If(BlockType::Empty)]);
+            let target = cx.target.clone();
+            self.move_not_enabled(
+                &mut f,
+                &cx,
+                &target,
+                (check.dim, &check.sources, check.target),
+                None,
+            );
+            f.op(I::End);
+        }
+        for ((read, ty), local) in action.reads.iter().zip(&read_types).zip(&read_locals) {
+            self.state_read(&mut f, &cx.target, read, ty);
+            f.set(*local);
         }
         // Every value is worked out before any change (SPEC.md §12.3).
         if let Some(data) = cx.data {
@@ -1639,6 +1674,51 @@ impl Gen<'_> {
             }
             Val::Let(slot) => f.get(cx.lets[*slot]),
             Val::Appended(_) | Val::Removed(_) => unreachable!("handled as a list edit"),
+        }
+    }
+
+    /// Puts the field a state read reads on the stack, from the state its
+    /// dimension is in before the step (SPEC.md §7.12.12): `ty` is the
+    /// read's type, the field's or an option of it.
+    fn state_read(&mut self, f: &mut Fb, target: &Target, read: &StateRead, ty: &Ty) {
+        let shape = &target.shape;
+        let base = shape.dim_base[read.dim];
+        let states = shape.dims[read.dim].states.clone();
+        let from = f.local(rf(base));
+        f.get(target.old);
+        f.op(get(shape.ty, shape.dim_slot(read.dim)));
+        f.set(from);
+        let rep = self.rep(ty);
+        let held: Vec<(usize, usize, bool)> = read
+            .states
+            .iter()
+            .enumerate()
+            .filter_map(|(s, field)| field.map(|(i, option)| (s, i, option)))
+            .collect();
+        for (s, i, option) in &held {
+            let state_ty = base + 1 + *s as u32;
+            f.get(from);
+            f.ops([
+                I::RefTestNonNull(heap(state_ty)),
+                I::If(BlockType::Result(rep)),
+            ]);
+            f.get(from);
+            f.ops([I::RefCastNonNull(heap(state_ty)), get(state_ty, *i as u32)]);
+            if !option && !read.unwrap {
+                let field_ty = states[*s].fields[*i].ty.clone();
+                self.wrap(f, &field_ty);
+            }
+            f.op(I::Else);
+        }
+        // A state without the field: none; with `unwrap` every state the
+        // dimension can be in here has it.
+        if read.unwrap {
+            f.op(I::Unreachable);
+        } else {
+            f.op(I::RefNull(heap_of(rep)));
+        }
+        for _ in &held {
+            f.op(I::End);
         }
     }
 
@@ -2876,7 +2956,7 @@ impl Gen<'_> {
                 self.expr(f, function, lets, of);
                 f.op(get(shape.ty, shape.field_slot(*field)));
             }
-            Expr::Param(p) => f.op(I::LocalGet(*p as u32)),
+            Expr::Param(p) => f.get(*p as u32),
             Expr::Let(k) => f.get(lets[*k]),
             Expr::Call {
                 function: callee,

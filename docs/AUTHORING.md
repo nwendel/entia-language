@@ -154,7 +154,10 @@ state Payment {
   `transitions { }` when the states never change.
 - An action moves a dimension with `lifecycle: Draft to Placed { placement
   := placement }`. To fill a required field from an optional one of the
-  old state, write `owner := owner else fallback`.
+  old state, write `owner := owner else fallback`. The old state's fields
+  are read by name in any value of the action (`took := day - since`) when
+  a top-level move or a `requires` rule says which states it can be in; a
+  field some of those states lack is an `Option`.
 - Write the business rule in the `invariants` block, one
   `name: expression` per rule (the old `invariant name { }` is an error
   that `entia format` rewrites). The compiler explores every

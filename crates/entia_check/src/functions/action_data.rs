@@ -7,12 +7,13 @@ use super::{Cx, Expect, Scope};
 use crate::Checker;
 use crate::core::{Field, Ty};
 use crate::run::{
-    ActionData, Expr, FnStmt as Stmt, Function as RunFunction, Refined, Requires as RunRequires,
+    ActionData, Expr, FnStmt as Stmt, Function as RunFunction, MoveCheck, Refined,
+    Requires as RunRequires, StateRead,
 };
 use entia_diagnostics::{Code, Diagnostic, Span};
 use entia_syntax::ast::{
-    Action, ActionKind, FieldEdit, LineChange, Name, Stmt as AstStmt, StmtKind, ValueExpr,
-    ValueExprKind,
+    Action, ActionKind, Expr as AstExpr, FieldEdit, LineChange, Name, Stmt as AstStmt, StmtKind,
+    ValueExpr, ValueExprKind,
 };
 use std::collections::{HashMap, HashSet};
 
@@ -103,6 +104,11 @@ impl<'a> Checker<'a> {
         for field in &decl.fields {
             first.insert(field.name.text.as_str(), field.name.span);
         }
+        // The fields of the states the dimensions are known to be in are
+        // read by name after the rules, as parameters after the action's
+        // own (SPEC.md §7.12.12).
+        self.read_params = scope.params.len();
+        let (reads, checks) = self.state_reads(action, aggregate, &mut scope, &mut first);
         let mut let_types: Vec<Option<Ty>> = Vec::new();
         let mut values: Vec<(usize, Option<Expr>)> = Vec::new();
         let body = self.data_block(
@@ -165,7 +171,174 @@ impl<'a> Checker<'a> {
             function,
             values,
             carried: std::mem::take(&mut self.carried),
+            reads,
+            checks,
         })
+    }
+
+    /// The fields of states an action's values may read by name (SPEC.md
+    /// §7.12.12). A dimension is known to be in some of its states when a
+    /// rule at the top of `requires` says `dimension is A or B`, or when
+    /// the body moves it at the top (not inside an `if`) from its sources:
+    /// the states every such rule and move allow. Each field of those
+    /// states whose name is no parameter, field or dimension of the
+    /// aggregate, and is held by one dimension only, becomes a parameter
+    /// after the action's own. Its type is the field's when every known
+    /// state has it with that type, and an option of it when some state
+    /// has none or has it as an option; known states that disagree on the
+    /// type leave the name unread. Returns the reads and the moves to check
+    /// before the values (every top-level move of a dimension read).
+    fn state_reads(
+        &mut self,
+        action: &'a Action,
+        aggregate: &'a str,
+        scope: &mut Scope<'a>,
+        first: &mut HashMap<&'a str, Span>,
+    ) -> (Vec<StateRead>, Vec<MoveCheck>) {
+        let Some(declared) = self.declared.get(aggregate) else {
+            return (Vec::new(), Vec::new());
+        };
+        let decl = declared.decl;
+        let dims = &decl.dimensions;
+        let state_index =
+            |d: usize, name: &Name| dims[d].states.iter().position(|s| s.name.text == name.text);
+        let dim_index = |name: &Name| dims.iter().position(|d| d.name.text == name.text);
+        // Per dimension, the states it may be in; `None` when unknown.
+        let mut known: Vec<Option<Vec<usize>>> = vec![None; dims.len()];
+        let narrow = |known: &mut Vec<Option<Vec<usize>>>, d: usize, states: Vec<usize>| {
+            known[d] = Some(match known[d].take() {
+                None => states,
+                Some(old) => old.into_iter().filter(|s| states.contains(s)).collect(),
+            });
+        };
+        fn conjuncts<'e>(e: &'e AstExpr, out: &mut Vec<(&'e Name, &'e [Name])>) {
+            match e {
+                AstExpr::Is { dimension, states } => out.push((dimension, states)),
+                AstExpr::And(a, b) => {
+                    conjuncts(a, out);
+                    conjuncts(b, out);
+                }
+                _ => {}
+            }
+        }
+        for rule in &action.requires {
+            let mut atoms = Vec::new();
+            conjuncts(&rule.expr, &mut atoms);
+            for (dimension, states) in atoms {
+                let Some(d) = dim_index(dimension) else {
+                    continue;
+                };
+                let states = states.iter().filter_map(|s| state_index(d, s)).collect();
+                narrow(&mut known, d, states);
+            }
+        }
+        let mut moves = Vec::new();
+        for stmt in &action.body {
+            if let StmtKind::Move(m) = &stmt.kind {
+                let Some(d) = dim_index(&m.dimension) else {
+                    continue;
+                };
+                let sources: Vec<usize> =
+                    m.sources.iter().filter_map(|s| state_index(d, s)).collect();
+                let Some(target) = state_index(d, &m.target) else {
+                    continue;
+                };
+                narrow(&mut known, d, sources.clone());
+                moves.push(MoveCheck {
+                    dim: d,
+                    sources,
+                    target,
+                });
+            }
+        }
+        // Per field name, the dimension it is read from and per known
+        // state the field.
+        let taken = |name: &str| {
+            action.params.iter().any(|p| p.name.text == name)
+                || decl.fields.iter().any(|f| f.name.text == name)
+                || dims.iter().any(|d| d.name.text == name)
+        };
+        let mut found: Vec<(&'a Name, usize)> = Vec::new();
+        let mut twice: HashSet<&str> = HashSet::new();
+        for (d, states) in known.iter().enumerate() {
+            let Some(states) = states else { continue };
+            let mut names: Vec<&'a Name> = Vec::new();
+            for s in states {
+                for f in &dims[d].states[*s].fields {
+                    if !names.iter().any(|n| n.text == f.name.text) {
+                        names.push(&f.name);
+                    }
+                }
+            }
+            for name in names {
+                if taken(&name.text) {
+                    continue;
+                }
+                if found.iter().any(|(n, _)| n.text == name.text) {
+                    twice.insert(name.text.as_str());
+                }
+                found.push((name, d));
+            }
+        }
+        let mut reads = Vec::new();
+        let mut read_dims = HashSet::new();
+        for (name, d) in found {
+            if twice.contains(name.text.as_str()) {
+                continue;
+            }
+            let states = known[d].as_ref().expect("a known dimension");
+            let mut per_state = vec![None; dims[d].states.len()];
+            let mut inner: Option<Ty> = None;
+            let mut agree = true;
+            let mut plain = true;
+            for s in states {
+                let Some((i, f)) = dims[d].states[*s]
+                    .fields
+                    .iter()
+                    .enumerate()
+                    .find(|(_, f)| f.name.text == name.text)
+                else {
+                    plain = false;
+                    continue;
+                };
+                let Some(ty) = self.resolve(&f.ty) else {
+                    agree = false;
+                    continue;
+                };
+                let (bare, option) = match ty {
+                    Ty::Option(of) => (*of, true),
+                    ty => (ty, false),
+                };
+                plain &= !option;
+                match &inner {
+                    Some(t) if *t != bare => agree = false,
+                    Some(_) => {}
+                    None => inner = Some(bare),
+                }
+                per_state[*s] = Some((i, option));
+            }
+            let (true, Some(inner)) = (agree, inner) else {
+                continue;
+            };
+            let ty = if plain {
+                inner
+            } else {
+                Ty::Option(Box::new(inner))
+            };
+            scope.params.push((name.text.as_str(), Some(ty)));
+            first.insert(name.text.as_str(), name.span);
+            read_dims.insert(d);
+            reads.push(StateRead {
+                dim: d,
+                states: per_state,
+                unwrap: plain,
+            });
+        }
+        let checks = moves
+            .into_iter()
+            .filter(|m| read_dims.contains(&m.dim))
+            .collect();
+        (reads, checks)
     }
 
     /// The values of a block, in the order the run form visits them: each
@@ -380,7 +553,13 @@ impl<'a> Checker<'a> {
         let ValueExprKind::Name(name) = &of.ungrouped().kind else {
             return None;
         };
-        if *name != field.text || scope.named(name).is_some() {
+        // A field of a state read by name (SPEC.md §7.12.12) is a
+        // parameter after the action's own; it does not count here.
+        let named = match scope.named(name) {
+            Some((super::Place::Param(k), _)) => k < self.read_params,
+            other => other.is_some(),
+        };
+        if *name != field.text || named {
             return None;
         }
         let decl = self.declared.get(aggregate)?.decl;

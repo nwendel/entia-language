@@ -1,0 +1,3 @@
+action Ticket.rename(newTitle: String) {
+    title := "{newTitle} for {owner}"
+}

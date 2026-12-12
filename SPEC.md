@@ -858,8 +858,8 @@ type, and is worked out with the action's other values before any change
 target's type `T` or `Option<T>` (`E0226`, at `f`). So `Draft { owner:
 Option<String> }` moved by `lifecycle: Draft to Open { owner := owner else
 fallback }` into `Open { owner: String }` keeps the draft's owner and takes
-`fallback` when it has none. Reading the old state's fields anywhere else
-in an action is not supported yet (`E0225`). The run form fills such a
+`fallback` when it has none. The old state's fields are also read by name
+anywhere in the action's values (§7.12.12). The run form fills such a
 field with `carryElse` (the let slot of `e`, §11.3).
 
 7.12.4 **Creation** (D1, 2026-12-09). A constructor (§7.25.1) constructs
@@ -1008,8 +1008,10 @@ action Account.close() {
   every value along the way the conditions choose is worked out, in the
   order written, still on the aggregate before the step. Only then are the
   changes made. So an `Overflow` (§12.8) in a value comes before a
-  `NotFound`, `DuplicateKey` or a move's `NotEnabled`, and a value in a
+  `NotFound`, `DuplicateKey` or a move's `NotEnabled` (except a move
+  checked first because its state's fields are read, §7.12.12), and a value in a
   branch not taken is never worked out.
+- **The old state's fields** are read by name too (§7.12.12).
 - **Not yet** (`E0900`, with these construct names): a value other than a
   parameter in a constructor (`expression in constructor`, at the field;
   §7.25.1), in a change of an entity, `lines[k].f := e` or a supplied state
@@ -1018,6 +1020,53 @@ action Account.close() {
   each`), and any of these statements in a private action (`data in
   private action`, at the action's name; §7.13). Loops, `var` and `return`
   are not action statements (`E0100`).
+
+7.12.12 **Reading the old state's fields (2026-12-12, A2).** An action's
+values (§7.12.11) read the fields of the state a dimension of the aggregate
+is in before the step by their names alone, where the action says which
+states that can be: a rule at the top of `requires` of the form `dimension
+is A or B` (also as one side of an `and`), and a move of the dimension at
+the top of the body (not inside an `if`), whose sources it must be in. The
+dimension can be in the states that every such rule and move allow.
+
+```
+action Ticket.finish(day: Int) {
+    status: Assigned to Closed {
+        summary := "{title} done by {owner}"
+        took := day - since
+    }
+}
+
+action Ticket.close(day: Int) {
+    let started := since else day
+    status: Open or Assigned to Closed {
+        took := day - started
+    }
+}
+```
+
+- **Type.** When every state the dimension can be in has the field with
+  type `T`, the name is a `T`. When one of them lacks it or has it as an
+  `Option<T>`, the name is an `Option<T>`: none for a state without it, so
+  `since` above is an option in `close` (`Open` has no `since`) and a `T`
+  in `finish`. States that disagree on `T` leave the name unread.
+- **Names.** A field of a state is read this way only when its name is no
+  parameter, field or dimension of the aggregate, and it is a field of the
+  known states of one dimension only; otherwise the name means what it
+  meant (`E0225` when nothing). A `let` may not take such a name
+  (`E0241`). A rule in `requires` does not read them: the rules are read
+  first (`E0225`). `field := field else fallback` in a move keeps its
+  meaning (§7.12.3.2).
+- **When.** After the rules hold, every top-level move of a dimension whose
+  fields are read is checked, in the order written: when the dimension is
+  not in its sources, the action fails `NotEnabled` with that move
+  (§7.15.1) before any value is worked out. So `finish` on an open ticket
+  fails with `status: Assigned to Closed`, not with a value. The fields
+  are read as they are before the step and are assumed to keep their
+  types' invariants while the values are proved.
+- **Run form** (§11.3). The action carries `reads` and `checks` (the
+  moves above); the reads are parameters of the action's data after its
+  own, in the order of `reads`.
 
 7.13 **Private actions (decided 2026-11-30, E4).** A
 **private action** is a helper: a change action that only other actions can
@@ -4825,7 +4874,9 @@ RStmt    ::= Move (dim, sources, target, fill : [Fill]) -- inside ForEach: of th
            | If (cond : TagExpr, then : [RStmt], else : [RStmt])
            | Let (slot : LetIndex, value : Expr)        -- A2, §7.12.11: worked out before any change
            | IfData (slot : LetIndex, then : [RStmt], else : [RStmt])  -- A2: the Bool in `slot` picks
-RAction  ::= (name, params : [Field], delete : Bool, guards : [Guard], body : [RStmt])
+RAction  ::= (name, params : [Field], delete : Bool, guards : [Guard], body : [RStmt], reads? : [StateRead], checks? : [MoveCheck])
+StateRead ::= (dim : DimIndex, states : [(FieldIndex, isOption : Bool)?], unwrap : Bool)   -- A2, §7.12.12: per state of the dimension
+MoveCheck ::= (dim : DimIndex, sources : [StateIndex], target : StateIndex)                -- A2, §7.12.12: checked after the guards, before the values
 Guard    ::= (name, action?, cond : TagExpr, data? : Expr)  -- A2: with `data`, a rule on data; `cond` is then true
 RCreate  ::= (name, params : [Field], fields : [Val], start : [(state, fields : [ParamIndex])])
 RAggregate ::= (name, fields, dims, lists : [FieldIndex], creates : [RCreate], actions : [RAction])
@@ -4875,7 +4926,8 @@ names are indices, `<>` is `Not (Equal ...)`, and `dec` says that an
 operator works on `Decimal`. `Let k` is the value of the function's let
 `k`; `lets[k]` may use the parameters and the lets before it. In an
 action's `Expr` (A2, §7.12.11), `Param 0` is the aggregate before the step,
-`Param k+1` the action's parameter `k`, and `AggregateField (of, aggregate,
+`Param k+1` the action's parameter `k`, the parameters after those the
+fields of states it reads (`reads`, §7.12.12), and `AggregateField (of, aggregate,
 field)` reads a field of it; a `Val` or `Fill` `Param k` stays the
 parameter `k`.
 
@@ -4930,7 +4982,9 @@ followed in order, and the first thing that fails decides the failure:
    every false rule (§7.15.1). A rule on data (§7.12.11) is worked out
    here; a failure while working it out (`Overflow`, `TooDeep`, §12.8) is
    the action's failure.
-2. The values (A2, §7.12.11): every `let` and every expression after `:=`
+2. The values (A2, §7.12.11): first the moves of a dimension whose state's
+   fields the values read (§7.12.12), each `NotEnabled` when the dimension
+   is not in its sources; then every `let` and every expression after `:=`
    along the way the conditions choose, in the order written, each read on
    `a`; an `if` on data takes its branch by its condition's value. A
    failure while working one out is the action's failure.

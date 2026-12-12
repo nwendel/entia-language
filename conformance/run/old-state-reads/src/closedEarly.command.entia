@@ -1,0 +1,4 @@
+command closedEarly() {
+    let t := Ticket.create("t3", "Oil", "bo")
+    t.close(4)
+}

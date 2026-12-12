@@ -141,6 +141,37 @@ pub struct ActionData {
     /// fallback` in a move (SPEC.md §7.12.3.2): such a field is carried
     /// from the state the dimension is in, or is the fallback.
     pub carried: Vec<usize>,
+    /// The fields of states the values read, after the action's own
+    /// parameters (SPEC.md §7.12.12).
+    pub reads: Vec<StateRead>,
+    /// The moves checked before any value is worked out (SPEC.md
+    /// §7.12.12).
+    pub checks: Vec<MoveCheck>,
+}
+
+/// A field of the state a dimension is in before the step, read by name in
+/// an action's values (SPEC.md §7.12.12): per state of the dimension, the
+/// field's index among that state's fields and whether it is an option;
+/// none for a state that has no such field. With `unwrap` the value is the
+/// field itself (every state the dimension can be in has it, not as an
+/// option); otherwise it is an option: an option field as it is, a plain
+/// one wrapped, and none for a state without it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct StateRead {
+    pub dim: usize,
+    pub states: Vec<Option<(usize, bool)>>,
+    pub unwrap: bool,
+}
+
+/// A move of the aggregate's dimension `dim` from `sources` to `target`,
+/// as written at the top of an action's body: when the dimension is in
+/// none of the sources the action fails `NotEnabled` before its values
+/// are worked out (SPEC.md §7.12.12).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct MoveCheck {
+    pub dim: usize,
+    pub sources: Vec<usize>,
+    pub target: usize,
 }
 
 /// A `requires` rule by name, for the `broken` list of `NotEnabled`
@@ -174,6 +205,12 @@ pub struct Action {
     /// and the proofs read of its values.
     #[serde(skip)]
     pub data: Option<Function>,
+    /// The fields of states the values read (SPEC.md §7.12.12).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub reads: Vec<StateRead>,
+    /// The moves checked before the values (SPEC.md §7.12.12).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub checks: Vec<MoveCheck>,
 }
 
 /// The start state of one dimension and the parameter of each of its fields.
@@ -1007,6 +1044,8 @@ pub fn elaborate(files: &[File<'_>]) -> Program {
                         guards,
                         body,
                         data: data.map(|d| d.function.clone()),
+                        reads: data.map(|d| d.reads.clone()).unwrap_or_default(),
+                        checks: data.map(|d| d.checks.clone()).unwrap_or_default(),
                     });
                 }
             }

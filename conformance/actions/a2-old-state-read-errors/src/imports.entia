@@ -1,0 +1,8 @@
+import standard {
+    type Identity
+    type Option
+    value Int
+    value String
+    operator "-"(Int, Int)
+    operator "<"(Int, Int)
+}

@@ -1,0 +1,4 @@
+command unassigned() {
+    let t := Ticket.create("t2", "Paint", none)
+    t.close(4)
+}

@@ -2073,6 +2073,20 @@ required one with `else`. `else` is an ordinary expression on any option
 `owner := owner else fallback` reads the old state's `owner` (SPEC
 §7.12.3.2, §7.27.8).
 
+**Old-state fields read by name anywhere (A2, 2026-12-12, Claude's
+mechanics).** Niklas asked for the leftover to be fixed: an action's values
+read the fields of the state a dimension is in before the step by name,
+wherever a top-level move or a top-level `requires` rule fixes which states
+it can be in. A field every such state has as `T` is a `T`; otherwise an
+`Option<T>`. Picks: the moves of a read dimension are checked right after
+the rules (so `NotEnabled` with the move comes before any value); rules
+themselves don't read them; names that are parameters, fields or
+dimensions keep their meaning, and a name held by two dimensions is not
+read; a `let` can't take such a name. Mechanics: the reads are extra
+parameters of the action's data function, so the prover, the Lean
+expression semantics and the type audit are unchanged; Lean `prepare` adds
+`checks` and `reads` (SPEC §7.12.12).
+
 **`unique` dropped (Niklas, 2026-12-11).** "drop the unique stuff from the
 implementation for now, we need to discuss that in a design discussion
 later before we add it, it is more complex than saying a single value is

@@ -13,8 +13,9 @@ in front of `Entia.Run.exec`, which stays as it is:
    becomes the literal `true` or `false` among the action's guards. A
    failure while working one out (`Overflow`, `TooDeep`) is the action's
    failure.
-2. When every rule holds, every value along the way the conditions choose is
-   worked out, in the order written, again on the aggregate before the step
+2. When every rule holds, the moves of a dimension whose state's fields
+   the values read are checked (`NotEnabled`, §7.12.12), then every value
+   along the way the conditions choose is worked out, in the order written, again on the aggregate before the step
    (`work`). A `let` gives a slot; a condition on data picks its branch.
 3. What is left is an ordinary action (`RAction`) whose values are extra
    arguments after the action's own: `exec` makes the changes.
@@ -24,7 +25,7 @@ So an action fails with what step 1 or step 2 found before any `NotFound`,
 plain `RAction`, so everything `Entia.RunProofs` proves of `exec` holds of
 it.
 
-TRUSTED DEFINITIONS: `DStmt`, `DAction`, `before`, `work`, `workAll`,
+TRUSTED DEFINITIONS: `DStmt`, `StateRead`, `DAction`, `StateRead.value`, `before`, `work`, `workAll`,
 `prepare`, `execD`, `runStepD`, `runStepsD` and `runD`. They are the meaning of
 §7.12.11 and §12.3; review them like spec text.
 -/
@@ -45,12 +46,36 @@ inductive DStmt where
   | ifData (slot : Nat) (thn els : List DStmt)
   deriving Inhabited
 
-/-- What an action works out: per guard its rule on data, if it is one; and
-its body. -/
+/-- A field of the state a dimension is in before the step, read by name in
+an action's values (§7.12.12): per state of dimension `dim`, the field's
+index among that state's fields and whether it is an option (`none` for a
+state without it). With `unwrap` the value is the field itself; otherwise an
+option: an option field as it is, a plain one wrapped, none for a state
+without it. -/
+structure StateRead where
+  dim : Nat
+  states : List (Option (Nat × Bool))
+  unwrap : Bool
+  deriving Inhabited
+
+/-- What an action works out: per guard its rule on data, if it is one; its
+body; the moves checked before its values, as dimension, sources and
+target; and the fields of states its values read (§7.12.12). -/
 structure DAction where
   rules : List (Option Expr) := []
   body : List DStmt := []
+  checks : List (Nat × List Nat × Nat) := []
+  reads : List StateRead := []
   deriving Inhabited
+
+/-- The value of a state read on the aggregate before the step (§7.12.12). -/
+def StateRead.value (rd : StateRead) (a : AggVal) : Value :=
+  let (s, fields) := a.dims.getD rd.dim (0, [])
+  match rd.states.getD s none with
+  | none => .none
+  | some (i, option) =>
+    let v := fields.getD i .none
+    if option || rd.unwrap then v else .some v
 
 /-- The aggregate before the step as the value of parameter 0 of the
 expressions: a record of its fields (§7.12.11). -/
@@ -106,6 +131,12 @@ def prepare (call : Nat → List Value → Except Failure Value) (r : RAggregate
   let guards ← (act.guards.zip d.rules).mapM (dataGuard call params)
   let act := { act with guards := guards ++ act.guards.drop d.rules.length }
   if !guardsHold r a act.guards then return (act, args)
+  -- §7.12.12: the moves of a dimension whose state's fields are read hold
+  -- before any value is worked out; the fields come after the arguments.
+  match d.checks.find? (fun (dim, ss, _) => !ss.contains (stateOf a.dims dim)) with
+  | some (dim, ss, t) => throw (moveBroken r.dims dim ss t none)
+  | none => pure ()
+  let params := params ++ d.reads.map (·.value a)
   let (lets, body) ← workAll call params r a [] d.body
   return ({ act with body }, args ++ lets)
 

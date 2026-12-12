@@ -1,0 +1,6 @@
+command assigned() {
+    let t := Ticket.create("t1", "Fix door", none)
+    t.assign("ann", 3)
+    t.rename("Fix front door")
+    t.finish(10)
+}
