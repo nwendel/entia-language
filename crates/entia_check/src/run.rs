@@ -775,6 +775,17 @@ pub fn function_text(name: &str) -> String {
     }
 }
 
+const STANDARD_FILES: &str = ".entia/libraries/standard/";
+
+fn not_standard(path: &str) -> bool {
+    !path.replace('\\', "/").starts_with(STANDARD_FILES)
+}
+
+fn standard_file<S: serde::Serializer>(path: &str, s: S) -> Result<S::Ok, S::Error> {
+    let path = path.replace('\\', "/");
+    s.serialize_str(&path[STANDARD_FILES.len()..])
+}
+
 /// A function (SPEC.md §7.17): `let_types[k]` is the type of let slot
 /// `k`; the slots are numbered in the order the lets are written.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -786,8 +797,15 @@ pub struct Function {
     /// rules.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub requires: Vec<Requires>,
-    /// The file, and the place in it of every `At` of this function.
-    #[serde(skip)]
+    /// The file, and the place in it of every `At` of this function. Only
+    /// the file of a function of the standard library is written, as
+    /// `standard` (its name there, such as `all.function.List.function.entia`):
+    /// the Lean audit checks the bodies of `all` and `any` (SPEC.md §7.7).
+    #[serde(
+        rename = "standard",
+        serialize_with = "standard_file",
+        skip_serializing_if = "not_standard"
+    )]
     pub path: String,
     #[serde(skip)]
     pub sites: Vec<Span>,

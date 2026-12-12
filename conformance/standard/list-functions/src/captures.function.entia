@@ -1,0 +1,6 @@
+function captures(): Bool {
+    let limit := 3
+    let above := lines() |> any(lambda line => line.quantity > limit)
+    let under := lines() |> all(lambda line => limit > line.quantity)
+    return above and not under
+}

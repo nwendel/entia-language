@@ -715,7 +715,20 @@ def typeProblems (inp : Input) (j : Json) : Except String (List String) := do
       cases := fun n => (inp.choiceTypes.find? (·.1 == n)).map (·.2), sigs }
   let wrong := ((fns.zip sigs).zip letTypes).filter fun ((f, sig), lts) =>
     !Entia.Types.checkFunction env sig lts f
-  return wrong.map fun ((f, _), _) => s!"the function `{f.name}` is not well-typed (Entia.Types)"
+  -- The model checker reads `all` / `any` of `standard` as quantifiers
+  -- (SPEC.md §7.7); `Entia.Run.audited_all` / `audited_any` prove that
+  -- right for every instance whose body has the shape checked here.
+  let shapes := (raw.zip fns).filterMap fun (j, f) =>
+    match (field j "standard" >>= str : Except String String) with
+    | .ok "all.function.List.function.entia" =>
+      if Entia.Run.isAllBody f.body then none
+      else some s!"the function `{f.name}` is not standard's `all` as Entia.Run.allBody (Quantifiers.lean)"
+    | .ok "any.function.List.function.entia" =>
+      if Entia.Run.isAnyBody f.body then none
+      else some s!"the function `{f.name}` is not standard's `any` as Entia.Run.anyBody (Quantifiers.lean)"
+    | _ => none
+  return wrong.map (fun ((f, _), _) => s!"the function `{f.name}` is not well-typed (Entia.Types)")
+    ++ shapes
 
 /-! ### Commands with effects (SPEC.md §7.26) -/
 

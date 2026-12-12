@@ -733,8 +733,16 @@ imported like any function of `standard` (`function all(List, function)`,
 `E0262` otherwise; a program cannot declare its own `all`, §7.41), and
 the operators `not`, `and`, `or`, `implies` like any operator; the model
 checker recognizes the call by name and shape and does not type-check it
-as a call. Proving in Lean that this reading equals the `standard`
-definitions is open (PLAN Q1).
+as a call. This reading is **proved** in Lean (`Entia/Core/Quantifiers.lean`,
+Q2): the run form the compiler makes from `standard`'s `all` / `any`
+(an instance calling the lambda with each item, then its captured
+values) gives `List.all` / `List.any` of the lambda over the items
+(`all_body`, `any_body`), and, when the lambda tests one dimension of an
+entity, exactly the quantifier's value (`all_body_evalT`,
+`any_body_evalT`). With `--audit` the Lean executor checks that every
+instance of `all` / `any` in the run form (marked `"standard"` with its
+file) has that body (`audited_all`, `audited_any`); a program's copy of
+`standard` that differs from the tool's is refused (`E0266`). **[Lean]**
 
 7.7.1 **Mixed rules (Q2).** In a change action, a `requires` rule or an
 `if` condition (outside `for each`) may mix tests of states with data:

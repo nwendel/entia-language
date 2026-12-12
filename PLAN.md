@@ -905,9 +905,10 @@ uniqueness, then shared state together with effect implementations.
         part as "may hold". Only `requires` and `if` of change actions;
         invariants, deletions, `where` and `if` in `for each` stay
         `E0900` (invariants that read data wait for V1).
-  - [ ] Prove in Lean that the model checker's reading of `all` / `any`
-        equals their `standard` definitions (flagged compiler knowledge,
-        SPEC §7.7); lambdas with several tests of states (Core `Each`).
+  - [x] Prove in Lean that the model checker's reading of `all` / `any`
+        equals their `standard` definitions (SPEC §7.7,
+        `Quantifiers.lean`, audited per instance).
+  - [ ] Lambdas with several tests of states (Core `Each`).
 - [ ] Uniqueness (`unique`, dropped from A1 2026-12-11): needs its own
       design discussion first.
 - [ ] Shared state (e.g. an effect's own data such as an id counter) and

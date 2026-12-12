@@ -2170,7 +2170,8 @@ Thread "Design collections". What Niklas decided, in order:
   a `Bool`; the model checker takes the data parts as "may be true or
   false"), elsewhere `E0900`;
   `all`/`any` are recognized by name and shape (flagged compiler
-  knowledge; a Lean proof that this equals `standard` is open); Core and
+  knowledge, proved equal to `standard`'s bodies in Lean,
+  Quantifiers.lean, and audited per instance); Core and
   Lean did not change.
 
 - **A parameter that takes a function is written like a header**:

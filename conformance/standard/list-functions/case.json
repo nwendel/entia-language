@@ -10,6 +10,7 @@
     { "command": "openTotal", "trace": false, "output": { "function": "openTotal", "result": "ok", "value": 10 } },
     { "command": "skus", "trace": false, "output": { "function": "skus", "result": "ok", "value": ["apple", "plum"] } },
     { "command": "checks", "trace": false, "output": { "function": "checks", "result": "ok", "value": true } },
+    { "command": "captures", "trace": false, "output": { "function": "captures", "result": "ok", "value": true } },
     { "command": "found", "trace": false, "output": { "function": "found", "result": "ok", "value": { "sku": "pear", "quantity": 0, "price": 5 } } },
     { "command": "missing", "trace": false, "output": { "function": "missing", "result": "ok", "value": null } }
   ]
