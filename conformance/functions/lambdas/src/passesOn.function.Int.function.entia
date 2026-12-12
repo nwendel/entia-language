@@ -1,0 +1,4 @@
+function passesOn(start: Int, change: function(Int): Int): Int {
+    let more := 1
+    return twice(twice(start, change), lambda n => change(n) + more)
+}

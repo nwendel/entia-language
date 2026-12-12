@@ -1,0 +1,4 @@
+function nested(): Int {
+    let base := 100
+    return twice(1, lambda n => twice(n, lambda m => m + n + base))
+}

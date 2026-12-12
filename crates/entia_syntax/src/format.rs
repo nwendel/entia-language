@@ -285,9 +285,15 @@ fn push_significant(element: &SyntaxElement, out: &mut Vec<Tok>) {
 fn tok(token: &SyntaxToken) -> Tok {
     let parent = token.parent().map(|n| n.kind());
     Tok {
-        kind: token.kind(),
+        // The word of `function(Item): Bool` is spaced as a name is: no
+        // space before its `(` (SPEC.md §7.39.1).
+        kind: match token.kind() {
+            SyntaxKind::Keyword if parent == Some(SyntaxKind::Type) => SyntaxKind::LowerName,
+            kind => kind,
+        },
         text: token.text().to_string(),
-        operator: parent == Some(SyntaxKind::BinaryExpr) || token.kind() == SyntaxKind::PipeArrow,
+        operator: parent == Some(SyntaxKind::BinaryExpr)
+            || matches!(token.kind(), SyntaxKind::PipeArrow | SyntaxKind::FatArrow),
         negation: parent == Some(SyntaxKind::UnaryExpr) && token.kind() == SyntaxKind::Minus,
         list: token.kind() == SyntaxKind::LeftParen
             && matches!(
@@ -1637,6 +1643,18 @@ function f(a: Int): Int {
 ";
         assert_eq!(fmt(input), expected);
         assert_eq!(fmt(expected), expected);
+    }
+
+    #[test]
+    fn lambdas_and_function_types() {
+        let text = "function f(a: Int, keep: function(Int, Int): Bool): Int {\n    return a |> g(lambda n, m: Int => n + m) |> h(lambda => 0)\n}\n";
+        assert_eq!(fmt(text), text);
+        assert_eq!(
+            fmt(
+                "function f(a: Int, keep: function ( Int,Int ) : Bool): Int {\n    return a |> g(lambda  n ,m:Int=>n + m) |> h(lambda=>0)\n}\n"
+            ),
+            text
+        );
     }
 
     #[test]

@@ -564,6 +564,14 @@ function demoMoney(): Money {
   for a call. `|>` binds as tightly as `.field`: `lines |> count() > 0`
   compares the count, and `(a + b) |> f()` needs its parentheses. A long
   chain goes on over lines that each start with `|>`.
+- A parameter can take a function: `keep: function(Item): Bool`. Call it
+  in the body like any function, `keep(item)`. At the call give a
+  lambda, `lines |> where(lambda line => line.quantity > 0)` (several
+  names: `lambda total, line => total + line.price`; a type when needed:
+  `lambda n: Int => n + 1`), or the name of a function, `where(isOpen)`.
+  A lambda reads the parameters and lets around it, is only written as
+  an argument, and its names must be new (`E0241`). A function with
+  `requires` is given through a lambda: `lambda n => half(n)`.
 - `var name := expression` is a name that can change; `name :=
   expression` gives it a new value (only a `var`: `E0252`). A `let`
   never changes. `a, b := b, a + b` gives several at once: all the

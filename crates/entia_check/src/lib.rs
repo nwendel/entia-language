@@ -63,6 +63,10 @@ fn checker_with<'a>(library: &'static standard::Library) -> Checker<'a> {
         unusable: HashSet::new(),
         instances: Vec::new(),
         instance_base: 0,
+        given: Vec::new(),
+        run_name: None,
+        checking: None,
+        lambdas: Vec::new(),
         standard: false,
         choices: Choices::new(),
         effects: None,
@@ -337,6 +341,19 @@ struct Checker<'a> {
     /// `instance_base`.
     instances: Vec<functions::Instance>,
     instance_base: usize,
+    /// What the parameters that take a function were given in the use of
+    /// a function that is being typed (SPEC.md §7.39.5).
+    given: Vec<functions::Given>,
+    /// The name in the run form of the function being typed: its lambdas
+    /// are named after it (SPEC.md §7.39.5).
+    run_name: Option<String>,
+    /// The function being checked, by the name a call uses: its lambdas
+    /// must not call it (SPEC.md §7.39.7).
+    checking: Option<String>,
+    /// The lambdas made so far (SPEC.md §7.39.5): the run-form name of
+    /// what each is written in, its file and place, and its index in the
+    /// run form.
+    lambdas: Vec<(String, String, Span, usize)>,
     /// The files are those of the standard library (SPEC.md §7.21):
     /// `intrinsic`, `=` and `<>`, and generic operators are
     /// theirs to declare.
@@ -1344,6 +1361,20 @@ impl<'a> Checker<'a> {
 
     fn type_ref(&mut self, path: &str, ty: &TypeRef) {
         let name = &ty.name;
+        // `function(Item): Bool` is the type of a function's parameter
+        // only (SPEC.md §7.39.1); there it is not checked here.
+        if name.text == "function" {
+            self.report(
+                Diagnostic::new(
+                    Code::NotYetSupported,
+                    path,
+                    name.span,
+                    "a function type is only the type of a parameter of a function",
+                )
+                .with_found("function type"),
+            );
+            return;
+        }
         let arity = self
             .library
             .types()

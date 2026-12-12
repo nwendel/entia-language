@@ -1,0 +1,3 @@
+function isBig(n: Int): Bool {
+    return n > 100
+}

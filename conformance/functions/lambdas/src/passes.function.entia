@@ -1,0 +1,4 @@
+function passes(): Int {
+    let step := 5
+    return passesOn(1, lambda n => n * step)
+}

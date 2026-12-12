@@ -1,0 +1,3 @@
+function changes(): Bool {
+    return 4 |> turn(lambda n: Int => n + 1) |> turn(lambda n => n > 4)
+}

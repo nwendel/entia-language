@@ -1,0 +1,3 @@
+function broken(): Int {
+    return twice(30, lambda n => half(n))
+}

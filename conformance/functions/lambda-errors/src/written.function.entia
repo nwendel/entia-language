@@ -1,0 +1,3 @@
+function written(): Int {
+    return twice(1, lambda n: Bool => 1)
+}

@@ -84,6 +84,7 @@ impl<'a> Checker<'a> {
             known: HashSet::new(),
             cases: HashMap::new(),
             fields: Some(aggregate),
+            functions: Vec::new(),
         };
         self.sites.clear();
         self.refine_sites.clear();

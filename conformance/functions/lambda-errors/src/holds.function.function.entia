@@ -1,0 +1,4 @@
+function holds(change: function(Int): Int): function(Int): Int {
+    let kept: function(Int): Int := change
+    return change
+}

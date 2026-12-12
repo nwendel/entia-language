@@ -1,0 +1,3 @@
+function result(): Int {
+    return twice(1, lambda n => n > 1)
+}

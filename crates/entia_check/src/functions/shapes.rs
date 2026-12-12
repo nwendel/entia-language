@@ -872,6 +872,7 @@ impl<'a> Checker<'a> {
             known: Default::default(),
             cases: Default::default(),
             fields: None,
+            functions: Vec::new(),
         };
         self.sites.clear();
         self.refine_sites.clear();

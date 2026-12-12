@@ -115,6 +115,9 @@ pub enum TokenKind {
     Pipe,
     /// `|>`, which chains a call (SPEC.md §7.38).
     PipeArrow,
+    /// `=>`, between the names of a lambda and its expression (SPEC.md
+    /// §7.39).
+    FatArrow,
     Arrow,
     EqualEqual,
     Equals,
@@ -274,6 +277,11 @@ impl Lexer<'_> {
                 self.bump();
                 self.bump();
                 TokenKind::ColonEquals
+            }
+            '=' if self.peek(1) == Some('>') => {
+                self.bump();
+                self.bump();
+                TokenKind::FatArrow
             }
             '=' if self.peek(1) == Some('=') => {
                 self.bump();

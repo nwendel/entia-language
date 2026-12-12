@@ -1,0 +1,6 @@
+function again(n: Int): Int {
+    if n > 10 {
+        return n
+    }
+    return twice(n, lambda m => again(m + 1))
+}

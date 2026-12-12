@@ -1,0 +1,11 @@
+{
+  "milestone": "L1",
+  "spec": [
+    "7.39.6"
+  ],
+  "description": "A lambda is proved as a function of its own: a rule of what it calls must hold for every argument it can get.",
+  "verdict": "rejected",
+  "diagnostics": [
+    { "code": "E0310", "file": "broken.function.entia", "line": 2, "column": 34 }
+  ]
+}

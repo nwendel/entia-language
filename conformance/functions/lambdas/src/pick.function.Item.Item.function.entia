@@ -1,0 +1,6 @@
+function pick<Item: Type>(first: Item, second: Item, better: function(Item, Item): Bool): Item {
+    if better(first, second) {
+        return first
+    }
+    return second
+}

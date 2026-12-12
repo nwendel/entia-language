@@ -252,8 +252,8 @@ scope audit requires where match return using may`.
   starts a name inside the text, `{name}` (§7.30.1); any other `{` is
   `E0006 invalid-name-in-text`.
 
-2.6 **Punctuation**: `{ } ( ) [ ] < > , : := . | |> -> == = <> <= >= + - *`.
-`:=` is one token (§3.5), and so are `|>` (§7.38), `->`, `==`, `<>`, `<=` and `>=`: the
+2.6 **Punctuation**: `{ } ( ) [ ] < > , : := . | |> => -> == = <> <= >= + - *`.
+`:=` is one token (§3.5), and so are `|>` (§7.38), `=>` (§7.39.2), `->`, `==`, `<>`, `<=` and `>=`: the
 longest one that fits is taken. `=`, `<>`, `<`, `<=`, `>`, `>=`, `+`, `-`
 and `*` are the operators of expressions (§7.17.3); `==` is not used by
 the grammar and gets a `fix` to `=` there.
@@ -321,7 +321,9 @@ aggregate_decl   = "aggregate" UpperName "{" { aggregate_member NL } "}" ;
 aggregate_member = field | invariants ;
 
 field         = [ "identity" ] lowerName ":" type ;  (* A1: marker in front; `identity`: §7.14.1 *)
-type          = UpperName [ "<" type { "," type } ">" ] ;
+type          = UpperName [ "<" type { "," type } ">" ]
+              | "function" "(" [ type { "," type } ] ")" ":" type ;   (* L1, §7.39.1: of a function's parameter *)
+lambda_name   = lowerName [ ":" type ] ;
 
 state_decl    = "state" UpperName "{" { state_case NL } transitions NL "}" ;   (* own file: A2, §7.1 *)
 transitions   = "transitions" "{" { state_set "to" UpperName NL } "}" ;      (* A2, §7.1.1 *)
@@ -415,6 +417,7 @@ postfix       = primary { "." lowerName
                         | "with" "{" { lowerName ":=" expression NL } "}"
                         | "|>" lowerName "(" [ expression { "," expression } [ "," ] ] ")" } ; (* P1, §7.38 *)
 primary       = Integer | Decimal | String | "true" | "false"
+              | "lambda" [ lambda_name { "," lambda_name } ] "=>" expression  (* L1, §7.39.2 *)
               | lowerName [ "(" [ expression { "," expression } [ "," ] ] ")" ]
               | UpperName "{" { lowerName ":=" expression NL } "}"
               | operation_call                                  (* U1, §7.26.4 *)
@@ -4450,6 +4453,130 @@ return lines
     |> sum(lambda line => line.price)
 ```
 (The `lambda` of this example comes with the next milestone.)
+
+7.39 **Lambdas and parameters that take a function (decided 2026-12-12,
+L1).** A function may take a function: a parameter whose type is written
+like the header of a function, `keep: function(Item): Bool` (Niklas,
+2026-12-12: "like a function header"). What is given for it is a
+**lambda**, a small function written where it is used, `lambda line =>
+line.quantity > 0` (Niklas, 2026-12-12: the word `lambda`, the names
+without parentheses, `=>`; "lambda it is"), or the name of a function.
+
+```
+function twice<Item: Type>(start: Item, step: function(Item): Item): Item {
+    return step(step(start))
+}
+
+function demo(by: Int): Int {
+    return 1 |> twice(lambda n => n + by) |> twice(double)
+}
+```
+
+7.39.1 **A parameter that takes a function.** The type `function(Types):
+Type` is written with the word `function`, the types of the parameters
+between `(` and `)` with `,` between them (none: `function(): Int`), `:`
+and the type of the result. It is the type of a parameter of a function
+(§7.17.1) and nothing else: as the type of a field, a `let`, a result, a
+parameter of an operator, a command, an action or a constructor, or
+inside `List< >`, `Option< >` or another function type, it is `E0900`,
+construct `function type`, at the word `function`. Its types follow
+§5.2 and may be type parameters of the function (§7.22.2); a type
+parameter that is only in the result of a function type counts as being
+in the type of a parameter (`E0258`), since a lambda says what it stands
+for (§7.39.4). In the name of the file (§1.3.1) such a parameter is the
+word `function`: `where.function.List.function.entia`. Two functions of
+one name (§7.24.5) are not told apart by what their function parameters
+take.
+
+In the body, and in `requires`, the parameter is used in two ways only:
+it is called, `keep(item)`, as a function with those parameters and that
+result (`E0230`, `E0226`), or given as it is where another function
+takes a function of the same type. Any other use (`let f := keep`,
+`keep = keep`, returning it) is `E0226`. A call `name(...)` names the
+parameter when there is one of that name.
+
+7.39.2 **A lambda** is written `lambda`, its names with `,` between
+them, `=>` and one expression: `lambda line => line.price`, `lambda
+total, line => total + line.price`, without names `lambda => 0`. A name
+may be followed by `:` and its type, `lambda order: Order => order.total`.
+`lambda` is a word only in front of a name or `=>` (it is not reserved),
+and `=>` is one token. The expression goes as far as it can: to the `,`
+that ends the argument, or the `)`.
+
+A lambda is written only as an argument for a parameter that takes a
+function: anywhere else it is `E0900`, construct `lambda outside an
+argument`, at the word `lambda`. It has as many names as the function
+type has parameters (`E0230`, at `=>`), each name has the type of its
+parameter, and a type that is written must be that type (`E0226`). The
+names are lets of the expression: they are distinct from each other and
+from the parameters and lets in scope (`E0241`). The expression has the
+type of the result (§7.17.5), and reads its own names and the
+parameters and lets of the function it is written in, as they are when
+the call is made (a `var` with the value it then has).
+
+7.39.3 **A function by its name.** Where a parameter takes a function,
+the name of a function of the program is given as it is, without `( )`:
+`lines |> where(isOpen)`. The function has no type parameters and no
+parameters that take a function (`E0900`, construct `generic function as
+an argument`), and its parameters and result are the types asked
+(`E0226`, at the name); of several functions of that name (§7.24.5) the
+one with those parameters is meant. A parameter or let of that name is
+meant first (`E0226`: it is a value). A function that states `requires`
+is given through a lambda, `lambda n => half(n)`, so that its rules are
+proved in the program's own text (`E0900`, construct `function with
+requires as an argument`); so is a function of the standard library
+(`E0900`, construct `standard function as an argument`).
+
+7.39.4 **Type parameters.** In a call of a generic function (§7.22.4),
+the arguments that are not functions say first what the type parameters
+stand for. Then each function argument, in order: the types of a
+lambda's names must be known by then, from the arguments before it or
+from the types written at its names (`E0249`, as §7.22.4, when a type
+parameter is not), and the type of its expression says
+what a type parameter in the result of the function type stands for.
+So in `lines |> select(lambda line => line.price)` the result is a
+list of what `line.price` is.
+
+7.39.5 **In the run form** there are no functions as values. A function
+with a parameter that takes a function is not in the run form itself,
+as a generic function is not (§7.22.5): for each use there is one
+function, named with what was given (`twice<Int>(demo.lambda1)`,
+`twice<Int>(double)`), in which a call of the parameter is a call of
+what was given. A lambda is a function of the run form, named after the
+function it is written in and numbered in the order of the text, a
+lambda inside another before it (`demo.lambda1`; in a use of a generic
+function `pick<Int>.lambda1`); its parameters are its names and then
+each parameter and let of that function that its expression reads,
+which every call passes on (in the use, parameters named
+`step.by`). A lambda may call or give on a parameter of that function
+that takes a function. Core, the code generator and the reference
+executor see only functions and calls. **[Lean: nothing new reaches
+Core]**
+
+7.39.6 **Proofs.** What §7.19 proves is proved for each function of
+§7.39.5, as for a type parameter limited by a shape (§7.24.3). The
+expression of a lambda is proved as the body of its function: what it
+builds and calls must hold for every value of its names and of what it
+reads, knowing their types only, not what the function it is written in
+knows at the call. A diagnostic of such a proof is at the lambda. A
+call of a function that was given a lambda is read with that lambda:
+what `twice(start, lambda n => n + start)` gives is known to the
+proofs of the function it is written in.
+
+7.39.7 **Ending.** Evaluation still always ends (§7.17.6). A call in the
+expression of a lambda, and a function given by its name, count as
+calls made by the function they are written in for the cycles of
+§7.17.4 (`E0248`), and that function itself must not be called or
+named there: a function is not called again through a function it
+gives (`E0248`, at the function). A function that calls itself gives its function
+parameters on unchanged (`E0900`, construct `call of itself with
+another function`), so that its uses are finitely many and §7.19.6
+proves that it ends.
+
+7.39.8 **Not yet.** A function kept in a `let`, a field or a list, or
+returned; a lambda with statements; a generic function, or one that
+itself takes a function, given by its name; a lambda in an action that
+reads a field of the aggregate by its name alone (§7.12.11).
 
 ## 8. Formatting
 

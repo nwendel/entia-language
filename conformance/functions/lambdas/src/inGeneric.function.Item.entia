@@ -1,0 +1,3 @@
+function inGeneric<Item: Type>(item: Item): Item {
+    return turn(item, lambda same => same)
+}

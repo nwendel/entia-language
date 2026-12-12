@@ -1,0 +1,6 @@
+function reads(): Int {
+    let step := 10
+    var total := 1
+    total := total + 1
+    return twice(total, lambda n => n * step + total)
+}

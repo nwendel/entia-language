@@ -1,0 +1,3 @@
+function gives(change: function(Int): Int): Int {
+    return change
+}

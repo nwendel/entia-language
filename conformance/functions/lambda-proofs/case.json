@@ -1,0 +1,12 @@
+{
+  "milestone": "L1",
+  "spec": [
+    "7.39.6"
+  ],
+  "description": "The proofs read a use of a function with what it was given: the result of `twice` with this lambda is proved positive.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    { "command": "proves", "trace": false, "output": { "function": "proves", "result": "ok", "value": 12 } }
+  ]
+}

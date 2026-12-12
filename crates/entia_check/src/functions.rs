@@ -33,13 +33,42 @@ struct Signature {
     shapes: Vec<Option<String>>,
 }
 
-/// A generic function as one use needs it (SPEC.md §7.22.5).
+/// A generic function, or one with a parameter that takes a function,
+/// as one use needs it (SPEC.md §7.22.5, §7.39.5).
 #[derive(Debug, Clone)]
 pub(crate) struct Instance {
     generic: String,
     types: Vec<Ty>,
-    /// `pick<Int>`.
+    /// What each parameter that takes a function was given, in order.
+    given: Vec<Given>,
+    /// `pick<Int>`, `twice<Int>(demo.lambda1)`.
     name: String,
+    /// A lambda (SPEC.md §7.39.5): the function it is, made where it is
+    /// written.
+    made: Option<Box<RunFunction>>,
+}
+
+/// What a parameter that takes a function was given in one use (SPEC.md
+/// §7.39.5): a function of the run form, and what every call of it gets
+/// after its own arguments (what a lambda reads of the function it is
+/// written in), by name and type.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Given {
+    function: usize,
+    /// `demo.lambda1`, `double`.
+    name: String,
+    captures: Vec<(String, Ty)>,
+}
+
+/// A parameter that takes a function, in a scope (SPEC.md §7.39.1).
+#[derive(Debug, Clone)]
+struct FunctionParameter<'s> {
+    name: &'s str,
+    params: Vec<Ty>,
+    result: Ty,
+    /// In a use: what was given, and the parameters of the scope that
+    /// hold what its calls get after their own arguments.
+    given: Option<(Given, Vec<usize>)>,
 }
 
 /// What the type parameters of `pattern` stand for when `found` is given
@@ -65,6 +94,18 @@ fn bind(
         (Ty::List(pattern), Ty::List(found)) | (Ty::Option(pattern), Ty::Option(found)) => {
             bind(pattern, found, type_parameters, bound)
         }
+        (
+            Ty::Function { params, result },
+            Ty::Function {
+                params: found_params,
+                result: found_result,
+            },
+        ) => {
+            for (pattern, found) in params.iter().zip(found_params) {
+                bind(pattern, found, type_parameters, bound)?;
+            }
+            bind(result, found_result, type_parameters, bound)
+        }
         _ => Ok(()),
     }
 }
@@ -75,7 +116,73 @@ fn stands_for(ty: &Ty, bound: &HashMap<String, Ty>) -> Ty {
         Ty::ValueRef(name) => bound.get(name).cloned().unwrap_or_else(|| ty.clone()),
         Ty::List(inner) => Ty::List(Box::new(stands_for(inner, bound))),
         Ty::Option(inner) => Ty::Option(Box::new(stands_for(inner, bound))),
+        Ty::Function { params, result } => Ty::Function {
+            params: params.iter().map(|p| stands_for(p, bound)).collect(),
+            result: Box::new(stands_for(result, bound)),
+        },
         _ => ty.clone(),
+    }
+}
+
+/// Whether every type parameter in `pattern` has what it stands for.
+fn all_bound(
+    pattern: &Ty,
+    type_parameters: &[(String, bool)],
+    bound: &HashMap<String, Ty>,
+) -> bool {
+    match pattern {
+        Ty::ValueRef(name) => {
+            !type_parameters.iter().any(|(n, _)| n == name) || bound.contains_key(name)
+        }
+        Ty::List(inner) | Ty::Option(inner) => all_bound(inner, type_parameters, bound),
+        Ty::Function { params, result } => {
+            params.iter().all(|p| all_bound(p, type_parameters, bound))
+                && all_bound(result, type_parameters, bound)
+        }
+        _ => true,
+    }
+}
+
+/// The names an expression reads and the functions it calls, by name, in
+/// the order they are written; the names of its own lambdas included.
+fn names_read<'e>(e: &'e ValueExpr, out: &mut Vec<&'e str>) {
+    match &e.kind {
+        ValueExprKind::Name(name) => out.push(name),
+        ValueExprKind::Template(parts) | ValueExprKind::List(parts) => {
+            parts.iter().for_each(|p| names_read(p, out))
+        }
+        ValueExprKind::Call { name, args, .. } => {
+            out.push(&name.text);
+            args.iter().for_each(|a| names_read(a, out));
+        }
+        ValueExprKind::Operation { args, .. } => args.iter().for_each(|a| names_read(a, out)),
+        ValueExprKind::ActionCall { target, args, .. } => {
+            out.push(&target.text);
+            args.iter().for_each(|a| names_read(a, out));
+        }
+        ValueExprKind::Record { fields, .. } => fields.iter().for_each(|(_, v)| names_read(v, out)),
+        ValueExprKind::With { base, fields } => {
+            names_read(base, out);
+            fields.iter().for_each(|(_, v)| names_read(v, out));
+        }
+        ValueExprKind::Field { of, .. }
+        | ValueExprKind::Unary { of, .. }
+        | ValueExprKind::Group(of)
+        | ValueExprKind::IsNone(of) => names_read(of, out),
+        ValueExprKind::Lambda { body, .. } => names_read(body, out),
+        ValueExprKind::Binary { left, right, .. } => {
+            names_read(left, out);
+            names_read(right, out);
+        }
+        ValueExprKind::Else { of, otherwise } => {
+            names_read(of, out);
+            names_read(otherwise, out);
+        }
+        ValueExprKind::Integer(_)
+        | ValueExprKind::Decimal(_)
+        | ValueExprKind::String(_)
+        | ValueExprKind::Bool(_)
+        | ValueExprKind::None => {}
     }
 }
 
@@ -294,6 +401,7 @@ impl Typed {
 }
 
 /// The names an expression of one function can use.
+#[derive(Clone)]
 struct Scope<'s> {
     path: &'s str,
     /// What a name can be here, for the message of an unknown one.
@@ -313,6 +421,9 @@ struct Scope<'s> {
     /// step, are read by their names alone, from parameter 0 (SPEC.md
     /// §7.12.11).
     fields: Option<&'s str>,
+    /// The parameters that take a function (SPEC.md §7.39.1); they are not
+    /// among `params`.
+    functions: Vec<FunctionParameter<'s>>,
 }
 
 impl Scope<'_> {
@@ -324,6 +435,15 @@ impl Scope<'_> {
         }
         let k = self.params.iter().position(|(n, _)| *n == name)?;
         Some((Place::Param(k), self.params[k].1.clone()))
+    }
+
+    /// The parameter that takes a function and has this name, unless a
+    /// let hides it.
+    fn function(&self, name: &str) -> Option<&FunctionParameter<'_>> {
+        if self.lets.iter().any(|(n, _)| *n == name) {
+            return None;
+        }
+        self.functions.iter().find(|f| f.name == name)
     }
 }
 
@@ -375,6 +495,11 @@ pub(crate) fn ty_text(ty: &Ty) -> String {
         Ty::Choice(name) => name.clone(),
         Ty::Identity { entity, .. } => format!("Identity<{entity}>"),
         Ty::Unidentified(name) => format!("Unidentified<{name}>"),
+        Ty::Function { params, result } => format!(
+            "function({}): {}",
+            params.iter().map(ty_text).collect::<Vec<_>>().join(", "),
+            ty_text(result)
+        ),
     }
 }
 
@@ -572,6 +697,9 @@ fn calls<'e>(e: &'e ValueExpr, out: &mut Vec<&'e str>) {
             calls(of, out);
             calls(otherwise, out);
         }
+        // What a lambda calls, the function it is written in calls
+        // (SPEC.md §7.39.7).
+        ValueExprKind::Lambda { body, .. } => calls(body, out),
         _ => {}
     }
 }
@@ -589,6 +717,21 @@ impl<'a> Checker<'a> {
             return plain(ty.clone());
         }
         match t.name.text.as_str() {
+            // `function(Item): Bool` (SPEC.md §7.39.1): the last argument
+            // is the result.
+            "function" => {
+                let mut types = t
+                    .args
+                    .as_deref()?
+                    .iter()
+                    .map(|a| self.resolve(a))
+                    .collect::<Option<Vec<Ty>>>()?;
+                let result = Box::new(types.pop()?);
+                Some(Ty::Function {
+                    params: types,
+                    result,
+                })
+            }
             // `Identity<OrderLine>` is a type of its own over the type of
             // the entity's `identity` field (SPEC.md §7.14.9).
             "Identity"
@@ -1109,12 +1252,16 @@ impl<'a> Checker<'a> {
             .iter()
             .filter_map(|f| Some((f.path, f.syntax.function.as_ref()?)))
             .partition(|(_, function): &(&'a str, &'a Function)| {
+                // One with a parameter that takes a function is typed for
+                // each use, as a generic one is (SPEC.md §7.39.5).
                 function.type_parameters.is_empty()
+                    && !function.params.iter().any(|p| p.ty.name.text == "function")
             });
         let plain = declared.len();
         declared.extend(with_type_parameters);
         self.instance_base = plain;
         self.instances.clear();
+        self.lambdas.clear();
         self.unusable.clear();
         let mut signatures: HashMap<&'a str, Signature> = HashMap::new();
         let mut operators: Vec<Operator<'a>> = Vec::new();
@@ -1250,6 +1397,17 @@ impl<'a> Checker<'a> {
                 if !entered {
                     continue;
                 }
+                // `function(Item): Bool`, the type of a parameter (SPEC.md
+                // §7.39.1): its types are checked, one by one.
+                if is_param && ty.name.text == "function" && function.operator.is_none() {
+                    for inner in ty.args.iter().flatten() {
+                        self.type_ref(path, inner);
+                        if inner.name.text != "function" {
+                            self.line_type_use(path, inner, false, false, true);
+                        }
+                    }
+                    continue;
+                }
                 self.type_ref(path, ty);
                 self.line_type_use(path, ty, false, false, true);
             }
@@ -1303,8 +1461,7 @@ impl<'a> Checker<'a> {
             if entered {
                 self.leave_type_parameters(function);
             }
-            if !function.type_parameters.is_empty() && (!entered || self.out.len() != before_header)
-            {
+            if index >= plain && (!entered || self.out.len() != before_header) {
                 self.unusable.insert(function.name.text.clone());
             }
         }
@@ -1349,13 +1506,20 @@ impl<'a> Checker<'a> {
             self.leave_type_parameters(function);
             if self.out.len() != before {
                 self.unusable.insert(name.clone());
-            } else if !shapes::limited(&signatures[name.as_str()]) {
+            } else if !shapes::limited(&signatures[name.as_str()])
+                && !function.params.iter().any(|p| p.ty.name.text == "function")
+                && !function.type_parameters.is_empty()
+            {
                 // Proved for every type: a `String` is as unknown to the
                 // proofs as any type, so the use with `String` stands
                 // for them all (SPEC.md §7.22.6). A `String` need not fit
                 // a shape: such a function is proved for each use
                 // (§7.24.3).
-                self.instance(name, vec![Ty::String; function.type_parameters.len()]);
+                self.instance(
+                    name,
+                    vec![Ty::String; function.type_parameters.len()],
+                    Vec::new(),
+                );
             }
         }
 
@@ -1410,6 +1574,11 @@ impl<'a> Checker<'a> {
         let mut next = 0;
         while let Some(instance) = self.instances.get(next).cloned() {
             next += 1;
+            // A lambda was made where it is written (SPEC.md §7.39.5).
+            if let Some(made) = instance.made {
+                out.push(*made);
+                continue;
+            }
             let Some((path, function)) = declared[plain..]
                 .iter()
                 .find(|(_, f)| f.name.text == instance.generic)
@@ -1437,7 +1606,10 @@ impl<'a> Checker<'a> {
                 .map(|s| s.name.text.clone())
                 .zip(instance.types.iter().cloned())
                 .collect();
+            self.given = instance.given.clone();
+            self.run_name = Some(instance.name.clone());
             let typed = self.function(path, function, &cx);
+            self.given.clear();
             self.type_parameters.clear();
             if let Some(mut typed) = typed {
                 typed.name = instance.name;
@@ -1571,18 +1743,33 @@ impl<'a> Checker<'a> {
     }
 
     /// The index in the run form of `generic` for these types.
-    fn instance(&mut self, generic: &str, types: Vec<Ty>) -> usize {
-        let name = format!(
-            "{generic}<{}>",
-            types.iter().map(ty_text).collect::<Vec<_>>().join(", ")
-        );
+    fn instance(&mut self, generic: &str, types: Vec<Ty>, given: Vec<Given>) -> usize {
+        let mut name = generic.to_string();
+        if !types.is_empty() {
+            name.push_str(&format!(
+                "<{}>",
+                types.iter().map(ty_text).collect::<Vec<_>>().join(", ")
+            ));
+        }
+        if !given.is_empty() {
+            name.push_str(&format!(
+                "({})",
+                given
+                    .iter()
+                    .map(|g| g.name.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ));
+        }
         let index = match self.instances.iter().position(|i| i.name == name) {
             Some(index) => index,
             None => {
                 self.instances.push(Instance {
                     generic: generic.to_string(),
                     types,
+                    given,
                     name,
+                    made: None,
                 });
                 self.instances.len() - 1
             }
@@ -1632,6 +1819,80 @@ impl<'a> Checker<'a> {
                 }
             }
         }
+        // Then the functions given, in order (SPEC.md §7.39.4): what a
+        // lambda gives back says what the result of its parameter is.
+        for (arg, param) in args.iter().zip(&signature.params) {
+            let Some(Ty::Function { params, result }) = param else {
+                continue;
+            };
+            let mut tried = bound.clone();
+            let found = match &arg.ungrouped().kind {
+                ValueExprKind::Lambda {
+                    params: names,
+                    body,
+                    ..
+                } if names.len() == params.len() => {
+                    for ((_, written), pattern) in names.iter().zip(params) {
+                        if let Some(found) = written.as_ref().and_then(|t| self.resolve(t)) {
+                            let mut with = tried.clone();
+                            if bind(pattern, &found, &signature.type_parameters, &mut with).is_ok()
+                            {
+                                tried = with;
+                            }
+                        }
+                    }
+                    if !params
+                        .iter()
+                        .all(|p| all_bound(p, &signature.type_parameters, &tried))
+                    {
+                        bound = tried;
+                        continue;
+                    }
+                    let mut inner: Scope<'_> = scope.clone();
+                    for ((name, _), pattern) in names.iter().zip(params) {
+                        inner
+                            .lets
+                            .push((name.text.as_str(), Some(stands_for(pattern, &tried))));
+                    }
+                    self.peek(cx, &inner, body)
+                        .or_else(|| self.guess(cx, &inner, body))
+                        .map(|found| (result.as_ref().clone(), found))
+                }
+                ValueExprKind::Name(name) if scope.named(name).is_none() => match scope
+                    .function(name)
+                {
+                    Some(parameter) => Some(Ty::Function {
+                        params: parameter.params.clone(),
+                        result: Box::new(parameter.result.clone()),
+                    }),
+                    None => cx
+                        .signatures
+                        .get(name.as_str())
+                        .filter(|s| s.type_parameters.is_empty())
+                        .and_then(|s| {
+                            Some(Ty::Function {
+                                params: s.params.iter().cloned().collect::<Option<Vec<Ty>>>()?,
+                                result: Box::new(s.result.clone()?),
+                            })
+                        }),
+                }
+                .map(|found| {
+                    (
+                        Ty::Function {
+                            params: params.clone(),
+                            result: result.clone(),
+                        },
+                        found,
+                    )
+                }),
+                _ => None,
+            };
+            if let Some((pattern, found)) = found
+                && bind(&pattern, &found, &signature.type_parameters, &mut tried).is_ok()
+            {
+                bound = tried;
+            }
+        }
         bound
     }
 
@@ -1645,6 +1906,36 @@ impl<'a> Checker<'a> {
         args: &[ValueExpr],
         signature: &Signature,
     ) -> Typed {
+        // A function of the standard library is given through a lambda
+        // (SPEC.md §7.39.3).
+        for (arg, param) in args.iter().zip(&signature.params) {
+            if let (Some(Ty::Function { .. }), ValueExprKind::Name(given)) =
+                (param, &arg.ungrouped().kind)
+                && scope.named(given).is_none()
+                && scope.function(given).is_none()
+                && !cx.overloads.contains_key(given.as_str())
+                && self.library.is_function(given)
+            {
+                self.report(
+                    Diagnostic::new(
+                        Code::NotYetSupported,
+                        scope.path,
+                        arg.span,
+                        format!(
+                            "`{given}` of the standard library is not given by name yet: write \
+                             a lambda that calls it"
+                        ),
+                    )
+                    .with_found("standard function as an argument"),
+                );
+                for (arg, param) in args.iter().zip(&signature.params) {
+                    if !matches!(param, Some(Ty::Function { .. })) {
+                        self.infer(cx, scope, arg, true);
+                    }
+                }
+                return Typed::failed();
+            }
+        }
         let bound = self.peek_type_parameters(cx, scope, signature, args);
         // Two arguments that give one type parameter two types.
         for (arg, param) in args.iter().zip(&signature.params) {
@@ -1675,8 +1966,10 @@ impl<'a> Checker<'a> {
             .collect();
         if !missing.is_empty() {
             let before = self.out.len();
-            for arg in args {
-                self.infer(cx, scope, arg, false);
+            for (arg, param) in args.iter().zip(&signature.params) {
+                if !matches!(param, Some(Ty::Function { .. })) {
+                    self.infer(cx, scope, arg, false);
+                }
             }
             if self.out.len() == before && !self.unusable.contains(&name.text) {
                 self.report(
@@ -1769,14 +2062,46 @@ impl<'a> Checker<'a> {
                 return Typed::failed();
             }
         }
-        let typed: Vec<Typed> = args
-            .iter()
-            .zip(&signature.params)
-            .map(|(arg, param)| {
-                let param = param.as_ref().map(|p| stands_for(p, &bound));
-                self.expr(cx, scope, arg, Self::expect_of(&param))
-            })
-            .collect();
+        // A function is given to a parameter that takes one (SPEC.md
+        // §7.39): it is not an argument of the run form; what its calls
+        // get after their own arguments comes after the other arguments.
+        let make = self.witnessing.is_none() && !self.unusable.contains(&name.text);
+        let own = self.witnessing.as_deref() == Some(name.text.as_str())
+            || self.checking.as_deref() == Some(name.text.as_str());
+        let mut functions: Vec<Option<(Given, Vec<Expr>)>> = Vec::new();
+        let mut typed: Vec<Typed> = Vec::new();
+        for (arg, param) in args.iter().zip(&signature.params) {
+            let param = param.as_ref().map(|p| stands_for(p, &bound));
+            match &param {
+                Some(Ty::Function { params, result }) => {
+                    // A function calls itself with the functions it was
+                    // given, so that its uses are finitely many.
+                    if own
+                        && !matches!(&arg.ungrouped().kind, ValueExprKind::Name(n)
+                            if scope.named(n).is_none() && scope.function(n).is_some())
+                    {
+                        self.report(
+                            Diagnostic::new(
+                                Code::NotYetSupported,
+                                scope.path,
+                                arg.span,
+                                format!(
+                                    "`{}` calls itself with another function than the one it \
+                                     was given",
+                                    name.text
+                                ),
+                            )
+                            .with_found("call of itself with another function"),
+                        );
+                        functions.push(None);
+                        continue;
+                    }
+                    functions
+                        .push(self.function_argument(cx, scope, name, arg, params, result, make));
+                }
+                _ => typed.push(self.expr(cx, scope, arg, Self::expect_of(&param))),
+            }
+        }
         let result = signature.result.as_ref().map(|r| stands_for(r, &bound));
         let types: Vec<Ty> = signature
             .type_parameters
@@ -1819,12 +2144,416 @@ impl<'a> Checker<'a> {
             };
         }
         let exprs: Option<Vec<Expr>> = typed.into_iter().map(|t| t.expr).collect();
-        let function = exprs.is_some().then(|| self.instance(&name.text, types));
+        let functions: Option<Vec<(Given, Vec<Expr>)>> = functions.into_iter().collect();
+        let (Some(mut exprs), Some(functions)) = (exprs, functions) else {
+            return Typed {
+                ty: result,
+                expr: None,
+            };
+        };
+        let mut given = Vec::new();
+        for (function, captured) in functions {
+            given.push(function);
+            exprs.extend(captured);
+        }
+        let function = self.instance(&name.text, types, given);
         Typed {
             ty: result,
-            expr: exprs
-                .zip(function)
-                .map(|(args, function)| self.at(name.span, Expr::Call { function, args })),
+            expr: Some(self.at(
+                name.span,
+                Expr::Call {
+                    function,
+                    args: exprs,
+                },
+            )),
+        }
+    }
+
+    /// What is given to a parameter that takes a function of these types
+    /// (SPEC.md §7.39.2, §7.39.3): a lambda, the name of a function, or
+    /// a parameter of this function that takes a function. With it, what
+    /// its calls get after their own arguments.
+    #[allow(clippy::too_many_arguments)]
+    fn function_argument(
+        &mut self,
+        cx: &Cx<'_, 'a>,
+        scope: &Scope<'_>,
+        callee: &Name,
+        arg: &ValueExpr,
+        params: &[Ty],
+        result: &Ty,
+        make: bool,
+    ) -> Option<(Given, Vec<Expr>)> {
+        let asked = Ty::Function {
+            params: params.to_vec(),
+            result: Box::new(result.clone()),
+        };
+        let expected = format!("`{}`", ty_text(&asked));
+        match &arg.ungrouped().kind {
+            ValueExprKind::Lambda {
+                params: names,
+                arrow,
+                body,
+            } => {
+                if names.len() != params.len() {
+                    self.report(
+                        Diagnostic::new(
+                            Code::ArgumentCount,
+                            scope.path,
+                            *arrow,
+                            format!(
+                                "`{}` asks here for a function of {} argument(s); this lambda \
+                                 names {}",
+                                callee.text,
+                                params.len(),
+                                names.len()
+                            ),
+                        )
+                        .with_expected(params.len().to_string())
+                        .with_found(names.len().to_string()),
+                    );
+                    return None;
+                }
+                let mut ok = true;
+                for (k, ((name, written), ty)) in names.iter().zip(params).enumerate() {
+                    // A name of the lambda is new here, as a `let` is.
+                    let first = names[..k].iter().any(|(n, _)| n.text == name.text)
+                        || scope.named(&name.text).is_some()
+                        || scope.function(&name.text).is_some();
+                    if first {
+                        ok = false;
+                        self.report(
+                            Diagnostic::new(
+                                Code::DuplicateLet,
+                                scope.path,
+                                name.span,
+                                format!(
+                                    "`{}` is already a name here; give the lambda's parameter \
+                                     another name",
+                                    name.text
+                                ),
+                            )
+                            .with_found(name.text.clone()),
+                        );
+                    }
+                    if let Some(written) = written {
+                        self.type_ref(scope.path, written);
+                        if let Some(found) = self.resolve(written)
+                            && found != *ty
+                        {
+                            ok = false;
+                            self.report(
+                                Diagnostic::new(
+                                    Code::TypeMismatch,
+                                    scope.path,
+                                    written.name.span,
+                                    format!(
+                                        "expected `{}`, found `{}`",
+                                        ty_text(ty),
+                                        ty_text(&found)
+                                    ),
+                                )
+                                .with_expected(ty_text(ty))
+                                .with_found(ty_text(&found)),
+                            );
+                        }
+                    }
+                }
+                // What the lambda reads of the function it is written in
+                // (SPEC.md §7.39.5): each name once, in the order read.
+                let mut read = Vec::new();
+                names_read(body, &mut read);
+                let mut captured: Vec<(&str, Ty, Expr)> = Vec::new();
+                // The parameters around it that take a function, which it
+                // calls or passes on.
+                let mut passed: Vec<&FunctionParameter<'_>> = Vec::new();
+                for name in read {
+                    if names.iter().any(|(n, _)| n.text == name)
+                        || captured.iter().any(|(n, ..)| *n == name)
+                    {
+                        continue;
+                    }
+                    if scope.named(name).is_none() {
+                        if let Some(parameter) = scope.function(name)
+                            && !passed.iter().any(|p| p.name == name)
+                        {
+                            passed.push(parameter);
+                        }
+                        continue;
+                    }
+                    let outside = ValueExpr {
+                        kind: ValueExprKind::Name(name.to_string()),
+                        span: body.span,
+                    };
+                    let typed = self.infer(cx, scope, &outside, true);
+                    match (typed.ty, typed.expr) {
+                        (Some(ty), Some(expr)) => captured.push((name, ty, expr)),
+                        _ => ok = false,
+                    }
+                }
+                let mut inner = Scope {
+                    path: scope.path,
+                    names: "a parameter of this lambda, or a parameter or an earlier let of \
+                            what it is written in",
+                    params: names
+                        .iter()
+                        .zip(params)
+                        .map(|((n, _), ty)| (n.text.as_str(), Some(ty.clone())))
+                        .collect(),
+                    lets: Vec::new(),
+                    vars: HashSet::new(),
+                    known: HashSet::new(),
+                    cases: HashMap::new(),
+                    fields: None,
+                    functions: Vec::new(),
+                };
+                let mut run_names: Vec<String> =
+                    names.iter().map(|(n, _)| n.text.clone()).collect();
+                let mut captured: Vec<(String, Ty, Expr)> = captured
+                    .into_iter()
+                    .map(|(name, ty, expr)| {
+                        inner.params.push((name, Some(ty.clone())));
+                        run_names.push(name.to_string());
+                        (name.to_string(), ty, expr)
+                    })
+                    .collect();
+                for parameter in passed {
+                    let mut given = None;
+                    if let Some((function, places)) = &parameter.given {
+                        let mut inside = Vec::new();
+                        for (&place, (name, ty)) in places.iter().zip(&function.captures) {
+                            inside.push(inner.params.len());
+                            inner.params.push(("", Some(ty.clone())));
+                            let name = format!("{}.{name}", parameter.name);
+                            run_names.push(name.clone());
+                            captured.push((name, ty.clone(), Expr::Param(place)));
+                        }
+                        given = Some((function.clone(), inside));
+                    }
+                    inner.functions.push(FunctionParameter {
+                        name: parameter.name,
+                        params: parameter.params.clone(),
+                        result: parameter.result.clone(),
+                        given,
+                    });
+                }
+                let sites = std::mem::take(&mut self.sites);
+                let refine_sites = std::mem::take(&mut self.refine_sites);
+                let typed = self.expr(cx, &inner, body, Expect::Type(result));
+                let sites = std::mem::replace(&mut self.sites, sites);
+                let refine_sites = std::mem::replace(&mut self.refine_sites, refine_sites);
+                let expr = typed.expr?;
+                if !ok || !make {
+                    return None;
+                }
+                let run = self
+                    .run_name
+                    .clone()
+                    .unwrap_or_else(|| file_stem(scope.path).to_string());
+                let known = self
+                    .lambdas
+                    .iter()
+                    .find(|(of, path, span, _)| {
+                        *of == run && path == scope.path && *span == arg.span
+                    })
+                    .map(|(.., index)| *index);
+                let index = match known {
+                    Some(index) => index,
+                    None => {
+                        let number = self.lambdas.iter().filter(|(of, ..)| *of == run).count() + 1;
+                        let name = format!("{run}.lambda{number}");
+                        let made = RunFunction {
+                            name: name.clone(),
+                            params: run_names
+                                .into_iter()
+                                .zip(&inner.params)
+                                .map(|(name, (_, ty))| {
+                                    Some(crate::core::Field {
+                                        name,
+                                        ty: ty.as_ref()?.erased(),
+                                    })
+                                })
+                                .collect::<Option<Vec<_>>>()?,
+                            result: result.erased(),
+                            requires: Vec::new(),
+                            path: scope.path.to_string(),
+                            sites,
+                            let_types: Vec::new(),
+                            body: vec![Stmt::Return(expr)],
+                            commits: Vec::new(),
+                            refined: crate::run::Refined {
+                                params: inner
+                                    .params
+                                    .iter()
+                                    .map(|(_, ty)| ty.clone())
+                                    .collect::<Option<Vec<_>>>()?,
+                                result: Some(result.clone()),
+                                lets: Vec::new(),
+                                sites: refine_sites,
+                            },
+                        };
+                        self.instances.push(Instance {
+                            generic: self.checking.clone().unwrap_or_default(),
+                            types: Vec::new(),
+                            given: Vec::new(),
+                            name,
+                            made: Some(Box::new(made)),
+                        });
+                        let index = self.instance_base + self.instances.len() - 1;
+                        self.lambdas
+                            .push((run, scope.path.to_string(), arg.span, index));
+                        index
+                    }
+                };
+                let name = self.instances[index - self.instance_base].name.clone();
+                let (captures, exprs): (Vec<(String, Ty)>, Vec<Expr>) = captured
+                    .into_iter()
+                    .map(|(n, ty, expr)| ((n, ty), expr))
+                    .unzip();
+                Some((
+                    Given {
+                        function: index,
+                        name,
+                        captures,
+                    },
+                    exprs,
+                ))
+            }
+            ValueExprKind::Name(name) => {
+                if let Some((_, ty)) = scope.named(name) {
+                    let found = match ty {
+                        Some(ty) => format!("`{}`", ty_text(&ty)),
+                        None => "a value".to_string(),
+                    };
+                    self.type_mismatch(scope, arg, &expected, &found);
+                    return None;
+                }
+                // A parameter of this function that takes a function is
+                // passed on.
+                if let Some(parameter) = scope.function(name) {
+                    let found = Ty::Function {
+                        params: parameter.params.clone(),
+                        result: Box::new(parameter.result.clone()),
+                    };
+                    if found != asked {
+                        self.type_mismatch(
+                            scope,
+                            arg,
+                            &expected,
+                            &format!("`{}`", ty_text(&found)),
+                        );
+                        return None;
+                    }
+                    let (given, places) = parameter.given.clone()?;
+                    return Some((given, places.into_iter().map(Expr::Param).collect()));
+                }
+                // A function of the program, by its name (SPEC.md
+                // §7.39.3): of several, the one for these types.
+                let key = match Self::is_overloaded(cx, name) {
+                    true => self.overload(cx, name, params),
+                    false => cx.signatures.get_key_value(name.as_str()).map(|(k, _)| *k),
+                };
+                let Some(signature) = key.and_then(|k| cx.signatures.get(k)) else {
+                    if !cx.broken.contains(name.as_str()) {
+                        let as_name = Name {
+                            text: name.clone(),
+                            span: arg.span,
+                        };
+                        self.report(
+                            Diagnostic::new(
+                                Code::UnknownFunction,
+                                scope.path,
+                                arg.span,
+                                format!(
+                                    "the program has no function `{name}` to give here; {expected} \
+                                     is asked for"
+                                ),
+                            )
+                            .with_expected("a function")
+                            .with_found(name.clone())
+                            .with_fix(suggestion(
+                                &as_name,
+                                cx.signatures.keys().copied().filter(|k| !k.contains('.')),
+                            )),
+                        );
+                    }
+                    return None;
+                };
+                let key = key?;
+                self.chose(scope.path, arg.span, name, key);
+                if !signature.type_parameters.is_empty()
+                    || signature
+                        .params
+                        .iter()
+                        .any(|p| matches!(p, Some(Ty::Function { .. })))
+                {
+                    self.report(
+                        Diagnostic::new(
+                            Code::NotYetSupported,
+                            scope.path,
+                            arg.span,
+                            format!(
+                                "`{name}` has type parameters or takes a function itself; it is \
+                                 not given by name yet: write a lambda that calls it"
+                            ),
+                        )
+                        .with_found("generic function as an argument"),
+                    );
+                    return None;
+                }
+                // Its rules are proved where it is called: in a lambda
+                // that is where the program says so.
+                if cx.requires.contains(key) {
+                    self.report(
+                        Diagnostic::new(
+                            Code::NotYetSupported,
+                            scope.path,
+                            arg.span,
+                            format!(
+                                "`{name}` states `requires`; it is not given by name yet: write \
+                                 a lambda that calls it"
+                            ),
+                        )
+                        .with_found("function with requires as an argument"),
+                    );
+                    return None;
+                }
+                let found = Ty::Function {
+                    params: signature
+                        .params
+                        .iter()
+                        .cloned()
+                        .collect::<Option<Vec<Ty>>>()?,
+                    result: Box::new(signature.result.clone()?),
+                };
+                if found != asked {
+                    self.type_mismatch(scope, arg, &expected, &format!("`{}`", ty_text(&found)));
+                    return None;
+                }
+                make.then(|| {
+                    (
+                        Given {
+                            function: signature.index,
+                            name: key.to_string(),
+                            captures: Vec::new(),
+                        },
+                        Vec::new(),
+                    )
+                })
+            }
+            _ => {
+                let found = match self.infer(cx, scope, arg, true).ty {
+                    Some(ty) => format!("`{}`", ty_text(&ty)),
+                    None => "an expression".to_string(),
+                };
+                self.type_mismatch(
+                    scope,
+                    arg,
+                    &format!("a lambda or the name of a function ({expected})"),
+                    &found,
+                );
+                None
+            }
         }
     }
 
@@ -2098,11 +2827,21 @@ impl<'a> Checker<'a> {
             let mut members: Vec<usize> = component.iter().map(|&i| node[i]).collect();
             members.sort();
             members.dedup();
+            // A cycle through a function that was given (SPEC.md §7.39.7):
+            // a lambda, or a use of a function that takes one.
+            let through_given = component.len() > 1
+                && component.iter().any(|&i| {
+                    i >= plain
+                        && self.instances.get(i - plain).is_some_and(|instance| {
+                            instance.made.is_some() || !instance.given.is_empty()
+                        })
+                });
             if !is_cycle
                 || members.iter().any(|i| cyclic.contains(i))
-                || members.iter().all(|&i| {
-                    declared[i].1.operator.is_none() && !declared[i].1.name.text.contains('.')
-                })
+                || (!through_given
+                    && members.iter().all(|&i| {
+                        declared[i].1.operator.is_none() && !declared[i].1.name.text.contains('.')
+                    }))
             {
                 continue;
             }
@@ -2111,7 +2850,17 @@ impl<'a> Checker<'a> {
                 .iter()
                 .map(|&i| declared_text(declared[i].1))
                 .collect();
-            let message = if members.len() == 1 {
+            let message = if through_given {
+                format!(
+                    "{} {} called again through a function that is given as an argument; a \
+                     function may call itself, but not through others",
+                    names.join(", "),
+                    match names.len() {
+                        1 => "is",
+                        _ => "are",
+                    }
+                )
+            } else if members.len() == 1 {
                 format!(
                     "{} uses itself in its `requires`; it may use itself only in its body",
                     names[0]
@@ -2212,19 +2961,53 @@ impl<'a> Checker<'a> {
         cx: &Cx<'_, 'a>,
     ) -> Option<RunFunction> {
         let no_entity = |ty: Option<Ty>| ty.filter(|t| !mentions_entity(t));
+        // The parameters that take a function are not parameters of the
+        // run form: in a use, what each was given is called by its name,
+        // and what its calls get after their own arguments comes in
+        // parameters after the others (SPEC.md §7.39.5).
+        let given = std::mem::take(&mut self.given);
+        let run_name = self
+            .run_name
+            .take()
+            .unwrap_or_else(|| function.name.text.clone());
+        self.run_name = Some(run_name.clone());
+        self.checking = Some(called_name(&function.name.text).to_string());
+        let mut params: Vec<(&'a str, Option<Ty>)> = Vec::new();
+        let mut param_names: Vec<String> = Vec::new();
+        let mut functions: Vec<FunctionParameter<'a>> = Vec::new();
+        for p in &function.params {
+            match no_entity(self.resolve(&p.ty)) {
+                Some(Ty::Function { params, result }) => functions.push(FunctionParameter {
+                    name: p.name.text.as_str(),
+                    params,
+                    result: *result,
+                    given: None,
+                }),
+                ty => {
+                    params.push((p.name.text.as_str(), ty));
+                    param_names.push(p.name.text.clone());
+                }
+            }
+        }
+        for (parameter, given) in functions.iter_mut().zip(given) {
+            let mut places = Vec::new();
+            for (name, ty) in &given.captures {
+                places.push(params.len());
+                params.push(("", Some(ty.clone())));
+                param_names.push(format!("{}.{name}", parameter.name));
+            }
+            parameter.given = Some((given, places));
+        }
         let mut scope = Scope {
             path,
             names: "a parameter or an earlier let of this function",
-            params: function
-                .params
-                .iter()
-                .map(|p| (p.name.text.as_str(), no_entity(self.resolve(&p.ty))))
-                .collect(),
+            params,
             lets: Vec::new(),
             vars: HashSet::new(),
             known: HashSet::new(),
             cases: HashMap::new(),
             fields: None,
+            functions,
         };
         let result = no_entity(self.resolve(&function.result));
         self.sites.clear();
@@ -2264,6 +3047,8 @@ impl<'a> Checker<'a> {
             result.as_ref(),
             &function.body,
         );
+        self.run_name = None;
+        self.checking = None;
         // The run form has the types without their refinements; the
         // proofs read them with (SPEC.md §7.23.6).
         let let_types = let_types.into_iter().collect::<Option<Vec<_>>>()?;
@@ -2279,13 +3064,12 @@ impl<'a> Checker<'a> {
         };
         Some(RunFunction {
             name: function.name.text.clone(),
-            params: function
-                .params
-                .iter()
+            params: param_names
+                .into_iter()
                 .zip(&scope.params)
-                .map(|(p, (_, ty))| {
+                .map(|(name, (_, ty))| {
                     Some(crate::core::Field {
-                        name: p.name.text.clone(),
+                        name,
                         ty: ty.as_ref()?.erased(),
                     })
                 })
@@ -2470,6 +3254,7 @@ impl<'a> Checker<'a> {
             known: HashSet::new(),
             cases: HashMap::new(),
             fields: None,
+            functions: Vec::new(),
         };
         self.sites.clear();
         self.refine_sites.clear();
@@ -3656,6 +4441,7 @@ impl<'a> Checker<'a> {
                 known: HashSet::new(),
                 cases: HashMap::new(),
                 fields: None,
+                functions: Vec::new(),
             },
             false => Scope {
                 path,
@@ -3670,6 +4456,7 @@ impl<'a> Checker<'a> {
                 known: HashSet::new(),
                 cases: HashMap::new(),
                 fields: None,
+                functions: Vec::new(),
             },
         };
         // A combination keeps the rules of each side with fields, read
@@ -3688,6 +4475,7 @@ impl<'a> Checker<'a> {
                     known: HashSet::new(),
                     cases: HashMap::new(),
                     fields: None,
+                    functions: Vec::new(),
                 };
                 self.sites.clear();
                 self.refine_sites.clear();
@@ -4148,6 +4936,9 @@ impl<'a> Checker<'a> {
                     Ty::Option(inner) if scope.known.contains(&place) => Some(*inner),
                     ty => Some(ty),
                 }
+            }
+            ValueExprKind::Call { name, .. } if scope.function(&name.text).is_some() => {
+                scope.function(&name.text).map(|p| p.result.clone())
             }
             ValueExprKind::Call { name, .. }
                 if name.text == "toInt" && self.library.is_function("toInt") =>
@@ -4866,6 +5657,26 @@ impl<'a> Checker<'a> {
                         Typed::of(Ty::Aggregate(aggregate.to_string()), Some(Expr::Param(0)));
                     return self.aggregate_field(scope, before, aggregate, e, &as_name);
                 }
+                // A parameter that takes a function is called or given on
+                // (SPEC.md §7.39.1).
+                if scope.function(name).is_some() {
+                    if !quiet {
+                        self.report(
+                            Diagnostic::new(
+                                Code::TypeMismatch,
+                                scope.path,
+                                e.span,
+                                format!(
+                                    "`{name}` takes a function: call it (`{name}(...)`) or give \
+                                     it to a parameter that takes a function; it is not a value"
+                                ),
+                            )
+                            .with_expected("a value")
+                            .with_found(name.clone()),
+                        );
+                    }
+                    return Typed::failed();
+                }
                 let candidates = scope
                     .params
                     .iter()
@@ -4952,6 +5763,76 @@ impl<'a> Checker<'a> {
                     )
                     .with_found("action inside an expression"),
                 );
+                Typed::failed()
+            }
+            // A call of a parameter that takes a function (SPEC.md
+            // §7.39.1): in a use, a call of what was given.
+            ValueExprKind::Call { name, args, close } if scope.function(&name.text).is_some() => {
+                let Some(parameter) = scope.function(&name.text).cloned() else {
+                    return Typed::failed();
+                };
+                if args.len() != parameter.params.len() {
+                    self.report(
+                        Diagnostic::new(
+                            Code::ArgumentCount,
+                            scope.path,
+                            *close,
+                            format!(
+                                "`{}` takes {} argument(s), found {}",
+                                name.text,
+                                parameter.params.len(),
+                                args.len()
+                            ),
+                        )
+                        .with_expected(parameter.params.len().to_string())
+                        .with_found(args.len().to_string()),
+                    );
+                    for arg in args {
+                        self.infer(cx, scope, arg, true);
+                    }
+                    return Typed {
+                        ty: Some(parameter.result),
+                        expr: None,
+                    };
+                }
+                let typed: Vec<Typed> = args
+                    .iter()
+                    .zip(&parameter.params)
+                    .map(|(arg, param)| self.expr(cx, scope, arg, Expect::Type(param)))
+                    .collect();
+                let exprs: Option<Vec<Expr>> = typed.into_iter().map(|t| t.expr).collect();
+                let expr = exprs
+                    .zip(parameter.given)
+                    .map(|(mut args, (given, places))| {
+                        args.extend(places.into_iter().map(Expr::Param));
+                        self.at(
+                            name.span,
+                            Expr::Call {
+                                function: given.function,
+                                args,
+                            },
+                        )
+                    });
+                Typed {
+                    ty: Some(parameter.result),
+                    expr,
+                }
+            }
+            // A lambda is what a parameter that takes a function is given
+            // (SPEC.md §7.39.2); a call types it.
+            ValueExprKind::Lambda { .. } => {
+                if !quiet {
+                    self.report(
+                        Diagnostic::new(
+                            Code::NotYetSupported,
+                            scope.path,
+                            e.span,
+                            "a lambda is written as an argument for a parameter that takes a \
+                             function; it is not a value to keep or give back yet",
+                        )
+                        .with_found("lambda outside an argument"),
+                    );
+                }
                 Typed::failed()
             }
             // `remainder` of the standard library (SPEC.md §7.26.7): its
@@ -5132,7 +6013,12 @@ impl<'a> Checker<'a> {
                         expr: None,
                     };
                 }
-                if !signature.type_parameters.is_empty() {
+                if !signature.type_parameters.is_empty()
+                    || signature
+                        .params
+                        .iter()
+                        .any(|p| matches!(p, Some(Ty::Function { .. })))
+                {
                     return self.call_with_type_parameters(cx, scope, name, args, signature);
                 }
                 let typed: Vec<Typed> = args

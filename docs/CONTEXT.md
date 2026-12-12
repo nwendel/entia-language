@@ -2113,7 +2113,7 @@ tentative: Niklas (2026-12-11) "the removal of failures from actions seem
 limiting, but we will go with your suggestion for now", so named failures
 may come back once real programs need them.
 
-### Collections (decided 2026-12-12; P1 built 2026-12-12)
+### Collections (decided 2026-12-12; P1 and L1 built 2026-12-12)
 
 Thread "Design collections". What Niklas decided, in order:
 
@@ -2153,10 +2153,33 @@ Thread "Design collections". What Niklas decided, in order:
   any(...)`. Built by the thread "Make state rules ordinary
   expressions" on top of lambdas.
 
-Open, Niklas has not decided: the names of the functions (LINQ: `where`,
-`select`, `orderBy`, recommended; or `filter`, `map`, `sortBy`); how a
-parameter that takes a function is written (`keep: function(Item):
-Bool`, recommended; `lambda Item => Bool`; `Function<Item, Bool>`); the
+- **A parameter that takes a function is written like a header**:
+  `keep: function(Item): Bool` (chosen over `lambda Item => Bool` and
+  `Function<Item, Bool>`).
+- **Names: the SQL/LINQ ones for now** (`where`, `select`, `orderBy`),
+  Niklas: "lets keep it sql linq for now, but i am not convinced"; the
+  other family is `filter`, `map`, `sortBy`. Bring it up again when
+  there is real code to read. `fold` is "very unnatural" to him: no
+  `fold` / `reduce` / `aggregate` in `standard` until a case asks for
+  it; `sum`, `count`, `any`, `all` and a `for each` loop cover it.
+
+L1 as built (SPEC §7.39), Claude's mechanics: a function that takes a
+function is typed once for each use, as a generic function is, with
+what it was given; a lambda becomes a function of the run form
+(`demo.lambda1`) whose extra parameters are the names it reads around
+it. So Core, the code generator and Lean see only functions and calls:
+no function values at run time, and no new magic. Consequences a writer
+meets: a lambda is only an argument (not kept in a `let`, not
+returned); its names may not reuse a name around it (`E0241`, as a
+`let`); a lambda is proved on its own, for every value of its names (a
+call inside it of a function with `requires` must hold for all of
+them), while a call such as `twice(start, lambda n => n + start)` is
+read by the proofs with that lambda; a function with `requires`, with
+type parameters, or of `standard` is not given by its name yet (write
+`lambda n => half(n)`); a function is not called again through a
+function it gives (`E0248`).
+
+Open, Niklas has not decided: the
 types: `Collection<Item>` as the shape that `List`, `Set` and
 `Dictionary<Key, Item>` fit (walking a Dictionary gives `Entry<Key,
 Item>`), `Dictionary` rather than `Map`, and `Sequence` for something

@@ -29,6 +29,7 @@ pub enum SyntaxKind {
     Dot,
     Pipe,
     PipeArrow,
+    FatArrow,
     Arrow,
     EqualEqual,
     Equals,
@@ -253,11 +254,15 @@ pub enum SyntaxKind {
     NestedDrop,
     /// `value |> name(args)`: a call written as a chain (SPEC.md §7.38).
     PipeExpr,
+    /// `lambda a, b => expression` (SPEC.md §7.39).
+    LambdaExpr,
+    /// One name of a lambda, with its type when written.
+    LambdaParam,
     /// A member or construct that holds a syntax error; dropped from checks.
     Error,
 }
 
-const ALL: [SyntaxKind; 143] = {
+const ALL: [SyntaxKind; 146] = {
     use SyntaxKind::*;
     [
         Whitespace,
@@ -283,6 +288,7 @@ const ALL: [SyntaxKind; 143] = {
         Dot,
         Pipe,
         PipeArrow,
+        FatArrow,
         Arrow,
         EqualEqual,
         Equals,
@@ -402,6 +408,8 @@ const ALL: [SyntaxKind; 143] = {
         NestedLine,
         NestedDrop,
         PipeExpr,
+        LambdaExpr,
+        LambdaParam,
         Error,
     ]
 };
@@ -464,6 +472,7 @@ impl From<TokenKind> for SyntaxKind {
             TokenKind::Dot => SyntaxKind::Dot,
             TokenKind::Pipe => SyntaxKind::Pipe,
             TokenKind::PipeArrow => SyntaxKind::PipeArrow,
+            TokenKind::FatArrow => SyntaxKind::FatArrow,
             TokenKind::Arrow => SyntaxKind::Arrow,
             TokenKind::EqualEqual => SyntaxKind::EqualEqual,
             TokenKind::Equals => SyntaxKind::Equals,

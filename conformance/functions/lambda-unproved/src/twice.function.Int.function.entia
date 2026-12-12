@@ -1,0 +1,3 @@
+function twice(start: Int, change: function(Int): Int): Int {
+    return change(change(start))
+}

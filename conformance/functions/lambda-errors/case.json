@@ -1,0 +1,32 @@
+{
+  "milestone": "L1",
+  "spec": [
+    "7.39.1",
+    "7.39.2",
+    "7.39.3",
+    "7.39.4",
+    "7.39.7",
+    "7.39.8"
+  ],
+  "description": "What a parameter that takes a function is given must fit it; a lambda is only an argument; a function type is only the type of a parameter; a function is not called again through a function it gives.",
+  "verdict": "rejected",
+  "diagnostics": [
+    { "code": "E0248", "file": "again.function.Int.entia", "line": 1, "column": 10 },
+    { "code": "E0230", "file": "count.function.entia", "line": 2, "column": 33 },
+    { "code": "E0226", "file": "gives.function.function.entia", "line": 2, "column": 12 },
+    { "code": "E0900", "file": "holds.function.function.entia", "line": 1, "column": 45 },
+    { "code": "E0900", "file": "kept.function.entia", "line": 2, "column": 19 },
+    { "code": "E0226", "file": "kept.function.entia", "line": 3, "column": 21 },
+    { "code": "E0900", "file": "loops.function.Int.function.entia", "line": 5, "column": 25 },
+    { "code": "E0241", "file": "named.function.Int.entia", "line": 2, "column": 28 },
+    { "code": "E0226", "file": "named.function.Int.entia", "line": 2, "column": 51 },
+    { "code": "E0247", "file": "named.function.Int.entia", "line": 2, "column": 65 },
+    { "code": "E0226", "file": "other.function.entia", "line": 2, "column": 21 },
+    { "code": "E0900", "file": "other.function.entia", "line": 2, "column": 39 },
+    { "code": "E0226", "file": "result.function.entia", "line": 2, "column": 33 },
+    { "code": "E0900", "file": "ruled.function.entia", "line": 2, "column": 22 },
+    { "code": "E0900", "file": "standard.function.entia", "line": 2, "column": 24 },
+    { "code": "E0249", "file": "unknown.function.entia", "line": 2, "column": 12 },
+    { "code": "E0226", "file": "written.function.entia", "line": 2, "column": 31 }
+  ]
+}

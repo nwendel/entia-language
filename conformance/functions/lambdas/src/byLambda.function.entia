@@ -1,0 +1,3 @@
+function byLambda(): Int {
+    return twice(3, lambda n => n + 1)
+}

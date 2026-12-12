@@ -1,0 +1,6 @@
+function loops(n: Int, change: function(Int): Int): Int {
+    if n > 10 {
+        return n
+    }
+    return loops(n + 1, lambda m => change(m))
+}

@@ -940,6 +940,13 @@ pub enum ValueExprKind {
         right: Box<ValueExpr>,
     },
     Group(Box<ValueExpr>),
+    /// `lambda a, b => body` (SPEC.md §7.39.2): the names, each with its
+    /// type when written, the `=>`, and the expression.
+    Lambda {
+        params: Vec<(Name, Option<TypeRef>)>,
+        arrow: Span,
+        body: Box<ValueExpr>,
+    },
     /// `name is none` (SPEC.md §7.27.3): what is tested.
     IsNone(Box<ValueExpr>),
     /// `option else fallback` (SPEC.md §7.27.8).
@@ -2293,6 +2300,28 @@ impl Lower<'_> {
             },
             SyntaxKind::ListExpr => ValueExprKind::List(exprs()?),
             SyntaxKind::GroupExpr => ValueExprKind::Group(Box::new(exprs()?.into_iter().next()?)),
+            SyntaxKind::LambdaExpr => ValueExprKind::Lambda {
+                params: node
+                    .children()
+                    .filter(|n| n.kind() == SyntaxKind::LambdaParam)
+                    .map(|n| {
+                        let ty = match n.children().find(|c| c.kind() == SyntaxKind::Type) {
+                            Some(ty) => Some(self.type_ref(&ty)?),
+                            None => None,
+                        };
+                        Some((self.name(&n, SyntaxKind::LowerName)?, ty))
+                    })
+                    .collect::<Option<Vec<_>>>()?,
+                arrow: tokens(node)
+                    .find(|t| t.kind() == SyntaxKind::FatArrow)
+                    .map(|t| self.index.span(t.text_range()))?,
+                body: Box::new(
+                    node.children()
+                        .filter(|n| n.kind() != SyntaxKind::LambdaParam)
+                        .map(|n| self.value_expr(&n))
+                        .next()??,
+                ),
+            },
             SyntaxKind::IsNoneExpr => ValueExprKind::IsNone(Box::new(exprs()?.into_iter().next()?)),
             SyntaxKind::ElseExpr => {
                 let mut parts = exprs()?.into_iter();
@@ -2938,6 +2967,21 @@ impl Lower<'_> {
                     .filter_map(|n| self.type_ref(&n))
                     .collect()
             });
+        // `function(Item): Bool` (SPEC.md §7.39.1): named `function`, with
+        // the types of the parameters and then the result as arguments.
+        if let Some(word) = tokens(node).find(|t| !t.kind().is_trivia())
+            && word.kind() == SyntaxKind::Keyword
+        {
+            return Some(TypeRef {
+                name: self.token_name(&word),
+                args: Some(
+                    node.children()
+                        .filter(|n| n.kind() == SyntaxKind::Type)
+                        .map(|n| self.type_ref(&n))
+                        .collect::<Option<Vec<_>>>()?,
+                ),
+            });
+        }
         Some(TypeRef {
             name: self.name(node, SyntaxKind::UpperName)?,
             args,

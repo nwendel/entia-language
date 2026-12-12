@@ -1,0 +1,3 @@
+function named(n: Int): Int {
+    return twice(1, lambda n => n + 1) + twice(1, n) + twice(1, missing)
+}

@@ -1,0 +1,3 @@
+function standard(): Int {
+    return turn("abc", length)
+}

@@ -1,0 +1,4 @@
+function proves(): Positive {
+    let start: Positive := 4
+    return twice(start, lambda n => n + start)
+}

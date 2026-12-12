@@ -1,0 +1,3 @@
+function ruled(): Int {
+    return twice(30, half)
+}

@@ -1,0 +1,3 @@
+function uses(): Bool {
+    return inGeneric(3) > 2
+}

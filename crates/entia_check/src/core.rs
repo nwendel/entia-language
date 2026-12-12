@@ -51,6 +51,13 @@ pub enum Ty {
     /// constructor left its identity to a store. Only the checker sees it;
     /// the run form has the aggregate, with nothing yet in its identity.
     Unidentified(std::string::String),
+    /// `function(Item): Bool` (SPEC.md §7.39.1): what a parameter that
+    /// takes a function asks for. Only the checker sees it: in the run
+    /// form a function is given by naming it in each use (§7.39.5).
+    Function {
+        params: Vec<Ty>,
+        result: Box<Ty>,
+    },
 }
 
 impl Ty {

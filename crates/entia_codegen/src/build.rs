@@ -556,7 +556,10 @@ impl Gen<'_> {
     /// The WebAssembly type that holds a value of an Entia type.
     fn rep(&mut self, ty: &Ty) -> ValType {
         match ty {
-            Ty::Refined { .. } | Ty::Identity { .. } | Ty::Unidentified(_) => {
+            Ty::Refined { .. }
+            | Ty::Identity { .. }
+            | Ty::Unidentified(_)
+            | Ty::Function { .. } => {
                 unreachable!("the run form has no refinements or identities (SPEC.md §7.23.6)")
             }
             Ty::Bool => ValType::I32,
@@ -913,7 +916,10 @@ impl Gen<'_> {
     fn json(&mut self, ty: &Ty) -> Fb {
         let mut f = Fb::new(2);
         match ty {
-            Ty::Refined { .. } | Ty::Identity { .. } | Ty::Unidentified(_) => {
+            Ty::Refined { .. }
+            | Ty::Identity { .. }
+            | Ty::Unidentified(_)
+            | Ty::Function { .. } => {
                 unreachable!("the run form has no refinements or identities (SPEC.md §7.23.6)")
             }
             // `{"Case": value}` (SPEC.md §7.29.6).
@@ -1004,7 +1010,10 @@ impl Gen<'_> {
     fn eq(&mut self, ty: &Ty) -> Fb {
         let mut f = Fb::new(2);
         match ty {
-            Ty::Refined { .. } | Ty::Identity { .. } | Ty::Unidentified(_) => {
+            Ty::Refined { .. }
+            | Ty::Identity { .. }
+            | Ty::Unidentified(_)
+            | Ty::Function { .. } => {
                 unreachable!("the run form has no refinements or identities (SPEC.md §7.23.6)")
             }
             // The same case, and equal values (SPEC.md §7.29.6).
@@ -2757,7 +2766,10 @@ impl Gen<'_> {
     /// where nothing reads it.
     fn placeholder(&self, ty: &Ty) -> Expr {
         match ty {
-            Ty::Refined { .. } | Ty::Identity { .. } | Ty::Unidentified(_) => {
+            Ty::Refined { .. }
+            | Ty::Identity { .. }
+            | Ty::Unidentified(_)
+            | Ty::Function { .. } => {
                 unreachable!("the run form has no refinements or identities (SPEC.md §7.23.6)")
             }
             Ty::Bool => Expr::Bool(false),

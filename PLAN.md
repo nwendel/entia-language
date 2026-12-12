@@ -859,11 +859,23 @@ uniqueness, then shared state together with effect implementations.
       `lambda line => ...`, check first instead of `Option` for missing
       items, with `firstOrNone` beside `first`.
   - [x] P1 `|>`: `a |> f(b)` is the call `f(a, b)` (SPEC §7.38).
-  - [ ] L1 Lambdas and parameters that take a function; walking a list
-        in a function.
+  - [x] L1 Lambdas and parameters that take a function (SPEC §7.39):
+        `keep: function(Item): Bool`, `lambda line => ...`, a function
+        by its name. A use of such a function is a function of its own
+        in the run form, as for generics; nothing new for Core or Lean.
+  - [ ] L1b Walking a list in a function: the built-in core (`count`,
+        `at`, `append`) in the run form, the code generator, the proofs
+        and Lean.
   - [ ] L2 List functions in `standard`, written in Entia: `where`,
         `select`, `sum`, `count`, `any`, `all`, `first`, `firstOrNone`
-        (names: Niklas's pick is open, LINQ names until then).
+        (Niklas 2026-12-12: the SQL/LINQ names "for now, but i am not
+        convinced"; no `fold` until a case asks for it). Needs functions
+        of one name with type parameters told apart (`count(items)`,
+        `count(items, match)`), and for `first` a way to prove "there
+        is one" (`ensures`, or the proofs knowing `any`).
+  - [ ] Later for lambdas (§7.39.8): a generic function, one with
+        `requires` or one of `standard` given by its name; lambdas with
+        statements; functions kept in a `let` or a field.
   - [ ] Not decided: `Collection<Item>` as the shared shape, `Set`,
         `Dictionary`, a lazy, finite, walk-once `Sequence`.
 - [ ] State rules as ordinary expressions (design in progress, thread

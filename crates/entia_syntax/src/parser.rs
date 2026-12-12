@@ -1885,6 +1885,32 @@ fn type_ref(p: &mut Parser<'_>) {
         return;
     }
     p.start_node(SyntaxKind::Type);
+    // `function(Item): Bool` (SPEC.md §7.39.1): the types of the
+    // parameters, then the type of the result.
+    if p.at_keyword(Keyword::Function) {
+        p.bump();
+        if p.expect(TokenKind::LeftParen, "`(`") {
+            p.nesting += 1;
+            while !p.failed() && !p.at(TokenKind::RightParen) {
+                type_ref(p);
+                if p.at(TokenKind::Comma) {
+                    p.bump();
+                } else {
+                    break;
+                }
+            }
+            if p.expect(TokenKind::RightParen, "`,` or `)`") {
+                p.nesting -= 1;
+            }
+            p.expect(
+                TokenKind::Colon,
+                "`:` (a function type says its result: `function(Item): Bool`)",
+            );
+            type_ref(p);
+        }
+        p.finish_node();
+        return;
+    }
     p.expect_name(NameClass::Upper);
     if p.at(TokenKind::LeftAngle) {
         p.start_node(SyntaxKind::TypeArgs);
@@ -3215,6 +3241,39 @@ fn primary(p: &mut Parser<'_>) {
             p.bump();
             p.finish_node();
         }
+        // `lambda a, b => expression` (SPEC.md §7.39.2). `lambda` is a
+        // word only here: before a name or `=>`.
+        Some(TokenKind::LowerName)
+            if p.at_marker("lambda")
+                && matches!(
+                    p.nth_kind(1),
+                    Some(TokenKind::LowerName | TokenKind::FatArrow)
+                ) =>
+        {
+            p.start_node(SyntaxKind::LambdaExpr);
+            p.bump();
+            while !p.failed() && p.at(TokenKind::LowerName) {
+                p.start_node(SyntaxKind::LambdaParam);
+                p.bump();
+                if p.at(TokenKind::Colon) {
+                    p.bump();
+                    type_ref(p);
+                }
+                p.finish_node();
+                if p.at(TokenKind::Comma) {
+                    p.bump();
+                    if !p.at(TokenKind::LowerName) {
+                        p.error_unexpected("a name of the lambda");
+                    }
+                } else {
+                    break;
+                }
+            }
+            if p.expect(TokenKind::FatArrow, "`,` or `=>`") {
+                value_expr(p);
+            }
+            p.finish_node();
+        }
         Some(TokenKind::LowerName) if p.nth_kind(1) == Some(TokenKind::LeftParen) => {
             p.start_node(SyntaxKind::CallExpr);
             p.bump();
@@ -3507,6 +3566,56 @@ mod tests {
         };
         assert_eq!(name.text, "g");
         assert_eq!(args.len(), 2);
+    }
+
+    #[test]
+    fn lambdas() {
+        let body = |e: &str| format!("function f(a: Int): Int {{\n    return {e}\n}}");
+        assert_eq!(codes(&body("g(a, lambda n => n + 1)")), []);
+        assert_eq!(codes(&body("a |> g(lambda n, m => n + m)")), []);
+        assert_eq!(codes(&body("g(lambda => 0, a)")), []);
+        assert_eq!(codes(&body("g(lambda n: Int, m: List<Int> => n)")), []);
+        assert_eq!(codes(&body("g(lambda n => h(n, lambda m => m))")), []);
+        // `lambda` is a name where no name or `=>` follows it.
+        assert_eq!(codes(&body("lambda + a")), []);
+        assert_eq!(codes(&body("g(lambda)")), []);
+        // The names, `=>`, one expression (SPEC.md §7.39.2).
+        assert_eq!(codes(&body("g(lambda n)")), [("E0100", 2, 22)]);
+        assert_eq!(codes(&body("g(lambda n =>)")), [("E0100", 2, 25)]);
+        assert_eq!(codes(&body("g(lambda n, => n)")), [("E0100", 2, 24)]);
+        // A parameter that takes a function (§7.39.1).
+        assert_eq!(
+            codes("function f(a: Int, keep: function(Int, Int): Bool): Int {\n    return a\n}"),
+            []
+        );
+        assert_eq!(
+            codes("function f(make: function(): Int): Int {\n    return make()\n}"),
+            []
+        );
+        assert_eq!(
+            codes("function f(make: function(Int)): Int {\n    return 1\n}"),
+            [("E0100", 1, 31)]
+        );
+        let text = body("g(lambda n: Int, m => n)");
+        let (root, _) = parse_text(&text);
+        let function = crate::ast::lower(&root, &text)
+            .function
+            .expect("a function");
+        let crate::ast::Statement::Return(result) = &function.body[0] else {
+            panic!("a return");
+        };
+        let crate::ast::ValueExprKind::Call { args, .. } = &result.kind else {
+            panic!("a call");
+        };
+        let crate::ast::ValueExprKind::Lambda { params, .. } = &args[0].kind else {
+            panic!("a lambda");
+        };
+        assert_eq!(params.len(), 2);
+        assert_eq!(
+            params[0].1.as_ref().map(|t| t.name.text.as_str()),
+            Some("Int")
+        );
+        assert!(params[1].1.is_none());
     }
 
     #[test]

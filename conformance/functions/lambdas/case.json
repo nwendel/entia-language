@@ -1,0 +1,19 @@
+{
+  "milestone": "L1",
+  "spec": [
+    "7.39"
+  ],
+  "description": "A parameter may take a function; a call gives it a lambda or the name of a function. A lambda reads the lets and parameters around it.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    { "command": "byLambda", "trace": false, "output": { "function": "byLambda", "result": "ok", "value": 5 } },
+    { "command": "byName", "trace": false, "output": { "function": "byName", "result": "ok", "value": 12 } },
+    { "command": "reads", "trace": false, "output": { "function": "reads", "result": "ok", "value": 222 } },
+    { "command": "picks", "trace": false, "output": { "function": "picks", "result": "ok", "value": 8 } },
+    { "command": "passes", "trace": false, "output": { "function": "passes", "result": "ok", "value": 631 } },
+    { "command": "nested", "trace": false, "output": { "function": "nested", "result": "ok", "value": 809 } },
+    { "command": "uses", "trace": false, "output": { "function": "uses", "result": "ok", "value": true } },
+    { "command": "changes", "trace": false, "output": { "function": "changes", "result": "ok", "value": true } }
+  ]
+}

@@ -1,0 +1,3 @@
+function turn<Item: Type, Result: Type>(item: Item, how: function(Item): Result): Result {
+    return how(item)
+}

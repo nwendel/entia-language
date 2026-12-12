@@ -1,0 +1,3 @@
+function byName(): Int {
+    return 3 |> twice(double)
+}

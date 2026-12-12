@@ -280,6 +280,9 @@ impl<'p> Unit<'p> {
                 }
             }
             Ty::List(_) => Sym::List(None),
+            Ty::Function { .. } => {
+                unreachable!("the run form has no function types (SPEC.md §7.39.5)")
+            }
             Ty::Aggregate(aggregate) | Ty::Unidentified(aggregate) => {
                 let fields = self
                     .program

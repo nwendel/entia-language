@@ -1,0 +1,4 @@
+function kept(): Int {
+    let change := lambda n => n + 1
+    return twice(1, 2)
+}
