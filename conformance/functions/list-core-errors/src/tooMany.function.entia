@@ -1,0 +1,3 @@
+function tooMany(): Int {
+    return count([1, 2], 3)
+}

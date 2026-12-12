@@ -15,19 +15,19 @@
     },
     {
       "code": "E0262",
-      "file": "shop/count.function.Basket.entia",
+      "file": "shop/total.function.Basket.entia",
       "line": 1,
       "column": 33
     },
     {
       "code": "E0262",
-      "file": "shop/count.function.Basket.entia",
+      "file": "shop/total.function.Basket.entia",
       "line": 2,
       "column": 25
     },
     {
       "code": "E0262",
-      "file": "shop/count.function.Basket.entia",
+      "file": "shop/total.function.Basket.entia",
       "line": 2,
       "column": 12
     }

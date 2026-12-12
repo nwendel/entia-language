@@ -1,0 +1,17 @@
+{
+  "milestone": "L1b",
+  "spec": [
+    "7.40.1",
+    "7.40.2",
+    "7.40.3"
+  ],
+  "description": "`count`, `at` and `append` take a list, a position that is an `Int` and an item of the list's type; their names are the standard library's.",
+  "verdict": "rejected",
+  "diagnostics": [
+    { "code": "E0200", "file": "append.function.Int.entia", "line": 1, "column": 10 },
+    { "code": "E0226", "file": "notAList.function.entia", "line": 2, "column": 18 },
+    { "code": "E0230", "file": "tooMany.function.entia", "line": 2, "column": 27 },
+    { "code": "E0226", "file": "wrongItem.function.entia", "line": 2, "column": 29 },
+    { "code": "E0226", "file": "wrongPosition.function.entia", "line": 2, "column": 25 }
+  ]
+}

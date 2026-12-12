@@ -1383,6 +1383,9 @@ impl<'a> Checker<'a> {
             .or_else(|| self.declared.get(name.text.as_str()).map(|_| 0));
         match arity {
             None if self.unknown_ok.contains(&name.text) => {}
+            // In a use of a generic function: a type parameter, which
+            // was checked with the function (SPEC.md §7.22.5).
+            None if ty.args.is_none() && self.type_parameters.contains_key(&name.text) => {}
             None => {
                 let candidates: Vec<&str> = self
                     .library

@@ -26,7 +26,7 @@ macro_rules! file {
 
 /// Every file of the standard library, in path order: its path and its
 /// text.
-pub const FILES: [(&str, &str); 62] = [
+pub const FILES: [(&str, &str); 65] = [
     file!("Bool.value.entia"),
     file!("Console.ask.operation.entia"),
     file!("Console.effect.entia"),
@@ -59,12 +59,15 @@ pub const FILES: [(&str, &str); 62] = [
     file!("TrimmedNotEmptyString.value.entia"),
     file!("Unidentified.type.entia"),
     file!("and.operator.Bool.Bool.entia"),
+    file!("append.function.List.Item.entia"),
+    file!("at.function.List.Int.entia"),
     file!("atLeast.operator.Decimal.Decimal.entia"),
     file!("atLeast.operator.Int.Int.entia"),
     file!("atLeast.operator.Item.Item.entia"),
     file!("atMost.operator.Decimal.Decimal.entia"),
     file!("atMost.operator.Int.Int.entia"),
     file!("atMost.operator.Item.Item.entia"),
+    file!("count.function.List.entia"),
     file!("equal.operator.Item.Item.entia"),
     file!("greaterThan.operator.Decimal.Decimal.entia"),
     file!("greaterThan.operator.Int.Int.entia"),
@@ -134,6 +137,9 @@ pub enum Kind {
     /// `withIdentity`: an `Unidentified<Item>` and an `Identity<Item>` give the
     /// `Item` (SPEC.md §7.34.7).
     Identify,
+    /// `count`, `at` or `append`: what the compiler provides for every
+    /// `List<Item>` (SPEC.md §7.40).
+    OfList,
     /// A value written in Entia: `value TrimmedNotEmptyString refines
     /// String { ... }`. A program has it as if one of its own files
     /// declared it ([`program_files`], SPEC.md §7.21.5).
@@ -433,6 +439,13 @@ impl Library {
             .is_some_and(|d| matches!(d.kind, Kind::Identify))
     }
 
+    /// Whether the standard library declares this function of lists
+    /// (SPEC.md §7.40): `count`, `at` or `append`.
+    pub fn of_list(&self, name: &str) -> bool {
+        self.get(name)
+            .is_some_and(|d| matches!(d.kind, Kind::OfList))
+    }
+
     /// Whether the standard library declares a function of this name.
     pub fn is_function(&self, name: &str) -> bool {
         self.get(name)
@@ -671,6 +684,52 @@ fn provided_functions() -> Vec<(String, Vec<Ty>, Ty)> {
         ("isInt".to_string(), vec![Ty::String], Ty::Bool),
         ("toInt".to_string(), vec![Ty::String], Ty::Int),
     ]
+}
+
+/// The functions of lists the compiler provides (SPEC.md §7.40): each for
+/// every `List<Item>`.
+pub const OF_LIST: [&str; 3] = ["count", "at", "append"];
+
+/// The rule of `at` (SPEC.md §7.40.2): its name, and that the position is
+/// from 1 to the count of the list.
+pub const IN_RANGE: &str = "inRange";
+
+/// Whether a function of lists is declared as the compiler provides it.
+fn provided_of_list(function: &entia_syntax::ast::Function) -> bool {
+    let plain = |ty: &TypeRef, name: &str| ty.args.is_none() && ty.name.text == name;
+    let list = |ty: &TypeRef| {
+        ty.name.text == "List" && matches!(ty.args.as_deref(), Some([arg]) if plain(arg, "Item"))
+    };
+    let stand_in = matches!(
+        function.type_parameters.as_slice(),
+        [s] if s.name.text == "Item" && s.limit.text == "Type"
+    );
+    let params: Vec<&TypeRef> = function.params.iter().map(|p| &p.ty).collect();
+    let rules: Vec<&str> = function
+        .requires
+        .iter()
+        .map(|(name, _)| name.text.as_str())
+        .collect();
+    stand_in
+        && function.body.is_empty()
+        && match function.name.text.as_str() {
+            "count" => {
+                matches!(params.as_slice(), [a] if list(a))
+                    && plain(&function.result, "Int")
+                    && rules.is_empty()
+            }
+            // `inRange: position >= 1 and position <= count(items)`.
+            "at" => {
+                matches!(params.as_slice(), [a, b] if list(a) && plain(b, "Int"))
+                    && plain(&function.result, "Item")
+                    && rules == [IN_RANGE]
+            }
+            _ => {
+                matches!(params.as_slice(), [a, b] if list(a) && plain(b, "Item"))
+                    && list(&function.result)
+                    && rules.is_empty()
+            }
+        }
 }
 
 /// The rule of `remainder` (SPEC.md §7.26.7): its name, and that its
@@ -1227,6 +1286,19 @@ pub fn read(files: &[(&'static str, &'static str)]) -> Library {
             } else {
                 declare(function.name.text.clone(), Kind::Identify);
             }
+        } else if let Some(function) = &file.function
+            && function.operator.is_none()
+            && OF_LIST.contains(&function.name.text.as_str())
+        {
+            if function.intrinsic.is_none() {
+                problem("only intrinsic functions are read so far");
+            } else if function_file_name(&function.name.text, &function.params) != stem {
+                problem("the file is not named after its declaration");
+            } else if function.has_broken_members || !provided_of_list(function) {
+                problem("the compiler provides no function with these types and rules");
+            } else {
+                declare(function.name.text.clone(), Kind::OfList);
+            }
         } else if let Some(function) = &file.function {
             let params: Option<Vec<Ty>> = function
                 .params
@@ -1388,6 +1460,7 @@ pub fn problems() -> Vec<String> {
         .chain(provided_operators().into_iter().map(|(name, ..)| name))
         .chain(provided_functions().into_iter().map(|(name, ..)| name))
         .chain([IDENTIFY.to_string()])
+        .chain(OF_LIST.iter().map(|name| name.to_string()))
         .chain(
             provided_effects()
                 .into_iter()

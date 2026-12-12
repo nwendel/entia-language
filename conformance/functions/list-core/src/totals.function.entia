@@ -1,0 +1,3 @@
+function totals(): Int {
+    return [1, 2, 3] |> append(4) |> total()
+}

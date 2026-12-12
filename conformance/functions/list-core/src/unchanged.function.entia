@@ -1,0 +1,5 @@
+function unchanged(): Int {
+    let numbers := [1, 2]
+    let more := numbers |> append(3)
+    return count(numbers) + count(more)
+}

@@ -863,9 +863,12 @@ uniqueness, then shared state together with effect implementations.
         `keep: function(Item): Bool`, `lambda line => ...`, a function
         by its name. A use of such a function is a function of its own
         in the run form, as for generics; nothing new for Core or Lean.
-  - [ ] L1b Walking a list in a function: the built-in core (`count`,
-        `at`, `append`) in the run form, the code generator, the proofs
-        and Lean.
+  - [x] L1b Walking a list in a function (SPEC §7.40): `count`, `at`
+        (from 1, position proved in the list) and `append` as intrinsic
+        functions of `standard`, in the run form, the code generator, the
+        proofs (a list's count is known) and Lean. Open: a program cannot
+        name a function `count`, `at` or `append`; an item read from a
+        list is not known to keep the invariants of a refinement.
   - [ ] L2 List functions in `standard`, written in Entia: `where`,
         `select`, `sum`, `count`, `any`, `all`, `first`, `firstOrNone`
         (Niklas 2026-12-12: the SQL/LINQ names "for now, but i am not

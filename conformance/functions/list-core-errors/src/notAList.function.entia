@@ -1,0 +1,3 @@
+function notAList(): Int {
+    return count(3)
+}

@@ -1,0 +1,3 @@
+function past(): Int {
+    return [1, 2] |> at(3)
+}

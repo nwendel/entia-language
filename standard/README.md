@@ -26,6 +26,9 @@ What is here:
   (SPEC.md §7.23.7);
 - the function `trim(text: String): String`, the text without spaces,
   tabs and line breaks at its ends (SPEC.md §7.23.8);
+- the functions of every list, `count(items)`, `at(items, position)` and
+  `append(items, item)` (SPEC.md §7.40): the built-in core that the
+  other list functions are to be written with, in Entia;
 - the value `TrimmedNotEmptyString`, a `String` with at least one
   character and nothing to trim, the first value written in Entia: a
   program has it as if it were one of its own files (SPEC.md §7.21.5);

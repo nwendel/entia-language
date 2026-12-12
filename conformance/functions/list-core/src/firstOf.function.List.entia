@@ -1,0 +1,7 @@
+function firstOf(numbers: List<Int>): Int {
+    requires {
+        notEmpty: count(numbers) > 0
+    }
+
+    return numbers |> at(1)
+}

@@ -1,0 +1,9 @@
+import standard {
+    type List
+    value Int
+    value String
+    function append(List, Item)
+    function at(List, Int)
+    function count(List)
+    operator "+"(Int, Int)
+}

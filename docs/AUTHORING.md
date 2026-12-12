@@ -564,6 +564,13 @@ function demoMoney(): Money {
   for a call. `|>` binds as tightly as `.field`: `lines |> count() > 0`
   compares the count, and `(a + b) |> f()` needs its parentheses. A long
   chain goes on over lines that each start with `|>`.
+- Lists in a function: `count(items)`, `at(items, position)` (the first
+  item is at 1) and `append(items, item)` (gives a new list). Walk a
+  list with `for each position in 1 to count(items) { let item := items
+  |> at(position) ... }`; that loop proves every `at`. Elsewhere `at`
+  needs the position proved in the list, for example by `requires {
+  notEmpty: count(items) > 0 }`. Start an empty list with its type:
+  `var kept: List<Item> := []`.
 - A parameter can take a function: `keep: function(Item): Bool`. Call it
   in the body like any function, `keep(item)`. At the call give a
   lambda, `lines |> where(lambda line => line.quantity > 0)` (several

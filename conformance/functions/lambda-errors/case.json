@@ -12,7 +12,7 @@
   "verdict": "rejected",
   "diagnostics": [
     { "code": "E0248", "file": "again.function.Int.entia", "line": 1, "column": 10 },
-    { "code": "E0230", "file": "count.function.entia", "line": 2, "column": 33 },
+    { "code": "E0230", "file": "arity.function.entia", "line": 2, "column": 33 },
     { "code": "E0226", "file": "gives.function.function.entia", "line": 2, "column": 12 },
     { "code": "E0900", "file": "holds.function.function.entia", "line": 1, "column": 45 },
     { "code": "E0900", "file": "kept.function.entia", "line": 2, "column": 19 },

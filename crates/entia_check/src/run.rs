@@ -427,6 +427,22 @@ pub enum Expr {
     /// The text without the white space at its start and end (SPEC.md
     /// §7.23.8).
     Trim(Box<Expr>),
+    /// How many items a list has (SPEC.md §7.40.1).
+    ListCount(Box<Expr>),
+    /// The item of the list `of` at `position`, the first at 1 (SPEC.md
+    /// §7.40.2). Called only where the position is proved to be from 1 to
+    /// the count.
+    ListAt {
+        element: Ty,
+        of: Box<Expr>,
+        position: Box<Expr>,
+    },
+    /// The list `of` with `item` after its items (SPEC.md §7.40.3).
+    ListAppend {
+        element: Ty,
+        of: Box<Expr>,
+        item: Box<Expr>,
+    },
     And(Box<Expr>, Box<Expr>),
     Or(Box<Expr>, Box<Expr>),
     Implies(Box<Expr>, Box<Expr>),

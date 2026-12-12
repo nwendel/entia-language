@@ -1,0 +1,7 @@
+/// The item of a list at a position: the first item is at position 1, the last at
+/// `count(items)`.
+intrinsic function at<Item: Type>(items: List<Item>, position: Int): Item {
+    requires {
+        inRange: position >= 1 and position <= count(items)
+    }
+}

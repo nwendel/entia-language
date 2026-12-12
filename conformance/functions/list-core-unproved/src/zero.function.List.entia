@@ -1,0 +1,3 @@
+function zero(numbers: List<Int>): Int {
+    return numbers |> at(0)
+}

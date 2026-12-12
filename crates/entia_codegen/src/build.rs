@@ -3005,7 +3005,13 @@ impl Gen<'_> {
                 }
                 other => unreachable!("a case of {other:?}"),
             },
-            Expr::Int(_) | Expr::Length(_) | Expr::Remainder(..) | Expr::ToInt(_) => Ty::Int,
+            Expr::Int(_)
+            | Expr::Length(_)
+            | Expr::ListCount(_)
+            | Expr::Remainder(..)
+            | Expr::ToInt(_) => Ty::Int,
+            Expr::ListAt { element, .. } => element.clone(),
+            Expr::ListAppend { element, .. } => Ty::List(Box::new(element.clone())),
             Expr::Text(_) | Expr::Trim(_) | Expr::Join(_) => Ty::String,
             Expr::Dec(_) => Ty::Decimal,
             Expr::None { of } => Ty::Option(Box::new(of.clone())),
@@ -3286,6 +3292,57 @@ impl Gen<'_> {
             Expr::Length(of) => {
                 self.expr(f, function, lets, of);
                 f.op(I::Call(rt::TEXT_LEN));
+            }
+            Expr::ListCount(of) => {
+                self.expr(f, function, lets, of);
+                f.ops([I::ArrayLen, I::I64ExtendI32U]);
+            }
+            // The position is from 1, and proved to be in the list (SPEC.md
+            // §7.40.2): outside it the read traps.
+            Expr::ListAt {
+                element,
+                of,
+                position,
+            } => {
+                self.expr(f, function, lets, of);
+                self.expr(f, function, lets, position);
+                f.ops([I::I64Const(1), I::I64Sub, I::I32WrapI64]);
+                self.element(f, element);
+            }
+            // A new array one longer: the items copied, then the item.
+            Expr::ListAppend { element, of, item } => {
+                let rep = self.rep(element);
+                let array = self.array_of(rep);
+                let old = f.local(rf(array));
+                let new = f.local(rf(array));
+                let n = f.local(ValType::I32);
+                self.expr(f, function, lets, of);
+                f.set(old);
+                f.get(old);
+                f.ops([I::ArrayLen, I::LocalSet(n)]);
+                f.ops([
+                    I::LocalGet(n),
+                    I::I32Const(1),
+                    I::I32Add,
+                    I::ArrayNewDefault(array),
+                    I::LocalSet(new),
+                ]);
+                f.get(new);
+                f.op(I::I32Const(0));
+                f.get(old);
+                f.ops([
+                    I::I32Const(0),
+                    I::LocalGet(n),
+                    I::ArrayCopy {
+                        array_type_index_dst: array,
+                        array_type_index_src: array,
+                    },
+                ]);
+                f.get(new);
+                f.op(I::LocalGet(n));
+                self.expr(f, function, lets, item);
+                f.op(I::ArraySet(array));
+                f.get(new);
             }
             Expr::Trim(of) => {
                 self.expr(f, function, lets, of);

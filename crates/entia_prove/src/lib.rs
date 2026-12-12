@@ -40,9 +40,11 @@ enum Sym {
         some: String,
         value: Box<Sym>,
     },
-    /// `Some`: the elements are known; `None`: a list about which nothing
-    /// is known.
-    List(Option<Vec<Sym>>),
+    /// A list whose items are known.
+    List(Vec<Sym>),
+    /// A list of which only the count is known, as an `Int` term that is
+    /// at least 0 (SPEC.md §7.40.4).
+    Items(String),
     /// A choice (SPEC.md §7.29.7): the index of its case, and a value for
     /// every case, of which only the one at the index is meant.
     Choice {
@@ -235,6 +237,15 @@ impl<'p> Unit<'p> {
         }
     }
 
+    /// How many items a list has, as an `Int` term.
+    fn count(list: &Sym) -> String {
+        match list {
+            Sym::List(items) => items.len().to_string(),
+            Sym::Items(count) => count.clone(),
+            other => unreachable!("the count of {other:?}"),
+        }
+    }
+
     fn constant(&mut self, name: &str, sort: &'static str, show: Option<&str>) -> String {
         let term = quoted(name);
         self.consts.push((term.clone(), sort));
@@ -279,7 +290,14 @@ impl<'p> Unit<'p> {
                     value: Box::new(self.any(inner, name, show)),
                 }
             }
-            Ty::List(_) => Sym::List(None),
+            Ty::List(_) => {
+                // Its count is a number of its own, at least 0, shown as
+                // `count(name)` (SPEC.md §7.40.4).
+                let text = format!("count({name})");
+                let count = self.constant(&text, "Int", show.then_some(text.as_str()));
+                self.extra.push(format!("(>= {count} 0)"));
+                Sym::Items(count)
+            }
             Ty::Function { .. } => {
                 unreachable!("the run form has no function types (SPEC.md §7.39.5)")
             }
@@ -484,8 +502,8 @@ impl<'p> Unit<'p> {
                 let inner = self.equal(x, y);
                 format!("(and (= {a} {b}) (=> {a} {inner}))")
             }
-            (Sym::List(Some(a)), Sym::List(Some(b))) if a.len() == b.len() => self.all_equal(a, b),
-            (Sym::List(Some(_)), Sym::List(Some(_))) => "false".to_string(),
+            (Sym::List(a), Sym::List(b)) if a.len() == b.len() => self.all_equal(a, b),
+            (Sym::List(_), Sym::List(_)) => "false".to_string(),
             (Sym::Choice { tag: a, cases: x }, Sym::Choice { tag: b, cases: y }) => {
                 let parts: Vec<String> = x.iter().zip(y).map(|(x, y)| self.equal(x, y)).collect();
                 let mut same = "false".to_string();
@@ -494,7 +512,7 @@ impl<'p> Unit<'p> {
                 }
                 format!("(and (= {a} {b}) {same})")
             }
-            (Sym::List(_), Sym::List(_)) => self.unknown("Bool"),
+            (Sym::List(_) | Sym::Items(_), Sym::List(_) | Sym::Items(_)) => self.unknown("Bool"),
             (a, b) => unreachable!("compared {a:?} with {b:?}"),
         }
     }
@@ -546,9 +564,52 @@ impl<'p> Unit<'p> {
                 some: "true".to_string(),
                 value: Box::new(self.eval(env, inner, path)),
             },
-            Expr::List { items, .. } => Sym::List(Some(
-                items.iter().map(|i| self.eval(env, i, path)).collect(),
-            )),
+            Expr::List { items, .. } => {
+                Sym::List(items.iter().map(|i| self.eval(env, i, path)).collect())
+            }
+            Expr::ListCount(of) => {
+                let list = self.eval(env, of, path);
+                Sym::Int(Self::count(&list))
+            }
+            // The item at a position (SPEC.md §7.40.2): of items that are
+            // known, the one the position says; otherwise a value about
+            // which nothing is known but its type.
+            Expr::ListAt {
+                element,
+                of,
+                position,
+            } => {
+                let list = self.eval(env, of, path);
+                let Sym::Int(position) = self.eval(env, position, path) else {
+                    unreachable!("an Int position");
+                };
+                match list {
+                    Sym::List(items) if !items.is_empty() => {
+                        let mut items = items.into_iter().enumerate().rev();
+                        let (_, mut item) = items.next().expect("an item");
+                        for (k, earlier) in items {
+                            item = self.choose(&format!("(= {position} {})", k + 1), earlier, item);
+                        }
+                        item
+                    }
+                    _ => {
+                        self.approximate = true;
+                        self.answer(element)
+                    }
+                }
+            }
+            Expr::ListAppend { of, item, .. } => {
+                let list = self.eval(env, of, path);
+                let item = self.eval(env, item, path);
+                match list {
+                    Sym::List(mut items) => {
+                        items.push(item);
+                        Sym::List(items)
+                    }
+                    Sym::Items(count) => Sym::Items(format!("(+ {count} 1)")),
+                    other => unreachable!("appended to {other:?}"),
+                }
+            }
             Expr::AggregateField { of, field, .. } => match self.eval(env, of, path) {
                 Sym::Aggregate(mut fields) => fields.swap_remove(*field),
                 other => unreachable!("a field of {other:?}"),
@@ -872,13 +933,15 @@ impl<'p> Unit<'p> {
                 some: ite(&a, &b),
                 value: Box::new(self.choose(cond, *x, *y)),
             },
-            (Sym::List(Some(a)), Sym::List(Some(b))) if a.len() == b.len() => Sym::List(Some(
+            (Sym::List(a), Sym::List(b)) if a.len() == b.len() => Sym::List(
                 a.into_iter()
                     .zip(b)
                     .map(|(a, b)| self.choose(cond, a, b))
                     .collect(),
-            )),
-            (Sym::List(_), Sym::List(_)) => Sym::List(None),
+            ),
+            (a @ (Sym::List(_) | Sym::Items(_)), b @ (Sym::List(_) | Sym::Items(_))) => {
+                Sym::Items(ite(&Self::count(&a), &Self::count(&b)))
+            }
             (Sym::Aggregate(a), Sym::Aggregate(b)) => Sym::Aggregate(
                 a.into_iter()
                     .zip(b)
@@ -1372,6 +1435,31 @@ impl<'p> Unit<'p> {
                 path: facts.to_vec(),
                 term,
                 approximate: self.approximate,
+            });
+            return value;
+        }
+        // The rule of `at` (SPEC.md §7.40.2): the position is from 1 to
+        // the count of the list.
+        if let Expr::ListAt {
+            of: list, position, ..
+        } = of
+        {
+            let count = Self::count(&self.eval(env, list, path));
+            let Sym::Int(position) = self.eval(env, position, path) else {
+                unreachable!("an Int position");
+            };
+            // What the item is may not be known; whether there is one is.
+            let approximate = self.approximate;
+            let value = self.eval(env, of, None);
+            self.obligations.push(Obligation {
+                site,
+                goal: Goal::Requires {
+                    function: "at".to_string(),
+                    name: entia_check::standard::IN_RANGE.to_string(),
+                },
+                path: facts.to_vec(),
+                term: format!("(and (>= {position} 1) (<= {position} {count}))"),
+                approximate,
             });
             return value;
         }

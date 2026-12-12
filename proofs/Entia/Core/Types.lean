@@ -77,6 +77,18 @@ inductive HasTys (env : Env) : List Value → List Ty → Prop
       HasTy env v t → HasTys env vs ts → HasTys env (v :: vs) (t :: ts)
 end
 
+/-- An item of a list of a type has the type. -/
+theorem HasTyAll.get {env : Env} {t : Ty} :
+    ∀ {vs : List Value} {k : Nat} {v : Value}, HasTyAll env vs t → vs[k]? = some v → HasTy env v t
+  | _ :: _, 0, _, .cons hv _, h => by simp at h; exact h ▸ hv
+  | _ :: _, _ + 1, _, .cons _ hvs, h => by simp at h; exact HasTyAll.get hvs h
+
+/-- A list of a type with one more item of the type. -/
+theorem HasTyAll.append {env : Env} {t : Ty} {v : Value} (hv : HasTy env v t) :
+    ∀ {vs : List Value}, HasTyAll env vs t → HasTyAll env (vs ++ [v]) t
+  | [], _ => .cons hv (.nil t)
+  | _ :: _, .cons hw hvs => .cons hw (HasTyAll.append hv hvs)
+
 /-! ## Typing rules of expressions (SPEC §7.17.5) -/
 
 /-- What an expression sees: the types of the parameters, and the type of
@@ -145,6 +157,12 @@ inductive ExprTy (env : Env) (Γ : Ctx) (D : Nat → Prop) : Expr → Ty → Pro
   | not {e : Expr} : ExprTy env Γ D e .bool → ExprTy env Γ D (.not e) .bool
   | length {e : Expr} : ExprTy env Γ D e .string → ExprTy env Γ D (.length e) .int
   | trim {e : Expr} : ExprTy env Γ D e .string → ExprTy env Γ D (.trim e) .string
+  /-- `count`, `at` and `append` of a list (SPEC §7.40). -/
+  | count {e : Expr} {t : Ty} : ExprTy env Γ D e (.list t) → ExprTy env Γ D (.count e) .int
+  | itemAt {e p : Expr} {t : Ty} :
+      ExprTy env Γ D e (.list t) → ExprTy env Γ D p .int → ExprTy env Γ D (.itemAt e p) t
+  | append {e i : Expr} {t : Ty} :
+      ExprTy env Γ D e (.list t) → ExprTy env Γ D i t → ExprTy env Γ D (.append e i) (.list t)
   | and {l r : Expr} :
       ExprTy env Γ D l .bool → ExprTy env Γ D r .bool → ExprTy env Γ D (.and l r) .bool
   | or {l r : Expr} :
@@ -540,6 +558,30 @@ theorem eval_sound (hc : CallOk env call) (hp : HasTys env params Γ.params)
     simp only [eval]
     refine Safe.bind (eval_sound hc hp hl h) fun v hv => ?_
     cases hv; exact HasTy.text _
+  | .count h => by
+    simp only [eval]
+    refine Safe.bind (eval_sound hc hp hl h) fun v hv => ?_
+    cases hv; exact HasTy.int _
+  | .itemAt h hpos => by
+    simp only [eval]
+    refine Safe.bind (eval_sound hc hp hl h) fun v hv => ?_
+    refine Safe.bind (eval_sound hc hp hl hpos) fun p hp' => ?_
+    cases hv with
+    | list hvs =>
+      cases hp' with
+      | int n =>
+        by_cases h1 : 1 ≤ n
+        · simp only [if_pos h1]
+          cases hi : (_ : List Value)[(n - 1).toNat]? with
+          | some v => exact HasTyAll.get hvs hi
+          | none => exact Safe.unproved
+        · simp only [if_neg h1]; exact Safe.unproved
+  | .append h hitem => by
+    simp only [eval]
+    refine Safe.bind (eval_sound hc hp hl h) fun v hv => ?_
+    refine Safe.bind (eval_sound hc hp hl hitem) fun i hi => ?_
+    cases hv with
+    | list hvs => exact HasTy.list (HasTyAll.append hi hvs)
   | .and hl' hr => by
     simp only [eval]
     refine Safe.bind (eval_sound hc hp hl hl') fun a ha => ?_
@@ -952,6 +994,18 @@ def infer : Expr → Option Ty → Option Ty
   | .not e, _ => if infer e (some .bool) = some .bool then some .bool else none
   | .length e, _ => if infer e (some .string) = some .string then some .int else none
   | .trim e, _ => if infer e (some .string) = some .string then some .string else none
+  | .count e, _ =>
+    match infer e none with
+    | some (.list _) => some .int
+    | _ => none
+  | .itemAt e p, exp =>
+    match infer e (exp.map .list) with
+    | some (.list t) => if infer p (some .int) = some .int then some t else none
+    | _ => none
+  | .append e i, exp =>
+    match infer e exp with
+    | some (.list t) => if infer i (some t) = some t then some (.list t) else none
+    | _ => none
   | .and l r, _ =>
     if infer l (some .bool) = some .bool ∧ infer r (some .bool) = some .bool then some .bool
     else none
@@ -1188,6 +1242,29 @@ theorem infer_sound : ∀ (e : Expr) (exp : Option Ty) (t : Ty),
     simp only [infer] at h
     split at h
     · cases h; exact .trim (infer_sound e _ _ (by assumption))
+    · cases h
+  | .count e, _, t, h => by
+    simp only [infer] at h
+    split at h
+    · cases h; exact .count (infer_sound e _ _ (by assumption))
+    · cases h
+  | .itemAt e p, _, t, h => by
+    simp only [infer] at h
+    split at h
+    · rename_i he
+      split at h
+      · rename_i hp
+        cases h; exact .itemAt (infer_sound e _ _ he) (infer_sound p _ _ hp)
+      · cases h
+    · cases h
+  | .append e i, _, t, h => by
+    simp only [infer] at h
+    split at h
+    · rename_i he
+      split at h
+      · rename_i hi
+        cases h; exact .append (infer_sound e _ _ he) (infer_sound i _ _ hi)
+      · cases h
     · cases h
   | .and l r, _, t, h => by
     simp only [infer] at h

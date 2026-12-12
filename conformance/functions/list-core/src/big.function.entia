@@ -1,0 +1,4 @@
+function big(): List<Int> {
+    let least := 2
+    return [1, 5, 2, 8] |> only(lambda n => n > least)
+}

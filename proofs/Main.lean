@@ -571,6 +571,13 @@ partial def expr (inp : Input) (j : Json) : Except String Expr :=
   (do return .not (← expr inp (← field j "not"))) <|>
   (do return .length (← expr inp (← field j "length"))) <|>
   (do return .trim (← expr inp (← field j "trim"))) <|>
+  (do return .count (← expr inp (← field j "listCount"))) <|>
+  (do
+    let a ← field j "listAt"
+    return .itemAt (← expr inp (← field a "of")) (← expr inp (← field a "position"))) <|>
+  (do
+    let a ← field j "listAppend"
+    return .append (← expr inp (← field a "of")) (← expr inp (← field a "item"))) <|>
   (do return .isInt (← expr inp (← field j "isInt"))) <|>
   (do return .toInt (← expr inp (← field j "toInt"))) <|>
   (do return .isNone (← expr inp (← field j "isNone"))) <|>

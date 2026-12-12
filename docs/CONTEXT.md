@@ -2179,6 +2179,19 @@ type parameters, or of `standard` is not given by its name yet (write
 `lambda n => half(n)`); a function is not called again through a
 function it gives (`E0248`).
 
+L1b as built (SPEC §7.40), Claude's mechanics: three intrinsic
+functions of `standard` are the whole built-in core of lists: `count`,
+`at` (positions from 1, as `1 to count(items)` counts; the position is
+proved to be in the list, so nothing fails at run time) and `append`
+(gives a new list). Everything else (`where`, `select`, `sum`, ...) is
+to be written in Entia on top of them, in `standard`. The proofs know
+the count of every list.
+
+Niklas 2026-12-12: "keep where, i wrote sql style for now so select
+goes with that": `where` stops being a reserved word and becomes a
+function; the `for each ... where` clause of actions stays until state
+conditions are ordinary expressions.
+
 Open, Niklas has not decided: the
 types: `Collection<Item>` as the shape that `List`, `Set` and
 `Dictionary<Key, Item>` fit (walking a Dictionary gives `Entry<Key,

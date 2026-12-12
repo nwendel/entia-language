@@ -1,0 +1,3 @@
+function firsts(): Int {
+    return firstOf([7, 8]) + firstOf([1] |> append(2))
+}

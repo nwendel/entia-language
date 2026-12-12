@@ -4578,6 +4578,49 @@ returned; a lambda with statements; a generic function, or one that
 itself takes a function, given by its name; a lambda in an action that
 reads a field of the aggregate by its name alone (§7.12.11).
 
+7.40 **Lists in functions: `count`, `at`, `append` (L1b).** The
+standard library declares three intrinsic functions (§7.21.1) for every
+list, and everything else about lists is written with them in Entia
+(§7.39): a function walks a list with a loop from 1 to its count
+(§7.17.2) and builds one with `append`.
+
+```
+intrinsic function count<Item: Type>(items: List<Item>): Int
+intrinsic function at<Item: Type>(items: List<Item>, position: Int): Item
+intrinsic function append<Item: Type>(items: List<Item>, item: Item): List<Item>
+```
+
+They are imported as `function count(List)`, `function at(List, Int)`
+and `function append(List, Item)` (§1.5). As for every function of the
+standard library, a program declares no function of these names
+(`E0200`). The first argument is a list (`E0226`, expected `a list`);
+`Item` is what it holds. A wrong number of arguments is `E0230`.
+
+7.40.1 **`count(items)`** is how many items the list has, an `Int`.
+
+7.40.2 **`at(items, position)`** is the item at the position: the first
+item is at 1, the last at `count(items)`, as a loop `for each position in
+1 to count(items)` counts. `position` is an `Int` (`E0226`). Its rule
+`inRange: position >= 1 and position <= count(items)` is proved at each
+call (§7.19.3), so a position outside the list never runs.
+
+7.40.3 **`append(items, item)`** is a list with the items of `items` and
+then `item`, which has the type of the items (§7.17.5: a value for an
+option is wrapped). `items` is not changed (§7.17: values do not change).
+
+7.40.4 **Proofs.** Of a list written in the function, `[a, b]`, the
+proofs know the items; of any other list they know its count only: a
+number of its own that is at least 0, the same each time the list is
+read, and one more after `append`. An item read from such a list is a
+value about which only its type is known (`E0311` rather than `E0310`
+where a proof needs more). A counterexample shows the count of a list
+parameter as `count(name)`.
+
+7.40.5 **Run form.** `listCount`, `listAt { element, of, position }`
+and `listAppend { element, of, item }` (§11.3). **[Lean: `Expr.count`,
+`Expr.itemAt`, `Expr.append`; `eval` fails `unproved` outside the list;
+typing rules and their soundness in `Types.lean`]**
+
 ## 8. Formatting
 
 8.1 `entia format [<path>...]` rewrites each `.entia` file (directories are

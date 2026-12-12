@@ -264,6 +264,7 @@ fn typed_calls(e: &Expr, out: &mut Vec<usize>) {
         | Expr::Neg { of, .. }
         | Expr::Not(of)
         | Expr::Length(of)
+        | Expr::ListCount(of)
         | Expr::Trim(of)
         | Expr::IsInt(of)
         | Expr::ToInt(of)
@@ -272,6 +273,13 @@ fn typed_calls(e: &Expr, out: &mut Vec<usize>) {
         | Expr::Case { of, .. }
         | Expr::CaseOf { of, .. }
         | Expr::AggregateField { of, .. } => typed_calls(of, out),
+        Expr::ListAt {
+            of, position: more, ..
+        }
+        | Expr::ListAppend { of, item: more, .. } => {
+            typed_calls(of, out);
+            typed_calls(more, out);
+        }
         Expr::List { items, .. } | Expr::Join(items) => {
             items.iter().for_each(|i| typed_calls(i, out));
         }
@@ -4940,6 +4948,14 @@ impl<'a> Checker<'a> {
             ValueExprKind::Call { name, .. } if scope.function(&name.text).is_some() => {
                 scope.function(&name.text).map(|p| p.result.clone())
             }
+            ValueExprKind::Call { name, args, .. } if self.library.of_list(&name.text) => {
+                match (name.text.as_str(), self.peek(cx, scope, args.first()?)?) {
+                    ("count", _) => Some(Ty::Int),
+                    ("at", Ty::List(element)) => Some(*element),
+                    ("append", list @ Ty::List(_)) => Some(list),
+                    _ => None,
+                }
+            }
             ValueExprKind::Call { name, .. }
                 if name.text == "toInt" && self.library.is_function("toInt") =>
             {
@@ -5865,6 +5881,88 @@ impl<'a> Checker<'a> {
                     .zip(b)
                     .map(|(a, b)| self.at(name.span, Expr::Remainder(Box::new(a), Box::new(b))));
                 Typed::of(Ty::Int, expr)
+            }
+            // `count`, `at` and `append` of the standard library (SPEC.md
+            // §7.40): for every list.
+            ValueExprKind::Call { name, args, close } if self.library.of_list(&name.text) => {
+                let takes = match name.text.as_str() {
+                    "count" => 1,
+                    _ => 2,
+                };
+                if args.len() != takes {
+                    self.report(
+                        Diagnostic::new(
+                            Code::ArgumentCount,
+                            scope.path,
+                            *close,
+                            format!(
+                                "`{}` takes {takes} argument(s), found {}",
+                                name.text,
+                                args.len()
+                            ),
+                        )
+                        .with_expected(takes.to_string())
+                        .with_found(args.len().to_string()),
+                    );
+                    for arg in args {
+                        self.infer(cx, scope, arg, true);
+                    }
+                    return match name.text.as_str() {
+                        "count" => Typed::of(Ty::Int, None),
+                        _ => Typed::failed(),
+                    };
+                }
+                let list = self.infer(cx, scope, &args[0], quiet);
+                let element = match &list.ty {
+                    Some(Ty::List(element)) => Some((**element).clone()),
+                    Some(other) => {
+                        let found = format!("`{}`", ty_text(other));
+                        self.type_mismatch(scope, &args[0], "a list", &found);
+                        None
+                    }
+                    None => None,
+                };
+                match name.text.as_str() {
+                    "count" => {
+                        let expr = list
+                            .expr
+                            .filter(|_| element.is_some())
+                            .map(|of| Expr::ListCount(Box::new(of)));
+                        Typed::of(Ty::Int, expr)
+                    }
+                    // Its rule, `inRange`, is proved at the call (SPEC.md
+                    // §7.40.2).
+                    "at" => {
+                        let position = self.check(cx, scope, &args[1], &Ty::Int).expr;
+                        let Some(element) = element else {
+                            return Typed::failed();
+                        };
+                        let expr = list.expr.zip(position).map(|(of, position)| {
+                            self.at(
+                                name.span,
+                                Expr::ListAt {
+                                    element: element.erased(),
+                                    of: Box::new(of),
+                                    position: Box::new(position),
+                                },
+                            )
+                        });
+                        Typed::of(element, expr)
+                    }
+                    _ => {
+                        let Some(element) = element else {
+                            self.infer(cx, scope, &args[1], true);
+                            return Typed::failed();
+                        };
+                        let item = self.check(cx, scope, &args[1], &element).expr;
+                        let expr = list.expr.zip(item).map(|(of, item)| Expr::ListAppend {
+                            element: element.erased(),
+                            of: Box::new(of),
+                            item: Box::new(item),
+                        });
+                        Typed::of(Ty::List(Box::new(element)), expr)
+                    }
+                }
             }
             ValueExprKind::Call { name, args, close }
                 if matches!(name.text.as_str(), "length" | "trim" | "isInt" | "toInt")

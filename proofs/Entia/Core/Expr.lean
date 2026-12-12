@@ -70,6 +70,13 @@ inductive Expr where
   | length (e : Expr)
   /-- The text without blanks at its ends (SPEC §7.23.8, `Entia.Text.trim`). -/
   | trim (e : Expr)
+  /-- How many items a list has (SPEC §7.40.1). -/
+  | count (e : Expr)
+  /-- The item of a list at a position, the first at 1, where the position
+  is proved to be in the list (SPEC §7.40.2). -/
+  | itemAt (e position : Expr)
+  /-- The list with an item after its items (SPEC §7.40.3). -/
+  | append (e item : Expr)
   | and (left right : Expr)
   | or (left right : Expr)
   | implies (left right : Expr)
@@ -333,6 +340,27 @@ def eval (call : Nat → List Value → Except Failure Value) (params lets : Lis
   | .trim e => do
     match ← eval call params lets e with
     | .text s => return .text (String.mk (Entia.Text.trim s.toList))
+    | _ => .error stuck
+  | .count e => do
+    match ← eval call params lets e with
+    | .list vs => return .int vs.length
+    | _ => .error stuck
+  | .itemAt e position => do
+    let l ← eval call params lets e
+    let p ← eval call params lets position
+    match l, p with
+    | .list vs, .int n =>
+      if 1 ≤ n then
+        match vs[(n - 1).toNat]? with
+        | .some v => return v
+        | .none => .error unproved
+      else .error unproved
+    | _, _ => .error stuck
+  | .append e item => do
+    let l ← eval call params lets e
+    let v ← eval call params lets item
+    match l with
+    | .list vs => return .list (vs ++ [v])
     | _ => .error stuck
   | .remainder left right => do
     let l ← eval call params lets left
