@@ -839,6 +839,17 @@ Steps (PLAN.md E6, E7):
   that would tie the entity to one owner. In the run form a list edit on an
   entity field is a `Set` whose value is `Appended p` / `Removed p`, so the
   executor's proofs about `Set` cover it.
+- **E7a (built 2026-12-12, Claude's mechanics).** Each entity type that
+  owns lists gets a **level**: a Core aggregate built by the front end
+  from what every aggregate action can do to one such entity (by identity
+  or in a `for each` on it), with whatever it reads outside the entity
+  tried both ways. Both model checkers check levels unchanged, so no new
+  proof is needed for the checker; that a level covers every real run is
+  E7c's soundness statement. Inside the aggregate's `for each`, a
+  condition on the loop entity's lists is `E0900` for now (it would make
+  the aggregate's count map nondeterministic, like a data condition
+  there). Running nested lists waits for E7b. No new syntax: paths
+  `lines[l].parcels[p]`, `for each parcel in line.parcels`.
 - **E7 (next).** Entities that own lists of entities, checked level by
   level as above; nested `for each`; entity invariants with quantifiers over
   the entity's own lists. Also still different from aggregates and to be
