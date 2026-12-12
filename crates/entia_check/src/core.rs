@@ -114,6 +114,8 @@ pub struct EntityDecl {
     pub fields: Vec<Field>,
     pub key: usize,
     pub dims: Vec<Dimension>,
+    /// Per dimension, the states marked `start` (SPEC.md §7.1).
+    pub starts: Vec<Vec<usize>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -229,13 +231,15 @@ pub struct Invariant {
     pub expr: TagExpr,
 }
 
-/// An owned list (SPEC.md §7.14.1): the field's name, its entity, and
-/// the entity's dimensions.
+/// An owned list (SPEC.md §7.14.1): the field's name, its entity, the
+/// entity's dimensions and, per dimension, the states marked `start`
+/// (SPEC.md §7.1), which a new entity may be in.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct OwnedList {
     pub name: String,
     pub entity: String,
     pub dims: Vec<Dimension>,
+    pub starts: Vec<Vec<usize>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -354,6 +358,7 @@ pub fn elaborate(files: &[File<'_>]) -> Elaborated {
                     .expect("accepted program"),
                 fields,
                 dims: dimensions(&declared, decl),
+                starts: start_states(decl),
             }),
             DeclKind::Aggregate => {
                 // The aggregate's actions, in action (file path) order (§7.12.8).
@@ -378,6 +383,20 @@ fn fields(declared: &Declared<'_>, fields: &[AstField]) -> Vec<Field> {
         .map(|f| Field {
             name: f.name.text.clone(),
             ty: ty(declared, &f.ty),
+        })
+        .collect()
+}
+
+/// Per dimension of `decl`, the states marked `start` (SPEC.md §7.1); the
+/// first state when none is (`E0290` is reported then).
+pub fn start_states(decl: &Decl) -> Vec<Vec<usize>> {
+    decl.dimensions
+        .iter()
+        .map(|d| {
+            let marked: Vec<usize> = (0..d.states.len())
+                .filter(|&k| d.states[k].start.is_some())
+                .collect();
+            if marked.is_empty() { vec![0] } else { marked }
         })
         .collect()
 }
@@ -693,6 +712,7 @@ fn aggregate(
             name: f.name.text.clone(),
             entity: line.name.as_ref().expect("declared").text.clone(),
             dims: dimensions(declared, line),
+            starts: start_states(line),
         })
         .collect();
     let names = Names {

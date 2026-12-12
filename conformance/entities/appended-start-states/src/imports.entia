@@ -1,0 +1,7 @@
+import standard {
+    type Identity
+    type List
+    value Int
+    value String
+    operator "or"(Bool, Bool)
+}

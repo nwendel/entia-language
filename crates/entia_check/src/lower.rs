@@ -26,6 +26,9 @@ pub struct ListLayout {
     pub sizes: Vec<usize>,
     /// The number of line tags: the product of `sizes`.
     pub tags: usize,
+    /// The start tags: the tags whose every state is marked `start`
+    /// (SPEC.md §7.1), in increasing order. A new line has one of them.
+    pub starts: Vec<usize>,
 }
 
 impl ListLayout {
@@ -39,6 +42,23 @@ impl ListLayout {
             Some(&size) if size > 0 => (tag / self.weight(dim)) % size,
             _ => 0,
         }
+    }
+
+    /// The tag of a line in `states`, one per line dimension.
+    pub fn tag_of(&self, states: &[usize]) -> usize {
+        (0..self.sizes.len())
+            .map(|d| states.get(d).copied().unwrap_or(0) * self.weight(d))
+            .sum()
+    }
+
+    /// The count blocks a new aggregate may start this list with: none, one
+    /// or many lines in each start tag and none in any other, in the
+    /// lexicographic order of `vectors` (SPEC.md §7.14.7).
+    pub fn initial_blocks(&self) -> Vec<Vec<usize>> {
+        vectors(self.tags)
+            .into_iter()
+            .filter(|b| (0..self.tags).all(|t| self.starts.contains(&t) || b[t] == 0))
+            .collect()
     }
 
     /// `tag` with line dimension `dim` set to `state`.
@@ -67,7 +87,13 @@ impl Layout {
             .map(|l| {
                 let sizes: Vec<usize> = l.dims.iter().map(|d| d.states.len()).collect();
                 let tags = sizes.iter().product();
-                let layout = ListLayout { base, sizes, tags };
+                let mut layout = ListLayout {
+                    base,
+                    sizes,
+                    tags,
+                    starts: Vec::new(),
+                };
+                layout.starts = tuples(&l.starts).iter().map(|x| layout.tag_of(x)).collect();
                 base += tags;
                 layout
             })
@@ -155,6 +181,27 @@ pub struct Lowered {
     pub initials: Vec<Vec<usize>>,
     pub steps: Vec<Step>,
     pub invariants: Vec<TagExpr>,
+}
+
+/// Every choice of one element from each list, the first list varying
+/// slowest (`tuples` in `proofs/Entia/Core/Lines.lean`).
+pub fn tuples(lists: &[Vec<usize>]) -> Vec<Vec<usize>> {
+    match lists.split_first() {
+        None => vec![Vec::new()],
+        Some((first, rest)) => {
+            let rest = tuples(rest);
+            first
+                .iter()
+                .flat_map(|&x| {
+                    rest.iter().map(move |r| {
+                        let mut w = vec![x];
+                        w.extend(r);
+                        w
+                    })
+                })
+                .collect()
+        }
+    }
 }
 
 /// Every list of `n` capped counts, in lexicographic order.
@@ -392,9 +439,14 @@ impl<'a> Lowering<'a> {
                     ..Piece::default()
                 }],
                 Leaf::Append(l, via) => match self.layout.lists.get(*l) {
-                    // One more line in the start tag (tag 0).
-                    Some(list) => [mv(list.base, &[0], 1), mv(list.base, &[1, 2], 2)]
-                        .into_iter()
+                    // One more line, in one of the start tags.
+                    Some(list) => list
+                        .starts
+                        .iter()
+                        .flat_map(|&s| {
+                            let d = list.base + s;
+                            [mv(d, &[0], 1), mv(d, &[1, 2], 2)]
+                        })
                         .map(|m| Piece {
                             moves: vec![m],
                             notes: vec![Note::Append {
@@ -743,18 +795,27 @@ pub fn lower(e: &AggregateDecl) -> Lowered {
     let initials = if e.creates.is_empty() {
         vec![vec![0; total]]
     } else {
+        // Per list, its initial blocks; the first list varies slowest.
+        let mut counts: Vec<Vec<usize>> = vec![Vec::new()];
+        for list in layout.lists.iter().rev() {
+            let blocks = list.initial_blocks();
+            counts = blocks
+                .iter()
+                .flat_map(|b| {
+                    counts.iter().map(move |rest| {
+                        let mut w = b.clone();
+                        w.extend(rest);
+                        w
+                    })
+                })
+                .collect();
+        }
         e.creates
             .iter()
             .flat_map(|c| {
-                let layout = &layout;
-                vectors(layout.lists.len()).into_iter().map(move |counts| {
+                counts.iter().map(move |counts| {
                     let mut start = c.start.clone();
-                    start.resize(total, 0);
-                    for (list, count) in layout.lists.iter().zip(counts) {
-                        if list.tags > 0 {
-                            start[list.base] = count;
-                        }
-                    }
+                    start.extend(counts);
                     start
                 })
             })

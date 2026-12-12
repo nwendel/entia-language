@@ -1,0 +1,6 @@
+constructor Part.fresh(partId: Identity<Part>) {
+    return Part {
+        partId := partId
+        status: Fresh
+    }
+}

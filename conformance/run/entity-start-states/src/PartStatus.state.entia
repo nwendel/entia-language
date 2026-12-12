@@ -1,0 +1,13 @@
+state PartStatus {
+    start Fresh {
+    }
+    start Checked {
+        by: String
+    }
+    Used {
+    }
+
+    transitions {
+        Checked or Fresh to Used
+    }
+}

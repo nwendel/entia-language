@@ -72,6 +72,9 @@ structure LAggregate where
   name : Name := ""
   dims : List Dimension
   lists : List (List Nat) := []
+  /-- Per owned list and per dimension of its entity, the states marked
+  `start` (SPEC §7.1): a new entity is in one of them in every dimension. -/
+  lineStarts : List (List (List Nat)) := []
   creates : List Create := []
   actions : List LAction := []
   invariants : List (Name × LExpr) := []
@@ -85,6 +88,8 @@ most significant digit. -/
 structure ListLayout where
   base : Nat
   sizes : List Nat
+  /-- The start tags: the tags of the entities a new entity may be. -/
+  starts : List Nat := [0]
   deriving Repr
 
 def product (ns : List Nat) : Nat := ns.foldl (· * ·) 1
@@ -104,12 +109,35 @@ def ListLayout.withDigit (l : ListLayout) (tag dim state : Nat) : Nat :=
   if dim ≥ l.sizes.length then tag
   else tag - l.digit tag dim * l.weight dim + state * l.weight dim
 
-def layoutFrom : Nat → List (List Nat) → List ListLayout
-  | _, [] => []
-  | base, sizes :: rest => ⟨base, sizes⟩ :: layoutFrom (base + product sizes) rest
+/-- The tag number of an entity (the first dimension is the most
+significant digit, §11.2). -/
+def ListLayout.tagOf (lay : ListLayout) (states : List Nat) : Nat :=
+  (List.range lay.sizes.length).foldl (fun acc d => acc + states.getD d 0 * lay.weight d) 0
+
+/-- Every choice of one element from each list, the first list varying
+slowest. -/
+def tuples : List (List Nat) → List (List Nat)
+  | [] => [[]]
+  | xs :: rest => xs.flatMap fun x => (tuples rest).map (x :: ·)
+
+/-- The entities a new entity of an owned list may be: one start state per
+dimension (SPEC §7.1, §7.14.3). -/
+def LAggregate.startLines (e : LAggregate) (l : Nat) : List (List Nat) :=
+  tuples (e.lineStarts.getD l [])
+
+/-- The layout of one owned list: its counts start at `base`, its entity's
+dimensions have `sizes` states, and `starts` are their start states. -/
+def mkLayout (base : Nat) (sizes : List Nat) (starts : List (List Nat)) : ListLayout :=
+  ⟨base, sizes, (tuples starts).map (ListLayout.tagOf ⟨base, sizes, []⟩)⟩
+
+def layoutFrom : Nat → List (List Nat) → List (List (List Nat)) → List ListLayout
+  | _, [], _ => []
+  | base, sizes :: rest, starts =>
+    mkLayout base sizes (starts.headD []) :: layoutFrom (base + product sizes) rest starts.tail
 
 /-- The layouts of an aggregate's owned lists; counts follow the dimensions. -/
-def LAggregate.layout (e : LAggregate) : List ListLayout := layoutFrom e.dims.length e.lists
+def LAggregate.layout (e : LAggregate) : List ListLayout :=
+  layoutFrom e.dims.length e.lists e.lineStarts
 
 /-- The number of dimensions of the lowered aggregate. -/
 def LAggregate.total (e : LAggregate) : Nat :=
@@ -350,7 +378,8 @@ def leafPieces (lay : List ListLayout) (path : List Leaf) (done : List Nat) :
   | .move m => ([{ moves := [m] }], done)
   | .append l =>
     match lay[l]? with
-    | some list => ((arrive list.base).map fun m => { moves := [m] }, done)
+    | some list =>
+      ((list.starts.flatMap fun s => arrive (list.base + s)).map fun m => { moves := [m] }, done)
     | none => ([{}], done)
   | .remove l =>
     match lay[l]? with
@@ -394,15 +423,22 @@ def LAggregate.steps (e : LAggregate) (a : LAction) : List Action :=
 def LAggregate.origins (e : LAggregate) : List (Nat × Nat) :=
   e.actions.zipIdx.flatMap fun (a, k) => (List.range (e.steps a).length).map fun j => (k, j)
 
+/-- The counts a new aggregate may start one owned list with: none, one or
+many entities in each start tag and none in any other tag. -/
+def ListLayout.initBlocks (list : ListLayout) : List (List Nat) :=
+  (vectors list.tags).filter fun b =>
+    (List.range list.tags).all fun t => list.starts.contains t || b.getD t 0 == 0
+
+/-- The counts of all owned lists, the first list varying slowest. -/
+def initCounts : List ListLayout → List (List Nat)
+  | [] => [[]]
+  | list :: rest => cross list.initBlocks (initCounts rest)
+
 /-- §7.14.7: a `new` action starts every owned list with none, one or many
-entities in the start tag (tag 0); the last list varies fastest. -/
+entities in each start tag; the last list varies fastest. -/
 def LAggregate.starts (e : LAggregate) : List Create :=
   e.creates.flatMap fun c =>
-    (vectors e.layout.length).map fun counts =>
-      let padded := c.start ++ List.replicate (e.total - c.start.length) 0
-      { name := c.name,
-        start := (e.layout.zip counts).foldl
-          (fun σ (list, count) => if list.tags > 0 then σ.set list.base count else σ) padded }
+    (initCounts e.layout).map fun counts => { name := c.name, start := c.start ++ counts }
 
 def countDimension : Dimension := ⟨"", [⟨"none", []⟩, ⟨"one", []⟩, ⟨"many", []⟩]⟩
 
@@ -413,6 +449,11 @@ def LAggregate.lower (e : LAggregate) : AggregateDecl :=
     creates := e.starts,
     actions := e.actions.flatMap e.steps,
     invariants := e.invariants.map fun (name, expr) => ⟨name, lowerExpr e.layout expr⟩ }
+
+/-- One in-range state per dimension; `sizes` are the numbers of states. -/
+def Within (sizes : List Nat) (states : List Nat) : Prop :=
+  states.length = sizes.length ∧
+    ∀ (d : Nat) (h : d < states.length) (h' : d < sizes.length), states[d] < sizes[d]
 
 /-! ## Well-formedness
 
@@ -473,6 +514,8 @@ def LAggregate.Wf (e : LAggregate) : Prop :=
     ∀ (i : Nat) (h : i < c.start.length) (h' : i < e.dims.length),
       c.start[i] < e.dims[i].states.length) ∧
   (∀ inv ∈ e.invariants, inv.2.WfIn e none) ∧
-  (e.invariants.map (·.1)).Nodup
+  (e.invariants.map (·.1)).Nodup ∧
+  (∀ (l : Nat) (sizes : List Nat), e.lists[l]? = some sizes →
+    ∀ x ∈ e.startLines l, Within sizes x)
 
 end Entia.Core

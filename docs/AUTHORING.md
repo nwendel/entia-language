@@ -336,7 +336,8 @@ action Order.ship() {
   `lines[line].dimension: From to To`, `lines[line].field := param`, and on
   a list field of the entity `lines[line].field.append(param)` /
   `.remove(param)`. One identity per list per action (`E0234`).
-  `lines.append(entity)` adds one in its first states.
+  `lines.append(entity)` adds one in the start states its constructor
+  named.
   `lines[line].drop()` removes one through the entity's
   deletion `deletion OrderLine.drop() { requires { ... } }` (a plain
   `lines.remove(line)` is `E0269`); the run fails with `NotEnabled` when its

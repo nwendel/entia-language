@@ -1,0 +1,10 @@
+aggregate Box {
+    identity key: String
+    parts: List<Part>
+
+    phase: BoxPhase
+
+    invariants {
+        sealedChecked: phase is Open or all parts.status is Checked or Used
+    }
+}

@@ -1,0 +1,3 @@
+action Box.add(part: Part) {
+    parts.append(part)
+}

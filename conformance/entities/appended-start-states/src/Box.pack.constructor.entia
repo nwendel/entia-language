@@ -1,0 +1,7 @@
+constructor Box.pack(key: Identity<Box>, parts: List<Part>) {
+    return Box {
+        key := key
+        parts := parts
+        phase: Open
+    }
+}

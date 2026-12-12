@@ -108,13 +108,13 @@ theorem foldl_range_succ (n : Nat) (f : Nat → Nat) :
   rw [List.range_succ_eq_map, List.foldl_cons, List.foldl_map, foldl_add_init]
   simp
 
-theorem tagOf_eq : ∀ (sizes x : List Nat) (base : Nat), x.length = sizes.length →
-    (ListLayout.mk base sizes).tagOf x = radix sizes x
-  | [], [], _, _ => by simp [ListLayout.tagOf, radix]
-  | [], _ :: _, _, h => by simp at h
-  | _ :: _, [], _, h => by simp at h
-  | n :: ns, x :: xs, base, h => by
-    have ih := tagOf_eq ns xs base (by simpa using h)
+theorem tagOf_eq : ∀ (sizes x : List Nat) (base : Nat) (st : List Nat), x.length = sizes.length →
+    (ListLayout.mk base sizes st).tagOf x = radix sizes x
+  | [], [], _, _, _ => by simp [ListLayout.tagOf, radix]
+  | [], _ :: _, _, _, h => by simp at h
+  | _ :: _, [], _, _, h => by simp at h
+  | n :: ns, x :: xs, base, st, h => by
+    have ih := tagOf_eq ns xs base st (by simpa using h)
     simp only [ListLayout.tagOf, List.length_cons] at ih ⊢
     rw [foldl_range_succ, radix]
     simp only [List.getD_cons_zero, List.getD_cons_succ, weight_eq, wt_zero, wt_succ] at ih ⊢
@@ -194,7 +194,7 @@ theorem radix_surj : ∀ (sizes : List Nat) (tag : Nat), tag < product sizes →
 
 theorem tagOf_radix (L : ListLayout) (x : List Nat) (h : Within L.sizes x) :
     L.tagOf x = radix L.sizes x := by
-  cases L with | mk base sizes => exact tagOf_eq sizes x base h.1
+  cases L with | mk base sizes st => exact tagOf_eq sizes x base st h.1
 
 theorem tagOf_lt (L : ListLayout) (x : List Nat) (h : Within L.sizes x) : L.tagOf x < L.tags := by
   rw [tagOf_radix L x h]; exact radix_lt _ _ (below_of_within _ _ h)
@@ -282,52 +282,63 @@ theorem assemble_congr : ∀ (lays : List ListLayout) (k : Nat) (g g' : Nat → 
       have := h (l + 1) L' (by simpa using hl)
       rwa [show k + (l + 1) = k + 1 + l by omega] at this]
 
-theorem assemble_get : ∀ (lists : List (List Nat)) (base k : Nat) (pre : List Nat)
+theorem mkLayout_base (base : Nat) (sizes : List Nat) (starts : List (List Nat)) :
+    (mkLayout base sizes starts).base = base := rfl
+
+theorem assemble_get : ∀ (lists : List (List Nat)) (ss : List (List (List Nat))) (base k : Nat)
+    (pre : List Nat)
     (g : Nat → ListLayout → List Nat) (l : Nat) (L : ListLayout) (tag : Nat),
     pre.length = base → (∀ i L', (g i L').length = L'.tags) →
-    (layoutFrom base lists)[l]? = some L → tag < L.tags →
-    (pre ++ assemble (layoutFrom base lists) k g).getD (L.base + tag) 0 = (g (k + l) L).getD tag 0
-  | [], _, _, _, _, l, _, _, _, _, h, _ => by simp [layoutFrom] at h
-  | s :: rest, base, k, pre, g, 0, L, tag, hp, hg, h, ht => by
+    (layoutFrom base lists ss)[l]? = some L → tag < L.tags →
+    (pre ++ assemble (layoutFrom base lists ss) k g).getD (L.base + tag) 0 = (g (k + l) L).getD tag 0
+  | [], _, _, _, _, _, l, _, _, _, _, h, _ => by simp [layoutFrom] at h
+  | s :: rest, ss, base, k, pre, g, 0, L, tag, hp, hg, h, ht => by
     simp only [layoutFrom, List.getElem?_cons_zero, Option.some.injEq] at h
     subst h
     simp only [layoutFrom, assemble_cons]
-    have hlen := hg k ⟨base, s⟩
+    have hlen := hg k (mkLayout base s (ss.headD []))
+    generalize ss.headD [] = st at hlen ht ⊢
     simp only [List.getD_eq_getElem?_getD, Nat.add_zero]
+    simp only [mkLayout_base]
     rw [List.getElem?_append_right (by simp [hp]), List.getElem?_append_left (by simp [hp]; omega)]
     simp [hp]
-  | s :: rest, base, k, pre, g, l + 1, L, tag, hp, hg, h, ht => by
+  | s :: rest, ss, base, k, pre, g, l + 1, L, tag, hp, hg, h, ht => by
     simp only [layoutFrom, List.getElem?_cons_succ] at h
     simp only [layoutFrom, assemble_cons]
     rw [← List.append_assoc]
-    have := assemble_get rest (base + product s) (k + 1) (pre ++ g k ⟨base, s⟩) g l L tag
-      (by simp [hp, hg, ListLayout.tags]) hg h ht
+    have := assemble_get rest ss.tail (base + product s) (k + 1)
+      (pre ++ g k (mkLayout base s (ss.headD []))) g l L tag
+      (by simp [hp, hg, ListLayout.tags, mkLayout]) hg h ht
     rw [this, show k + 1 + l = k + (l + 1) by omega]
 
-theorem assemble_set : ∀ (lists : List (List Nat)) (base k : Nat) (pre : List Nat)
+theorem assemble_set : ∀ (lists : List (List Nat)) (ss : List (List (List Nat))) (base k : Nat)
+    (pre : List Nat)
     (g : Nat → ListLayout → List Nat) (l : Nat) (L : ListLayout) (tag v : Nat),
     pre.length = base → (∀ i L', (g i L').length = L'.tags) →
-    (layoutFrom base lists)[l]? = some L → tag < L.tags →
-    (pre ++ assemble (layoutFrom base lists) k g).set (L.base + tag) v =
-      pre ++ assemble (layoutFrom base lists) k
+    (layoutFrom base lists ss)[l]? = some L → tag < L.tags →
+    (pre ++ assemble (layoutFrom base lists ss) k g).set (L.base + tag) v =
+      pre ++ assemble (layoutFrom base lists ss) k
         (fun i L' => if i = k + l then (g i L').set tag v else g i L')
-  | [], _, _, _, _, l, _, _, _, _, _, h, _ => by simp [layoutFrom] at h
-  | s :: rest, base, k, pre, g, 0, L, tag, v, hp, hg, h, ht => by
+  | [], _, _, _, _, _, l, _, _, _, _, _, h, _ => by simp [layoutFrom] at h
+  | s :: rest, ss, base, k, pre, g, 0, L, tag, v, hp, hg, h, ht => by
     simp only [layoutFrom, List.getElem?_cons_zero, Option.some.injEq] at h
     subst h
     simp only [layoutFrom, assemble_cons, Nat.add_zero, if_true]
-    have hlen := hg k ⟨base, s⟩
+    have hlen := hg k (mkLayout base s (ss.headD []))
+    generalize ss.headD [] = st at hlen ht ⊢
+    simp only [mkLayout_base]
     rw [List.set_append_right _ _ (by simp [hp]), List.set_append_left _ _ (by simp [hp]; omega)]
     congr 2
     · simp [hp]
     · exact assemble_congr _ _ _ _ fun l L' _ => by
         simp [show ¬ (k + 1 + l = k) by omega]
-  | s :: rest, base, k, pre, g, l + 1, L, tag, v, hp, hg, h, ht => by
+  | s :: rest, ss, base, k, pre, g, l + 1, L, tag, v, hp, hg, h, ht => by
     simp only [layoutFrom, List.getElem?_cons_succ] at h
     simp only [layoutFrom, assemble_cons]
     rw [← List.append_assoc]
-    have := assemble_set rest (base + product s) (k + 1) (pre ++ g k ⟨base, s⟩) g l L tag v
-      (by simp [hp, hg, ListLayout.tags]) hg h ht
+    have := assemble_set rest ss.tail (base + product s) (k + 1)
+      (pre ++ g k (mkLayout base s (ss.headD []))) g l L tag v
+      (by simp [hp, hg, ListLayout.tags, mkLayout]) hg h ht
     rw [this, List.append_assoc, show k + 1 + l = k + (l + 1) by omega]
     simp
 
@@ -342,22 +353,51 @@ theorem assemble_length : ∀ (lays : List ListLayout) (k : Nat) (g : Nat → Li
 
 /-! ## Reading the abstract state -/
 
-theorem layoutFrom_sizes : ∀ (lists : List (List Nat)) (base l : Nat) (L : ListLayout),
-    (layoutFrom base lists)[l]? = some L → lists[l]? = some L.sizes
-  | [], _, _, _, h => by simp [layoutFrom] at h
-  | s :: rest, base, 0, L, h => by
+theorem layoutFrom_sizes : ∀ (lists : List (List Nat)) (ss : List (List (List Nat)))
+    (base l : Nat) (L : ListLayout),
+    (layoutFrom base lists ss)[l]? = some L → lists[l]? = some L.sizes
+  | [], _, _, _, _, h => by simp [layoutFrom] at h
+  | s :: rest, ss, base, 0, L, h => by
     simp only [layoutFrom, List.getElem?_cons_zero, Option.some.injEq] at h; subst h; rfl
-  | s :: rest, base, l + 1, L, h => by
+  | s :: rest, ss, base, l + 1, L, h => by
     simp only [layoutFrom, List.getElem?_cons_succ] at h
-    simpa using layoutFrom_sizes rest _ l L h
+    simpa using layoutFrom_sizes rest ss.tail _ l L h
 
-theorem layoutFrom_length : ∀ (lists : List (List Nat)) (base : Nat),
-    (layoutFrom base lists).length = lists.length
-  | [], _ => rfl
-  | _ :: rest, base => by simp [layoutFrom, layoutFrom_length rest]
+theorem layoutFrom_length : ∀ (lists : List (List Nat)) (ss : List (List (List Nat))) (base : Nat),
+    (layoutFrom base lists ss).length = lists.length
+  | [], _, _ => rfl
+  | _ :: rest, ss, base => by simp [layoutFrom, layoutFrom_length rest]
+
+/-- The start tags of an owned list are the tags of its start lines. -/
+theorem layoutFrom_starts : ∀ (lists : List (List Nat)) (ss : List (List (List Nat)))
+    (base l : Nat) (L : ListLayout),
+    (layoutFrom base lists ss)[l]? = some L →
+      L.starts = (tuples (ss.getD l [])).map L.tagOf
+  | [], _, _, _, _, h => by simp [layoutFrom] at h
+  | s :: rest, ss, base, 0, L, h => by
+    simp only [layoutFrom, List.getElem?_cons_zero, Option.some.injEq] at h; subst h
+    cases ss <;> rfl
+  | s :: rest, ss, base, l + 1, L, h => by
+    simp only [layoutFrom, List.getElem?_cons_succ] at h
+    rw [layoutFrom_starts rest ss.tail _ l L h]
+    cases ss <;> simp
 
 theorem layout_sizes (e : LAggregate) (l : Nat) (L : ListLayout) (h : e.layout[l]? = some L) :
-    e.lists[l]? = some L.sizes := layoutFrom_sizes _ _ l L h
+    e.lists[l]? = some L.sizes := layoutFrom_sizes _ _ _ l L h
+
+/-- A start line of an owned list has a start tag. -/
+theorem starts_lt (e : LAggregate) (hw : e.Wf) (l : Nat) (L : ListLayout)
+    (hl : e.layout[l]? = some L) : ∀ s ∈ L.starts, s < L.tags := by
+  intro s hs
+  rw [layoutFrom_starts _ _ _ l L hl] at hs
+  obtain ⟨x, hx, rfl⟩ := List.mem_map.1 hs
+  exact tagOf_lt L x (hw.2.2.2.2.2.2 l L.sizes (layout_sizes e l L hl) x hx)
+
+
+theorem start_tag (e : LAggregate) (l : Nat) (L : ListLayout) (h : e.layout[l]? = some L)
+    (x : List Nat) (hx : x ∈ e.startLines l) : L.tagOf x ∈ L.starts := by
+  rw [layoutFrom_starts _ _ _ l L h]
+  exact List.mem_map.2 ⟨x, hx, rfl⟩
 
 theorem layout_of_lists (e : LAggregate) (l : Nat) (sizes : List Nat)
     (h : e.lists[l]? = some sizes) : ∃ L, e.layout[l]? = some L ∧ L.sizes = sizes := by
@@ -379,7 +419,8 @@ theorem alpha_count (e : LAggregate) (t : TState) (ht : t.tags.length = e.dims.l
     (l : Nat) (L : ListLayout) (hl : e.layout[l]? = some L) (tag : Nat) (htag : tag < L.tags) :
     (t.alpha e).getD (L.base + tag) 0 =
       min 2 ((t.lists l).countP fun states => L.tagOf states == tag) := by
-  have := assemble_get e.lists e.dims.length 0 t.tags (fun i L => block L (t.lists i)) l L tag ht
+  have := assemble_get e.lists e.lineStarts e.dims.length 0 t.tags (fun i L => block L (t.lists i))
+    l L tag ht
     (fun _ _ => block_length _ _) hl htag
   rw [alpha_eq, LAggregate.layout, this]
   simp [block, List.getD_eq_getElem?_getD, List.getElem?_map, List.getElem?_range htag]
@@ -614,129 +655,84 @@ theorem mem_initials (e : AggregateDecl) (c : Create) (h : c ∈ e.creates) :
   | nil => rw [hc] at h; simp at h
   | cons a cs => simp only; rw [← hc]; exact List.mem_map.2 ⟨c, h, rfl⟩
 
-theorem init_fold (e : LAggregate) (t : TState) (ht : t.tags.length = e.dims.length)
-    (hall : ∀ l L, e.layout[l]? = some L → ∀ x ∈ t.lists l, L.tagOf x = 0) :
-    ∀ (rest : List ListLayout) (j : Nat), e.layout.drop j = rest →
-      (rest.zipIdx j).foldl
-        (fun σ (p : ListLayout × Nat) =>
-          if p.1.tags > 0 then σ.set p.1.base (min 2 (t.lists p.2).length) else σ)
-        (t.tags ++ assemble e.layout 0
-          (fun i L => if i < j then block L (t.lists i) else List.replicate L.tags 0)) =
-      t.alpha e
-  | [], j, hdrop => by
-    rw [alpha_eq]
-    simp only [List.zipIdx_nil, List.foldl_nil]
-    congr 1
-    apply assemble_congr
-    intro l L hl
-    have hlt : l < e.layout.length := (List.getElem?_eq_some_iff.1 hl).1
-    have : e.layout.length ≤ j := List.drop_eq_nil_iff.1 hdrop
-    simp only [Nat.zero_add]
-    rw [if_pos (by omega)]
-  | L :: rest, j, hdrop => by
-    have hj : e.layout[j]? = some L := by
-      have : (e.layout.drop j)[0]? = some L := by rw [hdrop]; rfl
-      simpa using this
-    have hrest : e.layout.drop (j + 1) = rest := by
-      rw [← List.drop_drop, hdrop]; rfl
-    simp only [List.zipIdx_cons, List.foldl_cons]
-    rw [← init_fold e t ht hall rest (j + 1) hrest]
-    congr 1
-    have hb := block_start L (t.lists j) (hall j L hj)
-    by_cases hpos : L.tags > 0
-    · simp only [hpos, if_true] at hb ⊢
-      have := assemble_set e.lists e.dims.length 0 t.tags
-        (fun i L => if i < j then block L (t.lists i) else List.replicate L.tags 0) j L 0
-        (min 2 (t.lists j).length) ht
-        (fun i L' => by show (if i < j then _ else _ : List Nat).length = _; split <;> simp [block_length]) hj hpos
-      rw [Nat.add_zero] at this
-      rw [LAggregate.layout, this]
-      congr 1
-      apply assemble_congr
-      intro l L' hl
-      simp only [Nat.zero_add]
-      by_cases hlj : l = j
-      · subst hlj
-        have : L' = L := by
-          have h1 : e.layout[l]? = some L' := hl
-          rw [hj] at h1; exact (Option.some.inj h1).symm
-        subst this
-        simp [hb]
-      · have : (l < j + 1) = (l < j) := by simp; omega
-        simp [hlj, this]
-    · simp only [hpos, if_false] at hb ⊢
-      congr 1
-      apply assemble_congr
-      intro l L' hl
-      simp only [Nat.zero_add]
-      by_cases hlj : l = j
-      · subst hlj
-        have : L' = L := by
-          have h1 : e.layout[l]? = some L' := hl
-          rw [hj] at h1; exact (Option.some.inj h1).symm
-        subst this
-        simp [hb]
-      · have : (l < j + 1) = (l < j) := by simp; omega
-        simp [this]
+/-- The counts of one owned list whose entities all have start tags are
+one of its initial blocks. -/
+theorem block_init (L : ListLayout) (xs : List (List Nat)) (h : ∀ x ∈ xs, L.tagOf x ∈ L.starts) :
+    block L xs ∈ L.initBlocks := by
+  unfold ListLayout.initBlocks
+  rw [List.mem_filter]
+  constructor
+  · have := mem_vectors (block L xs) (by
+      intro c hc
+      simp only [block, List.mem_map] at hc
+      obtain ⟨a, _, rfl⟩ := hc
+      omega)
+    simpa [block_length] using this
+  · rw [List.all_eq_true]
+    intro t ht
+    have htl : t < L.tags := List.mem_range.1 ht
+    by_cases hs : t ∈ L.starts
+    · simp [hs]
+    · have : xs.countP (fun states => L.tagOf states == t) = 0 := by
+        rw [List.countP_eq_zero]
+        intro x hx heq
+        apply hs
+        have : L.tagOf x = t := by simpa using heq
+        rw [← this]; exact h x hx
+      simp [block, List.getD_eq_getElem?_getD, List.getElem?_range htl, this, hs]
 
-/-- `lower_init`: a `new` action with any number of entities, all in the
-start tag, is one of the lowered initial states (§7.14.7). -/
-theorem lower_init (e : LAggregate) (hw : e.Wf) (c : Create) (hc : c ∈ e.creates)
+theorem assemble_init : ∀ (lays : List ListLayout) (k : Nat) (g : Nat → ListLayout → List Nat),
+    (∀ i L, lays[i]? = some L → g (k + i) L ∈ L.initBlocks) → assemble lays k g ∈ initCounts lays
+  | [], _, _, _ => by simp [assemble, initCounts]
+  | L :: lays, k, g, h => by
+    rw [assemble_cons]
+    simp only [initCounts, cross, List.mem_flatMap, List.mem_map]
+    refine ⟨g k L, by simpa using h 0 L rfl, assemble lays (k + 1) g, ?_, rfl⟩
+    exact assemble_init lays (k + 1) g fun i L' hi => by
+      have := h (i + 1) L' (by simpa using hi)
+      rwa [show k + (i + 1) = k + 1 + i by omega] at this
+
+/-- `lower_init`: a `new` action with any number of entities, each in start
+states, is one of the lowered initial states (§7.14.7). -/
+theorem lower_init (e : LAggregate) (c : Create) (hc : c ∈ e.creates)
     (t : TState) (htags : t.tags = c.start)
     (hstart : ∀ (l : Nat) (sizes : List Nat), e.lists[l]? = some sizes →
-      ∀ x ∈ t.lists l, x = List.replicate sizes.length 0) :
+      ∀ x ∈ t.lists l, x ∈ e.startLines l) :
     t.alpha e ∈ e.lower.initials := by
-  have hlen : t.tags.length = e.dims.length := by rw [htags]; exact (hw.2.2.2.1 c hc).1
-  have hall : ∀ l L, e.layout[l]? = some L → ∀ x ∈ t.lists l, L.tagOf x = 0 := by
-    intro l L hl x hx
-    rw [hstart l L.sizes (layout_sizes e l L hl) x hx]; exact tagOf_zero L _
-  let counts := (e.layout.zipIdx 0).map fun p => min 2 (t.lists p.2).length
-  have hmem : counts ∈ vectors e.layout.length := by
-    have := mem_vectors counts (by
-      intro x hx
-      obtain ⟨p, -, rfl⟩ := List.mem_map.1 hx
-      omega)
-    simpa [counts] using this
-  let c' : Create :=
-    { name := c.name,
-      start := (e.layout.zip counts).foldl
-        (fun σ (p : ListLayout × Nat) => if p.1.tags > 0 then σ.set p.1.base p.2 else σ)
-        (c.start ++ List.replicate (e.total - c.start.length) 0) }
-  have hc' : c' ∈ e.lower.creates := by
+  have hc' : ({ name := c.name, start := t.alpha e } : Create) ∈ e.lower.creates := by
     simp only [LAggregate.lower, LAggregate.starts, List.mem_flatMap, List.mem_map]
-    exact ⟨c, hc, counts, hmem, rfl⟩
-  have hstart' : c'.start = t.alpha e := by
-    simp only [c', counts]
-    rw [zip_zipIdx_map (fun i => min 2 (t.lists i).length), List.foldl_map]
-    rw [← init_fold e t hlen hall e.layout 0 (by simp)]
-    congr 1
-    rw [← htags, hlen]
-    congr 1
-    simp only [Nat.not_lt_zero, if_false]
-    rw [assemble_zero]; simp [LAggregate.total]
-  rw [← hstart']
-  exact mem_initials _ c' hc'
+    refine ⟨c, hc, assemble e.layout 0 (fun i L => block L (t.lists i)), ?_, ?_⟩
+    · apply assemble_init
+      intro i L hi
+      simp only [Nat.zero_add]
+      apply block_init
+      intro x hx
+      exact start_tag e i L hi x (hstart i L.sizes (layout_sizes e i L hi) x hx)
+    · rw [alpha_eq, htags]
+  exact mem_initials _ _ hc'
 
 /-! ## `lower_wf` -/
 
-theorem layoutFrom_range : ∀ (lists : List (List Nat)) (base l : Nat) (L : ListLayout),
-    (layoutFrom base lists)[l]? = some L →
-    base ≤ L.base ∧ L.base + L.tags ≤ base + ((layoutFrom base lists).map (·.tags)).foldl (· + ·) 0
-  | [], _, _, _, h => by simp [layoutFrom] at h
-  | s :: rest, base, 0, L, h => by
+theorem layoutFrom_range : ∀ (lists : List (List Nat)) (ss : List (List (List Nat)))
+    (base l : Nat) (L : ListLayout),
+    (layoutFrom base lists ss)[l]? = some L →
+    base ≤ L.base ∧
+      L.base + L.tags ≤ base + ((layoutFrom base lists ss).map (·.tags)).foldl (· + ·) 0
+  | [], _, _, _, _, h => by simp [layoutFrom] at h
+  | s :: rest, ss, base, 0, L, h => by
     simp only [layoutFrom, List.getElem?_cons_zero, Option.some.injEq] at h; subst h
     simp only [layoutFrom, List.map_cons, List.foldl_cons]
-    rw [foldl_add_init' _ (0 + _)]; omega
-  | s :: rest, base, l + 1, L, h => by
+    rw [foldl_add_init' _ (0 + _)]; simp only [mkLayout]; omega
+  | s :: rest, ss, base, l + 1, L, h => by
     simp only [layoutFrom, List.getElem?_cons_succ] at h
-    have := layoutFrom_range rest _ l L h
+    have := layoutFrom_range rest ss.tail _ l L h
     simp only [layoutFrom, List.map_cons, List.foldl_cons]
     rw [foldl_add_init' _ (0 + _)]
-    simp only [ListLayout.tags] at this ⊢; omega
+    simp only [ListLayout.tags, mkLayout] at this ⊢; omega
 
 theorem count_range (e : LAggregate) (l : Nat) (L : ListLayout) (hl : e.layout[l]? = some L)
     (tag : Nat) (h : tag < L.tags) : e.dims.length ≤ L.base + tag ∧ L.base + tag < e.total := by
-  have := layoutFrom_range e.lists e.dims.length l L hl
+  have := layoutFrom_range e.lists e.lineStarts e.dims.length l L hl
   simp only [LAggregate.total, LAggregate.layout]; omega
 
 theorem lower_dims_length (e : LAggregate) : e.lower.dims.length = e.total := by
@@ -1195,10 +1191,10 @@ theorem leafPieces_ok (e : LAggregate) (hw : e.Wf) (path : List Leaf)
       rw [hL] at hp
       simp only [List.mem_map] at hp
       obtain ⟨m, hm, rfl⟩ := hp
-      have hpos : 0 < L.tags := product_pos _ (layout_pos e hw l L hL)
       refine ⟨?_, (by intro g h; cases h)⟩
       intro m' h; simp only [List.mem_singleton] at h; subst h
-      exact arrive_wf e l L hL 0 hpos _ hm
+      obtain ⟨st, hst, hm⟩ := List.mem_flatMap.1 hm
+      exact arrive_wf e l L hL st (starts_lt e hw l L hL st hst) _ hm
   | remove l =>
     simp only [leafPieces] at hp
     cases hL : e.layout[l]? with
@@ -1279,47 +1275,45 @@ theorem set_wfState (d : AggregateDecl) (σ : AbsState) (h : d.WfState σ) (i v 
   · subst_vars; exact hv h2
   · exact hin j (by simpa using h1) h2
 
+theorem vectors_length : ∀ (n : Nat) (cs : List Nat), cs ∈ vectors n → cs.length = n
+  | 0, cs, h => by simp [vectors] at h; subst h; rfl
+  | n + 1, cs, h => by
+    simp only [vectors, List.mem_flatMap, List.mem_map] at h
+    obtain ⟨_, _, ys, hys, rfl⟩ := h
+    simp [vectors_length n ys hys]
+
+theorem initCounts_ok : ∀ (lays : List ListLayout) (counts : List Nat), counts ∈ initCounts lays →
+    counts.length = (lays.map (·.tags)).foldl (· + ·) 0 ∧ ∀ c ∈ counts, c ≤ 2
+  | [], counts, h => by simp [initCounts] at h; subst h; simp
+  | L :: lays, counts, h => by
+    simp only [initCounts, cross, List.mem_flatMap, List.mem_map] at h
+    obtain ⟨b, hb, rest, hr, rfl⟩ := h
+    have hb' := (List.mem_filter.1 hb).1
+    obtain ⟨ih1, ih2⟩ := initCounts_ok lays rest hr
+    refine ⟨?_, ?_⟩
+    · simp only [List.length_append, vectors_length _ b hb', ih1, List.map_cons, List.foldl_cons]
+      rw [foldl_add_init' _ (0 + L.tags)]; omega
+    · intro c hc
+      rcases List.mem_append.1 hc with hc | hc
+      · exact vectors_le _ b hb' c hc
+      · exact ih2 c hc
+
 theorem starts_ok (e : LAggregate) (hw : e.Wf) : ∀ c ∈ e.lower.creates, e.lower.WfState c.start := by
   intro c hc
   simp only [LAggregate.lower, LAggregate.starts, List.mem_flatMap, List.mem_map] at hc
   obtain ⟨c0, hc0, counts, hcounts, rfl⟩ := hc
-  have hle := vectors_le _ counts hcounts
+  obtain ⟨hlen, hle⟩ := initCounts_ok _ counts hcounts
   obtain ⟨hlen0, hin0⟩ := hw.2.2.2.1 c0 hc0
-  have htot : e.dims.length ≤ e.total := by simp [LAggregate.total]
   have hD := lower_dims_length e
-  have hpad : e.lower.WfState (c0.start ++ List.replicate (e.total - c0.start.length) 0) := by
-    refine ⟨(by simp [hD]; omega), ?_⟩
-    intro i h1 h2
-    by_cases hi : i < c0.start.length
-    · rw [List.getElem_append_left hi, lower_dim_low e i (by omega) h2]
-      exact hin0 i hi (by omega)
-    · rw [List.getElem_append_right (by omega), List.getElem_replicate,
-        lower_dim_high e i (by omega) h2]
-      omega
-  simp only
-  have hfold : ∀ (zs : List (ListLayout × Nat)) (σ : AbsState), e.lower.WfState σ →
-      (∀ z ∈ zs, z.1 ∈ e.layout ∧ z.2 ≤ 2) →
-      e.lower.WfState (zs.foldl
-        (fun σ (x : ListLayout × Nat) => if x.1.tags > 0 then σ.set x.1.base x.2 else σ) σ) := by
-    intro zs
-    induction zs with
-    | nil => intro σ h _; exact h
-    | cons z zs ih =>
-      intro σ h hz
-      simp only [List.foldl_cons]
-      apply ih _ _ fun z' hz' => hz z' (by simp [hz'])
-      obtain ⟨hmem, hz2⟩ := hz z (by simp)
-      split
-      · next hpos =>
-        apply set_wfState _ _ h
-        intro hi
-        obtain ⟨l, hl⟩ := List.mem_iff_getElem?.1 hmem
-        have hr := count_range e l z.1 hl 0 hpos
-        rw [lower_dim_high e _ (by omega) hi]; omega
-      · exact h
-  apply hfold _ _ hpad
-  intro z hz
-  exact ⟨(List.of_mem_zip hz).1, hle _ (List.of_mem_zip hz).2⟩
+  have htot : e.total = e.dims.length + (e.layout.map (·.tags)).foldl (· + ·) 0 := rfl
+  refine ⟨(by simp [hD, hlen0, hlen, htot]), ?_⟩
+  intro i h1 h2
+  by_cases hi : i < c0.start.length
+  · rw [List.getElem_append_left hi, lower_dim_low e i (by omega) h2]
+    exact hin0 i hi (by omega)
+  · rw [List.getElem_append_right (by omega), lower_dim_high e i (by omega) h2]
+    have := hle (counts[i - c0.start.length]'(by simp at h1; omega)) (List.getElem_mem _)
+    omega
 
 /-- `lower_wf`: lowering preserves well-formedness, so the proved checker's
 theorems apply to the lowered aggregate. -/
@@ -1340,13 +1334,13 @@ theorem lower_wf (e : LAggregate) (hw : e.Wf) : e.lower.Wf := by
     exact lowerExpr_wf e none p.2 (hw.2.2.2.2.1 p hp)
   · have : (e.lower.invariants.map (·.name)) = e.invariants.map (·.1) := by
       simp [LAggregate.lower, List.map_map, Function.comp_def]
-    rw [this]; exact hw.2.2.2.2.2
+    rw [this]; exact hw.2.2.2.2.2.1
 
 /-! ## `lower_steps`: from a body to one branch path -/
 
 /-- One leaf of a branch path on tag states; `σ0` is the abstract state
 before the step, which the lowered conditions are read on. -/
-inductive LStep (σ0 : AbsState) (t : TState) (pick dims : Nat → Nat) :
+inductive LStep (σ0 : AbsState) (t : TState) (pick : Nat → Nat) (dims : Nat → List (List Nat)) :
     Leaf → TState → TState → Prop where
   | require (g : TagExpr) (c : TState) : g.eval σ0 = true → LStep σ0 t pick dims (.require g) c c
   | move (m : Move) (c : TState) :
@@ -1359,8 +1353,8 @@ inductive LStep (σ0 : AbsState) (t : TState) (pick dims : Nat → Nat) :
         (c.setList l ((c.lists l).set (pick l) (((c.lists l).getD (pick l) []).set d target)))
   | touch (l : Nat) (c : TState) :
       pick l < (t.lists l).length → LStep σ0 t pick dims (.touch l) c c
-  | append (l : Nat) (c : TState) :
-      LStep σ0 t pick dims (.append l) c (c.setList l (t.lists l ++ [List.replicate (dims l) 0]))
+  | append (l : Nat) (x : List Nat) (c : TState) :
+      x ∈ dims l → LStep σ0 t pick dims (.append l) c (c.setList l (t.lists l ++ [x]))
   | remove (l i : Nat) (c : TState) :
       i < (t.lists l).length →
       LStep σ0 t pick dims (.remove l) c (c.setList l ((t.lists l).eraseIdx i))
@@ -1368,14 +1362,14 @@ inductive LStep (σ0 : AbsState) (t : TState) (pick dims : Nat → Nat) :
       eachAll t body (t.lists l) = some items →
       LStep σ0 t pick dims (.each l body) c (c.setList l items)
 
-inductive LRun (σ0 : AbsState) (t : TState) (pick dims : Nat → Nat) :
+inductive LRun (σ0 : AbsState) (t : TState) (pick : Nat → Nat) (dims : Nat → List (List Nat)) :
     List Leaf → TState → TState → Prop where
   | nil (c : TState) : LRun σ0 t pick dims [] c c
   | cons (leaf : Leaf) (rest : List Leaf) (c c' c'' : TState) :
       LStep σ0 t pick dims leaf c c' → LRun σ0 t pick dims rest c' c'' →
       LRun σ0 t pick dims (leaf :: rest) c c''
 
-theorem LRun.append {σ0 : AbsState} {t : TState} {pick dims : Nat → Nat} :
+theorem LRun.append {σ0 : AbsState} {t : TState} {pick : Nat → Nat} {dims : Nat → List (List Nat)} :
     ∀ {p q : List Leaf} {c c' c'' : TState}, LRun σ0 t pick dims p c c' →
       LRun σ0 t pick dims q c' c'' → LRun σ0 t pick dims (p ++ q) c c''
   | [], _, _, _, _, h1, h2 => by cases h1; exact h2
@@ -1389,7 +1383,7 @@ theorem mem_cross_intro {α : Type} (ps qs : List (List α)) (p q : List α) (hp
   exact ⟨p, hp, q, hq, rfl⟩
 
 mutual
-theorem tstmt_paths (e : LAggregate) (hw : e.Wf) (t : TState) (ht : t.Wf e) (pick dims : Nat → Nat) :
+theorem tstmt_paths (e : LAggregate) (hw : e.Wf) (t : TState) (ht : t.Wf e) (pick : Nat → Nat) (dims : Nat → List (List Nat)) :
     ∀ (s : Stmt), s.WfIn e none → ∀ (c c' : TState), TStmt t pick dims s c c' →
       ∃ p ∈ stmtPaths e.layout s, LRun (t.alpha e) t pick dims p c c'
   | .move m, _, c, c', h => by
@@ -1406,7 +1400,8 @@ theorem tstmt_paths (e : LAggregate) (hw : e.Wf) (t : TState) (ht : t.Wf e) (pic
     | touch _ _ h1 => exact ⟨[.touch l], by simp [stmtPaths], .cons _ _ _ _ _ (.touch l c h1) (.nil _)⟩
   | .append l, _, c, c', h => by
     cases h with
-    | append _ _ => exact ⟨[.append l], by simp [stmtPaths], .cons _ _ _ _ _ (.append l c) (.nil _)⟩
+    | append _ x _ hx =>
+      exact ⟨[.append l], by simp [stmtPaths], .cons _ _ _ _ _ (.append l x c hx) (.nil _)⟩
   | .remove l, _, c, c', h => by
     cases h with
     | remove _ i _ h1 =>
@@ -1431,7 +1426,7 @@ theorem tstmt_paths (e : LAggregate) (hw : e.Wf) (t : TState) (ht : t.Wf e) (pic
       · simp only [TagExpr.eval]; rw [lower_expr e hw cond hwf.1 t ht, hc]; rfl
   | .fail _, _, _, _, h => by cases h
 
-theorem tbody_paths (e : LAggregate) (hw : e.Wf) (t : TState) (ht : t.Wf e) (pick dims : Nat → Nat) :
+theorem tbody_paths (e : LAggregate) (hw : e.Wf) (t : TState) (ht : t.Wf e) (pick : Nat → Nat) (dims : Nat → List (List Nat)) :
     ∀ (body : List Stmt), Stmt.AllWfIn e none body → ∀ (c c' : TState),
       TBody t pick dims body c c' → ∃ p ∈ bodyPaths e.layout body, LRun (t.alpha e) t pick dims p c c'
   | [], _, c, c', h => by
@@ -1570,15 +1565,15 @@ theorem arrive_choice (d n : Nat) :
     have h2 : min 2 (n + 1) = 2 := by omega
     exact ⟨⟨d, [1, 2], 2⟩, by simp [arrive], rfl, by rw [h1]; rfl, by rw [h2]⟩
 
-theorem block_append (L : ListLayout) (xs : List (List Nat)) (z : List Nat) (hz : L.tagOf z = 0)
-    (hpos : 0 < L.tags) :
-    ∃ m ∈ arrive L.base, m.dim = L.base ∧ m.sources.contains (min 2 (cnt L xs 0)) = true ∧
-      (block L xs).set 0 m.target = block L (xs ++ [z]) := by
-  obtain ⟨m, hm, hd, hs, ht⟩ := arrive_choice L.base (cnt L xs 0)
+theorem block_append (L : ListLayout) (xs : List (List Nat)) (z : List Nat) (s : Nat)
+    (hz : L.tagOf z = s) (hpos : s < L.tags) :
+    ∃ m ∈ arrive (L.base + s), m.dim = L.base + s ∧ m.sources.contains (min 2 (cnt L xs s)) = true ∧
+      (block L xs).set s m.target = block L (xs ++ [z]) := by
+  obtain ⟨m, hm, hd, hs, ht⟩ := arrive_choice (L.base + s) (cnt L xs s)
   refine ⟨m, hm, hd, hs, block_eq_of L _ _ (by simp [block_length]) ?_⟩
   intro j hj
   rw [getD_set, block_getD L xs j hj, block_length, cnt_append, hz, ht]
-  by_cases h0 : 0 = j
+  by_cases h0 : s = j
   · subst h0; simp [hpos]
   · simp [h0]
 
@@ -1630,20 +1625,21 @@ theorem block_set_ne (L : ListLayout) (xs : List (List Nat)) (p : Nat) (h : p < 
 
 /-! ## Firing moves on one block of the abstract state -/
 
-theorem assemble_fold (lists : List (List Nat)) (base : Nat) (pre : List Nat) (l : Nat)
-    (L : ListLayout) (hp : pre.length = base) (hL : (layoutFrom base lists)[l]? = some L) :
+theorem assemble_fold (lists : List (List Nat)) (ss : List (List (List Nat))) (base : Nat)
+    (pre : List Nat) (l : Nat)
+    (L : ListLayout) (hp : pre.length = base) (hL : (layoutFrom base lists ss)[l]? = some L) :
     ∀ (ms : List Move) (g : Nat → ListLayout → List Nat),
       (∀ i L', (g i L').length = L'.tags) →
       (∀ m ∈ ms, ∃ tag, tag < L.tags ∧ m.dim = L.base + tag) →
-      ms.foldl (fun σ m => σ.set m.dim m.target) (pre ++ assemble (layoutFrom base lists) 0 g) =
-        pre ++ assemble (layoutFrom base lists) 0 (fun i L' =>
+      ms.foldl (fun σ m => σ.set m.dim m.target) (pre ++ assemble (layoutFrom base lists ss) 0 g) =
+        pre ++ assemble (layoutFrom base lists ss) 0 (fun i L' =>
           if i = l then ms.foldl (fun b m => b.set (m.dim - L.base) m.target) (g i L') else g i L')
   | [], g, _, _ => by simp
   | m :: ms, g, hg, hms => by
     obtain ⟨tag, htag, hd⟩ := hms m (by simp)
     simp only [List.foldl_cons, hd, Nat.add_sub_cancel_left]
-    rw [assemble_set lists base 0 pre g l L tag m.target hp hg hL htag]
-    rw [assemble_fold lists base pre l L hp hL ms _
+    rw [assemble_set lists ss base 0 pre g l L tag m.target hp hg hL htag]
+    rw [assemble_fold lists ss base pre l L hp hL ms _
       (fun i L' => by show (if i = 0 + l then _ else _ : List Nat).length = _; split <;> simp [hg])
       (fun m' hm' => hms m' (by simp [hm']))]
     congr 2
@@ -1657,7 +1653,8 @@ theorem alpha_fold (e : LAggregate) (V : TState) (hV : V.tags.length = e.dims.le
       block L items) :
     ms.foldl (fun σ m => σ.set m.dim m.target) (V.alpha e) = (V.setList l items).alpha e := by
   rw [alpha_eq, alpha_eq, LAggregate.layout,
-    assemble_fold e.lists e.dims.length V.tags l L hV hL ms _ (fun _ _ => block_length _ _) hms]
+    assemble_fold e.lists e.lineStarts e.dims.length V.tags l L hV hL ms _
+      (fun _ _ => block_length _ _) hms]
   congr 1
   apply assemble_congr
   intro i L' hi
@@ -2286,7 +2283,7 @@ def LeafFact (t : TState) (pick : Nat → Nat) : Leaf → Prop
   | .touch l => pick l < (t.lists l).length
   | _ => True
 
-theorem lrun_facts {σ0 : AbsState} {t : TState} {pick dims : Nat → Nat} :
+theorem lrun_facts {σ0 : AbsState} {t : TState} {pick : Nat → Nat} {dims : Nat → List (List Nat)} :
     ∀ {p : List Leaf} {c c' : TState}, LRun σ0 t pick dims p c c' →
       ∀ leaf ∈ p, LeafFact t pick leaf
   | [], _, _, _, leaf, hl => by cases hl
@@ -2648,7 +2645,7 @@ theorem step_leaf (e : LAggregate) (hw : e.Wf) (t : TState) (ht : t.Wf e) (pick 
     (path : List Leaf) (hok : ∀ leaf ∈ path, LeafOk e leaf) (hlin : pathLinear path)
     (hfacts : ∀ leaf ∈ path, LeafFact t pick leaf) (pre rest : List Leaf) (leaf : Leaf)
     (done : List Nat) (c mid : TState) (hI : Inv e t pick path pre (leaf :: rest) done c)
-    (hs : LStep (t.alpha e) t pick (fun l => (e.lists.getD l []).length) leaf c mid) :
+    (hs : LStep (t.alpha e) t pick e.startLines leaf c mid) :
     ∃ b ∈ (leafPieces e.layout path done leaf).1, En (t.alpha e) b ∧
       b.moves.foldl (fun σ m => σ.set m.dim m.target) ((view t pick path done c).alpha e) =
         (view t pick path (leafPieces e.layout path done leaf).2 mid).alpha e ∧
@@ -2694,25 +2691,27 @@ theorem step_leaf (e : LAggregate) (hw : e.Wf) (t : TState) (ht : t.Wf e) (pick 
       (by intro k _; simp [keyGroup]) rfl (fun _ _ => rfl)
       (by simp only [keyGroup, List.filterMap_cons, List.filterMap_nil, gfold, List.foldl_nil]
           exact (set_getD_self _ _ _).symm) h1 L hL
-  | append l _ =>
+  | append l x _ hx =>
     have hsz : e.lists[l]? = some e.lists[l] := List.getElem?_eq_getElem hokl
     obtain ⟨L, hL, -⟩ := layout_of_lists e l _ hsz
-    have hposL : 0 < L.tags := product_pos _ (layout_pos e hw l L hL)
-    obtain ⟨m, hm, hd, hsrc, hblock⟩ := block_append L (t.lists l)
-      (List.replicate ((e.lists.getD l []).length) 0) (tagOf_zero L _) hposL
+    have hst := start_tag e l L hL x hx
+    have hposL := starts_lt e hw l L hL _ hst
+    obtain ⟨m, hm, hd, hsrc, hblock⟩ := block_append L (t.lists l) x _ rfl hposL
     have hlp : leafPieces e.layout path done (.append l) =
-        ((arrive L.base).map fun m => ({ moves := [m] } : Piece), done) := by
+        ((L.starts.flatMap fun s => arrive (L.base + s)).map fun m => ({ moves := [m] } : Piece),
+          done) := by
       simp only [leafPieces, hL]
     rw [hlp]
     obtain ⟨hfold, hinv⟩ := step_whole e t pick path hlin pre rest _ done c hI l
-      (t.lists l ++ [List.replicate ((e.lists.getD l []).length) 0]) rfl rfl
+      (t.lists l ++ [x]) rfl rfl
       (by intro k; simp [keyGroup]) L hL [m]
-      (by intro m' h; simp only [List.mem_singleton] at h; subst h; exact ⟨0, hposL, by simpa using hd⟩)
-      (by simp only [List.foldl_cons, List.foldl_nil, hd, Nat.sub_self]; exact hblock)
-    refine ⟨{ moves := [m] }, List.mem_map.2 ⟨m, hm, rfl⟩, ⟨?_, (by intro g h; cases h)⟩, hfold, hinv⟩
+      (by intro m' h; simp only [List.mem_singleton] at h; subst h
+          exact ⟨L.tagOf x, hposL, by simpa using hd⟩)
+      (by simp only [List.foldl_cons, List.foldl_nil, hd, Nat.add_sub_cancel_left]; exact hblock)
+    refine ⟨{ moves := [m] }, List.mem_map.2 ⟨m, List.mem_flatMap.2 ⟨_, hst, hm⟩, rfl⟩,
+      ⟨?_, (by intro g h; cases h)⟩, hfold, hinv⟩
     intro m' h; simp only [List.mem_singleton] at h; subst h
-    have := alpha_count e t hlen l L hL 0 hposL
-    rw [Nat.add_zero] at this
+    have := alpha_count e t hlen l L hL (L.tagOf x) hposL
     rw [hd, this]; exact hsrc
   | remove l i _ h1 =>
     have hsz : e.lists[l]? = some e.lists[l] := List.getElem?_eq_getElem hokl
@@ -2747,7 +2746,7 @@ theorem sim (e : LAggregate) (hw : e.Wf) (t : TState) (ht : t.Wf e) (pick : Nat 
     (hfacts : ∀ leaf ∈ path, LeafFact t pick leaf) :
     ∀ (rest pre : List Leaf) (done : List Nat) (c c' : TState),
       Inv e t pick path pre rest done c →
-      LRun (t.alpha e) t pick (fun l => (e.lists.getD l []).length) rest c c' →
+      LRun (t.alpha e) t pick e.startLines rest c c' →
       ∃ bs, Choice e.layout path rest done bs ∧ (∀ b ∈ bs, En (t.alpha e) b) ∧
         (bs.flatMap (·.moves)).foldl (fun σ m => σ.set m.dim m.target)
           ((view t pick path done c).alpha e) = c'.alpha e
@@ -2787,12 +2786,12 @@ on real lists is one step of the lowered aggregate on capped counts (§11.2). -/
 theorem lower_steps (e : LAggregate) (hw : e.Wf) (a : LAction) (ha : a ∈ e.actions)
     (hpub : a.priv = false) (hchange : a.delete = false) (hlin : a.Linear e)
     (t t' : TState) (ht : t.Wf e)
-    (hstep : TStep (fun l => (e.lists.getD l []).length) a t t') :
+    (hstep : TStep e.startLines a t t') :
     Step e.lower (t.alpha e) (t'.alpha e) := by
   obtain ⟨hguard, pick, hbody⟩ := hstep
   have hact := hw.2.2.1 a ha
   obtain ⟨p, hp, hrun⟩ := tbody_paths e hw t ht pick _ a.body hact.2 t t' hbody
-  have hrunP : LRun (t.alpha e) t pick (fun l => (e.lists.getD l []).length)
+  have hrunP : LRun (t.alpha e) t pick e.startLines
       (Leaf.require (lowerExpr e.layout a.guard) :: p) t t' :=
     .cons _ _ _ _ _ (.require _ t (by rw [lower_expr e hw a.guard hact.1 t ht]; exact hguard)) hrun
   have hokP : ∀ leaf ∈ Leaf.require (lowerExpr e.layout a.guard) :: p, LeafOk e leaf := by

@@ -3,15 +3,9 @@
   "spec": [
     "7.14.3"
   ],
-  "description": "`append` takes a parameter of the entity type and `remove` on an owned list a parameter of the key type (E0226); an entity whose first state carries fields cannot be appended yet (E0223); replacing an owned list in a change action is reserved (E0900).",
+  "description": "`append` takes a parameter of the entity type and `remove` on an owned list a parameter of the key type (E0226); an entity whose start state carries fields can be appended, its constructor supplies them (`addParcel`); replacing an owned list in a change action is reserved (E0900).",
   "verdict": "rejected",
   "diagnostics": [
-    {
-      "code": "E0223",
-      "file": "Order.addParcel.action.entia",
-      "line": 2,
-      "column": 13
-    },
     {
       "code": "E0226",
       "file": "Order.appendKey.action.entia",

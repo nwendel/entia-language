@@ -2311,14 +2311,17 @@ impl Gen<'_> {
                 }
                 f.op(I::StructNew(self.values[index]));
             }
-            (Lit::Record(fields), Ty::EntityRef(name)) => {
+            (Lit::Entity { fields, dims }, Ty::EntityRef(name)) => {
                 let shape = self.entities[self.entity_index(name)].clone();
                 for (field, value) in shape.fields.iter().zip(fields) {
                     self.literal(f, value, &field.ty);
                 }
-                // A new entity is in the first state of every dimension.
-                for base in &shape.dim_base {
-                    f.op(I::StructNew(base + 1));
+                // Each dimension in the start state its constructor names.
+                for ((d, base), dim) in shape.dims.iter().zip(&shape.dim_base).zip(dims) {
+                    for (field, value) in d.states[dim.state].fields.iter().zip(&dim.fields) {
+                        self.literal(f, value, &field.ty);
+                    }
+                    f.op(I::StructNew(base + 1 + dim.state as u32));
                 }
                 f.op(I::StructNew(shape.ty));
             }

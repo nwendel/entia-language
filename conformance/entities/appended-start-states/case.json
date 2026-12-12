@@ -1,0 +1,18 @@
+{
+  "milestone": "A2",
+  "spec": [
+    "7.1",
+    "7.14.3",
+    "7.14.7"
+  ],
+  "description": "An entity may start in any state marked `start` (`Fresh` or `Checked`): its constructor names which. The checker takes an appended entity to be in any start state, so `add` after `seal` can bring in a `Fresh` part and break `sealedChecked`; the counterexample appends one in `Fresh`.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0300",
+      "file": "Box.aggregate.entia",
+      "line": 8,
+      "column": 9
+    }
+  ]
+}

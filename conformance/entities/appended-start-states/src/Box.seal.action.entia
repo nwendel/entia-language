@@ -1,0 +1,7 @@
+action Box.seal() {
+    requires {
+        allChecked: all parts.status is Checked or Used
+    }
+
+    phase: Open to Sealed
+}

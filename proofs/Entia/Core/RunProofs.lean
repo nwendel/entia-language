@@ -82,6 +82,7 @@ actions as their expansions, and the invariants as written. -/
 def RAggregate.erase (r : RAggregate) (invariants : List (Name × LExpr)) : LAggregate :=
   { name := r.name, dims := r.dims,
     lists := r.lists.map fun (_, e) => e.dims.map (·.states.length),
+    lineStarts := r.lists.map fun (_, e) => e.starts,
     creates := r.creates.map fun c => { name := c.name, start := c.start.map (·.1) },
     actions := r.actions.map (·.erase),
     invariants }
@@ -258,7 +259,7 @@ theorem map_eraseIdx' {α β : Type} (f : α → β) :
   | _ :: _, 0 => rfl
   | x :: xs, i + 1 => by simp [List.eraseIdx, map_eraseIdx' f xs i]
 
-theorem TBody.append {t : TState} {pick dims : Nat → Nat} :
+theorem TBody.append {t : TState} {pick : Nat → Nat} {dims : Nat → List (List Nat)} :
     ∀ {xs ys : List Stmt} {c c' c'' : TState},
       TBody t pick dims xs c c' → TBody t pick dims ys c' c'' → TBody t pick dims (xs ++ ys) c c''
   | [], _, _, _, _, h1, h2 => by cases h1; exact h2
@@ -266,7 +267,7 @@ theorem TBody.append {t : TState} {pick dims : Nat → Nat} :
     cases h1 with
     | cons _ _ _ mid _ hs hrest => exact .cons x _ _ mid _ hs (TBody.append hrest h2)
 
-theorem TBody.one {t : TState} {pick dims : Nat → Nat} {s : Stmt} {c c' : TState}
+theorem TBody.one {t : TState} {pick : Nat → Nat} {dims : Nat → List (List Nat)} {s : Stmt} {c c' : TState}
     (h : TStmt t pick dims s c c') : TBody t pick dims [s] c c' :=
   .cons s [] c c' c' h (.nil c')
 
@@ -363,15 +364,15 @@ end
 mutual
 /-- `set`, `append` and `remove` name fields that are not owned lists
 (§7.14.3: replacing an owned list is reserved); `add` and `for each` name
-owned lists; an appended entity is new: it is in the first state of every
-dimension (§7.14.3, §7.16.3); nothing sets an entity's key (reserved,
+owned lists; an appended entity is new: it is in a start state of every
+dimension (§7.1, §7.14.3, §7.16.3); nothing sets an entity's key (reserved,
 §7.14.3). -/
 def RStmt.Ok (r : RAggregate) (args : List Value) : RStmt → Prop
   | .set f _ => r.Plain f
   | .append f _ => r.Plain f
   | .remove f _ => r.Plain f
   | .add l p => (∃ x, r.lists[l]? = some x) ∧
-      (arg args p).tags = List.replicate (r.entity l).dims.length 0
+      (arg args p).tags ∈ tuples (r.entity l).starts
   | .atSet l _ f _ => f ≠ (r.entity l).key
   | .forEach l body => (∃ x, r.lists[l]? = some x) ∧ EStmt.allKeepKey (r.entity l).key body = true
   | .ite _ thn els => RStmt.AllOk r args thn ∧ RStmt.AllOk r args els
@@ -401,7 +402,8 @@ end
 def pickOf (r : RAggregate) (a : AggVal) (args : List Value) (key : Nat → Nat) : Nat → Nat :=
   fun l => (findKey (r.entity l) (r.entities a l) (arg args (key l))).getD 0
 
-def dimsOf (r : RAggregate) : Nat → Nat := fun l => (r.entity l).dims.length
+/-- The entities a new entity of list `l` may be: a start state per dimension. -/
+def dimsOf (r : RAggregate) : Nat → List (List Nat) := fun l => tuples (r.entity l).starts
 
 theorem findKey_in (r : RAggregate) (a : AggVal) (l i : Nat) (k : Value)
     (h : findKey (r.entity l) (r.entities a l) k = some i) :
@@ -464,8 +466,8 @@ theorem execS_tags (r : RAggregate) (hr : r.Ok) (a : AggVal) (args : List Value)
       refine ⟨fieldsIn_setList r cur hin l _, ?_⟩
       rw [tagState_setList r hr cur hin l x hl]
       have := TStmt.append (t := tagState r a) (pick := pickOf r a args key) (dims := dimsOf r)
-        l (tagState r cur)
-      simp only [List.map_append, List.map_cons, List.map_nil, hnew]
+        l _ (tagState r cur) hnew
+      simp only [List.map_append, List.map_cons, List.map_nil]
       exact TBody.one this
   | .drop l k g _ _, cur, cur', _, _, hin, h => by
     simp only [execS] at h
@@ -677,8 +679,8 @@ theorem wf_setList {e : LAggregate} {c : TState} (hc : c.Wf e) (l : Nat) (items 
 
 mutual
 theorem TStmt_wf (e : LAggregate) (hpos : ∀ sizes ∈ e.lists, ∀ n ∈ sizes, 0 < n)
-    (t : TState) (ht : t.Wf e) (pick dims : Nat → Nat)
-    (hdims : ∀ l sizes, e.lists[l]? = some sizes → dims l = sizes.length) :
+    (t : TState) (ht : t.Wf e) (pick : Nat → Nat) (dims : Nat → List (List Nat))
+    (hdims : ∀ l sizes, e.lists[l]? = some sizes → ∀ x ∈ dims l, Within sizes x) :
     ∀ (s : Stmt) (c c' : TState), TStmt t pick dims s c c' → s.WfIn e none → c.Wf e → c'.Wf e
   | .move m, c, c', h, hs, hc => by
     cases h
@@ -708,18 +710,15 @@ theorem TStmt_wf (e : LAggregate) (hpos : ∀ sizes ∈ e.lists, ∀ n ∈ sizes
       exact hc.2 l sizes' hl x hx
   | .touch _, c, c', h, _, hc => by cases h; exact hc
   | .append l, c, c', h, hs, hc => by
-    cases h
+    cases h with
+    | append _ y _ hy =>
     refine wf_setList hc l _ ?_
     intro sizes hl x hx
     rcases List.mem_append.1 hx with hx | hx
     · exact ht.2 l sizes hl x hx
     · simp only [List.mem_singleton] at hx
       subst hx
-      rw [hdims l sizes hl]
-      refine ⟨by simp, ?_⟩
-      intro d hd hd'
-      simp only [List.getElem_replicate]
-      exact hpos sizes (List.mem_of_getElem? hl) _ (List.getElem_mem hd')
+      exact hdims l sizes hl _ hy
   | .remove l, c, c', h, _, hc => by
     cases h
     refine wf_setList hc l _ ?_
@@ -746,8 +745,8 @@ theorem TStmt_wf (e : LAggregate) (hpos : ∀ sizes ∈ e.lists, ∀ n ∈ sizes
   | .fail _, _, _, h, _, _ => by cases h
 
 theorem TBody_wf (e : LAggregate) (hpos : ∀ sizes ∈ e.lists, ∀ n ∈ sizes, 0 < n)
-    (t : TState) (ht : t.Wf e) (pick dims : Nat → Nat)
-    (hdims : ∀ l sizes, e.lists[l]? = some sizes → dims l = sizes.length) :
+    (t : TState) (ht : t.Wf e) (pick : Nat → Nat) (dims : Nat → List (List Nat))
+    (hdims : ∀ l sizes, e.lists[l]? = some sizes → ∀ x ∈ dims l, Within sizes x) :
     ∀ (body : List Stmt) (c c' : TState), TBody t pick dims body c c' →
       Stmt.AllWfIn e none body → c.Wf e → c'.Wf e
   | [], c, c', h, _, hc => by cases h; exact hc
@@ -1092,25 +1091,19 @@ structure RAggregate.Checked (r : RAggregate) (invariants : List (Name × LExpr)
   wf : (r.erase invariants).Wf
   linear : ∀ act ∈ r.actions, act.erase.Linear (r.erase invariants)
 
-theorem dimsOf_eq (r : RAggregate) (invs : List (Name × LExpr)) (l : Nat) (sizes : List Nat)
-    (h : (r.erase invs).lists[l]? = some sizes) : dimsOf r l = sizes.length := by
-  simp only [RAggregate.erase, List.getElem?_map] at h
-  cases hl : r.lists[l]? with
-  | none => simp [hl] at h
-  | some x =>
-    simp [hl] at h
-    simp [dimsOf, entity_eq r l x hl, ← h]
-
 theorem dimsOf_fun (r : RAggregate) (invs : List (Name × LExpr)) :
-    (fun l => ((r.erase invs).lists.getD l []).length) = dimsOf r := by
+    (r.erase invs).startLines = dimsOf r := by
   funext l
-  cases hl : (r.erase invs).lists[l]? with
-  | some sizes => simp [List.getD_eq_getElem?_getD, hl, dimsOf_eq r invs l sizes hl]
-  | none =>
-    have : r.lists[l]? = none := by
-      simpa [RAggregate.erase, List.getElem?_map] using hl
-    simp [List.getD_eq_getElem?_getD, hl, dimsOf, RAggregate.entity, this]
-    rfl
+  simp only [LAggregate.startLines, RAggregate.erase, dimsOf, RAggregate.entity]
+  cases hl : r.lists[l]? with
+  | some x => simp [List.getD_eq_getElem?_getD, List.getElem?_map, hl]
+  | none => simp [List.getD_eq_getElem?_getD, List.getElem?_map, hl]; rfl
+
+theorem dimsOf_within (r : RAggregate) (invs : List (Name × LExpr)) (hc : r.Checked invs) :
+    ∀ l sizes, (r.erase invs).lists[l]? = some sizes → ∀ x ∈ dimsOf r l, Within sizes x := by
+  intro l sizes hl x hx
+  rw [← dimsOf_fun r invs] at hx
+  exact hc.wf.2.2.2.2.2.2 l sizes hl x hx
 
 theorem exec_body (r : RAggregate) (act : RAction) (a a' : AggVal) (args : List Value)
     (h : exec r act a args = .ok (some a')) :
@@ -1136,7 +1129,7 @@ theorem exec_preserves_wf (r : RAggregate) (invs : List (Name × LExpr)) (hc : r
   have hmem : act.erase ∈ (r.erase invs).actions := List.mem_map.2 ⟨act, hact, rfl⟩
   refine ⟨hin', ?_, ?_, ?_⟩
   · exact TBody_wf (r.erase invs) hc.wf.2.1 (tagState r a) ha.tags pick (dimsOf r)
-      (dimsOf_eq r invs) act.erase.body _ _ hbody (hc.wf.2.2.1 _ hmem).2 ha.tags
+      (dimsOf_within r invs hc) act.erase.body _ _ hbody (hc.wf.2.2.1 _ hmem).2 ha.tags
   · exact (execSs_keys r hc.lists a ha.keys args act.body a a' hok.body ha.fields ha.keys
       (exec_body r act a a' args h).1).2
   · exact clash_none r a' (exec_body r act a a' args h).2
@@ -1161,7 +1154,7 @@ inductive Produced (r : RAggregate) : AggVal → Prop where
       c ∈ r.creates → FieldsIn r (create c args) → KeysOk r (create c args) →
       KeysApart r (create c args) →
       (∀ (l : Nat) (x : Nat × REntity), r.lists[l]? = some x →
-        ∀ v ∈ r.entities (create c args) l, v.tags = List.replicate x.2.dims.length 0) →
+        ∀ v ∈ r.entities (create c args) l, v.tags ∈ tuples x.2.starts) →
       Produced r (create c args)
   | step (act : RAction) (a a' : AggVal) (args : List Value) :
       Produced r a → act ∈ r.actions → RunOk r act a args →
@@ -1177,15 +1170,16 @@ theorem produced_reach (r : RAggregate) (invs : List (Name × LExpr)) (hc : r.Ch
     have htags : (tagState r (create c args)).tags = c.start.map (·.1) := by
       simp [tagState, tagsOf, create]
     have hlists : ∀ (l : Nat) (sizes : List Nat), (r.erase invs).lists[l]? = some sizes →
-        ∀ x ∈ (tagState r (create c args)).lists l, x = List.replicate sizes.length 0 := by
+        ∀ x ∈ (tagState r (create c args)).lists l, x ∈ (r.erase invs).startLines l := by
       intro l sizes hl x hx
       simp only [RAggregate.erase, List.getElem?_map] at hl
       cases hrl : r.lists[l]? with
       | none => simp [hrl] at hl
       | some y =>
-        simp [hrl] at hl
         obtain ⟨v, hv, rfl⟩ := List.mem_map.1 hx
-        rw [hnew l y hrl v hv, ← hl]; simp
+        rw [dimsOf_fun]
+        simp only [dimsOf, entity_eq r l y hrl]
+        exact hnew l y hrl v hv
     have hwf : (tagState r (create c args)).Wf (r.erase invs) := by
       refine ⟨?_, ?_⟩
       · rw [htags]
@@ -1196,13 +1190,9 @@ theorem produced_reach (r : RAggregate) (invs : List (Name × LExpr)) (hc : r.Ch
         have := hrange d (by simpa using hd) (by simpa using hd')
         simpa using this
       · intro l sizes hl x hx
-        rw [hlists l sizes hl x hx]
-        refine ⟨by simp, ?_⟩
-        intro d _ hd'
-        simp only [List.getElem_replicate]
-        exact hc.wf.2.1 sizes (List.mem_of_getElem? hl) _ (List.getElem_mem hd')
+        exact hc.wf.2.2.2.2.2.2 l sizes hl x (hlists l sizes hl x hx)
     exact ⟨⟨hfields, hwf, hkeys, hapart⟩,
-      .init (lower_init (r.erase invs) hc.wf _ hcreate _ htags hlists)⟩
+      .init (lower_init (r.erase invs) _ hcreate _ htags hlists)⟩
   | step act a a' args _ hact hok h ih =>
     exact ⟨exec_preserves_wf r invs hc act hact a a' args hok ih.1 h,
       .step ih.2 (exec_abstracts r invs hc act hact a a' args hok ih.1 h)⟩

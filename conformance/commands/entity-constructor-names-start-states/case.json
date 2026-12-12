@@ -2,9 +2,9 @@
   "milestone": "W1",
   "spec": [
     "7.25.1",
-    "7.14.3"
+    "7.12.4"
   ],
-  "description": "A new entity starts in the first state of every dimension, so an entity's constructor is E0223 when such a state has fields.",
+  "description": "An entity's constructor names a start state for every dimension, as an aggregate's does (SPEC 7.25.1): `Part.create` leaves `status` out, so it is E0223 at the constructor's name.",
   "verdict": "rejected",
   "diagnostics": [
     {

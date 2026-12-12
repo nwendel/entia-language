@@ -1,0 +1,4 @@
+aggregate Box {
+    identity key: String
+    parts: List<Part>
+}

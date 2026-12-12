@@ -574,19 +574,40 @@ fn program(rng: &mut Rng, dir: &Path) -> Vec<(String, Vec<String>)> {
         "entity Line {{\n    identity id: {key}\n    qty: Int\n    note: Option<String>\n    price: Decimal\n    limit: Option<Int>\n"
     );
     for d in &shape.entity_dims {
-        let (field, state) = dim_decl("Line", d, false);
+        // Every state of an entity may be a start state (SPEC.md §7.1).
+        let (field, state) = dim_decl("Line", d, true);
         entity.push_str(&field);
         write("state", state);
     }
     entity.push_str("}\n");
     write("Line", entity);
-    // An entity starts in the first state of every dimension.
-    let starts: String = shape
+    // `make` starts an entity in the first state of every dimension;
+    // `noted` in a start state picked per program, whose field it supplies
+    // from the note (SPEC.md §7.25.1).
+    let first: String = shape
         .entity_dims
         .iter()
         .map(|d| format!("        {}: {}\n", d.name, d.states[0].0))
         .collect();
-    for (name, note) in [("make", "Option<String>"), ("noted", "String")] {
+    let picked: String = shape
+        .entity_dims
+        .iter()
+        .map(|d| {
+            let (name, why) = &d.states[rng.below(d.states.len())];
+            if *why {
+                format!(
+                    "        {}: {name} {{\n            why := note\n        }}\n",
+                    d.name
+                )
+            } else {
+                format!("        {}: {name}\n", d.name)
+            }
+        })
+        .collect();
+    for (name, note, starts) in [
+        ("make", "Option<String>", &first),
+        ("noted", "String", &picked),
+    ] {
         write(
             &format!("Line.{name}"),
             format!(

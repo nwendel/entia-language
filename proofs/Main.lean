@@ -129,6 +129,8 @@ def dimensions (j : Json) : Except String (List Dimension) := do
 def aggregate (j : Json) : Except String LAggregate := do
   let lists ← (← arr (← field j "lists")).mapM fun l => do
     return (← dimensions (← field l "dims")).map (·.states.length)
+  let lineStarts ← (← arr (← field j "lists")).mapM fun l => do
+    (← arr (← field l "starts")).mapM fun ss => do (← arr ss).mapM nat
   let creates ← (← arr (← field j "creates")).mapM fun c => do
     return ({ name := ← str (← field c "name"),
               start := ← (← arr (← field c "start")).mapM nat } : Create)
@@ -141,7 +143,7 @@ def aggregate (j : Json) : Except String LAggregate := do
   let invariants ← (← arr (← field j "invariants")).mapM fun i => do
     return (← str (← field i "name"), ← lexpr (← field i "expr"))
   return { name := ← str (← field j "name"), dims := ← dimensions (← field j "dims"),
-           lists, creates, actions, invariants }
+           lists, lineStarts, creates, actions, invariants }
 
 /-- Checks the lowered aggregate (`LAggregate.lower`, SPEC.md §11.2) and
 reports steps by the action they came from and their variant number. -/
@@ -295,6 +297,8 @@ structure Shape where
   fields : List Core.Field
   dims : List Dimension := []
   key : Nat := 0
+  /-- Per dimension, its `start` states (entities only). -/
+  starts : List (List Nat) := []
 
 /-- Everything of the run form: what `run` executes and what the literals
 and the printer need on top. -/
@@ -321,7 +325,10 @@ structure Input where
 def shape (j : Json) (dims key : Bool) : Except String Shape := do
   return { name := ← str (← field j "name"), fields := ← fields (← field j "fields"),
            dims := ← (if dims then do dimensions (← field j "dims") else pure []),
-           key := ← (if key then do nat (← field j "key") else pure 0) }
+           key := ← (if key then do nat (← field j "key") else pure 0),
+           starts := ← (match j.getObjVal? "starts" with
+             | .ok list => do (← arr list).mapM nats
+             | .error _ => pure []) }
 
 def paramTypes (j : Json) : Except String (List Ty) := do
   return (← fields (← field j "params")).map (·.ty)
@@ -336,7 +343,7 @@ def input (j : Json) : Except String Input := do
       match (sh.fields[f]?).map (·.ty) with
       | some (Ty.list (Ty.entityRef name)) =>
         match entities.find? (·.name == name) with
-        | some e => return (f, ({ name, key := e.key, dims := e.dims } : REntity))
+        | some e => return (f, ({ name, key := e.key, dims := e.dims, starts := e.starts } : REntity))
         | none => throw s!"unknown entity {name}"
       | _ => throw "an owned list is a field of type List of an entity"
     let creates ← (← arr (← field a "creates")).mapM fun c => do
@@ -412,14 +419,28 @@ partial def literal (inp : Input) (t : Ty) (j : Json) :
         | some v => return .record name (← (v.fields.zip given).mapM fun (f, g) =>
             literal inp f.ty g)
         | none => throw s!"unknown value {name}"
+      | _ => throw "a record for a parameter that is not a value") <|>
+    (do
+      -- An entity: in the start state its constructor names in every
+      -- dimension, with that state's fields (§7.25.1).
+      let o ← field j "entity"
+      let given ← arr (← field o "fields")
+      let states ← arr (← field o "dims")
+      match t with
       | .entityRef name =>
         match inp.entities.find? (·.name == name) with
         | some e =>
-          -- A new entity is in the first state of every dimension (§7.14.3).
-          return .entity name (← (e.fields.zip given).mapM fun (f, g) => literal inp f.ty g)
-            (e.dims.map fun _ => (0, []))
+          let dims ← (e.dims.zip states).mapM fun (d, sj) => do
+            let k ← nat (← field sj "state")
+            let declared := match d.states[k]? with
+              | some st => st.fields
+              | none => []
+            let vs ← (declared.zip (← arr (← field sj "fields"))).mapM fun (f, g) =>
+              literal inp f.ty g
+            return (k, vs)
+          return .entity name (← (e.fields.zip given).mapM fun (f, g) => literal inp f.ty g) dims
         | none => throw s!"unknown entity {name}"
-      | _ => throw "a record for a parameter that is neither a value nor an entity") <|>
+      | _ => throw "an entity for a parameter that is not an entity") <|>
     throw s!"not a literal: {j.compress}"
 
 def command (inp : Input) (j : Json) : Except String Run.Command := do
@@ -473,7 +494,7 @@ partial def expr (inp : Input) (j : Json) : Except String Expr :=
   (do return .list (← (← arr (← field (← field j "list") "items")).mapM (expr inp))) <|>
   (do
     let r ← field j "record"
-    let name := (inp.values.getD (← nat (← field r "value")) ⟨"", [], [], 0⟩).name
+    let name := (inp.values.getD (← nat (← field r "value")) ⟨"", [], [], 0, []⟩).name
     return .record name (← (← arr (← field r "fields")).mapM (expr inp))) <|>
   (do
     let w ← field j "with"
@@ -485,7 +506,7 @@ partial def expr (inp : Input) (j : Json) : Except String Expr :=
   (do expr inp (← field (← field j "at") "of")) <|>
   (do
     let s ← field j "shape"
-    let name := (inp.values.getD (← nat (← field s "shape")) ⟨"", [], [], 0⟩).name
+    let name := (inp.values.getD (← nat (← field s "shape")) ⟨"", [], [], 0, []⟩).name
     return .shape (← expr inp (← field s "of")) name (← nats (← field s "fields"))) <|>
   (do
     let f ← field j "field"
@@ -699,7 +720,7 @@ partial def members (inp : Input) (sh : Shape) (fs : List Value) (ds : List DimV
 end
 
 def aggregateJson (inp : Input) (a : Nat) (v : AggVal) : String :=
-  let sh := inp.shapes.getD a ⟨"", [], [], 0⟩
+  let sh := inp.shapes.getD a ⟨"", [], [], 0, []⟩
   object ([("aggregate", text sh.name)] ++ members inp sh v.fields v.dims)
 
 def dotted (inp : Input) (s : Step) : String :=
@@ -720,7 +741,7 @@ def result (inp : Input) (c : Run.Command) (trace : Bool) : String :=
           match entry with
           | .aggregate a v => [("aggregate", aggregateJson inp a v)]
           | .deleted a v =>
-            let sh := inp.shapes.getD a ⟨"", [], [], 0⟩
+            let sh := inp.shapes.getD a ⟨"", [], [], 0, []⟩
             [("deleted", value inp (v.fields.getD sh.key .none))])))]
     else []
   let failure := match out.failure with

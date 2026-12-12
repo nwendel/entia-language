@@ -842,8 +842,8 @@ Steps (PLAN.md E6, E7):
 - **E7 (next).** Entities that own lists of entities, checked level by
   level as above; nested `for each`; entity invariants with quantifiers over
   the entity's own lists. Also still different from aggregates and to be
-  settled there: an appended entity always starts in its first states (an
-  aggregate's `new` picks start states and supplies their fields).
+  settled there: (done 2026-12-12) an entity's constructor picks its start
+  states and supplies their fields, like an aggregate's.
 
 ### Invariants proved for all inputs (proposed 2026-12-08)
 
@@ -2007,7 +2007,7 @@ No migrations: examples, conformance cases and tests are changed directly.
 Built 2026-12-11 (A1, SPEC §7.12.1, §7.14, §7.15, §7.25) with these
 limits: the full function statements in actions are not built yet (the
 change grammar stays); `NotEnabled` does not name the broken rules yet;
-an entity's start states must be its first states for now.
+an entity's start states had to be its first states (lifted 2026-12-12).
 
 **`NotEnabled` names what did not hold (A2, 2026-12-11, Claude's pick).**
 Like `BrokenInvariant`, it carries a `broken` list: every false rule
@@ -2034,8 +2034,8 @@ actions still take parameters only (`E0900`).
 start states declared on the state itself and picked the marker: `start
 Draft { }`. Every dimension marks at least one (`E0290`), a constructor
 names only `start` states (`E0291`), nothing follows from the order of the
-states. For now an entity may mark only its first state (`E0900`): an
-appended entity is in its first states for the checker. On `Option<State>`
+states. Entities may mark any of their states too (2026-12-12): the
+constructor names one, and an appended entity may be in any start tag. On `Option<State>`
 Niklas preferred a state inside another state; he then skipped nesting for
 now because the inner dimension would be declared again in every state,
 and noted the way out: state machines as their own declarations (`state

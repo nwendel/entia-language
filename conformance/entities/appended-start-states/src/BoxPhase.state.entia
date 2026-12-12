@@ -1,0 +1,10 @@
+state BoxPhase {
+    start Open {
+    }
+    Sealed {
+    }
+
+    transitions {
+        Open to Sealed
+    }
+}

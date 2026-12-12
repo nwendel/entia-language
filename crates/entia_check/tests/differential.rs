@@ -358,6 +358,25 @@ impl Rng {
                     name: format!("list{l}"),
                     entity: format!("L{l}"),
                     dims: dimensions("s", sizes),
+                    // A quarter of the lists have other start states than
+                    // the first (SPEC.md §7.1): a non-empty set per
+                    // dimension.
+                    starts: if self.below(4) == 0 {
+                        sizes
+                            .iter()
+                            .map(|&n| {
+                                let set: Vec<usize> =
+                                    (0..n).filter(|_| self.below(2) == 0).collect();
+                                if set.is_empty() {
+                                    vec![self.below(n)]
+                                } else {
+                                    set
+                                }
+                            })
+                            .collect()
+                    } else {
+                        sizes.iter().map(|_| vec![0]).collect()
+                    },
                 })
                 .collect(),
             creates,
@@ -377,6 +396,8 @@ impl Rng {
 struct Lists {
     base: Vec<usize>,
     sizes: Vec<Vec<usize>>,
+    /// Per list, its start tags in increasing order.
+    starts: Vec<Vec<usize>>,
 }
 
 impl Lists {
@@ -392,7 +413,30 @@ impl Lists {
             base.push(next);
             next += s.iter().product::<usize>();
         }
-        Lists { base, sizes }
+        let mut lists = Lists {
+            base,
+            sizes,
+            starts: Vec::new(),
+        };
+        // A line tag is a start tag when every one of its states is a
+        // start state of its dimension.
+        lists.starts = e
+            .lists
+            .iter()
+            .enumerate()
+            .map(|(l, list)| {
+                (0..lists.tags(l))
+                    .filter(|&t| {
+                        let states = lists.states(l, t);
+                        states
+                            .iter()
+                            .enumerate()
+                            .all(|(d, s)| list.starts[d].contains(s))
+                    })
+                    .collect()
+            })
+            .collect();
+        lists
     }
 
     fn tags(&self, l: usize) -> usize {
@@ -579,9 +623,11 @@ fn successors(
         let counts: Vec<usize> = (0..lists.tags(l)).map(count).collect();
         match op {
             ListOp::Append => {
-                let mut c = counts.clone();
-                c[0] = (c[0] + 1).min(2);
-                ways.push(c);
+                for &t in &lists.starts[l] {
+                    let mut c = counts.clone();
+                    c[t] = (c[t] + 1).min(2);
+                    ways.push(c);
+                }
             }
             ListOp::Remove => {
                 for t in (0..lists.tags(l)).filter(|&t| count(t) > 0) {
@@ -654,23 +700,25 @@ fn initials(e: &AggregateDecl, lists: &Lists) -> Vec<Vec<usize>> {
     }
     let mut out = Vec::new();
     for c in &e.creates {
-        // Every list starts with none, one or many lines in the start tag.
+        // Every list starts with none, one or many lines in each start tag.
         let mut starts = vec![{
             let mut s = c.start.clone();
             s.resize(total, 0);
             s
         }];
-        for &base in &lists.base {
-            starts = starts
-                .iter()
-                .flat_map(|s| {
-                    (0..3).map(move |count| {
-                        let mut s = s.clone();
-                        s[base] = count;
-                        s
+        for (l, &base) in lists.base.iter().enumerate() {
+            for &t in &lists.starts[l] {
+                starts = starts
+                    .iter()
+                    .flat_map(|s| {
+                        (0..3).map(move |count| {
+                            let mut s = s.clone();
+                            s[base + t] = count;
+                            s
+                        })
                     })
-                })
-                .collect();
+                    .collect();
+            }
         }
         out.extend(starts);
     }
@@ -822,6 +870,20 @@ fn rust_and_reference_checkers_agree() {
         .filter(|v| v.path.len() > 1)
         .count();
     assert!(longer > 3, "{longer}");
+    // Lists whose new entities may start in other states than the first,
+    // with an `append` to them (SPEC.md §7.1, §7.14.3).
+    let other_starts = aggregates
+        .iter()
+        .filter(|e| {
+            e.lists.iter().enumerate().any(|(l, list)| {
+                list.starts.iter().any(|s| s != &vec![0])
+                    && e.actions
+                        .iter()
+                        .any(|a| count(&a.body, &|s| matches!(s, Stmt::Append(k) if *k == l)) > 0)
+            })
+        })
+        .count();
+    assert!(other_starts > 20, "{other_starts}");
     let all = |f: &dyn Fn(&Stmt) -> bool| -> usize {
         aggregates
             .iter()

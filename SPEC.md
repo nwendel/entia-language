@@ -637,10 +637,12 @@ aggregate Order {
 }
 ```
 
-A dimension of an entity may start only in the first state for now
-(`E0900`, construct `start state of an entity`, at a later `start` marker in
-the state file), since `append` and the model checker take a new entity to
-be in its first states (§7.14.3, §7.14.7). Diagnostics about the states
+A dimension of an entity marks its start states the same way (since
+2026-12-12, A2; before, only the first state could be `start`): the
+entity's constructor names one of them per dimension (§7.25.3), and the
+model checker takes an appended entity, or one in a list a constructor is
+given, to be in any combination of start states (§7.14.3, §7.14.7).
+Diagnostics about the states
 themselves (`E0217`, `E0290`, `W0301`, a duplicate state) point into the
 state file. Dimensions inside states (nesting) are not supported yet
 (§7.11).
@@ -1247,10 +1249,9 @@ only if an entity with that identity exists (otherwise it fails with `NotFound`,
 §7.15.1) and every moved dimension of that entity is in one of its move's
 sources (otherwise `NotEnabled`).
 
-`lines.append(p)` takes a parameter of the entity type; the new entity
-starts in the first listed state of every dimension, and if one of those
-states carries fields, the append is `E0223`, at `append` (supplying them at
-an append is a later step). An identity already in the list makes the
+`lines.append(p)` takes a parameter of the entity type; the new entity is
+in the start states its constructor named, with their fields (§7.25.3;
+since 2026-12-12 any `start` state, §7.1). An identity already in the list makes the
 action fail with `DuplicateKey` at the append; one that, when the body has
 run, an entity of another owned list of the same entity type has too makes
 it fail with `DuplicateKey` then (§7.14.1, §12.3, 4). Entities are only ever made by their constructors (§7.25.4),
@@ -1324,10 +1325,11 @@ state. **[Lean]**
 **capped count** per entity tag: none, one, or many (two or more). An
 aggregate without constructors starts with every owned list empty. A
 constructor sets every owned list from a parameter (§7.12.4), so it starts the
-list with none, one or many entities, all in the start tag (the first state
-of every dimension). A member by key moves one entity of any tag that its
+list with none, one or many entities in each **start tag** (a tag whose
+state in every dimension is marked `start`, §7.1) and none in any other
+tag. A member by key moves one entity of any tag that its
 move sources allow (so many can become one or stay many); `append` adds one
-entity in the start tag; `remove` takes away one entity of any tag; a `for
+entity in any start tag; `remove` takes away one entity of any tag; a `for
 each` maps every count exactly. The quantifiers read the counts exactly.
 This is a simulation of the real lists, so the checker stays sound: it
 never accepts a program that a real run can violate. **[Lean]** The counts
@@ -1576,9 +1578,8 @@ entity is `E0268 entity-literal`, at `Line`.
 none of that name, with a `fix`; `E0230` for the count; each argument fits
 its parameter, `E0226`). The result is the record the constructor returns;
 a `String` argument given for an `Option<String>` field becomes an option
-holding it. The entity starts in the first state of each of its dimensions,
-as at `append` (§7.14.3), and those states must carry no fields (`E0223`,
-at the constructor). In a list of constructor calls the keys must be
+holding it. The entity is in the start state the constructor names in each
+of its dimensions, with the fields the constructor supplies (§7.25.3). In a list of constructor calls the keys must be
 distinct (`E0246 duplicate-key`, at the second key's argument, with the
 first in `related`), since a constructor takes its owned lists from such a
 list (§7.12.4) and keys are unique within a list. Since 2026-12-12 the same
@@ -2709,16 +2710,19 @@ only through one of its deletions, `lines[line].drop()` (`E0269`,
 called in a command (`OrderLine.create("L1", 3)`) and reaches the action
 as an `append` parameter; `lines.append(OrderLine.create(sku, 2))` inside
 an action waits for expressions in actions. An entity constructor names
-every start state like an aggregate's (A1); since only an entity's first
-state may be `start` for now (§7.1), that is its first state:
-`status: Open` (`E0291` for another). A deletion's rules are checked when it
+every start state like an aggregate's (A1), any state marked `start`
+(§7.1; `E0291` for another, `E0223` for a dimension left out), and supplies
+that state's fields: `status: Open`, or `status: Backordered { expected :=
+expected }`. A deletion's rules are checked when it
 runs (`NotEnabled`), not proved at each use; the model checker treats
 the deletion as "may remove", which is sound.
 
 7.25.4 **Run form.** Constructors become the `creates` of the run form, as
 constructors did, and an aggregate's deletions become actions with
 `delete` true and their guard. Entity constructors are evaluated when the
-run form is made, into record literals. `Drop` carries the guard of the
+run form is made, into entity literals: the fields and, per dimension, the
+start state with its fields (`{"entity": {"fields": [...], "dims":
+[{"state": 1, "fields": [...]}]}}`). `Drop` carries the guard of the
 entity's deletion (§11.3).
 
 7.25.5 **Open.** Statements in constructors and proving invariants on what
@@ -4376,9 +4380,8 @@ clause after the parameter list was `E0900`; since A1 anything between the
 parameters and the body's `{` is `E0100`, §7.12.1.) `private constructor` and `private
 deletion` (at the marker), a call in a constructor (at its name), and any
 other statement in a constructor are `E0900` as well (§7.13.1, §7.13.2,
-§7.25.1); they are not checked. D1 reserves `start state of an entity`
-(since A2 a `start` marker on a state of an entity other than its first,
-§7.1).
+§7.25.1); they are not checked. (D1 reserved `start state of an entity`;
+since 2026-12-12 an entity may start in any `start` state, §7.1.)
 E5 reserves, with these construct names: `assign key` and `assign owned list` (§7.14.3), `more than 8 entity tags`
 (§7.14.7), `call in if`, and `statement in a constructor` (§7.25.1); the
 condition on data it reserved (`expression`) is allowed since A2 (§7.12.11),
@@ -4610,7 +4613,8 @@ Type      ::= Bool | Int | Decimal | String | Date | Instant
             | AggregateRef Name
 Field     ::= (name : Name, type : Type)
 ValueDecl ::= (name : Name, fields : [Field])
-EntityDecl::= (name : Name, fields : [Field], key : FieldIndex, dims : [Dimension])
+EntityDecl::= (name : Name, fields : [Field], key : FieldIndex, dims : [Dimension],
+               starts : [[StateIndex]])  -- per dimension, its `start` states
 State     ::= (name : Name, fields : [Field])
 Dimension ::= (name : Name, states : [State])          -- states nonempty; head is the default start
 TagExpr   ::= Is DimIndex [StateIndex] | Not TagExpr | And TagExpr TagExpr
@@ -4632,7 +4636,7 @@ Stmt      ::= Move Move                                -- inside ForEach: of the
 Action    ::= (name : Name, delete : Bool, private : Bool, guard : TagExpr
                body : [Stmt])                          -- as written
 Create    ::= (name : Name, start : [StateIndex])      -- one start state per dimension
-OwnedList ::= (name : Name, entity : Name, dims : [Dimension])
+OwnedList ::= (name : Name, entity : Name, dims : [Dimension], starts : [[StateIndex]])
 AggregateDecl::= (name : Name, fields : [Field], dims : [Dimension]
                lists : [OwnedList], creates : [Create], actions : [Action]
                invariants : [(Name, TagExpr)])
@@ -4703,7 +4707,9 @@ definition, because results name steps by number.
 *Dimensions.* The aggregate's dimensions come first. Then, per owned list in
 order and per tag of its entity, one **count dimension** with the states 0
 (none), 1 (one), 2 (many). Tags are numbered with the entity's first
-dimension as the most significant digit, so tag 0 is the start tag.
+dimension as the most significant digit. A list's **start tags** are the
+tags whose state in every dimension is one of the dimension's `start`
+states (`OwnedList.starts`, per dimension), in increasing order.
 
 *Expressions.* `All l d S` becomes the conjunction, over the tags whose
 state of `d` is not in `S`, of "this count is 0"; `Any l d S` the
@@ -4713,7 +4719,8 @@ disjunction, over the tags whose state is in `S`, of "this count is 1 or
 
 *Initial states.* Per constructor, in order, one initial state for every
 combination of counts of the lists' start tags (none, one, many; the last
-list varies fastest), every other count 0. Without constructors, the one
+list and, within a list, the last start tag varies fastest), every other
+count 0. Without constructors, the one
 all-zero state.
 
 *Steps.* A private action has no step; a deletion has one, with its
@@ -4727,8 +4734,8 @@ lowered guard. A public change action has, in order:
    slowest. Each path starts with the action's own guard.
 2. Per path, its **pieces**: one alternative per member, the first member
    varying slowest. A requirement adds a guard; a `Move` a move. `Append`
-   has two alternatives for the start tag's count: 0 becomes 1, or 1 or 2
-   becomes 2. `Remove` has three per tag, in tag order: the count goes
+   has two alternatives per start tag, in tag order, for that tag's count:
+   0 becomes 1, or 1 or 2 becomes 2. `Remove` has three per tag, in tag order: the count goes
    from 1 to 0, from 2 to 1, or from 2 to 2. The `Line` and `Touch`
    members of one list are taken together where the first stands: for
    every tag all their sources allow, in tag order, with `t` that tag with

@@ -763,31 +763,6 @@ impl<'a> Checker<'a> {
                 .with_expected(missing.join(", ")),
             );
         }
-        // An entity starts in its first states, which then carry nothing.
-        let carrying: Vec<String> = decl
-            .dimensions
-            .iter()
-            .filter_map(|d| {
-                let first = d.states.first()?;
-                (!first.fields.is_empty()).then(|| format!("{}.{}", d.name.text, first.name.text))
-            })
-            .collect();
-        if !carrying.is_empty() {
-            self.report(
-                Diagnostic::new(
-                    Code::MissingField,
-                    path,
-                    name.span,
-                    format!(
-                        "a new `{}` starts in the first state of each dimension, and `{}` \
-                         carries fields that a literal cannot give yet",
-                        name.text,
-                        carrying.join("`, `")
-                    ),
-                )
-                .with_expected(carrying.join(", ")),
-            );
-        }
     }
 
     /// Keys are unique within a list (SPEC.md §7.15.1, §7.16.3).

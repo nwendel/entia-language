@@ -961,18 +961,12 @@ impl<'a> Checker<'a> {
         for dimension in &decl.dimensions {
             // A `state` declaration's states are checked in its own file
             // (SPEC.md §7.1).
-            match &dimension.from {
-                None => {
-                    self.dimension(path, dimension, aggregate);
-                    self.start_states(path, dimension);
-                    if decl.kind == DeclKind::State {
-                        self.transitions(path, dimension);
-                    }
+            if dimension.from.is_none() {
+                self.dimension(path, dimension, aggregate);
+                self.start_states(path, dimension);
+                if decl.kind == DeclKind::State {
+                    self.transitions(path, dimension);
                 }
-                Some(from) if decl.kind == DeclKind::Entity => {
-                    self.entity_start_states(from, dimension)
-                }
-                Some(_) => {}
             }
         }
 
@@ -1044,7 +1038,7 @@ impl<'a> Checker<'a> {
     }
 
     /// Every dimension marks the states it may start in with `start`
-    /// (SPEC.md §7.1); an entity only its first state, for now (§9).
+    /// (SPEC.md §7.1), entities as aggregates.
     fn start_states(&mut self, path: &str, dimension: &Dimension) {
         if dimension.states.is_empty() || dimension.has_broken_states {
             return;
@@ -1114,28 +1108,6 @@ impl<'a> Checker<'a> {
                     dimension.states.iter().map(|s| s.name.text.as_str()),
                 )),
             );
-        }
-    }
-
-    /// An entity starts in the first state of each dimension, for now
-    /// (SPEC.md §7.1, §9): reported in the `state` declaration's file.
-    fn entity_start_states(&mut self, path: &str, dimension: &Dimension) {
-        for state in dimension.states.iter().skip(1) {
-            if let Some(span) = state.start {
-                self.report(
-                    Diagnostic::new(
-                        Code::NotYetSupported,
-                        path,
-                        span,
-                        format!(
-                            "an entity starts in the first state of a dimension for now; \
-                             only `{}` may be `start`",
-                            dimension.states[0].name.text
-                        ),
-                    )
-                    .with_found("start state of an entity"),
-                );
-            }
         }
     }
 

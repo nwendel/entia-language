@@ -1,0 +1,7 @@
+command demo() {
+    let box := Box.pack("box1", [Part.check(1, "ann")])
+    box.add(Part.fresh(2))
+    box.add(Part.check(3, "bo"))
+    box.use(2)
+    box.add(Part.fresh(4))
+}

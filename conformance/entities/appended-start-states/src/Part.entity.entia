@@ -1,0 +1,5 @@
+entity Part {
+    identity partId: Int
+
+    status: PartStatus
+}

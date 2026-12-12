@@ -239,8 +239,22 @@ pub enum Lit {
     None,
     Some(Box<Lit>),
     List(Vec<Lit>),
-    /// A value or an entity: its fields in declaration order.
+    /// A value: its fields in declaration order.
     Record(Vec<Lit>),
+    /// An entity (SPEC.md §7.25.1): its fields in declaration order and,
+    /// per dimension, the start state its constructor names with that
+    /// state's fields.
+    Entity {
+        fields: Vec<Lit>,
+        dims: Vec<LitState>,
+    },
+}
+
+/// The state of one dimension of an entity literal, with its fields.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct LitState {
+    pub state: usize,
+    pub fields: Vec<Lit>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -897,9 +911,38 @@ pub fn elaborate(files: &[File<'_>]) -> Program {
                     core::position(params.iter().map(|p| &p.name), &init.param.text)
                 })
                 .collect();
+            let starts = entity
+                .dims
+                .iter()
+                .map(|d| {
+                    let start = a
+                        .starts
+                        .iter()
+                        .find(|s| s.dimension.text == d.name)
+                        .expect("a constructor names every start state");
+                    let state = core::position(d.states.iter().map(|s| &s.name), &start.state.text);
+                    let supplied = d.states[state]
+                        .fields
+                        .iter()
+                        .map(|f| {
+                            let supply = start
+                                .supplies
+                                .iter()
+                                .find(|i| i.field.text == f.name)
+                                .expect("a start state's fields are supplied");
+                            core::position(params.iter().map(|p| &p.name), &supply.param.text)
+                        })
+                        .collect();
+                    (state, supplied)
+                })
+                .collect();
             (
                 (a.aggregate.text.clone(), a.name.text.clone()),
-                EntityConstructor { params, fields },
+                EntityConstructor {
+                    params,
+                    fields,
+                    starts,
+                },
             )
         })
         .collect();
@@ -1122,11 +1165,14 @@ fn entity_condition(dims: &[Dimension], expr: &AstExpr) -> TagExpr {
     }
 }
 
-/// An entity's constructor, for the literals of commands: its parameters
-/// and, per field of the entity, the parameter that sets it.
+/// An entity's constructor, for the literals of commands: its parameters,
+/// per field of the entity the parameter that sets it, and per dimension
+/// the start state it names with, per field of that state, the parameter
+/// that supplies it.
 struct EntityConstructor {
     params: Vec<Field>,
     fields: Vec<usize>,
+    starts: Vec<(usize, Vec<usize>)>,
 }
 
 type Constructors = HashMap<(String, String), EntityConstructor>;
@@ -1619,8 +1665,23 @@ fn literal(
             fields(&value.expect("accepted program").fields, given)
         }
         (Ty::EntityRef(name), LiteralKind::Record { fields: given, .. }) => {
+            // Reserved (`E0268`); in the first state of every dimension.
             let entity = program.entities.iter().find(|e| &e.name == name);
-            fields(&entity.expect("accepted program").fields, given)
+            let entity = entity.expect("accepted program");
+            let Lit::Record(fields) = fields(&entity.fields, given) else {
+                unreachable!("fields gives a record")
+            };
+            Lit::Entity {
+                fields,
+                dims: entity
+                    .dims
+                    .iter()
+                    .map(|_| LitState {
+                        state: 0,
+                        fields: Vec::new(),
+                    })
+                    .collect(),
+            }
         }
         // A let as a reference to its aggregate (SPEC.md §7.16.3).
         (_, LiteralKind::Name(name)) => names[name.as_str()].1.clone(),
@@ -1629,23 +1690,40 @@ fn literal(
         (Ty::EntityRef(entity), LiteralKind::Construct { name, args, .. }) => {
             let constructor = &constructors[&(entity.clone(), name.text.clone())];
             let declared = program.entities.iter().find(|e| &e.name == entity);
-            Lit::Record(
-                declared
-                    .expect("accepted program")
+            let declared = declared.expect("accepted program");
+            // The argument of `param` for a field of type `ty`, wrapped when
+            // the field is an `Option` of the parameter's type.
+            let value = |param: usize, ty: &Ty| {
+                let given = &constructor.params[param];
+                let value = literal(program, constructors, &args[param], &given.ty, names);
+                if *ty != given.ty && matches!(ty, Ty::Option(_)) {
+                    Lit::Some(Box::new(value))
+                } else {
+                    value
+                }
+            };
+            Lit::Entity {
+                fields: declared
                     .fields
                     .iter()
                     .zip(&constructor.fields)
-                    .map(|(field, &param)| {
-                        let given = &constructor.params[param];
-                        let value = literal(program, constructors, &args[param], &given.ty, names);
-                        if field.ty != given.ty && matches!(field.ty, Ty::Option(_)) {
-                            Lit::Some(Box::new(value))
-                        } else {
-                            value
-                        }
+                    .map(|(field, &param)| value(param, &field.ty))
+                    .collect(),
+                dims: declared
+                    .dims
+                    .iter()
+                    .zip(&constructor.starts)
+                    .map(|(d, (state, params))| LitState {
+                        state: *state,
+                        fields: d.states[*state]
+                            .fields
+                            .iter()
+                            .zip(params)
+                            .map(|(f, &param)| value(param, &f.ty))
+                            .collect(),
                     })
                     .collect(),
-            )
+            }
         }
         _ => panic!("a literal of the wrong type in an accepted program"),
     }

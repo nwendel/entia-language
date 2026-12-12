@@ -1,0 +1,6 @@
+import standard {
+    type Identity
+    type List
+    value Int
+    value String
+}

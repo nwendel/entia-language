@@ -576,7 +576,6 @@ impl<'a> Checker<'a> {
                     }
                     body.field_init(self, init);
                 }
-                let is_entity = decl.kind == DeclKind::Entity;
                 let mut started = Seen::new();
                 for start in &action.starts {
                     if started.add(&start.dimension).is_some() {
@@ -662,18 +661,6 @@ impl<'a> Checker<'a> {
                     // §7.25.1); none is filled in.
                     let mut missing_states = Vec::new();
                     for d in &decl.dimensions {
-                        // A new entity starts in its first states, which must
-                        // not need fields (as with `append`).
-                        if is_entity
-                            && let Some(first) = d.states.first().filter(|s| !s.fields.is_empty())
-                        {
-                            missing_states.push(format!(
-                                "a new entity starts in `{}` of `{}`, which has fields; \
-                                 put a state without fields first",
-                                first.name.text, d.name.text
-                            ));
-                            continue;
-                        }
                         if !action
                             .starts
                             .iter()
@@ -1575,33 +1562,6 @@ impl<'b> Body<'b> {
                             self.mismatch(checker, param, format!("`{}`", type_text(element)), ty)
                         }
                         _ => {}
-                    }
-                }
-                // A new line starts in the first state of every line
-                // dimension; nothing can supply fields there yet.
-                if let (Some(line), "append") = (owned, operation.text.as_str()) {
-                    let with_fields: Vec<String> = line
-                        .dimensions
-                        .iter()
-                        .filter_map(|d| Some((d, d.states.first()?)))
-                        .filter(|(_, first)| !first.fields.is_empty())
-                        .map(|(d, first)| format!("`{}` of `{}`", first.name.text, d.name.text))
-                        .collect();
-                    if !with_fields.is_empty() {
-                        checker.report(
-                            Diagnostic::new(
-                                Code::MissingField,
-                                self.path,
-                                operation.span,
-                                format!(
-                                    "an appended entity starts in the first state of every \
-                                     dimension, but {} has fields; put a state without fields \
-                                     first",
-                                    with_fields.join(", ")
-                                ),
-                            )
-                            .with_expected(with_fields.join(", ")),
-                        );
                     }
                 }
             }

@@ -82,10 +82,11 @@ mutual
 /-- One member of a body. `t` is the state before the step, which every
 condition, source and list is read from (§7.13.3); the second state is the
 result so far. `pick l` is the position of the one entity that the members
-by key of list `l` address (§7.14.3); `dims l` the number of dimensions of
-the entities of list `l`. There is no rule for `fail` and none for a
+by key of list `l` address (§7.14.3); `dims l` the entities (one state per
+dimension) that a new entity of list `l` may be: one start state per
+dimension (§7.1, §7.14.3). There is no rule for `fail` and none for a
 failing requirement: a failed action is not a step (§7.15). -/
-inductive TStmt (t : TState) (pick dims : Nat → Nat) : Stmt → TState → TState → Prop where
+inductive TStmt (t : TState) (pick : Nat → Nat) (dims : Nat → List (List Nat)) : Stmt → TState → TState → Prop where
   | move (m : Move) (c : TState) :
       m.sources.contains (t.tags.getD m.dim 0) = true →
       TStmt t pick dims (.move m) c (c.setTag m.dim m.target)
@@ -96,8 +97,8 @@ inductive TStmt (t : TState) (pick dims : Nat → Nat) : Stmt → TState → TSt
         (c.setList l ((c.lists l).set (pick l) (((c.lists l).getD (pick l) []).set d target)))
   | touch (l : Nat) (c : TState) :
       pick l < (t.lists l).length → TStmt t pick dims (.touch l) c c
-  | append (l : Nat) (c : TState) :
-      TStmt t pick dims (.append l) c (c.setList l (t.lists l ++ [List.replicate (dims l) 0]))
+  | append (l : Nat) (x : List Nat) (c : TState) :
+      x ∈ dims l → TStmt t pick dims (.append l) c (c.setList l (t.lists l ++ [x]))
   | remove (l i : Nat) (c : TState) :
       i < (t.lists l).length →
       TStmt t pick dims (.remove l) c (c.setList l ((t.lists l).eraseIdx i))
@@ -111,7 +112,7 @@ inductive TStmt (t : TState) (pick dims : Nat → Nat) : Stmt → TState → TSt
       cond.evalT t none = false → TBody t pick dims els c c' →
       TStmt t pick dims (.ite cond thn els) c c'
 
-inductive TBody (t : TState) (pick dims : Nat → Nat) : List Stmt → TState → TState → Prop where
+inductive TBody (t : TState) (pick : Nat → Nat) (dims : Nat → List (List Nat)) : List Stmt → TState → TState → Prop where
   | nil (c : TState) : TBody t pick dims [] c c
   | cons (s : Stmt) (rest : List Stmt) (c c' c'' : TState) :
       TStmt t pick dims s c c' → TBody t pick dims rest c' c'' →
@@ -120,15 +121,10 @@ end
 
 /-- A successful run of a whole change action on tag states: its guard
 holds and its body, read from `t`, builds `t'`. -/
-def TStep (dims : Nat → Nat) (a : LAction) (t t' : TState) : Prop :=
+def TStep (dims : Nat → List (List Nat)) (a : LAction) (t t' : TState) : Prop :=
   a.guard.evalT t none = true ∧ ∃ pick, TBody t pick dims a.body t t'
 
 /-! ## The abstraction to capped counts -/
-
-/-- The tag number of an entity (the first dimension is the most
-significant digit, §11.2). -/
-def ListLayout.tagOf (lay : ListLayout) (states : List Nat) : Nat :=
-  (List.range lay.sizes.length).foldl (fun acc d => acc + states.getD d 0 * lay.weight d) 0
 
 /-- The abstract state of the lowered aggregate (§11.2): the tags, then per
 owned list and per entity tag the capped number of entities with that tag. -/
@@ -136,11 +132,6 @@ def TState.alpha (e : LAggregate) (t : TState) : AbsState :=
   t.tags ++ e.layout.zipIdx.flatMap fun (lay, l) =>
     (List.range lay.tags).map fun tag =>
       min 2 ((t.lists l).countP fun states => lay.tagOf states == tag)
-
-/-- One in-range state per dimension; `sizes` are the numbers of states. -/
-def Within (sizes : List Nat) (states : List Nat) : Prop :=
-  states.length = sizes.length ∧
-    ∀ (d : Nat) (h : d < states.length) (h' : d < sizes.length), states[d] < sizes[d]
 
 /-- A well-formed tag state: every tag in range, every entity with one
 in-range state per dimension. -/

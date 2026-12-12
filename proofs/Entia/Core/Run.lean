@@ -177,6 +177,8 @@ structure REntity where
   name : Name := ""
   key : Nat := 0
   dims : List Dimension := []
+  /-- Per dimension, its states marked `start` (§7.1). -/
+  starts : List (List Nat) := []
   deriving Repr, Inhabited
 
 structure RAggregate where

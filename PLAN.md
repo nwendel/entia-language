@@ -762,9 +762,13 @@ yet; one milestone each:
   - [x] `start` marks the states a dimension may start in (A2, Niklas
         2026-12-11; SPEC §7.1, `E0290`, `E0291`). Aggregates start in any
         `start` state.
-  - [ ] Entities with a `start` state other than the first (`E0900`):
-        needs `append` and the checker's counts (Core + Lean) to allow
-        several start tags.
+  - [x] Entities start in any `start` state (A2, 2026-12-12; SPEC §7.1,
+        §7.14.7, §7.25.3): the constructor names it and supplies its
+        fields; `append` and a constructor's lists may bring entities in
+        any start tag (Core `OwnedList.starts`, run form entity literals
+        with states; Lean `LAggregate.lineStarts`, `lower_init` and
+        `lower_steps` reproved, `TStmt.append` takes any start line).
+        Cases `entities/appended-start-states`, `run/entity-start-states`.
   - [x] States are their own declarations (A2, Niklas 2026-12-11; SPEC
         §7.1): `state OrderLifecycle { }` in `OrderLifecycle.state.entia`,
         used as `lifecycle: OrderLifecycle`, shareable, imported as

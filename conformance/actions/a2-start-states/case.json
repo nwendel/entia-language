@@ -5,7 +5,7 @@
     "7.12.4",
     "9"
   ],
-  "description": "`start` marks the states a dimension may start in (A2). A dimension without one is E0290 (`payment`); a constructor that names a state without `start` is E0291 (`Confirmed`), while `Imported` is a second start state with a field; an entity may mark only its first state for now (E0900 at the marker of `Backordered`).",
+  "description": "`start` marks the states a dimension may start in (A2). A dimension without one is E0290 (`payment`); a constructor that names a state without `start` is E0291 (`Confirmed`), while `Imported` is a second start state with a field; an entity may mark any of its states `start` too (`Backordered`).",
   "verdict": "rejected",
   "diagnostics": [
     {
@@ -13,12 +13,6 @@
       "file": "Order.create.constructor.entia",
       "line": 5,
       "column": 20
-    },
-    {
-      "code": "E0900",
-      "file": "OrderLineStatus.state.entia",
-      "line": 4,
-      "column": 5
     },
     {
       "code": "E0290",

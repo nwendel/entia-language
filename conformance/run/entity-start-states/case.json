@@ -1,0 +1,54 @@
+{
+  "milestone": "A2",
+  "spec": [
+    "7.1",
+    "7.25.1",
+    "12.2"
+  ],
+  "description": "An entity starts in the start state its constructor names, with that state's fields: `Part.check` gives `Checked { by }`, `Part.fresh` gives `Fresh`, in the list a constructor is given and when appended.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "demo",
+      "output": {
+        "command": "demo",
+        "result": "ok",
+        "aggregates": [
+          {
+            "aggregate": "Box",
+            "key": "box1",
+            "parts": [
+              {
+                "partId": 1,
+                "status": {
+                  "state": "Checked",
+                  "by": "ann"
+                }
+              },
+              {
+                "partId": 2,
+                "status": {
+                  "state": "Used"
+                }
+              },
+              {
+                "partId": 3,
+                "status": {
+                  "state": "Checked",
+                  "by": "bo"
+                }
+              },
+              {
+                "partId": 4,
+                "status": {
+                  "state": "Fresh"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}
