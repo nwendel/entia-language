@@ -220,7 +220,8 @@ forward; the phase list below stays the full map.
       (regression test in `format.rs`): the formatter wrote `notes :=[..]`.
       Not done: a fresh-eyes review (rule 4) of this change.
 - [ ] E7 Entities work like aggregates, part 2: an entity may own lists of
-      entities. Checked level by level (Niklas, 2026-12-04; CONTEXT, same
+      entities. IN PROGRESS (2026-12-12, thread "Let entities own entities
+      (E7)"), after A2h/A2i and the examples/stress rewrite landed. Checked level by level (Niklas, 2026-12-04; CONTEXT, same
       section): every entity type is its own small machine (own states plus
       capped counts of its direct children), quantifiers read one level
       down, the 8-tag limit applies per level, an entity's check treats
@@ -513,7 +514,10 @@ yet; one milestone each:
       appended in a command with effects yet).
 - [x] `withIdentity(unidentified, identity)` in `standard` (Niklas
       2026-12-11, SPEC §7.34.7): for a store written in Entia.
-- [ ] I7 Generated identities for entities (Claude's proposal).
+- [x] I7 Generated identities for entities: dropped for now (Niklas
+      2026-12-12, decision 2A): entities are never `Unidentified`; the
+      program sets the identity (a counter field in the aggregate when it
+      needs numbering). `Unidentified<Item>` is for aggregates only.
 - [x] R1 What an operation gives is checked at the boundary (Niklas
       2026-12-11, built 2026-12-12; SPEC §7.37, CONTEXT "Functions never
       fail; invariants are checked at process boundaries"): one rule for
@@ -530,7 +534,7 @@ yet; one milestone each:
       and the `id` of a command's result are gone.
       `conformance/identity/aggregate-required`.
 - [x] I9 An entity's identity is unique in its aggregate for each entity
-      type, across its owned lists (Niklas 2026-12-12; SPEC §7.14.1,
+      type, across its owned lists (Niklas 2026-12-12, decision 1B; SPEC §7.14.1,
       §12.3, 4; CONTEXT "Entity identities"). `DuplicateKey` after the
       body, Rust and Lean; `E0246` across a constructor's list literals;
       `KeysApart` proved kept by `exec_preserves_wf`.
@@ -707,7 +711,8 @@ yet; one milestone each:
         locking; a command named `memory` clashes with the module's
         exported memory.
 - [x] S2 The id of a stored aggregate (built 2026-12-11, after A1; SPEC
-      §7.28.2): `x.id` is an `Identity<Aggregate>` where `x` is stored
+      §7.28.2; retired by I8 on 2026-12-12, aggregates declare their
+      identity instead): `x.id` is an `Identity<Aggregate>` where `x` is stored
       (after `get`, after `insert(x)` in the same or an enclosing block,
       the name of a loop over `all`), else `E0286 not-stored`; an id
       named inside a text in a command with effects is written `Order/7`.
@@ -755,8 +760,8 @@ yet; one milestone each:
         expressions in constructors and in changes of entities, `if` on
         data inside `for each`, data in private actions; loops and `var`.
   - [x] Distinct `Identity<T>` types in functions and commands (I1).
-  - [ ] `order.id` (a stored aggregate's `Identity<Order>`) is built
-        with FileDb, not here.
+  - [x] `order.id` (a stored aggregate's `Identity<Order>`): built in S2,
+        then retired by I8 (every aggregate declares its identity).
   - [ ] Lean `Fail`/`Payload` (run form and Core v3 lowering) are no
         longer produced by Rust; remove them.
   - [x] `start` marks the states a dimension may start in (A2, Niklas
@@ -831,6 +836,41 @@ yet; one milestone each:
       suggest the missing invariant.
 - [ ] V5 (optional) cvc5 proof certificates checked in Lean for production
       builds, so Z3 leaves the trusted base.
+
+After E7 (2026-12-12, order Niklas suggested): collections,
+uniqueness, then shared state together with effect implementations.
+
+- [ ] Collections (design in progress, thread "Design collections";
+      no build until Niklas says go): `Collection<Item>`, `List`, `Set`,
+      `Dictionary` (Dictionary waits for this design), maybe a lazy,
+      finite `Sequence`; function values (lambdas) or list-building
+      expressions; dot form `a.f(b)` or a pipe; check first instead of
+      `Option` for missing items.
+- [ ] State rules as ordinary expressions (design in progress, thread
+      "Make state rules ordinary expressions"; Niklas: "i would like it
+      all to be regular expressions", `is` stays for states): one Bool
+      expression language for `requires`, invariants, `if` and `where`,
+      mixing states and data. S1 after E7 (no lambdas needed); S2 turns
+      `all / any / no` quantifiers into collection calls once the
+      collections design picks the lambda and dot/pipe forms.
+- [ ] Uniqueness (`unique`, dropped from A1 2026-12-11): needs its own
+      design discussion first.
+- [ ] Shared state (e.g. an effect's own data such as an id counter) and
+      effects that ship their own implementations (WASM, or JS/TS in a
+      browser), so a plain runtime can run a program without the custom
+      host; includes per-deployment effect setup (SQL keying, auth
+      provider). Design first, not started.
+- On hold: `ensures { }` on functions (Niklas 2026-12-12: raise it as
+  soon as some work would get easier with it).
+- Much later: model versioning and migrations (snapshot and diff,
+  written proved migrations, or upgrade on read: open). No `migration`
+  deployable kind (Niklas 2026-12-12): a migration is a `console`
+  deployable using operations the database effect provides.
+- Idea, not designed: libraries and effects declare tools (dev-time
+  commands run by the `entia` CLI, e.g. a database effect's "create
+  migration").
+- Direction, not designed: authorization in the language, authentication
+  behind an effect with several implementations.
 
 Composed views (4.4) are on hold (Niklas, 2026-11-30): designed, not
 scheduled in this track. They stay in Phase 4 with the editor.
@@ -1041,6 +1081,8 @@ is breadth, not risk.
       declarations; automatic client cache invalidation from command
       aggregate-write sets.
 - [ ] 5.8 Declared migrations (rename/backfill, lazy apply) exercised in dev.
+      Much later (Niklas 2026-12-12); no `migration` deployable kind, see
+      the current track.
 - [ ] 5.9 Deployment declarations -> component composition; per-customer
       sandboxed modules.
 - [ ] 5.10 Localization: typed catalogs per locale and audience.
