@@ -233,11 +233,14 @@ forward; the phase list below stays the full map.
         on nested lists, entity invariants with quantifiers; the levels,
         built in Rust (`levels.rs`) as Core aggregates, so both model
         checkers (Rust, Lean) check them unchanged; Core v4 `levels`;
-        conformance cases. Running a program with nested lists is
-        `E0900` until E7b.
-  - [ ] E7b Running: the run form, the Lean executor and the code
-        generator for nested lists (paths, nested `for each`, identity
-        uniqueness at every depth).
+        conformance cases.
+  - [x] E7b Running (done 2026-12-12): the run form, the Lean executor
+        (`EStmt` add/drop/atMove/byKey/forEach, `RStmt.atE`, recursive
+        `REntity.lists`, `clashDeep`) and the code generator for nested
+        lists (paths, nested `for each`, identity uniqueness at every
+        depth); the run proofs still hold for them (a change of an
+        entity's own lists leaves its states and key alone); cases
+        run/nested-entities, run/nested-three-levels.
   - [ ] E7c Lean: the levels defined in Lean from Core (compared with
         Rust in the conformance run), and the soundness statement: every
         run, seen from one entity, is a path of its level. Prove it as far

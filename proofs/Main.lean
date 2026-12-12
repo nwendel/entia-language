@@ -236,6 +236,28 @@ partial def estmt (n : Nat) (j : Json) : Except String EStmt :=
   (do
     let f ← field j "fail"
     return .fail (← str (← field f "name")) (← payload (← field f "payload"))) <|>
+  (do
+    let o ← field j "add"
+    return .add (← nat (← field o "list")) (← nat (← field o "param"))) <|>
+  (do
+    let d ← field j "drop"
+    let rules ← (← arr (← field d "rules")).mapM fun r => do
+      return (← str (← field r "name"), ← lexpr (← field r "cond"))
+    return .drop (← nat (← field d "list")) (← nat (← field d "key"))
+      (← lexpr (← field d "guard")) (← str (← field d "deletion")) rules) <|>
+  (do
+    let a ← field j "at"
+    let list ← nat (← field a "list")
+    let key ← nat (← field a "key")
+    let change ← field a "change"
+    (do
+      let m ← field change "move"
+      return .atMove list key (← nat (← field m "dim")) (← nats (← field m "sources"))
+        (← nat (← field m "target")) (← (← arr (← field m "fill")).mapM (fill n))) <|>
+    (do return .byKey list key (← estmt n change))) <|>
+  (do
+    let f ← field j "forEach"
+    return .forEach (← nat (← field f "list")) (← (← arr (← field f "body")).mapM (estmt n))) <|>
   throw s!"not a member of `for each`: {j.compress}"
 
 /-- A member of an action's body as the checker sees it: a `let` does
@@ -272,7 +294,7 @@ partial def rstmt (n : Nat) (j : Json) : Except String RStmt :=
     (do
       let s ← field change "set"
       return .atSet list key (← nat (← field s "field")) (← val n (← field s "value"))) <|>
-    throw s!"not a change by key: {change.compress}") <|>
+    (do return .atE list key (← estmt n change))) <|>
   (do
     let f ← field j "forEach"
     return .forEach (← nat (← field f "list")) (← (← arr (← field f "body")).mapM (estmt n))) <|>
@@ -333,6 +355,19 @@ def shape (j : Json) (dims key : Bool) : Except String Shape := do
 def paramTypes (j : Json) : Except String (List Ty) := do
   return (← fields (← field j "params")).map (·.ty)
 
+/-- What execution needs of entity `name`, with its own owned lists: its
+fields of type `List` of an entity, in field order (§7.14.10). An entity
+never owns itself (E0900), so this ends. -/
+partial def rentity (entities : List Shape) (name : Core.Name) : Except String REntity := do
+  match entities.find? (·.name == name) with
+  | some e =>
+    let lists ← (e.fields.zipIdx.filterMap fun (fd, i) =>
+        match fd.ty with
+        | Ty.list (Ty.entityRef child) => some (i, child)
+        | _ => none).mapM fun (i, child) => do return (i, ← rentity entities child)
+    return { name, key := e.key, dims := e.dims, starts := e.starts, lists }
+  | none => throw s!"unknown entity {name}"
+
 def input (j : Json) : Except String Input := do
   let values ← (← arr (← field j "values")).mapM (shape · false false)
   let entities ← (← arr (← field j "entities")).mapM (shape · true true)
@@ -342,9 +377,7 @@ def input (j : Json) : Except String Input := do
     let lists ← (← nats (← field a "lists")).mapM fun f => do
       match (sh.fields[f]?).map (·.ty) with
       | some (Ty.list (Ty.entityRef name)) =>
-        match entities.find? (·.name == name) with
-        | some e => return (f, ({ name, key := e.key, dims := e.dims, starts := e.starts } : REntity))
-        | none => throw s!"unknown entity {name}"
+        return (f, ← rentity entities name)
       | _ => throw "an owned list is a field of type List of an entity"
     let creates ← (← arr (← field a "creates")).mapM fun c => do
       let start ← (← arr (← field c "start")).mapM fun s => do

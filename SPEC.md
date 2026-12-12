@@ -1596,10 +1596,16 @@ action Order.ship() {
    entity type that owns lists, built from the program by the front end
    (§11.4). An external model checker checks them after the aggregates and
    answers in the same order.
-7. **Not yet**: running or building a program with nested owned lists
-   (`E0900`, construct `running nested owned lists`, at the first owned
-   list of an entity; PLAN.md E7b), and the Lean definition of levels and
-   its soundness statement (PLAN.md E7c).
+7. **Running** (E7b): a change through a path runs like a change by key
+   (§12.3, 3) one level at a time: every list on the path is read on the
+   step's state before it, a missing identity at any level is `NotFound {
+   key }` with that level's identity, and a move at the end is not a
+   filter (`NotEnabled` with the innermost key). A nested `for each` runs
+   over the loop entity's list as it was before the step. Identities stay
+   unique per entity type in the whole aggregate at every depth (§12.3,
+   4).
+8. **Not yet**: the Lean definition of levels and its soundness statement
+   (PLAN.md E7c).
 
 7.15 **Failure (decided 2026-11-30, E5; changed 2026-12-11, A1).** An
 action either **succeeds**, making all its changes as one step, or
@@ -5128,7 +5134,10 @@ followed in order, and the first thing that fails decides the failure:
      `f.remove(p)` removes the first element equal to `p` (§12.3.1); when
      no element is equal, the list stays as it is.
    - `list[k]...`: when `a`'s list has no entity with key `k`, `NotFound {
-     key }`. A move of that entity fails with `NotEnabled` like a move of
+     key }`. Through an entity's own list (`lines[l].parcels[p]...`,
+     §7.14.10) this repeats one level down, on the entity as it was in
+     `a`; `append`, `drop` and `for each` on an entity's own list work as
+     on the aggregate's. A move of that entity fails with `NotEnabled` like a move of
      the aggregate; a field of it is set, and a list field of it is edited
      with `append` or `remove`, like a field of the aggregate.
    - `list.append(e)`: when `a`'s list has an entity with `e`'s key,
@@ -5150,6 +5159,10 @@ followed in order, and the first thing that fails decides the failure:
    entities in list order; the first such identity is the key. So two
    appends to two lists with one identity fail, and an entity removed from
    one list may have its identity appended to another in the same action.
+   Then, when an entity owns entities (§7.14.10), every entity of the
+   result is visited depth first (the lists in field order, each list in
+   order, an entity before the entities it owns); the first whose identity
+   an earlier visited entity of its type has is `DuplicateKey { key }`.
    Otherwise, the result replaces `a`. A deletion has only
    step 1.
 

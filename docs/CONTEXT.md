@@ -848,7 +848,10 @@ Steps (PLAN.md E6, E7):
   E7c's soundness statement. Inside the aggregate's `for each`, a
   condition on the loop entity's lists is `E0900` for now (it would make
   the aggregate's count map nondeterministic, like a data condition
-  there). Running nested lists waits for E7b. No new syntax: paths
+  there). Running nested lists is E7b (built 2026-12-12): the Lean
+  executor gets recursive `REntity.lists`, and the deep identity check
+  runs after the per-list one, so the reported key of the old programs is
+  unchanged. No new syntax: paths
   `lines[l].parcels[p]`, `for each parcel in line.parcels`.
 - **E7 (next).** Entities that own lists of entities, checked level by
   level as above; nested `for each`; entity invariants with quantifiers over

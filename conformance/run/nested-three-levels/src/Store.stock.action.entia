@@ -1,0 +1,3 @@
+action Store.stock(shelf: Identity<Shelf>, bin: Identity<Bin>, item: Item) {
+    shelves[shelf].bins[bin].items.append(item)
+}

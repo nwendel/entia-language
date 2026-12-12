@@ -130,12 +130,25 @@ inductive Payload where
   | entity (field : Nat)
   deriving Repr, Inhabited
 
-/-- A change of one entity: a member of `for each`, where a move is a filter. -/
+/-- A change of one entity: a member of `for each`, where a move is a filter,
+or a change of an entity's own owned lists (§7.14.10). `list` counts the
+entity's owned lists (`REntity.lists`). -/
 inductive EStmt where
   | move (dim : Nat) (sources : List Nat) (target : Nat) (fill : List Fill)
   | set (field : Nat) (value : Val)
   | ite (cond : LExpr) (thn els : List EStmt)
   | fail (name : Name) (payload : List (Name × Payload))
+  /-- `parcels.append(p)` on an owned list of the entity. -/
+  | add (list param : Nat)
+  /-- `parcels[key].drop()`, as `RStmt.drop`. -/
+  | drop (list key : Nat) (guard : LExpr) (deletion : Name) (rules : List (Name × LExpr))
+  /-- `parcels[key].status: A to B`: not a filter, the entity with that
+  key must be in a source state. -/
+  | atMove (list key dim : Nat) (sources : List Nat) (target : Nat) (fill : List Fill)
+  /-- `parcels[key].change` for any other change of that entity. -/
+  | byKey (list key : Nat) (change : EStmt)
+  /-- `for each parcel in line.parcels { body }`. -/
+  | forEach (list : Nat) (body : List EStmt)
   deriving Repr, Inhabited
 
 /-- A member of an expanded body. `at` of §11.3 is `atMove` or `atSet`. -/
@@ -151,6 +164,10 @@ inductive RStmt where
   | atMove (list key dim : Nat) (sources : List Nat) (target : Nat) (fill : List Fill)
   | atSet (list key field : Nat) (value : Val)
   | forEach (list : Nat) (body : List EStmt)
+  /-- `lines[key].change` where the change is on the entity's own owned
+  lists (§7.14.10): `change` is an `add`, `drop`, `atMove`, `byKey` or
+  `forEach`. -/
+  | atE (list key : Nat) (change : EStmt)
   | ite (cond : LExpr) (thn els : List RStmt)
   | fail (name : Name) (payload : List (Name × Payload))
   deriving Repr, Inhabited
@@ -172,14 +189,19 @@ structure RCreate where
   start : List (Nat × List Nat) := []
   deriving Repr, Inhabited
 
-/-- What execution needs of an entity: its key field and its dimensions. -/
+/-- What execution needs of an entity: its key field, its dimensions and
+its own owned lists (§7.14.10): the field that holds each, and its entity. -/
 structure REntity where
   name : Name := ""
   key : Nat := 0
   dims : List Dimension := []
   /-- Per dimension, its states marked `start` (§7.1). -/
   starts : List (List Nat) := []
+  lists : List (Nat × REntity) := []
   deriving Repr, Inhabited
+
+/-- The field that holds owned list `l` of the entity, and its entity. -/
+def REntity.list (e : REntity) (l : Nat) : Nat × REntity := e.lists.getD l (0, {})
 
 structure RAggregate where
   name : Name := ""
@@ -324,47 +346,118 @@ def payloadOf (args : List Value) (entity : Option Ent) (payload : List (Name ×
         | some e => e.fields.getD f .none
         | none => .none)
 
+/-- The position of the entity with key `key`. -/
+def findKey (entity : REntity) (items : List Value) (key : Value) : Option Nat :=
+  findIdx (fun v => (v.toEnt.fields.getD entity.key .none).eq key) items
+
+/-- The entities in owned list field `f` of an entity. -/
+def Ent.items (e : Ent) (f : Nat) : List Value := (e.fields.getD f .none).items
+
+/-- The entity with owned list field `f` set to `items`. -/
+def Ent.setItems (e : Ent) (f : Nat) (items : List Value) : Ent :=
+  { e with fields := e.fields.set f (.list items) }
+
+/-- `for each` over the entities `items` of a list, each with `run`, in
+list order; the first failure ends it. -/
+def eachIn (run : Ent → Except Failure Ent) : List Value → Except Failure (List Value)
+  | [] => .ok []
+  | v :: rest =>
+    match run v.toEnt with
+    | .error f => .error f
+    | .ok e =>
+      match eachIn run rest with
+      | .error f => .error f
+      | .ok done => .ok (e.toValue :: done)
+
 mutual
-/-- One member of `for each` on one entity: `before` is the entity before
-the step, which every condition, source and carried field reads; `cur` is
-the entity being built. -/
-def execE (r : RAggregate) (decl : List Dimension) (a : AggVal) (args : List Value)
+/-- One member of `for each` on one entity, or a change of the entity's own
+lists: `before` is the entity before the step, which every condition,
+source, carried field and list reads; `cur` is the entity being built;
+`ent` is its declaration. -/
+def execE (r : RAggregate) (ent : REntity) (a : AggVal) (args : List Value)
     (before : Ent) : EStmt → Ent → Except Failure Ent
   | .move d ss t fill, cur =>
     if ss.contains (stateOf before.dims d) then
-      .ok { cur with dims := setDim cur.dims decl before.dims args d t fill }
+      .ok { cur with dims := setDim cur.dims ent.dims before.dims args d t fill }
     else .ok cur
   | .set f v, cur => .ok { cur with fields := cur.fields.set f (v.eval args (before.fields.getD f .none)) }
   | .ite c thn els, cur =>
-    if evalOn r a (some before.dims) c then execEs r decl a args before thn cur
-    else execEs r decl a args before els cur
+    if evalOn r a (some before.dims) c then execEs r ent a args before thn cur
+    else execEs r ent a args before els cur
   | .fail name payload, _ => .error ⟨name, payloadOf args (some before) payload, []⟩
+  | .add l p, cur =>
+    let f := (ent.list l).1
+    let child := (ent.list l).2
+    let old := before.items f
+    let key := (arg args p).toEnt.fields.getD child.key .none
+    match findKey child old key with
+    | some _ => .error ⟨"DuplicateKey", [("key", key)], []⟩
+    | none => .ok (cur.setItems f (old ++ [arg args p]))
+  | .drop l k g del rules, cur =>
+    let f := (ent.list l).1
+    let child := (ent.list l).2
+    let old := before.items f
+    match findKey child old (arg args k) with
+    | none => .error ⟨"NotFound", [("key", arg args k)], []⟩
+    | some i =>
+      let line := (old.getD i .none).toEnt.dims
+      if evalOn r a (some line) g then
+        .ok (cur.setItems f (old.eraseIdx i))
+      else .error (notEnabled (rules.filterMap fun (n, c) =>
+        if evalOn r a (some line) c then none
+        else some [("rule", .text n), ("deletion", .text del), ("key", arg args k)]))
+  | .atMove l k d ss t fill, cur =>
+    let f := (ent.list l).1
+    let child := (ent.list l).2
+    match findKey child (before.items f) (arg args k) with
+    | none => .error ⟨"NotFound", [("key", arg args k)], []⟩
+    | some i =>
+      let one := ((before.items f).getD i .none).toEnt
+      let now := cur.items f
+      let e := (now.getD i .none).toEnt
+      if ss.contains (stateOf one.dims d) then
+        .ok (cur.setItems f (now.set i
+          { e with dims := setDim e.dims child.dims one.dims args d t fill }.toValue))
+      else .error (moveBroken child.dims d ss t (some (arg args k)))
+  | .byKey l k c, cur =>
+    let f := (ent.list l).1
+    let child := (ent.list l).2
+    match findKey child (before.items f) (arg args k) with
+    | none => .error ⟨"NotFound", [("key", arg args k)], []⟩
+    | some i =>
+      let now := cur.items f
+      match execE r child a args ((before.items f).getD i .none).toEnt c
+          (now.getD i .none).toEnt with
+      | .error x => .error x
+      | .ok e' => .ok (cur.setItems f (now.set i e'.toValue))
+  | .forEach l body, cur =>
+    let f := (ent.list l).1
+    let child := (ent.list l).2
+    match eachIn (fun v => execEs r child a args v body v) (before.items f) with
+    | .error x => .error x
+    | .ok items => .ok (cur.setItems f items)
 
-def execEs (r : RAggregate) (decl : List Dimension) (a : AggVal) (args : List Value)
+def execEs (r : RAggregate) (ent : REntity) (a : AggVal) (args : List Value)
     (before : Ent) : List EStmt → Ent → Except Failure Ent
   | [], cur => .ok cur
   | s :: rest, cur =>
-    match execE r decl a args before s cur with
-    | .ok next => execEs r decl a args before rest next
+    match execE r ent a args before s cur with
+    | .ok next => execEs r ent a args before rest next
     | .error f => .error f
 end
 
 /-- `for each`: every entity of the list before the step, in list order;
 the first entity that reaches a `fail` ends the action. -/
-def eachEntity (r : RAggregate) (decl : List Dimension) (a : AggVal) (args : List Value)
+def eachEntity (r : RAggregate) (ent : REntity) (a : AggVal) (args : List Value)
     (body : List EStmt) : List Value → Except Failure (List Value)
   | [] => .ok []
   | v :: rest =>
-    match execEs r decl a args v.toEnt body v.toEnt with
+    match execEs r ent a args v.toEnt body v.toEnt with
     | .error f => .error f
     | .ok e =>
-      match eachEntity r decl a args body rest with
+      match eachEntity r ent a args body rest with
       | .error f => .error f
       | .ok done => .ok (e.toValue :: done)
-
-/-- The position of the entity with key `key`. -/
-def findKey (entity : REntity) (items : List Value) (key : Value) : Option Nat :=
-  findIdx (fun v => (v.toEnt.fields.getD entity.key .none).eq key) items
 
 mutual
 /-- One member of an expanded body (§12.3, 2). `a` is the aggregate before
@@ -421,9 +514,18 @@ def execS (r : RAggregate) (a : AggVal) (args : List Value) : RStmt → AggVal �
       .ok (r.setList cur l (now.set i
         { e with fields := e.fields.set f (v.eval args (before.fields.getD f .none)) }.toValue))
   | .forEach l body, cur =>
-    match eachEntity r (r.entity l).dims a args body (r.entities a l) with
+    match eachEntity r (r.entity l) a args body (r.entities a l) with
     | .error f => .error f
     | .ok items => .ok (r.setList cur l items)
+  | .atE l k c, cur =>
+    match findKey (r.entity l) (r.entities a l) (arg args k) with
+    | none => .error ⟨"NotFound", [("key", arg args k)], []⟩
+    | some i =>
+      let now := r.entities cur l
+      match execE r (r.entity l) a args ((r.entities a l).getD i .none).toEnt c
+          (now.getD i .none).toEnt with
+      | .error f => .error f
+      | .ok e => .ok (r.setList cur l (now.set i e.toValue))
   | .ite c thn els, cur =>
     if evalOn r a none c then execSs r a args thn cur else execSs r a args els cur
   | .fail name payload, _ => .error ⟨name, payloadOf args none payload, []⟩
@@ -464,12 +566,51 @@ def clash (r : RAggregate) (a : AggVal) : Option Value :=
   (List.range r.lists.length).findSome? fun l2 =>
     (List.range l2).findSome? fun l1 => clashIn r a l1 l2
 
+theorem REntity.sizeOf_lists (e : REntity) : sizeOf e.lists < sizeOf e := by
+  cases e; simp; omega
+
+mutual
+/-- Every entity held in the owned lists `lists` of an aggregate or entity
+with fields `fields`, at every depth (§7.14.10): its entity type and its
+identity, depth first, the lists in field order and each list in order. -/
+def entitiesIn : List (Nat × REntity) → List Value → List (Name × Value)
+  | [], _ => []
+  | (f, e) :: rest, fields => itemsOf e (fields.getD f .none).items ++ entitiesIn rest fields
+  termination_by ls => (sizeOf ls, 0)
+
+def itemsOf (e : REntity) : List Value → List (Name × Value)
+  | [] => []
+  | v :: vs =>
+    (e.name, v.toEnt.fields.getD e.key .none) :: (entitiesIn e.lists v.toEnt.fields ++ itemsOf e vs)
+  termination_by vs => (sizeOf e, vs.length + 1)
+  decreasing_by
+    all_goals first
+      | exact Prod.Lex.left _ _ (REntity.sizeOf_lists e)
+      | (apply Prod.Lex.right; simp)
+end
+
+/-- The identity of the first entry that has the entity type and the
+identity of an entry before it (`seen` holds those). -/
+def firstRepeat : List (Name × Value) → List (Name × Value) → Option Value
+  | _, [] => none
+  | seen, (n, k) :: rest =>
+    if seen.any (fun (m, j) => m == n && j.eq k) then some k
+    else firstRepeat ((n, k) :: seen) rest
+
+/-- §12.3, 4, for entities that own entities (§7.14.10): an identity that
+two entities of one type share anywhere in the aggregate. -/
+def clashDeep (r : RAggregate) (a : AggVal) : Option Value :=
+  firstRepeat [] (entitiesIn r.lists a.fields)
+
 /-- §12.3, 4: the result of a change, unless two owned lists of one entity
-type share an identity (`DuplicateKey`). -/
+type share an identity, at any depth (`DuplicateKey`). -/
 def finish (r : RAggregate) (result : AggVal) : Except Failure (Option AggVal) :=
   match clash r result with
   | some key => .error ⟨"DuplicateKey", [("key", key)], []⟩
-  | none => .ok (some result)
+  | none =>
+    match clashDeep r result with
+    | some key => .error ⟨"DuplicateKey", [("key", key)], []⟩
+    | none => .ok (some result)
 
 /-- §12.3: runs action `act` on `a`. The result is the new aggregate, `none`
 for a delete action, or the failure. -/

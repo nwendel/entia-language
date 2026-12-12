@@ -1,0 +1,11 @@
+command demo() {
+    let store := Store.open(
+        "s1",
+        [Shelf.create("A", [Bin.create("A1", [Item.create("i1")]), Bin.create("A2", [])]), Shelf.create("B", [Bin.create("B1", [])])]
+    )
+    store.stock("A", "A2", Item.create("i2"))
+    store.stock("B", "B1", Item.create("i3"))
+    store.pick("A", "A1", "i1")
+    store.stock("B", "B1", Item.create("i4"))
+    store.pickAll()
+}

@@ -1,0 +1,108 @@
+{
+  "milestone": "E7",
+  "spec": [
+    "7.14.10",
+    "12.3"
+  ],
+  "description": "Three levels of owned entities: an item is stocked and picked through its shelf and bin, and three nested for each loops pick every item. An item identity already used in another shelf's bin is `DuplicateKey`; a bin that is not on the shelf named is `NotFound`.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "demo",
+      "output": {
+        "command": "demo",
+        "result": "ok",
+        "aggregates": [
+          {
+            "aggregate": "Store",
+            "key": "s1",
+            "shelves": [
+              {
+                "shelfId": "A",
+                "bins": [
+                  {
+                    "binId": "A1",
+                    "items": [
+                      {
+                        "itemId": "i1",
+                        "stock": {
+                          "state": "Picked"
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "binId": "A2",
+                    "items": [
+                      {
+                        "itemId": "i2",
+                        "stock": {
+                          "state": "Picked"
+                        }
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "shelfId": "B",
+                "bins": [
+                  {
+                    "binId": "B1",
+                    "items": [
+                      {
+                        "itemId": "i3",
+                        "stock": {
+                          "state": "Picked"
+                        }
+                      },
+                      {
+                        "itemId": "i4",
+                        "stock": {
+                          "state": "Picked"
+                        }
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "command": "sameItemElsewhere",
+      "output": {
+        "command": "sameItemElsewhere",
+        "result": "failed",
+        "failure": {
+          "step": 2,
+          "action": "Store.stock",
+          "name": "DuplicateKey",
+          "fields": {
+            "key": "i1"
+          }
+        },
+        "aggregates": []
+      }
+    },
+    {
+      "command": "unknownBin",
+      "output": {
+        "command": "unknownBin",
+        "result": "failed",
+        "failure": {
+          "step": 2,
+          "action": "Store.pick",
+          "name": "NotFound",
+          "fields": {
+            "key": "B1"
+          }
+        },
+        "aggregates": []
+      }
+    }
+  ]
+}

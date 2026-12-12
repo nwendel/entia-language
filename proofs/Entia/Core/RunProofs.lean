@@ -44,6 +44,13 @@ def EStmt.erase : EStmt → List Stmt
   | .set _ _ => []
   | .ite c thn els => [.ite c (EStmt.eraseAll thn) (EStmt.eraseAll els)]
   | .fail name _ => [.fail name]
+  -- A change of the entity's own lists leaves its states as they are; the
+  -- level of the inner entity checks it (§7.14.10).
+  | .add _ _ => []
+  | .drop _ _ _ _ _ => []
+  | .atMove _ _ _ _ _ _ => []
+  | .byKey _ _ _ => []
+  | .forEach _ _ => []
 
 def EStmt.eraseAll : List EStmt → List Stmt
   | [] => []
@@ -63,6 +70,7 @@ def RStmt.erase : RStmt → List Stmt
   | .atMove l _ d ss t _ => [.line l d ss t]
   | .atSet l _ _ _ => [.touch l]
   | .forEach l body => [.forEach l (EStmt.eraseAll body)]
+  | .atE l _ _ => [.touch l]
   | .ite c thn els => [.ite c (RStmt.eraseAll thn) (RStmt.eraseAll els)]
   | .fail name _ => [.fail name]
 
@@ -283,10 +291,64 @@ theorem eachBody_append (t : TState) (before : List Nat) :
     | none => rfl
     | some next => exact eachBody_append t before xs ys next
 
+/-- The field of the entity `ent` that a change of one of its own lists
+writes (§7.14.10). -/
+def EStmt.listField (ent : REntity) : EStmt → Option Nat
+  | .add l _ => some (ent.list l).1
+  | .drop l _ _ _ _ => some (ent.list l).1
+  | .atMove l _ _ _ _ _ => some (ent.list l).1
+  | .byKey l _ _ => some (ent.list l).1
+  | .forEach l _ => some (ent.list l).1
+  | _ => none
+
+/-- A change of an entity's own lists sets that list field and nothing
+else. -/
+theorem execE_lists (r : RAggregate) (ent : REntity) (a : AggVal) (args : List Value)
+    (before : Ent) (s : EStmt) (f : Nat) (hs : s.listField ent = some f) (cur cur' : Ent)
+    (h : execE r ent a args before s cur = .ok cur') : ∃ items, cur' = cur.setItems f items := by
+  cases s with
+  | add l p =>
+    simp only [EStmt.listField, Option.some.injEq] at hs; subst hs
+    simp only [execE] at h
+    split at h
+    · cases h
+    · cases h; exact ⟨_, rfl⟩
+  | drop l k g del rules =>
+    simp only [EStmt.listField, Option.some.injEq] at hs; subst hs
+    simp only [execE] at h
+    split at h
+    · cases h
+    · split at h
+      · cases h; exact ⟨_, rfl⟩
+      · cases h
+  | atMove l k d ss t fill =>
+    simp only [EStmt.listField, Option.some.injEq] at hs; subst hs
+    simp only [execE] at h
+    split at h
+    · cases h
+    · split at h
+      · cases h; exact ⟨_, rfl⟩
+      · cases h
+  | byKey l k c =>
+    simp only [EStmt.listField, Option.some.injEq] at hs; subst hs
+    simp only [execE] at h
+    split at h
+    · cases h
+    · split at h
+      · cases h
+      · cases h; exact ⟨_, rfl⟩
+  | forEach l body =>
+    simp only [EStmt.listField, Option.some.injEq] at hs; subst hs
+    simp only [execE] at h
+    split at h
+    · cases h
+    · cases h; exact ⟨_, rfl⟩
+  | _ => simp [EStmt.listField] at hs
+
 mutual
-theorem execE_tags (r : RAggregate) (decl : List Dimension) (a : AggVal) (args : List Value)
+theorem execE_tags (r : RAggregate) (ent : REntity) (a : AggVal) (args : List Value)
     (before : Ent) :
-    ∀ (s : EStmt) (cur cur' : Ent), execE r decl a args before s cur = .ok cur' →
+    ∀ (s : EStmt) (cur cur' : Ent), execE r ent a args before s cur = .ok cur' →
       eachBody (tagState r a) (tagsOf before.dims) s.erase (tagsOf cur.dims) =
         some (tagsOf cur'.dims)
   | .move d ss t fill, cur, cur', h => by
@@ -307,13 +369,28 @@ theorem execE_tags (r : RAggregate) (decl : List Dimension) (a : AggVal) (args :
     simp only [Option.map_some] at hc
     simp only [EStmt.erase, eachBody, eachStmt, ← hc]
     split at h
-    · next hb => simp [hb, execEs_tags r decl a args before thn cur cur' h]
-    · next hb => simp [hb, execEs_tags r decl a args before els cur cur' h]
+    · next hb => simp [hb, execEs_tags r ent a args before thn cur cur' h]
+    · next hb => simp [hb, execEs_tags r ent a args before els cur cur' h]
   | .fail _ _, _, _, h => by simp [execE] at h
+  | .add l _, cur, cur', h => by
+    obtain ⟨items, rfl⟩ := execE_lists r ent a args before _ _ rfl cur cur' h
+    simp [EStmt.erase, eachBody, Ent.setItems]
+  | .drop l _ _ _ _, cur, cur', h => by
+    obtain ⟨items, rfl⟩ := execE_lists r ent a args before _ _ rfl cur cur' h
+    simp [EStmt.erase, eachBody, Ent.setItems]
+  | .atMove l _ _ _ _ _, cur, cur', h => by
+    obtain ⟨items, rfl⟩ := execE_lists r ent a args before _ _ rfl cur cur' h
+    simp [EStmt.erase, eachBody, Ent.setItems]
+  | .byKey l _ _, cur, cur', h => by
+    obtain ⟨items, rfl⟩ := execE_lists r ent a args before _ _ rfl cur cur' h
+    simp [EStmt.erase, eachBody, Ent.setItems]
+  | .forEach l _, cur, cur', h => by
+    obtain ⟨items, rfl⟩ := execE_lists r ent a args before _ _ rfl cur cur' h
+    simp [EStmt.erase, eachBody, Ent.setItems]
 
-theorem execEs_tags (r : RAggregate) (decl : List Dimension) (a : AggVal) (args : List Value)
+theorem execEs_tags (r : RAggregate) (ent : REntity) (a : AggVal) (args : List Value)
     (before : Ent) :
-    ∀ (body : List EStmt) (cur cur' : Ent), execEs r decl a args before body cur = .ok cur' →
+    ∀ (body : List EStmt) (cur cur' : Ent), execEs r ent a args before body cur = .ok cur' →
       eachBody (tagState r a) (tagsOf before.dims) (EStmt.eraseAll body) (tagsOf cur.dims) =
         some (tagsOf cur'.dims)
   | [], cur, cur', h => by simp only [execEs] at h; cases h; rfl
@@ -321,15 +398,15 @@ theorem execEs_tags (r : RAggregate) (decl : List Dimension) (a : AggVal) (args 
     simp only [execEs] at h
     split at h
     · next mid hm =>
-      simp only [EStmt.eraseAll, eachBody_append, execE_tags r decl a args before s cur mid hm,
+      simp only [EStmt.eraseAll, eachBody_append, execE_tags r ent a args before s cur mid hm,
         Option.bind_some]
-      exact execEs_tags r decl a args before rest mid cur' h
+      exact execEs_tags r ent a args before rest mid cur' h
     · cases h
 end
 
-theorem eachEntity_tags (r : RAggregate) (decl : List Dimension) (a : AggVal) (args : List Value)
+theorem eachEntity_tags (r : RAggregate) (ent : REntity) (a : AggVal) (args : List Value)
     (body : List EStmt) :
-    ∀ (items items' : List Value), eachEntity r decl a args body items = .ok items' →
+    ∀ (items items' : List Value), eachEntity r ent a args body items = .ok items' →
       eachAll (tagState r a) (EStmt.eraseAll body) (items.map Value.tags) =
         some (items'.map Value.tags)
   | [], items', h => by simp only [eachEntity] at h; cases h; rfl
@@ -343,22 +420,28 @@ theorem eachEntity_tags (r : RAggregate) (decl : List Dimension) (a : AggVal) (a
       · next done hd =>
         cases h
         have h1 : eachBody (tagState r a) v.tags (EStmt.eraseAll body) v.tags =
-            some e.toValue.tags := execEs_tags r decl a args v.toEnt body v.toEnt e he
-        have h2 := eachEntity_tags r decl a args body rest done hd
+            some e.toValue.tags := execEs_tags r ent a args v.toEnt body v.toEnt e he
+        have h2 := eachEntity_tags r ent a args body rest done hd
         simp only [List.map_cons, eachAll, h1, h2]
 
 /-! ## What the front end guarantees about a body -/
 
 mutual
-/-- No member sets the key field (reserved, §7.14.3). -/
-def EStmt.keepsKey (key : Nat) : EStmt → Bool
+/-- No member sets the key field (reserved, §7.14.3); an owned list of an
+entity is never its key. -/
+def EStmt.keepsKey (key : Nat) (ent : REntity) : EStmt → Bool
   | .set f _ => f != key
-  | .ite _ thn els => EStmt.allKeepKey key thn && EStmt.allKeepKey key els
+  | .ite _ thn els => EStmt.allKeepKey key ent thn && EStmt.allKeepKey key ent els
+  | .add l _ => (ent.list l).1 != key
+  | .drop l _ _ _ _ => (ent.list l).1 != key
+  | .atMove l _ _ _ _ _ => (ent.list l).1 != key
+  | .byKey l _ _ => (ent.list l).1 != key
+  | .forEach l _ => (ent.list l).1 != key
   | _ => true
 
-def EStmt.allKeepKey (key : Nat) : List EStmt → Bool
+def EStmt.allKeepKey (key : Nat) (ent : REntity) : List EStmt → Bool
   | [] => true
-  | s :: rest => s.keepsKey key && EStmt.allKeepKey key rest
+  | s :: rest => s.keepsKey key ent && EStmt.allKeepKey key ent rest
 end
 
 mutual
@@ -374,7 +457,10 @@ def RStmt.Ok (r : RAggregate) (args : List Value) : RStmt → Prop
   | .add l p => (∃ x, r.lists[l]? = some x) ∧
       (arg args p).tags ∈ tuples (r.entity l).starts
   | .atSet l _ f _ => f ≠ (r.entity l).key
-  | .forEach l body => (∃ x, r.lists[l]? = some x) ∧ EStmt.allKeepKey (r.entity l).key body = true
+  | .forEach l body => (∃ x, r.lists[l]? = some x) ∧
+      EStmt.allKeepKey (r.entity l).key (r.entity l) body = true
+  | .atE l _ c => (∃ f, c.listField (r.entity l) = some f) ∧
+      c.keepsKey (r.entity l).key (r.entity l) = true
   | .ite _ thn els => RStmt.AllOk r args thn ∧ RStmt.AllOk r args els
   | _ => True
 
@@ -389,6 +475,7 @@ list `l` use the parameter `key l`. -/
 def RStmt.KeyIs (r : RAggregate) (a : AggVal) (key : Nat → Nat) : RStmt → Prop
   | .atMove l k _ _ _ _ => k = key l
   | .atSet l k _ _ => k = key l
+  | .atE l k _ => k = key l
   | .ite c thn els =>
     if evalOn r a none c = true then RStmt.AllKeyIs r a key thn else RStmt.AllKeyIs r a key els
   | _ => True
@@ -546,6 +633,38 @@ theorem execS_tags (r : RAggregate) (hr : r.Ok) (a : AggVal) (args : List Value)
         · rw [List.set_eq_of_length_le (by simpa using Nat.le_of_not_lt hi)]
       rw [hres, TState.setList_self]
       exact TBody.one (TStmt.touch l _ (by simpa [tagState, hpick] using hlt))
+  | .atE l k c, cur, cur', hok, hkey, hin, h => by
+    simp only [execS] at h
+    split at h
+    · cases h
+    · next i hfind =>
+      split at h
+      · cases h
+      · next e' he =>
+        cases h
+        obtain ⟨⟨f, hf⟩, -⟩ := hok
+        obtain ⟨items, rfl⟩ := execE_lists r (r.entity l) a args _ c f hf _ _ he
+        obtain ⟨⟨x, hl⟩, hlt⟩ := findKey_in r a l i _ hfind
+        have hpick : pickOf r a args key l = i := by
+          have hk : k = key l := hkey
+          simp [pickOf, ← hk, hfind]
+        refine ⟨fieldsIn_setList r cur hin l _, ?_⟩
+        rw [tagState_setList r hr cur hin l x hl]
+        have hres : ((r.entities cur l).set i
+              (Ent.setItems ((r.entities cur l).getD i Value.none).toEnt f items).toValue).map
+                Value.tags = (tagState r cur).lists l := by
+          show _ = (r.entities cur l).map Value.tags
+          rw [List.map_set, tags_toValue]
+          by_cases hi : i < (r.entities cur l).length
+          · apply List.ext_getElem?
+            intro n
+            by_cases hn : i = n
+            · subst hn
+              simp [hi, Value.tags, Ent.setItems, List.getD_eq_getElem?_getD]
+            · simp [List.getElem?_set_ne hn]
+          · rw [List.set_eq_of_length_le (by simpa using Nat.le_of_not_lt hi)]
+        rw [hres, TState.setList_self]
+        exact TBody.one (TStmt.touch l _ (by simpa [tagState, hpick] using hlt))
   | .forEach l body, cur, cur', hok, _, hin, h => by
     simp only [execS] at h
     split at h
@@ -556,7 +675,7 @@ theorem execS_tags (r : RAggregate) (hr : r.Ok) (a : AggVal) (args : List Value)
       refine ⟨fieldsIn_setList r cur hin l _, ?_⟩
       rw [tagState_setList r hr cur hin l x hl]
       exact TBody.one (TStmt.forEach l _ _ _
-        (eachEntity_tags r (r.entity l).dims a args body _ items hitems))
+        (eachEntity_tags r (r.entity l) a args body _ items hitems))
   | .ite c thn els, cur, cur', hok, hkey, hin, h => by
     simp only [execS] at h
     simp only [RStmt.KeyIs] at hkey
@@ -781,7 +900,10 @@ theorem finish_ok (r : RAggregate) (x y : AggVal) (h : finish r x = .ok (some y)
   unfold finish at h
   split at h
   · cases h
-  · next hc => cases h; exact ⟨rfl, hc⟩
+  · next hc =>
+    split at h
+    · cases h
+    · cases h; exact ⟨rfl, hc⟩
 
 /-- `exec_tags`: a successful run of an action on real data is a run of the
 action as the checker sees it (data erased) on the tag states. -/
@@ -847,10 +969,10 @@ theorem map_set_same {α β : Type} (f : α → β) (d : α) (xs : List α) (i :
   · rw [List.set_eq_of_length_le (Nat.le_of_not_lt hi)]
 
 mutual
-theorem execE_key (r : RAggregate) (decl : List Dimension) (a : AggVal) (args : List Value)
+theorem execE_key (r : RAggregate) (ent : REntity) (a : AggVal) (args : List Value)
     (before : Ent) (key : Nat) :
-    ∀ (s : EStmt) (cur cur' : Ent), s.keepsKey key = true →
-      execE r decl a args before s cur = .ok cur' →
+    ∀ (s : EStmt) (cur cur' : Ent), s.keepsKey key ent = true →
+      execE r ent a args before s cur = .ok cur' →
       cur'.fields.getD key .none = cur.fields.getD key .none
   | .move d ss t fill, cur, cur', _, h => by
     simp only [execE] at h
@@ -863,14 +985,34 @@ theorem execE_key (r : RAggregate) (decl : List Dimension) (a : AggVal) (args : 
     simp only [execE] at h
     simp only [EStmt.keepsKey, Bool.and_eq_true] at hk
     split at h
-    · exact execEs_key r decl a args before key thn cur cur' hk.1 h
-    · exact execEs_key r decl a args before key els cur cur' hk.2 h
+    · exact execEs_key r ent a args before key thn cur cur' hk.1 h
+    · exact execEs_key r ent a args before key els cur cur' hk.2 h
   | .fail _ _, _, _, _, h => by simp [execE] at h
+  | .add l _, cur, cur', hk, h => by
+    obtain ⟨items, rfl⟩ := execE_lists r ent a args before _ _ rfl cur cur' h
+    have hne : (ent.list l).1 ≠ key := by simpa [EStmt.keepsKey] using hk
+    simp [Ent.setItems, List.getD_eq_getElem?_getD, List.getElem?_set_ne hne]
+  | .drop l _ _ _ _, cur, cur', hk, h => by
+    obtain ⟨items, rfl⟩ := execE_lists r ent a args before _ _ rfl cur cur' h
+    have hne : (ent.list l).1 ≠ key := by simpa [EStmt.keepsKey] using hk
+    simp [Ent.setItems, List.getD_eq_getElem?_getD, List.getElem?_set_ne hne]
+  | .atMove l _ _ _ _ _, cur, cur', hk, h => by
+    obtain ⟨items, rfl⟩ := execE_lists r ent a args before _ _ rfl cur cur' h
+    have hne : (ent.list l).1 ≠ key := by simpa [EStmt.keepsKey] using hk
+    simp [Ent.setItems, List.getD_eq_getElem?_getD, List.getElem?_set_ne hne]
+  | .byKey l _ _, cur, cur', hk, h => by
+    obtain ⟨items, rfl⟩ := execE_lists r ent a args before _ _ rfl cur cur' h
+    have hne : (ent.list l).1 ≠ key := by simpa [EStmt.keepsKey] using hk
+    simp [Ent.setItems, List.getD_eq_getElem?_getD, List.getElem?_set_ne hne]
+  | .forEach l _, cur, cur', hk, h => by
+    obtain ⟨items, rfl⟩ := execE_lists r ent a args before _ _ rfl cur cur' h
+    have hne : (ent.list l).1 ≠ key := by simpa [EStmt.keepsKey] using hk
+    simp [Ent.setItems, List.getD_eq_getElem?_getD, List.getElem?_set_ne hne]
 
-theorem execEs_key (r : RAggregate) (decl : List Dimension) (a : AggVal) (args : List Value)
+theorem execEs_key (r : RAggregate) (ent : REntity) (a : AggVal) (args : List Value)
     (before : Ent) (key : Nat) :
-    ∀ (body : List EStmt) (cur cur' : Ent), EStmt.allKeepKey key body = true →
-      execEs r decl a args before body cur = .ok cur' →
+    ∀ (body : List EStmt) (cur cur' : Ent), EStmt.allKeepKey key ent body = true →
+      execEs r ent a args before body cur = .ok cur' →
       cur'.fields.getD key .none = cur.fields.getD key .none
   | [], cur, cur', _, h => by simp only [execEs] at h; cases h; rfl
   | s :: rest, cur, cur', hk, h => by
@@ -878,14 +1020,14 @@ theorem execEs_key (r : RAggregate) (decl : List Dimension) (a : AggVal) (args :
     simp only [EStmt.allKeepKey, Bool.and_eq_true] at hk
     split at h
     · next mid hm =>
-      rw [execEs_key r decl a args before key rest mid cur' hk.2 h,
-        execE_key r decl a args before key s cur mid hk.1 hm]
+      rw [execEs_key r ent a args before key rest mid cur' hk.2 h,
+        execE_key r ent a args before key s cur mid hk.1 hm]
     · cases h
 end
 
-theorem eachEntity_keys (r : RAggregate) (decl : List Dimension) (a : AggVal) (args : List Value)
-    (key : Nat) (body : List EStmt) (hk : EStmt.allKeepKey key body = true) :
-    ∀ (items items' : List Value), eachEntity r decl a args body items = .ok items' →
+theorem eachEntity_keys (r : RAggregate) (ent : REntity) (a : AggVal) (args : List Value)
+    (key : Nat) (body : List EStmt) (hk : EStmt.allKeepKey key ent body = true) :
+    ∀ (items items' : List Value), eachEntity r ent a args body items = .ok items' →
       keysOf key items' = keysOf key items
   | [], items', h => by simp only [eachEntity] at h; cases h; rfl
   | v :: rest, items', h => by
@@ -897,8 +1039,8 @@ theorem eachEntity_keys (r : RAggregate) (decl : List Dimension) (a : AggVal) (a
       · cases h
       · next done hd =>
         cases h
-        have h1 := execEs_key r decl a args v.toEnt key body v.toEnt e hk he
-        have h2 := eachEntity_keys r decl a args key body hk rest done hd
+        have h1 := execEs_key r ent a args v.toEnt key body v.toEnt e hk he
+        have h2 := eachEntity_keys r ent a args key body hk rest done hd
         simp only [keysOf, List.map_cons] at h2 ⊢
         rw [h2]
         congr 1
@@ -1014,6 +1156,28 @@ theorem execS_keys (r : RAggregate) (hr : r.Ok) (a : AggVal) (ha : KeysOk r a)
         exact hk l x hl
       exact same _ (by
         simp [Ent.toValue, Value.toEnt, List.getD_eq_getElem?_getD, List.getElem?_set_ne hne])
+  | .atE l k c, cur, cur', hok, hin, hk, h => by
+    simp only [execS] at h
+    split at h
+    · cases h
+    · next i hfind =>
+      split at h
+      · cases h
+      · next e' he =>
+        cases h
+        obtain ⟨-, hkeep⟩ := hok
+        obtain ⟨⟨x, hl⟩, -⟩ := findKey_in r a l i _ hfind
+        have hsame := execE_key r (r.entity l) a args _ (r.entity l).key c _ e' hkeep he
+        rw [entity_eq r l x hl] at hsame
+        refine ⟨fieldsIn_setList r cur hin l _, keysOk_setList r hr cur hin hk l x hl _ ?_⟩
+        have same : ∀ v : Value, v.toEnt.fields.getD x.2.key Value.none =
+            ((r.entities cur l).getD i Value.none).toEnt.fields.getD x.2.key Value.none →
+            Distinct (keysOf x.2.key ((r.entities cur l).set i v)) := fun v hv => by
+          simp only [keysOf]
+          rw [map_set_same (fun v => v.toEnt.fields.getD x.2.key Value.none) Value.none
+            (r.entities cur l) i v hv]
+          exact hk l x hl
+        exact same _ (by simpa [Ent.toValue, Value.toEnt] using hsame)
   | .forEach l body, cur, cur', hok, hin, hk, h => by
     simp only [execS] at h
     split at h
@@ -1022,8 +1186,9 @@ theorem execS_keys (r : RAggregate) (hr : r.Ok) (a : AggVal) (ha : KeysOk r a)
       cases h
       obtain ⟨⟨x, hl⟩, hkeep⟩ := hok
       refine ⟨fieldsIn_setList r cur hin l _, keysOk_setList r hr cur hin hk l x hl _ ?_⟩
-      rw [entity_eq r l x hl] at hkeep
-      rw [eachEntity_keys r _ a args x.2.key body hkeep _ items hitems]
+      have hsame := eachEntity_keys r (r.entity l) a args (r.entity l).key body hkeep _ items hitems
+      rw [entity_eq r l x hl] at hsame
+      rw [hsame]
       exact ha l x hl
   | .ite c thn els, cur, cur', hok, hin, hk, h => by
     simp only [execS] at h

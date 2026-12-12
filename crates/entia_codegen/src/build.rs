@@ -1333,6 +1333,7 @@ impl Gen<'_> {
             f.op(I::I32Const(1));
         } else {
             self.keys_apart(&mut f, &cx);
+            self.keys_deep(&mut f, &cx);
             f.get(cur);
         }
         f
@@ -1391,6 +1392,134 @@ impl Gen<'_> {
                     f.op(I::End);
                 });
             }
+        }
+    }
+
+    /// The owned lists of entity `index` (SPEC.md §7.14.10): its fields of
+    /// type `List` of an entity, in field order, as (field, entity index).
+    fn entity_lists(&self, index: usize) -> Vec<(usize, usize)> {
+        let fields = &self.entities[index].fields;
+        fields
+            .iter()
+            .enumerate()
+            .filter_map(|(field, f)| match &f.ty {
+                Ty::List(element) => match element.as_ref() {
+                    Ty::EntityRef(name) => Some((field, self.entity_index(name))),
+                    _ => None,
+                },
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// An identity is unique in its aggregate per entity type at every
+    /// depth (SPEC.md §7.14.10, §12.3, 4): when an entity owns entities,
+    /// every entity of the aggregate is visited depth first, the lists in
+    /// field order and each list in order; the first one whose identity an
+    /// earlier entity of its type has is `DuplicateKey`.
+    fn keys_deep(&mut self, f: &mut Fb, cx: &ActionCx<'_>) {
+        let tops: Vec<(usize, usize)> = (0..cx.aggregate.lists.len())
+            .map(|l| (cx.aggregate.lists[l], self.entity_of(cx.aggregate, l).0))
+            .collect();
+        // Only an aggregate whose entities own entities needs this; the
+        // lists of the aggregate itself are `keys_apart`'s.
+        let mut types = Vec::new();
+        let mut todo: Vec<usize> = tops.iter().map(|(_, e)| *e).collect();
+        while let Some(e) = todo.pop() {
+            if !types.contains(&e) {
+                types.push(e);
+                todo.extend(self.entity_lists(e).into_iter().map(|(_, c)| c));
+            }
+        }
+        if types.iter().all(|e| self.entity_lists(*e).is_empty()) {
+            return;
+        }
+        // Per entity type, the entities seen so far.
+        let mut seen = HashMap::new();
+        for e in types {
+            let ty = Ty::List(Box::new(Ty::EntityRef(
+                self.program.entities[e].name.clone(),
+            )));
+            let array = self.array_type(&ty);
+            let local = f.local(rf(array));
+            f.ops([I::ArrayNewFixed {
+                array_type_index: array,
+                array_size: 0,
+            }]);
+            f.set(local);
+            seen.insert(e, (local, array, ty));
+        }
+        let (holder, holder_ty) = (cx.target.cur, cx.target.shape.ty);
+        let holder_shape = cx.target.shape.clone();
+        self.walk_keys(f, cx, holder, holder_ty, &holder_shape, &tops, &seen);
+    }
+
+    fn array_type(&mut self, ty: &Ty) -> u32 {
+        match self.rep(ty) {
+            ValType::Ref(r) => match r.heap_type {
+                HeapType::Concrete(index) => index,
+                _ => unreachable!(),
+            },
+            _ => unreachable!(),
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn walk_keys(
+        &mut self,
+        f: &mut Fb,
+        cx: &ActionCx<'_>,
+        holder: u32,
+        holder_ty: u32,
+        holder_shape: &Shape,
+        lists: &[(usize, usize)],
+        seen: &HashMap<usize, (u32, u32, Ty)>,
+    ) {
+        for &(field, e) in lists {
+            let (seen_local, array, list_ty) = seen[&e].clone();
+            let Ty::List(element) = &list_ty else {
+                unreachable!()
+            };
+            let shape = self.entities[e].clone();
+            let key_field = self.program.entities[e].key;
+            let key_ty = shape.fields[key_field].ty.clone();
+            let list = f.local(rf(array));
+            f.get(holder);
+            f.op(get(holder_ty, holder_shape.field_slot(field)));
+            f.set(list);
+            let i = f.local(ValType::I32);
+            let n = f.local(ValType::I32);
+            f.get(list);
+            f.ops([I::ArrayLen, I::LocalSet(n)]);
+            let item = f.local(self.rep(element));
+            let key = f.local(self.rep(&key_ty));
+            let mut read = Fb::new(0);
+            self.element(&mut read, element);
+            let children = self.entity_lists(e);
+            count_loop(f, i, n, |f| {
+                f.get(list);
+                f.op(I::LocalGet(i));
+                f.ops(read.code);
+                f.set(item);
+                f.get(item);
+                f.op(get(shape.ty, shape.field_slot(key_field)));
+                f.set(key);
+                let found = self.find(f, seen_local, element, &shape, key_field, key);
+                f.ops([
+                    I::LocalGet(found),
+                    I::I32Const(0),
+                    I::I32GeS,
+                    I::If(BlockType::Empty),
+                ]);
+                self.fail(f, cx, "DuplicateKey", Some((key, &key_ty)));
+                f.op(I::End);
+                let grown = Self::with(f, array, seen_local, item);
+                f.get(grown);
+                f.set(seen_local);
+                if !children.is_empty() {
+                    self.walk_keys(f, cx, item, shape.ty, &shape, &children, seen);
+                }
+            });
         }
     }
 
@@ -1978,13 +2107,59 @@ impl Gen<'_> {
         (ty, array, cx.target.shape.field_slot(field))
     }
 
-    /// Reads a list field of the aggregate before the step into a local.
-    fn old_list(f: &mut Fb, cx: &ActionCx<'_>, array: u32, slot: u32) -> u32 {
+    /// Reads a list field of `target` before the step into a local.
+    fn old_list_of(f: &mut Fb, target: &Target, array: u32, slot: u32) -> u32 {
         let list = f.local(rf(array));
-        f.get(cx.target.old);
-        f.op(get(cx.target.shape.ty, slot));
+        f.get(target.old);
+        f.op(get(target.shape.ty, slot));
         f.set(list);
         list
+    }
+
+    /// Owned list `list` of the aggregate (`owner` none) or of the entity
+    /// `owner` (SPEC.md §7.14.10): the target that holds it, the list's
+    /// type, its array type and its slot, its entity's index and shape.
+    fn list_in(
+        &mut self,
+        cx: &ActionCx<'_>,
+        owner: Option<&Target>,
+        list: usize,
+    ) -> (Target, Ty, u32, u32, usize, Shape) {
+        let target = owner.unwrap_or(&cx.target).clone();
+        let field = match owner {
+            None => cx.aggregate.lists[list],
+            Some(t) => t
+                .shape
+                .fields
+                .iter()
+                .enumerate()
+                .filter(
+                    |(_, f)| matches!(&f.ty, Ty::List(e) if matches!(e.as_ref(), Ty::EntityRef(_))),
+                )
+                .nth(list)
+                .expect("an owned list of the entity")
+                .0,
+        };
+        let ty = target.shape.fields[field].ty.clone();
+        let array = match self.rep(&ty) {
+            ValType::Ref(r) => match r.heap_type {
+                HeapType::Concrete(index) => index,
+                _ => unreachable!(),
+            },
+            _ => unreachable!(),
+        };
+        let (index, shape) = match &ty {
+            Ty::List(element) => match element.as_ref() {
+                Ty::EntityRef(name) => {
+                    let index = self.entity_index(name);
+                    (index, self.entities[index].clone())
+                }
+                _ => unreachable!("an owned list holds entities"),
+            },
+            _ => unreachable!("an owned list is a list"),
+        };
+        let slot = target.shape.field_slot(field);
+        (target, ty, array, slot, index, shape)
     }
 
     /// `field.append(param)` or `field.remove(param)` on a list field of
@@ -2123,13 +2298,12 @@ impl Gen<'_> {
                 self.list_edit(f, cx, &cx.target, *field, *param, append);
             }
             Stmt::Add { list, param } => {
-                let (ty, array, slot) = self.owned(cx, *list);
+                let (owner, ty, array, slot, index, shape) = self.list_in(cx, entity, *list);
                 let Ty::List(element) = &ty else {
                     unreachable!()
                 };
-                let (index, shape) = self.entity_of(cx.aggregate, *list);
                 let key_field = self.program.entities[index].key;
-                let old = Self::old_list(f, cx, array, slot);
+                let old = Self::old_list_of(f, &owner, array, slot);
                 let value = Self::param(cx, *param);
                 let key_ty = shape.fields[key_field].ty.clone();
                 let key = f.local(self.rep(&key_ty));
@@ -2148,7 +2322,7 @@ impl Gen<'_> {
                 self.fail(f, cx, "DuplicateKey", Some((key, &key_ty)));
                 f.op(I::End);
                 let new = Self::with(f, array, old, value);
-                Self::rebuild(f, &cx.target, slot, new);
+                Self::rebuild(f, &owner, slot, new);
             }
             Stmt::Drop {
                 list,
@@ -2157,13 +2331,12 @@ impl Gen<'_> {
                 rules,
                 ..
             } => {
-                let (ty, array, slot) = self.owned(cx, *list);
+                let (owner, ty, array, slot, index, shape) = self.list_in(cx, entity, *list);
                 let Ty::List(element) = &ty else {
                     unreachable!()
                 };
-                let (index, shape) = self.entity_of(cx.aggregate, *list);
                 let key_field = self.program.entities[index].key;
-                let old = Self::old_list(f, cx, array, slot);
+                let old = Self::old_list_of(f, &owner, array, slot);
                 let key = Self::param(cx, *key);
                 let found = self.find(f, old, element, &shape, key_field, key);
                 self.not_found(f, cx, found, key, &shape.fields[key_field].ty);
@@ -2194,23 +2367,22 @@ impl Gen<'_> {
                     self.broken_end(f, cx, broken);
                 }
                 let new = Self::without(f, array, old, found);
-                Self::rebuild(f, &cx.target, slot, new);
+                Self::rebuild(f, &owner, slot, new);
             }
             Stmt::At { list, key, change } => {
-                let (ty, array, slot) = self.owned(cx, *list);
+                let (owner, ty, array, slot, index, shape) = self.list_in(cx, entity, *list);
                 let Ty::List(element) = &ty else {
                     unreachable!()
                 };
-                let (index, shape) = self.entity_of(cx.aggregate, *list);
                 let key_field = self.program.entities[index].key;
-                let old = Self::old_list(f, cx, array, slot);
+                let old = Self::old_list_of(f, &owner, array, slot);
                 let key = Self::param(cx, *key);
                 let found = self.find(f, old, element, &shape, key_field, key);
                 self.not_found(f, cx, found, key, &shape.fields[key_field].ty);
                 // The list being built: a copy on the first change by key.
                 let new = f.local(rf(array));
-                f.get(cx.target.cur);
-                f.op(get(cx.target.shape.ty, slot));
+                f.get(owner.cur);
+                f.op(get(owner.shape.ty, slot));
                 f.set(new);
                 f.get(new);
                 f.get(old);
@@ -2230,7 +2402,7 @@ impl Gen<'_> {
                         array_type_index_src: array,
                     },
                 ]);
-                Self::rebuild(f, &cx.target, slot, new);
+                Self::rebuild(f, &owner, slot, new);
                 f.op(I::End);
                 let before = f.local(rf(shape.ty));
                 let cur = f.local(rf(shape.ty));
@@ -2275,12 +2447,11 @@ impl Gen<'_> {
                 f.op(I::ArraySet(array));
             }
             Stmt::ForEach { list, body } => {
-                let (ty, array, slot) = self.owned(cx, *list);
+                let (owner, ty, array, slot, _, shape) = self.list_in(cx, entity, *list);
                 let Ty::List(element) = &ty else {
                     unreachable!()
                 };
-                let (_, shape) = self.entity_of(cx.aggregate, *list);
-                let old = Self::old_list(f, cx, array, slot);
+                let old = Self::old_list_of(f, &owner, array, slot);
                 let new = f.local(rf(array));
                 let i = f.local(ValType::I32);
                 let n = f.local(ValType::I32);
@@ -2325,7 +2496,7 @@ impl Gen<'_> {
                     I::End,
                     I::End,
                 ]);
-                Self::rebuild(f, &cx.target, slot, new);
+                Self::rebuild(f, &owner, slot, new);
             }
             Stmt::If {
                 cond,

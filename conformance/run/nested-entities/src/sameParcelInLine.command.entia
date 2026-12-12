@@ -1,0 +1,7 @@
+command sameParcelInLine() {
+    let order := Order.create(
+        "o1",
+        [OrderLine.create("L1", [Parcel.create("P1", ""), Parcel.create("P2", "")]), OrderLine.create("L2", [])]
+    )
+    order.addParcel("L1", Parcel.create("P2", ""))
+}

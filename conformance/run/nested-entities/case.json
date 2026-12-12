@@ -1,0 +1,170 @@
+{
+  "milestone": "E7",
+  "spec": [
+    "7.14.10",
+    "12.3"
+  ],
+  "description": "Running entities that own entities: a parcel of a line is appended, dropped, moved and changed by the identities of its line and itself, and shipping moves every line and every parcel with a nested for each. A parcel identity already used in another line is `DuplicateKey` (identities are unique per entity type in the whole aggregate); an unknown line or parcel is `NotFound`; a parcel not in the move's source state, or one the deletion's rules forbid, is `NotEnabled` with its key.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "demo",
+      "output": {
+        "command": "demo",
+        "result": "ok",
+        "aggregates": [
+          {
+            "aggregate": "Order",
+            "key": "o1",
+            "lines": [
+              {
+                "lineId": "L1",
+                "parcels": [
+                  {
+                    "parcelId": "P1",
+                    "note": "",
+                    "shipping": {
+                      "state": "Sent"
+                    }
+                  },
+                  {
+                    "parcelId": "P2",
+                    "note": "fragile",
+                    "shipping": {
+                      "state": "Sent"
+                    }
+                  }
+                ],
+                "status": {
+                  "state": "Shipped"
+                }
+              },
+              {
+                "lineId": "L2",
+                "parcels": [
+                  {
+                    "parcelId": "P4",
+                    "note": "",
+                    "shipping": {
+                      "state": "Sent"
+                    }
+                  }
+                ],
+                "status": {
+                  "state": "Shipped"
+                }
+              }
+            ],
+            "fulfillment": {
+              "state": "Shipped"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "command": "sameParcelTwice",
+      "output": {
+        "command": "sameParcelTwice",
+        "result": "failed",
+        "failure": {
+          "step": 2,
+          "action": "Order.addParcel",
+          "name": "DuplicateKey",
+          "fields": {
+            "key": "P1"
+          }
+        },
+        "aggregates": []
+      }
+    },
+    {
+      "command": "unknownLine",
+      "output": {
+        "command": "unknownLine",
+        "result": "failed",
+        "failure": {
+          "step": 2,
+          "action": "Order.sendParcel",
+          "name": "NotFound",
+          "fields": {
+            "key": "L9"
+          }
+        },
+        "aggregates": []
+      }
+    },
+    {
+      "command": "unknownParcel",
+      "output": {
+        "command": "unknownParcel",
+        "result": "failed",
+        "failure": {
+          "step": 2,
+          "action": "Order.sendParcel",
+          "name": "NotFound",
+          "fields": {
+            "key": "P9"
+          }
+        },
+        "aggregates": []
+      }
+    },
+    {
+      "command": "sendTwice",
+      "output": {
+        "command": "sendTwice",
+        "result": "failed",
+        "failure": {
+          "step": 3,
+          "action": "Order.sendParcel",
+          "name": "NotEnabled",
+          "broken": [
+            {
+              "move": "shipping: Packed to Sent",
+              "key": "P1"
+            }
+          ]
+        },
+        "aggregates": []
+      }
+    },
+    {
+      "command": "dropSent",
+      "output": {
+        "command": "dropSent",
+        "result": "failed",
+        "failure": {
+          "step": 3,
+          "action": "Order.dropParcel",
+          "name": "NotEnabled",
+          "broken": [
+            {
+              "rule": "packed",
+              "deletion": "Parcel.drop",
+              "key": "P1"
+            }
+          ]
+        },
+        "aggregates": []
+      }
+    },
+    {
+      "command": "sameParcelInLine",
+      "output": {
+        "command": "sameParcelInLine",
+        "result": "failed",
+        "failure": {
+          "step": 2,
+          "action": "Order.addParcel",
+          "name": "DuplicateKey",
+          "fields": {
+            "key": "P2"
+          }
+        },
+        "aggregates": []
+      }
+    }
+  ]
+}
