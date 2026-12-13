@@ -87,6 +87,7 @@ fn create_step(
     let value = |v: &Val| match v {
         Val::Param(p) => Expr::Param(*p),
         Val::Some(p) => Expr::Some(Box::new(Expr::Param(*p))),
+        Val::Let(k) => Expr::Let(*k),
         other => unreachable!("a constructor gives {other:?}"),
     };
     let mut fields: Vec<Expr> = create.fields.iter().map(value).collect();
@@ -117,18 +118,41 @@ fn create_step(
                 .collect(),
         })
         .collect();
+    // The rules hold before the values are worked out; the values come
+    // first in the let slots, then `ok` (SPEC.md §7.25.1, §7.44.3).
+    let ok = create.lets.len();
+    let mut let_types: Vec<Ty> = create
+        .data
+        .as_ref()
+        .map(|d| d.let_types.clone())
+        .unwrap_or_default();
+    let_types.push(Ty::Bool);
+    let mut body: Vec<FnStmt> = create
+        .lets
+        .iter()
+        .enumerate()
+        .map(|(slot, value)| FnStmt::Let {
+            slot,
+            value: value.clone(),
+        })
+        .collect();
+    body.push(FnStmt::Let {
+        slot: ok,
+        value: Expr::Bool(true),
+    });
     ProofStep {
         action: create.name.clone(),
         create: true,
         params,
-        requires: Vec::new(),
+        requires: create
+            .guards
+            .iter()
+            .filter_map(|g| g.data.clone())
+            .collect(),
         holds: Vec::new(),
-        let_types: vec![Ty::Bool],
-        body: vec![FnStmt::Let {
-            slot: 0,
-            value: Expr::Bool(true),
-        }],
-        ok: 0,
+        let_types,
+        body,
+        ok,
         goals,
         refined,
         shown,

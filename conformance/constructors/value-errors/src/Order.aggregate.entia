@@ -1,0 +1,7 @@
+aggregate Order {
+    identity key: String
+    count: Int
+    label: String
+    lines: List<OrderLine>
+    status: OrderStatus
+}

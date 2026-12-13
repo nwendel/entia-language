@@ -8,10 +8,13 @@ prover proves every step *valid* (`StepValid`): for all parameters, when
 what the step requires and the rules before it are true, then after its
 body either `ok` is false or the rules are true.
 
-This file proves that a valid step means what §7.44.2 promises: the
-invariants hold for the aggregate the constructor makes (`create_sound`)
-and for the aggregate the action leaves (`action_sound`), as the
-reference executor (`Entia.Run.create`, `Entia.Run.execD`) makes it.
+This file states what a valid step means and the lemmas the proofs share;
+`Entia/Core/VerifyCreate.lean` and `Entia/Core/VerifyAction.lean` prove
+that a valid step means what §7.44.2 promises: the invariants hold for the
+aggregate the constructor makes (`create_sound`) and for the aggregate the
+action leaves (`action_sound`), as the reference executor
+(`Entia.Run.prepareCreate` and `Entia.Run.create`, `Entia.Run.execD`)
+makes it.
 
 The prover reads numbers as the integers themselves (§7.44.3). So
 validity is stated for an evaluator `evalI` about which one thing is
@@ -280,66 +283,6 @@ theorem rulesAt_mem (dims : Nat) (rules : List DataRule) (fields : List Expr) (t
   refine ⟨i, by simp [List.getD_eq_getElem?_getD, hi], ?_⟩
   simp only [rulesAt, List.mem_map]
   exact ⟨(rule, i), by simpa [List.mk_mem_zipIdx_iff_getElem?] using hi, rfl⟩
-
-/-! ## Constructors -/
-
-/-- A constructor the steps read right: every field is one of its `n`
-parameters, as it is or as an option (§7.25.1). -/
-def createFits (n : Nat) (c : RCreate) : Bool :=
-  c.fields.all fun
-    | .param p => p < n
-    | .some p => p < n
-    | _ => false
-
-/-- **A proved constructor makes an aggregate for which the invariants
-hold** (§7.44.2). -/
-theorem create_sound (hI : Agrees call evalI) (T : Nat → Value → Prop) (r : RAggregate)
-    (dims : Nat) (rules : List DataRule) (c : RCreate) (args : List Value)
-    (hfit : createFits args.length c = true) (hplain : rulesPlain dims rules = true)
-    (hT : ∀ i v, args[i]? = some v → T i v)
-    (hvalid : StepValid evalI T rules (createStep dims rules args.length c none)) :
-    ∀ rule, rule ∈ rules → RuleOn evalI r rule (create c args) := by
-  intro rule hrule
-  obtain ⟨i, hi, hmem⟩ := rulesAt_mem dims rules (c.fields.map createField)
-    (fun d => .int ((c.start.getD d (0, [])).1)) rule hrule
-  have hbody : runSs evalI args [] [SStmt.letS 0 (.bool true)] = some [.bool true] := by
-    have : evalI args [] (.bool true) = some (.bool true) := hI.same (by simp [eval])
-    simp [runSs, runS, this, setSlot]
-  have := hvalid args hT (by simp [createStep]) (by simp [createStep]) [.bool true]
-    (by simpa [createStep] using hbody) (by simp [createStep]) _
-    (show _ ∈ (createStep dims rules args.length c none).goals from hmem)
-  obtain ⟨vals, hvals, htrue⟩ := this
-  replace hvals : argsI evalI args [.bool true] (c.fields.map createField ++ rule.tests.map
-      fun t => (testExpr dims (fun d => .int ((c.start.getD d (0, [])).1)) t).getD (.bool false)) =
-      some vals := hvals
-  rw [hi] at htrue
-  have hfields : argsI evalI args [.bool true] (c.fields.map createField) =
-      some (c.fields.map (·.eval args .none)) := by
-    apply argsI_map call evalI hI
-    intro v hv
-    have := List.all_eq_true.mp hfit v hv
-    cases v with
-    | param p =>
-      have hp : p < args.length := by simpa using this
-      simp [createField, eval, Val.eval, arg, List.getD_eq_getElem?_getD, hp]
-    | some p =>
-      have hp : p < args.length := by simpa using this
-      simp [createField, eval, Val.eval, arg, List.getD_eq_getElem?_getD, hp, bind, Except.bind,
-        pure, Except.pure]
-    | appended p => simp at this
-    | removed p => simp at this
-  have htests := tests_eval call evalI hI args [.bool true] r (create c args) dims
-    (fun d => .int ((c.start.getD d (0, [])).1))
-    (by
-      intro d _
-      simp only [eval, create, stateOf, List.getD_eq_getElem?_getD, List.getElem?_map]
-      cases c.start[d]? <;> simp)
-    rule.tests (List.all_eq_true.mp hplain rule hrule)
-  have := argsI_append evalI args [.bool true] _ _ _ _ hfields htests
-  rw [this] at hvals
-  simp only [Option.some.injEq] at hvals
-  subst hvals
-  simpa [RuleOn, create] using htrue
 
 end
 

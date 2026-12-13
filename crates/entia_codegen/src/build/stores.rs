@@ -157,12 +157,25 @@ impl Gen<'_> {
                         self.drafts[a][k]
                     }
                 };
+                let ty = self.aggregates[a].ty;
+                let result = f.local(nullable(rf(ty)));
                 for arg in args {
                     self.expr(f, function, lets, arg);
                 }
-                f.op(I::Call(made));
-                f.set(lets[*slot]);
+                f.ops([I::Call(made), I::LocalSet(result)]);
                 self.unless_failed(f, function, lets);
+                // The constructor failed: its failure is in `FAIL` (SPEC.md
+                // §7.25.1).
+                f.ops([
+                    I::LocalGet(result),
+                    I::RefIsNull,
+                    I::If(BlockType::Empty),
+                    I::I32Const(FAILED_STORE),
+                    I::GlobalSet(self.overflow()),
+                ]);
+                self.leave(f, function, lets);
+                f.ops([I::End, I::LocalGet(result), I::RefAsNonNull]);
+                f.set(lets[*slot]);
                 f.ops([I::I32Const(0), I::LocalSet(self.stored(*slot))]);
             }
             FnStmt::Act {

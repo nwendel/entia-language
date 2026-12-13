@@ -1,0 +1,13 @@
+constructor Order.notBool(key: Identity<Order>, count: Int) {
+    requires {
+        positive: count
+    }
+
+    return Order {
+        key := key
+        count := count
+        label := "a"
+        lines := []
+        status: Open
+    }
+}

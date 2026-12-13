@@ -1,0 +1,12 @@
+import standard {
+    value String
+    operator "<>"(Item, Item)
+}
+
+import standard.entities {
+    type Identity
+}
+
+import standard.storage {
+    effect FileDb
+}

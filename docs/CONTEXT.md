@@ -876,10 +876,11 @@ design with worked examples: `docs/VERIFICATION.md`. Steps X1, V1 to V5 in
 PLAN.md. **V1 built 2026-12-13** (SPEC §7.44): invariants of an aggregate
 that read its fields, alone or with tests of its own states, proved per
 constructor and per change action; nothing new to write beyond the
-expression in `invariants { }`. Known gap until constructors get
-`requires` and computed fields: a constructor only copies parameters, so
-an invariant on one field (`balance >= 0`) needs a parameter type whose
-rules imply it.
+expression in `invariants { }`. **D2 built 2026-12-13** (SPEC §7.25.1):
+constructors of aggregates have `requires`, `let`s and expressions as
+field values, so `balance >= 0` follows from a rule `balance >= 0` of the
+constructor; the rules are read at run time (`NotEnabled`) and known to
+the proof. Constructors of entities still only copy parameters.
 
 - `invariant` takes full expressions over the data of the aggregate or
   entity it sits in (`total = sum line in lines: line.price *

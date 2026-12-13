@@ -1,0 +1,8 @@
+command addCustomer(code: Identity<Customer>, name: String) {
+    uses {
+        FileDb
+    }
+
+    let customer := Customer.create(code, name)
+    FileDb.insert(customer)
+}

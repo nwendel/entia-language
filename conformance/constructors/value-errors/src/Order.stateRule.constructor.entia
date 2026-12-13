@@ -1,0 +1,13 @@
+constructor Order.stateRule(key: Identity<Order>, count: Int) {
+    requires {
+        open: status is Open
+    }
+
+    return Order {
+        key := key
+        count := count
+        label := "a"
+        lines := []
+        status: Open
+    }
+}

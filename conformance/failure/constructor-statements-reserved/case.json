@@ -4,21 +4,9 @@
     "7.25.1",
     "9"
   ],
-  "description": "Statements before a constructor's `return` (`requires`, `let`, `if`, `fail`, ...) are reserved for now (E0900), one per statement.",
+  "description": "A constructor's body holds a `requires` block, `let`s and its `return`; any other statement before the `return` (`if`, `fail`, ...) is reserved for now (E0900), one per statement.",
   "verdict": "rejected",
   "diagnostics": [
-    {
-      "code": "E0900",
-      "file": "Order.create.constructor.entia",
-      "line": 2,
-      "column": 5
-    },
-    {
-      "code": "E0900",
-      "file": "Order.create.constructor.entia",
-      "line": 5,
-      "column": 5
-    },
     {
       "code": "E0900",
       "file": "Order.create.constructor.entia",

@@ -2373,10 +2373,19 @@ fn field_init(p: &mut Parser<'_>) -> SyntaxKind {
     }
 }
 
-/// A member of a constructor's body (SPEC.md §7.25.1): `return Type {
-/// fields, start states }`. The other statements of a function body are
-/// reserved for now (`E0900`) and skipped.
+/// A member of a constructor's body (SPEC.md §7.25.1): a `requires`
+/// block, `let`s and `return Type { fields, start states }`. The other
+/// statements of a function body are reserved for now (`E0900`) and
+/// skipped.
 fn constructor_member(p: &mut Parser<'_>) -> SyntaxKind {
+    if p.at_keyword(Keyword::Requires) {
+        return action_requires(p);
+    }
+    if p.at_keyword(Keyword::Let) {
+        p.bump();
+        names_and_values(p, true);
+        return SyntaxKind::FunctionLet;
+    }
     if p.at_keyword(Keyword::Return) {
         p.bump();
         p.expect_name(NameClass::Upper);
@@ -2398,8 +2407,8 @@ fn constructor_member(p: &mut Parser<'_>) -> SyntaxKind {
         span,
         "statement in a constructor",
         &format!(
-            "`{word}` in a constructor is not supported yet: for now its body is \
-             `return Type {{ ... }}` with parameters as the field values"
+            "`{word}` in a constructor is not supported yet: for now its body is a \
+             `requires` block, `let`s and `return Type {{ ... }}`"
         ),
     );
     p.recover(0);
@@ -3753,8 +3762,14 @@ mod tests {
             [("E0100", 1, 19)]
         );
         assert_eq!(codes("deletion O.d() { s: A to B }"), [("E0100", 1, 18)]);
+        // A constructor has `requires` and `let`s (D2); other statements
+        // are reserved.
         assert_eq!(
             codes("constructor O.p() {\n    let x := 1\n    return O {}\n}"),
+            []
+        );
+        assert_eq!(
+            codes("constructor O.p() {\n    if x {\n    }\n    return O {}\n}"),
             [("E0900", 2, 5)]
         );
         assert_eq!(

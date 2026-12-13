@@ -1627,6 +1627,13 @@ impl<'a> Checker<'a> {
             {
                 self.action_data.push(data);
             }
+            // The data of constructors (SPEC.md §7.25.1).
+            if let Some(action) = &file.syntax.action
+                && !action.has_broken_members
+                && let Some(data) = self.constructor_data(file.path, action, &cx)
+            {
+                self.action_data.push(data);
+            }
         }
         // Each use of a generic function, once for each list
         // of types (SPEC.md §7.22.5); a use may need further ones.

@@ -857,9 +857,12 @@ yet; one milestone each:
         `Entia/Core/VerifyAction.lean`), no `sorry`. Front-end facts
         (types of the aggregate and parameters, audit accepted) are
         hypotheses, as for W1b.
-  - [ ] Constructors with `requires` and computed fields (also listed
-        under D1): without them an invariant on one field can only be
-        made true by the types of a constructor's parameters.
+  - [x] D2 Constructors with `requires` and computed fields (SPEC.md
+        §7.25.1): rules on the parameters, `let`s, any expression as a
+        field's value (start-state fields too); `NotEnabled`/`Overflow`
+        at run time; proved with the rules known; Lean `prepareCreate`
+        and `create_sound` for it. Open: the same for constructors of
+        entities (E0900 today), `if` in constructors.
   - [ ] V1b: the model checker's reachable states as a fact (today the
         proof knows the invariants over states, not the reachable set);
         counterexamples re-run through the executor; `W0310`; cache and

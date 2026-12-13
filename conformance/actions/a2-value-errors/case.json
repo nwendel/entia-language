@@ -5,7 +5,7 @@
     "7.12.11",
     "9"
   ],
-  "description": "Errors of values in actions (A2): an unknown name (E0225), a rule and an `if` on data that are not `Bool` (E0226), a `let` with a field's name (E0241), a dimension used as a value (E0225), `var` (E0100), and what is not supported yet (E0900): an expression in a constructor, in a change of an entity, an `if` on data inside `for each`, and data in a private action.",
+  "description": "Errors of values in actions (A2): an unknown name (E0225), a rule and an `if` on data that are not `Bool` (E0226), a `let` with a field's name (E0241), a dimension used as a value (E0225), `var` (E0100), and what is not supported yet (E0900): an expression in a change of an entity, an `if` on data inside `for each`, and data in a private action.",
   "verdict": "rejected",
   "diagnostics": [
     {
@@ -49,12 +49,6 @@
       "file": "Order.notBool.action.entia",
       "line": 6,
       "column": 8
-    },
-    {
-      "code": "E0900",
-      "file": "Order.numbered.constructor.entia",
-      "line": 4,
-      "column": 9
     },
     {
       "code": "E0225",

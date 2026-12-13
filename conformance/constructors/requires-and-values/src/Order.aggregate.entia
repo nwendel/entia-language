@@ -1,0 +1,14 @@
+aggregate Order {
+    identity key: String
+    quantity: Int
+    price: Int
+    total: Int
+    note: Option<String>
+    lifecycle: OrderLifecycle
+
+    invariants {
+        some: quantity > 0
+        totalIsPrice: total = quantity * price
+        notNegative: total >= 0
+    }
+}

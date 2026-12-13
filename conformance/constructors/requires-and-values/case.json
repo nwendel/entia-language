@@ -1,0 +1,92 @@
+{
+  "milestone": "D2",
+  "spec": [
+    "7.25.1",
+    "7.44.3",
+    "12.3"
+  ],
+  "description": "A constructor of an aggregate may have a `requires` block of rules on its parameters, `let`s, and expressions as the values of its fields and of the fields of its start states (`none` too). Every rule is read and the broken ones are named (`NotEnabled`); then the values are worked out in order (`Overflow`). The invariants that read data are proved with the rules known: `total >= 0` holds because `quantity > 0` and `price >= 0`.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "placed",
+      "trace": false,
+      "output": {
+        "command": "placed",
+        "result": "ok",
+        "aggregates": [
+          {
+            "aggregate": "Order",
+            "key": "o1",
+            "quantity": 3,
+            "price": 4,
+            "total": 12,
+            "note": null,
+            "lifecycle": {
+              "state": "Open",
+              "day": 11
+            }
+          }
+        ]
+      }
+    },
+    {
+      "command": "closed",
+      "trace": false,
+      "output": {
+        "command": "closed",
+        "result": "ok",
+        "aggregates": [
+          {
+            "aggregate": "Order",
+            "key": "o1",
+            "quantity": 3,
+            "price": 4,
+            "total": 12,
+            "note": null,
+            "lifecycle": {
+              "state": "Closed"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "command": "brokenRules",
+      "trace": false,
+      "output": {
+        "command": "brokenRules",
+        "result": "failed",
+        "failure": {
+          "step": 1,
+          "action": "Order.place",
+          "name": "NotEnabled",
+          "broken": [
+            {
+              "rule": "some"
+            },
+            {
+              "rule": "priced"
+            }
+          ]
+        },
+        "aggregates": []
+      }
+    },
+    {
+      "command": "tooBig",
+      "trace": false,
+      "output": {
+        "command": "tooBig",
+        "result": "failed",
+        "failure": {
+          "step": 1,
+          "action": "Order.place",
+          "name": "Overflow"
+        },
+        "aggregates": []
+      }
+    }
+  ]
+}

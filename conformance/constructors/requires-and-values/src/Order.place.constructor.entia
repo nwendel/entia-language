@@ -1,0 +1,18 @@
+constructor Order.place(key: Identity<Order>, quantity: Int, price: Int, today: Int) {
+    requires {
+        some: quantity > 0
+        priced: price >= 0 and price <= 1000
+    }
+
+    let total := quantity * price
+    return Order {
+        key := key
+        quantity := quantity
+        price := price
+        total := total
+        note := none
+        lifecycle: Open {
+            day := today + 1
+        }
+    }
+}

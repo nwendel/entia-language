@@ -1,0 +1,10 @@
+constructor Customer.create(code: Identity<Customer>, name: String) {
+    requires {
+        notBob: name <> "Bob"
+    }
+
+    return Customer {
+        code := code
+        name := name
+    }
+}

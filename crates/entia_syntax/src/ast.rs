@@ -2690,6 +2690,20 @@ impl Lower<'_> {
                     // of a change action that mixes both is a rule on data
                     // with its tests of states lifted, and the guard gets
                     // what may hold of it (§7.7.1).
+                    // There are no states before a constructor: every
+                    // rule of its reads data (SPEC.md §7.25.1).
+                    SyntaxKind::RequiresRule if kind == ActionKind::New => {
+                        match (
+                            self.name(&rule, SyntaxKind::LowerName),
+                            self.rule_value(&rule),
+                        ) {
+                            (Some(name), Some(expr)) => {
+                                data_requires.push(ValueInvariant { name, expr });
+                                rule_is_data.push(true);
+                            }
+                            _ => self.broken.set(true),
+                        }
+                    }
                     SyntaxKind::RequiresRule => match self.invariant(&rule) {
                         Some(Invariant {
                             name,
@@ -2793,6 +2807,10 @@ impl Lower<'_> {
             let params: Vec<String> = action.params.iter().map(|p| p.name.text.clone()).collect();
             name_values(&mut action.body, &params);
         }
+        if kind == ActionKind::New {
+            // A constructor's `let`s (SPEC.md §7.25.1).
+            action.body = self.stmts(node);
+        }
         action.tests = std::mem::take(&mut *self.tests.borrow_mut());
         if broken_rules {
             self.broken.set(true);
@@ -2826,6 +2844,38 @@ impl Lower<'_> {
                 }
                 SyntaxKind::Error | SyntaxKind::UnsupportedClause => self.broken.set(true),
                 _ => {}
+            }
+        }
+        if kind == ActionKind::New {
+            // A name that is not a parameter is a let or another value: the
+            // value is an expression (SPEC.md §7.25.1).
+            let params: Vec<String> = action.params.iter().map(|p| p.name.text.clone()).collect();
+            let named = |init: &FieldInit| !params.contains(&init.param.text);
+            let expr = |init: FieldInit| ComputedInit {
+                value: ValueExpr {
+                    kind: match init.param.text.as_str() {
+                        "none" => ValueExprKind::None,
+                        name => ValueExprKind::Name(name.to_string()),
+                    },
+                    span: init.param.span,
+                },
+                field: init.field,
+            };
+            let (named_inits, inits): (Vec<FieldInit>, Vec<FieldInit>) =
+                std::mem::take(&mut action.inits)
+                    .into_iter()
+                    .partition(named);
+            action.inits = inits;
+            action
+                .computed_inits
+                .extend(named_inits.into_iter().map(expr));
+            for start in &mut action.starts {
+                let (named_supplies, supplies): (Vec<FieldInit>, Vec<FieldInit>) =
+                    std::mem::take(&mut start.supplies)
+                        .into_iter()
+                        .partition(named);
+                start.supplies = supplies;
+                start.computed.extend(named_supplies.into_iter().map(expr));
             }
         }
         action.has_broken_members = self.broken.get();

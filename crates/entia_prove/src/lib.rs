@@ -2474,6 +2474,13 @@ pub fn prove(program: &Program) -> Vec<Diagnostic> {
         .iter()
         .flat_map(|a| &a.actions)
         .filter_map(|a| a.data.as_ref())
+        .chain(
+            program
+                .aggregates
+                .iter()
+                .flat_map(|a| a.creates.iter().chain(&a.drafts))
+                .filter_map(|c| c.data.as_ref()),
+        )
     {
         let subject = Subject {
             path: &function.path,

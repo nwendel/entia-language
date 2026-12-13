@@ -531,21 +531,46 @@ impl<'a> Checker<'a> {
                     }
                     _ => {}
                 }
-                // A constructor's fields come from its parameters for now
-                // (SPEC.md §7.25.1).
-                for init in action
-                    .computed_inits
-                    .iter()
-                    .chain(action.starts.iter().flat_map(|s| &s.computed))
-                {
-                    self.report(reserved(
-                        path,
-                        &init.field,
-                        "expression in constructor",
-                        "a constructor sets a field from a parameter for now: `field := param`",
-                    ));
+                // A constructor of an aggregate works its values out from
+                // its parameters (SPEC.md §7.25.1); one of an entity takes
+                // parameters for now.
+                if decl.kind == DeclKind::Entity {
+                    for init in action
+                        .computed_inits
+                        .iter()
+                        .chain(action.starts.iter().flat_map(|s| &s.computed))
+                    {
+                        self.report(reserved(
+                            path,
+                            &init.field,
+                            "expression in constructor",
+                            "a constructor of an entity sets a field from a parameter for now: \
+                             `field := param`",
+                        ));
+                    }
+                    for rule in action.data_requires.iter().map(|r| &r.name).chain(
+                        action.body.iter().filter_map(|s| match &s.kind {
+                            StmtKind::Let { name, .. } => Some(name),
+                            _ => None,
+                        }),
+                    ) {
+                        self.report(reserved(
+                            path,
+                            rule,
+                            "data in entity constructor",
+                            "a constructor of an entity has no `requires` and no `let` for \
+                             now: its fields come from its parameters",
+                        ));
+                    }
                 }
                 let mut set = Seen::new();
+                for init in &action.computed_inits {
+                    if set.add(&init.field).is_some() {
+                        body.conflict(self, &init.field, "field");
+                        continue;
+                    }
+                    body.top_field(self, &init.field);
+                }
                 for init in &action.inits {
                     if set.add(&init.field).is_some() {
                         body.conflict(self, &init.field, "field");

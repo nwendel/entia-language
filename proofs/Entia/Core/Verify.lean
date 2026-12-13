@@ -102,22 +102,27 @@ def rulesPlain (dims : Nat) (rules : List DataRule) : Bool :=
 
 /-! ## Constructors -/
 
-def createField : Val → Expr
-  | .param p => .param p
+/-- A field of a constructor with `n` parameters: a parameter, or past them
+a value it worked out (§7.25.1). -/
+def createField (n : Nat) : Val → Expr
+  | .param p => if p < n then .param p else .letVal (p - n)
   | .some p => .some (.param p)
   | _ => .none
 
-/-- The step of a constructor with `params` parameters (§7.44.3): every
-field is a parameter and every dimension starts in the state named. With
-`draft` the identity, field `key` of type `keyTy`, is left out (§7.34.2):
-it is one more parameter. -/
+/-- The step of a constructor with `params` parameters (§7.44.3): its rules
+on data hold, its values `d.lets` are worked out in the let slots, then
+`ok`; every field is a parameter or a value and every dimension starts in
+the state named. With `draft` the identity, field `key` of type `keyTy`, is
+left out (§7.34.2): it is one more parameter. -/
 def createStep (dims : Nat) (rules : List DataRule) (params : Nat) (c : RCreate)
-    (draft : Option (Nat × Ty)) : PStep :=
-  let fields := c.fields.map createField
+    (d : DCreate) (draft : Option (Nat × Ty)) : PStep :=
+  let fields := c.fields.map (createField params)
   let (fields, extra) := match draft with
     | some (key, keyTy) => (fields.insertIdx key (.param params), [keyTy])
     | none => (fields, [])
-  { extra, body := [.letS 0 (.bool true)], ok := 0,
+  let ok := d.lets.length
+  { extra, requires := d.rules.map (·.2),
+    body := d.lets.zipIdx.map (fun (e, k) => .letS k e) ++ [.letS ok (.bool true)], ok,
     goals := rulesAt dims rules fields fun d => .int ((c.start.getD d (0, [])).1) }
 
 /-! ## Change actions -/

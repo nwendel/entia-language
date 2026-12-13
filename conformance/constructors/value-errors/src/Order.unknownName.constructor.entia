@@ -1,0 +1,10 @@
+constructor Order.unknownName(key: Identity<Order>) {
+    let doubled := missing + 1
+    return Order {
+        key := key
+        count := doubled
+        label := "a"
+        lines := []
+        status: Open
+    }
+}

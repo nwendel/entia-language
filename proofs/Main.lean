@@ -349,6 +349,9 @@ structure Input where
   choiceTypes : List (Core.Name × List Ty) := []
   /-- Per aggregate and per action: what it works out (SPEC.md §7.12.11). -/
   data : List (List DAction) := []
+  /-- Per aggregate and per constructor: what it works out (SPEC.md
+  §7.25.1). -/
+  cdata : List (List DCreate) := []
   /-- The functions, which actions may call. -/
   functions : List RFunction := []
   /-- Per aggregate: its invariants that read data (SPEC.md §7.44.1). -/
@@ -392,8 +395,9 @@ def input (j : Json) (both : Bool := false) : Except String Input := do
     let creates ← (← arr (← field a "creates")).mapM fun c => do
       let start ← (← arr (← field c "start")).mapM fun s => do
         return (← nat (← field s "state"), ← nats (← field s "fields"))
+      let n := (← arr (← field c "params")).length
       return ({ name := ← str (← field c "name"),
-                fields := ← (← arr (← field c "fields")).mapM (val 0), start } : RCreate)
+                fields := ← (← arr (← field c "fields")).mapM (val n), start } : RCreate)
     let actions ← (← arr (← field a "actions")).mapM fun x => do
       return ({ name := ← str (← field x "name"), delete := ← (← field x "delete").getBool?,
                 guards := ← (← arr (← field x "guards")).mapM fun g => do lexpr (← field g "cond"),
@@ -701,6 +705,17 @@ def actionData (inp : Input) (j : Json) : Except String (List (List DAction)) :=
       return { rules, body := ← (← arr (← field x "body")).mapM (dstmt inp n), checks, reads,
                tests }
 
+/-- What a constructor works out (SPEC.md §7.25.1). -/
+def dcreate (inp : Input) (c : Json) : Except String DCreate := do
+  let rules ← (← optArr c "guards").mapM fun g => do
+    return (← str (← field g "name"), ← expr inp (← field g "data"))
+  return { rules, lets := ← (← optArr c "lets").mapM (expr inp) }
+
+/-- Per aggregate and per constructor, what it works out. -/
+def createData (inp : Input) (j : Json) : Except String (List (List DCreate)) := do
+  (← arr (← field j "aggregates")).mapM fun a => do
+    (← arr (← field a "creates")).mapM (dcreate inp)
+
 /-- The rules of an aggregate that read data (SPEC.md §7.44.1). -/
 def dataRules (inp : Input) (a : Json) : Except String (List Verify.DataRule) := do
   (← optArr a "rules").mapM fun x => do
@@ -711,6 +726,7 @@ def dataRules (inp : Input) (a : Json) : Except String (List Verify.DataRule) :=
 def full (j : Json) : Except String Input := do
   let inp ← input j
   let inp := { inp with data := ← actionData inp j, functions := ← functions inp j }
+  let inp := { inp with cdata := ← createData inp j }
   return { inp with rules := ← (← arr (← field j "aggregates")).mapM (dataRules inp) }
 
 /-- With `--audit`: the functions of the run form that the Lean type
@@ -769,8 +785,9 @@ def stepProblems (inp : Input) (j : Json) : Except String (List String) := do
     let draftCreates ← drafts.mapM fun c => do
       let start ← (← arr (← field c "start")).mapM fun s => do
         return (← nat (← field s "state"), ← nats (← field s "fields"))
+      let n := (← arr (← field c "params")).length
       return ({ name := ← str (← field c "name"),
-                fields := ← (← arr (← field c "fields")).mapM (val 0), start } : RCreate)
+                fields := ← (← arr (← field c "fields")).mapM (val n), start } : RCreate)
     let actions ← arr (← field a "actions")
     let invariants := (inp.invariants.getD i []).map (·.2)
     -- What each step is expected to be, given its `ok` slot: its name, how
@@ -778,10 +795,12 @@ def stepProblems (inp : Input) (j : Json) : Except String (List String) := do
     let mut expected : List (String × Nat × (Nat → Verify.PStep) × (Nat → Bool)) := []
     for (c, cj) in r.creates.zip creates do
       let n := (← arr (← field cj "params")).length
-      expected := expected ++ [(c.name, n, fun _ => Verify.createStep r.dims.length rules n c none, fun _ => true)]
+      let dc ← dcreate inp cj
+      expected := expected ++ [(c.name, n, fun _ => Verify.createStep r.dims.length rules n c dc none, fun _ => true)]
     for (c, cj) in draftCreates.zip drafts do
       let n := (← arr (← field cj "params")).length
-      expected := expected ++ [(c.name, n, fun _ => Verify.createStep r.dims.length rules n c
+      let dc ← dcreate inp cj
+      expected := expected ++ [(c.name, n, fun _ => Verify.createStep r.dims.length rules n c dc
         (some (sh.key, fieldTys.getD sh.key .bool)), fun _ => true)]
     for ((act, d), xj) in (r.actions.zip (inp.data.getD i [])).zip actions do
       if act.delete then continue
@@ -887,7 +906,7 @@ def dotted (inp : Input) (s : Step) : String :=
     s!"{r.name}.{(r.actions.getD k {}).name}"
 
 def result (inp : Input) (c : Run.Command) (trace : Bool) : String :=
-  let out := runD inp.functions inp.aggregates inp.data c
+  let out := runD inp.functions inp.aggregates inp.data inp.cdata c
   let name (n : Nat) : String := text (dotted inp (c.steps.getD (n - 1) default))
   let traced := if trace then
       [("trace", array (out.trace.map fun (n, entry) =>
@@ -995,7 +1014,7 @@ def audit (inp : Input) (c : Run.Command) : List String := Id.run do
   let mut number := 0
   for step in c.steps do
     number := number + 1
-    match runStepD call inp.aggregates inp.data store step with
+    match runStepD call inp.aggregates inp.data inp.cdata store step with
     | .error _ => break
     | .ok (next, entry) =>
       match step, entry with

@@ -1,0 +1,16 @@
+import standard {
+    type Option
+    value Int
+    value String
+    operator "*"(Int, Int)
+    operator "+"(Int, Int)
+    operator "<="(Int, Int)
+    operator "="(Item, Item)
+    operator ">"(Int, Int)
+    operator ">="(Int, Int)
+    operator "and"(Bool, Bool)
+}
+
+import standard.entities {
+    type Identity
+}

@@ -488,7 +488,8 @@ conformance cases and Lean statements.
   states, not yet the reachable set; the comparison is of the steps, not
   of SMT-LIB text (the translation of a step to formulas stays trusted).
   `vc_sound` is proved for constructors and change actions
-  (`create_sound`, `action_sound`). Open: constructors with `requires`,
+  (`create_sound`, `action_sound`). Constructors with `requires` and
+  computed fields are built (D2, SPEC §7.25.1). Open:
   re-run of counterexamples, `W0310`, cache (PLAN.md V1).
 - **V2 Lists and entities.** `xs |> all(lambda x => expr)` / `any`, entity data
   invariants, by-key edits, `append`, `remove`, `for each` as a map,

@@ -147,6 +147,10 @@ pub struct ActionData {
     /// The moves checked before any value is worked out (SPEC.md
     /// §7.12.12).
     pub checks: Vec<MoveCheck>,
+    /// Of a constructor (SPEC.md §7.25.1): the let slot of each value
+    /// given after `:=`, by its field's name, or `dimension.field` for a
+    /// field of a start state.
+    pub named: Vec<(String, usize)>,
 }
 
 /// A field of the state a dimension is in before the step, read by name in
@@ -231,8 +235,23 @@ pub struct Start {
 pub struct Create {
     pub name: String,
     pub params: Vec<Field>,
+    /// Per field its value: a parameter or a let slot.
     pub fields: Vec<Val>,
+    /// Per dimension its start state; a field of it past the parameters
+    /// is let slot `p - params` (SPEC.md §7.25.1).
     pub start: Vec<Start>,
+    /// The `requires` rules, all on data (SPEC.md §7.25.1): every one is
+    /// read, the broken ones are named.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub guards: Vec<NamedRule>,
+    /// The values the constructor works out, let slot by let slot, after
+    /// the rules hold and before the aggregate is made.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub lets: Vec<Expr>,
+    /// The rules and values as a function of the parameters: what the code
+    /// generator and the proofs read (SPEC.md §7.25.1).
+    #[serde(skip)]
+    pub data: Option<Function>,
 }
 
 /// An invariant of an aggregate that reads data (SPEC.md §7.44). `Param k`
@@ -1155,11 +1174,19 @@ pub fn elaborate(files: &[File<'_>]) -> Program {
                 .enumerate()
                 .map(|(i, p)| (p.name.text.as_str(), i))
                 .collect();
+            let constructor_data = || {
+                typed
+                    .action_data
+                    .iter()
+                    .find(|d| d.aggregate == aggregate.name && d.action == action.name.text)
+            };
             match action.kind {
                 ActionKind::New if action.wrapper.is_some() => {
-                    drafts.push(cx.create(action, params, &env))
+                    drafts.push(cx.create(action, params, &env, constructor_data()))
                 }
-                ActionKind::New => creates.push(cx.create(action, params, &env)),
+                ActionKind::New => {
+                    creates.push(cx.create(action, params, &env, constructor_data()))
+                }
                 _ if action.private.is_some() => {}
                 kind => {
                     let data = typed
@@ -1504,11 +1531,24 @@ impl Cx<'_> {
         }
     }
 
-    fn create(&self, action: &AstAction, params: Vec<Field>, env: &Env<'_>) -> Create {
+    fn create(
+        &self,
+        action: &AstAction,
+        params: Vec<Field>,
+        env: &Env<'_>,
+        data: Option<&ActionData>,
+    ) -> Create {
+        let named = |name: &str| {
+            data.and_then(|d| d.named.iter().find(|(n, _)| n == name))
+                .map(|(_, slot)| *slot)
+        };
         let fields = self
             .fields
             .iter()
             .filter_map(|f| {
+                if let Some(slot) = named(&f.name) {
+                    return Some(Val::Let(slot));
+                }
                 // Only an `Unidentified<...>` leaves a field out: its
                 // identity (SPEC.md §7.34.2).
                 let init: &FieldInit = action.inits.iter().find(|i| i.field.text == f.name)?;
@@ -1529,6 +1569,9 @@ impl Cx<'_> {
                                 .fields
                                 .iter()
                                 .map(|f| {
+                                    if let Some(slot) = named(&format!("{}.{}", d.name, f.name)) {
+                                        return params.len() + slot;
+                                    }
                                     let supply = s
                                         .supplies
                                         .iter()
@@ -1546,11 +1589,31 @@ impl Cx<'_> {
                 },
             )
             .collect();
+        let guards = data
+            .map(|d| {
+                d.function
+                    .requires
+                    .iter()
+                    .map(|r| NamedRule {
+                        name: r.name.clone(),
+                        action: None,
+                        cond: TagExpr::Lit(true),
+                        data: Some(r.expr.clone()),
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        let lets = data
+            .map(|d| d.values.iter().map(|(_, e)| e.clone()).collect())
+            .unwrap_or_default();
         Create {
             name: action.name.text.clone(),
             params,
             fields,
             start,
+            guards,
+            lets,
+            data: data.map(|d| d.function.clone()),
         }
     }
 

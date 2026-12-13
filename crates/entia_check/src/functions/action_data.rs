@@ -207,6 +207,177 @@ impl<'a> Checker<'a> {
             carried: std::mem::take(&mut self.carried),
             reads,
             checks,
+            named: Vec::new(),
+        })
+    }
+
+    /// The data of a constructor of an aggregate (SPEC.md §7.25.1): its
+    /// rules on data, its `let`s and the values given after `:=`, checked
+    /// as the expressions of a function of the constructor's parameters.
+    /// `None` when it has none or when something was reported.
+    pub(super) fn constructor_data(
+        &mut self,
+        path: &'a str,
+        action: &'a Action,
+        cx: &Cx<'_, 'a>,
+    ) -> Option<ActionData> {
+        let computed = !action.computed_inits.is_empty()
+            || action.starts.iter().any(|s| !s.computed.is_empty());
+        if action.kind != ActionKind::New
+            || (action.data_requires.is_empty() && action.body.is_empty() && !computed)
+        {
+            return None;
+        }
+        let aggregate = action.aggregate.text.as_str();
+        let declared = self.declared.get(aggregate)?;
+        if declared.decl.kind != entia_syntax::ast::DeclKind::Aggregate {
+            return None;
+        }
+        let params: Vec<(&'a str, Option<Ty>)> = action
+            .params
+            .iter()
+            .map(|p| (p.name.text.as_str(), self.resolve(&p.ty)))
+            .collect();
+        let mut scope = Scope {
+            path,
+            names: "a parameter or a let",
+            params,
+            lets: Vec::new(),
+            vars: HashSet::new(),
+            known: HashSet::new(),
+            cases: HashMap::new(),
+            fields: None,
+            functions: Vec::new(),
+        };
+        self.sites.clear();
+        self.refine_sites.clear();
+        self.carried.clear();
+        let before = self.out.len();
+        let mut rules = Vec::new();
+        for rule in &action.data_requires {
+            let typed = self.expr(cx, &scope, &rule.expr, Expect::Type(&Ty::Bool));
+            rules.push((rule.name.text.clone(), typed.expr));
+        }
+        let mut first: HashMap<&'a str, Span> = action
+            .params
+            .iter()
+            .map(|p| (p.name.text.as_str(), p.name.span))
+            .collect();
+        self.read_params = scope.params.len();
+        let mut let_types: Vec<Option<Ty>> = Vec::new();
+        let mut values: Vec<(usize, Option<Expr>)> = Vec::new();
+        let mut body = Vec::new();
+        // The `let`s stay in scope for the `return`.
+        for stmt in &action.body {
+            let StmtKind::Let { name, ty, value } = &stmt.kind else {
+                continue;
+            };
+            let declared = ty.as_ref().map(|ty| {
+                self.type_ref(scope.path, ty);
+                self.resolve(ty)
+            });
+            let typed = match &declared {
+                None => self.expr(cx, &scope, value, Expect::Free),
+                Some(Some(ty)) => self.expr(cx, &scope, value, Expect::Type(ty)),
+                Some(None) => self.expr(cx, &scope, value, Expect::Unknown),
+            };
+            self.fresh_name(&scope, &mut first, name);
+            let ty = match declared {
+                Some(ty) => ty,
+                None => typed.ty.clone(),
+            };
+            let slot = self.data_slot(
+                &mut scope,
+                &mut let_types,
+                &mut values,
+                name.text.as_str(),
+                ty,
+                typed.expr.clone(),
+            );
+            if let Some(e) = typed.expr {
+                body.push(Stmt::Let { slot, value: e });
+            }
+        }
+        let mut named = Vec::new();
+        for init in &action.computed_inits {
+            let ty = self.aggregate_field_type(aggregate, &init.field);
+            let e = self.data_value(cx, &scope, &init.value, ty.as_ref());
+            let slot = self.data_slot(&mut scope, &mut let_types, &mut values, "", ty, e.clone());
+            named.push((init.field.text.clone(), slot));
+            if let Some(e) = e {
+                body.push(Stmt::Let { slot, value: e });
+            }
+        }
+        for start in &action.starts {
+            for supply in &start.computed {
+                let ty =
+                    self.state_field_type(aggregate, &start.dimension, &start.state, &supply.field);
+                let e = self.data_value(cx, &scope, &supply.value, ty.as_ref());
+                let slot =
+                    self.data_slot(&mut scope, &mut let_types, &mut values, "", ty, e.clone());
+                named.push((
+                    format!("{}.{}", start.dimension.text, supply.field.text),
+                    slot,
+                ));
+                if let Some(e) = e {
+                    body.push(Stmt::Let { slot, value: e });
+                }
+            }
+        }
+        if self.out.len() != before {
+            return None;
+        }
+        let let_types = let_types.into_iter().collect::<Option<Vec<_>>>()?;
+        let values = values
+            .into_iter()
+            .map(|(slot, e)| Some((slot, e?)))
+            .collect::<Option<Vec<_>>>()?;
+        let refined = Refined {
+            params: scope
+                .params
+                .iter()
+                .map(|(_, ty)| ty.clone())
+                .collect::<Option<Vec<_>>>()?,
+            result: Some(Ty::Bool),
+            lets: let_types.clone(),
+            sites: std::mem::take(&mut self.refine_sites),
+            ensures: Vec::new(),
+        };
+        let requires = rules
+            .into_iter()
+            .map(|(name, expr)| Some(RunRequires { name, expr: expr? }))
+            .collect::<Option<Vec<_>>>()?;
+        body.push(Stmt::Return(Expr::Bool(true)));
+        let function = RunFunction {
+            name: format!("{aggregate}.{}", action.name.text),
+            params: scope
+                .params
+                .iter()
+                .map(|(name, ty)| {
+                    Some(Field {
+                        name: name.to_string(),
+                        ty: ty.as_ref()?.erased(),
+                    })
+                })
+                .collect::<Option<Vec<_>>>()?,
+            result: Ty::Bool,
+            requires,
+            path: path.to_string(),
+            sites: std::mem::take(&mut self.sites),
+            let_types: let_types.iter().map(Ty::erased).collect(),
+            body,
+            commits: Vec::new(),
+            refined,
+        };
+        Some(ActionData {
+            aggregate: aggregate.to_string(),
+            action: action.name.text.clone(),
+            function,
+            values,
+            carried: Vec::new(),
+            reads: Vec::new(),
+            checks: Vec::new(),
+            named,
         })
     }
 

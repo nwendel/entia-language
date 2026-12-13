@@ -1,0 +1,11 @@
+state OrderLifecycle {
+    start Open {
+        day: Int
+    }
+    Closed {
+    }
+
+    transitions {
+        Open to Closed
+    }
+}

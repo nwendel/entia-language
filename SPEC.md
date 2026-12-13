@@ -978,8 +978,8 @@ nothing is filled in, not even the first state). Each named state must be a
 `start` state of its dimension (`E0291 not-a-start-state`, at the state's
 name, with the start states in `expected`; A2, §7.1). A start state's fields
 must all be supplied, since nothing carries into a new aggregate (`E0223`
-at the state's name). A constructor has no rules (there is no prior
-state). The **start state** of a constructor is the
+at the state's name). A constructor's rules read its parameters only
+(there is no prior state, §7.25.1). The **start state** of a constructor is the
 abstract state it creates. A dimension name given a lowerName value, or a
 field given an UpperName, is `E0224`.
 
@@ -1117,8 +1117,8 @@ action Account.close() {
   branch not taken is never worked out.
 - **The old state's fields** are read by name too (§7.12.12).
 - **Not yet** (`E0900`, with these construct names): a value other than a
-  parameter in a constructor (`expression in constructor`, at the field;
-  §7.25.1), in a change of an entity, `lines[k].f := e` or a supplied state
+  parameter in a constructor of an entity (`expression in constructor`,
+  at the field; §7.25.1), in a change of an entity, `lines[k].f := e` or a supplied state
   field of an entity, also inside `for each` (`expression in entity
   change`), an `if` on data inside `for each` (`data condition in for
   each`), and any of these statements in a private action (`data in
@@ -3005,20 +3005,53 @@ constructor Order.create(number: String, customer: Customer) {
   (§7.12.8).
 - The file is `Type.name.constructor.entia`, beside the type's file (the
   checks of §7.12.9 with the concept `constructor`).
-- The body is exactly one `return Type { ... }` (`E0267
+- The body ends with exactly one `return Type { ... }` (`E0267
   constructor-return` when it is missing or names another type, with a
   `fix` for the type name). Its members follow §7.12.4: every field set
   with `:=` exactly once, Option fields included, and exactly one start
   state per dimension (A1: nothing is filled in; a missing one is `E0223`
   at the type name, naming the dimension).
+- **Rules and values (D2, 2026-12-13).** Before the `return` a
+  constructor of an aggregate may have a `requires` block and `let`s, and
+  the value after `:=` of a field, or of a field of a start state, is any
+  expression of its type (§7.17): of the parameters, the `let`s before
+  it, literals (`none` too) and functions.
+
+  ```
+  constructor Order.place(key: Identity<Order>, quantity: Int, price: Int) {
+      requires {
+          some: quantity > 0
+          priced: price >= 0
+      }
+
+      let total := quantity * price
+      return Order {
+          key := key
+          quantity := quantity
+          total := total
+          note := none
+          lifecycle: Open { day := 1 }
+      }
+  }
+  ```
+
+  The rules read the parameters only: there are no states before a
+  constructor, so a test of states in one is `E0900` (§7.7). The
+  expressions are checked like an action's values (§7.12.11: a rule that
+  is not a `Bool`, a value of another type `E0226`, an unknown name
+  `E0240`), and their refinements are proved (§7.19). Run (§12.3): every
+  rule is read, in order; when one is false the constructor fails
+  `NotEnabled` with every broken rule in `broken`; then the values are
+  worked out in the order written (the `let`s, then the fields, then the
+  fields of start states), and a failure there (`Overflow`) is the
+  constructor's; only then is the aggregate made. A failed constructor
+  ends its command like a failed action (§12.2). The invariants that read
+  data are proved with the rules known (§7.44.3).
 - **Reserved today** (`E0900`): any other statement in a constructor
-  (`requires`, `let`, `if`, loops; construct `statement in a
-  constructor`), a call (`call in constructor`), and `private
-  constructor`. A field value is a parameter (`E0225` otherwise), so
-  `nickname := none` waits for expressions in constructors; until then an
-  Option field takes a parameter and the command passes `none`. When statements land, the body becomes a function body
-  (§7.17 to §7.19) and the type's invariants are proved on every value it
-  can return.
+  (`if`, loops, `fail`; construct `statement in a constructor`), a call
+  (`call in constructor`), `private constructor`, and in a constructor of
+  an entity a value other than a parameter (`expression in constructor`)
+  or a `requires` block or `let` (`data in entity constructor`).
 - The model checker's initial states are the start states the
   constructors return, in constructor file order.
 - A command calls an aggregate's constructor with `let x :=
@@ -5153,10 +5186,11 @@ at that call (§7.37.1).
 7.44.3 **What is proved.** One obligation per invariant, per constructor
 and per change action; a deleting action has none.
 
-- *A constructor:* for all arguments, the invariant holds for the
-  aggregate made: every field is the parameter it is set from, every
-  dimension is in the start state named. A constructor that leaves the
-  identity out (§7.34.2) is proved for every identity.
+- *A constructor:* for all arguments, **if** every rule of its
+  `requires` holds (§7.25.1, D2), **then** the invariant holds for the
+  aggregate made: every field is the parameter or the value it is set
+  from, every dimension is in the start state named. A constructor that
+  leaves the identity out (§7.34.2) is proved for every identity.
 - *A change action:* for all aggregates and all arguments, **if** every
   invariant of the aggregate holds before the action (those that read
   data and those over its own states) **and** the action does not fail
@@ -5225,8 +5259,9 @@ constructor and every change action again from the run form
 (`createStep`, `actionStep`); with `--audit` the Lean executor compares
 them with the ones the compiler proved and refuses a run form in which
 one differs (exit code 3), and it evaluates every such invariant on every
-aggregate a run makes. Proved (`Entia/Core/VerifySound.lean`,
-`create_sound`): when the obligation of a constructor is valid, the
+aggregate a run makes. Proved (`Entia/Core/VerifyCreate.lean`,
+`create_sound`): when the obligation of a constructor is valid and its
+rules hold and its values are worked out (`Entia.Run.prepareCreate`), the
 invariants hold for the aggregate `Entia.Run.create` makes, for any
 evaluator that gives what `Entia.Run.eval` gives wherever that succeeds
 (one on ideal integers does). The same is proved for a change action as
@@ -5834,7 +5869,9 @@ RAction  ::= (name, params : [Field], delete : Bool, guards : [Guard], body : [R
 StateRead ::= (dim : DimIndex, states : [(FieldIndex, isOption : Bool)?], unwrap : Bool)   -- A2, §7.12.12: per state of the dimension
 MoveCheck ::= (dim : DimIndex, sources : [StateIndex], target : StateIndex)                -- A2, §7.12.12: checked after the guards, before the values
 Guard    ::= (name, action?, cond : TagExpr, data? : Expr)  -- A2: with `data`, a rule on data; `cond` is then true
-RCreate  ::= (name, params : [Field], fields : [Val], start : [(state, fields : [ParamIndex])])
+RCreate  ::= (name, params : [Field], fields : [Val], start : [(state, fields : [ParamIndex])],
+              guards? : [Guard], lets? : [Expr])     -- D2, §7.25.1: guards are rules on data; let k is
+                                                     -- Val Let k, and ParamIndex params + k in start
 RAggregate ::= (name, fields, dims, lists : [FieldIndex], creates : [RCreate], actions : [RAction],
                 rules : [DataRule], steps : [ProofStep])                                   -- V1, §7.44
 DataRule ::= (name, tests : [TagExpr], expr : Expr)       -- Param k: field k; after the fields, one Bool per test

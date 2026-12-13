@@ -26,7 +26,8 @@ plain `RAction`, so everything `Entia.RunProofs` proves of `exec` holds of
 it.
 
 TRUSTED DEFINITIONS: `DStmt`, `StateRead`, `DAction`, `StateRead.value`, `before`, `work`, `workAll`,
-`prepare`, `execD`, `runStepD`, `runStepsD` and `runD`. They are the meaning of
+`prepare`, `execD`, `DCreate`, `workLets`, `prepareCreate`, `runStepD`, `runStepsD`
+and `runD`. They are the meaning of
 §7.12.11 and §12.3; review them like spec text.
 -/
 
@@ -150,11 +151,49 @@ def execD (call : Nat → List Value → Except Failure Value) (r : RAggregate) 
   let (act, args) ← prepare call r act d a args
   exec r act a args
 
-/-- `runStep` with actions that work values out: `data` holds, per aggregate
-and per action, what it works out. -/
+/-! ## Constructors that work out values (§7.25.1) -/
+
+/-- What a constructor works out: its rules on data by name, and its values,
+let slot by let slot. The expressions read the constructor's parameters
+and the let slots before them. -/
+structure DCreate where
+  rules : List (Name × Expr) := []
+  lets : List Expr := []
+  deriving Inhabited
+
+/-- The values in order: each one reads the parameters and the ones before
+it. -/
+def workLets (call : Nat → List Value → Except Failure Value) (args : List Value) :
+    List Value → List Expr → Except Failure (List Value)
+  | lets, [] => .ok lets
+  | lets, e :: rest => do
+    let v ← eval call args lets e
+    workLets call args (lets ++ [v]) rest
+
+/-- §7.25.1: every rule is read, in order (a failure while working one out
+is the constructor's); when one is broken the constructor fails
+`NotEnabled`, naming every broken rule; otherwise the values. -/
+def prepareCreate (call : Nat → List Value → Except Failure Value) (d : DCreate)
+    (args : List Value) : Except Failure (List Value) := do
+  let held ← d.rules.mapM fun (name, e) => do
+    match ← eval call args [] e with
+    | .bool b => return (name, b)
+    | _ => .error stuck
+  let broken := held.filter fun (_, b) => !b
+  if broken.isEmpty then workLets call args [] d.lets
+  else .error (notEnabled (broken.map fun (name, _) => [("rule", .text name)]))
+
+/-- `runStep` with actions and constructors that work values out: `data`
+holds, per aggregate and per action, what it works out, and `cdata` per
+aggregate and per constructor. A constructor's values are extra arguments
+after its own (§7.25.1). -/
 def runStepD (call : Nat → List Value → Except Failure Value) (program : List RAggregate)
-    (data : List (List DAction)) (store : Store) : Step → Except Failure (Store × Traced)
-  | .create bind aggregate c args => runStep program store (.create bind aggregate c args)
+    (data : List (List DAction)) (cdata : List (List DCreate)) (store : Store) :
+    Step → Except Failure (Store × Traced)
+  | .create bind aggregate c args =>
+    match prepareCreate call ((cdata.getD aggregate []).getD c {}) args with
+    | .error f => .error f
+    | .ok lets => runStep program store (.create bind aggregate c (args ++ lets))
   | .call target aggregate action args =>
     let r := program.getD aggregate {}
     match store.lets.getD target none with
@@ -168,18 +207,20 @@ def runStepD (call : Nat → List Value → Except Failure Value) (program : Lis
         .ok ({ store with lets := store.lets.set target none }, .deleted aggregate a)
 
 def runStepsD (call : Nat → List Value → Except Failure Value) (program : List RAggregate)
-    (data : List (List DAction)) : List Step → Nat → Store → List (Nat × Traced) → Outcome
+    (data : List (List DAction)) (cdata : List (List DCreate)) :
+    List Step → Nat → Store → List (Nat × Traced) → Outcome
   | [], _, store, trace => { trace := trace.reverse, aggregates := store.lets }
   | step :: rest, number, store, trace =>
-    match runStepD call program data store step with
+    match runStepD call program data cdata store step with
     | .error f => { failure := some (number, f), trace := trace.reverse, aggregates := [] }
-    | .ok (next, entry) => runStepsD call program data rest (number + 1) next ((number, entry) :: trace)
+    | .ok (next, entry) =>
+      runStepsD call program data cdata rest (number + 1) next ((number, entry) :: trace)
 
 /-- §12.2 with the functions `fns` of the program: a call from an action's
 expression is one level deep. -/
 def runD (fns : List RFunction) (program : List RAggregate) (data : List (List DAction))
-    (command : Command) : Outcome :=
-  runStepsD (callFn fns (callDepth - 1)) program data command.steps 1
+    (cdata : List (List DCreate)) (command : Command) : Outcome :=
+  runStepsD (callFn fns (callDepth - 1)) program data cdata command.steps 1
     { lets := command.lets.map fun _ => none } []
 
 theorem workAll_plain (call : Nat → List Value → Except Failure Value) (params : List Value)

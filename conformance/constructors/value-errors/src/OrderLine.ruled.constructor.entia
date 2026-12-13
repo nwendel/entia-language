@@ -1,0 +1,11 @@
+constructor OrderLine.ruled(lineId: Identity<OrderLine>, quantity: Int) {
+    requires {
+        positive: quantity > 0
+    }
+
+    return OrderLine {
+        lineId := lineId
+        quantity := quantity
+        status: Open
+    }
+}

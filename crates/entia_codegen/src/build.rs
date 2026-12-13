@@ -1151,13 +1151,15 @@ impl Gen<'_> {
                 out
             };
             let mut creates = Vec::new();
+            // A constructor gives null when a rule is broken or a value
+            // fails (SPEC.md §7.25.1); the failure is in `FAIL`.
             for create in &aggregate.creates {
                 creates.push(self.funcs.len() as u32);
                 let params = params(self, &create.params, false);
                 self.funcs.push(Func {
                     name: format!("{}.{}", aggregate.name, create.name),
                     params,
-                    results: vec![rf(ty)],
+                    results: vec![nullable(rf(ty))],
                     body: None,
                 });
             }
@@ -1168,7 +1170,7 @@ impl Gen<'_> {
                 self.funcs.push(Func {
                     name: format!("{}.{}", aggregate.name, create.name),
                     params,
-                    results: vec![rf(ty)],
+                    results: vec![nullable(rf(ty))],
                     body: None,
                 });
             }
@@ -1220,8 +1222,61 @@ impl Gen<'_> {
     /// `without`: the identity's field, which an `Unidentified<...>`
     /// leaves to a store (SPEC.md §7.34.2); it holds 0 until then.
     fn create(&mut self, a: usize, create: &Create, without: Option<usize>) -> Fb {
+        let program = self.program;
         let shape = self.aggregates[a].clone();
-        let mut f = Fb::new(create.params.len() as u32);
+        let n = create.params.len();
+        let mut f = Fb::new(n as u32);
+        let lets: Vec<u32> = create
+            .data
+            .iter()
+            .flat_map(|d| &d.let_types)
+            .map(|ty| {
+                let rep = self.rep(ty);
+                f.local(rep)
+            })
+            .collect();
+        // Every rule is read, the broken ones are named; then the values
+        // are worked out in order (SPEC.md §7.25.1).
+        if let Some(data) = &create.data {
+            let cx = ActionCx {
+                aggregate: &program.aggregates[a],
+                data: Some(data),
+                lets: lets.clone(),
+                param_base: 0,
+                returns: Returns::Aggregate(shape.ty),
+                target: Target {
+                    shape: shape.clone(),
+                    old: 0,
+                    cur: 0,
+                },
+            };
+            if !create.guards.is_empty() {
+                let broken = self.broken_start(&mut f);
+                for rule in &create.guards {
+                    let e = rule.data.as_ref().expect("a constructor's rule reads data");
+                    self.expr(&mut f, data, &lets, e);
+                    self.data_failed(&mut f, &cx);
+                    f.ops([I::I32Eqz, I::If(BlockType::Empty)]);
+                    self.broken_entry(
+                        &mut f,
+                        broken,
+                        &format!("{{\"rule\":\"{}\"}}", rule.name),
+                        None,
+                    );
+                    f.op(I::End);
+                }
+                self.broken_end(&mut f, &cx, broken);
+            }
+            for (slot, value) in create.lets.iter().enumerate() {
+                self.expr(&mut f, data, &lets, value);
+                let rep = self.rep(&data.let_types[slot]);
+                let held = f.local(rep);
+                f.set(held);
+                self.data_failed(&mut f, &cx);
+                f.get(held);
+                f.set(lets[slot]);
+            }
+        }
         let mut values = create.fields.iter();
         for (k, field) in shape.fields.iter().enumerate() {
             if without == Some(k) {
@@ -1238,14 +1293,18 @@ impl Gen<'_> {
                     };
                     self.wrap(&mut f, inner);
                 }
-                Val::Appended(_) | Val::Removed(_) | Val::Let(_) => {
-                    unreachable!("a `new` action sets whole fields from parameters")
+                Val::Let(k) => f.get(lets[*k]),
+                Val::Appended(_) | Val::Removed(_) => {
+                    unreachable!("a constructor sets whole fields")
                 }
             }
         }
         for (d, start) in create.start.iter().enumerate() {
             for p in &start.fields {
-                f.op(I::LocalGet(*p as u32));
+                match p.checked_sub(n) {
+                    Some(k) => f.get(lets[k]),
+                    None => f.op(I::LocalGet(*p as u32)),
+                }
             }
             f.op(I::StructNew(shape.dim_base[d] + 1 + start.state as u32));
         }
@@ -2649,7 +2708,20 @@ impl Gen<'_> {
                         I::Call(self.creates[aggregate][*create]),
                         I::LocalSet(local),
                     ]);
-                    (format!("{name}.{}", create_.name), false)
+                    let dotted = format!("{name}.{}", create_.name);
+                    // A failed constructor ends the command (SPEC.md
+                    // §7.25.1): nothing is kept.
+                    if create_.data.is_some() {
+                        let failed = format!(
+                            "{{\"command\":\"{}\",\"result\":\"failed\",\"failure\":{{\"step\":{number},\"action\":\"{dotted}\",",
+                            command.name
+                        );
+                        f.ops([I::LocalGet(local), I::RefIsNull]);
+                        f.op(I::If(BlockType::Empty));
+                        self.failed(&mut f, &failed, out, trace);
+                        f.op(I::End);
+                    }
+                    (dotted, false)
                 }
                 Step::Call { action, .. } => {
                     let action_ = &program.aggregates[aggregate].actions[*action];

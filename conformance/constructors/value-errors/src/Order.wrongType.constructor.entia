@@ -1,0 +1,9 @@
+constructor Order.wrongType(key: Identity<Order>, count: Int) {
+    return Order {
+        key := key
+        count := count
+        label := count + 1
+        lines := []
+        status: Open
+    }
+}
