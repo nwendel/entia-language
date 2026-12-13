@@ -1,0 +1,12 @@
+function grow(amount: Int): Int {
+    requires {
+        positive: amount > 0
+    }
+
+    ensures {
+        bigger: result > amount
+        aboveOne: result > 1
+    }
+
+    return amount + 1
+}

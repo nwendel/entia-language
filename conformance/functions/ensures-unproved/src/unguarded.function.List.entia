@@ -1,0 +1,4 @@
+function unguarded(lines: List<Line>): Int {
+    let line := lines |> first(lambda line => line.price > 4)
+    return line.price
+}

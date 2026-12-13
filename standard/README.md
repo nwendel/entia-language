@@ -34,7 +34,7 @@ What is here:
   other list functions are to be written with, in Entia;
 - the list functions `where`, `select`, `any`, `all`, `sum`, `min`,
   `max`, `minOrNone`, `maxOrNone`, `orderBy`, `contains`, `count` with a
-  test and `firstOrNone` (SPEC.md §7.41), written in Entia with those three and a
+  test, `firstOrNone` and `first` (SPEC.md §7.41, §7.43.6), written in Entia with those three and a
   parameter that takes a function: a program has them as if they were
   its own files;
 - the value `TrimmedNotEmptyString`, a `String` with at least one
@@ -47,7 +47,10 @@ What is here:
 
 Intrinsic for now: `length` and `trim` are `intrinsic` only because a
 text cannot yet be cut or indexed in Entia. Once it can, they are to be
-rewritten here in Entia, and the intrinsic core gets smaller.
+rewritten here in Entia, and the intrinsic core gets smaller. Every
+intrinsic is to be reviewed when the language is more complete (Niklas,
+2026-12-13): a new one is a last resort. `any` and `all` are not
+intrinsic: the proofs read their loops (SPEC.md §7.43.5).
 
 The compiler has a test that these files and what it provides are the
 same, in both directions, and that the body of `<>` is what it makes of

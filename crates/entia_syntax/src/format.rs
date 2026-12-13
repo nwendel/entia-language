@@ -591,6 +591,7 @@ fn is_multi_line(kind: SyntaxKind) -> bool {
             | SyntaxKind::StateDim
             | SyntaxKind::StateCase
             | SyntaxKind::Requires
+            | SyntaxKind::Ensures
             | SyntaxKind::FunctionFor
             | SyntaxKind::ForEach
             | SyntaxKind::IfMember
@@ -728,7 +729,7 @@ fn members(
         }
         after_block = matches!(
             kind,
-            SyntaxKind::Requires | SyntaxKind::Uses | SyntaxKind::Supports
+            SyntaxKind::Requires | SyntaxKind::Ensures | SyntaxKind::Uses | SyntaxKind::Supports
         );
         previous_group = Some(g);
         member(out, item, indent);
@@ -1361,6 +1362,11 @@ value Money {
             expected
         );
         let function = "function f(a: Int): Int {\n    requires {\n        low: a > 0\n        high: a < 9\n    }\n\n    return a\n}\n";
+        // `ensures` is laid out as `requires` is (SPEC.md §7.43.1).
+        assert_eq!(
+            fmt("function f(a:Int):Int{requires{low:a>0},ensures{same:result=a},return a}"),
+            "function f(a: Int): Int {\n    requires {\n        low: a > 0\n    }\n\n    ensures {\n        same: result = a\n    }\n\n    return a\n}\n"
+        );
         assert_eq!(
             fmt("function f(a:Int):Int{requires{low:a>0,high:a<9},return a}"),
             function

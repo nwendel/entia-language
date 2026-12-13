@@ -1,7 +1,15 @@
 /// The items of a list for which `keep` gives true, in the order they have.
 function where<Item: Type>(items: List<Item>, keep: function(Item): Bool): List<Item> {
+    ensures {
+        notLonger: count(result) <= count(items)
+    }
+
     var kept: List<Item> := []
     for each position in 1 to count(items) {
+        invariants {
+            notLonger: count(kept) <= position
+        }
+
         let item := items |> at(position)
         if keep(item) {
             kept := kept |> append(item)

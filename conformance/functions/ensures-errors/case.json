@@ -1,0 +1,18 @@
+{
+  "milestone": "Y1",
+  "spec": [
+    "7.43.1",
+    "7.43.2"
+  ],
+  "description": "`ensures` comes once, after `requires` and before the statements; its rules are named `Bool` expressions; `result` is a name only there, and not a parameter's; a function does not call itself in its `ensures`.",
+  "verdict": "rejected",
+  "diagnostics": [
+    { "code": "E0248", "file": "again.function.Int.entia", "line": 1, "column": 10 },
+    { "code": "E0216", "file": "doubled.function.Int.entia", "line": 4, "column": 9 },
+    { "code": "E0100", "file": "early.function.Int.entia", "line": 6, "column": 5 },
+    { "code": "E0100", "file": "late.function.Int.entia", "line": 3, "column": 5 },
+    { "code": "E0221", "file": "named.function.Int.entia", "line": 1, "column": 16 },
+    { "code": "E0226", "file": "number.function.Int.entia", "line": 3, "column": 15 },
+    { "code": "E0240", "file": "outside.function.Int.entia", "line": 2, "column": 12 }
+  ]
+}

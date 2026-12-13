@@ -1111,8 +1111,8 @@ Niklas as a question):
   called. Facts: parameters are valid, the own `requires`, the left side
   of `and` / `or` / `implies` (so `a.currency = b.currency and add(a,
   b)...` is the way to guard a call until there is an `if` expression),
-  and called functions are read through their bodies, so no `ensures` is
-  needed. Numbers are proved as unbounded; an overflow stops the run and
+  and called functions are read through their bodies (since Y1 a
+  function may also state promises in `ensures`, SPEC §7.43). Numbers are proved as unbounded; an overflow stops the run and
   builds nothing. Lists are opaque to the prover. Z3 is linked in
   (`crates/entia_prove`, the `z3` crate with its bundled build); the
   obligations go to it as SMT-LIB text. The CLI has a `prover` cargo
@@ -2223,9 +2223,8 @@ type parameters, lists and function parameters, and may share the name
 with a function of `standard`; the arguments say which is meant (SPEC
 §7.24.5: one without type parameters wins, else the one with; only the
 same name with the same parameter types is refused). `standard` got
-`count(items, test)`. Left for later: `first(items, test)` (the
-function must be shown to always find an item; needs `ensures` or more
-knowledge in the proofs, Niklas to decide).
+`count(items, test)`. `first(items, test)` came with `ensures` (Y1,
+below).
 
 L4 (Niklas 2026-12-12: "couldn't sum work on a shape that supports +
 operator", "and similar"; zero "looks more like a constant" led to
@@ -2235,9 +2234,8 @@ constant `zero`), `min`/`max`/`minOrNone`/`maxOrNone`/`orderBy` for
 the types it would serve (a Money whose `+` requires one currency) fit
 no shape anyway, because an operator with `requires` fits none; that
 is the open point (shapes that state rules, or `ensures`). `min` and
-`max` require a list that is not empty; the proofs do not know that
-`select` keeps the count, so after a chain one writes `if count(x) >=
-1` (another case for `ensures`).
+`max` require a list that is not empty; since Y1 `select` promises
+that it keeps the count and `where` that it does not grow it.
 
 Open, Niklas has not decided: the
 types: `Collection<Item>` as the shape that `List`, `Set` and
@@ -2252,6 +2250,57 @@ Set keeps the order things were put in but has no positions; owned
 entities stay in `List`; the checker of states and the proofs must know
 what `all` / `any` / `count` mean, which is to be proved equal to the
 `standard` text in Lean (the other thread's proposal), not only tested.
+
+### `ensures`: what a function promises (decided and built 2026-12-13, Y1; SPEC §7.43)
+
+Niklas, 2026-12-13, on `first(items, test)` needing a proof that there is
+such an item: "lets do ensures then", over the proofs knowing `any` by
+its name (his rule against compiler magic). A function states what is
+true of its result in an `ensures { name: expression }` block after
+`requires`; `result` names the result. Each promise is proved once
+against the body; callers rely on it where their arguments keep
+`requires`. Nothing runs.
+
+How "some item passes" is written was discussed at length and the
+outcome matters more than the path. Rejected by Niklas: a function
+`exists(from, to, test)` added only to write promises ("sounds weird"),
+and an `exists item in items where ...` expression ("too much new
+syntax"; he first liked it as "a keyword for sets"). For a moment `any`
+was to become `intrinsic`. What was built instead needs neither: the
+proofs read a loop that assigns no `var` declared before it exactly
+("it returns exactly when some round does"), and the items of a list as
+values of their positions. `any` stays plain Entia, and its loop means
+"there is a position whose item passes" to the proofs. Nothing is known
+by name. Niklas: "perfect"; "i love this about making the prover better
+and better", "and that always wins over complicating the language".
+
+Standing rules from this discussion (Niklas, 2026-12-13):
+
+- Making the proofs stronger always wins over adding to the language (a
+  keyword, a function, an intrinsic).
+- "I don't want a big intr surface in the language"; "we are often
+  taking the easy way out with making stuff intri". A new `intrinsic` is
+  a last resort and is flagged to him. Planned: a review of all
+  intrinsics when the language is more complete, reducing them step by
+  step.
+- Before design options about proofs are put to him, the prover and the
+  checker are read first: "proven at build time" is one of the selling
+  points, and options from first principles wasted his time here.
+
+As built: `first(items, test)` in `standard` (`requires found: items |>
+any(test)`, `ensures passes: test(result)`); `where` promises its list is
+not longer and `select` that it has as many items, so `min()` after
+`select` is proved. My choices, not Niklas's: promises are added to
+reading the body, not instead of it; a promise holds at a call only
+under the callee's `requires`; a function does not call itself in its
+`ensures`; `result` cannot be a parameter's name there; `ensures` is a
+reserved word. Wart to raise with him: a function must end with a
+`return`, so `first` ends with a `return items |> at(1)` that is never
+reached (a body that may end where the proofs show it cannot be reached
+would remove it; needs the run form and Lean). Open: promises about each
+item of what `where` / `select` give (lists that `append` gave are
+counts only), promises on actions and commands, counterexamples that
+show items.
 
 ### Constants (decided and built 2026-12-12, N1; SPEC §7.42)
 

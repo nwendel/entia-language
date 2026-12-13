@@ -1,0 +1,7 @@
+function number(amount: Int): Int {
+    ensures {
+        more: result + 1
+    }
+
+    return amount
+}

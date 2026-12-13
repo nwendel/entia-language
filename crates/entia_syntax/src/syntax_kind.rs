@@ -160,6 +160,9 @@ pub enum SyntaxKind {
     Requires,
     /// `name: expression` in a `requires` block.
     RequiresRule,
+    /// `ensures { rules }` in a function body, after `requires` (SPEC.md
+    /// §7.43.1): its rules are `RequiresRule` nodes.
+    Ensures,
     /// `invariants { name: expression }`: its members are `Invariant`
     /// or `ValueInvariant` nodes (SPEC.md §7.8, §7.19.1, §7.19.7).
     Invariants,
@@ -270,7 +273,7 @@ pub enum SyntaxKind {
     Error,
 }
 
-const ALL: [SyntaxKind; 150] = {
+const ALL: [SyntaxKind; 151] = {
     use SyntaxKind::*;
     [
         Whitespace,
@@ -373,6 +376,7 @@ const ALL: [SyntaxKind; 150] = {
         ValueCondition,
         Requires,
         RequiresRule,
+        Ensures,
         Invariants,
         FunctionVar,
         FunctionAssign,

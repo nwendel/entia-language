@@ -1,0 +1,11 @@
+function early(amount: Int): Int {
+    ensures {
+        more: result > amount
+    }
+
+    requires {
+        positive: amount > 0
+    }
+
+    return amount + 1
+}

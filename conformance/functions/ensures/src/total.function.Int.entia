@@ -1,0 +1,14 @@
+function total(upTo: Int): Int {
+    requires {
+        notNegative: upTo >= 0
+    }
+
+    ensures {
+        atLeast: result >= upTo
+    }
+
+    if upTo = 0 {
+        return 0
+    }
+    return upTo + total(upTo - 1)
+}

@@ -170,6 +170,7 @@ impl<'a> Checker<'a> {
             result: Some(Ty::Bool),
             lets: let_types.clone(),
             sites: std::mem::take(&mut self.refine_sites),
+            ensures: Vec::new(),
         };
         let requires = rules
             .into_iter()

@@ -36,7 +36,9 @@ compiler reads its types, operators and functions from `standard`
 (§7.21.4), **X12** shapes that ask for operators and functions, shapes as
 limits of type parameters, `Ordered`, and functions that share a name
 (§7.24), **B1** deployables: what `entia build` produces and where it
-starts (§13).
+starts (§13), **Y1** `ensures`: what a function promises of its result,
+with loops that search and the items of lists read exactly by the proofs
+(§7.43).
 
 Naming (Niklas, 2026-11-30): an **aggregate** is the unit that is loaded,
 saved and checked as a whole; it has its own file, its actions and its
@@ -238,7 +240,7 @@ member.
 
 2.4 **Keywords** (reserved, cannot be used as identifiers):
 `value entity aggregate action function command state invariants
-when is not and or implies let true false import deployable` and, reserved for later
+when is not and or implies let true false import deployable ensures` and, reserved for later
 concepts and clauses: `query job event screen component permission in rule
 scope audit requires match return using may`. `where` is not reserved
 (L2): it is a word only after the list of a `for each` in an action
@@ -392,11 +394,11 @@ literal       = Integer | Decimal | String | "true" | "false"
               | UpperName "." lowerName args ;    (* an entity's constructor, D1 *)
 
 function_decl = "function" lowerName [ type_parameters ] params ":" type
-                "{" [ requires NL ] block "}" ;
+                "{" [ requires NL ] [ ensures NL ] block "}" ;
 type_parameters = "<" type_parameter { "," type_parameter } ">" ;         (* X8, §7.22.1 *)
 type_parameter  = UpperName ":" UpperName ;
 operator_decl = "operator" String params ":" type            (* X6, §7.20.2 *)
-                "{" [ requires NL ] block "}" ;
+                "{" [ requires NL ] [ ensures NL ] block "}" ;
 block         = { statement NL } ;                          (* X4, §7.17.2 *)
 statement     = let | "return" expression | if
               | "var" lowerName { "," lowerName } ":=" expression { "," expression }   (* X5 *)
@@ -409,6 +411,7 @@ statement     = let | "return" expression | if
 if            = "if" expression "{" block "}"
                 [ "else" ( if | "{" block "}" ) ] ;
 requires      = "requires" "{" rule NL { rule NL } "}" ;   (* X3, §7.19.2 *)
+ensures       = "ensures" "{" rule NL { rule NL } "}" ;    (* Y1, §7.43.1 *)
 rule          = lowerName ":" expression ;
 let           = "let" lowerName ":=" expression ;
 (* in a function also: "let" lowerName { "," lowerName } ":=" expression { "," expression } *)
@@ -2272,7 +2275,8 @@ the `var`s the body assigns are otherwise unknown valid values; when
 the program runs.
 
 A loop with a `return` in its body may return some valid value of the
-result type; nothing else is known of it. An obligation that is not
+result type; nothing else is known of it, unless the loop assigns no
+`var` declared before it: such a loop is read exactly (Y1, §7.43.5). An obligation that is not
 proved and that arose after such unknown values came into play is
 `E0311`, never `E0310` (the after-a-round obligation always). A loop
 always ends: `last` is evaluated once.
@@ -4728,9 +4732,10 @@ option is wrapped). `items` is not changed (§7.17: values do not change).
 7.40.4 **Proofs.** Of a list written in the function, `[a, b]`, the
 proofs know the items; of any other list they know its count only: a
 number of its own that is at least 0, the same each time the list is
-read, and one more after `append`. An item read from such a list is a
-value about which only its type is known (`E0311` rather than `E0310`
-where a proof needs more). A counterexample shows the count of a list
+read, and one more after `append`. An item read from a list that
+`append` gave is a value about which only its type is known (`E0311`
+rather than `E0310` where a proof needs more); of any other such list
+the item at a position is the same each time it is read (Y1, §7.43.5). A counterexample shows the count of a list
 parameter as `count(name)`.
 
 7.40.5 **Run form.** `listCount`, `listAt { element, of, position }`
@@ -4769,6 +4774,11 @@ a parameter that takes a function is the word `function`).
 lines |> where(lambda line => line.quantity > 0) |> sum(lambda line => line.price)
 ```
 
+`first(items, test)` (Y1) is the first item for which `test` gives true,
+for a list in which `any` finds one (§7.43.6). `where` promises that its
+list is not longer than `items`, and `select` that its list has as many
+items (§7.43.6).
+
 7.41.1 **As the program's own.** Each of these is a file of the
 standard library with a body, and a program has it as if one of its own
 files declared it (as the values of §7.21.5): it is checked, proved and
@@ -4781,8 +4791,7 @@ own `sum(a: Money, b: Money)` beside the `sum` of a list.
 type parameter hides a type of the program that has its name: a program
 may declare an `Item` or a `Result` of its own.
 
-7.41.3 **Not yet.** `first` with a test (it needs a way to prove that
-there is such an item); a type whose `+` or `<` has a `requires` fits
+7.41.3 **Not yet.** A type whose `+` or `<` has a `requires` fits
 no shape (§7.24.2), so it has none of the functions of §7.41.4.
 
 7.41.4 **Written once for a shape (L4).** Niklas, 2026-12-12: "couldn't
@@ -4926,6 +4935,123 @@ in Entia; a program has the constants as if its own files declared them
 parameters (`List<Int>.empty`); constants on a type of a type parameter's
 shape other than the one it limits.
 
+7.43 **`ensures`: what a function promises of its result (decided
+2026-12-13, Y1).** Niklas, 2026-12-13: "lets do ensures then", over the
+proofs knowing `any` by its name; "making the prover better ... always
+wins over complicating the language". A function may state what is true
+of its result. It is proved once, against the body, and holds wherever
+the function is called. Nothing of it runs.
+
+```
+function first<Item: Type>(items: List<Item>, test: function(Item): Bool): Item {
+    requires {
+        found: items |> any(test)
+    }
+
+    ensures {
+        passes: test(result)
+    }
+
+    for each position in 1 to count(items) {
+        let item := items |> at(position)
+        if test(item) {
+            return item
+        }
+    }
+    // Never reached: `found` says that some item passes, so the loop returned it.
+    return items |> at(1)
+}
+```
+
+7.43.1 **The block.** `ensures { name: expression }` is a member of a
+function or an operator, written as `requires` is (§7.19.2): one named
+**promise** per line. A function has at most one `ensures` block; it
+comes after the `requires` block, if there is one, and before the
+statements (`E0100` otherwise; an intrinsic has none, and a command has
+none: `E0100`). A blank line follows it (§8.2). `ensures` is a reserved
+word (§2.4). Names are unique within the block (`E0216`).
+
+7.43.2 **The expressions.** Each has type `Bool` (`E0226`) and reads the
+parameters and `result`, the value the function returns, with the type
+after the `:` of the header. `result` is a name only in `ensures`
+(`E0240` elsewhere); a function with an `ensures` block has no parameter
+named `result` (`E0221`, at the parameter). A promise does not read the
+lets of the body. It may call functions, the parameters that take a
+function included; what a call there `requires` is proved from the
+function's own `requires`. A function does not call itself in its
+`ensures`, and the calls in `ensures` count for the cycles of §7.17.4
+and §7.20.5 (`E0248`).
+
+7.43.3 **Proved against the body.** Each promise gives one obligation,
+at its name: it holds of what the body returns, on every path, for all
+parameters that are valid and keep `requires`. One that can be false is
+`E0310` (kind `ensures` in `rule`, §10.1), with an example where the
+proofs have one; one that is not proved is `E0311`. A promise about a
+`var` that a loop assigns needs an invariant of that loop (§7.19.7).
+
+7.43.4 **Relied on at a call.** Where a function with promises is
+called, and the arguments keep its `requires`, its promises hold of the
+call's result: they are facts for everything proved after. This is in
+addition to the body being read (§7.19.3): where the body tells less
+(after a loop that assigns a `var`, or in a call of a function to
+itself, §7.19.6), the promises are what is known. A call whose
+`requires` is not proved is an error of its own; nothing is then known
+from its promises. In a call to itself a function relies on its own
+promises: that is sound because the function ends (§7.19.6).
+
+7.43.5 **What the proofs read exactly (Y1).** Two readings of §7.19.7
+and §7.40.4 are exact since Y1; they are general, and know no function
+by its name.
+
+- *The items of a list.* Of a list of which only the count is known (a
+  parameter, an answer of a store), the item at a position is a value of
+  its own for each position, the same each time it is read, and valid
+  for the positions from 1 to the count. (A list that `append` gave is
+  as before: its count only.)
+- *A loop that searches.* A `for each name in first to last` loop whose
+  body assigns no `var` declared before the loop does the same in a
+  round whatever the rounds before did. It is read as: the loop returns
+  exactly when there is a number from `first` to `last` for which the
+  body returns, and it returns what the body returns for the least such
+  number; after the loop, the body returned for no number from `first`
+  to `last`. Where the body needs a value about which nothing is known,
+  the loop is read as in §7.19.7.
+
+So `any` (§7.41), written in Entia as a loop that returns `true` at the
+first item that passes, means to the proofs "there is a position from 1
+to the count whose item passes", and `all` "there is none whose item
+does not". That is why `first` above is proved: `found` says there is
+such a position, so the loop returns, and the last line is not reached
+(its `at(1)` is proved from the same fact). The proofs are Z3's, with
+quantifiers; one that Z3 does not finish is `E0311`.
+
+7.43.6 **In the standard library.** `first(items, test)` as above,
+imported as `function first(List, function)`. A caller proves `found`
+by testing `any` with the same test first, or by its own `requires`:
+
+```
+if lines |> any(lambda line => line.price > 4) {
+    let line := lines |> first(lambda line => line.price > 4)
+}
+```
+
+`where` promises `notLonger: count(result) <= count(items)` and `select`
+promises `sameCount: count(result) = count(items)`, each kept by an
+invariant of its loop; so `lines |> select(lambda line => line.price) |>
+min()` is proved for a list with an item.
+
+7.43.7 **Run form, Lean.** `ensures` is not in the run form (§11.3) and
+nothing is evaluated for it. **[Lean: nothing to state; that the proofs
+are sound is the open obligation of §7.19.4, which now covers the two
+readings of §7.43.5.]**
+
+7.43.8 **Not yet.** Promises on actions, constructors and commands;
+`ensures` on an intrinsic; a promise about each item of the result of
+`where` or `select` (the items of a list that `append` gave are not
+known); `orderBy` promises nothing yet; a body may not end without a
+`return`, so a place that is never reached still returns something
+(`first`). A counterexample shows the count of a list, not its items.
+
 ## 8. Formatting
 
 8.1 `entia format [<path>...]` rewrites each `.entia` file (directories are
@@ -4971,7 +5097,8 @@ errors.
   it). A header (with its parameters and result type) is one
   line ending with `{`, under the same width rule. A `requires` block is a multi-line construct
   (`requires {`, one rule `name: expression` per line, `}`) and one
-  blank line follows it. An `if` and a `for each` in a function are
+  blank line follows it; an `ensures` block (§7.43.1) is laid out the
+  same. An `if` and a `for each` in a function are
   multi-line constructs like those of an action; the `invariants` block
   of a loop comes first in its block and one blank line follows it. The
   `invariants` block of a value comes after the fields, with one blank
@@ -5130,7 +5257,8 @@ declared by reserved concepts are not reported as unknown when used.
 - `rule` is present on `E0310` and `E0311` (§7.19.3): `{ "kind", "name",
   "of" }`, where `kind` is `"invariant"` (`of` is the value) or
   `"requires"` (`of` is the function called) or `"loop-invariant"` (`of` is
-  the function that holds the loop). `example` is present on an
+  the function that holds the loop) or `"ensures"` (`of` is the function
+  that promises, §7.43.3). `example` is present on an
   `E0310` whose rule fails only for some inputs: a list of `{ "name",
   "value" }`, the inputs that break the rule in the order of `found`,
   each `value` a string in Entia notation (`"0.0"`, `"\"SEK\""`,

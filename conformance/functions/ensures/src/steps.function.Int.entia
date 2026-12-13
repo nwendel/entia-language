@@ -1,0 +1,19 @@
+function steps(rounds: Int): Int {
+    requires {
+        notNegative: rounds >= 0
+    }
+
+    ensures {
+        counted: result = rounds
+    }
+
+    var done := 0
+    for each round in 1 to rounds {
+        invariants {
+            counted: done = round
+        }
+
+        done := done + 1
+    }
+    return done
+}

@@ -1,0 +1,3 @@
+function firstLine(): Identity<OrderLine> {
+    return "L1"
+}

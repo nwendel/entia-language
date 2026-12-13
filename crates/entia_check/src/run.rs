@@ -636,6 +636,16 @@ pub struct Requires {
     pub expr: Expr,
 }
 
+/// `name: expression` of `ensures` (SPEC.md §7.43): `Param k` with `k` the
+/// number of parameters is the result.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Ensures {
+    pub name: String,
+    pub expr: Expr,
+    /// Its place among the function's sites: the name.
+    pub site: usize,
+}
+
 /// `invariant name { expression }` of a loop (SPEC.md §7.19.7).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct LoopInvariant {
@@ -834,6 +844,9 @@ pub struct Refined {
     /// The `At` places, by site, where an expression becomes a refinement:
     /// the index of that refinement (SPEC.md §7.23.3).
     pub sites: Vec<(usize, usize)>,
+    /// What the function promises of its result (SPEC.md §7.43): only the
+    /// proofs read it; nothing runs.
+    pub ensures: Vec<Ensures>,
 }
 
 /// An invariant of a value (SPEC.md §7.19.1): `Param k` in `expr` is the

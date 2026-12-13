@@ -1,0 +1,7 @@
+function kept(lines: List<Line>): Int {
+    ensures {
+        notMore: result <= count(lines)
+    }
+
+    return count(lines |> where(lambda line => line.price > 4))
+}

@@ -1,0 +1,18 @@
+{
+  "milestone": "Y1",
+  "spec": [
+    "7.43.3",
+    "7.43.4",
+    "7.43.5"
+  ],
+  "description": "A promise that the body does not keep is an error with an example; one that a loop without invariants hides is not proved; `first` needs `any` of the same test; a promise of a call whose `requires` is broken proves nothing.",
+  "verdict": "rejected",
+  "diagnostics": [
+    { "code": "E0311", "file": "counted.function.Int.entia", "line": 3, "column": 9 },
+    { "code": "E0310", "file": "leans.function.Int.entia", "line": 3, "column": 9 },
+    { "code": "E0310", "file": "leans.function.Int.entia", "line": 6, "column": 12 },
+    { "code": "E0310", "file": "other.function.List.entia", "line": 3, "column": 30 },
+    { "code": "E0310", "file": "unguarded.function.List.entia", "line": 2, "column": 26 },
+    { "code": "E0310", "file": "wrong.function.Int.entia", "line": 3, "column": 9 }
+  ]
+}

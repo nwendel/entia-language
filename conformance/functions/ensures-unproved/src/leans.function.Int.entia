@@ -1,0 +1,7 @@
+function leans(amount: Int): Int {
+    ensures {
+        aboveOne: result > 1
+    }
+
+    return grow(amount)
+}

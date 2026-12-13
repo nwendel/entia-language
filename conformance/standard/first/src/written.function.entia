@@ -1,0 +1,4 @@
+function written(): String {
+    let line := lines() |> first(lambda line => line.quantity > 3)
+    return line.sku
+}

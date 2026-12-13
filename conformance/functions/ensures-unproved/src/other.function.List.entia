@@ -1,0 +1,7 @@
+function other(lines: List<Line>): Int {
+    if lines |> any(lambda line => line.price > 4) {
+        let line := lines |> first(lambda line => line.price > 5)
+        return line.price
+    }
+    return 0
+}

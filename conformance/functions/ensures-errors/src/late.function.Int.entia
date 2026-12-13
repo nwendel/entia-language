@@ -1,0 +1,8 @@
+function late(amount: Int): Int {
+    let next := amount + 1
+    ensures {
+        more: result > amount
+    }
+
+    return next
+}

@@ -1,0 +1,7 @@
+function named(result: Int): Int {
+    ensures {
+        bigger: result > 0
+    }
+
+    return result
+}

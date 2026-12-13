@@ -423,6 +423,9 @@ impl Typed {
 }
 
 /// The names an expression of one function can use.
+/// What `ensures` calls the result of its function (SPEC.md §7.43.2).
+const RESULT: &str = "result";
+
 #[derive(Clone)]
 struct Scope<'s> {
     path: &'s str,
@@ -2445,6 +2448,7 @@ impl<'a> Checker<'a> {
                                 result: Some(result.clone()),
                                 lets: Vec::new(),
                                 sites: refine_sites,
+                                ensures: Vec::new(),
                             },
                         };
                         self.instances.push(Instance {
@@ -2830,6 +2834,9 @@ impl<'a> Checker<'a> {
             for rule in &function.requires {
                 typed_calls(&rule.expr, &mut in_requires);
             }
+            for rule in &function.refined.ensures {
+                typed_calls(&rule.expr, &mut in_requires);
+            }
             let mut targets = Vec::new();
             typed_block_calls(&function.body, &mut targets);
             // A function or an operator may use itself in its body
@@ -2881,7 +2888,8 @@ impl<'a> Checker<'a> {
                 )
             } else if members.len() == 1 {
                 format!(
-                    "{} uses itself in its `requires`; it may use itself only in its body",
+                    "{} uses itself in its `requires` or `ensures`; it may use itself only in \
+                     its body",
                     names[0]
                 )
             } else {
@@ -2916,7 +2924,7 @@ impl<'a> Checker<'a> {
                 let mut names = Vec::new();
                 let mut exprs = Vec::new();
                 Statement::exprs(&function.body, &mut exprs);
-                for (_, rule) in &function.requires {
+                for (_, rule) in function.requires.iter().chain(&function.ensures) {
                     calls(rule, &mut names);
                 }
                 let in_requires = names.contains(&function.name.text);
@@ -2971,8 +2979,8 @@ impl<'a> Checker<'a> {
                 )
             } else if members.len() == 1 {
                 format!(
-                    "the function {} calls itself in its `requires`; it may call itself \
-                     only in its body",
+                    "the function {} calls itself in its `requires` or `ensures`; it may call \
+                     itself only in its body",
                     names[0]
                 )
             } else {
@@ -3077,6 +3085,41 @@ impl<'a> Checker<'a> {
             let typed = self.expr(cx, &scope, e, Expect::Type(&Ty::Bool));
             requires.push((name.text.clone(), typed.expr));
         }
+        // `ensures` reads the parameters and the result, which it calls
+        // `result`: the parameter after the last (SPEC.md §7.43.2).
+        let mut ensures = Vec::new();
+        if let Some((first_rule, _)) = function.ensures.first() {
+            if let Some(taken) = function.params.iter().find(|p| p.name.text == RESULT) {
+                self.report(
+                    Diagnostic::new(
+                        Code::DuplicateParameter,
+                        path,
+                        taken.name.span,
+                        "in `ensures` the name `result` is what the function gives back; a \
+                         function with an `ensures` block cannot have a parameter of that name",
+                    )
+                    .with_related(path, first_rule.span, "the `ensures` block"),
+                );
+            }
+            scope.params.push((RESULT, result.clone()));
+            let mut named: HashMap<&str, Span> = HashMap::new();
+            for (name, e) in &function.ensures {
+                if let Some(span) = named.get(name.text.as_str()) {
+                    self.duplicate(Code::DuplicateInvariant, path, name, *span, "rule");
+                } else {
+                    named.insert(&name.text, name.span);
+                }
+                let typed = self.expr(cx, &scope, e, Expect::Type(&Ty::Bool));
+                self.sites.push(name.span);
+                let site = self.sites.len() - 1;
+                ensures.push(typed.expr.map(|expr| crate::run::Ensures {
+                    name: name.text.clone(),
+                    expr,
+                    site,
+                }));
+            }
+            scope.params.pop();
+        }
         let mut first: HashMap<&str, Span> = function
             .params
             .iter()
@@ -3105,6 +3148,7 @@ impl<'a> Checker<'a> {
             result: result.clone(),
             lets: let_types.clone(),
             sites: std::mem::take(&mut self.refine_sites),
+            ensures: ensures.into_iter().collect::<Option<Vec<_>>>()?,
         };
         Some(RunFunction {
             name: function.name.text.clone(),
@@ -3349,6 +3393,7 @@ impl<'a> Checker<'a> {
             result: None,
             lets: let_types.clone(),
             sites: std::mem::take(&mut self.refine_sites),
+            ensures: Vec::new(),
         };
         Some(RunFunction {
             name: command.name.text.clone(),

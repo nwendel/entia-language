@@ -1,3 +1,3 @@
 function isFirst(line: Identity<OrderLine>): Bool {
-    return line = first()
+    return line = firstLine()
 }

@@ -26,7 +26,7 @@ macro_rules! file {
 
 /// Every file of the standard library, in path order: its path and its
 /// text.
-pub const FILES: [(&str, &str); 81] = [
+pub const FILES: [(&str, &str); 82] = [
     file!("Addable.shape.entia"),
     file!("Bool.value.entia"),
     file!("Console.ask.operation.entia"),
@@ -76,6 +76,7 @@ pub const FILES: [(&str, &str); 81] = [
     file!("count.function.List.entia"),
     file!("count.function.List.function.entia"),
     file!("equal.operator.Item.Item.entia"),
+    file!("first.function.List.function.entia"),
     file!("firstOrNone.function.List.function.entia"),
     file!("greaterThan.operator.Decimal.Decimal.entia"),
     file!("greaterThan.operator.Int.Int.entia"),

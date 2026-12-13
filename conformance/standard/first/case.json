@@ -1,0 +1,16 @@
+{
+  "milestone": "Y1",
+  "spec": [
+    "7.43",
+    "7.41"
+  ],
+  "description": "`first(items, test)` of the standard library requires that `any` finds an item and promises that the item passes the test; `where` and `select` promise what is known of their count, so `min` after `select` is proved.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    { "command": "dear", "trace": false, "output": { "function": "dear", "result": "ok", "value": 5 } },
+    { "command": "written", "trace": false, "output": { "function": "written", "result": "ok", "value": "plum" } },
+    { "command": "cheap", "trace": false, "output": { "function": "cheap", "result": "ok", "value": 1 } },
+    { "command": "many", "trace": false, "output": { "function": "many", "result": "ok", "value": 1 } }
+  ]
+}

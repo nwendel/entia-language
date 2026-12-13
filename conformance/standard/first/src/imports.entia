@@ -1,0 +1,14 @@
+import standard {
+    type List
+    value Int
+    value String
+    function any(List, function)
+    function count(List)
+    function first(List, function)
+    function min(List)
+    function select(List, function)
+    function where(List, function)
+    operator "<="(Int, Int)
+    operator ">"(Int, Int)
+    operator ">="(Int, Int)
+}

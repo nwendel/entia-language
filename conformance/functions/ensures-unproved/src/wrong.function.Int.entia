@@ -1,0 +1,7 @@
+function wrong(amount: Int): Int {
+    ensures {
+        bigger: result > amount
+    }
+
+    return amount
+}

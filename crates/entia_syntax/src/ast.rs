@@ -1276,6 +1276,8 @@ pub struct Function {
     pub result: TypeRef,
     /// The `requires name: expression` lines (SPEC.md §7.19.2).
     pub requires: Vec<(Name, ValueExpr)>,
+    /// The `name: expression` lines of `ensures` (SPEC.md §7.43.1).
+    pub ensures: Vec<(Name, ValueExpr)>,
     /// Lets and `if`s, ending with a `return`.
     pub body: Vec<Statement>,
     /// A member had a syntax error and was dropped, or the body is not
@@ -1464,6 +1466,7 @@ pub fn lower_named(root: &SyntaxNode, text: &str, stem: &str, shared: &[String])
                     params: Vec::new(),
                     result: c.ty.clone(),
                     requires: Vec::new(),
+                    ensures: Vec::new(),
                     body: vec![Statement::Return(c.value.clone())],
                     has_broken_members: false,
                 });
@@ -1973,6 +1976,7 @@ impl Lower<'_> {
             params,
             result,
             requires: Vec::new(),
+            ensures: Vec::new(),
             body: Vec::new(),
             has_broken_members: false,
         };
@@ -2092,7 +2096,7 @@ impl Lower<'_> {
     fn function_members(&self, node: &SyntaxNode, mut function: Function) -> Option<Function> {
         for child in node.children() {
             match child.kind() {
-                SyntaxKind::Requires => {
+                SyntaxKind::Requires | SyntaxKind::Ensures => {
                     for rule in child.children() {
                         let name = self.name(&rule, SyntaxKind::LowerName);
                         let value = rule.children().next().and_then(|n| self.value_expr(&n));
@@ -2100,7 +2104,10 @@ impl Lower<'_> {
                             (SyntaxKind::RequiresRule, Some(name), Some(value))
                                 if function.body.is_empty() =>
                             {
-                                function.requires.push((name, value))
+                                match child.kind() {
+                                    SyntaxKind::Requires => function.requires.push((name, value)),
+                                    _ => function.ensures.push((name, value)),
+                                }
                             }
                             _ => function.has_broken_members = true,
                         }

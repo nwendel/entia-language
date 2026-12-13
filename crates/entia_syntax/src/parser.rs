@@ -1638,6 +1638,10 @@ impl Parser<'_> {
             if self.peek_kind() == Some(TokenKind::Keyword(Keyword::Requires)) {
                 self.member(function_requires);
             }
+            // Then an optional `ensures` block (SPEC.md §7.43.1).
+            if !intrinsic && self.peek_kind() == Some(TokenKind::Keyword(Keyword::Ensures)) {
+                self.member(function_ensures);
+            }
             self.block_broken = failed;
             if intrinsic {
                 // The compiler provides the body (SPEC.md §7.21.2).
@@ -2702,6 +2706,13 @@ fn function_requires(p: &mut Parser<'_>) -> SyntaxKind {
     SyntaxKind::Requires
 }
 
+/// `ensures { name: expression }` (SPEC.md §7.43.1): written as `requires`
+/// is.
+fn function_ensures(p: &mut Parser<'_>) -> SyntaxKind {
+    function_requires(p);
+    SyntaxKind::Ensures
+}
+
 /// The statements of a function body or of a block in it, up to its `}`
 /// (SPEC.md §7.17.2). Whether the block returns: its last statement does.
 fn function_block(p: &mut Parser<'_>) -> bool {
@@ -2709,6 +2720,22 @@ fn function_block(p: &mut Parser<'_>) -> bool {
     let mut reported = false;
     while p.peek_kind().is_some_and(|k| k != TokenKind::RightBrace) {
         let span = p.current_span();
+        if p.peek_kind() == Some(TokenKind::Keyword(Keyword::Ensures)) {
+            let message = if p.in_command {
+                "a command has no `ensures` block: only a function gives a result to promise \
+                 something about"
+            } else {
+                "a function has at most one `ensures` block, and it comes before the \
+                 statements of the body, after `requires`"
+            };
+            p.push(
+                Diagnostic::new(Code::UnexpectedToken, p.file, span, message)
+                    .with_expected("a `let`, an `if` or a `return`"),
+            );
+            p.member(function_ensures);
+            p.block_broken = true;
+            continue;
+        }
         if p.peek_kind() == Some(TokenKind::Keyword(Keyword::Requires)) {
             let message = if p.in_command {
                 // Not yet (SPEC.md §7.26.4).

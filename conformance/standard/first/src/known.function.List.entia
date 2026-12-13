@@ -1,0 +1,12 @@
+function known(lines: List<Line>): Int {
+    requires {
+        some: lines |> any(lambda line => line.price > 4)
+    }
+
+    ensures {
+        big: result > 4
+    }
+
+    let line := lines |> first(lambda line => line.price > 4)
+    return line.price
+}

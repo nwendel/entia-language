@@ -1,0 +1,12 @@
+{
+  "milestone": "Y1",
+  "spec": [
+    "7.43"
+  ],
+  "description": "`ensures` states what a function promises of its result: it is proved once against the body, a caller relies on it, a function that calls itself relies on its own, and a loop's invariant carries it.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    { "command": "main", "trace": false, "output": { "function": "main", "result": "ok", "value": 18 } }
+  ]
+}

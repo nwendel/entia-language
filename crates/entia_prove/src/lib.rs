@@ -42,9 +42,10 @@ enum Sym {
     },
     /// A list whose items are known.
     List(Vec<Sym>),
-    /// A list of which only the count is known, as an `Int` term that is
-    /// at least 0 (SPEC.md §7.40.4).
-    Items(String),
+    /// A list whose count is known as an `Int` term that is at least 0
+    /// (SPEC.md §7.40.4). With a number, its items are known by their
+    /// positions: the list of `Unit::lists` with that number (§7.43.5).
+    Items(String, Option<usize>),
     /// A choice (SPEC.md §7.29.7): the index of its case, and a value for
     /// every case, of which only the one at the index is meant.
     Choice {
@@ -63,6 +64,11 @@ enum Goal {
         name: String,
     },
     Requires {
+        function: String,
+        name: String,
+    },
+    /// What `function` promises of its result (SPEC.md §7.43.3).
+    Ensures {
         function: String,
         name: String,
     },
@@ -134,6 +140,27 @@ struct Unit<'p> {
     uses_trim: bool,
     /// `isInt` or `toInt` of a text is read (SPEC.md §7.27.2).
     uses_to_int: bool,
+    /// The lists whose items are known by their positions (SPEC.md
+    /// §7.43.5): the name of each.
+    lists: Vec<String>,
+    /// What stands for the parts of the items of those lists: functions
+    /// of a position, with the sort of what they give.
+    funs: Vec<(String, &'static str)>,
+    /// A position: what `constant` makes is then a function of it, a part
+    /// of the item at that position.
+    position: Option<String>,
+    /// How many readings "for every position" are going on (SPEC.md
+    /// §7.43.5): inside one, nothing new may be assumed.
+    bound: usize,
+}
+
+/// Where a reading "for every position" began: what was declared and
+/// assumed then.
+struct Mark {
+    consts: usize,
+    shown: usize,
+    extra: usize,
+    approximate: bool,
 }
 
 struct Env<'p> {
@@ -234,19 +261,76 @@ impl<'p> Unit<'p> {
             uses_length: false,
             uses_trim: false,
             uses_to_int: false,
+            lists: Vec::new(),
+            funs: Vec::new(),
+            position: None,
+            bound: 0,
         }
+    }
+
+    fn mark(&mut self) -> Mark {
+        self.bound += 1;
+        Mark {
+            consts: self.consts.len(),
+            shown: self.shown.len(),
+            extra: self.extra.len(),
+            approximate: self.approximate,
+        }
+    }
+
+    /// Ends a reading "for every position". Whether it holds for every
+    /// position: it does not when it needed a value about which nothing
+    /// is known, or assumed something, since that would be one value, or
+    /// one fact, for all positions. Then it is taken back.
+    fn kept(&mut self, mark: &Mark) -> bool {
+        self.bound -= 1;
+        let kept = self.consts.len() == mark.consts
+            && self.extra.len() == mark.extra
+            && self.approximate == mark.approximate;
+        if !kept {
+            self.consts.truncate(mark.consts);
+            self.shown.truncate(mark.shown);
+            self.extra.truncate(mark.extra);
+            self.approximate = mark.approximate;
+        }
+        kept
+    }
+
+    /// A name for a position that a formula binds.
+    fn each_name(&mut self) -> String {
+        self.fresh += 1;
+        format!("|each {}|", self.fresh)
+    }
+
+    /// The item of the list `list` at `position` (SPEC.md §7.43.5): each
+    /// of its parts is a function of the position.
+    fn item_at(&mut self, list: usize, element: &Ty, position: &str) -> Sym {
+        let name = format!("{}[]", self.lists[list]);
+        let outer = self.position.replace(position.to_string());
+        let item = self.any(element, &name, false);
+        self.position = outer;
+        item
     }
 
     /// How many items a list has, as an `Int` term.
     fn count(list: &Sym) -> String {
         match list {
             Sym::List(items) => items.len().to_string(),
-            Sym::Items(count) => count.clone(),
+            Sym::Items(count, _) => count.clone(),
             other => unreachable!("the count of {other:?}"),
         }
     }
 
     fn constant(&mut self, name: &str, sort: &'static str, show: Option<&str>) -> String {
+        // A part of an item of a list: a function of the position.
+        if let Some(position) = &self.position {
+            let function = quoted(name);
+            let term = format!("({function} {position})");
+            if !self.funs.iter().any(|(f, _)| *f == function) {
+                self.funs.push((function, sort));
+            }
+            return term;
+        }
         let term = quoted(name);
         self.consts.push((term.clone(), sort));
         if let Some(show) = show {
@@ -295,8 +379,14 @@ impl<'p> Unit<'p> {
                 // `count(name)` (SPEC.md §7.40.4).
                 let text = format!("count({name})");
                 let count = self.constant(&text, "Int", show.then_some(text.as_str()));
+                // A list inside an item of a list: only its count, which
+                // `valid` says is at least 0.
+                if self.position.is_some() {
+                    return Sym::Items(count, None);
+                }
                 self.extra.push(format!("(>= {count} 0)"));
-                Sym::Items(count)
+                self.lists.push(name.to_string());
+                Sym::Items(count, Some(self.lists.len() - 1))
             }
             Ty::Function { .. } => {
                 unreachable!("the run form has no function types (SPEC.md §7.39.5)")
@@ -434,7 +524,25 @@ impl<'p> Unit<'p> {
                     }
                 }
             }
-            // Nothing reads the elements of a list (SPEC.md §7.17.3).
+            // Every item of a list is valid (SPEC.md §7.43.5).
+            (Ty::List(element), Sym::Items(count, Some(list))) => {
+                let position = self.each_name();
+                let mark = self.mark();
+                let item = self.item_at(*list, element, &position);
+                let mut inner = Vec::new();
+                self.valid(element, &item, &mut inner);
+                if self.kept(&mark) && !inner.is_empty() {
+                    out.push(format!(
+                        "(forall (({position} Int)) (=> (and (<= 1 {position}) (<= {position} \
+                         {count})) (and true {})))",
+                        inner.join(" ")
+                    ));
+                }
+            }
+            (Ty::List(_), Sym::Items(count, None)) => {
+                out.push(format!("(>= {count} 0)"));
+            }
+            // Nothing else is known of the items of a list.
             _ => {}
         }
     }
@@ -512,7 +620,7 @@ impl<'p> Unit<'p> {
                 }
                 format!("(and (= {a} {b}) {same})")
             }
-            (Sym::List(_) | Sym::Items(_), Sym::List(_) | Sym::Items(_)) => self.unknown("Bool"),
+            (Sym::List(_) | Sym::Items(..), Sym::List(_) | Sym::Items(..)) => self.unknown("Bool"),
             (a, b) => unreachable!("compared {a:?} with {b:?}"),
         }
     }
@@ -592,6 +700,9 @@ impl<'p> Unit<'p> {
                         }
                         item
                     }
+                    // The parts of the item are functions of the position
+                    // (SPEC.md §7.43.5).
+                    Sym::Items(_, Some(list)) => self.item_at(list, element, &position),
                     _ => {
                         self.approximate = true;
                         self.answer(element)
@@ -606,7 +717,7 @@ impl<'p> Unit<'p> {
                         items.push(item);
                         Sym::List(items)
                     }
-                    Sym::Items(count) => Sym::Items(format!("(+ {count} 1)")),
+                    Sym::Items(count, _) => Sym::Items(format!("(+ {count} 1)"), None),
                     other => unreachable!("appended to {other:?}"),
                 }
             }
@@ -901,7 +1012,9 @@ impl<'p> Unit<'p> {
         let callee = self.function(function);
         if self.stack.contains(&function) {
             let result = callee.refined.result.as_ref().unwrap_or(&callee.result);
-            return self.opaque(result, "result");
+            let result = self.opaque(result, "result");
+            self.promised(callee, args, &result);
+            return result;
         }
         let mut env = Env {
             params: args,
@@ -911,7 +1024,115 @@ impl<'p> Unit<'p> {
         self.stack.push(function);
         let result = self.block(&mut env, &callee.body, None);
         self.stack.pop();
-        result.expect("a function returns").value
+        let result = result.expect("a function returns").value;
+        self.promised(callee, env.params, &result);
+        result
+    }
+
+    /// What `callee` promises of its result (SPEC.md §7.43.4) holds of
+    /// `result`, its result on `args`, where the call is reached. Its
+    /// `ensures` was proved where it is declared.
+    fn promised(&mut self, callee: &'p Function, args: Vec<Sym>, result: &Sym) {
+        // Inside a reading "for every position" nothing is assumed.
+        if callee.refined.ensures.is_empty() || self.bound > 0 {
+            return;
+        }
+        // A promise is kept for arguments that keep `requires`: only
+        // then was it proved.
+        let mut reached = vec!["true".to_string()];
+        reached.extend(self.guards.iter().cloned());
+        let mut env = Env {
+            params: args,
+            lets: Vec::new(),
+            function: None,
+        };
+        for rule in &callee.requires {
+            let term = self.boolean(&env, &rule.expr, None);
+            reached.push(term);
+        }
+        let reached = format!("(and {})", reached.join(" "));
+        env.params.push(result.clone());
+        for rule in &callee.refined.ensures {
+            let term = self.boolean(&env, &rule.expr, None);
+            self.extra.push(format!("(=> {reached} {term})"));
+        }
+    }
+
+    /// Replaces the name `from` by the term `to` in every part of a value.
+    fn renamed(sym: Sym, from: &str, to: &str) -> Sym {
+        let r = |term: String| term.replace(from, to);
+        let all = |syms: Vec<Sym>| -> Vec<Sym> {
+            syms.into_iter()
+                .map(|s| Self::renamed(s, from, to))
+                .collect()
+        };
+        match sym {
+            Sym::Bool(t) => Sym::Bool(r(t)),
+            Sym::Int(t) => Sym::Int(r(t)),
+            Sym::Dec(t) => Sym::Dec(r(t)),
+            Sym::Text(t) => Sym::Text(r(t)),
+            Sym::Record(value, fields) => Sym::Record(value, all(fields)),
+            Sym::Option { some, value } => Sym::Option {
+                some: r(some),
+                value: Box::new(Self::renamed(*value, from, to)),
+            },
+            Sym::List(items) => Sym::List(all(items)),
+            Sym::Items(count, list) => Sym::Items(r(count), list),
+            Sym::Choice { tag, cases } => Sym::Choice {
+                tag: r(tag),
+                cases: all(cases),
+            },
+            Sym::Aggregate(fields) => Sym::Aggregate(all(fields)),
+        }
+    }
+
+    /// Reads a loop that assigns nothing declared before it exactly
+    /// (SPEC.md §7.43.5): a round then depends on its number alone, so the
+    /// loop returns exactly when some round does, and what the first such
+    /// round returns. `None`: the body needs a value about which nothing
+    /// is known, or it never returns.
+    fn exact(
+        &mut self,
+        env: &mut Env<'p>,
+        slot: usize,
+        from: &str,
+        to: &str,
+        body: &[FnStmt],
+    ) -> Option<Ret> {
+        let round = self.each_name();
+        let range = format!("(and (<= {from} {round}) (<= {round} {to}))");
+        let before = env.lets.clone();
+        let guards = self.guards.len();
+        let mark = self.mark();
+        env.lets[slot] = Some(Sym::Int(round.clone()));
+        self.guards.push(range.clone());
+        let returned = self.block(env, body, None);
+        self.guards.truncate(guards);
+        env.lets = before;
+        if !self.kept(&mark) {
+            return None;
+        }
+        let Ret { cond, value } = returned?;
+        let found = format!("(exists (({round} Int)) (and {range} {cond}))");
+        if value == Self::renamed(value.clone(), &round, "?") {
+            return Some(Ret { cond: found, value });
+        }
+        // What is returned depends on the round: it is that of the first
+        // round that returns, a number that exists where one does.
+        self.fresh += 1;
+        let name = format!("found {}", self.fresh);
+        let first = self.constant(&name, "Int", None);
+        let earlier = self.each_name();
+        self.extra.push(format!(
+            "(=> {found} (and (<= {from} {first}) (<= {first} {to}) {} (forall (({earlier} Int)) \
+             (=> (and (<= {from} {earlier}) (< {earlier} {first})) (not {})))))",
+            cond.replace(&round, &first),
+            cond.replace(&round, &earlier),
+        ));
+        Some(Ret {
+            cond: found,
+            value: Self::renamed(value, &round, &first),
+        })
     }
 
     /// `a` where `cond` holds and `b` where it does not.
@@ -939,8 +1160,8 @@ impl<'p> Unit<'p> {
                     .map(|(a, b)| self.choose(cond, a, b))
                     .collect(),
             ),
-            (a @ (Sym::List(_) | Sym::Items(_)), b @ (Sym::List(_) | Sym::Items(_))) => {
-                Sym::Items(ite(&Self::count(&a), &Self::count(&b)))
+            (a @ (Sym::List(_) | Sym::Items(..)), b @ (Sym::List(_) | Sym::Items(..))) => {
+                Sym::Items(ite(&Self::count(&a), &Self::count(&b)), None)
             }
             (Sym::Aggregate(a), Sym::Aggregate(b)) => Sym::Aggregate(
                 a.into_iter()
@@ -1257,6 +1478,16 @@ impl<'p> Unit<'p> {
         slots.dedup();
         // Only what was declared before the loop lives on after it.
         slots.retain(|s| env.lets[*s].is_some());
+        // A loop that assigns none of them is read exactly (SPEC.md
+        // §7.43.5); its body is still read as below for what it must
+        // prove.
+        let exact = match slots.is_empty() {
+            true => self.exact(env, slot, &from, &to, body),
+            false => None,
+        };
+        if exact.is_some() && path.is_none() {
+            return exact;
+        }
         // Before the first round every invariant holds, with the loop's
         // name one below the first number.
         env.lets[slot] = Some(Sym::Int(format!("(- {from} 1)")));
@@ -1336,6 +1567,9 @@ impl<'p> Unit<'p> {
             self.extra.push(format!("(=> {reached} {term})"));
         }
         env.lets[slot] = None;
+        if exact.is_some() {
+            return exact;
+        }
         // A `return` in the body: the loop may return, some valid value.
         returned.map(|_| {
             let unknown = self.unknown("Bool");
@@ -1536,6 +1770,9 @@ impl<'p> Unit<'p> {
         let mut out = String::new();
         for (name, sort) in &self.consts {
             let _ = writeln!(out, "(declare-const {name} {sort})");
+        }
+        for (name, sort) in &self.funs {
+            let _ = writeln!(out, "(declare-fun {name} (Int) {sort})");
         }
         if self.uses_length {
             let _ = writeln!(out, "(declare-fun |length| (Int) Int)");
@@ -1849,7 +2086,31 @@ fn prove_subject(program: &Program, subject: &Subject<'_>, out: &mut Vec<Diagnos
         }
         Body::Function(k) => {
             unit.stack.push(k);
-            unit.block(&mut env, &program.functions[k].body, Some(&[]));
+            let function = &program.functions[k];
+            let returned = unit.block(&mut env, &function.body, Some(&[]));
+            // What it promises holds of what it returns (SPEC.md §7.43.3).
+            if let (Some(returned), false) = (returned, function.refined.ensures.is_empty()) {
+                let mut params = env.params.clone();
+                params.push(returned.value);
+                let inner = Env {
+                    params,
+                    lets: Vec::new(),
+                    function: None,
+                };
+                for rule in &function.refined.ensures {
+                    let term = unit.boolean(&inner, &rule.expr, Some(&[]));
+                    unit.obligations.push(Obligation {
+                        site: rule.site,
+                        goal: Goal::Ensures {
+                            function: function.name.clone(),
+                            name: rule.name.clone(),
+                        },
+                        path: Vec::new(),
+                        term,
+                        approximate: unit.approximate,
+                    });
+                }
+            }
             unit.ends(
                 &env.params,
                 &assumed,
@@ -1878,6 +2139,9 @@ fn prove_subject(program: &Program, subject: &Subject<'_>, out: &mut Vec<Diagnos
             }
             Goal::Requires { function, name } => {
                 format!("the rule `{name}` of {}", function_text(function))
+            }
+            Goal::Ensures { function, name } => {
+                format!("the promise `{name}` of {}", function_text(function))
             }
             Goal::Loop {
                 function,
@@ -1911,6 +2175,11 @@ fn prove_subject(program: &Program, subject: &Subject<'_>, out: &mut Vec<Diagnos
                 name: name.clone(),
                 of: declared_name(function).to_string(),
             },
+            Goal::Ensures { function, name } => Rule {
+                kind: "ensures",
+                name: name.clone(),
+                of: declared_name(function).to_string(),
+            },
             Goal::Loop { function, name, .. } => Rule {
                 kind: "loop-invariant",
                 name: name.clone(),
@@ -1923,6 +2192,7 @@ fn prove_subject(program: &Program, subject: &Subject<'_>, out: &mut Vec<Diagnos
             },
         };
         let agrees = matches!(obligation.goal, Goal::Agrees { .. });
+        let ensures = matches!(obligation.goal, Goal::Ensures { .. });
         let span = subject.sites[obligation.site];
         match solve(&script) {
             Answer::Proved => {}
@@ -1939,6 +2209,12 @@ fn prove_subject(program: &Program, subject: &Subject<'_>, out: &mut Vec<Diagnos
                         "{} when {example}",
                         what.replacen(" gives ", " does not give ", 1)
                     ),
+                    (false, true) if ensures => {
+                        format!("{what} does not hold of what the function returns")
+                    }
+                    (false, false) if ensures => {
+                        format!("{what} does not hold of what the function returns when {example}")
+                    }
                     (false, true) => format!("{what} does not hold here"),
                     (false, false) => format!("{what} does not hold here when {example}"),
                 };
@@ -1956,6 +2232,19 @@ fn prove_subject(program: &Program, subject: &Subject<'_>, out: &mut Vec<Diagnos
                     format!(
                         "cannot prove that {what}; an operator that is also written once \
                          for a shape must give the same"
+                    ),
+                )
+                .with_rule(rule, Vec::new()),
+            ),
+            Answer::Broken(_) | Answer::Unknown if ensures => out.push(
+                Diagnostic::new(
+                    Code::CannotProve,
+                    subject.path,
+                    span,
+                    format!(
+                        "cannot prove that {what} holds of what the function returns; state \
+                         what makes it true in its `requires`, in the `ensures` of a function \
+                         it calls, or in the `invariants` of a loop before the `return`"
                     ),
                 )
                 .with_rule(rule, Vec::new()),

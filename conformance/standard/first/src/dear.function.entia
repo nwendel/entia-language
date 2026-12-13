@@ -1,0 +1,3 @@
+function dear(): Int {
+    return dearest(lines())
+}

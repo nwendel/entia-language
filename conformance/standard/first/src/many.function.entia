@@ -1,0 +1,3 @@
+function many(): Int {
+    return kept(lines())
+}

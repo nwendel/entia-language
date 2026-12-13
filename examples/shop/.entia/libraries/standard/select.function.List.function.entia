@@ -3,8 +3,16 @@ function select<Item: Type, Result: Type>(
     items: List<Item>,
     change: function(Item): Result
 ): List<Result> {
+    ensures {
+        sameCount: count(result) = count(items)
+    }
+
     var changed: List<Result> := []
     for each position in 1 to count(items) {
+        invariants {
+            sameCount: count(changed) = position
+        }
+
         changed := changed |> append(change(items |> at(position)))
     }
     return changed

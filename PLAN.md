@@ -889,9 +889,21 @@ uniqueness, then shared state together with effect implementations.
         operator", "and similar"): `sum` on `Addable` (with the constant
         `zero`, N1), `min`, `max`, `minOrNone`, `maxOrNone` and
         `orderBy` on `Ordered`, `contains` on values.
-  - [ ] L5 What is left: `first(items, test)`, which needs a way to
-        prove "there is one" (`ensures`, or the proofs knowing `any`:
-        Niklas to decide); operators with `requires` fitting a shape
+  - [x] Y1 `ensures { name: expression }` on functions and operators
+        (SPEC §7.43; Niklas 2026-12-13: "lets do ensures then"): proved
+        once against the body, relied on at calls. The proofs read a
+        loop that assigns no outer `var` exactly, and the items of a
+        list by position, so `any` stays plain Entia and
+        `first(items, test)` is proved; `where` and `select` promise
+        their counts.
+  - [ ] Y2 What Y1 left (SPEC §7.43.8): a body that may end where the
+        proofs show it is not reached (removes the dead `return` of
+        `first`; run form and Lean); the items of a list that `append`
+        gave, so that `where` can promise that every item passes;
+        promises on actions, constructors and commands; counterexamples
+        that show the items of a list; the Lean statement that the
+        proofs are sound now also covers quantifiers (§7.19.4).
+  - [ ] L5 What is left: operators with `requires` fitting a shape
         (Money's `+`), so that they get `sum`, `min` and the rest.
   - [ ] Later for lambdas (§7.39.8): a generic function, one with
         `requires` or one of `standard` given by its name; lambdas with
@@ -937,8 +949,10 @@ uniqueness, then shared state together with effect implementations.
       browser), so a plain runtime can run a program without the custom
       host; includes per-deployment effect setup (SQL keying, auth
       provider). Design first, not started.
-- On hold: `ensures { }` on functions (Niklas 2026-12-12: raise it as
-  soon as some work would get easier with it).
+- Planned (Niklas 2026-12-13): a review of every `intrinsic` when the
+  language is more complete, reducing them step by step ("i don't want a
+  big intr surface in the language"). A stronger prover always wins over
+  more language.
 - Much later: model versioning and migrations (snapshot and diff,
   written proved migrations, or upgrade on read: open). No `migration`
   deployable kind (Niklas 2026-12-12): a migration is a `console`

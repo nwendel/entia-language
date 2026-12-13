@@ -1,0 +1,15 @@
+function lines(): List<Line> {
+    return [Line {
+        sku := "apple"
+        quantity := 2
+        price := 3
+    }, Line {
+        sku := "pear"
+        quantity := 0
+        price := 5
+    }, Line {
+        sku := "plum"
+        quantity := 4
+        price := 1
+    }]
+}

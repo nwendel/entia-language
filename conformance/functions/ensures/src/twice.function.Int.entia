@@ -1,0 +1,11 @@
+function twice(amount: Int): Int {
+    requires {
+        positive: amount > 0
+    }
+
+    ensures {
+        bigger: result > amount
+    }
+
+    return grow(grow(amount))
+}

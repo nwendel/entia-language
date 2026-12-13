@@ -579,7 +579,8 @@ function demoMoney(): Money {
   each item), `any`, `all`, `sum` (of anything with `+` and a `zero`: `Int`, `Decimal`, your
   own), `min`, `max` (the list must be shown not to be empty),
   `minOrNone`, `maxOrNone`, `orderBy`, `contains`, `count` with a test and
-  `firstOrNone`. Written
+  `firstOrNone`, and `first` (there must be such an item: test `any`
+  with the same test first). Written
   as a chain: `lines |> where(lambda line => line.quantity > 0) |>
   sum(lambda line => line.price)`. A program may have its own function of
   one of these names for other parameter types (`sum(a: Money, b:
@@ -682,6 +683,12 @@ function add(a: Money, b: Money): Money {
   `value` pairs.
 - `E0311` means it could not be proved. State the missing fact in a
   `requires` or as an invariant of a value the code reads.
+- A function can promise something about its result in an `ensures {
+  name: expression }` block, right after `requires` (SPEC.md §7.43);
+  `result` is the result there. It is proved once against the body
+  (`E0310` / `E0311` at the promise), and every caller may rely on it:
+  `ensures { bigger: result > amount }`. A promise about a `var` that a
+  loop changes needs an invariant in that loop. Nothing of it runs.
 - A command cannot build a value that has invariants yet; use a function.
 
 ## Operators: `+` and the others for your own values

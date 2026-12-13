@@ -1,0 +1,7 @@
+function cheapest(lines: List<Line>): Int {
+    requires {
+        some: count(lines) >= 1
+    }
+
+    return lines |> select(lambda line => line.price) |> min()
+}

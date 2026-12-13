@@ -1,0 +1,7 @@
+function again(amount: Int): Int {
+    ensures {
+        same: result > again(amount)
+    }
+
+    return amount
+}

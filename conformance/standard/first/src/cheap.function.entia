@@ -1,0 +1,3 @@
+function cheap(): Int {
+    return cheapest(lines())
+}

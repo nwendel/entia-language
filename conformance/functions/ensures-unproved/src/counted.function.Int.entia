@@ -1,0 +1,11 @@
+function counted(rounds: Int): Int {
+    ensures {
+        counted: result = rounds
+    }
+
+    var done := 0
+    for each round in 1 to rounds {
+        done := done + 1
+    }
+    return done
+}

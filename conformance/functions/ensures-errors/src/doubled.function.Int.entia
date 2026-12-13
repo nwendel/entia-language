@@ -1,0 +1,8 @@
+function doubled(amount: Int): Int {
+    ensures {
+        more: result > 0
+        more: result > 1
+    }
+
+    return amount
+}
