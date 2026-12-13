@@ -1,0 +1,13 @@
+function outside(n: Int, k: Int): Int {
+    ensures {
+        none: result = 0
+    }
+
+    var total := 0
+    for each position in 1 to n {
+        if position = k {
+            total := total + 1
+        }
+    }
+    return total
+}

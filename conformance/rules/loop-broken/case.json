@@ -1,9 +1,10 @@
 {
   "milestone": "X5",
   "spec": [
-    "7.19.7"
+    "7.19.7",
+    "7.46.1"
   ],
-  "description": "Without an invariant nothing is known after a loop about what it assigns; an invariant that fails before the first round, or that a round may not keep, is rejected; what a round builds is proved for every round.",
+  "description": "Without an invariant nothing is known after a loop about what it assigns (but for a loop that only adds to it, read exactly since V3, \u00a77.46.1: `takeMany` is proved); an invariant that fails before the first round, or that a round may not keep, is rejected; what a round builds is proved for every round.",
   "verdict": "rejected",
   "diagnostics": [
     {
@@ -17,12 +18,6 @@
       "file": "notKept.function.Int.entia",
       "line": 5,
       "column": 13
-    },
-    {
-      "code": "E0311",
-      "file": "takeMany.function.Stock.Int.Int.entia",
-      "line": 12,
-      "column": 12
     },
     {
       "code": "E0310",

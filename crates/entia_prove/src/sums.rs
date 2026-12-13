@@ -518,7 +518,7 @@ pub struct Sums {
     /// assume nothing about the program).
     pub facts: Vec<String>,
     /// Every number a function `P` is applied to: the function and the
-    /// term. A constant `|sum at k|` is that term in a model.
+    /// term. A constant `|sum at k|` is that term (`Sums::small`).
     pub points: Vec<(usize, String)>,
 }
 
@@ -580,6 +580,9 @@ impl Sums {
 
     /// Assertions that keep every number a function `P` is applied to
     /// small, so that a model's sums can be written out.
+    /// With them, every step of every `P` between those numbers is
+    /// stated (true of every `P`), so every such model has the sums of the
+    /// program.
     pub fn small(&self) -> String {
         let mut out = String::new();
         for i in 0..self.points.len() {
@@ -587,64 +590,23 @@ impl Sums {
                 "(assert (and (<= (- {SMALL}) |sum at {i}|) (<= |sum at {i}| {SMALL})))\n"
             ));
         }
+        let num = |n: i128| match n < 0 {
+            true => format!("(- {})", n.unsigned_abs()),
+            false => n.to_string(),
+        };
+        for p in &self.prefixes {
+            for t in -SMALL..=SMALL {
+                out.push_str(&format!(
+                    "(assert (= (- ({} {}) ({} {})) {}))\n",
+                    p.name,
+                    num(t),
+                    p.name,
+                    num(t - 1),
+                    p.template.replace(PLACE, &num(t))
+                ));
+            }
+        }
         out
-    }
-
-    /// Whether a model is one of the program, as far as the sums go: for
-    /// each function `P`, at the numbers it is applied to in the model, in
-    /// order, the differences are the sums of its monomial between them.
-    /// Then a `P` with every step its monomial agrees with the model (SPEC
-    /// §7.46.4). `values` gives the model's value of a constant. The
-    /// answer: `Ok(())` when they are, or the facts that say what the
-    /// differences are (true of every `P` this module declares) to add
-    /// before asking again; `Err(None)` when the numbers are too far apart
-    /// to write the sums out.
-    pub fn consistent(
-        &self,
-        values: &dyn Fn(&str) -> Option<i128>,
-        known: &[String],
-    ) -> Result<(), Option<Vec<String>>> {
-        /// The most terms of a sum written out.
-        const SPAN: i128 = 64;
-        let mut facts = Vec::new();
-        for (k, p) in self.prefixes.iter().enumerate() {
-            let mut at: Vec<i128> = Vec::new();
-            for (i, (of, _)) in self.points.iter().enumerate() {
-                if *of == k {
-                    at.push(values(&format!("|sum at {i}|")).ok_or(None)?);
-                }
-            }
-            at.sort();
-            at.dedup();
-            for pair in at.windows(2) {
-                let (a, b) = (pair[0], pair[1]);
-                if b - a > SPAN {
-                    return Err(None);
-                }
-                let num = |n: i128| match n < 0 {
-                    true => format!("(- {})", n.unsigned_abs()),
-                    false => n.to_string(),
-                };
-                let terms: Vec<String> = (a + 1..=b)
-                    .map(|t| p.template.replace(PLACE, &num(t)))
-                    .collect();
-                let fact = format!(
-                    "(= (- ({} {}) ({} {})) {})",
-                    p.name,
-                    num(b),
-                    p.name,
-                    num(a),
-                    sum_text(terms, p.sort)
-                );
-                if !known.contains(&fact) {
-                    facts.push(fact);
-                }
-            }
-        }
-        match facts.is_empty() {
-            true => Ok(()),
-            false => Err(Some(facts)),
-        }
     }
 
     /// The sum, for `round` from `lo` to `hi`, of `term`, a term of sort

@@ -4,12 +4,18 @@ import standard {
     operator "+"(Int, Int)
     operator "*"(Int, Int)
     operator "="(Item, Item)
+    operator ">"(Int, Int)
+    operator "<"(Int, Int)
+    operator "or"(Bool, Bool)
+    operator "and"(Bool, Bool)
+    operator "<="(Int, Int)
 }
 
 import standard.collections {
     type List
     function sum(List, function)
     function count(List)
+    function at(List, Int)
 }
 
 import standard.entities {

@@ -5558,7 +5558,9 @@ each` gives the sum of the changed items. **[Lean: the facts above are
 proved for every commutative ring (the integers, and the numbers the
 proofs read decimals as), the count bound for the integers, and
 `Entia.Run.iterate_adds` proves that the executor's loop leaves the sum
-in the `var`; that the prover writes these facts is trusted, §7.19.4.]**
+in an `Int` `var` (a `Decimal` one is read the same way; its statement
+waits for the Lean decimals to be numbers, not digits); that the prover
+writes these facts is trusted, §7.19.4.]**
 
 7.46.3 **What is proved with them.** Everything of §7.44 and §7.45 that
 reads a sum or a count of an owned list, and every `requires` and
@@ -5570,10 +5572,10 @@ after a `drop`, since every box keeps `positive: weight > 0`.
 
 7.46.4 **Examples.** An obligation about a sum that can be false is
 `E0310`, with an example, only when the example's sums are those of a
-real list: the proofs write out every sum the example uses between the
-numbers it uses (at most 64 items apart) and ask again, up to four
-times, with small numbers where they were far apart; when no such
-example is found the obligation is `E0311`. A list in an example is shown
+real list: the proofs ask once more, for an example in which every number
+a sum is taken to is between -16 and 16 and every step of every sum
+between them is stated, so that the sums in it are the real ones. When
+there is none, the obligation is `E0311`. A list in an example is shown
 by its count (§7.43.8).
 
 ```

@@ -2043,6 +2043,10 @@ impl<'p> Unit<'p> {
             env.lets[slot] = None;
             return None;
         }
+        // What the reading below takes as unknown is known exactly after
+        // the loop when it adds: obligations after it are not approximate
+        // for that (those in the round keep their own mark).
+        let approximate = self.approximate;
         // Before the first round every invariant holds, with the loop's
         // name one below the first number.
         env.lets[slot] = Some(Sym::Int(format!("(- {from} 1)")));
@@ -2126,6 +2130,7 @@ impl<'p> Unit<'p> {
             for (s, value) in added {
                 env.lets[s] = Some(value);
             }
+            self.approximate = approximate;
         }
         if exact.is_some() {
             return exact;
@@ -2482,60 +2487,44 @@ fn solve(script: &str) -> Answer {
     solve_sums(script, &sums::Sums::default())
 }
 
-/// How many times a model is checked against the sums of a script before
-/// it is taken as no example (SPEC.md §7.46.4).
-const SUM_ROUNDS: usize = 4;
-
 /// Solves a script that has the sums `sums` in it. A model is an example
-/// only when its sums are those of the program; otherwise what they are
-/// between the numbers the model uses is added, and the solver asked again.
+/// only when its sums are those of a list (SPEC.md §7.46.4): when there are
+/// sums, the script is solved again with the numbers they are taken to kept
+/// small and every step of every sum between them stated; a model of that
+/// is one.
 fn solve_sums(script: &str, sums: &sums::Sums) -> Answer {
-    let mut added: Vec<String> = Vec::new();
-    // Whether the numbers the sums are taken to are kept small: then a
-    // model is still an example, but no model is not a proof.
-    let mut small = false;
-    for _ in 0..SUM_ROUNDS {
-        let mut full = script.to_string();
-        for fact in &added {
-            let _ = writeln!(full, "(assert {fact})");
-        }
-        if small {
-            full.push_str(&sums.small());
-        }
-        let solver = z3::Solver::new();
-        let mut params = z3::Params::new();
-        params.set_u32("rlimit", BUDGET);
-        if solver.set_params(&params).is_err() || solver.load_smtlib2(full).is_err() {
-            return Answer::Unknown;
-        }
-        // Z3 counts its steps for the whole context, so what one proof
-        // took is the count after its check less the count before it.
-        let before = steps(&solver);
-        let model = match solver.check() {
-            z3::SatResult::Unsat if small => return Answer::Unknown,
-            z3::SatResult::Unsat => return Answer::Proved(steps(&solver).saturating_sub(before)),
-            z3::SatResult::Unknown => return Answer::Unknown,
-            z3::SatResult::Sat => match solver.get_model() {
-                Some(model) => model.to_string(),
-                None => return Answer::Unknown,
-            },
-        };
-        let values = |constant: &str| model_value(&model, constant).and_then(model_int);
-        match sums.consistent(&values, &added) {
-            Ok(()) => return Answer::Broken(model),
-            Err(None) if small => return Answer::Unknown,
-            Err(None) => small = true,
-            Err(Some(facts)) => added.extend(facts),
-        }
+    let mut full = script.to_string();
+    let solver = z3::Solver::new();
+    let mut params = z3::Params::new();
+    params.set_u32("rlimit", BUDGET);
+    if solver.set_params(&params).is_err() || solver.load_smtlib2(full.clone()).is_err() {
+        return Answer::Unknown;
     }
-    Answer::Unknown
-}
-
-/// An integer of a model: `5` or `(- 5)`.
-fn model_int(value: &str) -> Option<i128> {
-    match value.strip_prefix("(- ").and_then(|v| v.strip_suffix(')')) {
-        Some(v) => v.trim().parse::<i128>().ok().map(|n| -n),
-        None => value.trim().parse().ok(),
+    // Z3 counts its steps for the whole context, so what one proof took
+    // is the count after its check less the count before it.
+    let before = steps(&solver);
+    match solver.check() {
+        z3::SatResult::Unsat => return Answer::Proved(steps(&solver).saturating_sub(before)),
+        z3::SatResult::Unknown => return Answer::Unknown,
+        z3::SatResult::Sat if sums.prefixes.is_empty() => {
+            return match solver.get_model() {
+                Some(model) => Answer::Broken(model.to_string()),
+                None => Answer::Unknown,
+            };
+        }
+        z3::SatResult::Sat => {}
+    }
+    full.push_str(&sums.small());
+    let solver = z3::Solver::new();
+    if solver.set_params(&params).is_err() || solver.load_smtlib2(full).is_err() {
+        return Answer::Unknown;
+    }
+    match solver.check() {
+        z3::SatResult::Sat => match solver.get_model() {
+            Some(model) => Answer::Broken(model.to_string()),
+            None => Answer::Unknown,
+        },
+        z3::SatResult::Unsat | z3::SatResult::Unknown => Answer::Unknown,
     }
 }
 

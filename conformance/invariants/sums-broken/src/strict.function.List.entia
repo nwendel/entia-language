@@ -1,0 +1,7 @@
+function strict(items: List<Int>): Int {
+    ensures {
+        less: result < count(items) or count(items) = 0
+    }
+
+    return items |> count(lambda item => item > 10)
+}

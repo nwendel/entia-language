@@ -1,0 +1,13 @@
+function upTo(items: List<Int>, k: Int): Int {
+    ensures {
+        atMost: result <= k
+    }
+
+    var found := 0
+    for each position in 1 to count(items) {
+        if position <= k and items |> at(position) > 0 {
+            found := found + 1
+        }
+    }
+    return found
+}
