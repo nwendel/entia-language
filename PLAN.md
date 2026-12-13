@@ -848,12 +848,15 @@ yet; one milestone each:
         `Entia/Core/Verify.lean` makes every obligation again from the
         run form, `--audit` compares and evaluates the invariants on
         every aggregate a run makes.
-  - [ ] `vc_sound`: a valid obligation means the invariant holds after
+  - [x] `vc_sound`: a valid obligation means the invariant holds after
         the constructor or the action as the Lean executor runs it, for
-        an evaluator that agrees with `eval` where `eval` succeeds
-        (`Entia/Core/VerifySound.lean`). Proved for constructors
-        (`create_sound`); for change actions (`action_sound`, against
-        `Entia.Run.execD`) it is the open obligation, next.
+        an evaluator that agrees with `eval` where `eval` succeeds.
+        Proved for constructors (`create_sound`,
+        `Entia/Core/VerifySound.lean`) and change actions
+        (`action_sound` against `Entia.Run.execD`,
+        `Entia/Core/VerifyAction.lean`), no `sorry`. Front-end facts
+        (types of the aggregate and parameters, audit accepted) are
+        hypotheses, as for W1b.
   - [ ] Constructors with `requires` and computed fields (also listed
         under D1): without them an invariant on one field can only be
         made true by the types of a constructor's parameters.

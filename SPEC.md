@@ -5229,9 +5229,14 @@ aggregate a run makes. Proved (`Entia/Core/VerifySound.lean`,
 `create_sound`): when the obligation of a constructor is valid, the
 invariants hold for the aggregate `Entia.Run.create` makes, for any
 evaluator that gives what `Entia.Run.eval` gives wherever that succeeds
-(one on ideal integers does). The same for a change action as
-`Entia.Run.execD` runs it (`action_sound`) is an open obligation
-(PLAN.md V1).
+(one on ideal integers does). The same is proved for a change action as
+`Entia.Run.execD` runs it (`Entia/Core/VerifyAction.lean`,
+`action_sound`): when its obligation is valid, the invariants on data hold
+before the action and those on states hold, every invariant holds for the
+aggregate the action gives. What it takes from elsewhere is stated as
+hypotheses: the aggregate is of the action's type, the action is one the
+Lean audit accepts, and the prover assumed of each parameter what the
+values passed have.
 
 ## 8. Formatting
 
