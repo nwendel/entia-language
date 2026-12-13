@@ -202,13 +202,15 @@ fn compile(
             "no .entia files in {shown}; give the program's folder, as in `entia run examples/orders`"
         ));
     }
-    let report = check(dir, model_checker)?;
+    let (report, reached) = check_reaching(dir, model_checker)?;
     if report.verdict != Verdict::Accepted {
         print_text(&report);
         return Ok(None);
     }
     let front = front_end(dir)?;
     let mut program = front.with_files(entia_check::run::elaborate);
+    // The steps as they were proved, for the reference's audit.
+    entia_check::steps::with_reachable(&mut program, &reached);
     // The constants were worked out by the check; again, for the code.
     let failed = fold_constants(&front, &mut program)?;
     if !failed.is_empty() {
@@ -975,7 +977,19 @@ fn front_end(dir: &Path) -> Result<FrontEnd, String> {
 /// The front end, then — only for a program without errors — the state
 /// checks of SPEC.md §7.8–§7.9.
 fn check(dir: &Path, model_checker: &ModelChecker) -> Result<Report, String> {
+    Ok(check_reaching(dir, model_checker)?.0)
+}
+
+/// `check`, and what the model checker reached: one result per aggregate,
+/// then per level (none when the model checker did not run).
+fn check_reaching(
+    dir: &Path,
+    model_checker: &ModelChecker,
+) -> Result<(Report, Vec<entia_check::model::AggregateResult>), String> {
     let mut front = front_end(dir)?;
+    // What the model checker reached: a fact for the proofs of the
+    // invariants that read data (SPEC.md §7.44.3).
+    let mut reached = Vec::new();
     if !front.has_errors() {
         let elaborated = front.with_files(entia_check::core::elaborate);
         let results = match model_checker {
@@ -998,12 +1012,14 @@ fn check(dir: &Path, model_checker: &ModelChecker) -> Result<Report, String> {
         front
             .diagnostics
             .extend(entia_check::model::diagnostics(&elaborated, &results)?);
+        reached = results;
     }
     // Then, still without errors, the proofs of SPEC.md §7.19. The
     // constants are proved first, as written; then worked out, and the
     // rest is proved with their values (SPEC.md §7.42.6).
     if !front.has_errors() {
         let mut program = front.with_files(entia_check::run::elaborate);
+        entia_check::steps::with_reachable(&mut program, &reached);
         let files = constants::files(&program);
         if files.is_empty() {
             front.diagnostics.extend(prove(&program)?);
@@ -1028,7 +1044,7 @@ fn check(dir: &Path, model_checker: &ModelChecker) -> Result<Report, String> {
             }
         }
     }
-    Ok(Report::new(front.diagnostics))
+    Ok((Report::new(front.diagnostics), reached))
 }
 
 /// Works out every constant of an accepted program and puts its value in

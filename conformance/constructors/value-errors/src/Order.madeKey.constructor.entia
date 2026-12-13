@@ -1,0 +1,10 @@
+constructor Order.madeKey(count: Int) {
+    let key := "o1"
+    return Order {
+        key := key
+        count := count
+        label := "made"
+        lines := []
+        status: Open
+    }
+}

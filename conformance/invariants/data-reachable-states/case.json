@@ -1,0 +1,32 @@
+{
+  "milestone": "V1b",
+  "spec": [
+    "7.44.3"
+  ],
+  "description": "The proof of an action knows which combinations of the aggregate's own states the model checker found reachable. `lateCounts` holds after `prime` only because no reachable Ticket is `Late` with its flag `Down`: without that fact the prover would report `count = 1, stage is Late, flag is Down`, a Ticket that can never exist.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "everyday",
+      "trace": false,
+      "output": {
+        "command": "everyday",
+        "result": "ok",
+        "aggregates": [
+          {
+            "aggregate": "Ticket",
+            "key": "t1",
+            "count": 1,
+            "stage": {
+              "state": "Late"
+            },
+            "flag": {
+              "state": "Up"
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

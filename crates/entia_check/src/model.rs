@@ -39,6 +39,12 @@ pub struct AggregateResult {
     pub unreachable_entities: Vec<(usize, usize, usize)>,
     /// Actions (change or delete) enabled in no reachable state.
     pub dead: Vec<usize>,
+    /// The states of the aggregate's own dimensions in the reachable
+    /// states, one state per dimension, sorted and without repeats: what
+    /// the proofs of the invariants that read data know of the aggregate
+    /// before an action (SPEC.md §7.44.3).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reachable: Vec<Vec<usize>>,
 }
 
 /// How the BFS first reached a state.
@@ -147,11 +153,19 @@ pub fn check_aggregate(e: &AggregateDecl) -> AggregateResult {
                 .any(|(step, enabled)| step.origin == k && *enabled)
         })
         .collect();
+    let mut reachable: Vec<Vec<usize>> =
+        states.iter().map(|s| s[..e.dims.len()].to_vec()).collect();
+    reachable.sort();
+    reachable.dedup();
+    if e.dims.is_empty() {
+        reachable.clear();
+    }
     AggregateResult {
         violations,
         unreachable,
         unreachable_entities,
         dead,
+        reachable,
     }
 }
 

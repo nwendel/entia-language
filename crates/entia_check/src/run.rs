@@ -359,6 +359,11 @@ pub struct Aggregate {
     /// (SPEC.md §7.44.3).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub steps: Vec<ProofStep>,
+    /// The states of the aggregate's own dimensions in the states the
+    /// model checker reaches (SPEC.md §7.44.3): known before every change
+    /// action's step. Empty when no model checker ran.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub reachable: Vec<Vec<usize>>,
 }
 
 /// The fields of an aggregate or an entity and of each state of each of
@@ -1244,6 +1249,7 @@ pub fn elaborate(files: &[File<'_>]) -> Program {
                 })
                 .collect(),
             steps: Vec::new(),
+            reachable: Vec::new(),
         });
     }
     for file in files {

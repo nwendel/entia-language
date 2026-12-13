@@ -484,13 +484,17 @@ conformance cases and Lean statements.
   of the run form, in its own expressions, and the prover that proves
   values and functions proves them; Lean makes them again
   (`Verify.createStep`, `Verify.actionStep`) and the audit compares.
-  Different from the plan above: the proof knows the invariants over
-  states, not yet the reachable set; the comparison is of the steps, not
+  Different from the plan above: the comparison is of the steps, not
   of SMT-LIB text (the translation of a step to formulas stays trusted).
+  The reachable set (V1b) is one more fact at the end of a change
+  action's `requires`; `action_sound` covers it with the same hypothesis
+  as the invariants over states (it holds of every reachable aggregate),
+  and the audit checks the listed tuples include every tuple Lean's
+  model checker reaches.
   `vc_sound` is proved for constructors and change actions
   (`create_sound`, `action_sound`). Constructors with `requires` and
-  computed fields are built (D2, SPEC §7.25.1). Open:
-  re-run of counterexamples, `W0310`, cache (PLAN.md V1).
+  computed fields are built (D2, SPEC §7.25.1). Open: `W0310`, cache
+  (PLAN.md V1c); re-run of counterexamples moved to V4.
 - **V2 Lists and entities.** `xs |> all(lambda x => expr)` / `any`, entity data
   invariants, by-key edits, `append`, `remove`, `for each` as a map,
   nested levels per the E7 rule. `vc_sound` extended.

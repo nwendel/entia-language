@@ -569,7 +569,19 @@ impl<'a> Checker<'a> {
                         body.conflict(self, &init.field, "field");
                         continue;
                     }
-                    body.top_field(self, &init.field);
+                    // The identity is a parameter: a command names the
+                    // aggregate by it (SPEC.md §7.16.3, §7.25.1).
+                    if let Some(field) = body.top_field(self, &init.field)
+                        && field.identity.is_some()
+                        && decl.kind == DeclKind::Aggregate
+                    {
+                        self.report(reserved(
+                            path,
+                            &init.field,
+                            "computed identity",
+                            "a constructor sets the identity from a parameter: `identity := param`",
+                        ));
+                    }
                 }
                 for init in &action.inits {
                     if set.add(&init.field).is_some() {

@@ -5,7 +5,10 @@
 //! reads a function, and the Lean reference makes it again and compares.
 
 use crate::core::{Field, TagExpr, Ty};
-use crate::run::{Action, Aggregate, Create, Expr, FnStmt, OrderOp, ProofStep, RuleAt, Stmt, Val};
+use crate::model::AggregateResult;
+use crate::run::{
+    Action, Aggregate, Create, Expr, FnStmt, OrderOp, Program, ProofStep, RuleAt, Stmt, Val,
+};
 use entia_diagnostics::Span;
 use std::collections::HashMap;
 
@@ -29,6 +32,44 @@ pub fn test_expr(test: &TagExpr, tag: &dyn Fn(usize) -> Expr) -> Option<Expr> {
         TagExpr::Lit(b) => Expr::Bool(*b),
         TagExpr::All(..) | TagExpr::Any(..) | TagExpr::Each(..) | TagExpr::Line(..) => return None,
     })
+}
+
+/// The states the model checker reaches, as a test of the aggregate's own
+/// states: one of the tuples, each dimension in its state (SPEC.md
+/// §7.44.3). `None` without tuples.
+pub fn reachable_test(reachable: &[Vec<usize>]) -> Option<TagExpr> {
+    reachable
+        .iter()
+        .filter_map(|tuple| {
+            tuple
+                .iter()
+                .enumerate()
+                .map(|(d, s)| TagExpr::Is(d, vec![*s]))
+                .reduce(|a, b| TagExpr::And(Box::new(a), Box::new(b)))
+        })
+        .reduce(|a, b| TagExpr::Or(Box::new(a), Box::new(b)))
+}
+
+/// Gives the steps of the change actions of every aggregate the states
+/// the model checker reaches as one more fact, after the others (SPEC.md
+/// §7.44.3). `results` has one entry per aggregate, in order, and may go
+/// on with the levels of entities.
+pub fn with_reachable(program: &mut Program, results: &[AggregateResult]) {
+    for (aggregate, result) in program.aggregates.iter_mut().zip(results) {
+        if aggregate.steps.is_empty() || aggregate.dims.is_empty() {
+            continue;
+        }
+        let Some(test) = reachable_test(&result.reachable) else {
+            continue;
+        };
+        aggregate.reachable = result.reachable.clone();
+        for step in aggregate.steps.iter_mut().filter(|s| !s.create) {
+            let tags = step.states[0].0;
+            let fact = test_expr(&test, &|d| Expr::Param(tags + d))
+                .expect("a test of the aggregate's own states");
+            step.requires.push(fact);
+        }
+    }
 }
 
 /// Where a constructor or an action is declared.

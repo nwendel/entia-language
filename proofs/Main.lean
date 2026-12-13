@@ -145,6 +145,29 @@ def aggregate (j : Json) : Except String LAggregate := do
   return { name := ← str (← field j "name"), dims := ← dimensions (← field j "dims"),
            lists, lineStarts, creates, actions, invariants }
 
+/-- Lexicographic order on tuples of states. -/
+def lexLe : List Nat → List Nat → Bool
+  | [], _ => true
+  | _ :: _, [] => false
+  | a :: as, b :: bs => a < b || (a == b && lexLe as bs)
+
+/-- The states of the first `dims` dimensions in the states `explore`
+reaches, sorted and without repeats (SPEC.md §7.44.3). -/
+def reachedTuples (e : AggregateDecl) (dims : Nat) : List (List Nat) :=
+  if dims == 0 then []
+  else ((explore e).map fun x => x.1.take dims).mergeSort lexLe |>.eraseDups
+
+/-- The tuples as a test of the aggregate's own states: one of them, each
+dimension in its state; as `Entia.steps::reachable_test` writes it. -/
+def reachedTest (tuples : List (List Nat)) : Option LExpr :=
+  let tests := tuples.filterMap fun t =>
+    match t.zipIdx.map (fun (s, d) => LExpr.is d [s]) with
+    | [] => none
+    | x :: xs => some (xs.foldl .and x)
+  match tests with
+  | [] => none
+  | x :: xs => some (xs.foldl .or x)
+
 /-- Checks the lowered aggregate (`LAggregate.lower`, SPEC.md §11.2) and
 reports steps by the action they came from and their variant number. -/
 def result (written : LAggregate) : Json :=
@@ -174,7 +197,7 @@ def result (written : LAggregate) : Json :=
     ("unreachable", Json.arr ((r.unreachable.filter fun (i, _) => i < written.dims.length).map
       fun (i, j) => toJson [i, j]).toArray),
     ("unreachableEntities", toJson unreachableEntities),
-    ("dead", toJson dead)]
+    ("dead", toJson dead)] |>.setObjVal! "reachable" (toJson (reachedTuples e written.dims.length))
 
 
 /-! ## `entia-ref run`: the reference executor (SPEC.md §11.3, §12)
@@ -789,7 +812,15 @@ def stepProblems (inp : Input) (j : Json) : Except String (List String) := do
       return ({ name := ← str (← field c "name"),
                 fields := ← (← arr (← field c "fields")).mapM (val n), start } : RCreate)
     let actions ← arr (← field a "actions")
-    let invariants := (inp.invariants.getD i []).map (·.2)
+    -- What the model checker reached, as one more fact (SPEC.md §7.44.3);
+    -- every state the Lean checker reaches must be among the tuples.
+    let reached ← (← optArr a "reachable").mapM nats
+    let invariants := (inp.invariants.getD i []).map (·.2) ++ (reachedTest reached).toList
+    if !reached.isEmpty then
+      let low := (r.erase (inp.invariants.getD i [])).lower
+      let missing := (reachedTuples low r.dims.length).filter fun t => !reached.contains t
+      if !missing.isEmpty then
+        problems := s!"{r.name}: the model checker's reachable states miss {missing}" :: problems
     -- What each step is expected to be, given its `ok` slot: its name, how
     -- many parameters come before the step's own, and the step.
     let mut expected : List (String × Nat × (Nat → Verify.PStep) × (Nat → Bool)) := []

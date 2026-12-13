@@ -5207,10 +5207,23 @@ aggregate's states picks its branch, and every assignment and move is
 made at once.
 
 Each obligation is about one action on its own: what is known before the
-action is only that the invariants hold. An invariant that is true of
-every aggregate the program can reach but does not follow from the
-invariants alone is not proved; state the missing fact as one more
-invariant (docs/VERIFICATION.md, V4).
+action is that the invariants hold and (V1b) that the aggregate's own
+states are one of the combinations the model checker found reachable
+(§7.11): a change action is never asked about a combination of states no
+aggregate can be in. What the model checker knows is the states, not the
+data, so an invariant that is true of every aggregate the program can
+reach but does not follow from the invariants and the reachable states
+is not proved; state the missing fact as one more invariant
+(docs/VERIFICATION.md, V4).
+
+```entia
+invariants {
+    lateCounts: stage is Late implies count > 0
+}
+// `prime` moves flag Down to Up and sets count := 0. Only `advance`
+// (which requires flag is Up) moves stage to Late, so no reachable
+// Ticket is Late with flag Down: lateCounts is proved after `prime`.
+```
 
 The obligations are part of the run form (§11.3, `steps`), written in
 its own expressions, so that the Lean reference states them again from
@@ -5873,7 +5886,8 @@ RCreate  ::= (name, params : [Field], fields : [Val], start : [(state, fields : 
               guards? : [Guard], lets? : [Expr])     -- D2, §7.25.1: guards are rules on data; let k is
                                                      -- Val Let k, and ParamIndex params + k in start
 RAggregate ::= (name, fields, dims, lists : [FieldIndex], creates : [RCreate], actions : [RAction],
-                rules : [DataRule], steps : [ProofStep])                                   -- V1, §7.44
+                rules : [DataRule], steps : [ProofStep],                                   -- V1, §7.44
+                reachable? : [[StateIndex]])     -- V1b: the reachable own-state tuples, one per dims
 DataRule ::= (name, tests : [TagExpr], expr : Expr)       -- Param k: field k; after the fields, one Bool per test
 RuleAt   ::= (rule : RuleIndex, args : [Expr])
 ProofStep ::= (action : name, create : Bool, params : [Field], requires : [Expr], holds : [RuleAt],
@@ -5958,7 +5972,12 @@ rule of `holds` is true of its arguments, after `body` either let slot
   dimension is in one of its states; each test of states the action
   reads equals the test on those `Int`s; every guard (its `data`, or its
   condition as an expression); every invariant over the aggregate's own
-  states. `holds`: every rule on the fields before the step. `body`:
+  states; last (V1b), when the aggregate has `reachable`, the test that
+  the `Int`s are one of its tuples (an `or` of `and`s of `d is s`, in
+  the listed order). `reachable` is written by `entia build` and
+  `entia check` after the model checker, sorted and without repeats; the
+  Lean audit checks that every tuple it reaches itself is listed.
+  `holds`: every rule on the fields before the step. `body`:
   `ok := true`; one slot per field and one per dimension (after the
   action's own let slots and `ok`) set to what they are before the step;
   then the action's body, where a `Let` and an `IfData` are themselves,

@@ -1,0 +1,10 @@
+state Stage {
+    start Early {
+    }
+    Late {
+    }
+
+    transitions {
+        Early to Late
+    }
+}

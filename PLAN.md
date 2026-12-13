@@ -863,9 +863,11 @@ yet; one milestone each:
         at run time; proved with the rules known; Lean `prepareCreate`
         and `create_sound` for it. Open: the same for constructors of
         entities (E0900 today), `if` in constructors.
-  - [ ] V1b: the model checker's reachable states as a fact (today the
-        proof knows the invariants over states, not the reachable set);
-        counterexamples re-run through the executor; `W0310`; cache and
+  - [x] V1b: the model checker's reachable own-state tuples as a fact
+        for change actions (SPEC.md §7.44.3, run form `reachable`); the
+        Lean audit checks the list covers what Lean's model checker
+        reaches. Counterexamples re-run through the executor moved to V4.
+  - [ ] V1c: `W0310` (a proof close to its budget) and a proof cache with
         deterministic budgets.
 - [ ] V2 Lists and entities: `xs |> all(lambda x => expr)` / `any`, entity data
       invariants, by-key edits, `append`, `remove`, `for each` as a map,
