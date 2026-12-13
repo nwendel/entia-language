@@ -1,0 +1,7 @@
+action Order.addLine(line: OrderLine) {
+    requires {
+        small: line.quantity < 100
+    }
+
+    lines.append(line)
+}

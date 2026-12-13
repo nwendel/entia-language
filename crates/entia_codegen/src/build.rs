@@ -3125,6 +3125,18 @@ impl Gen<'_> {
                 let a = self.aggregate_index(aggregate);
                 self.program.aggregates[a].fields[*field].ty.clone()
             }
+            Expr::EntityField { entity, field, .. } => {
+                let e = self.entity_index(entity);
+                self.program.entities[e].fields[*field].ty.clone()
+            }
+            Expr::EntityState { .. }
+            | Expr::EntityWith { .. }
+            | Expr::ListFind { .. }
+            | Expr::ListUpdate { .. }
+            | Expr::EntityMove { .. }
+            | Expr::ListRemoveAt { .. }
+            | Expr::ListMap { .. }
+            | Expr::Choose { .. } => unreachable!("only proof steps have {e:?}"),
             Expr::Param(p) => function.params[*p].ty.clone(),
             Expr::Let(k) => function.let_types[*k].clone(),
             Expr::Call {
@@ -3238,6 +3250,19 @@ impl Gen<'_> {
                 self.expr(f, function, lets, of);
                 f.op(get(shape.ty, shape.field_slot(*field)));
             }
+            Expr::EntityField { of, entity, field } => {
+                let shape = self.entities[self.entity_index(entity)].clone();
+                self.expr(f, function, lets, of);
+                f.op(get(shape.ty, shape.field_slot(*field)));
+            }
+            Expr::EntityState { .. }
+            | Expr::EntityWith { .. }
+            | Expr::ListFind { .. }
+            | Expr::ListUpdate { .. }
+            | Expr::EntityMove { .. }
+            | Expr::ListRemoveAt { .. }
+            | Expr::ListMap { .. }
+            | Expr::Choose { .. } => unreachable!("only proof steps have {e:?}"),
             Expr::Param(p) => f.get(*p as u32),
             Expr::Let(k) => f.get(lets[*k]),
             Expr::Call {

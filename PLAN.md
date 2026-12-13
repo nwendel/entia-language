@@ -888,16 +888,23 @@ yet; one milestone each:
         (§7.37.1) runs them; Lean: `Entia.Verify.entityStep`, the audit
         makes every step again and evaluates the invariants on every
         entity a run makes.
-  - [ ] V2b Reading the data of the entities of an owned list:
-        `lines |> all(lambda line => line.quantity > 0)` in invariants of
-        aggregates and entities (and in rules and conditions), with what
-        `append`, `remove`, a change by identity and `for each` leave in
-        the list (items as functions of the position, as Y1 reads lists
-        of values); today such a list is any value of its type after a
-        change.
-  - [ ] V2c `vc_sound` for V2a and V2b: a valid entity step means the
-        invariant holds of every entity after the action as
-        `Entia.Run.execD` runs it (`action_sound` extended to lists).
+  - [x] V2b Reading the data of the entities of an owned list
+        (SPEC.md §7.45.8-9): `lines |> all(lambda line => line.quantity
+        < 100)` in invariants of aggregates and entities, with what
+        `append`, `drop`, a change by identity (set, move into a state
+        without fields) and `for each` (sets, moves, `if` on states)
+        leave in the list; items of a list of entities are entities that
+        keep their type's invariants. Left: a change inside an entity's
+        own list (`lines[line].parcels[parcel]...`) and moves into states
+        with fields leave the list unknown (`E0311`); counterexamples show
+        a list by its count only.
+  - [x] V2c `action_sound` for owned lists: the Lean audit makes every
+        owned-list step again (`Entia.Verify.stepR`), and `sim_R` proves
+        each says what `Entia.Run.execS` does (append, drop, by identity,
+        for each), 0 sorry.
+  - [ ] V2d `vc_sound` for entity steps (V2a): a valid entity step means
+        the invariant holds of every entity after the action as
+        `Entia.Run.execD` runs it.
 - [ ] V3 Sums, counts and hints: `sum`, `count`, lemma library proved in
       Lean, `fact`, `lemma`, `by induction on`, `using`, `E0312`, `E0313`,
       suggested lemmas in `help`.

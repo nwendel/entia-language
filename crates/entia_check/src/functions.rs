@@ -287,7 +287,34 @@ fn typed_calls(e: &Expr, out: &mut Vec<usize>) {
         | Expr::Held(of)
         | Expr::Case { of, .. }
         | Expr::CaseOf { of, .. }
-        | Expr::AggregateField { of, .. } => typed_calls(of, out),
+        | Expr::AggregateField { of, .. }
+        | Expr::EntityField { of, .. }
+        | Expr::EntityState { of, .. }
+        | Expr::EntityMove { of, .. } => typed_calls(of, out),
+        Expr::EntityWith { of, fields, .. } => {
+            typed_calls(of, out);
+            fields.iter().for_each(|(_, f)| typed_calls(f, out));
+        }
+        Expr::ListFind { of, key: more, .. }
+        | Expr::ListRemoveAt { of, position: more }
+        | Expr::ListMap { of, item: more } => {
+            typed_calls(of, out);
+            typed_calls(more, out);
+        }
+        Expr::ListUpdate { of, position, item } => {
+            typed_calls(of, out);
+            typed_calls(position, out);
+            typed_calls(item, out);
+        }
+        Expr::Choose {
+            cond,
+            then,
+            otherwise,
+        } => {
+            typed_calls(cond, out);
+            typed_calls(then, out);
+            typed_calls(otherwise, out);
+        }
         Expr::ListAt {
             of, position: more, ..
         }
@@ -3025,7 +3052,20 @@ impl<'a> Checker<'a> {
         function: &'a Function,
         cx: &Cx<'_, 'a>,
     ) -> Option<RunFunction> {
-        let no_entity = |ty: Option<Ty>| ty.filter(|t| !mentions_entity(t));
+        // An entity type written in the header is `E0232` (SPEC.md
+        // §7.17.1); a type parameter may stand for an entity, as `Item`
+        // of `all` does for the items of an owned list (§7.45.8).
+        let type_parameters: Vec<&str> = function
+            .type_parameters
+            .iter()
+            .map(|t| t.name.text.as_str())
+            .collect();
+        let no_entity = |written: &TypeRef, ty: Option<Ty>| {
+            let mut names = Vec::new();
+            type_names(written, &mut names);
+            let through_parameter = names.iter().any(|n| type_parameters.contains(n));
+            ty.filter(|t| through_parameter || !mentions_entity(t))
+        };
         // The parameters that take a function are not parameters of the
         // run form: in a use, what each was given is called by its name,
         // and what its calls get after their own arguments comes in
@@ -3041,7 +3081,7 @@ impl<'a> Checker<'a> {
         let mut param_names: Vec<String> = Vec::new();
         let mut functions: Vec<FunctionParameter<'a>> = Vec::new();
         for p in &function.params {
-            match no_entity(self.resolve(&p.ty)) {
+            match no_entity(&p.ty, self.resolve(&p.ty)) {
                 Some(Ty::Function { params, result }) => functions.push(FunctionParameter {
                     name: p.name.text.as_str(),
                     params,
@@ -3078,7 +3118,7 @@ impl<'a> Checker<'a> {
             fields: None,
             functions,
         };
-        let result = no_entity(self.resolve(&function.result));
+        let result = no_entity(&function.result, self.resolve(&function.result));
         self.sites.clear();
         self.refine_sites.clear();
         if let (Some((name, _)), true) = (function.requires.first(), function.params.is_empty()) {
@@ -5142,8 +5182,10 @@ impl<'a> Checker<'a> {
                 if let Ty::Identity { base, .. } = &of {
                     return (field.text == IDENTITY_VALUE).then(|| (**base).clone());
                 }
-                let (Ty::ValueRef(name) | Ty::Aggregate(name) | Ty::Unidentified(name)) =
-                    of.plain().clone()
+                let (Ty::ValueRef(name)
+                | Ty::Aggregate(name)
+                | Ty::Unidentified(name)
+                | Ty::EntityRef(name)) = of.plain().clone()
                 else {
                     return None;
                 };
@@ -5157,7 +5199,7 @@ impl<'a> Checker<'a> {
                 // An aggregate's identity reads as its `Identity` (SPEC.md
                 // §7.33.2).
                 Some(match (field.identity, of.plain()) {
-                    (Some(_), Ty::Aggregate(_)) => Ty::Identity {
+                    (Some(_), Ty::Aggregate(_) | Ty::EntityRef(_)) => Ty::Identity {
                         entity: name,
                         base: Box::new(ty),
                     },
@@ -6494,6 +6536,10 @@ impl<'a> Checker<'a> {
                     typed.ty.clone()
                 {
                     return self.aggregate_field(scope, typed, &aggregate, of, field);
+                }
+                // A field of an entity (SPEC.md §7.45.8).
+                if let Some(Ty::EntityRef(entity)) = typed.ty.clone() {
+                    return self.entity_field(scope, typed, &entity, field);
                 }
                 let Some((name, decl)) = self.value_of(scope, of, &typed) else {
                     return Typed::failed();

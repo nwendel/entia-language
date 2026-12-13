@@ -617,6 +617,41 @@ partial def expr (inp : Input) (j : Json) : Except String Expr :=
   (do
     let a ← field j "listAppend"
     return .append (← expr inp (← field a "of")) (← expr inp (← field a "item"))) <|>
+  (do
+    let f ← field j "entityField"
+    return .field (← expr inp (← field f "of")) (← nat (← field f "field"))) <|>
+  (do
+    let f ← field j "entityState"
+    return .entityState (← expr inp (← field f "of")) (← nat (← field f "dim"))) <|>
+  (do
+    let w ← field j "entityWith"
+    let changes ← (← arr (← field w "fields")).mapM fun entry => do
+      match ← arr entry with
+      | [i, e] => return (← nat i, ← expr inp e)
+      | _ => throw "an `entityWith` entry is [field, expression]"
+    return .entityWith (← expr inp (← field w "of")) changes) <|>
+  (do
+    let m ← field j "entityMove"
+    return .entityMove (← expr inp (← field m "of")) (← nat (← field m "dim"))
+      (← nat (← field m "target"))) <|>
+  (do
+    let f ← field j "listFind"
+    return .listFind (← expr inp (← field f "of")) (← nat (← field f "field"))
+      (← expr inp (← field f "key"))) <|>
+  (do
+    let u ← field j "listUpdate"
+    return .listUpdate (← expr inp (← field u "of")) (← expr inp (← field u "position"))
+      (← expr inp (← field u "item"))) <|>
+  (do
+    let r ← field j "listRemoveAt"
+    return .listRemoveAt (← expr inp (← field r "of")) (← expr inp (← field r "position"))) <|>
+  (do
+    let m ← field j "listMap"
+    return .listMap (← expr inp (← field m "of")) (← expr inp (← field m "item"))) <|>
+  (do
+    let c ← field j "choose"
+    return .choose (← expr inp (← field c "cond")) (← expr inp (← field c "then"))
+      (← expr inp (← field c "otherwise"))) <|>
   (do return .isInt (← expr inp (← field j "isInt"))) <|>
   (do return .toInt (← expr inp (← field j "toInt"))) <|>
   (do return .isNone (← expr inp (← field j "isNone"))) <|>
@@ -772,7 +807,8 @@ def typeProblems (inp : Input) (j : Json) : Except String (List String) := do
   let letTypes ← raw.mapM fun f => do (← arr (← field f "letTypes")).mapM ty
   let env : Entia.Types.Env :=
     { fields := fun n => (inp.values.find? (·.name == n)).map (·.fields.map (·.ty)),
-      cases := fun n => (inp.choiceTypes.find? (·.1 == n)).map (·.2), sigs }
+      cases := fun n => (inp.choiceTypes.find? (·.1 == n)).map (·.2), sigs
+      entities := fun n => (inp.entities.find? (·.name == n)).map (·.fields.map (·.ty)) }
   let wrong := ((fns.zip sigs).zip letTypes).filter fun ((f, sig), lts) =>
     !Entia.Types.checkFunction env sig lts f
   -- The model checker reads `all` / `any` of `standard` as quantifiers

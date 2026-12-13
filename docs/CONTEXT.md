@@ -885,9 +885,12 @@ entity may read its fields (with tests of its own states), proved per
 constructor of the entity and per change of one of its entities in an
 action, at any depth; constructors of entities have `requires` (rules on
 parameters only), proved at build time for the literals a command gives.
-Next V2b (an aggregate's or entity's invariant reading the entities of a
-list, `lines |> all(lambda line => line.quantity > 0)`) and V2c (Lean
-`vc_sound` for both).
+**V2b/V2c built 2026-12-13** (SPEC §7.45.8-9): an aggregate's or
+entity's invariant may read the entities of a list with ordinary list
+functions (`lines |> all(lambda line => line.quantity < 100)`); the
+prover knows what `append`, `drop`, a change by identity and `for each`
+leave, and Lean proves those steps sound. Next V2d (Lean `vc_sound` for
+entity steps), then V3.
 
 - `invariant` takes full expressions over the data of the aggregate or
   entity it sits in (`total = sum line in lines: line.price *

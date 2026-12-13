@@ -101,6 +101,9 @@ structure Frame.Ok (fr : Frame) : Prop where
   flen : fr.a.fields.length = fr.c.fields.length
   list : ∀ f t, fr.c.fields.getD f .bool = .list t → ∃ items, fr.a.fields.getD f .none = .list items
   lists : fr.c.lists = fr.r.lists.map (·.1)
+  keys : fr.c.keys = fr.r.lists.map (·.2.key)
+  /-- Every item of an owned list before the step is an entity. -/
+  ents : ∀ l v, v ∈ fr.r.entities fr.a l → v.toEnt.toValue = v
   dims : fr.c.dims = fr.r.dims.length
   foa : ∀ f, fr.FO f (fr.a.fields.getD f .none)
   pres : ∀ s cur cur', execS fr.r fr.a (fr.args ++ fr.F) s cur = .ok cur' →
@@ -332,6 +335,313 @@ theorem stateOf_set (dims : List DimVal) (d : Nat) (x : DimVal) (hd : d < dims.l
   have : ¬ d = i := fun h => hi h.symm
   simp [stateOf, List.getD_eq_getElem?_getD, this]
 
+/-! ## Owned lists (§7.45.9) -/
+
+/-- An owned list in range: its field, its entity, and what the step reads
+of them. -/
+theorem Frame.Ok.owned {fr : Frame} (hfr : fr.Ok) (l : Nat) (hl : l < fr.c.lists.length) :
+    ∃ field ent, fr.r.lists[l]? = some (field, ent) ∧ fr.c.lists.getD l 0 = field ∧
+      fr.c.keys.getD l 0 = ent.key ∧ fr.r.entity l = ent := by
+  have hl' : l < fr.r.lists.length := by
+    have := congrArg List.length hfr.lists; simp at this; omega
+  refine ⟨(fr.r.lists[l]).1, (fr.r.lists[l]).2, by simp [hl'], ?_, ?_, ?_⟩
+  · rw [hfr.lists]; simp [List.getD_eq_getElem?_getD, hl']
+  · rw [hfr.keys]; simp [List.getD_eq_getElem?_getD, hl']
+  · simp [RAggregate.entity, List.getD_eq_getElem?_getD, hl']
+
+theorem entities_of {r : RAggregate} {l field : Nat} {ent : REntity}
+    (h : r.lists[l]? = some (field, ent)) (a : AggVal) :
+    r.entities a l = (a.fields.getD field .none).items := by
+  simp [RAggregate.entities, h]
+
+theorem setList_of {r : RAggregate} {l field : Nat} {ent : REntity}
+    (h : r.lists[l]? = some (field, ent)) (a : AggVal) (items : List Value) :
+    r.setList a l items = { a with fields := a.fields.set field (.list items) } := by
+  simp [RAggregate.setList, h]
+
+/-- The field before the step. -/
+theorem Frame.Ok.evalBefore {fr : Frame} (hfr : fr.Ok) (P L : List Value)
+    (hpre : ∀ (i : Nat) (v : Value), fr.P0[i]? = some v → P[i]? = some v) (f : Nat)
+    (hf : f < fr.c.fields.length) :
+    eval fr.call P L (.field (.param 0) f) = .ok (fr.a.fields.getD f .none) := by
+  have hf' : f < fr.a.fields.length := by rw [hfr.flen]; exact hf
+  simp [eval, hpre _ _ hfr.before, List.getD_eq_getElem?_getD, hf', bind, Except.bind,
+    pure, Except.pure]
+
+/-- The position the step finds is the one `findKey` finds. -/
+theorem Frame.Ok.evalFind {fr : Frame} (hfr : fr.Ok) (P L : List Value)
+    (hpre : ∀ (i : Nat) (v : Value), fr.P0[i]? = some v → P[i]? = some v) (l k field : Nat) (ent : REntity)
+    (hrl : fr.r.lists[l]? = some (field, ent)) (hcl : fr.c.lists.getD l 0 = field)
+    (hck : fr.c.keys.getD l 0 = ent.key) (hf : field < fr.c.fields.length) (hk : k < fr.c.n) :
+    eval fr.call P L (fr.c.find l k) =
+      .ok (.int (match findKey ent (fr.r.entities fr.a l) (Run.arg (fr.args ++ fr.F) k) with
+        | some i => ((i + 1 : Nat) : Int)
+        | none => 0)) := by
+  have hf' : field < fr.a.fields.length := by rw [hfr.flen]; exact hf
+  have h0 : P[0]? = some (.record fr.r.name fr.a.fields) := hpre _ _ hfr.before
+  have hget : fr.a.fields[field]? = some (fr.a.fields.getD field .none) := by
+    simp [List.getD_eq_getElem?_getD, hf']
+  have hkey := hpre _ _ (hfr.arg k hk)
+  unfold Ctx.find Ctx.before
+  rw [hcl, hck, entities_of hrl]
+  simp only [eval, h0, hget, hkey, findKey, bind, Except.bind, pure, Except.pure]
+  cases findIdx (fun v => (v.toEnt.fields.getD ent.key .none).eq (Run.arg (fr.args ++ fr.F) k))
+    (fr.a.fields.getD field .none).items <;> rfl
+
+theorem findIdx_lt {α : Type} (p : α → Bool) : ∀ (xs : List α) (i : Nat),
+    findIdx p xs = some i → i < xs.length
+  | [], i, h => by simp [findIdx] at h
+  | x :: xs, i, h => by
+    simp only [findIdx] at h
+    split at h
+    · cases h; simp
+    · cases hi : findIdx p xs with
+      | none => simp [hi] at h
+      | some j =>
+        simp [hi] at h
+        have := findIdx_lt p xs j hi
+        simp; omega
+
+/-- `if found` whose condition holds runs its first branch. -/
+theorem sim_ifT (fr : Frame) (cond : Expr) (T F : List SStmt) (u : List (Option Nat))
+    (U0 L lets : List Value) (cur' : AggVal)
+    (hc : ∀ U, fr.evalI (fr.P0 ++ U) L cond = some (.bool true))
+    (h : SimR fr (T, u) u U0 L lets cur') : SimR fr ([.ifS cond T F], u) u U0 L lets cur' := by
+  obtain ⟨ks, U1, L', hk, hkinds, hrun, hinv⟩ := h
+  refine ⟨ks, U1, L', hk, hkinds, fun U2 => ?_, hinv⟩
+  show runSs fr.evalI _ L [.ifS cond T F] = _
+  simp only [runSs, runS, hc, hrun U2]
+
+theorem memberTest_eval (call : Nat → List Value → Except Failure Value) (params lets : List Value)
+    (r : RAggregate) (a : AggVal) (dims : Nat) (line : List DimVal) (tag lineE : Nat → Expr)
+    (htag : ∀ d, d < dims → eval call params lets (tag d) = .ok (.int (stateOf a.dims d)))
+    (hline : ∀ d, eval call params lets (lineE d) = .ok (.int (stateOf line d))) :
+    ∀ (t : LExpr) (e : Expr), memberDims dims t = true → memberTest tag (some lineE) t = some e →
+      eval call params lets e = .ok (.bool (evalOn r a (some line) t))
+  | .is d ss, e, hd, h => by
+    simp only [memberTest, Option.some.injEq] at h
+    subst h
+    simp only [memberDims, decide_eq_true_eq] at hd
+    simpa [evalOn] using isAny_eval call params lets (tag d) _ (htag d hd) ss
+  | .line d ss, e, _, h => by
+    simp only [memberTest, Option.map_some, Option.some.injEq] at h
+    subst h
+    simpa [evalOn] using isAny_eval call params lets (lineE d) _ (hline d) ss
+  | .lit b, e, _, h => by
+    simp only [memberTest, Option.some.injEq] at h
+    subst h
+    simp [eval, evalOn]
+  | .not t, e, hd, h => by
+    simp only [memberTest, Option.map_eq_some_iff] at h
+    obtain ⟨x, hx, rfl⟩ := h
+    simp only [memberDims] at hd
+    simp [eval, memberTest_eval call params lets r a dims line tag lineE htag hline t x hd hx,
+      evalOn, bind, Except.bind, pure, Except.pure]
+  | .and t u, e, hd, h => by
+    simp only [memberDims, Bool.and_eq_true] at hd
+    simp only [memberTest] at h
+    split at h
+    · rename_i x y hx hy
+      simp only [Option.some.injEq] at h
+      subst h
+      have h1 := memberTest_eval call params lets r a dims line tag lineE htag hline t x hd.1 hx
+      have h2 := memberTest_eval call params lets r a dims line tag lineE htag hline u y hd.2 hy
+      cases h3 : evalOn r a (some line) t <;> cases h4 : evalOn r a (some line) u <;>
+        simp [eval, h1, h2, h3, h4, evalOn, bind, Except.bind, pure, Except.pure]
+    · cases h
+  | .or t u, e, hd, h => by
+    simp only [memberDims, Bool.and_eq_true] at hd
+    simp only [memberTest] at h
+    split at h
+    · rename_i x y hx hy
+      simp only [Option.some.injEq] at h
+      subst h
+      have h1 := memberTest_eval call params lets r a dims line tag lineE htag hline t x hd.1 hx
+      have h2 := memberTest_eval call params lets r a dims line tag lineE htag hline u y hd.2 hy
+      cases h3 : evalOn r a (some line) t <;> cases h4 : evalOn r a (some line) u <;>
+        simp [eval, h1, h2, h3, h4, evalOn, bind, Except.bind, pure, Except.pure]
+    · cases h
+  | .all _ _ _, e, _, h => by simp [memberTest] at h
+  | .any _ _ _, e, _, h => by simp [memberTest] at h
+  | .each _ _, e, _, h => by simp [memberTest] at h
+
+/-- What a value given in a member is, read one parameter further on. -/
+theorem Frame.Ok.inner {fr : Frame} (hfr : fr.Ok) {lets : List Value} {cur : AggVal}
+    {L : List Value} (hinv : Inv fr lets cur L) (next : Nat) (hnext : next ≤ fr.c.ok)
+    (hF : ∀ j, j < next → fr.F.getD j .none = lets.getD j .none)
+    (v : Val) (hv : valFits fr.c next v = true) (e2 : Expr) (he2 : fr.c.inner v = some e2)
+    (x : Value) (U : List Value) (old : Value) :
+    eval fr.call (x :: (fr.P0 ++ U)) L e2 = .ok (Val.eval (fr.args ++ fr.F) old v) := by
+  cases v with
+  | param p =>
+    simp only [Ctx.inner, Option.some.injEq] at he2
+    subst he2
+    simp only [valFits, Bool.or_eq_true, decide_eq_true_eq] at hv
+    by_cases hpn : p < fr.c.n
+    · simp only [hpn, if_pos]
+      have := prefix_get _ U _ _ (hfr.arg p hpn)
+      simp [eval, Val.eval, show 2 + p = (1 + p) + 1 by omega, this]
+    · simp only [hpn, if_neg, not_false_eq_true]
+      have hlt : p - fr.c.n < next := by omega
+      have hL : L[p - fr.c.n]? = some (Run.arg (fr.args ++ fr.F) p) := by
+        rw [hinv.sync _ (by omega), hfr.slot p (by omega), hF _ hlt]
+      simp [eval, Val.eval, hL]
+  | some p =>
+    simp only [Ctx.inner, Option.some.injEq] at he2
+    subst he2
+    simp only [valFits, decide_eq_true_eq] at hv
+    have := prefix_get _ U _ _ (hfr.arg p hv)
+    simp [eval, Val.eval, show 2 + p = (1 + p) + 1 by omega, this, bind, Except.bind,
+      pure, Except.pure]
+  | appended p => simp [Ctx.inner] at he2
+  | removed p => simp [Ctx.inner] at he2
+
+theorem fillFields_nil (decl : List Dimension) (old : List DimVal) (args : List Value)
+    (dim target : Nat) : fillFields decl old args dim target [] = [] := by
+  unfold fillFields
+  simp
+
+mutual
+/-- What `oneItem` makes of a member of `for each` is the entity the member
+leaves (§7.45.9); `v` is the entity before the step. -/
+theorem oneItem_sim {fr : Frame} (hfr : fr.Ok) {lets : List Value} {acur : AggVal}
+    {L : List Value} (hinv : Inv fr lets acur L) (next : Nat) (hnext : next ≤ fr.c.ok)
+    (hF : ∀ j, j < next → fr.F.getD j .none = lets.getD j .none)
+    (ent : REntity) (v : Value) (U : List Value) :
+    ∀ (s : EStmt) (item item' : Expr) (cur cur' : Ent),
+      oneFits fr.c next s = true → oneItem fr.c s item = some item' →
+      execE fr.r ent fr.a (fr.args ++ fr.F) v.toEnt s cur = .ok cur' →
+      eval fr.call (v :: (fr.P0 ++ U)) L item = .ok cur.toValue →
+      eval fr.call (v :: (fr.P0 ++ U)) L item' = .ok cur'.toValue
+  | .set f val, item, item', cur, cur', hfit, hone, hexec, hitem => by
+    simp only [oneFits] at hfit
+    simp only [oneItem, Option.map_eq_some_iff] at hone
+    obtain ⟨e2, he2, rfl⟩ := hone
+    simp only [execE, Except.ok.injEq] at hexec
+    subst hexec
+    have hval := hfr.inner hinv next hnext hF val hfit e2 he2 v U (v.toEnt.fields.getD f .none)
+    simp [eval, hitem, evalFields, hval, bind, Except.bind, pure, Except.pure, replaceFields,
+      Value.toEnt, Ent.toValue]
+  | .move d ss t fill, item, item', cur, cur', _, hone, hexec, hitem => by
+    simp only [oneItem] at hone
+    split at hone
+    · rename_i hfill
+      simp only [Option.some.injEq] at hone
+      subst hone
+      have hfill' : fill = [] := by simpa using hfill
+      subst hfill'
+      have hst : eval fr.call (v :: (fr.P0 ++ U)) L (.entityState (.param 0) d) =
+          .ok (.int (stateOf v.toEnt.dims d)) := by
+        simp [eval, bind, Except.bind, pure, Except.pure]
+      have hany := isAny_eval fr.call (v :: (fr.P0 ++ U)) L _ _ hst ss
+      simp only [execE] at hexec
+      split at hexec
+      · rename_i hsrc
+        simp only [Except.ok.injEq] at hexec
+        subst hexec
+        rw [hsrc] at hany
+        simp [eval, hany, hitem, setDim, fillFields_nil, Value.toEnt, Ent.toValue,
+          bind, Except.bind, pure, Except.pure]
+      · rename_i hsrc
+        simp only [Except.ok.injEq] at hexec
+        subst hexec
+        simp only [Bool.not_eq_true] at hsrc
+        rw [hsrc] at hany
+        simp [eval, hany, hitem, bind, Except.bind, pure, Except.pure]
+    · cases hone
+  | .ite cond thn els, item, item', cur, cur', hfit, hone, hexec, hitem => by
+    simp only [oneFits, Bool.and_eq_true] at hfit
+    obtain ⟨⟨hdims, hthn⟩, hels⟩ := hfit
+    simp only [oneItem] at hone
+    split at hone
+    · rename_i e a b he ha hb
+      simp only [Option.some.injEq] at hone
+      subst hone
+      have hcond := memberTest_eval fr.call (v :: (fr.P0 ++ U)) L fr.r fr.a fr.c.dims v.toEnt.dims
+        (fun d => .param (1 + fr.c.tags + d)) (fun d => .entityState (.param 0) d)
+        (fun d hd => by
+          have := prefix_get _ U _ _ (hfr.tagv d hd)
+          simp [eval, show 1 + fr.c.tags + d = (fr.c.tags + d) + 1 by omega, this])
+        (fun d => by simp [eval, bind, Except.bind, pure, Except.pure]) cond e hdims he
+      simp only [execE] at hexec
+      split at hexec
+      · rename_i hc
+        have := eachItem_sim hfr hinv next hnext hF ent v U thn item a cur cur' hthn ha hexec hitem
+        simp [eval, hcond, hc, this, bind, Except.bind]
+      · rename_i hc
+        simp only [Bool.not_eq_true] at hc
+        have := eachItem_sim hfr hinv next hnext hF ent v U els item b cur cur' hels hb hexec hitem
+        simp [eval, hcond, hc, this, bind, Except.bind]
+    · cases hone
+  | .fail _ _, _, _, _, _, _, hone, _, _ => by simp [oneItem] at hone
+  | .add _ _, _, _, _, _, _, hone, _, _ => by simp [oneItem] at hone
+  | .drop _ _ _ _ _, _, _, _, _, _, hone, _, _ => by simp [oneItem] at hone
+  | .atMove _ _ _ _ _ _, _, _, _, _, _, hone, _, _ => by simp [oneItem] at hone
+  | .byKey _ _ _, _, _, _, _, _, hone, _, _ => by simp [oneItem] at hone
+  | .forEach _ _, _, _, _, _, _, hone, _, _ => by simp [oneItem] at hone
+
+theorem eachItem_sim {fr : Frame} (hfr : fr.Ok) {lets : List Value} {acur : AggVal}
+    {L : List Value} (hinv : Inv fr lets acur L) (next : Nat) (hnext : next ≤ fr.c.ok)
+    (hF : ∀ j, j < next → fr.F.getD j .none = lets.getD j .none)
+    (ent : REntity) (v : Value) (U : List Value) :
+    ∀ (body : List EStmt) (item item' : Expr) (cur cur' : Ent),
+      eachFits fr.c next body = true → eachItem fr.c body item = some item' →
+      execEs fr.r ent fr.a (fr.args ++ fr.F) v.toEnt body cur = .ok cur' →
+      eval fr.call (v :: (fr.P0 ++ U)) L item = .ok cur.toValue →
+      eval fr.call (v :: (fr.P0 ++ U)) L item' = .ok cur'.toValue
+  | [], item, item', cur, cur', _, hone, hexec, hitem => by
+    simp only [eachItem, Option.some.injEq] at hone
+    simp only [execEs, Except.ok.injEq] at hexec
+    subst hone hexec
+    exact hitem
+  | s :: rest, item, item', cur, cur', hfit, hone, hexec, hitem => by
+    simp only [eachFits, Bool.and_eq_true] at hfit
+    simp only [eachItem] at hone
+    split at hone
+    · rename_i i1 h1
+      simp only [execEs] at hexec
+      split at hexec
+      · rename_i mid hmid
+        have := oneItem_sim hfr hinv next hnext hF ent v U s item i1 cur mid hfit.1 h1 hmid hitem
+        exact eachItem_sim hfr hinv next hnext hF ent v U rest i1 item' mid cur' hfit.2 hone
+          hexec this
+      · cases hexec
+    · cases hone
+end
+
+/-- `for each` over the list before the step is `listMap` of the entity
+`eachItem` makes. -/
+theorem eachEntity_map {fr : Frame} (hfr : fr.Ok) {lets : List Value} {acur : AggVal}
+    {L : List Value} (hinv : Inv fr lets acur L) (next : Nat) (hnext : next ≤ fr.c.ok)
+    (hF : ∀ j, j < next → fr.F.getD j .none = lets.getD j .none)
+    (ent : REntity) (U : List Value) (body : List EStmt) (item : Expr)
+    (hfit : eachFits fr.c next body = true) (hitem : eachItem fr.c body (.param 0) = some item) :
+    ∀ (vs out : List Value), (∀ w, w ∈ vs → w.toEnt.toValue = w) →
+      eachEntity fr.r ent fr.a (fr.args ++ fr.F) body vs = .ok out →
+      vs.mapM (fun w => eval fr.call (w :: (fr.P0 ++ U)) L item) = .ok out
+  | [], out, _, h => by
+    simp only [eachEntity, Except.ok.injEq] at h
+    subst h
+    rfl
+  | w :: rest, out, hw, h => by
+    simp only [eachEntity] at h
+    split at h
+    · cases h
+    · rename_i e he
+      split at h
+      · cases h
+      · rename_i done hdone
+        simp only [Except.ok.injEq] at h
+        subst h
+        have h0 : eval fr.call (w :: (fr.P0 ++ U)) L (.param 0) = .ok w.toEnt.toValue := by
+          rw [hw w (by simp)]
+          simp [eval]
+        have h1 := eachItem_sim hfr hinv next hnext hF ent w U body (.param 0) item w.toEnt e
+          hfit hitem he h0
+        have h2 := eachEntity_map hfr hinv next hnext hF ent U body item hfit hitem rest done
+          (fun x hx => hw x (by simp [hx])) hdone
+        simp [List.mapM_cons, h1, h2, bind, Except.bind, pure, Except.pure]
+
 /-- **A plain member of a body and its statements in the step** (§11.3):
 when the member runs, the statements run to slots that say what it made. -/
 theorem sim_R (fr : Frame) (hfr : fr.Ok) (s : RStmt) (next : Nat) (u : List (Option Nat))
@@ -460,55 +770,271 @@ theorem sim_R (fr : Frame) (hfr : fr.Ok) (s : RStmt) (next : Nat) (u : List (Opt
     · cases hexec
       exact sim_unknown fr hfr f hfit u U0 hU0 lets cur _ L hinv rfl rfl (fun _ _ => rfl) hfo
   | add l p =>
-    simp only [plainFits, decide_eq_true_eq] at hfit
+    simp only [plainFits, Bool.and_eq_true, decide_eq_true_eq] at hfit
+    obtain ⟨⟨⟨hf, hl⟩, hp⟩, hty⟩ := hfit
+    obtain ⟨field, ent, hrl, hcl, hck, hent⟩ := hfr.owned l hl
+    rw [hcl] at hf hty
+    obtain ⟨items, hitems⟩ : ∃ items, fr.a.fields.getD field .none = .list items := by
+      cases hc : fr.c.fields.getD field .bool with
+      | list t => exact hfr.list field t hc
+      | _ => rw [hc] at hty; simp at hty
     simp only [execS] at hexec
     split at hexec
     · cases hexec
     · cases hexec
-      obtain ⟨h1, h2, h3⟩ := setList_frame fr.r cur l
-        (fr.r.entities fr.a l ++ [Run.arg (fr.args ++ fr.F) p])
-      rw [← hfr.lists] at h3
-      exact sim_unknown fr hfr _ hfit u U0 hU0 lets cur _ L hinv h1 h2 h3 hfo
+      rw [setList_of hrl] at hfo ⊢
+      have hfl : field < cur.fields.length := by rw [hinv.flen]; exact hf
+      simp only [stepR, Ctx.before, hcl]
+      refine sim_known fr hfr field hf u U0 lets cur _ L hinv _ ?_ rfl (by simp)
+        (set_frame cur field _) hfo
+      intro U
+      apply hfr.agrees.same
+      have hf' : field < fr.a.fields.length := by rw [hfr.flen]; exact hf
+      have h0 := prefix_get _ U _ _ hfr.before
+      have hget : fr.a.fields[field]? = some (.list items) := by
+        rw [← hitems]; simp [List.getD_eq_getElem?_getD, hf']
+      simp [eval, h0, hget, prefix_get _ _ _ _ (hfr.arg p hp), entities_of hrl, Value.items,
+        List.getD_eq_getElem?_getD, hfl, bind, Except.bind, pure, Except.pure]
   | drop l k g del rules =>
-    simp only [plainFits, decide_eq_true_eq] at hfit
+    simp only [plainFits, Bool.and_eq_true, decide_eq_true_eq] at hfit
+    obtain ⟨⟨hf, hl⟩, hk⟩ := hfit
+    obtain ⟨field, ent, hrl, hcl, hck, hent⟩ := hfr.owned l hl
+    rw [hcl] at hf
     simp only [execS] at hexec
+    rw [hent] at hexec
     split at hexec
     · cases hexec
-    · split at hexec
+    · rename_i i hfind
+      split at hexec
       · cases hexec
-        obtain ⟨h1, h2, h3⟩ := setList_frame fr.r cur l _
-        rw [← hfr.lists] at h3
-        exact sim_unknown fr hfr _ hfit u U0 hU0 lets cur _ L hinv h1 h2 h3 hfo
+        rw [setList_of hrl] at hfo ⊢
+        have hfl : field < cur.fields.length := by rw [hinv.flen]; exact hf
+        have hfd : ∀ U, eval fr.call (fr.P0 ++ U) L (fr.c.find l k) = .ok (.int ((i + 1 : Nat) : Int)) :=
+          fun U => by
+            rw [hfr.evalFind (fr.P0 ++ U) L (fun i v h => prefix_get _ _ _ _ h) l k field ent hrl hcl
+              hck hf hk, hfind]
+        simp only [stepR]
+        refine sim_ifT fr _ _ _ u U0 L lets _ (fun U => hfr.agrees.same ?_) ?_
+        · simp [found, eval, hfd, bind, Except.bind, pure, Except.pure, OrderOp.holds]
+          omega
+        · simp only [Ctx.before, hcl]
+          refine sim_known fr hfr field hf u U0 lets cur _ L hinv _ ?_ rfl (by simp)
+            (set_frame cur field _) hfo
+          intro U
+          apply hfr.agrees.same
+          have hf' : field < fr.a.fields.length := by rw [hfr.flen]; exact hf
+          have h0 := prefix_get _ U _ _ hfr.before
+          have hget : fr.a.fields[field]? = some (fr.a.fields.getD field .none) := by
+            simp [List.getD_eq_getElem?_getD, hf']
+          simp only [eval, h0, hget, hfd U, entities_of hrl, bind, Except.bind, pure, Except.pure]
+          have hi : ((((i + 1 : Nat) : Int)).toNat - 1) = i := by omega
+          rw [hi]
+          simp [List.getD_eq_getElem?_getD, hfl]
       · cases hexec
   | atMove l k d ss t fill =>
-    simp only [plainFits, decide_eq_true_eq] at hfit
+    simp only [plainFits, Bool.and_eq_true, decide_eq_true_eq] at hfit
+    obtain ⟨⟨hf, hl⟩, hk⟩ := hfit
+    obtain ⟨field, ent, hrl, hcl, hck, hent⟩ := hfr.owned l hl
+    rw [hcl] at hf
     simp only [execS] at hexec
+    rw [hent] at hexec
     split at hexec
     · cases hexec
-    · split at hexec
-      · cases hexec
-        obtain ⟨h1, h2, h3⟩ := setList_frame fr.r cur l _
-        rw [← hfr.lists] at h3
-        exact sim_unknown fr hfr _ hfit u U0 hU0 lets cur _ L hinv h1 h2 h3 hfo
+    · rename_i i hfind
+      split at hexec
+      · rename_i hsrc
+        cases hexec
+        rw [setList_of hrl] at hfo ⊢
+        have hfl : field < cur.fields.length := by rw [hinv.flen]; exact hf
+        have hf' : field < fr.a.fields.length := by rw [hfr.flen]; exact hf
+        have hfdP : ∀ (P : List Value), (∀ (j : Nat) (v : Value), fr.P0[j]? = some v → P[j]? = some v) →
+            ∀ L', eval fr.call P L' (fr.c.find l k) = .ok (.int ((i + 1 : Nat) : Int)) :=
+          fun P hpre L' => by
+            rw [hfr.evalFind P L' hpre l k field ent hrl hcl hck hf hk, hfind]
+        have hfd : ∀ U, eval fr.call (fr.P0 ++ U) L (fr.c.find l k) =
+            .ok (.int ((i + 1 : Nat) : Int)) :=
+          fun U => hfdP _ (fun j v h => prefix_get _ _ _ _ h) L
+        simp only [stepR]
+        split
+        · rename_i hfill
+          have hnil : fill = [] := List.isEmpty_iff.mp hfill
+          subst hnil
+          refine sim_ifT fr _ _ _ u U0 L lets _ (fun U => hfr.agrees.same ?_) ?_
+          · simp [found, eval, hfd, bind, Except.bind, pure, Except.pure, OrderOp.holds]
+            omega
+          · -- The entity was in a source: `ok` stays true; the list gets the moved entity.
+            simp only [hcl]
+            have hlt : i < (fr.r.entities fr.a l).length := findIdx_lt _ _ _ hfind
+            rw [entities_of hrl] at hlt hsrc
+            obtain ⟨vs, hvs⟩ : ∃ vs, fr.a.fields.getD field .none = .list vs := by
+              cases hv : fr.a.fields.getD field .none with
+              | list vs => exact ⟨vs, rfl⟩
+              | _ => rw [hv] at hlt; simp [Value.items] at hlt
+            rw [hvs] at hlt hsrc
+            simp only [Value.items] at hlt hsrc
+            have hinv1 := hinv.setOk
+            refine ⟨[], [], setSlot (setSlot L fr.c.ok (.bool true)) (fr.c.fieldSlot field) _,
+              by simp, .nil, ?_, hinv1.setField field hf rfl (by simp) (set_frame cur field _) ?_⟩
+            · intro U2
+              have hpre : ∀ (j : Nat) (v : Value), fr.P0[j]? = some v →
+                  (fr.P0 ++ (U0 ++ [] ++ U2))[j]? = some v := fun j v h => prefix_get _ _ _ _ h
+              have hagr := hfr.agrees
+              generalize fr.P0 ++ (U0 ++ [] ++ U2) = P at hpre ⊢
+              have h0 := hpre _ _ hfr.before
+              have hget : fr.a.fields[field]? = some (.list vs) := by
+                rw [← hvs]; simp [List.getD_eq_getElem?_getD, hf']
+              have hvi : vs[i]? = some (vs.getD i .none) := by
+                rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hlt]; rfl
+              have h1 : fr.evalI P L (.and (.letVal fr.c.ok)
+                  (isAny (.entityState (.itemAt (fr.c.before l) (fr.c.find l k)) d) ss)) =
+                  some (.bool true) := by
+                apply hagr.same
+                have hx : eval fr.call P L
+                    (.entityState (.itemAt (fr.c.before l) (fr.c.find l k)) d) =
+                    .ok (.int (stateOf (vs.getD i .none).toEnt.dims d)) := by
+                  have hfind' := hfdP P hpre L
+                  simp only [Ctx.before, hcl] at hfind' ⊢
+                  simp only [eval, h0, hget, hfind', bind, Except.bind, pure, Except.pure]
+                  have hi : ((((i + 1 : Nat) : Int) - 1).toNat) = i := by omega
+                  have h1i : (1 : Int) ≤ ((i + 1 : Nat) : Int) := by omega
+                  simp only [hi, hvi, h1i, ↓reduceIte]
+                have hany := isAny_eval fr.call _ L _ _ hx ss
+                rw [hsrc] at hany
+                simp [eval, hinv.ok, hany, bind, Except.bind, pure, Except.pure]
+              have h2 : fr.evalI P (setSlot L fr.c.ok (.bool true))
+                  (.listUpdate (.letVal (fr.c.fieldSlot field)) (fr.c.find l k)
+                    (.entityMove (.param 0) d t)) =
+                  some ((cur.fields.set field (.list ((cur.fields.getD field .none).items.set i
+                    (Ent.toValue { ((cur.fields.getD field .none).items.getD i .none).toEnt with
+                      dims := setDim ((cur.fields.getD field .none).items.getD i .none).toEnt.dims
+                        ent.dims (vs.getD i .none).toEnt.dims (fr.args ++ fr.F) d t [] })))).getD
+                    field .none) := by
+                apply hagr.same
+                have hslot := hinv1.field field hf
+                simp only [eval, hslot, hfdP P hpre, bind, Except.bind, pure, Except.pure]
+                have hi : ((((i + 1 : Nat) : Int)).toNat - 1) = i := by omega
+                rw [hi]
+                have hset : ∀ X : Value, (cur.fields.set field X).getD field .none = X := by
+                  intro X; simp [List.getD_eq_getElem?_getD, hfl]
+                simp only [List.getElem?_cons_zero, hset, setDim, fillFields, List.zip_nil_right,
+                  List.map_nil]
+              dsimp only
+              show runSs fr.evalI _ L [.letS fr.c.ok _, .letS (fr.c.fieldSlot field) _] = _
+              rw [runSs_let _ _ _ _ _ _ _ h1, runSs_let _ _ _ _ _ _ _ h2]
+              have hvs' : fr.a.fields[field]?.getD .none = .list vs := by
+                rw [← hvs, List.getD_eq_getElem?_getD]
+              simp [runSs, entities_of hrl, hvs', Value.items]
+            · simpa [entities_of hrl, hvs, Value.items] using hfo
+        · simp only [hcl]
+          exact sim_unknown fr hfr field hf u U0 hU0 lets cur _ L hinv rfl (by simp)
+            (set_frame cur field _) hfo
       · cases hexec
   | atSet l k f v =>
-    simp only [plainFits, decide_eq_true_eq] at hfit
+    simp only [plainFits, Bool.and_eq_true, decide_eq_true_eq] at hfit
+    obtain ⟨⟨⟨hf, hl⟩, hk⟩, hv⟩ := hfit
+    obtain ⟨field, ent, hrl, hcl, hck, hent⟩ := hfr.owned l hl
+    rw [hcl] at hf
     simp only [execS] at hexec
+    rw [hent] at hexec
     split at hexec
     · cases hexec
-    · cases hexec
-      obtain ⟨h1, h2, h3⟩ := setList_frame fr.r cur l _
-      rw [← hfr.lists] at h3
-      exact sim_unknown fr hfr _ hfit u U0 hU0 lets cur _ L hinv h1 h2 h3 hfo
+    · rename_i i hfind
+      cases hexec
+      rw [setList_of hrl] at hfo ⊢
+      have hfl : field < cur.fields.length := by rw [hinv.flen]; exact hf
+      have hfd : ∀ U, eval fr.call (fr.P0 ++ U) L (fr.c.find l k) =
+          .ok (.int ((i + 1 : Nat) : Int)) := fun U => by
+        rw [hfr.evalFind (fr.P0 ++ U) L (fun i v h => prefix_get _ _ _ _ h) l k field ent hrl hcl
+          hck hf hk, hfind]
+      -- What the value given is, read one parameter further on.
+      have hin : ∀ e2, fr.c.inner v = some e2 → ∀ (x : Value) (U : List Value) (old : Value),
+          eval fr.call (x :: (fr.P0 ++ U)) L e2 = .ok (Val.eval (fr.args ++ fr.F) old v) := by
+        intro e2 he2 x U old
+        cases v with
+        | param p =>
+          simp only [Ctx.inner, Option.some.injEq] at he2
+          subst he2
+          simp only [valFits, Bool.or_eq_true, decide_eq_true_eq] at hv
+          by_cases hpn : p < fr.c.n
+          · simp only [hpn, if_pos]
+            have := prefix_get _ U _ _ (hfr.arg p hpn)
+            simp [eval, Val.eval, show 2 + p = (1 + p) + 1 by omega, this]
+          · simp only [hpn, if_neg, not_false_eq_true]
+            have hlt : p - fr.c.n < next := by omega
+            have hL : L[p - fr.c.n]? = some (Run.arg (fr.args ++ fr.F) p) := by
+              rw [hinv.sync _ (by omega), hfr.slot p (by omega), hF _ hlt]
+            simp [eval, Val.eval, hL]
+        | some p =>
+          simp only [Ctx.inner, Option.some.injEq] at he2
+          subst he2
+          simp only [valFits, decide_eq_true_eq] at hv
+          have := prefix_get _ U _ _ (hfr.arg p hv)
+          simp [eval, Val.eval, show 2 + p = (1 + p) + 1 by omega, this, bind, Except.bind,
+            pure, Except.pure]
+        | appended p => simp [Ctx.inner] at he2
+        | removed p => simp [Ctx.inner] at he2
+      simp only [stepR]
+      cases hiv : fr.c.inner v with
+      | none =>
+        simp only [hcl]
+        exact sim_unknown fr hfr field hf u U0 hU0 lets cur _ L hinv rfl (by simp)
+          (set_frame cur field _) hfo
+      | some e2 =>
+        simp only
+        refine sim_ifT fr _ _ _ u U0 L lets _ (fun U => hfr.agrees.same ?_) ?_
+        · simp [found, eval, hfd, bind, Except.bind, pure, Except.pure, OrderOp.holds]
+          omega
+        · simp only [hcl]
+          refine sim_known fr hfr field hf u U0 lets cur _ L hinv _ ?_ rfl (by simp)
+            (set_frame cur field _) hfo
+          intro U
+          apply hfr.agrees.same
+          have hslot := hinv.field field hf
+          have hval := hin e2 hiv (((cur.fields.getD field .none).items.getD i .none)) U
+            ((((fr.a.fields.getD field .none).items.getD i .none)).toEnt.fields.getD f .none)
+          simp only [eval, hslot, hfd U, evalFields, entities_of hrl, bind,
+            Except.bind, pure, Except.pure]
+          have hi : ((((i + 1 : Nat) : Int)).toNat - 1) = i := by omega
+          rw [hi, hval]
+          simp [replaceFields, List.getD_eq_getElem?_getD, hfl]
   | forEach l body =>
-    simp only [plainFits, decide_eq_true_eq] at hfit
+    simp only [plainFits, Bool.and_eq_true, decide_eq_true_eq] at hfit
+    obtain ⟨⟨hf, hl⟩, hbody⟩ := hfit
+    obtain ⟨field, ent, hrl, hcl, hck, hent⟩ := hfr.owned l hl
+    rw [hcl] at hf
     simp only [execS] at hexec
+    rw [hent] at hexec
     split at hexec
     · cases hexec
-    · cases hexec
-      obtain ⟨h1, h2, h3⟩ := setList_frame fr.r cur l _
-      rw [← hfr.lists] at h3
-      exact sim_unknown fr hfr _ hfit u U0 hU0 lets cur _ L hinv h1 h2 h3 hfo
+    · rename_i items heach
+      cases hexec
+      rw [setList_of hrl] at hfo ⊢
+      simp only [stepR]
+      cases hit : eachItem fr.c body (.param 0) with
+      | none =>
+        simp only [hcl]
+        exact sim_unknown fr hfr field hf u U0 hU0 lets cur _ L hinv rfl (by simp)
+          (set_frame cur field _) hfo
+      | some item =>
+        simp only [hcl]
+        refine sim_known fr hfr field hf u U0 lets cur _ L hinv _ ?_ rfl (by simp)
+          (set_frame cur field _) hfo
+        intro U
+        apply hfr.agrees.same
+        have hmap := eachEntity_map hfr hinv next hnext hF ent U body item hbody hit
+          (fr.r.entities fr.a l) items (hfr.ents l) heach
+        rw [entities_of hrl] at hmap
+        have hb := hfr.evalBefore (fr.P0 ++ U) L (fun i v h => prefix_get _ _ _ _ h) field hf
+        have hfl : field < cur.fields.length := by rw [hinv.flen]; exact hf
+        unfold Ctx.before
+        rw [hcl]
+        have hlm : eval fr.call (fr.P0 ++ U) L (.listMap (.field (.param 0) field) item) =
+            .ok (.list items) := by
+          unfold eval
+          rw [hb]
+          simp only [bind, Except.bind, hmap, pure, Except.pure]
+        rw [hlm]
+        simp [List.getD_eq_getElem?_getD, hfl]
   | atE l k c =>
     simp only [plainFits, decide_eq_true_eq] at hfit
     simp only [execS] at hexec
@@ -616,6 +1142,12 @@ theorem stepR_ext (c : Ctx) (s : RStmt) (u : List (Option Nat)) :
     ∃ ks, (stepR c s u).2 = u ++ ks := by
   cases s with
   | set f v => cases v <;> simp [stepR, Ctx.unknownField]
+  | atMove l k d ss t fill =>
+    simp only [stepR]; split <;> simp [Ctx.unknownField]
+  | atSet l k f v =>
+    simp only [stepR]; split <;> simp [Ctx.unknownField]
+  | forEach l body =>
+    simp only [stepR]; split <;> simp [Ctx.unknownField]
   | _ => simp [stepR, Ctx.unknownField]
 
 theorem cond_ext (c : Ctx) (cond : LExpr) (u : List (Option Nat)) :
@@ -1240,6 +1772,7 @@ theorem action_sound (call : Nat → List Value → Except Failure Value)
     (hwf : ∀ i dim, r.dims[i]? = some dim → stateOf a.dims i < dim.states.length)
     (hlist : ∀ f t, fields.getD f .bool = .list t → ∃ items, a.fields.getD f .none = .list items)
     (hfoa : ∀ f, FO f (a.fields.getD f .none))
+    (hents : ∀ l v, v ∈ r.entities a l → v.toEnt.toValue = v)
     (hpres : ∀ args' s cur cur', execS r a args' s cur = .ok cur' →
       (∀ f, FO f (cur.fields.getD f .none)) → ∀ f, FO f (cur'.fields.getD f .none))
     (hinvs : ∀ x, x ∈ invariants → evalOn r a none x = true)
@@ -1287,7 +1820,9 @@ theorem action_sound (call : Nat → List Value → Except Failure Value)
     flen := hflen
     list := hlist
     lists := rfl
+    keys := rfl
     dims := rfl
+    ents := hents
     foa := hfoa
     pres := fun s cur cur' h => hpres _ s cur cur' h }
   -- The body.

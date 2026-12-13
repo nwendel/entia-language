@@ -509,8 +509,16 @@ conformance cases and Lean statements.
   Unchanged entities are framed for free, `append` adds an entity a
   constructor made, `remove` takes one away. Constructors of entities
   got `requires`, proved for a command's literal arguments at build
-  time. V2b (reading entity data through `all`/`any` lambdas, and what
-  list changes leave) and V2c (`vc_sound` for both) are next.
+  time.
+  *V2b and V2c built 2026-12-13 (SPEC §7.45.8-9):* no new syntax and
+  nothing by name. The prover learned entities (an item of a list of
+  entities is an entity that keeps its invariants) and what each change
+  of an owned list leaves (`append`, `drop`, by identity, `for each` as
+  a map with moves as filters), so `all`/`count`/`any` stay plain Entia
+  read through the prover's exact loop reading (Y1). Lean proves the
+  aggregate's steps for owned lists sound (`action_sound`). Left: nested
+  list changes, moves into states with fields, and `vc_sound` for entity
+  steps (V2d).
 - **V3 Sums, counts and hints.** `sum`, `count`; the lemma library proved
   in Lean; `fact`, `lemma`, `by induction on`, `using`; `E0312`, `E0313`;
   suggested lemmas in `help`.

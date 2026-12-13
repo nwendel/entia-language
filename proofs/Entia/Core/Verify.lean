@@ -126,6 +126,24 @@ def createStep (dims : Nat) (rules : List DataRule) (params : Nat) (c : RCreate)
     body := d.lets.zipIdx.map (fun (e, k) => .letS k e) ++ [.letS ok (.bool true)], ok,
     goals := rulesAt dims rules fields fun d => .int ((c.start.getD d (0, [])).1) }
 
+/-- A test of states inside the members that change the entity of a step:
+`is` reads the aggregate's states, `line` the states of the `for each`'s
+entity when that is the step's (`line`), and nothing else is read. -/
+def memberTest (tag : Nat → Expr) (line : Option (Nat → Expr)) : LExpr → Option Expr
+  | .is d ss => some (isAny (tag d) ss)
+  | .lit b => some (.bool b)
+  | .line d ss => line.map fun l => isAny (l d) ss
+  | .not e => (memberTest tag line e).map .not
+  | .and a b =>
+    match memberTest tag line a, memberTest tag line b with
+    | some x, some y => some (.and x y)
+    | _, _ => none
+  | .or a b =>
+    match memberTest tag line a, memberTest tag line b with
+    | some x, some y => some (.or x y)
+    | _, _ => none
+  | _ => none
+
 /-! ## Change actions -/
 
 /-- What making a step reads: the types of the aggregate's fields, the
@@ -139,6 +157,8 @@ structure Ctx where
   tags : Nat
   dims : Nat
   ok : Nat
+  /-- The identity of the entity of each owned list, among its fields. -/
+  keys : List Nat := []
 
 def Ctx.fieldSlot (c : Ctx) (f : Nat) : Nat := c.ok + 1 + f
 
@@ -170,8 +190,54 @@ def Ctx.types (c : Ctx) (unknown : List (Option Nat)) : List Ty :=
     | some f => c.fields.getD f .bool
     | none => .bool
 
+/-- The field of an owned list before the step. -/
+def Ctx.before (c : Ctx) (l : Nat) : Expr := .field (.param 0) (c.lists.getD l 0)
+
+/-- The position from 1 of the entity of owned list `l` whose identity is
+argument `k`, in the list before the step (`findKey`); 0 when none is. -/
+def Ctx.find (c : Ctx) (l k : Nat) : Expr :=
+  .listFind (c.before l) (c.keys.getD l 0) (.param (1 + k))
+
+/-- A position was found. -/
+def found (e : Expr) : Expr := .order .ge false e (.int 1)
+
+/-- A value given to a field of an entity inside `listUpdate` or
+`listMap`, where the parameters are one place further on. -/
+def Ctx.inner (c : Ctx) : Val → Option Expr
+  | .param p => some (if p < c.n then .param (2 + p) else .letVal (p - c.n))
+  | .some p => some (.some (.param (2 + p)))
+  | _ => none
+
+mutual
+/-- What a member of `for each` makes of the entity `item`, with the
+entity before the step as parameter 0 (§7.45.9): a set field, a move into
+a state without fields where the entity is in a source, and `if`. -/
+def oneItem (c : Ctx) : EStmt → Expr → Option Expr
+  | .set f v, item => (c.inner v).map fun e => .entityWith item [(f, e)]
+  | .move d ss t fill, item =>
+    if fill.isEmpty then
+      some (.choose (isAny (.entityState (.param 0) d) ss) (.entityMove item d t) item)
+    else none
+  | .ite cond thn els, item =>
+    match memberTest (fun d => .param (1 + c.tags + d))
+        (some fun d => .entityState (.param 0) d) cond,
+      eachItem c thn item, eachItem c els item with
+    | some e, some a, some b => some (.choose e a b)
+    | _, _, _ => none
+  | _, _ => none
+
+def eachItem (c : Ctx) : List EStmt → Expr → Option Expr
+  | [], item => some item
+  | s :: rest, item =>
+    match oneItem c s item with
+    | some item => eachItem c rest item
+    | none => none
+end
+
 /-- A member of an expanded body as statements of the step. An `if` is
-never a member here (it is a `DStmt.ite`, `stepD`), nor is a `fail`. -/
+never a member here (it is a `DStmt.ite`, `stepD`), nor is a `fail`. A
+change of an owned list is what `Entia.Run.execS` makes of it (§7.45.9),
+or unknown where the steps do not follow it. -/
 def stepR (c : Ctx) : RStmt → List (Option Nat) → List SStmt × List (Option Nat)
   -- The dimension is in one of the sources before the step, or the
   -- action fails (§12.3).
@@ -185,11 +251,33 @@ def stepR (c : Ctx) : RStmt → List (Option Nat) → List SStmt × List (Option
   | .append f p, u =>
     ([.letS (c.fieldSlot f) (.append (.field (.param 0) f) (.param (1 + p)))], u)
   | .remove f _, u => c.unknownField f u
-  | .add l _, u => c.unknownField (c.lists.getD l 0) u
-  | .drop l _ _ _ _, u => c.unknownField (c.lists.getD l 0) u
-  | .atMove l _ _ _ _ _, u => c.unknownField (c.lists.getD l 0) u
-  | .atSet l _ _ _, u => c.unknownField (c.lists.getD l 0) u
-  | .forEach l _, u => c.unknownField (c.lists.getD l 0) u
+  | .add l p, u =>
+    ([.letS (c.fieldSlot (c.lists.getD l 0)) (.append (c.before l) (.param (1 + p)))], u)
+  | .drop l k _ _ _, u =>
+    ([.ifS (found (c.find l k))
+      [.letS (c.fieldSlot (c.lists.getD l 0)) (.listRemoveAt (c.before l) (c.find l k))]
+      [.letS c.ok (.bool false)]], u)
+  | .atMove l k d ss t fill, u =>
+    if fill.isEmpty then
+      ([.ifS (found (c.find l k))
+        [.letS c.ok (.and (.letVal c.ok)
+          (isAny (.entityState (.itemAt (c.before l) (c.find l k)) d) ss)),
+         .letS (c.fieldSlot (c.lists.getD l 0)) (.listUpdate
+          (.letVal (c.fieldSlot (c.lists.getD l 0))) (c.find l k) (.entityMove (.param 0) d t))]
+        [.letS c.ok (.bool false)]], u)
+    else c.unknownField (c.lists.getD l 0) u
+  | .atSet l k f v, u =>
+    match c.inner v with
+    | some e =>
+      ([.ifS (found (c.find l k))
+        [.letS (c.fieldSlot (c.lists.getD l 0)) (.listUpdate
+          (.letVal (c.fieldSlot (c.lists.getD l 0))) (c.find l k) (.entityWith (.param 0) [(f, e)]))]
+        [.letS c.ok (.bool false)]], u)
+    | none => c.unknownField (c.lists.getD l 0) u
+  | .forEach l body, u =>
+    match eachItem c body (.param 0) with
+    | some item => ([.letS (c.fieldSlot (c.lists.getD l 0)) (.listMap (c.before l) item)], u)
+    | none => c.unknownField (c.lists.getD l 0) u
   | .atE l _ _, u => c.unknownField (c.lists.getD l 0) u
   | .ite _ _ _, u => ([.letS c.ok (.bool false)], u)
   | .fail _ _, u => ([.letS c.ok (.bool false)], u)
@@ -217,6 +305,35 @@ def stepDs (c : Ctx) : List DStmt → List (Option Nat) → List SStmt × List (
     (here ++ more, u)
 end
 
+/-- A value given in a member: a parameter of the action, or a let that
+came before (`next` is the first let slot not yet set). -/
+def valFits (c : Ctx) (next : Nat) : Val → Bool
+  | .param p => p < c.n || p - c.n < next
+  | .some p => p < c.n
+  | _ => true
+
+/-- Every test of the aggregate's own states in a condition of a `for each`
+member is of one of its dimensions. -/
+def memberDims (dims : Nat) : LExpr → Bool
+  | .is d _ => d < dims
+  | .not e => memberDims dims e
+  | .and a b => memberDims dims a && memberDims dims b
+  | .or a b => memberDims dims a && memberDims dims b
+  | _ => true
+
+mutual
+/-- The values the members of a `for each` give fit (`valFits`), and its
+conditions test dimensions there are (`memberDims`). -/
+def eachFits (c : Ctx) (next : Nat) : List EStmt → Bool
+  | [] => true
+  | s :: rest => oneFits c next s && eachFits c next rest
+
+def oneFits (c : Ctx) (next : Nat) : EStmt → Bool
+  | .set _ v => valFits c next v
+  | .ite cond thn els => memberDims c.dims cond && eachFits c next thn && eachFits c next els
+  | _ => true
+end
+
 /-- What the steps read a plain member of a body as: its fields, lists
 and dimensions are the aggregate's, a parameter it gives is one of the
 action's or a let that came before (`next` is the first let slot not yet
@@ -231,11 +348,16 @@ def plainFits (c : Ctx) (next : Nat) : RStmt → Bool
      | .list _ => true
      | _ => false)
   | .remove f _ => f < c.fields.length
-  | .add l _ => c.lists.getD l 0 < c.fields.length
-  | .drop l _ _ _ _ => c.lists.getD l 0 < c.fields.length
-  | .atMove l _ _ _ _ _ => c.lists.getD l 0 < c.fields.length
-  | .atSet l _ _ _ => c.lists.getD l 0 < c.fields.length
-  | .forEach l _ => c.lists.getD l 0 < c.fields.length
+  | .add l p => c.lists.getD l 0 < c.fields.length && l < c.lists.length && p < c.n &&
+    (match c.fields.getD (c.lists.getD l 0) .bool with
+     | .list _ => true
+     | _ => false)
+  | .drop l k _ _ _ => c.lists.getD l 0 < c.fields.length && l < c.lists.length && k < c.n
+  | .atMove l k _ _ _ _ => c.lists.getD l 0 < c.fields.length && l < c.lists.length && k < c.n
+  | .atSet l k _ v => c.lists.getD l 0 < c.fields.length && l < c.lists.length && k < c.n &&
+    valFits c next v
+  | .forEach l body => c.lists.getD l 0 < c.fields.length && l < c.lists.length &&
+    eachFits c next body
   | .atE l _ _ => c.lists.getD l 0 < c.fields.length
   | .ite _ _ _ => false
   | .fail _ _ => false
@@ -267,7 +389,7 @@ def allFit (c : Ctx) : List DStmt → Nat → Option Nat
 end
 
 def actionCtx (r : RAggregate) (fields : List Ty) (n ok : Nat) (d : DAction) : Ctx :=
-  { fields, lists := r.lists.map (·.1), n,
+  { fields, lists := r.lists.map (·.1), keys := r.lists.map (·.2.key), n,
     tags := 1 + n + d.tests.length + d.reads.length, dims := r.dims.length, ok }
 
 /-- The step of a change action (§7.44.3). Its parameters: the aggregate
@@ -319,24 +441,6 @@ action has one step per owned list (at any depth) whose entity has such
 invariants, when it changes an entity there: the step is about one entity
 of that list, the one a member by identity names or any one a `for each`
 walks. -/
-
-/-- A test of states inside the members that change the entity of a step:
-`is` reads the aggregate's states, `line` the states of the `for each`'s
-entity when that is the step's (`line`), and nothing else is read. -/
-def memberTest (tag : Nat → Expr) (line : Option (Nat → Expr)) : LExpr → Option Expr
-  | .is d ss => some (isAny (tag d) ss)
-  | .lit b => some (.bool b)
-  | .line d ss => line.map fun l => isAny (l d) ss
-  | .not e => (memberTest tag line e).map .not
-  | .and a b =>
-    match memberTest tag line a, memberTest tag line b with
-    | some x, some y => some (.and x y)
-    | _, _ => none
-  | .or a b =>
-    match memberTest tag line a, memberTest tag line b with
-    | some x, some y => some (.or x y)
-    | _, _ => none
-  | _ => none
 
 /-- What making a step for the entities of one owned list reads: the let
 slot of `ok`, the first parameter that is a state of the aggregate, the

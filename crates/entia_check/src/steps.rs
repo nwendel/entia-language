@@ -4,7 +4,7 @@
 //! after the constructor or the action, so that the prover reads it as it
 //! reads a function, and the Lean reference makes it again and compares.
 
-use crate::core::{Field, TagExpr, Ty};
+use crate::core::{EntityDecl, Field, TagExpr, Ty};
 use crate::model::AggregateResult;
 use crate::run::{
     Action, Aggregate, Create, Expr, FnStmt, OrderOp, Program, ProofStep, RuleAt, Stmt, Val,
@@ -86,6 +86,7 @@ pub struct Declared {
 pub fn steps(
     aggregate: &Aggregate,
     field_types: &[Ty],
+    entities: &[EntityDecl],
     declared: &HashMap<&str, Declared>,
 ) -> Vec<ProofStep> {
     if aggregate.rules.is_empty() {
@@ -99,7 +100,13 @@ pub fn steps(
         out.push(create_step(aggregate, field_types, create, true, declared));
     }
     for action in aggregate.actions.iter().filter(|a| !a.delete) {
-        out.push(action_step(aggregate, field_types, action, declared));
+        out.push(action_step(
+            aggregate,
+            field_types,
+            entities,
+            action,
+            declared,
+        ));
     }
     out
 }
@@ -215,9 +222,12 @@ struct Build<'a> {
     /// The let slot of `ok`; the fields after the step follow, then the
     /// states of the dimensions after it.
     ok: usize,
+    /// The entities of the program, for the owned lists of an aggregate's
+    /// step; none for a step of an entity's invariants.
+    entities: &'a [EntityDecl],
 }
 
-impl Build<'_> {
+impl<'a> Build<'a> {
     fn before(&self, field: usize) -> Expr {
         Expr::AggregateField {
             of: Box::new(Expr::Param(0)),
@@ -244,6 +254,223 @@ impl Build<'_> {
         self.refined.push(refined.clone());
         self.shown.push(String::new());
         Expr::Param(self.params.len() - 1)
+    }
+
+    /// The field of an owned list and its entity.
+    fn owned(&self, list: usize) -> (usize, &'a EntityDecl) {
+        let field = self.aggregate.lists[list];
+        let Ty::List(element) = &self.aggregate.fields[field].ty else {
+            unreachable!("an owned list is a list")
+        };
+        let Ty::EntityRef(name) = element.as_ref() else {
+            unreachable!("an owned list holds entities")
+        };
+        let entities: &'a [EntityDecl] = self.entities;
+        let entity = entities
+            .iter()
+            .find(|e| &e.name == name)
+            .expect("a declared entity");
+        (field, entity)
+    }
+
+    /// `ok` is false: the action fails.
+    fn fails(&self) -> FnStmt {
+        FnStmt::Let {
+            slot: self.ok,
+            value: Expr::Bool(false),
+        }
+    }
+
+    /// A value given to a field of an entity, with the parameters
+    /// `shift` places further on; `None` for one the steps do not follow.
+    fn value(value: &Val, shift: usize) -> Option<Expr> {
+        match value {
+            Val::Param(p) => Some(Expr::Param(shift + p)),
+            Val::Let(slot) => Some(Expr::Let(*slot)),
+            Val::Some(p) => Some(Expr::Some(Box::new(Expr::Param(shift + p)))),
+            Val::Appended(_) | Val::Removed(_) => None,
+        }
+    }
+
+    /// What a member of `for each` makes of the entity `item`, with the
+    /// entity before the step as parameter 0 and the step's parameters
+    /// after it (SPEC.md §7.45.9): a set field, a move into a state
+    /// without fields where the entity is in a source (a filter), and
+    /// `if`. `None` for a member the steps do not follow.
+    fn each_item(&self, entity: &EntityDecl, body: &[Stmt], item: Expr) -> Option<Expr> {
+        let mut item = item;
+        let name = entity.name.clone();
+        let state = |d: usize| Expr::EntityState {
+            of: Box::new(Expr::Param(0)),
+            entity: name.clone(),
+            dim: d,
+        };
+        for stmt in body {
+            item = match stmt {
+                Stmt::Set { field, value } => Expr::EntityWith {
+                    of: Box::new(item),
+                    entity: entity.name.clone(),
+                    fields: vec![(*field, Self::value(value, 2)?)],
+                },
+                Stmt::Move {
+                    dim,
+                    sources,
+                    target,
+                    fill,
+                } if fill.is_empty() => Expr::Choose {
+                    cond: Box::new(test_expr(&TagExpr::Is(*dim, sources.clone()), &state)?),
+                    then: Box::new(Expr::EntityMove {
+                        of: Box::new(item.clone()),
+                        entity: entity.name.clone(),
+                        dim: *dim,
+                        target: *target,
+                    }),
+                    otherwise: Box::new(item),
+                },
+                Stmt::If {
+                    cond,
+                    then,
+                    otherwise,
+                } => {
+                    let tags = self.tags;
+                    let cond = member_test(cond, &|d| Expr::Param(1 + tags + d), Some(&state))?;
+                    Expr::Choose {
+                        cond: Box::new(cond),
+                        then: Box::new(self.each_item(entity, then, item.clone())?),
+                        otherwise: Box::new(self.each_item(entity, otherwise, item)?),
+                    }
+                }
+                _ => return None,
+            };
+        }
+        Some(item)
+    }
+
+    /// A change of an owned list (SPEC.md §7.45.9), as `Entia.Run.execS`
+    /// makes it: `append` and `for each` start from the list before the
+    /// step; a change by identity finds the entity in the list before the
+    /// step (or the action fails) and changes it in the list as it is so
+    /// far. What the steps do not follow leaves the list unknown.
+    fn owned_change(&mut self, stmt: &Stmt) -> Vec<FnStmt> {
+        let list = match stmt {
+            Stmt::Add { list, .. }
+            | Stmt::Drop { list, .. }
+            | Stmt::At { list, .. }
+            | Stmt::ForEach { list, .. } => *list,
+            _ => unreachable!("a change of an owned list"),
+        };
+        let (field, entity) = self.owned(list);
+        let slot = self.field_slot(field);
+        let find = |build: &Self, key: usize| Expr::ListFind {
+            of: Box::new(build.before(field)),
+            entity: entity.name.clone(),
+            field: entity.key,
+            key: Box::new(Expr::Param(1 + key)),
+        };
+        let found = |find: Expr| Expr::Order {
+            op: OrderOp::Ge,
+            dec: false,
+            left: Box::new(find),
+            right: Box::new(Expr::Int(1)),
+        };
+        let update = |position: Expr, item: Expr| FnStmt::Let {
+            slot,
+            value: Expr::ListUpdate {
+                of: Box::new(Expr::Let(slot)),
+                position: Box::new(position),
+                item: Box::new(item),
+            },
+        };
+        match stmt {
+            Stmt::Add { param, .. } => vec![FnStmt::Let {
+                slot,
+                value: Expr::ListAppend {
+                    element: Ty::EntityRef(entity.name.clone()),
+                    of: Box::new(self.before(field)),
+                    item: Box::new(Expr::Param(1 + param)),
+                },
+            }],
+            Stmt::Drop { key, .. } => vec![FnStmt::If {
+                cond: found(find(self, *key)),
+                then: vec![FnStmt::Let {
+                    slot,
+                    value: Expr::ListRemoveAt {
+                        of: Box::new(self.before(field)),
+                        position: Box::new(find(self, *key)),
+                    },
+                }],
+                otherwise: vec![self.fails()],
+            }],
+            Stmt::At { key, change, .. } => {
+                let then = match change.as_ref() {
+                    Stmt::Set { field: f, value } => match Self::value(value, 2) {
+                        Some(value) => vec![update(
+                            find(self, *key),
+                            Expr::EntityWith {
+                                of: Box::new(Expr::Param(0)),
+                                entity: entity.name.clone(),
+                                fields: vec![(*f, value)],
+                            },
+                        )],
+                        None => return vec![self.unknown_field(field)],
+                    },
+                    // The entity is in a source, or the action fails.
+                    Stmt::Move {
+                        dim,
+                        sources,
+                        target,
+                        fill,
+                    } if fill.is_empty() => {
+                        let one = Expr::ListAt {
+                            element: Ty::EntityRef(entity.name.clone()),
+                            of: Box::new(self.before(field)),
+                            position: Box::new(find(self, *key)),
+                        };
+                        let name = entity.name.clone();
+                        let from = test_expr(&TagExpr::Is(*dim, sources.clone()), &|d| {
+                            Expr::EntityState {
+                                of: Box::new(one.clone()),
+                                entity: name.clone(),
+                                dim: d,
+                            }
+                        })
+                        .expect("a test of one dimension");
+                        vec![
+                            FnStmt::Let {
+                                slot: self.ok,
+                                value: Expr::And(Box::new(Expr::Let(self.ok)), Box::new(from)),
+                            },
+                            update(
+                                find(self, *key),
+                                Expr::EntityMove {
+                                    of: Box::new(Expr::Param(0)),
+                                    entity: entity.name.clone(),
+                                    dim: *dim,
+                                    target: *target,
+                                },
+                            ),
+                        ]
+                    }
+                    _ => return vec![self.unknown_field(field)],
+                };
+                vec![FnStmt::If {
+                    cond: found(find(self, *key)),
+                    then,
+                    otherwise: vec![self.fails()],
+                }]
+            }
+            Stmt::ForEach { body, .. } => match self.each_item(entity, body, Expr::Param(0)) {
+                Some(item) => vec![FnStmt::Let {
+                    slot,
+                    value: Expr::ListMap {
+                        of: Box::new(self.before(field)),
+                        item: Box::new(item),
+                    },
+                }],
+                None => vec![self.unknown_field(field)],
+            },
+            _ => unreachable!("a change of an owned list"),
+        }
     }
 
     fn unknown_field(&mut self, field: usize) -> FnStmt {
@@ -339,14 +566,18 @@ impl Build<'_> {
                     });
                 }
                 Stmt::Remove { field, .. } => out.push(self.unknown_field(*field)),
-                // The steps do not say what a change of an owned list
-                // leaves (SPEC.md §7.44.5).
+                // What a change of an owned list leaves (SPEC.md
+                // §7.45.9); a step of an entity's invariants does not say.
                 Stmt::Add { list, .. }
                 | Stmt::Drop { list, .. }
                 | Stmt::At { list, .. }
                 | Stmt::ForEach { list, .. } => {
-                    let field = self.aggregate.lists[*list];
-                    out.push(self.unknown_field(field));
+                    if self.entities.is_empty() {
+                        let field = self.aggregate.lists[*list];
+                        out.push(self.unknown_field(field));
+                    } else {
+                        out.extend(self.owned_change(stmt));
+                    }
                 }
             }
         }
@@ -357,6 +588,7 @@ impl Build<'_> {
 fn action_step(
     aggregate: &Aggregate,
     field_types: &[Ty],
+    entities: &[EntityDecl],
     action: &Action,
     declared: &HashMap<&str, Declared>,
 ) -> ProofStep {
@@ -412,6 +644,7 @@ fn action_step(
         shown,
         tags,
         ok,
+        entities,
     };
     let before_tag = |d: usize| Expr::Param(tags + d);
     let mut requires = Vec::new();
@@ -983,6 +1216,7 @@ fn entity_action_step(
             shown,
             tags,
             ok,
+            entities: &[],
         },
         entities,
         path,

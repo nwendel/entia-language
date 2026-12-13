@@ -18,7 +18,7 @@ use entia_check::run::{
 };
 use entia_check::standard::StoreOp;
 use entia_diagnostics::{Code, Diagnostic, ExampleValue, Rule, Span};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fmt::Write as _;
 
 /// The Z3 version linked in.
@@ -55,6 +55,13 @@ enum Sym {
     /// An aggregate in a command with effects (SPEC.md §7.28.2): its
     /// fields.
     Aggregate(Vec<Sym>),
+    /// An entity (SPEC.md §7.45.8), by its index among the entities: its
+    /// fields and the index of the state each dimension is in.
+    Entity {
+        entity: usize,
+        fields: Vec<Sym>,
+        tags: Vec<String>,
+    },
 }
 
 /// What an obligation is about, for the message.
@@ -141,8 +148,8 @@ struct Unit<'p> {
     /// `isInt` or `toInt` of a text is read (SPEC.md §7.27.2).
     uses_to_int: bool,
     /// The lists whose items are known by their positions (SPEC.md
-    /// §7.43.5): the name of each.
-    lists: Vec<String>,
+    /// §7.43.5, §7.45.9): what each is.
+    lists: Vec<ListDef>,
     /// What stands for the parts of the items of those lists: functions
     /// of a position, with the sort of what they give.
     funs: Vec<(String, &'static str)>,
@@ -152,6 +159,50 @@ struct Unit<'p> {
     /// How many readings "for every position" are going on (SPEC.md
     /// §7.43.5): inside one, nothing new may be assumed.
     bound: usize,
+    /// The positions found in lists so far (SPEC.md §7.45.9), by list,
+    /// field and key.
+    found: HashMap<String, String>,
+}
+
+/// A list whose items are known by their positions (SPEC.md §7.43.5,
+/// §7.45.9): one of its own, whose items are functions of the position,
+/// or one made from others by a change.
+#[derive(Debug, Clone)]
+enum ListDef {
+    Named(String),
+    /// `of` (none: its items are not known) with `item` after its `count`
+    /// items.
+    Append {
+        of: Option<usize>,
+        count: String,
+        item: Sym,
+    },
+    /// `of` with `item` at `position`.
+    Set {
+        of: usize,
+        position: String,
+        item: Sym,
+    },
+    /// `of` without its item at `position`, which is one of its `count`.
+    RemoveAt {
+        of: usize,
+        position: String,
+        count: String,
+    },
+    /// Every item of `of` made into `item`, read with the item as
+    /// parameter 0 before `params`, and `lets`.
+    Map {
+        of: usize,
+        item: Box<Expr>,
+        params: Vec<Sym>,
+        lets: Vec<Option<Sym>>,
+    },
+    /// `then` where `cond` holds, `otherwise` where it does not.
+    Choose {
+        cond: String,
+        then: usize,
+        otherwise: usize,
+    },
 }
 
 /// Where a reading "for every position" began: what was declared and
@@ -265,6 +316,7 @@ impl<'p> Unit<'p> {
             funs: Vec::new(),
             position: None,
             bound: 0,
+            found: HashMap::new(),
         }
     }
 
@@ -305,11 +357,76 @@ impl<'p> Unit<'p> {
     /// The item of the list `list` at `position` (SPEC.md §7.43.5): each
     /// of its parts is a function of the position.
     fn item_at(&mut self, list: usize, element: &Ty, position: &str) -> Sym {
-        let name = format!("{}[]", self.lists[list]);
-        let outer = self.position.replace(position.to_string());
-        let item = self.any(element, &name, false);
-        self.position = outer;
-        item
+        match self.lists[list].clone() {
+            ListDef::Named(name) => {
+                let name = format!("{name}[]");
+                let outer = self.position.replace(position.to_string());
+                let item = self.any(element, &name, false);
+                self.position = outer;
+                item
+            }
+            ListDef::Append { of, count, item } => {
+                let earlier = match of {
+                    Some(of) => self.item_at(of, element, position),
+                    None => {
+                        self.approximate = true;
+                        self.answer(element)
+                    }
+                };
+                self.choose(&format!("(= {position} (+ {count} 1))"), item, earlier)
+            }
+            ListDef::Set {
+                of,
+                position: at,
+                item,
+            } => {
+                let earlier = self.item_at(of, element, position);
+                self.choose(&format!("(= {position} {at})"), item, earlier)
+            }
+            ListDef::RemoveAt {
+                of,
+                position: at,
+                count,
+            } => {
+                let before = self.item_at(of, element, position);
+                let after = self.item_at(of, element, &format!("(+ {position} 1)"));
+                self.choose(
+                    &format!("(or (< {position} {at}) (< {at} 1) (> {at} {count}))"),
+                    before,
+                    after,
+                )
+            }
+            ListDef::Map {
+                of,
+                item,
+                mut params,
+                lets,
+            } => {
+                let old = self.item_at(of, element, position);
+                params.insert(0, old);
+                let env = Env {
+                    params,
+                    lets,
+                    function: None,
+                };
+                self.eval(&env, &item, None)
+            }
+            ListDef::Choose {
+                cond,
+                then,
+                otherwise,
+            } => {
+                let a = self.item_at(then, element, position);
+                let b = self.item_at(otherwise, element, position);
+                self.choose(&cond, a, b)
+            }
+        }
+    }
+
+    /// A list made from others: its count and what it is.
+    fn derived(&mut self, count: String, def: ListDef) -> Sym {
+        self.lists.push(def);
+        Sym::Items(count, Some(self.lists.len() - 1))
     }
 
     /// How many items a list has, as an `Int` term.
@@ -362,7 +479,30 @@ impl<'p> Unit<'p> {
             Ty::Bool => Sym::Bool(self.constant(name, "Bool", shown)),
             Ty::Int => Sym::Int(self.constant(name, "Int", shown)),
             Ty::Decimal => Sym::Dec(self.constant(name, "Real", shown)),
-            Ty::String | Ty::Date | Ty::Instant | Ty::EntityRef(_) => {
+            Ty::EntityRef(entity) => {
+                let index = self.entity_index(entity);
+                let decl = &self.program.entities[index];
+                let (fields, dims) = (decl.fields.clone(), decl.dims.clone());
+                let part = |part: &str| match name {
+                    "" => part.to_string(),
+                    _ => format!("{name}.{part}"),
+                };
+                Sym::Entity {
+                    entity: index,
+                    fields: fields
+                        .iter()
+                        .map(|f| self.any(&f.ty, &part(&f.name), show))
+                        .collect(),
+                    tags: dims
+                        .iter()
+                        .map(|d| {
+                            let shown = part(&d.name);
+                            self.constant(&shown, "Int", show.then_some(shown.as_str()))
+                        })
+                        .collect(),
+                }
+            }
+            Ty::String | Ty::Date | Ty::Instant => {
                 let term = self.constant(name, "Int", shown);
                 self.text_names.push(term.clone());
                 Sym::Text(term)
@@ -385,7 +525,7 @@ impl<'p> Unit<'p> {
                     return Sym::Items(count, None);
                 }
                 self.extra.push(format!("(>= {count} 0)"));
-                self.lists.push(name.to_string());
+                self.lists.push(ListDef::Named(name.to_string()));
                 Sym::Items(count, Some(self.lists.len() - 1))
             }
             Ty::Function { .. } => {
@@ -461,6 +601,14 @@ impl<'p> Unit<'p> {
             .expect("a declared choice")
     }
 
+    fn entity_index(&self, name: &str) -> usize {
+        self.program
+            .entities
+            .iter()
+            .position(|e| e.name == name)
+            .expect("a declared entity")
+    }
+
     fn value_index(&self, name: &str) -> usize {
         self.program
             .values
@@ -503,6 +651,52 @@ impl<'p> Unit<'p> {
                 let types = self.program.aggregate_fields[index].clone();
                 for (ty, field) in types.iter().zip(fields) {
                     self.valid(ty, field, out);
+                }
+            }
+            // An entity keeps the rules of the types of its fields, each
+            // dimension is in one of its states, and it keeps its
+            // invariants (SPEC.md §7.45.8): what V2a proves of every entity.
+            (
+                Ty::EntityRef(_),
+                Sym::Entity {
+                    entity,
+                    fields,
+                    tags,
+                },
+            ) => {
+                let program = self.program;
+                let decl = &program.entities[*entity];
+                let shape = program.entity_shapes.get(*entity);
+                for (k, (field, sym)) in decl.fields.iter().zip(fields).enumerate() {
+                    let ty = shape
+                        .and_then(|s| s.fields.get(k).cloned().flatten())
+                        .unwrap_or_else(|| field.ty.clone());
+                    self.valid(&ty, sym, out);
+                }
+                for (dim, tag) in decl.dims.iter().zip(tags) {
+                    out.push(format!("(and (<= 0 {tag}) (< {tag} {}))", dim.states.len()));
+                }
+                if let Some(rules) = program.entity_rules.iter().find(|r| r.entity == *entity) {
+                    for rule in &rules.rules {
+                        let tests = Env {
+                            params: tags.iter().map(|t| Sym::Int(t.clone())).collect(),
+                            lets: Vec::new(),
+                            function: None,
+                        };
+                        let mut params = fields.clone();
+                        for test in &rule.tests {
+                            let test = entia_check::steps::test_expr(test, &Expr::Param)
+                                .expect("a test of the entity's own states");
+                            params.push(Sym::Bool(self.boolean(&tests, &test, None)));
+                        }
+                        let env = Env {
+                            params,
+                            lets: Vec::new(),
+                            function: None,
+                        };
+                        let term = self.boolean(&env, &rule.expr, None);
+                        out.push(term);
+                    }
                 }
             }
             (Ty::Option(inner_ty), Sym::Option { some, value }) => {
@@ -606,6 +800,18 @@ impl<'p> Unit<'p> {
             | (Sym::Dec(a), Sym::Dec(b))
             | (Sym::Text(a), Sym::Text(b)) => format!("(= {a} {b})"),
             (Sym::Record(_, a), Sym::Record(_, b)) => self.all_equal(a, b),
+            (
+                Sym::Entity {
+                    fields: a, tags: x, ..
+                },
+                Sym::Entity {
+                    fields: b, tags: y, ..
+                },
+            ) => {
+                let mut parts = vec![self.all_equal(a, b)];
+                parts.extend(x.iter().zip(y).map(|(x, y)| format!("(= {x} {y})")));
+                format!("(and {})", parts.join(" "))
+            }
             (Sym::Option { some: a, value: x }, Sym::Option { some: b, value: y }) => {
                 let inner = self.equal(x, y);
                 format!("(and (= {a} {b}) (=> {a} {inner}))")
@@ -717,7 +923,10 @@ impl<'p> Unit<'p> {
                         items.push(item);
                         Sym::List(items)
                     }
-                    Sym::Items(count, _) => Sym::Items(format!("(+ {count} 1)"), None),
+                    Sym::Items(count, of) => self.derived(
+                        format!("(+ {count} 1)"),
+                        ListDef::Append { of, count, item },
+                    ),
                     other => unreachable!("appended to {other:?}"),
                 }
             }
@@ -725,6 +934,169 @@ impl<'p> Unit<'p> {
                 Sym::Aggregate(mut fields) => fields.swap_remove(*field),
                 other => unreachable!("a field of {other:?}"),
             },
+            Expr::EntityField { of, field, .. } => match self.eval(env, of, path) {
+                Sym::Entity { mut fields, .. } => fields.swap_remove(*field),
+                other => unreachable!("a field of {other:?}"),
+            },
+            Expr::EntityState { of, dim, .. } => match self.eval(env, of, path) {
+                Sym::Entity { mut tags, .. } => Sym::Int(tags.swap_remove(*dim)),
+                other => unreachable!("a state of {other:?}"),
+            },
+            Expr::EntityWith { of, fields, .. } => {
+                let Sym::Entity {
+                    entity,
+                    fields: mut old,
+                    tags,
+                } = self.eval(env, of, path)
+                else {
+                    unreachable!("`with` on an entity");
+                };
+                for (index, new) in fields {
+                    old[*index] = self.eval(env, new, path);
+                }
+                Sym::Entity {
+                    entity,
+                    fields: old,
+                    tags,
+                }
+            }
+            Expr::EntityMove {
+                of, dim, target, ..
+            } => match self.eval(env, of, path) {
+                Sym::Entity {
+                    entity,
+                    fields,
+                    mut tags,
+                } => {
+                    tags[*dim] = target.to_string();
+                    Sym::Entity {
+                        entity,
+                        fields,
+                        tags,
+                    }
+                }
+                other => unreachable!("a move of {other:?}"),
+            },
+            Expr::Choose {
+                cond,
+                then,
+                otherwise,
+            } => {
+                let cond = self.boolean(env, cond, path);
+                let then = self.eval(env, then, path);
+                let otherwise = self.eval(env, otherwise, path);
+                self.choose(&cond, then, otherwise)
+            }
+            Expr::ListFind {
+                of,
+                entity,
+                field,
+                key,
+            } => {
+                let list = self.eval(env, of, path);
+                let key = self.eval(env, key, path);
+                self.find(list, &Ty::EntityRef(entity.clone()), *field, &key)
+            }
+            Expr::ListUpdate { of, position, item } => {
+                let list = self.eval(env, of, path);
+                let Sym::Int(position) = self.eval(env, position, path) else {
+                    unreachable!("an Int position");
+                };
+                // The item there, made into the new one.
+                let changed = |unit: &mut Self, old: Sym| {
+                    let mut params = vec![old];
+                    params.extend(env.params.iter().cloned());
+                    let inner = Env {
+                        params,
+                        lets: env.lets.clone(),
+                        function: env.function,
+                    };
+                    unit.eval(&inner, item, path)
+                };
+                match list {
+                    Sym::List(items) => {
+                        let mut out = Vec::new();
+                        for (k, old) in items.into_iter().enumerate() {
+                            let new = changed(self, old.clone());
+                            let at = format!("(= {position} {})", k + 1);
+                            out.push(self.choose(&at, new, old));
+                        }
+                        Sym::List(out)
+                    }
+                    Sym::Items(count, Some(of)) => {
+                        let element = match item.as_ref() {
+                            Expr::EntityWith { entity, .. } | Expr::EntityMove { entity, .. } => {
+                                Ty::EntityRef(entity.clone())
+                            }
+                            other => unreachable!("an update of an entity, not {other:?}"),
+                        };
+                        let old = self.item_at(of, &element, &position);
+                        let new = changed(self, old);
+                        self.derived(
+                            count,
+                            ListDef::Set {
+                                of,
+                                position,
+                                item: new,
+                            },
+                        )
+                    }
+                    Sym::Items(count, None) => Sym::Items(count, None),
+                    other => unreachable!("an update of {other:?}"),
+                }
+            }
+            Expr::ListRemoveAt { of, position } => {
+                let list = self.eval(env, of, path);
+                let Sym::Int(position) = self.eval(env, position, path) else {
+                    unreachable!("an Int position");
+                };
+                let count = Self::count(&list);
+                let fewer = format!(
+                    "(ite (and (<= 1 {position}) (<= {position} {count})) (- {count} 1) {count})"
+                );
+                match list {
+                    Sym::Items(_, Some(of)) => self.derived(
+                        fewer,
+                        ListDef::RemoveAt {
+                            of,
+                            position,
+                            count,
+                        },
+                    ),
+                    _ => Sym::Items(fewer, None),
+                }
+            }
+            Expr::ListMap { of, item } => {
+                let list = self.eval(env, of, path);
+                match list {
+                    Sym::List(items) => Sym::List(
+                        items
+                            .into_iter()
+                            .map(|old| {
+                                let mut params = vec![old];
+                                params.extend(env.params.iter().cloned());
+                                let inner = Env {
+                                    params,
+                                    lets: env.lets.clone(),
+                                    function: env.function,
+                                };
+                                self.eval(&inner, item, path)
+                            })
+                            .collect(),
+                    ),
+                    Sym::Items(count, Some(of)) => self.derived(
+                        count,
+                        ListDef::Map {
+                            of,
+                            item: item.clone(),
+                            params: env.params.clone(),
+                            lets: env.lets.clone(),
+                        },
+                    ),
+                    Sym::Items(count, None) => Sym::Items(count, None),
+                    other => unreachable!("map over {other:?}"),
+                }
+            }
             Expr::Record { value, fields } => Sym::Record(
                 *value,
                 fields.iter().map(|f| self.eval(env, f, path)).collect(),
@@ -1083,6 +1455,15 @@ impl<'p> Unit<'p> {
                 cases: all(cases),
             },
             Sym::Aggregate(fields) => Sym::Aggregate(all(fields)),
+            Sym::Entity {
+                entity,
+                fields,
+                tags,
+            } => Sym::Entity {
+                entity,
+                fields: all(fields),
+                tags: tags.into_iter().map(r).collect(),
+            },
         }
     }
 
@@ -1135,6 +1516,57 @@ impl<'p> Unit<'p> {
         })
     }
 
+    /// The position, from 1, of the first entity of `list` whose field
+    /// `field` is `key`; 0 when there is none (SPEC.md §7.45.9).
+    fn find(&mut self, list: Sym, element: &Ty, field: usize, key: &Sym) -> Sym {
+        let key_of = |unit: &mut Self, item: Sym| match item {
+            Sym::Entity { fields, .. } => unit.equal(&fields[field], key),
+            other => unreachable!("an entity, not {other:?}"),
+        };
+        match list {
+            Sym::List(items) => {
+                let mut found = "0".to_string();
+                for (k, item) in items.into_iter().enumerate().rev() {
+                    let same = key_of(self, item);
+                    found = format!("(ite {same} {} {found})", k + 1);
+                }
+                Sym::Int(found)
+            }
+            Sym::Items(count, Some(list)) => {
+                // The same search gives the same position.
+                let memo = format!("{list} {count} {field} {key:?}");
+                if let Some(found) = self.found.get(&memo) {
+                    return Sym::Int(found.clone());
+                }
+                self.fresh += 1;
+                let name = format!("found {}", self.fresh);
+                let found = self.constant(&name, "Int", None);
+                let mark = self.mark();
+                let each = self.each_name();
+                let item = self.item_at(list, element, &each);
+                let same_each = key_of(self, item);
+                let at = self.item_at(list, element, &found);
+                let same_found = key_of(self, at);
+                if !self.kept(&mark) {
+                    self.approximate = true;
+                    return Sym::Int(self.unknown("Int"));
+                }
+                self.extra.push(format!(
+                    "(or (and (= {found} 0) (forall (({each} Int)) (=> (and (<= 1 {each}) (<= \
+                     {each} {count})) (not {same_each})))) (and (<= 1 {found}) (<= {found} \
+                     {count}) {same_found} (forall (({each} Int)) (=> (and (<= 1 {each}) (< \
+                     {each} {found})) (not {same_each})))))"
+                ));
+                self.found.insert(memo, found.clone());
+                Sym::Int(found)
+            }
+            _ => {
+                self.approximate = true;
+                Sym::Int(self.unknown("Int"))
+            }
+        }
+    }
+
     /// `a` where `cond` holds and `b` where it does not.
     fn choose(&mut self, cond: &str, a: Sym, b: Sym) -> Sym {
         let ite = |a: &str, b: &str| format!("(ite {cond} {a} {b})");
@@ -1160,6 +1592,14 @@ impl<'p> Unit<'p> {
                     .map(|(a, b)| self.choose(cond, a, b))
                     .collect(),
             ),
+            (Sym::Items(a, Some(then)), Sym::Items(b, Some(otherwise))) => self.derived(
+                ite(&a, &b),
+                ListDef::Choose {
+                    cond: cond.to_string(),
+                    then,
+                    otherwise,
+                },
+            ),
             (a @ (Sym::List(_) | Sym::Items(..)), b @ (Sym::List(_) | Sym::Items(..))) => {
                 Sym::Items(ite(&Self::count(&a), &Self::count(&b)), None)
             }
@@ -1169,6 +1609,24 @@ impl<'p> Unit<'p> {
                     .map(|(a, b)| self.choose(cond, a, b))
                     .collect(),
             ),
+            (
+                Sym::Entity {
+                    entity,
+                    fields: a,
+                    tags: x,
+                },
+                Sym::Entity {
+                    fields: b, tags: y, ..
+                },
+            ) => Sym::Entity {
+                entity,
+                fields: a
+                    .into_iter()
+                    .zip(b)
+                    .map(|(a, b)| self.choose(cond, a, b))
+                    .collect(),
+                tags: x.iter().zip(&y).map(|(x, y)| ite(x, y)).collect(),
+            },
             (Sym::Choice { tag: a, cases: x }, Sym::Choice { tag: b, cases: y }) => Sym::Choice {
                 tag: ite(&a, &b),
                 cases: x

@@ -978,6 +978,58 @@ impl<'a> Checker<'a> {
         }
     }
 
+    /// A field of an entity (SPEC.md §7.45.8): what an item of an owned
+    /// list gives, as in `lines |> all(lambda line => line.quantity > 0)`.
+    /// Its identity reads as its `Identity`, its owned lists as lists of
+    /// its entities.
+    pub(super) fn entity_field(
+        &mut self,
+        scope: &Scope<'_>,
+        typed: Typed,
+        entity: &str,
+        field: &Name,
+    ) -> Typed {
+        let Some(declared) = self.declared.get(entity) else {
+            return Typed::failed();
+        };
+        let decl = declared.decl;
+        let Some(index) = decl.fields.iter().position(|f| f.name.text == field.text) else {
+            if !decl.has_broken_members {
+                self.report(
+                    Diagnostic::new(
+                        Code::UnknownField,
+                        scope.path,
+                        field.span,
+                        format!("`{entity}` has no field `{}`", field.text),
+                    )
+                    .with_expected(format!("a field of `{entity}`"))
+                    .with_found(field.text.clone())
+                    .with_fix(suggestion(
+                        field,
+                        decl.fields.iter().map(|f| f.name.text.as_str()),
+                    )),
+                );
+            }
+            return Typed::failed();
+        };
+        let ty = self.resolve(&decl.fields[index].ty);
+        let ty = match decl.fields[index].identity {
+            Some(_) => ty.map(|base| Ty::Identity {
+                entity: entity.to_string(),
+                base: Box::new(base),
+            }),
+            None => ty,
+        };
+        Typed {
+            ty,
+            expr: typed.expr.map(|of| Expr::EntityField {
+                of: Box::new(of),
+                entity: entity.to_string(),
+                field: index,
+            }),
+        }
+    }
+
     /// Whether a `let` value names the aggregate in another let: only a
     /// constructor or a store gives one (SPEC.md §7.28.2).
     pub(super) fn copies_aggregate(

@@ -41,12 +41,15 @@ structure Env where
   fields : Name → Option (List Ty)
   /-- The types of the cases of every choice, by name (SPEC §7.29). -/
   cases : Name → Option (List Ty)
+  /-- The field types of every entity, by name (SPEC §7.45.8). -/
+  entities : Name → Option (List Ty) := fun _ => none
   sigs : List (List Ty × Ty)
 
 mutual
 /-- A value has a type. A `Date` and an `Instant` are their text in the run
 form (SPEC §7.16.3: a String literal fits them when it is one, which the
-checker checks, `E0245`); entities are not values of functions. -/
+checker checks, `E0245`). An entity has the types of its fields; its
+states are not read by functions (SPEC §7.45.8). -/
 inductive HasTy (env : Env) : Value → Ty → Prop
   | bool (b : Bool) : HasTy env (.bool b) .bool
   | int (n : Int) : HasTy env (.int n) .int
@@ -59,6 +62,8 @@ inductive HasTy (env : Env) : Value → Ty → Prop
   | list {vs : List Value} {t : Ty} : HasTyAll env vs t → HasTy env (.list vs) (.list t)
   | record {n : Name} {vs : List Value} {ts : List Ty} :
       env.fields n = some ts → HasTys env vs ts → HasTy env (.record n vs) (.valueRef n)
+  | entity {n : Name} {vs : List Value} {ds : List DimVal} {ts : List Ty} :
+      env.entities n = some ts → HasTys env vs ts → HasTy env (.entity n vs ds) (.entityRef n)
   /-- A choice holding one of its cases, a value of that case's type. -/
   | case {c n : Name} {i : Nat} {v : Value} {cts : List Ty} {t : Ty} :
       env.cases c = some cts → cts[i]? = some t → HasTy env v t →
@@ -135,6 +140,10 @@ inductive ExprTy (env : Env) (Γ : Ctx) (D : Nat → Prop) : Expr → Ty → Pro
       Picks ts indices sts → ExprTy env Γ D (.shape of s indices) (.valueRef s)
   | field {of : Expr} {n : Name} {ts : List Ty} {i : Nat} {t : Ty} :
       ExprTy env Γ D of (.valueRef n) → env.fields n = some ts → ts[i]? = some t →
+      ExprTy env Γ D (.field of i) t
+  /-- A field of an entity (SPEC §7.45.8). -/
+  | entityField {of : Expr} {n : Name} {ts : List Ty} {i : Nat} {t : Ty} :
+      ExprTy env Γ D of (.entityRef n) → env.entities n = some ts → ts[i]? = some t →
       ExprTy env Γ D (.field of i) t
   | param {p : Nat} {t : Ty} : Γ.params[p]? = some t → ExprTy env Γ D (.param p) t
   | letVal {k : Nat} {t : Ty} : D k → Γ.slots k = some t → ExprTy env Γ D (.letVal k) t
@@ -493,6 +502,15 @@ theorem eval_sound (hc : CallOk env call) (hp : HasTys env params Γ.params)
     refine Safe.bind (eval_sound hc hp hl ho) fun v hv => ?_
     cases hv with
     | record hn' hvs =>
+      rw [hn] at hn'; cases hn'
+      obtain ⟨w, hw, hwt⟩ := hvs.get hi
+      simp only [hw]
+      exact hwt
+  | .entityField ho hn hi => by
+    simp only [eval]
+    refine Safe.bind (eval_sound hc hp hl ho) fun v hv => ?_
+    cases hv with
+    | entity hn' hvs =>
       rw [hn] at hn'; cases hn'
       obtain ⟨w, hw, hwt⟩ := hvs.get hi
       simp only [hw]
@@ -963,6 +981,10 @@ def infer : Expr → Option Ty → Option Ty
       match env.fields n with
       | some ts => ts[i]?
       | none => none
+    | some (.entityRef n) =>
+      match env.entities n with
+      | some ts => ts[i]?
+      | none => none
     | _ => none
   | .param p, _ => Γ.params[p]?
   | .letVal k, _ => if d k then Γ.slots k else none
@@ -1059,6 +1081,15 @@ def infer : Expr → Option Ty → Option Ty
       | none => none
     | _ => none
   | .join parts, _ => (partsTy parts).map fun _ => .string
+  -- Only proof steps have these; a function never does (SPEC §7.45.9).
+  | .entityState _ _, _ => none
+  | .entityWith _ _, _ => none
+  | .entityMove _ _ _, _ => none
+  | .listFind _ _ _, _ => none
+  | .listUpdate _ _ _, _ => none
+  | .listRemoveAt _ _, _ => none
+  | .listMap _ _, _ => none
+  | .choose _ _ _, _ => none
 
 /-- The types of the parts of a text with names inside, each a `String`,
 an `Int` or a `Bool`. -/
@@ -1175,6 +1206,11 @@ theorem infer_sound : ∀ (e : Expr) (exp : Option Ty) (t : Ty),
       split at h
       · rename_i ts hn
         exact .field (infer_sound of none _ ho) hn h
+      · cases h
+    · rename_i n ho
+      split at h
+      · rename_i ts hn
+        exact .entityField (infer_sound of none _ ho) hn h
       · cases h
     · cases h
   | .param p, _, t, h => by simp only [infer] at h; exact .param h
@@ -1354,6 +1390,14 @@ theorem infer_sound : ∀ (e : Expr) (exp : Option Ty) (t : Ty),
     obtain ⟨ts, hts, rfl⟩ := h
     obtain ⟨hs, hp⟩ := partsTy_sound parts ts hts
     exact .join hs hp
+  | .entityState _ _, _, _, h => by simp [infer] at h
+  | .entityWith _ _, _, _, h => by simp [infer] at h
+  | .entityMove _ _ _, _, _, h => by simp [infer] at h
+  | .listFind _ _ _, _, _, h => by simp [infer] at h
+  | .listUpdate _ _ _, _, _, h => by simp [infer] at h
+  | .listRemoveAt _ _, _, _, h => by simp [infer] at h
+  | .listMap _ _, _, _, h => by simp [infer] at h
+  | .choose _ _ _, _, _, h => by simp [infer] at h
 
 theorem partsTy_sound : ∀ (es : List Expr) (ts : List Ty),
     partsTy env Γ d es = some ts →

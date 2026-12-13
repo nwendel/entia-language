@@ -642,6 +642,73 @@ pub enum Expr {
         aggregate: String,
         field: usize,
     },
+    /// A field of an entity (SPEC.md §7.45.8), by the entity's name and
+    /// the field's index among its fields.
+    EntityField {
+        of: Box<Expr>,
+        entity: String,
+        field: usize,
+    },
+    /// The index of the state the dimension `dim` of the entity `of` is
+    /// in (SPEC.md §7.45.9). Only proof steps have it.
+    EntityState {
+        of: Box<Expr>,
+        entity: String,
+        dim: usize,
+    },
+    /// The entity `of` with the fields `fields` set (SPEC.md §7.45.9).
+    /// Only proof steps have it.
+    EntityWith {
+        of: Box<Expr>,
+        entity: String,
+        fields: Vec<(usize, Expr)>,
+    },
+    /// The position, from 1, of the first entity of the list `of` whose
+    /// identity is `key`; 0 when there is none (SPEC.md §7.45.9). `field`
+    /// is the identity among the entity's fields. Only proof steps have
+    /// it.
+    ListFind {
+        of: Box<Expr>,
+        entity: String,
+        field: usize,
+        key: Box<Expr>,
+    },
+    /// The list `of` with its item at `position` (from 1) made into
+    /// `item`, which reads that item as parameter 0 and the parameters
+    /// around it after it (SPEC.md §7.45.9). Only proof steps have it.
+    ListUpdate {
+        of: Box<Expr>,
+        position: Box<Expr>,
+        item: Box<Expr>,
+    },
+    /// The entity `of` with its dimension `dim` in the state `target`, one
+    /// without fields (SPEC.md §7.45.9). Only proof steps have it.
+    EntityMove {
+        of: Box<Expr>,
+        entity: String,
+        dim: usize,
+        target: usize,
+    },
+    /// The list `of` without its item at `position` (from 1) (SPEC.md
+    /// §7.45.9). Only proof steps have it.
+    ListRemoveAt {
+        of: Box<Expr>,
+        position: Box<Expr>,
+    },
+    /// Every item of the list `of` made into `item`, which reads the item
+    /// as parameter 0 and the parameters around it after it (SPEC.md
+    /// §7.45.9). Only proof steps have it.
+    ListMap {
+        of: Box<Expr>,
+        item: Box<Expr>,
+    },
+    /// `then` when `cond` is true, `otherwise` when it is false (SPEC.md
+    /// §7.45.9). Only proof steps have it.
+    Choose {
+        cond: Box<Expr>,
+        then: Box<Expr>,
+        otherwise: Box<Expr>,
+    },
     /// The choice `choice` holding `of` as its case `case` (SPEC.md
     /// §7.29.4).
     Case {
@@ -1346,6 +1413,7 @@ pub fn elaborate(files: &[File<'_>]) -> Program {
         program.aggregates[a].steps = crate::steps::steps(
             &program.aggregates[a],
             &program.aggregate_fields[a],
+            &program.entities,
             &declared,
         );
     }

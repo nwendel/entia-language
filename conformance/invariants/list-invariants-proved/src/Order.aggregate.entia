@@ -1,0 +1,12 @@
+aggregate Order {
+    identity key: String
+    lines: List<OrderLine>
+
+    status: OrderStatus
+
+    invariants {
+        smallLines: lines |> all(lambda line => line.quantity < 100)
+        fewLines: count(lines) <= 10
+        shippedIsPriced: status is Shipped implies lines |> all(lambda line => line.price > 0)
+    }
+}

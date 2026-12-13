@@ -1,0 +1,9 @@
+action Order.addLine(line: OrderLine) {
+    requires {
+        open: status is Open
+        small: line.quantity < 100
+        room: count(lines) < 10
+    }
+
+    lines.append(line)
+}

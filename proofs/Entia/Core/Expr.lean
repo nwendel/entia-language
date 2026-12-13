@@ -106,6 +106,29 @@ inductive Expr where
   /-- A text with names inside (SPEC §7.30.3): the parts, each a text, an
   `Int` or a `Bool`, written one after the other (`joinTexts`). -/
   | join (parts : List Expr)
+  -- Only in the steps of the invariants that read data (SPEC §7.45.9),
+  -- never in a function: what a change of an owned list makes, as
+  -- `Entia.Run.execS` makes it.
+  /-- The index of the state dimension `dim` of the entity `e` is in. -/
+  | entityState (e : Expr) (dim : Nat)
+  /-- The entity `e` with the fields `fields` set, in order. -/
+  | entityWith (e : Expr) (fields : List (Nat × Expr))
+  /-- The entity `e` with dimension `dim` in state `target`, a state
+  without fields (`Entia.Run.setDim` with nothing to fill). -/
+  | entityMove (e : Expr) (dim target : Nat)
+  /-- The position from 1 of the first entity of the list `e` whose field
+  `field` is `key` (`Entia.Run.findKey`); 0 when there is none. -/
+  | listFind (e : Expr) (field : Nat) (key : Expr)
+  /-- The list `e` with its item at `position` (from 1) made into `item`,
+  read with that item as parameter 0 before the others. -/
+  | listUpdate (e position item : Expr)
+  /-- The list `e` without its item at `position` (from 1). -/
+  | listRemoveAt (e position : Expr)
+  /-- Every item of the list `e` made into `item`, read with the item as
+  parameter 0 before the others. -/
+  | listMap (e item : Expr)
+  /-- `thn` when `c` is true, `els` when it is false. -/
+  | choose (c thn els : Expr)
   deriving Repr, Inhabited
 
 /-- The statements of a function body, in order (SPEC §7.17.2, §11.3):
@@ -296,6 +319,11 @@ def eval (call : Nat → List Value → Except Failure Value) (params lets : Lis
       match fields[field]? with
       | .some v => return v
       | .none => .error stuck
+    -- A field of an entity (SPEC §7.45.8).
+    | .entity _ fields _ =>
+      match fields[field]? with
+      | .some v => return v
+      | .none => .error stuck
     | _ => .error stuck
   | .param p =>
     match params[p]? with
@@ -407,6 +435,45 @@ def eval (call : Nat → List Value → Except Failure Value) (params lets : Lis
     match joinTexts (← evalAll call params lets parts) with
     | .some cs => return .text (String.mk cs)
     | .none => .error stuck
+  | .entityState e d => do
+    let v ← eval call params lets e
+    return .int (stateOf v.toEnt.dims d)
+  | .entityWith e fs => do
+    let v ← eval call params lets e
+    let cs ← evalFields call params lets fs
+    let ent := v.toEnt
+    return Ent.toValue { ent with fields := replaceFields ent.fields cs }
+  | .entityMove e d t => do
+    let v ← eval call params lets e
+    let ent := v.toEnt
+    return Ent.toValue { ent with dims := ent.dims.set d (t, []) }
+  | .listFind e f key => do
+    let l ← eval call params lets e
+    let k ← eval call params lets key
+    return .int (match findIdx (fun v => (v.toEnt.fields.getD f .none).eq k) l.items with
+      | .some i => (i + 1 : Nat)
+      | .none => 0)
+  | .listUpdate e position item => do
+    let l ← eval call params lets e
+    match ← eval call params lets position with
+    | .int n =>
+      let i := n.toNat - 1
+      let v ← eval call (l.items.getD i .none :: params) lets item
+      return .list (l.items.set i v)
+    | _ => .error stuck
+  | .listRemoveAt e position => do
+    let l ← eval call params lets e
+    match ← eval call params lets position with
+    | .int n => return .list (l.items.eraseIdx (n.toNat - 1))
+    | _ => .error stuck
+  | .listMap e item => do
+    let l ← eval call params lets e
+    return .list (← l.items.mapM fun v => eval call (v :: params) lets item)
+  | .choose c thn els => do
+    match ← eval call params lets c with
+    | .bool true => eval call params lets thn
+    | .bool false => eval call params lets els
+    | _ => .error stuck
   -- The right side is not evaluated when the left side decides.
   | .and left right => do
     match ← eval call params lets left with

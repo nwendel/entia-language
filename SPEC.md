@@ -5251,10 +5251,12 @@ error[E0310] the invariant `closedIsEmpty` of `Account` does not hold after `Acc
 
 - A constructor of an entity sets a field from a parameter and may have
   `requires` (§7.45.4); those of aggregates have both and more (D2).
-- What a change of an owned list (`append` of an entity, `remove`, a
-  change of an entity, `for each`) and `remove` on a list of values
-  leave in the field is not said yet: after such a change the field is
-  any value of its type, so an invariant that reads it is `E0311` there.
+- What a change of an owned list leaves in the field is said since V2b
+  (§7.45.9), but for a change of an entity of a list of an entity
+  (`lines[line].parcels[parcel].weight := weight`) and a move into a
+  state with fields; those and `remove` on a list of values leave the
+  field any value of its type, so an invariant that reads it is `E0311`
+  there.
   `append` on a list of values is the list with one more item at its
   end.
 - An `if` whose condition tests an owned list is read as "either
@@ -5338,9 +5340,11 @@ constructor OrderLine.create(lineId: Identity<OrderLine>, quantity: Int, price: 
 
 7.45.1 **What may be written.** As §7.44.1, with the entity's fields and
 its own dimensions in place of the aggregate's. It cannot read the
-aggregate that owns it, its sibling entities or the entities of its own
-owned lists together with data (`E0900`, V2b). An invariant with no data
-in it is an invariant over states as before (§7.14.8).
+aggregate that owns it or its sibling entities. Since V2b it may read the
+data of the entities of its own owned lists through list functions
+(`parcels |> all(lambda parcel => parcel.weight >= 1)`, §7.45.8). An
+invariant with no data in it is an invariant over states as before
+(§7.14.8).
 
 7.45.2 **The guarantee.** In an accepted program, every invariant of an
 entity holds for the entity every constructor makes and for every entity
@@ -5397,10 +5401,9 @@ constructor or the action, naming the invariant and the entity; `found`
 shows the aggregate's fields and states, the arguments, and the entity
 before the action by the names of the lists to it (`lines.quantity = 0`,
 `lines.parcels.weight = 0`, `lines.status is Open`); an owned list is not
-shown. Not yet (V2b): what a change of an entity's own owned lists leaves
-in that field (it is any value of its type, so an invariant that reads it
-is `E0311` there); an invariant of an aggregate or an entity that reads
-the data of the entities of an owned list.
+shown. Not yet: what a change of an entity's own owned lists leaves in
+that field (it is any value of its type, so an invariant that reads more
+of it than its entities' own invariants is `E0311` there).
 
 ```
 error[E0310] the invariant `positiveQuantity` of `OrderLine` does not hold after `Order.changeQuantity` when quantity = 0, status is Open, lines.quantity = 1, lines.price = 1, lines.status is Open
@@ -5414,11 +5417,69 @@ states (§7.37.1).
 step again from the run form (`Entia.Verify.createStep` for constructors,
 `Entia.Verify.entityStep` for change actions) and with `--audit` refuses a
 run form in which one differs; it also evaluates these invariants on every
-entity of every aggregate a run makes. The proof that a valid step means
-the invariant holds after the action as the Lean executor runs it
-(`vc_sound` for entities) is open (PLAN.md V2c). That the rules of a
+entity of every aggregate a run makes. The proof that a valid entity step
+means the invariant holds after the action as the Lean executor runs it
+(`vc_sound` for entity steps) is open (PLAN.md V2d); for the steps of an
+aggregate, owned lists included, it is proved (§7.45.9). That the rules of a
 constructor hold for the literals a command gives is trusted to the
 prover, as a function's `requires` at a call is (§7.19.4).
+
+7.45.8 **Reading the entities of a list (V2b, 2026-12-13).** An
+invariant of an aggregate or an entity may read the data of the entities
+of its owned lists with the list functions of the standard library
+(§7.41), as any function reads a list: `.field` on an entity reads its
+field, and a generic function whose type parameter is given an entity
+type works on a list of entities (an entity type written in a function's
+own header stays `E0232`). Nothing new is written:
+
+```entia
+aggregate Order {
+    identity key: String
+    lines: List<OrderLine>
+
+    status: OrderStatus
+
+    invariants {
+        smallLines: lines |> all(lambda line => line.quantity < 100)
+        fewLines: count(lines) <= 10
+        shippedIsPriced: status is Shipped implies lines |> all(lambda line => line.price > 0)
+    }
+}
+```
+
+The proofs know every item of a list of entities: each is an entity of
+its type with its fields and states, and keeps the invariants of its
+type (§7.45.2), which the proofs read like the rules of a refinement
+(Y1, §7.43.5). So `heavy: parcels |> all(lambda parcel => parcel.weight
+>= 1)` on `OrderLine` follows from `weighed: weight >= 1` on `Parcel`.
+
+7.45.9 **What a change of an owned list leaves.** In the step of a change
+action (§7.44.3), every change of an owned list of the aggregate sets the
+field's slot to the list after it, as `Entia.Run.execS` makes it:
+
+- `lines.append(line)`: the list before with `line` at its end.
+- `lines[line].drop()`: the list before without the entity whose
+  identity is `line`; when no entity has it, the action fails (`ok` is
+  false).
+- `lines[line].quantity := quantity`, `lines[line].status: Open to
+  Shipped` (into a state without fields): that entity with the field
+  set or in the target state; the move is a requirement, so `ok` is
+  false when the entity is in none of its sources.
+- `for each line in lines { ... }`: every entity of the list before, with
+  what the members make of it: a set field, a move into a state without
+  fields where the entity is in a source (a filter), and `if` on the
+  states of the aggregate and of the entity.
+
+Other changes (a change inside an entity's own list, a move into a state
+with fields, a `for each` with other members) leave the field any list of
+its type. The run form says these with expressions only steps use
+(§11.3): `EntityState`, `EntityWith`, `EntityMove`, `ListFind` (the
+position from 1 of the entity with an identity, 0 when none),
+`ListUpdate`, `ListRemoveAt`, `ListMap` and `Choose`. The Lean reference
+makes the step again and proves that it says what the executor does
+(`sim_R` in `Entia/Core/VerifyAction.lean`, part of `action_sound`): the
+proof of a data invariant of an aggregate holds for owned lists as for
+its own fields, with nothing more trusted than in §7.44.7.
 
 ## 8. Formatting
 
@@ -6058,6 +6119,14 @@ Expr     ::= Bool b | Int n | Text s                    -- X1, §7.17; Text: Str
            | IsNone Expr | Held Expr                    -- U2, §7.27.3-4; Held: what the option holds
            | Case (choice : ChoiceIndex, case : CaseIndex, of : Expr)  -- C1, §7.29.4: the choice holding `of`
            | CaseOf (of : Expr, case : CaseIndex)       -- C1, §7.29.5: what the choice holds, inside `is Case`
+           | EntityField (of : Expr, entity, field : FieldIndex)        -- V2b, §7.45.8: a field of an entity
+           | EntityState (of : Expr, entity, dim)       -- V2b, §7.45.9, steps only: the state the entity is in
+           | EntityWith (of : Expr, entity, fields : [(FieldIndex, Expr)])   -- steps only; Param 0 inside is the entity before the step
+           | EntityMove (of : Expr, entity, dim, target)   -- steps only: into a state without fields
+           | ListFind (of : Expr, entity, field : FieldIndex, key : Expr)   -- steps only: position from 1, 0 when none
+           | ListUpdate (of : Expr, position : Expr, item : Expr)   -- steps only; Param 0 in item is the old item, the others one further on
+           | ListRemoveAt (of : Expr, position : Expr) | ListMap (of : Expr, item : Expr)   -- steps only; Param 0 in item is the item
+           | Choose (cond, then, otherwise : Expr)      -- steps only
 Function ::= (name, params : [Field], result : Ty, requires : [(name, expr : Expr)], letTypes : [Ty], body : [FnStmt], commits : [Name])   -- commits: K1, §7.32.2, only for a command with effects, omitted when empty
 FnStmt   ::= Let (slot : LetIndex, value : Expr)            -- X4, §7.17.2; slots are numbered in the order the lets, vars and loops are written; an assignment is a Let on the var's slot
            | For (slot : LetIndex, from, to : Expr, invariants : [(name, expr : Expr)], body : [FnStmt])   -- X5; invariants omitted when empty, not run
@@ -6123,8 +6192,9 @@ rule of `holds` is true of its arguments, after `body` either let slot
   then the action's body, where a `Let` and an `IfData` are themselves,
   an `If` tests the `Int`s, a `Move` is `ok := ok and <the dimension is
   in a source>` and its slot set to the target, a `Set` and an `Append`
-  on a list of values set the field's slot, and every other change sets
-  the slot of the field it changes to an `#unknown` parameter. `goals`:
+  on a list of values set the field's slot, a change of an owned list
+  sets it as §7.45.9 says, and every other change sets the slot of the
+  field it changes to an `#unknown` parameter. `goals`:
   every rule on the slots. A condition that reads an owned list is an
   `#unknown` `Bool`.
 

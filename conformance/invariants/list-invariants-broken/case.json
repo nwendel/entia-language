@@ -1,0 +1,31 @@
+{
+  "milestone": "V2b",
+  "spec": [
+    "7.45.8",
+    "7.45.9"
+  ],
+  "description": "An invariant that reads entity data through list functions is proved for every change of the list, with the action's `requires` as all the proof knows of its arguments: `addLine` may add an eleventh line (`fewLines`) and adds to a shipped order a line without a price (`shippedIsPriced`), `changeQuantity` may set a quantity of 100 (`smallLines`), and `ship` may price every line at 0. Each is E0310 at the action, with the list's count and the arguments as the example.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "Order.addLine.action.entia",
+      "line": 1
+    },
+    {
+      "code": "E0310",
+      "file": "Order.addLine.action.entia",
+      "line": 1
+    },
+    {
+      "code": "E0310",
+      "file": "Order.changeQuantity.action.entia",
+      "line": 1
+    },
+    {
+      "code": "E0310",
+      "file": "Order.ship.action.entia",
+      "line": 1
+    }
+  ]
+}

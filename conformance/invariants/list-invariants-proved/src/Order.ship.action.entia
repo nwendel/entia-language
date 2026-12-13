@@ -1,0 +1,11 @@
+action Order.ship(price: Int) {
+    requires {
+        priced: price > 0
+    }
+
+    for each line in lines {
+        line.status: Open to Shipped
+        line.price := price
+    }
+    status: Open to Shipped
+}
