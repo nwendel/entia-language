@@ -1,0 +1,4 @@
+/// Every aggregate: an entity with its own file of actions, kept in a store.
+/// The compiler says which declarations fit (SPEC.md §7.21.6).
+intrinsic shape Aggregate {
+}

@@ -903,6 +903,13 @@ uniqueness, then shared state together with effect implementations.
         promises on actions, constructors and commands; counterexamples
         that show the items of a list; the Lean statement that the
         proofs are sound now also covers quantifiers (§7.19.4).
+  - [x] F1 `standard` in folders by topic (SPEC §7.21.0, Niklas
+        2026-12-13): the basics at the top, then `collections`, `text`,
+        `time`, `entities`, `console`, `storage`; imported by path
+        (`import standard.text { }`).
+  - [x] F2 `Type`, `Value`, `Entity`, `Aggregate` declared in
+        `standard` as intrinsic shapes and imported like any shape
+        (SPEC §7.21.6; no hidden kinds, Niklas 2026-12-13).
   - [ ] L5 What is left: operators with `requires` fitting a shape
         (Money's `+`), so that they get `sum`, `min` and the rest.
   - [ ] Later for lambdas (§7.39.8): a generic function, one with

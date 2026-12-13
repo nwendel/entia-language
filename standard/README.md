@@ -14,7 +14,8 @@ A declaration without `intrinsic` is plain Entia built on the others:
 
 Folders (SPEC.md §7.21.0): the basics stand here at the top, imported as
 `import standard { ... }`: `Bool`, `Int`, `Decimal`, `String`, `Option`,
-`Primitive`, `Ordered`, `Addable`, their operators and constants, and the
+`Primitive`, `Ordered`, `Addable`, the shapes `Type` and `Value`
+(SPEC.md §7.21.6), their operators and constants, and the
 operators written once for any type. The rest is in a folder by topic,
 imported by its path (`import standard.text { ... }`):
 
@@ -22,7 +23,8 @@ imported by its path (`import standard.text { ... }`):
 - `text`: `length`, `trim`, `isInt`, `toInt`, `TrimmedNotEmptyString`,
   the `StructuredString` values;
 - `time`: `Date`, `Instant`;
-- `entities`: `Identity`, `Unidentified`, `withIdentity`;
+- `entities`: `Identity`, `Unidentified`, `withIdentity`, and the shapes
+  `Entity` and `Aggregate`;
 - `console`: the effect `Console`;
 - `storage`: the effects `FileDb` and `MemoryDb`.
 

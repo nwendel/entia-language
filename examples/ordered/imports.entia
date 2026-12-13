@@ -3,6 +3,7 @@ import standard {
     value Int
     value String
     shape Ordered
+    shape Type
     operator "<"(Int, Int)
     operator "="(Item, Item)
     operator ">"(Int, Int)

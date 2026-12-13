@@ -1,0 +1,4 @@
+/// Every type: what a type parameter limited to `Type` stands for. The
+/// compiler says which declarations fit (SPEC.md §7.21.6).
+intrinsic shape Type {
+}

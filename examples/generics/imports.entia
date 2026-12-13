@@ -2,6 +2,8 @@ import standard {
     value Bool
     value Int
     value String
+    shape Type
+    shape Value
     operator "+"(Int, Int)
     operator "-"(Int, Int)
     operator "="(Item, Item)

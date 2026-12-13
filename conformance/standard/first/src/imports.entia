@@ -1,14 +1,17 @@
 import standard {
-    type List
     value Int
     value String
+    operator "<="(Int, Int)
+    operator ">"(Int, Int)
+    operator ">="(Int, Int)
+}
+
+import standard.collections {
+    type List
     function any(List, function)
     function count(List)
     function first(List, function)
     function min(List)
     function select(List, function)
     function where(List, function)
-    operator "<="(Int, Int)
-    operator ">"(Int, Int)
-    operator ">="(Int, Int)
 }

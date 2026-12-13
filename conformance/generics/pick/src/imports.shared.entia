@@ -1,0 +1,4 @@
+import standard {
+    shape Type
+    shape Value
+}

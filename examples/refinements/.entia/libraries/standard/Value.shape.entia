@@ -1,0 +1,5 @@
+/// Every value type, and a `List` or an `Option` of one: fully immutable,
+/// compared with `=`. The compiler says which declarations fit (SPEC.md
+/// §7.21.6).
+intrinsic shape Value {
+}

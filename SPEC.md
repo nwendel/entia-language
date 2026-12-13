@@ -176,7 +176,8 @@ and of its libraries, imported or not, and then needs the import of the
 one it picked; one of the standard library that is written once for a
 shape (`operator ">"(Item, Item)`, §7.24.4) is the one picked where a
 type has no operator of its own. An operator that a type parameter's
-limit asks for needs no import (§7.24.3). Literals (`1`, `2.50`, `"text"`,
+limit asks for needs no import (§7.24.3); the limit itself does, also
+`Type`, `Value`, `Entity` and `Aggregate` (`shape Type`, §7.21.6). Literals (`1`, `2.50`, `"text"`,
 `true`, `none`, `[...]`, and `-` before a number) and the words of the
 language (`if`, `for each`, `is`, the limits `Type` and `Value`)
 need no import. There is no renaming.
@@ -2412,16 +2413,15 @@ Like any other declaration, a program sees what it imports: `import
 standard { value Int }`, `operator "+"(Int, Int)` in such a block (§1.5).
 
 7.21.0 **Folders (decided 2026-12-13).** The basics stand in `standard`
-itself: `Bool`, `Int`, `String`, `Option`, `Primitive`, the shapes
-`Ordered` and `Addable`, the operators of `Bool` and `Int`, `remainder`,
-`Int.zero`, and the operators written once for any type (`=`, `<>`, `>`,
+itself: `Bool`, `Int`, `Decimal`, `String`, `Option`, `Primitive`, the
+shapes `Type`, `Value`, `Ordered` and `Addable`, the operators of `Bool`, `Int` and `Decimal`, `remainder`,
+`Int.zero`, `Decimal.zero`, and the operators written once for any type (`=`, `<>`, `>`,
 `<=`, `>=` on `Item`). The rest is in a folder by topic, imported by its
-path like any folder (§1.5.1): `standard.numbers` (`Decimal`, its
-operators, `Decimal.zero`), `standard.text` (`length`, `trim`, `isInt`,
+path like any folder (§1.5.1): `standard.text` (`length`, `trim`, `isInt`,
 `toInt`, `TrimmedNotEmptyString`, the `StructuredString` values),
 `standard.time` (`Date`, `Instant`), `standard.collections` (`List` and
 the list functions), `standard.entities` (`Identity`, `Unidentified`,
-`withIdentity`), `standard.console` (`Console`) and `standard.storage`
+`withIdentity`, the shapes `Entity` and `Aggregate`), `standard.console` (`Console`) and `standard.storage`
 (`FileDb`, `MemoryDb`). As in a program, a folder of `standard` is a
 folder of its own: `import standard { ... }` brings nothing of
 `standard.text`. Inside the library every file sees every other.
@@ -2553,6 +2553,26 @@ any declaration of the standard library (`import standard.text {` /
 the same name (`E0200`). A diagnostic about it names its file in the
 program's copy of the library,
 `.entia/libraries/standard/text/TrimmedNotEmptyString.value.entia`.
+
+7.21.6 **The kinds are shapes (F2, decided 2026-12-13).** `Type`,
+`Value`, `Entity` and `Aggregate`, what a type parameter can be limited
+to without a shape that asks for something (§7.22), are declared in the
+standard library as intrinsic shapes, with no type parameter and nothing
+between their braces: `Type` and `Value` in `standard`, `Entity` and
+`Aggregate` in `standard.entities`.
+
+```entia
+intrinsic shape Type {
+}
+```
+
+The compiler says which declarations fit each (§7.22, §7.24): this is
+its meaning, which no file can state. Like any declaration, a limit
+needs its import (§1.5.3): `function same<Item: Type>(a: Item): Item`
+needs `shape Type` in an `import standard { }` block, `E0262` at the
+limit without it. Inside the standard library every file sees them. The
+keyword `aggregate` of a declaration is not the shape and needs no
+import. `intrinsic shape` in a program is `E0256`, as any `intrinsic`.
 
 7.22 **Generics (decided 2026-12-09, X8).** A function can be
 written for types it does not name: a type parameter stands for the type

@@ -1,0 +1,23 @@
+{
+  "milestone": "F2",
+  "spec": [
+    "7.21.6",
+    "1.5.3"
+  ],
+  "description": "`Type` is a shape of the standard library: a type parameter limited to it needs `shape Type` imported, and a program cannot declare an intrinsic shape.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0256",
+      "file": "Kind.shape.entia",
+      "line": 1,
+      "column": 1
+    },
+    {
+      "code": "E0262",
+      "file": "same.function.Item.entia",
+      "line": 1,
+      "column": 21
+    }
+  ]
+}

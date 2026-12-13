@@ -907,6 +907,15 @@ impl Parser<'_> {
                     self.intrinsic = true;
                     return self.function_decl();
                 }
+                // `intrinsic shape Type { }`: a shape whose meaning the
+                // compiler gives, one of the kinds (SPEC.md §7.21.6).
+                Some(TokenKind::LowerName)
+                    if self.nth_marker(1, "shape")
+                        && self.nth_kind(2) == Some(TokenKind::UpperName) =>
+                {
+                    self.intrinsic = true;
+                    return self.decl(SyntaxKind::ShapeDecl, shape_member);
+                }
                 // `type` is a word with this meaning only after
                 // `intrinsic`: a type that takes types (SPEC.md §7.21.1).
                 Some(TokenKind::LowerName)

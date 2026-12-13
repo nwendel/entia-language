@@ -26,7 +26,7 @@ macro_rules! file {
 
 /// Every file of the standard library, in path order: its path and its
 /// text.
-pub const FILES: [(&str, &str); 82] = [
+pub const FILES: [(&str, &str); 86] = [
     file!("Addable.shape.entia"),
     file!("Bool.value.entia"),
     file!("Decimal.value.entia"),
@@ -37,6 +37,8 @@ pub const FILES: [(&str, &str); 82] = [
     file!("Ordered.shape.entia"),
     file!("Primitive.value.entia"),
     file!("String.value.entia"),
+    file!("Type.shape.entia"),
+    file!("Value.shape.entia"),
     file!("and.operator.Bool.Bool.entia"),
     file!("atLeast.operator.Decimal.Decimal.entia"),
     file!("atLeast.operator.Int.Int.entia"),
@@ -65,6 +67,8 @@ pub const FILES: [(&str, &str); 82] = [
     file!("console/Console.ask.operation.entia"),
     file!("console/Console.effect.entia"),
     file!("console/Console.write.operation.entia"),
+    file!("entities/Aggregate.shape.entia"),
+    file!("entities/Entity.shape.entia"),
     file!("entities/Identity.type.entia"),
     file!("entities/Unidentified.type.entia"),
     file!("entities/withIdentity.function.Unidentified.Identity.entia"),
@@ -122,6 +126,10 @@ const TYPES: [(&str, Ty); 6] = [
     ("Instant", Ty::Instant),
 ];
 
+/// The shapes the compiler gives a meaning (SPEC.md §7.21.6): what a type
+/// parameter can be limited to without a shape that asks for something.
+pub const KINDS: [&str; 4] = ["Type", "Value", "Entity", "Aggregate"];
+
 /// A declaration of the standard library.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Declaration {
@@ -165,6 +173,10 @@ pub enum Kind {
     /// String { ... }`. A program has it as if one of its own files
     /// declared it ([`program_files`], SPEC.md §7.21.5).
     Value,
+    /// `intrinsic shape Type { }`: one of the kinds `Type`, `Value`,
+    /// `Entity` and `Aggregate`; the compiler says which declarations fit
+    /// (SPEC.md §7.21.6).
+    KindShape,
     /// `shape Ordered<Item: Type> { operator "<"(a: Item, b: Item): Bool }`: what a
     /// type must have to fit (SPEC.md §7.24).
     Shape(Box<Decl>),
@@ -1249,7 +1261,22 @@ pub fn read(files: &[(&'static str, &'static str)]) -> Library {
             let name = decl.name.as_ref().map(|n| n.text.as_str()).unwrap_or("");
             if format!("{name}.shape") != stem {
                 problem("the file is not named after its declaration");
-            } else if decl.has_broken_members || decl.intrinsic.is_some() {
+            } else if decl.intrinsic.is_some() {
+                if !KINDS.contains(&name) {
+                    problem("the compiler provides no such shape");
+                } else if decl.has_broken_members
+                    || !decl.fields.is_empty()
+                    || !decl.signatures.is_empty()
+                    || !decl.constants.is_empty()
+                    || !decl.type_parameters.is_empty()
+                {
+                    problem(
+                        "an intrinsic shape has no type parameters and nothing between its braces",
+                    );
+                } else {
+                    declare(name.to_string(), Kind::KindShape);
+                }
+            } else if decl.has_broken_members {
                 problem("a shape of the standard library is written as in a program");
             } else {
                 declare(name.to_string(), Kind::Shape(Box::new(decl.clone())));
@@ -1535,6 +1562,7 @@ pub fn problems() -> Vec<String> {
         .chain(provided_operators().into_iter().map(|(name, ..)| name))
         .chain(provided_functions().into_iter().map(|(name, ..)| name))
         .chain([IDENTIFY.to_string()])
+        .chain(KINDS.iter().map(|name| name.to_string()))
         .chain(OF_LIST.iter().map(|name| name.to_string()))
         .chain(
             provided_effects()
