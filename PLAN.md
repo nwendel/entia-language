@@ -980,8 +980,10 @@ Goal: the three artifacts that let an unreviewed author be trusted.
       (today entia_syntax, entia_check, entia_codegen, entia_cli,
       entia_diagnostics, entia_conformance, entia_prove; no entia_ast or
       entia_host_api yet); `.github/workflows/ci.yml` runs
-      `scripts/check.sh` on push and pull request, but the repository has
-      no remote yet, so it has never run.
+      the steps of `scripts/check.sh` (format, clippy, test, conformance,
+      lean, reference) as parallel jobs on push and pull request. It has
+      run since 2026-12-13 on the private repo
+      github.com/nwendel/entia-language.
 - [x] 0.2 SPEC.md v0: lexical rules, grammar (EBNF) for the vertical-slice
       subset, the kinds and their rules, semantics contract (integers,
       decimals, strings/code points, equality, ordering), diagnostics JSON

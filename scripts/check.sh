@@ -2,39 +2,106 @@
 # The one pass/fail command: formatting, lints, unit tests, conformance on
 # both implementations (Rust, and the Rust front end with the Lean reference
 # model checker and executor), the Lean build, and the open proof obligations.
-# CI runs exactly this.
+#
+#   scripts/check.sh            run every step, in order
+#   scripts/check.sh STEP...    run only the named steps
+#
+# Steps: format clippy test conformance lean reference
+# CI runs exactly these steps, each in its own job (.github/workflows/ci.yml).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-cargo fmt --all --check
-# Two files whose names differ only in case are one file on Windows.
-clash=$(git ls-files | tr 'A-Z' 'a-z' | sort | uniq -d)
-if [ -n "$clash" ]; then
-  echo "file names that differ only in case: $clash" >&2
-  exit 1
-fi
-cargo clippy --workspace --all-targets -- -D warnings
-cargo build --workspace --quiet
+reference="$PWD/proofs/.lake/build/bin/entia-ref"
 
-if command -v lake >/dev/null 2>&1; then
-  (cd proofs && lake build)
-  reference="$PWD/proofs/.lake/build/bin/entia-ref"
-  ENTIA_REF="$reference" cargo test --workspace --quiet
+step_format() {
+  cargo fmt --all --check
+  # Two files whose names differ only in case are one file on Windows.
+  local clash
+  clash=$(git ls-files | tr 'A-Z' 'a-z' | sort | uniq -d)
+  if [ -n "$clash" ]; then
+    echo "file names that differ only in case: $clash" >&2
+    exit 1
+  fi
+}
+
+step_clippy() {
+  cargo clippy --workspace --all-targets -- -D warnings
+}
+
+# Unit and differential tests. The differential tests compare with the Lean
+# reference only when ENTIA_REF is set (the `reference` step sets it).
+step_test() {
+  cargo build --workspace --quiet
+  cargo test --workspace --quiet
+}
+
+step_conformance() {
+  cargo build --workspace --quiet
   echo "conformance: Rust implementation"
   target/debug/entia-conformance --impl target/debug/entia
-  echo "conformance: Rust front end + Lean reference model checker and executor (audited)"
-  target/debug/entia-conformance --impl "target/debug/entia --audit --model-checker $reference --executor $reference"
-  # Open obligations are tracked like failing tests. The model checker's
-  # obligations (Check.lean) are closed; a new `sorry` there fails the build.
+}
+
+# Builds the Lean proofs and the reference program `entia-ref`. Open
+# obligations are tracked like failing tests. The model checker's
+# obligations (Check.lean) are closed; a new `sorry` there fails the build.
+step_lean() {
+  (cd proofs && lake build)
+  local sorries count
   sorries=$(grep -rn --include='*.lean' -w 'sorry' proofs/Entia | grep -v '^\s*--' || true)
-  echo "open proof obligations (sorry): $(printf '%s' "$sorries" | grep -c . || true)"
+  count=$(printf '%s' "$sorries" | grep -c . || true)
+  echo "open proof obligations (sorry): $count"
   printf '%s\n' "$sorries"
+  if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+    {
+      echo "### Open proof obligations: $count"
+      if [ "$count" -gt 0 ]; then
+        echo '```'
+        printf '%s\n' "$sorries"
+        echo '```'
+      fi
+    } >>"$GITHUB_STEP_SUMMARY"
+  fi
   if printf '%s' "$sorries" | grep -q 'Core/Check.lean'; then
     echo "Check.lean must stay free of sorry (PLAN.md E2)" >&2
     exit 1
   fi
+}
+
+# The Rust implementation against the Lean reference: the differential tests
+# with ENTIA_REF set, and the conformance suite with the Lean model checker
+# and executor. Needs `entia-ref` from the `lean` step.
+step_reference() {
+  if [ ! -x "$reference" ]; then
+    echo "$reference not found: run the lean step first" >&2
+    exit 1
+  fi
+  cargo build --workspace --quiet
+  ENTIA_REF="$reference" cargo test --workspace --quiet
+  echo "conformance: Rust front end + Lean reference model checker and executor (audited)"
+  target/debug/entia-conformance --impl "target/debug/entia --audit --model-checker $reference --executor $reference"
+}
+
+if [ $# -gt 0 ]; then
+  for step in "$@"; do
+    case "$step" in
+      format | clippy | test | conformance | lean | reference) "step_$step" ;;
+      *)
+        echo "unknown step: $step (format clippy test conformance lean reference)" >&2
+        exit 2
+        ;;
+    esac
+  done
+elif command -v lake >/dev/null 2>&1; then
+  step_format
+  step_clippy
+  step_lean
+  # With the reference built, one test run covers the differential tests too.
+  step_reference
+  step_conformance
 else
   echo "lake not found: skipping the Lean build and the Lean conformance run (CI runs them)" >&2
-  cargo test --workspace --quiet
-  target/debug/entia-conformance --impl target/debug/entia
+  step_format
+  step_clippy
+  step_test
+  step_conformance
 fi
