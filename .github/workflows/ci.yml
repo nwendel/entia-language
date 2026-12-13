@@ -1,8 +1,9 @@
 name: ci
 
-# Each job runs one or more steps of scripts/check.sh, so CI and a local
-# `scripts/check.sh` check the same things. The jobs run in parallel; only
-# `reference` waits, for the Lean reference program built by `lean`.
+# Each job runs steps of scripts/check.sh, so CI and a local
+# `scripts/check.sh` check the same things. Three jobs run in parallel:
+# format (seconds), clippy (its own check-mode build), and one job that
+# builds the Rust workspace once and runs everything that needs it.
 
 on:
   push:
@@ -37,57 +38,32 @@ jobs:
       - name: cargo clippy -D warnings
         run: scripts/check.sh clippy
 
-  test:
-    name: Rust tests and conformance
+  # The id `reference` keeps the Rust cache saved under it by earlier runs.
+  reference:
+    name: Lean, tests and conformance
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - name: Rust toolchain (from rust-toolchain.toml)
         run: rustup toolchain install && rustup show active-toolchain
       - uses: Swatinem/rust-cache@v2
-      - name: Build
-        run: cargo build --workspace
-      - name: Unit and differential tests (without the Lean reference)
-        run: scripts/check.sh test
-      - name: Conformance suite (Rust implementation)
-        run: scripts/check.sh conformance
-
-  lean:
-    name: Lean proofs
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - &elan
-        name: Lean toolchain (from proofs/lean-toolchain)
+      - name: Lean toolchain (from proofs/lean-toolchain)
         run: |
           curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh \
             | sh -s -- -y --default-toolchain none
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
-      - &lake-cache
-        uses: actions/cache@v4
+      - uses: actions/cache@v4
         with:
           path: |
             ~/.elan/toolchains
             proofs/.lake
           key: lean-${{ hashFiles('proofs/lean-toolchain', 'proofs/lake-manifest.json', 'proofs/lakefile.lean', 'proofs/**/*.lean') }}
           restore-keys: lean-
-      - name: lake build, open proof obligations (sorry)
+      - name: Lean proofs (lake build, open sorry count)
         run: scripts/check.sh lean
-
-  reference:
-    name: Rust against the Lean reference
-    needs: lean
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Rust toolchain (from rust-toolchain.toml)
-        run: rustup toolchain install && rustup show active-toolchain
-      - uses: Swatinem/rust-cache@v2
-      - *elan
-      - *lake-cache
-      - name: Lean reference program (from the lean job's cache)
-        run: cd proofs && lake build
-      - name: Build
+      - name: Build Rust workspace
         run: cargo build --workspace
-      - name: Differential tests and audited conformance against Lean
+      - name: Tests, differential against Lean, audited conformance
         run: scripts/check.sh reference
+      - name: Conformance suite (Rust implementation)
+        run: scripts/check.sh conformance

@@ -1007,7 +1007,9 @@ Goal: the three artifacts that let an unreviewed author be trusted.
       entia_diagnostics, entia_conformance, entia_prove; no entia_ast or
       entia_host_api yet); `.github/workflows/ci.yml` runs
       the steps of `scripts/check.sh` (format, clippy, test, conformance,
-      lean, reference) as parallel jobs on push and pull request. It has
+      lean, reference) in three parallel jobs (format, clippy, and one
+      job that builds the workspace once for the rest) on push and pull
+      request. It has
       run since 2026-12-13 on the private repo
       github.com/nwendel/entia-language.
 - [x] 0.2 SPEC.md v0: lexical rules, grammar (EBNF) for the vertical-slice
