@@ -13,8 +13,8 @@
 
 use entia_check::core::Ty;
 use entia_check::run::{
-    Aggregate, ArithOp, Expr, FnStmt, Function, LoopInvariant, OrderOp, Program, ProofStep,
-    Requires, RuleAt, declared_name, function_text,
+    Aggregate, ArithOp, DataInvariant, EntityUse, Expr, FnStmt, Function, LoopInvariant, OrderOp,
+    Program, ProofStep, Requires, RuleAt, declared_name, function_text,
 };
 use entia_check::standard::StoreOp;
 use entia_diagnostics::{Code, Diagnostic, ExampleValue, Rule, Span};
@@ -2308,7 +2308,7 @@ fn prove_subject(program: &Program, subject: &Subject<'_>, out: &mut Vec<Diagnos
 impl Unit<'_> {
     /// An invariant that reads data, at the values `at` gives it in `env`
     /// (SPEC.md §7.44.3).
-    fn rule_at(&mut self, env: &Env, aggregate: &Aggregate, at: &RuleAt) -> String {
+    fn rule_at(&mut self, env: &Env, rules: &[DataInvariant], at: &RuleAt) -> String {
         let params = at
             .args
             .iter()
@@ -2319,7 +2319,7 @@ impl Unit<'_> {
             lets: Vec::new(),
             function: None,
         };
-        self.boolean(&inner, &aggregate.rules[at.rule].expr, None)
+        self.boolean(&inner, &rules[at.rule].expr, None)
     }
 }
 
@@ -2328,12 +2328,17 @@ impl Unit<'_> {
 /// that keeps them before the step and every argument, each holds after
 /// it. `E0310` with the values before the step that break one, `E0311`
 /// when one is neither proved nor shown broken.
-fn prove_step(
-    program: &Program,
-    aggregate: &Aggregate,
-    step: &ProofStep,
-    out: &mut Vec<Diagnostic>,
-) {
+/// Whose invariants a step proves: an aggregate's, or an entity's
+/// (SPEC.md §7.45.3), with the aggregate whose action it is.
+struct Owner<'p> {
+    name: &'p str,
+    /// The invariants are an entity's.
+    entity: bool,
+    rules: &'p [DataInvariant],
+    aggregate: Option<&'p Aggregate>,
+}
+
+fn prove_step(program: &Program, owner: &Owner<'_>, step: &ProofStep, out: &mut Vec<Diagnostic>) {
     let mut unit = Unit::new(program, &[]);
     let taken = |name: &str| step.shown.iter().any(|shown| shown == name);
     let mut assumed = Vec::new();
@@ -2343,6 +2348,9 @@ fn prove_step(
             // The aggregate before the step: its fields by their names,
             // told apart from a parameter of the same name.
             Ty::Aggregate(_) if param.name.is_empty() => {
+                let aggregate = owner
+                    .aggregate
+                    .expect("a step of an action of an aggregate");
                 let index = program
                     .aggregates
                     .iter()
@@ -2357,7 +2365,13 @@ fn prove_step(
                             true => format!("{} before", field.name),
                             false => field.name.clone(),
                         };
-                        unit.any(ty, &name, true)
+                        // A step for the entities of an owned list shows
+                        // the entity, not the lists (SPEC.md §7.45.3).
+                        let list = matches!(
+                            &field.ty,
+                            Ty::List(element) if matches!(element.as_ref(), Ty::EntityRef(_))
+                        );
+                        unit.any(ty, &name, !(list && owner.entity))
                     })
                     .collect();
                 Sym::Aggregate(fields)
@@ -2378,7 +2392,7 @@ fn prove_step(
         assumed.push(term);
     }
     for held in &step.holds {
-        let term = unit.rule_at(&env, aggregate, held);
+        let term = unit.rule_at(&env, owner.rules, held);
         assumed.push(term);
     }
     unit.block(&mut env, &step.body, None);
@@ -2386,10 +2400,11 @@ fn prove_step(
         Some(Sym::Bool(term)) => term.clone(),
         other => unreachable!("whether the step is made is {other:?}"),
     };
-    let of = format!("`{}.{}`", aggregate.name, step.action);
+    let action_of = owner.aggregate.map_or(owner.name, |a| a.name.as_str());
+    let of = format!("`{action_of}.{}`", step.action);
     for goal in &step.goals {
-        let term = unit.rule_at(&env, aggregate, goal);
-        let name = &aggregate.rules[goal.rule].name;
+        let term = unit.rule_at(&env, owner.rules, goal);
+        let name = &owner.rules[goal.rule].name;
         // What a change the steps do not say leaves is unknown: a model
         // that gives it a value is not an example (SPEC.md §7.44.5).
         let unknown = term.contains("#unknown");
@@ -2397,7 +2412,7 @@ fn prove_step(
         let obligation = Obligation {
             site: 0,
             goal: Goal::Invariant {
-                value: aggregate.name.clone(),
+                value: owner.name.to_string(),
                 name: name.clone(),
             },
             path: Vec::new(),
@@ -2407,9 +2422,9 @@ fn prove_step(
         let rule = Rule {
             kind: "invariant",
             name: name.clone(),
-            of: aggregate.name.clone(),
+            of: owner.name.to_string(),
         };
-        let what = format!("the invariant `{name}` of `{}`", aggregate.name);
+        let what = format!("the invariant `{name}` of `{}`", owner.name);
         match solve(&unit.script(&assumed, &obligation)) {
             Answer::Proved(used) => {
                 if fragile(used) {
@@ -2466,6 +2481,98 @@ fn prove_step(
                     .with_rule(rule, Vec::new()),
                 );
             }
+        }
+    }
+}
+
+/// Proves the rules of a constructor of an entity for the literals a
+/// command gives it (SPEC.md §7.45.4): `E0310` when one is false, `E0311`
+/// when it reads an argument that is not a plain literal and does not
+/// follow from its type.
+fn prove_entity_use(program: &Program, at: &EntityUse, out: &mut Vec<Diagnostic>) {
+    let mut unit = Unit::new(program, &[]);
+    let mut assumed = Vec::new();
+    let mut params = Vec::new();
+    for ((param, ty), arg) in at.params.iter().zip(&at.refined).zip(&at.args) {
+        // What is not a plain literal is known by its type alone.
+        let name = match arg {
+            Some(_) => param.name.clone(),
+            None => format!("#unknown {}", param.name),
+        };
+        let sym = unit.any(ty, &name, false);
+        unit.valid(ty, &sym, &mut assumed);
+        if let Some(arg) = arg {
+            let empty = Env {
+                params: Vec::new(),
+                lets: Vec::new(),
+                function: None,
+            };
+            let given = unit.eval(&empty, arg, None);
+            match (&sym, &given) {
+                // A list literal: what is known of a list is its count
+                // (SPEC.md §7.40.4).
+                (Sym::Items(count, _), Sym::List(items)) => {
+                    assumed.push(format!("(= {count} {})", items.len()))
+                }
+                _ => {
+                    let same = unit.equal(&sym, &given);
+                    assumed.push(same);
+                }
+            }
+        }
+        params.push(sym);
+    }
+    let env = Env {
+        params,
+        lets: Vec::new(),
+        function: None,
+    };
+    for rule in &at.rules {
+        let term = unit.boolean(&env, &rule.expr, None);
+        let approximate = unit.approximate || term.contains("#unknown");
+        let obligation = Obligation {
+            site: 0,
+            goal: Goal::Requires {
+                function: at.constructor.clone(),
+                name: rule.name.clone(),
+            },
+            path: Vec::new(),
+            term,
+            approximate,
+        };
+        let found = Rule {
+            kind: "requires",
+            name: rule.name.clone(),
+            of: at.constructor.clone(),
+        };
+        let what = format!("the rule `{}` of `{}`", rule.name, at.constructor);
+        match solve(&unit.script(&assumed, &obligation)) {
+            Answer::Proved(used) => {
+                if fragile(used) {
+                    out.push(fragile_warning(&at.path, at.site, used, found));
+                }
+            }
+            Answer::Broken(_) if !obligation.approximate => out.push(
+                Diagnostic::new(
+                    Code::RuleBroken,
+                    &at.path,
+                    at.site,
+                    format!("{what} does not hold for the arguments given"),
+                )
+                .with_rule(found, Vec::new()),
+            ),
+            Answer::Broken(_) | Answer::Unknown => out.push(
+                Diagnostic::new(
+                    Code::CannotProve,
+                    &at.path,
+                    at.site,
+                    format!(
+                        "cannot prove that {what} holds for the arguments given; it reads an \
+                         argument that is not a plain literal"
+                    ),
+                )
+                .with_rule(found, Vec::new()),
+            ),
         }
     }
 }
@@ -2581,9 +2688,66 @@ pub fn prove(program: &Program) -> Vec<Diagnostic> {
             };
             prove_subject(program, &subject, &mut out);
         }
+        let owner = Owner {
+            name: &aggregate.name,
+            entity: false,
+            rules: &aggregate.rules,
+            aggregate: Some(aggregate),
+        };
         for step in &aggregate.steps {
-            prove_step(program, aggregate, step, &mut out);
+            prove_step(program, &owner, step, &mut out);
         }
+        // The invariants of its entities at any depth (SPEC.md §7.45.3).
+        for at in &aggregate.entity_steps {
+            let rules = program
+                .entity_rules
+                .iter()
+                .find(|r| r.entity == at.entity)
+                .expect("the rules of the entity of a step");
+            let owner = Owner {
+                name: &program.entities[at.entity].name,
+                entity: true,
+                rules: &rules.rules,
+                aggregate: Some(aggregate),
+            };
+            prove_step(program, &owner, &at.step, &mut out);
+        }
+    }
+    // The invariants of entities that read data: what their own
+    // expressions build and call, then that every constructor keeps them
+    // (SPEC.md §7.45).
+    for rules in &program.entity_rules {
+        let entity = &program.entities[rules.entity];
+        for rule in &rules.rules {
+            let tests: Vec<String> = (0..rule.tests.len()).map(|k| format!("#test{k}")).collect();
+            let subject = Subject {
+                path: &rule.path,
+                sites: &rule.sites,
+                params: entity
+                    .fields
+                    .iter()
+                    .map(|f| f.name.as_str())
+                    .chain(tests.iter().map(String::as_str))
+                    .zip(&rule.refined.params)
+                    .collect(),
+                requires: &[],
+                refine_sites: &rule.refined.sites,
+                body: Body::Expr(&rule.expr),
+            };
+            prove_subject(program, &subject, &mut out);
+        }
+        let owner = Owner {
+            name: &entity.name,
+            entity: true,
+            rules: &rules.rules,
+            aggregate: None,
+        };
+        for step in &rules.steps {
+            prove_step(program, &owner, step, &mut out);
+        }
+    }
+    for at in &program.entity_uses {
+        prove_entity_use(program, at, &mut out);
     }
     for agreement in &program.agreements {
         let names: Vec<String> = (0..agreement.params.len())

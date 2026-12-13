@@ -89,7 +89,9 @@ impl Gen<'_> {
             }
             Ty::EntityRef(name) => {
                 let index = self.entity_index(name);
-                !self.entity_rules(name).is_empty() || self.members_need_check(false, index)
+                !self.entity_rules(name).is_empty()
+                    || program.entity_rules.iter().any(|r| r.entity == index)
+                    || self.members_need_check(false, index)
             }
             Ty::Aggregate(name) => {
                 let a = self.aggregate_index(name);
@@ -327,13 +329,35 @@ impl Gen<'_> {
             Ty::EntityRef(name) => {
                 let index = self.entity_index(name);
                 self.check_members(&mut f, false, index, value, broken, head, path);
-                for (rule_name, a, expr) in self.entity_rules(name) {
+                let tag_rules = self.entity_rules(name);
+                for (rule_name, a, expr) in &tag_rules {
                     let shape = self.entities[index].clone();
-                    self.tag_rule(&mut f, a, shape, value, &expr);
+                    self.tag_rule(&mut f, *a, shape, value, expr);
                     f.op(I::I32Eqz);
                     f.op(I::If(BlockType::Empty));
-                    self.entry(&mut f, broken, head, path, name, &rule_name);
+                    self.entry(&mut f, broken, head, path, name, rule_name);
                     f.op(I::End);
+                }
+                // Then those that read data (SPEC.md §7.45): the fields,
+                // and each test of its states.
+                let program = self.program;
+                if let Some(rules) = program.entity_rules.iter().find(|r| r.entity == index) {
+                    let shape = self.entities[index].clone();
+                    let fields = program.entities[index].fields.len();
+                    // A test of the entity's states reads the entity only.
+                    let owner = self.entity_owner(index);
+                    for (j, rule) in rules.rules.iter().enumerate() {
+                        for k in 0..fields {
+                            f.ops([I::LocalGet(value), get(shape.ty, shape.field_slot(k))]);
+                        }
+                        for test in &rule.tests {
+                            self.tag_rule(&mut f, owner, shape.clone(), value, test);
+                        }
+                        f.ops([I::Call(self.entity_rule_fn(index, j)), I::I32Eqz]);
+                        f.op(I::If(BlockType::Empty));
+                        self.entry(&mut f, broken, head, path, name, &rule.name);
+                        f.op(I::End);
+                    }
                 }
             }
             Ty::Aggregate(name) => {
@@ -762,6 +786,82 @@ impl Gen<'_> {
             body: None,
         });
         self.aggregate_rules.insert((a, rule), index);
+        let mut f = Fb::new(params.len() as u32);
+        self.statements(&mut f, &function, &[], &function.body);
+        f.op(I::Unreachable);
+        self.funcs[index as usize].body = Some(f);
+        index
+    }
+
+    /// An aggregate that owns entity `entity` at some depth, for reading
+    /// the entity's states (any will do: a test reads the entity only).
+    fn entity_owner(&self, entity: usize) -> usize {
+        let program = self.program;
+        let name = &program.entities[entity].name;
+        let owns = |ty: &Ty, target: &str| matches!(ty, Ty::List(e) if matches!(e.as_ref(), Ty::EntityRef(n) if n == target));
+        // The entities that own it, then the aggregates that own one of
+        // those or it.
+        let mut names = vec![name.clone()];
+        let mut next = 0;
+        while next < names.len() {
+            let current = names[next].clone();
+            next += 1;
+            if let Some(a) = program
+                .aggregates
+                .iter()
+                .position(|a| a.fields.iter().any(|f| owns(&f.ty, &current)))
+            {
+                return a;
+            }
+            for e in &program.entities {
+                if e.fields.iter().any(|f| owns(&f.ty, &current)) && !names.contains(&e.name) {
+                    names.push(e.name.clone());
+                }
+            }
+        }
+        0
+    }
+
+    /// The function `(fields..., tests...) -> i32` that checks invariant
+    /// `rule` of entity `e` that reads data (SPEC.md §7.45).
+    fn entity_rule_fn(&mut self, e: usize, rule: usize) -> u32 {
+        if let Some(index) = self.entity_rule_fns.get(&(e, rule)) {
+            return *index;
+        }
+        let program = self.program;
+        let entity = &program.entities[e];
+        let rules = program
+            .entity_rules
+            .iter()
+            .find(|r| r.entity == e)
+            .expect("an entity with invariants on data");
+        let invariant = &rules.rules[rule];
+        let mut fields: Vec<Field> = entity.fields.clone();
+        fields.extend((0..invariant.tests.len()).map(|k| Field {
+            name: format!("#test{k}"),
+            ty: Ty::Bool,
+        }));
+        let function = RunFunction {
+            name: invariant.name.clone(),
+            params: fields.clone(),
+            result: Ty::Bool,
+            requires: Vec::new(),
+            path: String::new(),
+            sites: Vec::new(),
+            let_types: Vec::new(),
+            body: vec![FnStmt::Return(invariant.expr.clone())],
+            commits: Vec::new(),
+            refined: Default::default(),
+        };
+        let params: Vec<ValType> = fields.iter().map(|f| self.rep(&f.ty)).collect();
+        let index = self.funcs.len() as u32;
+        self.funcs.push(super::Func {
+            name: format!("rule {}.{}", entity.name, invariant.name),
+            params: params.clone(),
+            results: vec![ValType::I32],
+            body: None,
+        });
+        self.entity_rule_fns.insert((e, rule), index);
         let mut f = Fb::new(params.len() as u32);
         self.statements(&mut f, &function, &[], &function.body);
         f.op(I::Unreachable);

@@ -1,0 +1,7 @@
+action Order.changeQuantity(line: Identity<OrderLine>, quantity: Int) {
+    requires {
+        positive: quantity > 0
+    }
+
+    lines[line].quantity := quantity
+}

@@ -1,0 +1,3 @@
+action Order.weighParcel(line: Identity<OrderLine>, parcel: Identity<Parcel>, weight: Int) {
+    lines[line].parcels[parcel].weight := weight
+}

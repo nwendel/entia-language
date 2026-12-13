@@ -1,0 +1,6 @@
+aggregate Order {
+    identity number: String
+    lines: List<OrderLine>
+
+    status: OrderStatus
+}

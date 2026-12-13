@@ -499,6 +499,18 @@ conformance cases and Lean statements.
 - **V2 Lists and entities.** `xs |> all(lambda x => expr)` / `any`, entity data
   invariants, by-key edits, `append`, `remove`, `for each` as a map,
   nested levels per the E7 rule. `vc_sound` extended.
+  *V2a built 2026-12-13 (SPEC §7.45):* an entity's invariant on its own
+  data needs no list reasoning at all. Values written into an entity are
+  parameters (an entity's field is set from a parameter or a value of
+  the action, never from the entity's own data), so one step per change
+  action and owned list (at any depth) proves "one entity that keeps its
+  invariants before, keeps them after": the entity a member by identity
+  names, or any one a `for each` walks (moves are filters there).
+  Unchanged entities are framed for free, `append` adds an entity a
+  constructor made, `remove` takes one away. Constructors of entities
+  got `requires`, proved for a command's literal arguments at build
+  time. V2b (reading entity data through `all`/`any` lambdas, and what
+  list changes leave) and V2c (`vc_sound` for both) are next.
 - **V3 Sums, counts and hints.** `sum`, `count`; the lemma library proved
   in Lean; `fact`, `lemma`, `by induction on`, `using`; `E0312`, `E0313`;
   suggested lemmas in `help`.

@@ -5,7 +5,7 @@
     "7.12.11",
     "9"
   ],
-  "description": "Errors in the data of constructors: a rule that is not a `Bool` (E0226), a value of the wrong type (E0226), an unknown name (E0240), a test of states (there are none before a constructor, E0900); and what is not supported yet (E0900): an expression or a `requires` block in a constructor of an entity, and an identity worked out by the constructor instead of taken from a parameter.",
+  "description": "Errors in the data of constructors: a rule that is not a `Bool` (E0226), a value of the wrong type (E0226), an unknown name (E0240), a test of states (there are none before a constructor, E0900); and what is not supported yet (E0900): an expression in a constructor of an entity (its `requires` is built since V2a, SPEC §7.45.4), and an identity worked out by the constructor instead of taken from a parameter.",
   "verdict": "rejected",
   "diagnostics": [
     {
@@ -42,12 +42,6 @@
       "code": "E0900",
       "file": "OrderLine.doubled.constructor.entia",
       "line": 4,
-      "column": 9
-    },
-    {
-      "code": "E0900",
-      "file": "OrderLine.ruled.constructor.entia",
-      "line": 3,
       "column": 9
     }
   ]

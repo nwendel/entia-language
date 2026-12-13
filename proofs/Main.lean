@@ -379,6 +379,8 @@ structure Input where
   functions : List RFunction := []
   /-- Per aggregate: its invariants that read data (SPEC.md §7.44.1). -/
   rules : List (List Verify.DataRule) := []
+  /-- The entities with invariants that read data, by name (SPEC.md §7.45). -/
+  entityRules : List (Core.Name × List Verify.DataRule) := []
 
 def shape (j : Json) (dims key : Bool) : Except String Shape := do
   return { name := ← str (← field j "name"), fields := ← fields (← field j "fields"),
@@ -750,7 +752,11 @@ def full (j : Json) : Except String Input := do
   let inp ← input j
   let inp := { inp with data := ← actionData inp j, functions := ← functions inp j }
   let inp := { inp with cdata := ← createData inp j }
-  return { inp with rules := ← (← arr (← field j "aggregates")).mapM (dataRules inp) }
+  let inp := { inp with rules := ← (← arr (← field j "aggregates")).mapM (dataRules inp) }
+  let entityRules ← (← optArr j "entityRules").mapM fun x => do
+    let e ← nat (← field x "entity")
+    return ((inp.entities.getD e { name := "", fields := [] }).name, ← dataRules inp x)
+  return { inp with entityRules }
 
 /-- With `--audit`: the functions of the run form that the Lean type
 checker (`Entia.Types.checkFunction`, proved to follow the typing rules,
@@ -857,6 +863,77 @@ def stepProblems (inp : Input) (j : Json) : Except String (List String) := do
       if !same holds step.holds then problems := differs "what holds before it" :: problems
       if !same body (Verify.blockOf step.body .done) then problems := differs "its body" :: problems
       if !same goals step.goals then problems := differs "its goals" :: problems
+  -- The invariants of entities that read data (SPEC.md §7.45.3): a step
+  -- per constructor of such an entity, and per change action and owned
+  -- list of it that the action changes.
+  let check (s : Json) (what name : String) (base : Nat) (step : Verify.PStep) (fits : Bool) :
+      Except String (List String) := do
+    let mut found : List String := []
+    let extra ← ((← arr (← field s "params")).drop base).mapM fun p => do ty (← field p "type")
+    let requires ← (← optArr s "requires").mapM (expr inp)
+    let holds ← ruleAts inp (.arr (← optArr s "holds").toArray)
+    let goals ← ruleAts inp (.arr (← optArr s "goals").toArray)
+    let body ← block inp (← arr (← field s "body"))
+    let differs (part : String) := s!"the step of {what} is not the one Entia.Verify makes: {part}"
+    if (← str (← field s "action")) != name then found := differs "its name" :: found
+    if !fits then found := differs "the action is not one a step says (Entia.Verify.fits)" :: found
+    if extra != step.extra then found := differs "its parameters" :: found
+    if !same requires step.requires then found := differs "what it requires" :: found
+    if !same holds step.holds then found := differs "what holds before it" :: found
+    if !same body (Verify.blockOf step.body .done) then found := differs "its body" :: found
+    if !same goals step.goals then found := differs "its goals" :: found
+    return found
+  for x in ← optArr j "entityRules" do
+    let e ← nat (← field x "entity")
+    let sh := inp.entities.getD e { name := "", fields := [] }
+    let rules := ((inp.entityRules.find? (·.1 == sh.name)).map (·.2)).getD []
+    if !Verify.rulesPlain sh.dims.length rules then
+      problems := s!"an invariant of {sh.name} tests states that are not the entity's own" :: problems
+    let creates ← arr (← field x "creates")
+    let front ← optArr x "steps"
+    if front.length != creates.length then
+      problems := s!"{sh.name} has {front.length} steps for its constructors, not {creates.length}" :: problems
+    for (cj, s) in creates.zip front do
+      let n := (← arr (← field cj "params")).length
+      let start ← (← arr (← field cj "start")).mapM fun st => do
+        return (← nat (← field st "state"), ← nats (← field st "fields"))
+      let c : RCreate := { name := ← str (← field cj "name"),
+                           fields := ← (← arr (← field cj "fields")).mapM (val n), start }
+      let step := Verify.createStep sh.dims.length rules n c (← dcreate inp cj) none
+      problems := (← check s s!"{sh.name}.{c.name}" c.name n step true).reverse ++ problems
+  for ((a, r), i) in ((← arr (← field j "aggregates")).zip inp.aggregates).zipIdx do
+    let has (name : Core.Name) := (inp.entityRules.find? (·.1 == name)).isSome
+    let paths := Verify.entityPaths has r.lists []
+    let front ← optArr a "entitySteps"
+    let shape := inp.shapes.getD i { name := "", fields := [] }
+    let invariants := (inp.invariants.getD i []).map (·.2)
+    let mut expected : List (Json → Except String (List String)) := []
+    for ((act, d), xj) in (r.actions.zip (inp.data.getD i [])).zip (← arr (← field a "actions")) do
+      if act.delete then continue
+      let n := (← arr (← field xj "params")).length
+      let base := 1 + n + d.tests.length + d.reads.length
+      for (path, e) in paths do
+        let eFields := ((inp.entities.find? (·.name == e.name)).map
+          fun sh => sh.fields.map (·.ty)).getD []
+        let rules := ((inp.entityRules.find? (·.1 == e.name)).map (·.2)).getD []
+        -- Whether the step is made does not depend on `ok`.
+        if (Verify.entityStep r n 0 act d invariants path e eFields rules).isNone then continue
+        expected := expected ++ [fun s => do
+          let ok ← nat (← field (← field s "step") "ok")
+          let ent ← nat (← field s "entity")
+          let p ← nats (← field s "path")
+          let mut found : List String := []
+          if (inp.entities.getD ent { name := "", fields := [] }).name != e.name || p != path then
+            found := s!"the step of {r.name}.{act.name} is not the one Entia.Verify makes: its entity or list" :: found
+          match Verify.entityStep r n ok act d invariants path e eFields rules with
+          | some step =>
+            return found ++ (← check (← field s "step") s!"{r.name}.{act.name} for {e.name}" act.name base step
+              (Verify.actionFits r (shape.fields.map (·.ty)) n ok d))
+          | none => return found]
+    if front.length != expected.length then
+      problems := s!"{r.name} has {front.length} steps for the invariants of its entities, not {expected.length}" :: problems
+    for (s, make) in front.zip expected do
+      problems := (← make s).reverse ++ problems
   return problems.reverse
 
 /-! ### Commands with effects (SPEC.md §7.26) -/
@@ -1091,11 +1168,34 @@ where
       else none) ++
     -- The invariants that read data (SPEC.md §7.44): proved for every
     -- aggregate, so false on none that a run makes.
-    (inp.rules.getD a []).filterMap fun rule =>
+    (inp.rules.getD a []).filterMap (fun rule =>
       let params := v.fields ++ rule.tests.map fun t => Value.bool (evalOn r v none t)
       match eval (callFn inp.functions (callDepth - 1)) params [] rule.expr with
       | .ok (.bool false) => some s!"member {number}: invariant {rule.name} of {r.name} is broken"
-      | _ => none
+      | _ => none) ++
+    -- Those of the entities in it, at any depth (SPEC.md §7.45).
+    v.fields.flatMap (entityProblems inp number)
+  /-- The invariants that read data of every entity inside `v`. -/
+  entityProblems (inp : Input) (number : Nat) : Value → List String
+    | .list items => items.attach.flatMap fun ⟨x, _⟩ => entityProblems inp number x
+    | .entity name fields dims =>
+      let own := match inp.entityRules.find? (·.1 == name) with
+        | some (_, rules) => rules.filterMap fun rule =>
+          let params := fields ++ rule.tests.map fun t => Value.bool (entityTest dims t)
+          match eval (callFn inp.functions (callDepth - 1)) params [] rule.expr with
+          | .ok (.bool false) => some s!"member {number}: invariant {rule.name} of {name} is broken"
+          | _ => none
+        | none => []
+      own ++ fields.attach.flatMap fun ⟨x, _⟩ => entityProblems inp number x
+    | _ => []
+  /-- A test of an entity's own states. -/
+  entityTest (dims : List DimVal) : LExpr → Bool
+    | .is d ss => ss.contains (stateOf dims d)
+    | .not e => !entityTest dims e
+    | .and x y => entityTest dims x && entityTest dims y
+    | .or x y => entityTest dims x || entityTest dims y
+    | .lit b => b
+    | _ => false
 
 end Run
 

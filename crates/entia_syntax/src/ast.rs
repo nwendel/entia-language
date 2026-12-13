@@ -3364,7 +3364,7 @@ impl Lower<'_> {
     /// with no test of states, or one whose tests of states are all of the
     /// aggregate's own dimensions (`d is S`), which are lifted.
     fn data_invariant(&self, node: &SyntaxNode, kind: DeclKind) -> Option<DataInvariant> {
-        if kind != DeclKind::Aggregate {
+        if !matches!(kind, DeclKind::Aggregate | DeclKind::Entity) {
             return None;
         }
         let written = self.rule_value(node)?;

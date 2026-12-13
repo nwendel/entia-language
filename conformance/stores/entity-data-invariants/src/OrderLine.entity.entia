@@ -1,0 +1,11 @@
+entity OrderLine {
+    identity lineId: String
+    quantity: Int
+
+    status: LineStatus
+
+    invariants {
+        atLeastTwo: quantity >= 2
+        shippedInPairs: status is Shipped implies quantity >= 2
+    }
+}

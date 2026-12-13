@@ -1,0 +1,3 @@
+action Order.changeQuantity(line: Identity<OrderLine>, quantity: Int) {
+    lines[line].quantity := quantity
+}

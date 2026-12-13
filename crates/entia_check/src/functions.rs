@@ -1581,10 +1581,11 @@ impl<'a> Checker<'a> {
                 self.value_invariants(file.path, decl, &cx);
             }
         }
-        // The invariants of aggregates that read data (SPEC.md §7.44).
+        // The invariants of aggregates and entities that read data (SPEC.md
+        // §7.44, §7.45).
         for file in files {
             if let Some(decl) = &file.syntax.decl
-                && decl.kind == DeclKind::Aggregate
+                && matches!(decl.kind, DeclKind::Aggregate | DeclKind::Entity)
             {
                 self.aggregate_rules(file.path, decl, &cx);
             }

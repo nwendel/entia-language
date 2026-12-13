@@ -1,0 +1,14 @@
+entity OrderLine {
+    identity lineId: String
+    quantity: Int
+    price: Int
+    parcels: List<Parcel>
+
+    status: LineStatus
+
+    invariants {
+        positiveQuantity: quantity > 0
+        noNegativePrice: price >= 0
+        shippedIsPriced: status is Shipped implies price > 0
+    }
+}

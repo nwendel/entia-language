@@ -18,8 +18,9 @@ This file makes the steps again from the run form (`createStep`,
 front end made: a step that differs is a failed audit.
 
 TRUSTED DEFINITIONS: `DataRule`, `RuleAt`, `SStmt`, `PStep`, `testExpr`,
-`createStep`, `actionStep`. They are the meaning of §7.44.3; review them
-like spec text.
+`createStep`, `actionStep`, and for entities (§7.45.3) `memberTest`,
+`ECtx`, `eStep`, `entityStep`, `entityPaths`. They are the meaning of
+§7.44.3 and §7.45.3; review them like spec text.
 -/
 
 namespace Entia.Verify
@@ -308,5 +309,230 @@ def actionStep (r : RAggregate) (fields : List Ty) (n ok : Nat) (act : RAction) 
 /-- The action is one whose step says what it does (`fits`). -/
 def actionFits (r : RAggregate) (fields : List Ty) (n ok : Nat) (d : DAction) : Bool :=
   (allFit (actionCtx r fields n ok d) d.body 0).isSome
+
+/-! ## Entities (§7.45)
+
+The invariants of an entity that read data are `DataRule`s over the
+entity's fields and its own states. A constructor of an entity is a
+`createStep` like an aggregate's, its rules being its `requires`. A change
+action has one step per owned list (at any depth) whose entity has such
+invariants, when it changes an entity there: the step is about one entity
+of that list, the one a member by identity names or any one a `for each`
+walks. -/
+
+/-- A test of states inside the members that change the entity of a step:
+`is` reads the aggregate's states, `line` the states of the `for each`'s
+entity when that is the step's (`line`), and nothing else is read. -/
+def memberTest (tag : Nat → Expr) (line : Option (Nat → Expr)) : LExpr → Option Expr
+  | .is d ss => some (isAny (tag d) ss)
+  | .lit b => some (.bool b)
+  | .line d ss => line.map fun l => isAny (l d) ss
+  | .not e => (memberTest tag line e).map .not
+  | .and a b =>
+    match memberTest tag line a, memberTest tag line b with
+    | some x, some y => some (.and x y)
+    | _, _ => none
+  | .or a b =>
+    match memberTest tag line a, memberTest tag line b with
+    | some x, some y => some (.or x y)
+    | _, _ => none
+  | _ => none
+
+/-- What making a step for the entities of one owned list reads: the let
+slot of `ok`, the first parameter that is a state of the aggregate, the
+types of the entity's fields, the field of each of its owned lists, the
+first parameter that is a state of the entity, the first unknown one, the
+path from the aggregate to the list, and the parameter count of the
+action. -/
+structure ECtx where
+  ok : Nat
+  aTags : Nat
+  fields : List Ty
+  lists : List Nat
+  eTags : Nat
+  unknown0 : Nat
+  path : List Nat
+  n : Nat
+
+def ECtx.fieldSlot (c : ECtx) (f : Nat) : Nat := c.ok + 1 + f
+
+def ECtx.tagSlot (c : ECtx) (d : Nat) : Nat := c.ok + 1 + c.fields.length + d
+
+/-- The state of dimension `d` of the entity before the step. -/
+def ECtx.eTag (c : ECtx) (d : Nat) : Expr := .param (c.eTags + d)
+
+/-- A condition: an expression, or a parameter about which nothing is
+known (one more unknown of type `Bool`). -/
+def ECtx.cond (c : ECtx) (test : LExpr) (line : Bool) (u : List Ty) : Expr × List Ty :=
+  let read := memberTest (fun d => .param (c.aTags + d))
+    (if line then some c.eTag else none) test
+  match read with
+  | some e => (e, u)
+  | none => (.param (c.unknown0 + u.length), u ++ [.bool])
+
+/-- A field of the entity left unknown: a change of one of its owned lists
+(§7.45.5). -/
+def ECtx.unknownField (c : ECtx) (f : Nat) (u : List Ty) : List SStmt × List Ty :=
+  ([.letS (c.fieldSlot f) (.param (c.unknown0 + u.length))], u ++ [c.fields.getD f .bool])
+
+/-- The value of `field := v` on the entity. -/
+def ECtx.value (c : ECtx) (f : Nat) : Val → List Ty → List SStmt × List Ty
+  | .param p, u => ([.letS (c.fieldSlot f) (if p < c.n then .param (1 + p) else .letVal (p - c.n))], u)
+  | .some p, u => ([.letS (c.fieldSlot f) (.some (.param (1 + p)))], u)
+  | _, u => c.unknownField f u
+
+/-- A move of the entity's dimension `d`: by identity the entity is in a
+source or the action fails; in `for each` it is a filter. -/
+def ECtx.move (c : ECtx) (each : Bool) (d : Nat) (ss : List Nat) (t : Nat) : List SStmt :=
+  let src := isAny (c.eTag d) ss
+  if each then [.ifS src [.letS (c.tagSlot d) (.int t)] []]
+  else [.letS c.ok (.and (.letVal c.ok) src), .letS (c.tagSlot d) (.int t)]
+
+/-- A change of an owned list of the step's entity leaves that field
+unknown; below the entity, nothing changes it. -/
+def ECtx.own (c : ECtx) (l dep : Nat) (u : List Ty) : List SStmt × List Ty × Bool :=
+  if dep == c.path.length then
+    let (s, u) := c.unknownField (c.lists.getD l 0) u
+    (s, u, true)
+  else ([], u, false)
+
+/-- What the steps say of the members of a `for each` or a change by
+identity, `dep` lists down the path (the entity there being the step's
+when `dep` is the path's length; `each`: reached by `for each`). Gives
+the statements, the unknowns so far and whether the entity changes. -/
+def eStep (c : ECtx) : EStmt → Nat → Bool → List Ty → List SStmt × List Ty × Bool
+  | .move d ss t _, dep, each, u =>
+    if dep == c.path.length then (c.move each d ss t, u, true) else ([], u, false)
+  | .set f v, dep, _, u =>
+    if dep == c.path.length then let (s, u) := c.value f v u; (s, u, true) else ([], u, false)
+  | .ite cond thn els, dep, each, u =>
+    let (e, u) := c.cond cond (dep == c.path.length && each) u
+    let (t, u, ch1) := eSteps c thn dep each u
+    let (f, u, ch2) := eSteps c els dep each u
+    ([.ifS e t f], u, ch1 || ch2)
+  | .fail _ _, _, _, u => ([], u, false)
+  | .add l _, dep, _, u => c.own l dep u
+  | .drop l _ _ _ _, dep, _, u => c.own l dep u
+  | .atMove l _ d ss t _, dep, _, u =>
+    if dep == c.path.length then c.own l dep u
+    else if c.path[dep]? == some l ∧ dep + 1 == c.path.length then (c.move false d ss t, u, true)
+    else ([], u, false)
+  | .byKey l _ e, dep, _, u =>
+    if dep == c.path.length then c.own l dep u
+    else if c.path[dep]? == some l then eStep c e (dep + 1) false u
+    else ([], u, false)
+  | .forEach l body, dep, _, u =>
+    if dep == c.path.length then c.own l dep u
+    else if c.path[dep]? == some l then eSteps c body (dep + 1) true u
+    else ([], u, false)
+where
+  eSteps (c : ECtx) : List EStmt → Nat → Bool → List Ty → List SStmt × List Ty × Bool
+    | [], _, _, u => ([], u, false)
+    | s :: rest, dep, each, u =>
+      let (here, u, ch1) := eStep c s dep each u
+      let (more, u, ch2) := eSteps c rest dep each u
+      (here ++ more, u, ch1 || ch2)
+
+/-- A member of the aggregate's own body. -/
+def rStep (c : ECtx) : RStmt → List Ty → List SStmt × List Ty × Bool
+  | .atMove l _ d ss t _, u =>
+    if c.path[0]? == some l ∧ c.path.length == 1 then (c.move false d ss t, u, true) else ([], u, false)
+  | .atSet l _ f v, u =>
+    if c.path[0]? == some l ∧ c.path.length == 1 then
+      let (s, u) := c.value f v u
+      (s, u, true)
+    else ([], u, false)
+  | .atE l _ e, u => if c.path[0]? == some l then eStep c e 1 false u else ([], u, false)
+  | .forEach l body, u =>
+    if c.path[0]? == some l then eStep.eSteps c body 1 true u else ([], u, false)
+  | .ite cond thn els, u =>
+    let (e, u) := c.cond cond false u
+    let (t, u, ch1) := rSteps c thn u
+    let (f, u, ch2) := rSteps c els u
+    ([.ifS e t f], u, ch1 || ch2)
+  | _, u => ([], u, false)
+where
+  rSteps (c : ECtx) : List RStmt → List Ty → List SStmt × List Ty × Bool
+    | [], u => ([], u, false)
+    | s :: rest, u =>
+      let (here, u, ch1) := rStep c s u
+      let (more, u, ch2) := rSteps c rest u
+      (here ++ more, u, ch1 || ch2)
+
+mutual
+def dStep (c : ECtx) : DStmt → List Ty → List SStmt × List Ty × Bool
+  | .plain s, u => rStep c s u
+  | .letS k e, u => ([.letS k e], u, false)
+  | .ite cond thn els, u =>
+    let (e, u) := c.cond cond false u
+    let (t, u, ch1) := dSteps c thn u
+    let (f, u, ch2) := dSteps c els u
+    ([.ifS e t f], u, ch1 || ch2)
+  | .ifData k thn els, u =>
+    let (t, u, ch1) := dSteps c thn u
+    let (f, u, ch2) := dSteps c els u
+    ([.ifS (.letVal k) t f], u, ch1 || ch2)
+
+def dSteps (c : ECtx) : List DStmt → List Ty → List SStmt × List Ty × Bool
+  | [], u => ([], u, false)
+  | s :: rest, u =>
+    let (here, u, ch1) := dStep c s u
+    let (more, u, ch2) := dSteps c rest u
+    (here ++ more, u, ch1 || ch2)
+end
+
+/-- The owned list at `path` from the aggregate's lists: its entity. -/
+def entityAt : List (Nat × REntity) → List Nat → Option REntity
+  | _, [] => none
+  | lists, [l] => (lists[l]?).map (·.2)
+  | lists, l :: rest => (lists[l]?).bind fun (_, e) => entityAt e.lists rest
+
+/-- The owned lists of an aggregate at any depth, a list before the lists
+of its entity, whose entity `has` rules (§7.45.3). -/
+partial def entityPaths (has : Name → Bool) (lists : List (Nat × REntity)) (pre : List Nat) :
+    List (List Nat × REntity) :=
+  lists.zipIdx.flatMap fun ((_, e), l) =>
+    let path := pre ++ [l]
+    (if has e.name then [(path, e)] else []) ++ entityPaths has e.lists path
+
+/-- The step of a change action for the entities of the owned list at
+`path`, of entity `e` with fields of types `eFields` (§7.45.3); `none`
+when the action changes no entity there. The parameters after the
+action's own (as for `actionStep`): per aggregate dimension its state,
+the entity's fields, per entity dimension its state, then the unknown
+ones. -/
+def entityStep (r : RAggregate) (n ok : Nat) (act : RAction) (d : DAction)
+    (invariants : List LExpr) (path : List Nat) (e : REntity) (eFields : List Ty)
+    (rules : List DataRule) : Option PStep :=
+  let aTags := 1 + n + d.tests.length + d.reads.length
+  let fields0 := aTags + r.dims.length
+  let eTags := fields0 + eFields.length
+  let c : ECtx := { ok, aTags, fields := eFields, lists := e.lists.map (·.1), eTags,
+                    unknown0 := eTags + e.dims.length, path, n }
+  let aTag := fun i => Expr.param (aTags + i)
+  let ranges (tag : Nat → Expr) (dims : List Dimension) : List Expr := dims.zipIdx.map fun (dim, i) =>
+    Expr.and (.order .ge false (tag i) (.int 0)) (.order .lt false (tag i) (.int dim.states.length))
+  let tests := d.tests.zipIdx.filterMap fun (t, k) =>
+    (testExpr r.dims.length aTag t).map fun x => Expr.equal (.param (1 + n + k)) x
+  let guards := (act.guards.zip d.rules).filterMap fun (g, rule) =>
+    match rule with
+    | some x => some x
+    | none => testExpr r.dims.length aTag g
+  let later := (act.guards.drop d.rules.length).filterMap (testExpr r.dims.length aTag)
+  let known := invariants.filterMap (testExpr r.dims.length aTag)
+  let before := (List.range eFields.length).map fun k => Expr.param (fields0 + k)
+  let start : List SStmt :=
+    [.letS ok (.bool true)] ++
+    (List.range eFields.length).map (fun k => .letS (c.fieldSlot k) (.param (fields0 + k))) ++
+    (List.range e.dims.length).map (fun i => .letS (c.tagSlot i) (c.eTag i))
+  let (body, unknown, changed) := dSteps c d.body []
+  if !changed then none else
+  some { extra := r.dims.map (fun _ => Ty.int) ++ eFields ++ e.dims.map (fun _ => Ty.int) ++ unknown,
+         requires := ranges aTag r.dims ++ ranges c.eTag e.dims ++ tests ++ guards ++ later ++ known,
+         holds := rulesAt e.dims.length rules before c.eTag,
+         body := start ++ body, ok,
+         goals := rulesAt e.dims.length rules
+           ((List.range eFields.length).map fun k => .letVal (c.fieldSlot k))
+           fun i => .letVal (c.tagSlot i) }
 
 end Entia.Verify

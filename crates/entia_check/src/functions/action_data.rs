@@ -230,7 +230,12 @@ impl<'a> Checker<'a> {
         }
         let aggregate = action.aggregate.text.as_str();
         let declared = self.declared.get(aggregate)?;
-        if declared.decl.kind != entia_syntax::ast::DeclKind::Aggregate {
+        // A constructor of an entity has rules on its parameters only
+        // (SPEC.md §7.45.4).
+        if !matches!(
+            declared.decl.kind,
+            entia_syntax::ast::DeclKind::Aggregate | entia_syntax::ast::DeclKind::Entity
+        ) {
             return None;
         }
         let params: Vec<(&'a str, Option<Ty>)> = action

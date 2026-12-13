@@ -1,0 +1,7 @@
+command everyday() {
+    let order := Order.create("o1", [OrderLine.create("L1", 2, 0, [Parcel.create("P1", 3)])])
+    order.changeQuantity("L1", 5)
+    order.weighParcel("L1", "P1", 4)
+    order.addLine(OrderLine.create("L2", 1, 7, []))
+    order.ship(9)
+}

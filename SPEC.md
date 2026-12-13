@@ -2244,7 +2244,7 @@ statement of this guarantee over `Entia.Run.eval` is an open obligation
 that has invariants: `Name { }` of such a value in a command is `E0900`,
 construct `value with invariants in a command` (a command has no
 expressions and nothing is proved in it yet). Aggregates have invariants
-over data since V1 (§7.44); entities do not yet (VERIFICATION.md, V2).
+over data since V1 (§7.44), entities since V2a (§7.45).
 
 7.19.6 **A function that calls itself ends (X4).** For a function with a
 call to itself in its body, a **measure** must exist: one of its `Int`
@@ -3051,7 +3051,9 @@ constructor Order.create(number: String, customer: Customer) {
   (`if`, loops, `fail`; construct `statement in a constructor`), a call
   (`call in constructor`), `private constructor`, and in a constructor of
   an entity a value other than a parameter (`expression in constructor`)
-  or a `requires` block or `let` (`data in entity constructor`).
+  or a `let` (`data in entity constructor`). A constructor of an entity
+  may have a `requires` block (V2a): its rules are proved for the
+  literals a command gives it, at build time (§7.45.4).
 - The model checker's initial states are the start states the
   constructors return, in constructor file order.
 - A command calls an aggregate's constructor with `let x :=
@@ -4579,7 +4581,9 @@ there against its type:
 - an `Option`: what it holds, when it holds something; a `List`: each
   element in order;
 - an entity (§7.14): first each field and the fields of the state each
-  dimension is in, then the invariants written inside it (§7.14.8);
+  dimension is in, then the invariants written inside it: those over its
+  states (§7.14.8), then those that read data (§7.45), each kind in the
+  order declared;
 - an aggregate: first each field and the fields of the state each
   dimension is in; then its identities (§7.14.1): in each owned list in
   field order, an entity whose identity an entity before it has, earlier
@@ -5174,8 +5178,8 @@ for the expression (at most 16 per invariant, `E0900` beyond). An
 invariant with no data in it is an invariant over states as before
 (§7.8), and the two kinds share one `invariants` block and one set of
 names (`E0200`). Not yet (`E0900`): a test over an owned list (`lines |>
-all(...)`) in an invariant that also reads data, a field of a state, and
-data in an invariant of an entity (§7.44.5).
+all(...)`) in an invariant that also reads data, and a field of a state
+(§7.44.5). An invariant of an entity may read data since V2a (§7.45).
 
 7.44.2 **The guarantee.** In an accepted program, every invariant of an
 aggregate holds for the aggregate every constructor makes and for the
@@ -5245,8 +5249,8 @@ error[E0310] the invariant `closedIsEmpty` of `Account` does not hold after `Acc
 
 7.44.5 **Limits of this milestone.**
 
-- A constructor of an entity sets a field from a parameter and has no
-  `requires` (§7.25.1); those of aggregates have both (D2).
+- A constructor of an entity sets a field from a parameter and may have
+  `requires` (§7.45.4); those of aggregates have both and more (D2).
 - What a change of an owned list (`append` of an entity, `remove`, a
   change of an entity, `for each`) and `remove` on a list of values
   leave in the field is not said yet: after such a change the field is
@@ -5255,8 +5259,8 @@ error[E0310] the invariant `closedIsEmpty` of `Account` does not hold after `Acc
   end.
 - An `if` whose condition tests an owned list is read as "either
   branch".
-- Data in an invariant of an entity, a test over an owned list together
-  with data, and a field of a state are `E0900` (V2).
+- A test over an owned list together with data, and a field of a state
+  are `E0900` (V2b). Data in an invariant of an entity is §7.45.
 
 7.44.6 **What a store gives.** An aggregate that comes from a store is
 checked against these invariants as against the others (§7.37.1): the
@@ -5295,6 +5299,126 @@ as an invariant or a `requires` rule of its own makes each proof short.
 ```
 warning[W0310] the invariant `total` of `Order` is proved, but the proof took 3104711 of the 5000000 steps it may take, so a small change elsewhere may make it unprovable; state what it needs as an invariant or a `requires` rule of its own
 ```
+
+7.45 **Invariants of an entity that read data (V2a, 2026-12-13).** An
+invariant of an entity may read the entity's fields, alone or together
+with tests of its own states, as an invariant of an aggregate may
+(§7.44). It holds for every entity of every owned list of that entity
+type, at any depth, in every aggregate the program can make; it is proved
+when the program is checked, and nothing is checked when the program runs.
+
+```entia
+entity OrderLine {
+    identity lineId: String
+    quantity: Int
+    price: Int
+
+    status: LineStatus
+
+    invariants {
+        positiveQuantity: quantity > 0
+        shippedIsPriced: status is Shipped implies price > 0
+    }
+}
+
+constructor OrderLine.create(lineId: Identity<OrderLine>, quantity: Int, price: Int) {
+    requires {
+        positive: quantity > 0
+        notNegative: price >= 0
+    }
+
+    return OrderLine {
+        lineId := lineId
+        quantity := quantity
+        price := price
+        status: Open
+    }
+}
+```
+
+7.45.1 **What may be written.** As §7.44.1, with the entity's fields and
+its own dimensions in place of the aggregate's. It cannot read the
+aggregate that owns it, its sibling entities or the entities of its own
+owned lists together with data (`E0900`, V2b). An invariant with no data
+in it is an invariant over states as before (§7.14.8).
+
+7.45.2 **The guarantee.** In an accepted program, every invariant of an
+entity holds for the entity every constructor makes and for every entity
+of every owned list of that entity type after every change action. So it
+holds of every entity a command works with, except inside one a store has
+just given, which is checked at that call (§7.45.6).
+
+7.45.3 **What is proved.** One obligation per invariant:
+
+- *Per constructor of the entity:* for all arguments, **if** every rule of
+  its `requires` holds (§7.45.4), **then** the invariant holds for the
+  entity made: every field is the parameter it is set from, every
+  dimension is in the start state named.
+- *Per change action and per owned list of that entity type,* at any depth
+  (a list of the aggregate, then the lists of its entities), when the
+  action changes an entity of it: for all aggregates, all arguments and
+  every entity of that list, **if** the action's rules hold, the
+  aggregate's invariants over its own states hold, the entity keeps every
+  invariant before the action **and** the action does not fail, **then**
+  the entity keeps it after the action. The entity is the one a member by
+  identity names (`lines[line].quantity := quantity`,
+  `lines[line].parcels[parcel].weight := weight`) or any one a `for each`
+  walks; in `for each` a move is a filter, so an entity in none of its
+  sources keeps its state. A condition of an `if` reads the states of the
+  aggregate and, inside a `for each` over the list, of the entity; any
+  other condition is read as "either branch".
+
+An entity that no member changes keeps its invariants, and so does every
+entity `append` adds: only a constructor makes one. `remove` takes one
+away. So no other step is needed.
+
+The obligations are part of the run form (§11.3): the constructors of such
+an entity and their steps in `entityRules`, and per aggregate the steps of
+its change actions in `entitySteps`, each with the entity and the path of
+owned lists to it.
+
+7.45.4 **Rules of a constructor of an entity.** A constructor of an entity
+may have `requires`, rules on its parameters (§7.25.1); `let` and values
+worked out after `:=` stay reserved (`E0900`). A command makes entities
+from literals (§7.16.3), so the rules are proved at build time for the
+literals given, at the constructor's name in the command: a rule that is
+false for them is `E0310`, with `rule` `{ "kind": "requires", "name", "of":
+"OrderLine.create" }`; one that reads an argument that is not a plain
+literal (an entity, a list of entities) and does not follow from its type
+is `E0311`. A list literal is known by its count. Nothing is checked when
+the program runs.
+
+```
+error[E0310] the rule `positive` of `OrderLine.create` does not hold for the arguments given
+```
+
+7.45.5 **Diagnostics and limits.** As §7.44.4, at the name of the
+constructor or the action, naming the invariant and the entity; `found`
+shows the aggregate's fields and states, the arguments, and the entity
+before the action by the names of the lists to it (`lines.quantity = 0`,
+`lines.parcels.weight = 0`, `lines.status is Open`); an owned list is not
+shown. Not yet (V2b): what a change of an entity's own owned lists leaves
+in that field (it is any value of its type, so an invariant that reads it
+is `E0311` there); an invariant of an aggregate or an entity that reads
+the data of the entities of an owned list.
+
+```
+error[E0310] the invariant `positiveQuantity` of `OrderLine` does not hold after `Order.changeQuantity` when quantity = 0, status is Open, lines.quantity = 1, lines.price = 1, lines.status is Open
+```
+
+7.45.6 **What a store gives.** An entity inside an aggregate that comes
+from a store is checked against these invariants after those over its
+states (§7.37.1).
+
+7.45.7 **Trusted and proved.** As §7.44.7: the Lean reference makes every
+step again from the run form (`Entia.Verify.createStep` for constructors,
+`Entia.Verify.entityStep` for change actions) and with `--audit` refuses a
+run form in which one differs; it also evaluates these invariants on every
+entity of every aggregate a run makes. The proof that a valid step means
+the invariant holds after the action as the Lean executor runs it
+(`vc_sound` for entities) is open (PLAN.md V2c). That the rules of a
+constructor hold for the literals a command gives is trusted to the
+prover, as a function's `requires` at a call is (§7.19.4).
 
 ## 8. Formatting
 
@@ -5863,8 +5987,8 @@ Theorem statements (all proved; see `proofs/Entia/Core/StateGraph.lean` and
 11.3 **Run form (W1).** Core v3 leaves out the data that only execution
 needs. The **run form** adds it: `entia core <dir> --run` prints, for an
 accepted program, `{ "values", "choices", "entities", "aggregates", "commands",
-"functions", "effectCommands", "invariants" }` (`choices`, `effectCommands`
-and `invariants` only when there are any) with
+"functions", "effectCommands", "invariants", "entityRules" }` (`choices`,
+`effectCommands`, `invariants` and `entityRules` only when there are any) with
 `values` and `entities` as in Core, and the shapes (§7.18) listed after
 the values, in path order, so that a ValueIndex can name one. It is what the code generator compiles
 (§12.5) and what the reference executor reads (§12.7). It is defined
@@ -5898,7 +6022,12 @@ RCreate  ::= (name, params : [Field], fields : [Val], start : [(state, fields : 
                                                      -- Val Let k, and ParamIndex params + k in start
 RAggregate ::= (name, fields, dims, lists : [FieldIndex], creates : [RCreate], actions : [RAction],
                 rules : [DataRule], steps : [ProofStep],                                   -- V1, §7.44
-                reachable? : [[StateIndex]])     -- V1b: the reachable own-state tuples, one per dims
+                reachable? : [[StateIndex]],     -- V1b: the reachable own-state tuples, one per dims
+                entitySteps? : [EntityStep])     -- V2a, §7.45.3
+EntityStep ::= (entity : EntityIndex, path : [ListIndex], step : ProofStep)   -- path: an owned list of the
+                                                 -- aggregate, then of the entity before it
+EntityRules ::= (entity : EntityIndex, rules : [DataRule], creates : [RCreate], steps : [ProofStep])  -- V2a, §7.45:
+                                                 -- creates have guards only; Param k of a rule: field k of the entity
 DataRule ::= (name, tests : [TagExpr], expr : Expr)       -- Param k: field k; after the fields, one Bool per test
 RuleAt   ::= (rule : RuleIndex, args : [Expr])
 ProofStep ::= (action : name, create : Bool, params : [Field], requires : [Expr], holds : [RuleAt],

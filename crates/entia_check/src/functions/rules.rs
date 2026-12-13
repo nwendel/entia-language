@@ -20,7 +20,10 @@ const TESTS: [&str; 16] = [
 /// An invariant that reads data as the checker typed it.
 #[derive(Debug, Clone)]
 pub(crate) struct TypedRule {
+    /// The aggregate or entity it is written in.
     pub(crate) aggregate: String,
+    /// It is written in an entity (SPEC.md §7.45).
+    pub(crate) entity: bool,
     pub(crate) name: String,
     pub(crate) expr: Expr,
     /// Its tests of the aggregate's states, as written.
@@ -65,7 +68,10 @@ impl<'a> Checker<'a> {
             );
             let scope = Scope {
                 path,
-                names: "a field of this aggregate",
+                names: match decl.kind {
+                    entia_syntax::ast::DeclKind::Entity => "a field of this entity",
+                    _ => "a field of this aggregate",
+                },
                 params,
                 lets: Vec::new(),
                 vars: HashSet::new(),
@@ -85,6 +91,7 @@ impl<'a> Checker<'a> {
             ) {
                 self.aggregate_rules.push(TypedRule {
                     aggregate: name.text.clone(),
+                    entity: decl.kind == entia_syntax::ast::DeclKind::Entity,
                     name: invariant.name.text.clone(),
                     expr,
                     tests: invariant.tests.clone(),

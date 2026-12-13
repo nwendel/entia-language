@@ -364,6 +364,58 @@ pub struct Aggregate {
     /// action's step. Empty when no model checker ran.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub reachable: Vec<Vec<usize>>,
+    /// What is proved of the invariants of entities that read data, per
+    /// change action and per owned list at any depth whose entity has
+    /// some, when the action changes an entity there (SPEC.md §7.45.3).
+    #[serde(rename = "entitySteps", skip_serializing_if = "Vec::is_empty")]
+    pub entity_steps: Vec<EntityStep>,
+}
+
+/// The invariants of an entity that read data (SPEC.md §7.45) and what is
+/// proved of its constructors.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct EntityRules {
+    /// The entity, by its index among the entities.
+    pub entity: usize,
+    pub rules: Vec<DataInvariant>,
+    /// Its constructors: every field is a parameter, every dimension starts
+    /// in the state named (SPEC.md §7.25.1). Nothing else of them is in the
+    /// run form: a command makes its entities from literals (§7.16.3).
+    pub creates: Vec<Create>,
+    /// One step per constructor, in order.
+    pub steps: Vec<ProofStep>,
+}
+
+/// What is proved of a change action for the entities of one owned list
+/// (SPEC.md §7.45.3): `path` is the list, an owned list of the aggregate
+/// and then of the entity before it, each by its index among the owned
+/// lists of its owner.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct EntityStep {
+    /// The entity, by its index among the entities.
+    pub entity: usize,
+    pub path: Vec<usize>,
+    pub step: ProofStep,
+}
+
+/// A command's call of a constructor of an entity that has `requires`
+/// (SPEC.md §7.45.4): its rules are proved for the literals given.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EntityUse {
+    /// `OrderLine.create`, for the message.
+    pub constructor: String,
+    /// The parameters, with their refinements.
+    pub params: Vec<Field>,
+    pub refined: Vec<Ty>,
+    /// The rules, as expressions of the parameters.
+    pub rules: Vec<Requires>,
+    /// Per parameter the literal given, as an expression; `None` for one
+    /// that is not a plain literal (an entity, a reference to an
+    /// aggregate), about which the proof knows only its type.
+    pub args: Vec<Option<Expr>>,
+    /// The command's file and the place of the constructor's name.
+    pub path: String,
+    pub site: Span,
 }
 
 /// The fields of an aggregate or an entity and of each state of each of
@@ -1035,6 +1087,13 @@ pub struct Program {
     pub aggregate_shapes: Vec<RefinedShape>,
     #[serde(skip)]
     pub entity_shapes: Vec<RefinedShape>,
+    /// The entities that have invariants that read data (SPEC.md §7.45).
+    #[serde(rename = "entityRules", skip_serializing_if = "Vec::is_empty")]
+    pub entity_rules: Vec<EntityRules>,
+    /// The calls of constructors of entities with rules in commands: only
+    /// the proofs read them (SPEC.md §7.45.4).
+    #[serde(skip)]
+    pub entity_uses: Vec<EntityUse>,
 }
 
 /// Elaborates an accepted program into its run form. Panics on a program
@@ -1067,6 +1126,8 @@ pub fn elaborate(files: &[File<'_>]) -> Program {
         aggregate_fields: Vec::new(),
         aggregate_shapes: Vec::new(),
         entity_shapes: Vec::new(),
+        entity_rules: Vec::new(),
+        entity_uses: Vec::new(),
     };
     let typed = crate::typed_functions(files);
     // The constructors and deletions of entities (SPEC.md §7.25).
@@ -1081,7 +1142,8 @@ pub fn elaborate(files: &[File<'_>]) -> Program {
         .map(|a| ((a.aggregate.text.clone(), a.name.text.clone()), a))
         .collect();
     let constructors: Constructors = entity_actions(ActionKind::New)
-        .map(|a| {
+        .enumerate()
+        .map(|(order, a)| {
             let entity = program
                 .entities
                 .iter()
@@ -1135,6 +1197,7 @@ pub fn elaborate(files: &[File<'_>]) -> Program {
             (
                 (a.aggregate.text.clone(), a.name.text.clone()),
                 EntityConstructor {
+                    order,
                     params,
                     fields,
                     starts,
@@ -1238,7 +1301,7 @@ pub fn elaborate(files: &[File<'_>]) -> Program {
             rules: typed
                 .aggregate_rules
                 .iter()
-                .filter(|r| r.aggregate == aggregate.name)
+                .filter(|r| !r.entity && r.aggregate == aggregate.name)
                 .map(|r| DataInvariant {
                     name: r.name.clone(),
                     tests: r.tests.iter().map(|t| cx.names.expr(t, None)).collect(),
@@ -1250,6 +1313,7 @@ pub fn elaborate(files: &[File<'_>]) -> Program {
                 .collect(),
             steps: Vec::new(),
             reachable: Vec::new(),
+            entity_steps: Vec::new(),
         });
     }
     for file in files {
@@ -1278,26 +1342,7 @@ pub fn elaborate(files: &[File<'_>]) -> Program {
     // What is proved of the invariants that read data (SPEC.md §7.44.3).
     for a in 0..program.aggregates.len() {
         let name = program.aggregates[a].name.clone();
-        let declared: HashMap<&str, crate::steps::Declared> = files
-            .iter()
-            .filter_map(|f| Some((f.path, f.syntax.action.as_ref()?)))
-            .filter(|(_, action)| action.aggregate.text == name)
-            .map(|(path, action)| {
-                let params = typed
-                    .param_types
-                    .get(&(name.clone(), action.name.text.clone()))
-                    .cloned()
-                    .unwrap_or_default();
-                (
-                    action.name.text.as_str(),
-                    crate::steps::Declared {
-                        path: path.to_string(),
-                        site: action.name.span,
-                        params,
-                    },
-                )
-            })
-            .collect();
+        let declared = declared_actions(files, &typed.param_types, &name);
         program.aggregates[a].steps = crate::steps::steps(
             &program.aggregates[a],
             &program.aggregate_fields[a],
@@ -1311,6 +1356,15 @@ pub fn elaborate(files: &[File<'_>]) -> Program {
         .map(|a| shape_of(&a.name))
         .collect();
     program.entity_shapes = program.entities.iter().map(|e| shape_of(&e.name)).collect();
+    entity_rules(
+        &mut program,
+        files,
+        &typed.aggregate_rules,
+        &typed.param_types,
+        &typed.action_data,
+        &constructors,
+    );
+    program.entity_uses = entity_uses(files, &typed.param_types, &typed.action_data);
     program.effect_runs = effect_runs(files, &program);
     program
 }
@@ -1427,6 +1481,8 @@ fn entity_condition(dims: &[Dimension], expr: &AstExpr) -> TagExpr {
 /// the start state it names with, per field of that state, the parameter
 /// that supplies it.
 struct EntityConstructor {
+    /// Its place among the constructors of its entity, in path order.
+    order: usize,
     params: Vec<Field>,
     fields: Vec<usize>,
     starts: Vec<(usize, Vec<usize>)>,
@@ -2107,6 +2163,307 @@ fn literal(
         }
         _ => panic!("a literal of the wrong type in an accepted program"),
     }
+}
+
+/// Where a constructor or an action of `owner` is declared, by its name.
+fn declared_actions<'a>(
+    files: &'a [File<'a>],
+    param_types: &HashMap<(String, String), Vec<Ty>>,
+    owner: &str,
+) -> HashMap<&'a str, crate::steps::Declared> {
+    files
+        .iter()
+        .filter_map(|f| Some((f.path, f.syntax.action.as_ref()?)))
+        .filter(|(_, action)| action.aggregate.text == owner)
+        .map(|(path, action)| {
+            let params = param_types
+                .get(&(owner.to_string(), action.name.text.clone()))
+                .cloned()
+                .unwrap_or_default();
+            (
+                action.name.text.as_str(),
+                crate::steps::Declared {
+                    path: path.to_string(),
+                    site: action.name.span,
+                    params,
+                },
+            )
+        })
+        .collect()
+}
+
+/// The invariants of entities that read data and what is proved of them
+/// (SPEC.md §7.45.3): a step per constructor of such an entity, and per
+/// change action of an aggregate and owned list of it at any depth.
+fn entity_rules(
+    program: &mut Program,
+    files: &[File<'_>],
+    typed_rules: &[crate::functions::rules::TypedRule],
+    param_types: &HashMap<(String, String), Vec<Ty>>,
+    action_data: &[ActionData],
+    constructors: &Constructors,
+) {
+    let mut all = Vec::new();
+    for (e, entity) in program.entities.iter().enumerate() {
+        let rules: Vec<DataInvariant> = typed_rules
+            .iter()
+            .filter(|r| r.entity && r.aggregate == entity.name)
+            .map(|r| DataInvariant {
+                name: r.name.clone(),
+                tests: r
+                    .tests
+                    .iter()
+                    .map(|t| {
+                        core::Names {
+                            dims: &entity.dims,
+                            lists: &[],
+                        }
+                        .expr(t, None)
+                    })
+                    .collect(),
+                expr: r.expr.clone(),
+                refined: r.refined.clone(),
+                path: r.path.clone(),
+                sites: r.sites.clone(),
+            })
+            .collect();
+        if rules.is_empty() {
+            continue;
+        }
+        let mut made: Vec<(&String, &EntityConstructor)> = constructors
+            .iter()
+            .filter(|((owner, _), _)| *owner == entity.name)
+            .map(|((_, name), c)| (name, c))
+            .collect();
+        made.sort_by_key(|(_, c)| c.order);
+        let creates: Vec<Create> = made
+            .iter()
+            .map(|(name, c)| Create {
+                name: name.to_string(),
+                params: c.params.clone(),
+                fields: entity
+                    .fields
+                    .iter()
+                    .zip(&c.fields)
+                    .map(|(f, &p)| {
+                        if f.ty != c.params[p].ty && matches!(f.ty, Ty::Option(_)) {
+                            Val::Some(p)
+                        } else {
+                            Val::Param(p)
+                        }
+                    })
+                    .collect(),
+                start: c
+                    .starts
+                    .iter()
+                    .map(|(state, fields)| Start {
+                        state: *state,
+                        fields: fields.clone(),
+                    })
+                    .collect(),
+                guards: action_data
+                    .iter()
+                    .find(|d| d.aggregate == entity.name && d.action == **name)
+                    .map(|d| {
+                        d.function
+                            .requires
+                            .iter()
+                            .map(|r| NamedRule {
+                                name: r.name.clone(),
+                                action: None,
+                                cond: TagExpr::Lit(true),
+                                data: Some(r.expr.clone()),
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default(),
+                lets: Vec::new(),
+                data: None,
+            })
+            .collect();
+        let declared = declared_actions(files, param_types, &entity.name);
+        let steps = creates
+            .iter()
+            .map(|c| crate::steps::entity_create_step(&rules, c, &declared[c.name.as_str()]))
+            .collect();
+        all.push(EntityRules {
+            entity: e,
+            rules,
+            creates,
+            steps,
+        });
+    }
+    if all.is_empty() {
+        return;
+    }
+    let shapes: Vec<crate::steps::EntityShape<'_>> = program
+        .entities
+        .iter()
+        .enumerate()
+        .map(|(e, decl)| {
+            let refined = program.entity_shapes.get(e);
+            crate::steps::EntityShape {
+                decl,
+                field_types: decl
+                    .fields
+                    .iter()
+                    .enumerate()
+                    .map(|(k, f)| match refined.and_then(|r| r.fields.get(k)) {
+                        Some(Some(ty)) if ty.erased() == f.ty => ty.clone(),
+                        _ => f.ty.clone(),
+                    })
+                    .collect(),
+                lists: decl
+                    .fields
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(k, f)| match &f.ty {
+                        Ty::List(inner) => match inner.as_ref() {
+                            Ty::EntityRef(name) => Some((
+                                k,
+                                program
+                                    .entities
+                                    .iter()
+                                    .position(|x| &x.name == name)
+                                    .expect("a declared entity"),
+                            )),
+                            _ => None,
+                        },
+                        _ => None,
+                    })
+                    .collect(),
+            }
+        })
+        .collect();
+    let rules_of = |e: usize| -> &[DataInvariant] {
+        all.iter()
+            .find(|r| r.entity == e)
+            .map(|r| &r.rules[..])
+            .unwrap_or(&[])
+    };
+    let mut steps = Vec::new();
+    for (a, aggregate) in program.aggregates.iter().enumerate() {
+        let top = crate::steps::top_lists(aggregate, &shapes);
+        let paths = crate::steps::entity_paths(&top, &shapes, &|e| !rules_of(e).is_empty());
+        if paths.is_empty() {
+            steps.push(Vec::new());
+            continue;
+        }
+        let declared = declared_actions(files, param_types, &aggregate.name);
+        steps.push(crate::steps::entity_steps(
+            aggregate,
+            &program.aggregate_fields[a],
+            &shapes,
+            &rules_of,
+            &paths,
+            &declared,
+        ));
+    }
+    for (aggregate, steps) in program.aggregates.iter_mut().zip(steps) {
+        aggregate.entity_steps = steps;
+    }
+    program.entity_rules = all;
+}
+
+/// The calls in commands of constructors of entities that have `requires`
+/// (SPEC.md §7.45.4), with the literals given.
+fn entity_uses(
+    files: &[File<'_>],
+    param_types: &HashMap<(String, String), Vec<Ty>>,
+    action_data: &[ActionData],
+) -> Vec<EntityUse> {
+    fn walk(
+        literal: &Literal,
+        path: &str,
+        param_types: &HashMap<(String, String), Vec<Ty>>,
+        action_data: &[ActionData],
+        out: &mut Vec<EntityUse>,
+    ) {
+        match &literal.kind {
+            LiteralKind::List(items) => {
+                for item in items {
+                    walk(item, path, param_types, action_data, out);
+                }
+            }
+            LiteralKind::Record { fields, .. } => {
+                for (_, value) in fields {
+                    walk(value, path, param_types, action_data, out);
+                }
+            }
+            LiteralKind::Construct { ty, name, args } => {
+                for arg in args {
+                    walk(arg, path, param_types, action_data, out);
+                }
+                let Some(data) = action_data
+                    .iter()
+                    .find(|d| d.aggregate == ty.text && d.action == name.text)
+                else {
+                    return;
+                };
+                if data.function.requires.is_empty() {
+                    return;
+                }
+                let refined = param_types
+                    .get(&(ty.text.clone(), name.text.clone()))
+                    .cloned()
+                    .unwrap_or_default();
+                let params: Vec<Field> = data.function.params.clone();
+                out.push(EntityUse {
+                    constructor: format!("{}.{}", ty.text, name.text),
+                    args: params
+                        .iter()
+                        .zip(args)
+                        .map(|(p, a)| literal_expr(a, &p.ty))
+                        .collect(),
+                    params,
+                    refined,
+                    rules: data.function.requires.clone(),
+                    path: path.to_string(),
+                    site: name.span,
+                });
+            }
+            _ => {}
+        }
+    }
+    let mut out = Vec::new();
+    for file in files {
+        let Some(command) = file.syntax.command.as_ref().filter(|c| c.effects.is_none()) else {
+            continue;
+        };
+        for member in &command.members {
+            for arg in &member.args {
+                walk(arg, file.path, param_types, action_data, &mut out);
+            }
+        }
+    }
+    out
+}
+
+/// A plain literal of a command as an expression of type `ty`; `None` for
+/// any other.
+fn literal_expr(literal: &Literal, ty: &Ty) -> Option<Expr> {
+    Some(match (ty, &literal.kind) {
+        (Ty::Option(inner), LiteralKind::None) => Expr::None {
+            of: (**inner).clone(),
+        },
+        (Ty::Option(inner), _) => Expr::Some(Box::new(literal_expr(literal, inner)?)),
+        (Ty::Bool, LiteralKind::Bool(b)) => Expr::Bool(*b),
+        (Ty::Int, LiteralKind::Integer(digits)) => Expr::Int(digits.parse().ok()?),
+        (Ty::Decimal, LiteralKind::Integer(text) | LiteralKind::Decimal(text)) => {
+            Expr::Dec(text.clone())
+        }
+        (Ty::String | Ty::Date | Ty::Instant, LiteralKind::String(text)) => {
+            Expr::Text(text.clone())
+        }
+        (Ty::List(element), LiteralKind::List(items)) => Expr::List {
+            element: (**element).clone(),
+            items: items
+                .iter()
+                .map(|i| literal_expr(i, element))
+                .collect::<Option<Vec<_>>>()?,
+        },
+        _ => return None,
+    })
 }
 
 #[cfg(test)]

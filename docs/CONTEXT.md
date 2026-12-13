@@ -880,7 +880,14 @@ expression in `invariants { }`. **D2 built 2026-12-13** (SPEC §7.25.1):
 constructors of aggregates have `requires`, `let`s and expressions as
 field values, so `balance >= 0` follows from a rule `balance >= 0` of the
 constructor; the rules are read at run time (`NotEnabled`) and known to
-the proof. Constructors of entities still only copy parameters.
+the proof. **V2a built 2026-12-13** (SPEC §7.45): invariants of an
+entity may read its fields (with tests of its own states), proved per
+constructor of the entity and per change of one of its entities in an
+action, at any depth; constructors of entities have `requires` (rules on
+parameters only), proved at build time for the literals a command gives.
+Next V2b (an aggregate's or entity's invariant reading the entities of a
+list, `lines |> all(lambda line => line.quantity > 0)`) and V2c (Lean
+`vc_sound` for both).
 
 - `invariant` takes full expressions over the data of the aggregate or
   entity it sits in (`total = sum line in lines: line.price *

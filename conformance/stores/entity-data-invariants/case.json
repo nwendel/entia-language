@@ -1,0 +1,29 @@
+{
+  "milestone": "V2a",
+  "spec": [
+    "7.37.1",
+    "7.45.6"
+  ],
+  "description": "An entity read from a store is checked against its invariants that read data as against the others: the proofs are about what the program makes, not about what `db.json` holds. Each entity that breaks one is listed by its place in the aggregate, with the rule; the command fails with `BrokenInvariant`.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "showOrder",
+      "arguments": [
+        "A-1"
+      ],
+      "stdout": "A-1\n",
+      "external": false
+    },
+    {
+      "command": "showOrder",
+      "arguments": [
+        "A-2"
+      ],
+      "stdout": "{ \"command\": \"showOrder\", \"result\": \"failed\", \"failure\": { \"name\": \"BrokenInvariant\", \"broken\": [ { \"operation\": \"FileDb.get\", \"identity\": \"A-2\", \"field\": \"lines[L1]\", \"type\": \"OrderLine\", \"invariant\": \"atLeastTwo\" }, { \"operation\": \"FileDb.get\", \"identity\": \"A-2\", \"field\": \"lines[L2]\", \"type\": \"OrderLine\", \"invariant\": \"atLeastTwo\" }, { \"operation\": \"FileDb.get\", \"identity\": \"A-2\", \"field\": \"lines[L2]\", \"type\": \"OrderLine\", \"invariant\": \"shippedInPairs\" } ] } }\n",
+      "exit": 1,
+      "external": false
+    }
+  ]
+}

@@ -548,18 +548,18 @@ impl<'a> Checker<'a> {
                              `field := param`",
                         ));
                     }
-                    for rule in action.data_requires.iter().map(|r| &r.name).chain(
-                        action.body.iter().filter_map(|s| match &s.kind {
-                            StmtKind::Let { name, .. } => Some(name),
-                            _ => None,
-                        }),
-                    ) {
+                    // Its `requires` reads the parameters (SPEC.md
+                    // §7.45.4); a `let` waits.
+                    for rule in action.body.iter().filter_map(|s| match &s.kind {
+                        StmtKind::Let { name, .. } => Some(name),
+                        _ => None,
+                    }) {
                         self.report(reserved(
                             path,
                             rule,
                             "data in entity constructor",
-                            "a constructor of an entity has no `requires` and no `let` for \
-                             now: its fields come from its parameters",
+                            "a constructor of an entity has no `let` for now: its fields come \
+                             from its parameters",
                         ));
                     }
                 }

@@ -1,0 +1,60 @@
+{
+  "milestone": "V2a",
+  "spec": [
+    "7.45",
+    "7.45.1",
+    "7.45.2",
+    "7.45.3",
+    "7.45.4"
+  ],
+  "description": "An entity's invariant may read its fields, alone or with tests of its own states (`shippedIsPriced`). It is proved for every constructor of the entity (whose `requires` it may assume) and for every change of one of its entities in an action, at any depth: by identity (`changeQuantity`, `weighParcel` on a parcel of a line) and in `for each` (`ship`, where a move is a filter and `line.price := price` sets every line). The action's `requires` is what the proof knows of the arguments; `append` adds an entity its constructor made, and a move of states alone (`sendParcel`) keeps invariants that do not read those states. A command's literal arguments are proved against a constructor's `requires` at build time. Nothing is checked when the program runs.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "everyday",
+      "trace": false,
+      "output": {
+        "command": "everyday",
+        "result": "ok",
+        "aggregates": [
+          {
+            "aggregate": "Order",
+            "key": "o1",
+            "lines": [
+              {
+                "lineId": "L1",
+                "quantity": 5,
+                "price": 9,
+                "parcels": [
+                  {
+                    "parcelId": "P1",
+                    "weight": 4,
+                    "shipping": {
+                      "state": "Packed"
+                    }
+                  }
+                ],
+                "status": {
+                  "state": "Shipped"
+                }
+              },
+              {
+                "lineId": "L2",
+                "quantity": 1,
+                "price": 9,
+                "parcels": [],
+                "status": {
+                  "state": "Shipped"
+                }
+              }
+            ],
+            "status": {
+              "state": "Shipped"
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

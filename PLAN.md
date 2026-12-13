@@ -876,7 +876,28 @@ yet; one milestone each:
         random seeds in CI: also later, with the cache.
 - [ ] V2 Lists and entities: `xs |> all(lambda x => expr)` / `any`, entity data
       invariants, by-key edits, `append`, `remove`, `for each` as a map,
-      nested levels per the E7 rule; `vc_sound` extended.
+      nested levels per the E7 rule; `vc_sound` extended. Split
+      2026-12-13 (thread "Prove invariants over lists and entities"):
+  - [x] V2a Invariants of an entity that read its data (SPEC.md §7.45):
+        proved per constructor of the entity and per change action and
+        owned list of it at any depth (by identity, `for each` as a map
+        with moves as filters, nested lists); `append` and `remove` need
+        nothing. Constructors of entities have `requires`, proved at
+        build time for the literals a command gives (an `E0310` at the
+        call). Run form `entityRules`, `entitySteps`; the store check
+        (§7.37.1) runs them; Lean: `Entia.Verify.entityStep`, the audit
+        makes every step again and evaluates the invariants on every
+        entity a run makes.
+  - [ ] V2b Reading the data of the entities of an owned list:
+        `lines |> all(lambda line => line.quantity > 0)` in invariants of
+        aggregates and entities (and in rules and conditions), with what
+        `append`, `remove`, a change by identity and `for each` leave in
+        the list (items as functions of the position, as Y1 reads lists
+        of values); today such a list is any value of its type after a
+        change.
+  - [ ] V2c `vc_sound` for V2a and V2b: a valid entity step means the
+        invariant holds of every entity after the action as
+        `Entia.Run.execD` runs it (`action_sound` extended to lists).
 - [ ] V3 Sums, counts and hints: `sum`, `count`, lemma library proved in
       Lean, `fact`, `lemma`, `by induction on`, `using`, `E0312`, `E0313`,
       suggested lemmas in `help`.
