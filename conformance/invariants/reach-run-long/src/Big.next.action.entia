@@ -1,0 +1,3 @@
+action Big.next() {
+    status: S1 to S2
+}

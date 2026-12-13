@@ -1,0 +1,7 @@
+action Big.finish() {
+    requires {
+        fits: b <= c
+    }
+
+    status: S3 to Done
+}

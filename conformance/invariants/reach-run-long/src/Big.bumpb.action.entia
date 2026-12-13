@@ -1,0 +1,7 @@
+action Big.bumpb() {
+    requires {
+        below: b < 9
+    }
+
+    b := b + 1
+}

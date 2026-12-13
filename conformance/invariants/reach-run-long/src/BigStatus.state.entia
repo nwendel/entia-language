@@ -1,0 +1,16 @@
+state BigStatus {
+    start S1 {
+    }
+    S2 {
+    }
+    S3 {
+    }
+    Done {
+    }
+
+    transitions {
+        S1 to S2
+        S2 to S3
+        S3 to Done
+    }
+}

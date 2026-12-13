@@ -5618,11 +5618,15 @@ command can write them (it has no literal below 0, §7.16.3; a run that
 needs one says so). An entity given to a call is one a constructor of
 its entity makes: in the states that constructor starts in, with fields
 set as its parameters set them (one parameter that sets two fields makes
-them equal) and that keep its `requires`. A run that picks a call in
-which a value is not known exactly is not shown: what the steps do not
-follow (§7.44.5), an entity no constructor makes, entities inside a list,
-an option or a value given to a call (nothing says a constructor made
-them), a text whose contents the proofs read (such as its `length`). The run is `E0310`; its message shows the
+them equal) and that keep its `requires`. A call in which a value is not
+known exactly is not picked, so that every run shown is one: what the
+steps do not follow (§7.44.5), an entity no constructor makes, entities
+inside a list, an option or a value given to the call (nothing says a
+constructor made them); then the runs looked at are only some of them
+(§7.47.3). A run that makes up a text whose contents the proofs read
+(such as its `length`) is not shown either. The example of a run shows
+every field (but the identity, which the constructor's call shows) and
+every state of the aggregate it gets to, and the action's arguments. The run is `E0310`; its message shows the
 example of §7.44.4 and the calls as a command writes them, so that they
 can be pasted into one:
 
@@ -5685,8 +5689,8 @@ has is written in it.
 7.47.3 **Neither.** With no run and no such invariants, the example can
 still be false, and it is `E0310` as in §7.44.4, the message saying that
 no run of up to five calls that keeps the invariants until its last call
-gets there (or, when a run it picked was not read exactly or the solver
-gave no answer, that the proofs found none), so that if no aggregate can
+gets there (or, when calls were left out as §7.47.1 says, a model was not
+a run, or the solver gave no answer, that the proofs found none), so that if no aggregate can
 be like the example, one more invariant should say why. `calls` is then
 absent. A run longer than five calls (a counter that breaks its bound
 after six) is one of these.

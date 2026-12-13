@@ -1,0 +1,7 @@
+action Big.bumpc() {
+    requires {
+        below: c < 9
+    }
+
+    c := c + 1
+}

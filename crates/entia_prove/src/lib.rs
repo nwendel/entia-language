@@ -2660,6 +2660,11 @@ fn shown_value(value: &str) -> String {
 impl Unit<'_> {
     /// The parameters of a model, as `name = value`, at most six.
     fn example(&self, model: &str) -> Vec<ExampleValue> {
+        self.example_up_to(model, 6)
+    }
+
+    /// The parameters of a model, as `name = value`, at most `limit`.
+    fn example_up_to(&self, model: &str, limit: usize) -> Vec<ExampleValue> {
         let mut parts = Vec::new();
         for (constant, name) in &self.shown {
             let Some(value) = model_value(model, constant) else {
@@ -2683,7 +2688,7 @@ impl Unit<'_> {
                 name: name.clone(),
                 value,
             });
-            if parts.len() == 6 {
+            if parts.len() == limit {
                 break;
             }
         }

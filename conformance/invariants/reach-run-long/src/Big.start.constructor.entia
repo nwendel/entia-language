@@ -1,0 +1,9 @@
+constructor Big.start(key: Identity<Big>) {
+    return Big {
+        key := key
+        b := 0
+        c := 0
+        d := 0
+        status: S1
+    }
+}

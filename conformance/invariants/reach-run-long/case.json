@@ -1,0 +1,24 @@
+{
+  "milestone": "V4",
+  "spec": [
+    "7.47.1",
+    "7.44.4"
+  ],
+  "description": "Every run of up to five calls is looked at, whatever the number of actions: `bumpb` breaks `ordered` only after `start`, `next`, `next2` and `finish`. The example shows every field and state of the aggregate the run gets to.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "Big.bumpb.action.entia",
+      "line": 1,
+      "found": "b = 0, c = 0, d = 0, status is Done",
+      "calls": [
+        "Big.start",
+        "Big.next",
+        "Big.next2",
+        "Big.finish",
+        "Big.bumpb"
+      ]
+    }
+  ]
+}

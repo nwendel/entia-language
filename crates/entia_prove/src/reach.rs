@@ -438,6 +438,7 @@ pub(super) fn search(
             let script = run_script(
                 program, aggregate, &creates, &actions, length, target, goal, small,
             );
+            complete &= !script.excluded;
             match solve_sums(&script.text, &script.unit.sums) {
                 Answer::Broken(model) => {
                     if let Some(run) = finish(script, aggregate, model) {
@@ -477,6 +478,8 @@ struct RunScript<'p> {
     unit: Unit<'p>,
     places: Vec<Place<'p>>,
     made: Vec<Made>,
+    /// A call was left out because it is not read exactly.
+    excluded: bool,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -494,6 +497,7 @@ fn run_script<'p>(
     let mut assumed = Vec::new();
     let mut made = Vec::new();
     let mut places = Vec::new();
+    let mut excluded = false;
     let mut state: Option<State> = None;
     for k in 0..=length {
         let steps: Vec<&'p ProofStep> = match k {
@@ -547,6 +551,12 @@ fn run_script<'p>(
             real &= !unit.approximate;
             unit.approximate = outer;
             assumed.push(format!("(=> {chosen} (and true {}))", facts.join(" ")));
+            // A call that is not read exactly is not picked: the runs
+            // looked at are then only some of them.
+            if !real {
+                assumed.push(format!("(not {chosen})"));
+                excluded = true;
+            }
             place.params.insert(0, read.env.params.clone());
             place.real.insert(0, real);
             after = Some(match after {
@@ -584,7 +594,11 @@ fn run_script<'p>(
     let state = state.expect("a constructor");
     // The aggregate before the action, shown as the example of §7.44.4.
     let taken = |name: &str| target.shown.iter().any(|shown| shown == name);
-    for (field, sym) in aggregate.fields.iter().zip(&state.fields) {
+    for (k, (field, sym)) in aggregate.fields.iter().zip(&state.fields).enumerate() {
+        // The identity is the constructor's argument, shown in the run.
+        if k == aggregate.key {
+            continue;
+        }
         let name = match taken(&field.name) {
             true => format!("{} before", field.name),
             false => field.name.clone(),
@@ -655,6 +669,7 @@ fn run_script<'p>(
         unit,
         places,
         made,
+        excluded,
     }
 }
 
@@ -693,7 +708,9 @@ fn finish(script: RunScript<'_>, aggregate: &Aggregate, model: String) -> Option
     if reads_texts && made_up {
         return None;
     }
-    let example = unit.example(&model);
+    // Every field and state of the aggregate before the action, and the
+    // action's arguments: what the run shows it gets to.
+    let example = unit.example_up_to(&model, usize::MAX);
     Some(Run { calls, example })
 }
 
