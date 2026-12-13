@@ -1,0 +1,5 @@
+command everyday() {
+    let order := Order.create("o1")
+    order.addLine(OrderLine.create("L1", 2, 5))
+    order.ship(9)
+}

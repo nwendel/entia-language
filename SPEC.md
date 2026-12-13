@@ -5236,7 +5236,9 @@ the actions and compares (§7.44.7).
 
 7.44.4 **Diagnostics.** An obligation that can be false is `E0310
 rule-broken`, at the name of the constructor or the action (after the
-dot, in its file), naming the invariant and the aggregate. `found` has
+dot, in its file), naming the invariant and the aggregate; for an
+action, with a run that gets there when one is found, or as `E0311`
+with the invariants that rule the example out (§7.47). `found` has
 values that make it false: the fields the aggregate has before the
 action, its states as `dimension is State`, and the arguments (for a
 constructor the arguments alone); `rule` is `{ "kind": "invariant",
@@ -5592,6 +5594,92 @@ because its terms are (only counts are bounded). The hints of
 docs/VERIFICATION.md §4 (`fact`, `lemma`, `using`) are not built: no case
 needs one yet.
 
+7.47 **Is the example reachable? (V4, 2026-12-13).** Niklas, 2026-12-13:
+"do v4". The proof of a change action (§7.44.3) is about one action: it
+assumes the invariants before it and proves them after it. An example
+that breaks such a proof starts from an aggregate that keeps every
+invariant, but that no run of the program may ever make: the invariant
+is then true of every aggregate the program makes, only not provable one
+action at a time. Nothing new is written; the proofs say which it is.
+This section is about the invariants of aggregates; an example of a
+constructor has no aggregate before it and is always real, and the
+examples of entity steps (§7.45) are shown as in §7.45.5.
+
+7.47.1 **A run that gets there.** For the example of a change action the
+proofs look for a run: a constructor, then at most three change actions,
+then the action, each with arguments of its parameter types that keep
+its `requires`, every invariant holding after each call until the last
+one breaks the invariant of the example. Runs are tried shortest first,
+at most 256 of them; numbers are first looked for from 0 to 100, so that
+a command can write them (it has no literal below 0, §7.16.3). An
+entity given to a call is one a constructor of its entity makes: in the
+states that constructor starts in and with fields that keep its
+`requires`. A run in which a value is not known exactly (what the steps
+do not follow, §7.44.5, or a text whose contents the proofs read, such as
+its `length`) is not shown. The run is `E0310`; its message shows the
+example of §7.44.4 and the calls as a command writes them, so that they
+can be pasted into one:
+
+```
+error[E0310] the invariant `closedIsEmpty` of `Account` does not hold after `Account.close` when key = "text 0", balance = 1, pending = 0, status is Frozen; this run gets there: `let account := Account.open("text 0", 1, 0)`, `account.freeze()`, `account.close()`
+```
+
+A text the run makes up is `"text N"`; an entity is the call of its
+constructor (`OrderLine.create("text 0", 1, 0)`); an argument without
+such a literal (an entity no constructor makes, a list, a value with
+fields) is written by its name and its parts follow the call (`with
+line.quantity = 1, ...`). In `--format json` the run is `calls`, a list
+of `{ "action", "arguments", "text" }` (§10.1). **[Lean: the run is found
+by reading the actions as the proofs read them, which is trusted
+(§7.19.4); the conformance tests write every run a case shows as a
+command, which must be accepted, and the Lean executor (`entia-ref
+--audit`) must find that invariant broken after the run's last call and
+nothing broken before it (`crates/entia_cli/tests/reach_rerun.rs`).]**
+
+7.47.2 **What rules the example out.** When there is no such run, the
+proofs look for invariants that do: of simple forms over the
+aggregate's own fields and states (an `Int` field compared with a number
+written in the aggregate's invariants or actions, 0 or 1, or with another
+`Int` field, by `>=`, `<=` or `=`; a `Bool` field or `not` it; each alone
+or after `dimension is State implies`). They keep every one of those that
+every constructor makes true and every change action keeps when all of
+them and the aggregate's invariants hold before it (the largest such
+set: what a step can make false is dropped until nothing is). When the
+action is proved with them, the ones its proof needs, and those their
+own proofs need, are named in an `E0311`, with the example: adding them
+to the aggregate's `invariants` makes the program prove, since each is
+proved by every constructor and action with the others.
+
+```entia
+aggregate Account {
+    identity key: String
+    balance: Int
+    status: AccountStatus
+
+    invariants {
+        closedIsEmpty: status is Closed implies balance = 0
+    }
+}
+
+// `freeze` requires balance = 0 and moves Open to Frozen; `close` moves
+// Frozen to Closed; `deposit` requires status is Open.
+```
+
+```
+error[E0311] cannot prove that the invariant `closedIsEmpty` of `Account` holds after `Account.close`: it would not hold when balance = 1, status is Frozen, but no `Account` can be like that; with the invariant `status is Frozen implies balance = 0` in its invariants it is proved
+```
+
+In `--format json` they are `suggested`, as Entia writes them (§10.1).
+The compiler never adds an invariant itself: every invariant a program
+has is written in it.
+
+7.47.3 **Neither.** With no run and no such invariants, the example can
+still be false, and it is `E0310` as in §7.44.4, the message saying that
+no run of up to five calls gets there, so that if no aggregate can be
+like the example, one more invariant should say why. `calls` is then
+absent. A run longer than five calls (a counter that breaks its bound
+after six) is one of these.
+
 ## 8. Formatting
 
 8.1 `entia format [<path>...]` rewrites each `.entia` file (directories are
@@ -5804,6 +5892,13 @@ declared by reserved concepts are not reported as unknown when used.
   "value" }`, the inputs that break the rule in the order of `found`,
   each `value` a string in Entia notation (`"0.0"`, `"\"SEK\""`,
   `"true"`). `found` and the message keep the same example as text.
+  `calls` is present on an `E0310` of an action when a run gets to its
+  example (§7.47.1): a list of `{ "action", "arguments", "text" }`, the
+  constructor first and the action last, `action` the dotted name,
+  `arguments` a list of `{ "name", "value" }` as in `example`, `text` the
+  call as a command writes it. `suggested` is present on an `E0311` that
+  names invariants that would prove it (§7.47.2): a list of Entia
+  expressions.
 - `fix` is `{ "title", "edits": [ { "span", "text" } ] }`: replacing each
   span (in the diagnostic's file) by its text applies the fix. Fixes are
   suggestions for editors and readers; the `entia` tool applies none

@@ -10,12 +10,12 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
 const USAGE: &str = "usage: entia-conformance --impl \"<command> [args]\" [--through <milestone>] [--verbose] [<cases-dir>]";
-const MILESTONES: [&str; 61] = [
+const MILESTONES: [&str; 62] = [
     "E0", "E1", "E2", "E3", "E4", "E5", "W1", "E6", "X1", "X2", "X3", "X4", "X5", "X6", "X7", "X8",
     "X10", "X12", "X13", "X14", "D1", "X15", "X16", "X17", "U1", "U2", "S1", "C1", "U3", "A1",
     "S2", "X18", "K1", "I1", "I2", "I3", "I4", "I5", "I6", "I8", "A2", "I9", "R1", "E7", "P1",
     "L1", "L1b", "L2", "Q1", "Q2", "L3", "N1", "L4", "Y1", "F2", "V1", "D2", "V1b", "V2a", "V2b",
-    "V3",
+    "V3", "V4",
 ];
 
 #[derive(Deserialize)]
@@ -88,6 +88,13 @@ struct Expected {
     /// Whether an `E0300` goes through owned lists (SPEC.md §7.14.7).
     #[serde(default)]
     approximate: Option<bool>,
+    /// The run of an `E0310`, by the dotted names of its calls; `[]` for
+    /// none (SPEC.md §7.47.1).
+    #[serde(default)]
+    calls: Option<Vec<String>>,
+    /// The invariants an `E0311` names (SPEC.md §7.47.2).
+    #[serde(default)]
+    suggested: Option<Vec<String>>,
 }
 
 /// One counterexample step: an action and its moves (SPEC.md §7.8.1).
@@ -517,6 +524,12 @@ fn actual_diagnostics(report: &Value, expected: &[Expected]) -> Vec<Expected> {
             .iter()
             .any(|e| e.code == code && e.approximate.is_some())
     };
+    let pins_calls = |code: &str| expected.iter().any(|e| e.code == code && e.calls.is_some());
+    let pins_suggested = |code: &str| {
+        expected
+            .iter()
+            .any(|e| e.code == code && e.suggested.is_some())
+    };
     let mut out: Vec<Expected> = report["diagnostics"]
         .as_array()
         .map(Vec::as_slice)
@@ -536,6 +549,24 @@ fn actual_diagnostics(report: &Value, expected: &[Expected]) -> Vec<Expected> {
                 found: pins_found(&code).then(|| d["found"].as_str().unwrap_or("").to_string()),
                 approximate: pins_approximate(&code)
                     .then(|| d["approximate"].as_bool().unwrap_or(false)),
+                calls: pins_calls(&code).then(|| {
+                    d["calls"]
+                        .as_array()
+                        .map(Vec::as_slice)
+                        .unwrap_or_default()
+                        .iter()
+                        .map(|c| c["action"].as_str().unwrap_or("?").to_string())
+                        .collect()
+                }),
+                suggested: pins_suggested(&code).then(|| {
+                    d["suggested"]
+                        .as_array()
+                        .map(Vec::as_slice)
+                        .unwrap_or_default()
+                        .iter()
+                        .map(|c| c.as_str().unwrap_or("?").to_string())
+                        .collect()
+                }),
                 code,
             }
         })

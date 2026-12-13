@@ -1,0 +1,19 @@
+{
+  "milestone": "V4",
+  "spec": [
+    "7.47",
+    "7.47.2"
+  ],
+  "description": "`closedIsEmpty` holds of every Account the program makes, but it is not proved one action at a time: the proof of `close` would need to know that a frozen account is empty, which `freeze` makes true and nothing undoes. No run reaches the example, so the proofs look for invariants that every constructor makes true and every action keeps, and name the one the proof needs: an error (E0311) that says what to write.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0311",
+      "file": "Account.close.action.entia",
+      "line": 1,
+      "suggested": [
+        "status is Frozen implies balance = 0"
+      ]
+    }
+  ]
+}

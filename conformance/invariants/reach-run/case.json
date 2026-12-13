@@ -1,0 +1,21 @@
+{
+  "milestone": "V4",
+  "spec": [
+    "7.47",
+    "7.47.1"
+  ],
+  "description": "An action's example is shown with a run that gets there: a constructor, then actions, each with arguments that keep its rules and every invariant holding until the last call breaks one. `close` breaks `closedIsEmpty` after `open` with a balance and `freeze`.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "Account.close.action.entia",
+      "line": 1,
+      "calls": [
+        "Account.open",
+        "Account.freeze",
+        "Account.close"
+      ]
+    }
+  ]
+}

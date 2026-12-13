@@ -1,0 +1,7 @@
+constructor Account.open(key: Identity<Account>, balance: Int) {
+    return Account {
+        key := key
+        balance := balance
+        status: Open
+    }
+}

@@ -1154,6 +1154,11 @@ pub struct Program {
     pub aggregate_shapes: Vec<RefinedShape>,
     #[serde(skip)]
     pub entity_shapes: Vec<RefinedShape>,
+    /// The constructors of every entity, as in `EntityRules::creates`:
+    /// only the proofs read them, to make the entities a run that breaks
+    /// an invariant gives its calls (SPEC.md §7.47.1).
+    #[serde(skip)]
+    pub entity_creates: Vec<Vec<Create>>,
     /// The entities that have invariants that read data (SPEC.md §7.45).
     #[serde(rename = "entityRules", skip_serializing_if = "Vec::is_empty")]
     pub entity_rules: Vec<EntityRules>,
@@ -1193,6 +1198,7 @@ pub fn elaborate(files: &[File<'_>]) -> Program {
         aggregate_fields: Vec::new(),
         aggregate_shapes: Vec::new(),
         entity_shapes: Vec::new(),
+        entity_creates: Vec::new(),
         entity_rules: Vec::new(),
         entity_uses: Vec::new(),
     };
@@ -2272,6 +2278,7 @@ fn entity_rules(
     constructors: &Constructors,
 ) {
     let mut all = Vec::new();
+    let mut program_creates = Vec::new();
     for (e, entity) in program.entities.iter().enumerate() {
         let rules: Vec<DataInvariant> = typed_rules
             .iter()
@@ -2295,9 +2302,6 @@ fn entity_rules(
                 sites: r.sites.clone(),
             })
             .collect();
-        if rules.is_empty() {
-            continue;
-        }
         let mut made: Vec<(&String, &EntityConstructor)> = constructors
             .iter()
             .filter(|((owner, _), _)| *owner == entity.name)
@@ -2349,6 +2353,10 @@ fn entity_rules(
                 data: None,
             })
             .collect();
+        program_creates.push(creates.clone());
+        if rules.is_empty() {
+            continue;
+        }
         let declared = declared_actions(files, param_types, &entity.name);
         let steps = creates
             .iter()
@@ -2361,6 +2369,7 @@ fn entity_rules(
             steps,
         });
     }
+    program.entity_creates = program_creates;
     if all.is_empty() {
         return;
     }

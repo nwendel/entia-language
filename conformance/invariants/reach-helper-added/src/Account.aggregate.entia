@@ -1,0 +1,10 @@
+aggregate Account {
+    identity key: String
+    balance: Int
+    status: AccountStatus
+
+    invariants {
+        closedIsEmpty: status is Closed implies balance = 0
+        frozenIsEmpty: status is Frozen implies balance = 0
+    }
+}

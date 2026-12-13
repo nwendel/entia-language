@@ -1,0 +1,20 @@
+{
+  "milestone": "V4",
+  "spec": [
+    "7.47.1"
+  ],
+  "description": "A run may give an entity to an action: it is one a constructor of its entity makes (here `OrderLine.create`, whose `requires` keeps its quantity above 0), and the message shows its fields. `ship` prices every line, but `addLine` still adds a line without a price to a shipped order.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "Order.addLine.action.entia",
+      "line": 1,
+      "calls": [
+        "Order.create",
+        "Order.ship",
+        "Order.addLine"
+      ]
+    }
+  ]
+}

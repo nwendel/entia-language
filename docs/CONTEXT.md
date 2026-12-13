@@ -906,7 +906,21 @@ learning it comes first, per Niklas's standing rule). The worked example
 an entity that work a value out of its data (§7.12.11, still `E0900`);
 its sum is proved as soon as it can be written (`reprice`, which sets a
 price from a parameter, is the same proof). Next: V4, or those entity
-changes.
+changes. **V4 built 2026-12-13** (SPEC §7.47; Niklas: "do v4"): nothing
+new is written. When the proof of an action has an example, the prover
+first looks for a real run to it (a constructor and up to three actions
+before the action, numbers from 0 to 100 first, entities made by their
+constructors) and shows it as command lines that can be pasted into a
+command (`E0310`); the conformance tests re-run every such run in the
+Lean executor, which must find the invariant broken after the last call.
+With no run, it looks for helper invariants of simple forms (a field
+against a number or another field, a `Bool` field, each optionally under
+`dimension is State implies`) that every constructor makes true and every
+action keeps, and if the action is proved with them names the ones
+needed (`E0311`, `suggested`). Asked Niklas 2026-12-13 whether the
+compiler should name the helper (built, recommended: every invariant
+stays written in the program) or use it silently. With neither, the
+example stays `E0310` and says no run of up to five calls was found.
 
 - `invariant` takes full expressions over the data of the aggregate or
   entity it sits in (`total = sum line in lines: line.price *

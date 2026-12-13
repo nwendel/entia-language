@@ -1,0 +1,7 @@
+action Counter.bump() {
+    requires {
+        below: count < 9
+    }
+
+    count := count + 1
+}

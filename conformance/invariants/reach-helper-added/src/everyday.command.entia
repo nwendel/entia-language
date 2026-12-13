@@ -1,0 +1,5 @@
+command everyday() {
+    let account := Account.open("a1", 0)
+    account.freeze()
+    account.close()
+}

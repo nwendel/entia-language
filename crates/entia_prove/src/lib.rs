@@ -21,6 +21,7 @@ use entia_diagnostics::{Code, Diagnostic, ExampleValue, Rule, Span};
 use std::collections::{BTreeMap, HashMap};
 use std::fmt::Write as _;
 
+mod reach;
 mod sums;
 
 /// The Z3 version linked in.
@@ -175,6 +176,9 @@ struct Unit<'p> {
 #[derive(Debug, Clone)]
 enum ListDef {
     Named(String),
+    /// A list whose items are known one by one (`Sym::List`), read by
+    /// position: past its end, its last item.
+    Known(Vec<Sym>),
     /// `of` (none: its items are not known) with `item` after its `count`
     /// items.
     Append {
@@ -374,6 +378,13 @@ impl<'p> Unit<'p> {
                 self.position = outer;
                 item
             }
+            ListDef::Known(items) => {
+                let mut out = items.last().expect("a known list with items").clone();
+                for (k, item) in items.iter().enumerate().rev().skip(1) {
+                    out = self.choose(&format!("(= {position} {})", k + 1), item.clone(), out);
+                }
+                out
+            }
             ListDef::Append { of, count, item } => {
                 let earlier = match of {
                     Some(of) => self.item_at(of, element, position),
@@ -429,6 +440,20 @@ impl<'p> Unit<'p> {
                 let b = self.item_at(otherwise, element, position);
                 self.choose(&cond, a, b)
             }
+        }
+    }
+
+    /// The list of `lists` that reads `list` by position: its own, or one
+    /// made for items known one by one; `None` for an empty list or one
+    /// whose items are not known.
+    fn by_position(&mut self, list: &Sym) -> Option<usize> {
+        match list {
+            Sym::Items(_, of) => *of,
+            Sym::List(items) if !items.is_empty() => {
+                self.lists.push(ListDef::Known(items.clone()));
+                Some(self.lists.len() - 1)
+            }
+            _ => None,
         }
     }
 
@@ -1072,6 +1097,21 @@ impl<'p> Unit<'p> {
                             count,
                         },
                     ),
+                    // Nothing to take from an empty list.
+                    Sym::List(items) if items.is_empty() => Sym::List(items),
+                    Sym::List(items) => {
+                        let of = self
+                            .by_position(&Sym::List(items))
+                            .expect("a list with items");
+                        self.derived(
+                            fewer,
+                            ListDef::RemoveAt {
+                                of,
+                                position,
+                                count,
+                            },
+                        )
+                    }
                     _ => Sym::Items(fewer, None),
                 }
             }
@@ -1684,8 +1724,40 @@ impl<'p> Unit<'p> {
                     otherwise,
                 },
             ),
+            // A list whose items are known one by one is read by position
+            // too, so the items of either are known (an empty one has
+            // none to read).
             (a @ (Sym::List(_) | Sym::Items(..)), b @ (Sym::List(_) | Sym::Items(..))) => {
-                Sym::Items(ite(&Self::count(&a), &Self::count(&b)), None)
+                let count = ite(&Self::count(&a), &Self::count(&b));
+                let empty = |s: &Sym| matches!(s, Sym::List(items) if items.is_empty());
+                let (x, y) = (self.by_position(&a), self.by_position(&b));
+                match (x, y) {
+                    (Some(then), Some(otherwise)) => self.derived(
+                        count,
+                        ListDef::Choose {
+                            cond: cond.to_string(),
+                            then,
+                            otherwise,
+                        },
+                    ),
+                    (Some(only), None) if empty(&b) => self.derived(
+                        count,
+                        ListDef::Choose {
+                            cond: cond.to_string(),
+                            then: only,
+                            otherwise: only,
+                        },
+                    ),
+                    (None, Some(only)) if empty(&a) => self.derived(
+                        count,
+                        ListDef::Choose {
+                            cond: cond.to_string(),
+                            then: only,
+                            otherwise: only,
+                        },
+                    ),
+                    _ => Sym::Items(count, None),
+                }
             }
             (Sym::Aggregate(a), Sym::Aggregate(b)) => Sym::Aggregate(
                 a.into_iter()
@@ -2603,7 +2675,7 @@ impl Unit<'_> {
                 (_, true) => value.to_string(),
                 ("Int", false) if self.is_text(constant) => match text {
                     Some((text, _)) => format!("\"{text}\""),
-                    None => format!("\"text {value}\""),
+                    None => format!("\"text {}\"", shown_value(value)),
                 },
                 _ => shown_value(value),
             };
@@ -3023,32 +3095,93 @@ fn prove_step(program: &Program, owner: &Owner<'_>, step: &ProofStep, out: &mut 
                 }
             }
             Answer::Broken(model) if !approximate => {
-                let mut values = unit.example(&model);
-                // The state of a dimension by its name.
-                let mut texts = Vec::new();
-                for value in &mut values {
-                    let states = step.states.iter().find_map(|(param, states)| {
-                        (step.shown[*param] == value.name).then_some(states)
-                    });
-                    match states.and_then(|s| s.get(value.value.parse::<usize>().ok()?)) {
-                        Some(state) => {
-                            value.value = state.clone();
-                            texts.push(format!("{} is {}", value.name, value.value));
-                        }
-                        None => texts.push(format!("{} = {}", value.name, value.value)),
-                    }
-                }
-                let example = texts.join(", ");
-                let message = match example.is_empty() {
-                    true => format!("{what} does not hold after {of}"),
-                    false => format!("{what} does not hold after {of} when {example}"),
+                let (values, example) = described(step, unit.example(&model));
+                let ahead = match example.is_empty() {
+                    true => String::new(),
+                    false => format!(" when {example}"),
                 };
-                let mut diagnostic =
-                    Diagnostic::new(Code::RuleBroken, &step.path, step.site, message);
+                // An action's example starts from an aggregate no run may
+                // make: show a run that breaks it, or what rules it out
+                // (SPEC.md §7.47).
+                let aggregate = owner.aggregate.filter(|_| !owner.entity && !step.create);
+                let Some(aggregate) = aggregate else {
+                    let mut diagnostic = Diagnostic::new(
+                        Code::RuleBroken,
+                        &step.path,
+                        step.site,
+                        format!("{what} does not hold after {of}{ahead}"),
+                    );
+                    if !example.is_empty() {
+                        diagnostic = diagnostic.with_found(example);
+                    }
+                    out.push(diagnostic.with_rule(rule, values));
+                    continue;
+                };
+                if let Some(run) = reach::search(program, aggregate, step, goal) {
+                    let (values, example) = described(step, run.example);
+                    let calls: Vec<String> = run.calls.iter().map(shown_call).collect();
+                    let message = format!(
+                        "{what} does not hold after {of}{}; this run gets there: {}",
+                        match example.is_empty() {
+                            true => String::new(),
+                            false => format!(" when {example}"),
+                        },
+                        calls.join(", ")
+                    );
+                    let mut diagnostic =
+                        Diagnostic::new(Code::RuleBroken, &step.path, step.site, message);
+                    if !example.is_empty() {
+                        diagnostic = diagnostic.with_found(example);
+                    }
+                    diagnostic.calls = run.calls;
+                    out.push(diagnostic.with_rule(rule, values));
+                    continue;
+                }
+                let mut diagnostic = match reach::helper(program, aggregate, step, goal) {
+                    Some(helpers) => {
+                        let listed: Vec<String> =
+                            helpers.iter().map(|h| format!("`{h}`")).collect();
+                        let mut d = Diagnostic::new(
+                            Code::CannotProve,
+                            &step.path,
+                            step.site,
+                            format!(
+                                "cannot prove that {what} holds after {of}: it would not hold{ahead}, \
+                                 but no `{}` can be like that; with {} in its invariants it is proved",
+                                aggregate.name,
+                                match listed.len() {
+                                    1 => format!("the invariant {}", listed[0]),
+                                    _ => format!("the invariants {}", listed.join(" and ")),
+                                }
+                            ),
+                        );
+                        d.suggested = helpers;
+                        d
+                    }
+                    // It can be false: the example is shown, though no
+                    // short run was found to get there.
+                    None => {
+                        let mut d = Diagnostic::new(
+                            Code::RuleBroken,
+                            &step.path,
+                            step.site,
+                            format!(
+                                "{what} does not hold after {of}{ahead}; no run of up to {} \
+                                 calls gets there, so if no `{}` can be like that, state why as \
+                                 one more invariant",
+                                reach::MIDDLE + 2,
+                                aggregate.name
+                            ),
+                        );
+                        d.example = values;
+                        d
+                    }
+                };
                 if !example.is_empty() {
                     diagnostic = diagnostic.with_found(example);
                 }
-                out.push(diagnostic.with_rule(rule, values));
+                let example = std::mem::take(&mut diagnostic.example);
+                out.push(diagnostic.with_rule(rule, example));
             }
             Answer::Broken(_) | Answer::Unknown => {
                 let how = match (step.create, unknown) {
@@ -3074,6 +3207,42 @@ fn prove_step(program: &Program, owner: &Owner<'_>, step: &ProofStep, out: &mut 
             }
         }
     }
+}
+
+/// A call of a run as a message shows it: as a command writes it, with
+/// the parts of an argument that has no one-line literal.
+fn shown_call(call: &entia_diagnostics::Call) -> String {
+    let parts: Vec<String> = call
+        .arguments
+        .iter()
+        .filter(|a| a.name.contains('.') || a.name.starts_with("count("))
+        .map(|a| format!("{} = {}", a.name, a.value))
+        .collect();
+    match parts.is_empty() {
+        true => format!("`{}`", call.text),
+        false => format!("`{}` with {}", call.text, parts.join(", ")),
+    }
+}
+
+/// The values of an example of a step as an example shows them (SPEC.md
+/// §7.44.4): the state of a dimension by its name.
+fn described(step: &ProofStep, mut values: Vec<ExampleValue>) -> (Vec<ExampleValue>, String) {
+    let mut texts = Vec::new();
+    for value in &mut values {
+        let states = step
+            .states
+            .iter()
+            .find_map(|(param, states)| (step.shown[*param] == value.name).then_some(states));
+        match states.and_then(|s| s.get(value.value.parse::<usize>().ok()?)) {
+            Some(state) => {
+                value.value = state.clone();
+                texts.push(format!("{} is {}", value.name, value.value));
+            }
+            None => texts.push(format!("{} = {}", value.name, value.value)),
+        }
+    }
+    let example = texts.join(", ");
+    (values, example)
 }
 
 /// Proves the rules of a constructor of an entity for the literals a

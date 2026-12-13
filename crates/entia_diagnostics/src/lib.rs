@@ -350,6 +350,19 @@ pub struct ExampleValue {
     pub value: String,
 }
 
+/// One call of a run that breaks an invariant (SPEC.md §7.47.1).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Call {
+    /// The dotted name of the constructor or action, `Account.open`.
+    pub action: String,
+    /// Its arguments, in order (a value without a one-line literal by
+    /// its parts).
+    pub arguments: Vec<ExampleValue>,
+    /// The call as a command writes it: `let account :=
+    /// Account.open("a", 1, 0)`, `account.freeze()`.
+    pub text: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Diagnostic {
     pub code: &'static str,
@@ -380,6 +393,15 @@ pub struct Diagnostic {
     /// rule is broken whatever the inputs are.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub example: Vec<ExampleValue>,
+    /// The run of an `E0310` of an action that breaks an invariant of its
+    /// aggregate: a constructor, then actions, the last the one the
+    /// diagnostic is at (SPEC.md §7.47.1).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub calls: Vec<Call>,
+    /// Invariants with which an `E0311` would be proved, as Entia writes
+    /// them (SPEC.md §7.47.2).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub suggested: Vec<String>,
 }
 
 impl Diagnostic {
@@ -404,6 +426,8 @@ impl Diagnostic {
             approximate: false,
             rule: None,
             example: Vec::new(),
+            calls: Vec::new(),
+            suggested: Vec::new(),
         }
     }
 

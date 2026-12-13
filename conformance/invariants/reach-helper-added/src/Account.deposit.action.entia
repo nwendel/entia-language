@@ -1,0 +1,7 @@
+action Account.deposit(amount: Int) {
+    requires {
+        open: status is Open
+    }
+
+    balance := balance + amount
+}
