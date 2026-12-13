@@ -4,6 +4,9 @@ import standard {
     operator ">"(Int, Int)
     operator "<="(Int, Int)
     operator "+"(Int, Int)
+    operator "-"(Int, Int)
+    operator "*"(Int, Int)
+    operator ">="(Int, Int)
     operator "*"(Decimal, Decimal)
     operator "="(Item, Item)
 }

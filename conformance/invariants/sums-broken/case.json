@@ -4,7 +4,7 @@
     "7.46.1",
     "7.46.4"
   ],
-  "description": "A sum or a count that can be false is an error with an example (E0310), at the action or the promise: `addLine` adds the price to `units`, which counts quantities; `removeLine` forgets `units`; `twice` promises one too many; `strict` promises a count below the list's count; `upTo` counts rounds up to `k` that may be below 0; `outside`, a loop in the function's own body, adds 1 in one round. An example is given only when its sums are those of a real list (\u00a77.46.4); a list is shown by its count.",
+  "description": "A sum or a count that can be false is an error with an example (E0310), at the action or the promise: `addLine` adds the price to `units`, which counts quantities; `removeLine` forgets `units`; `twice` promises one too many; `strict` promises a count below the list's count; `upTo` counts rounds up to `k` that may be below 0; `outside`, a loop in the function's own body, adds 1 in one round. An example is given only when its sums are those of a real list (§7.46.4); a list is shown by its count.",
   "verdict": "rejected",
   "diagnostics": [
     {
