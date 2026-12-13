@@ -1,10 +1,19 @@
 import standard {
-    type Identity
-    type Unidentified
     value Int
     value String
-    function withIdentity(Unidentified, Identity)
+}
+
+import standard.console {
     effect Console
+}
+
+import standard.entities {
+    type Identity
+    type Unidentified
+    function withIdentity(Unidentified, Identity)
+}
+
+import standard.storage {
     effect FileDb
     effect MemoryDb
 }

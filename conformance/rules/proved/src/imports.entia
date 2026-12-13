@@ -1,5 +1,4 @@
 import standard {
-    type List
     type Option
     value Bool
     value Decimal
@@ -17,4 +16,8 @@ import standard {
     operator "and"(Bool, Bool)
     operator "implies"(Bool, Bool)
     operator "or"(Bool, Bool)
+}
+
+import standard.collections {
+    type List
 }

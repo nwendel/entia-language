@@ -1,11 +1,17 @@
 import standard {
-    type List
     value Bool
     value Int
     value String
-    function length(String)
     operator "+"(Int, Int)
     operator "-"(Int, Int)
     operator "<="(Int, Int)
     operator ">="(Int, Int)
+}
+
+import standard.collections {
+    type List
+}
+
+import standard.text {
+    function length(String)
 }

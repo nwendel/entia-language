@@ -1552,7 +1552,7 @@ project chat):
 - **A refined `String` with a maximum length** (Niklas's question): a
   plain `String` given where a `ShortText` is expected is proved or
   rejected the same way. For this the standard library got `length(text:
-  String): Int` (`standard/length.function.String.entia`), written as a call, not
+  String): Int` (`standard/text/length.function.String.entia`), written as a call, not
   `text.length`, since only values have fields.
 
 Claude's picks (mechanics, each cheap to change):

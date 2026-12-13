@@ -1,6 +1,9 @@
 import standard {
-    effect Console
     value Bool
     value Decimal
     value Int
+}
+
+import standard.console {
+    effect Console
 }

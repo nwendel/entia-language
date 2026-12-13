@@ -1,7 +1,16 @@
 import standard {
-    effect Console
-    effect FileDb
-    type Identity
     value Int
     value String
+}
+
+import standard.console {
+    effect Console
+}
+
+import standard.entities {
+    type Identity
+}
+
+import standard.storage {
+    effect FileDb
 }

@@ -29,67 +29,52 @@ macro_rules! file {
 pub const FILES: [(&str, &str); 82] = [
     file!("Addable.shape.entia"),
     file!("Bool.value.entia"),
-    file!("Console.ask.operation.entia"),
-    file!("Console.effect.entia"),
-    file!("Console.write.operation.entia"),
-    file!("Date.value.entia"),
     file!("Decimal.value.entia"),
     file!("Decimal.zero.constant.entia"),
-    file!("FileDb.all.operation.entia"),
-    file!("FileDb.effect.entia"),
-    file!("FileDb.exists.operation.entia"),
-    file!("FileDb.get.operation.entia"),
-    file!("FileDb.insert.operation.Unidentified.entia"),
-    file!("FileDb.insert.operation.entia"),
-    file!("Identity.type.entia"),
-    file!("Instant.value.entia"),
     file!("Int.value.entia"),
     file!("Int.zero.constant.entia"),
-    file!("List.type.entia"),
-    file!("MemoryDb.all.operation.entia"),
-    file!("MemoryDb.effect.entia"),
-    file!("MemoryDb.exists.operation.entia"),
-    file!("MemoryDb.get.operation.entia"),
-    file!("MemoryDb.insert.operation.Unidentified.entia"),
-    file!("MemoryDb.insert.operation.entia"),
     file!("Option.type.entia"),
     file!("Ordered.shape.entia"),
     file!("Primitive.value.entia"),
     file!("String.value.entia"),
-    file!("StructuredString.value.entia"),
-    file!("StructuredStringPlaceholder.value.entia"),
-    file!("StructuredStringTemplate.value.entia"),
-    file!("TrimmedNotEmptyString.value.entia"),
-    file!("Unidentified.type.entia"),
-    file!("all.function.List.function.entia"),
     file!("and.operator.Bool.Bool.entia"),
-    file!("any.function.List.function.entia"),
-    file!("append.function.List.Item.entia"),
-    file!("at.function.List.Int.entia"),
     file!("atLeast.operator.Decimal.Decimal.entia"),
     file!("atLeast.operator.Int.Int.entia"),
     file!("atLeast.operator.Item.Item.entia"),
     file!("atMost.operator.Decimal.Decimal.entia"),
     file!("atMost.operator.Int.Int.entia"),
     file!("atMost.operator.Item.Item.entia"),
-    file!("contains.function.List.Item.entia"),
-    file!("count.function.List.entia"),
-    file!("count.function.List.function.entia"),
+    file!("collections/List.type.entia"),
+    file!("collections/all.function.List.function.entia"),
+    file!("collections/any.function.List.function.entia"),
+    file!("collections/append.function.List.Item.entia"),
+    file!("collections/at.function.List.Int.entia"),
+    file!("collections/contains.function.List.Item.entia"),
+    file!("collections/count.function.List.entia"),
+    file!("collections/count.function.List.function.entia"),
+    file!("collections/first.function.List.function.entia"),
+    file!("collections/firstOrNone.function.List.function.entia"),
+    file!("collections/max.function.List.entia"),
+    file!("collections/maxOrNone.function.List.entia"),
+    file!("collections/min.function.List.entia"),
+    file!("collections/minOrNone.function.List.entia"),
+    file!("collections/orderBy.function.List.function.entia"),
+    file!("collections/select.function.List.function.entia"),
+    file!("collections/sum.function.List.function.entia"),
+    file!("collections/where.function.List.function.entia"),
+    file!("console/Console.ask.operation.entia"),
+    file!("console/Console.effect.entia"),
+    file!("console/Console.write.operation.entia"),
+    file!("entities/Identity.type.entia"),
+    file!("entities/Unidentified.type.entia"),
+    file!("entities/withIdentity.function.Unidentified.Identity.entia"),
     file!("equal.operator.Item.Item.entia"),
-    file!("first.function.List.function.entia"),
-    file!("firstOrNone.function.List.function.entia"),
     file!("greaterThan.operator.Decimal.Decimal.entia"),
     file!("greaterThan.operator.Int.Int.entia"),
     file!("greaterThan.operator.Item.Item.entia"),
     file!("implies.operator.Bool.Bool.entia"),
-    file!("isInt.function.String.entia"),
-    file!("length.function.String.entia"),
     file!("lessThan.operator.Decimal.Decimal.entia"),
     file!("lessThan.operator.Int.Int.entia"),
-    file!("max.function.List.entia"),
-    file!("maxOrNone.function.List.entia"),
-    file!("min.function.List.entia"),
-    file!("minOrNone.function.List.entia"),
     file!("minus.operator.Decimal.Decimal.entia"),
     file!("minus.operator.Int.Int.entia"),
     file!("negate.operator.Decimal.entia"),
@@ -97,18 +82,33 @@ pub const FILES: [(&str, &str); 82] = [
     file!("not.operator.Bool.entia"),
     file!("notEqual.operator.Item.Item.entia"),
     file!("or.operator.Bool.Bool.entia"),
-    file!("orderBy.function.List.function.entia"),
     file!("plus.operator.Decimal.Decimal.entia"),
     file!("plus.operator.Int.Int.entia"),
     file!("remainder.function.Int.Int.entia"),
-    file!("select.function.List.function.entia"),
-    file!("sum.function.List.function.entia"),
+    file!("storage/FileDb.all.operation.entia"),
+    file!("storage/FileDb.effect.entia"),
+    file!("storage/FileDb.exists.operation.entia"),
+    file!("storage/FileDb.get.operation.entia"),
+    file!("storage/FileDb.insert.operation.Unidentified.entia"),
+    file!("storage/FileDb.insert.operation.entia"),
+    file!("storage/MemoryDb.all.operation.entia"),
+    file!("storage/MemoryDb.effect.entia"),
+    file!("storage/MemoryDb.exists.operation.entia"),
+    file!("storage/MemoryDb.get.operation.entia"),
+    file!("storage/MemoryDb.insert.operation.Unidentified.entia"),
+    file!("storage/MemoryDb.insert.operation.entia"),
+    file!("text/StructuredString.value.entia"),
+    file!("text/StructuredStringPlaceholder.value.entia"),
+    file!("text/StructuredStringTemplate.value.entia"),
+    file!("text/TrimmedNotEmptyString.value.entia"),
+    file!("text/isInt.function.String.entia"),
+    file!("text/length.function.String.entia"),
+    file!("text/toInt.function.String.entia"),
+    file!("text/trim.function.String.entia"),
+    file!("time/Date.value.entia"),
+    file!("time/Instant.value.entia"),
     file!("times.operator.Decimal.Decimal.entia"),
     file!("times.operator.Int.Int.entia"),
-    file!("toInt.function.String.entia"),
-    file!("trim.function.String.entia"),
-    file!("where.function.List.function.entia"),
-    file!("withIdentity.function.Unidentified.Identity.entia"),
 ];
 
 /// The types the compiler can provide for an `intrinsic value`
@@ -1612,7 +1612,7 @@ mod tests {
 
     #[test]
     fn a_type_exists_when_its_file_does() {
-        let without = library(&[("standard/Date.value.entia", None)]);
+        let without = library(&[("standard/time/Date.value.entia", None)]);
         assert!(without.get("Date").is_none());
         let (codes, _) = program(
             without,
@@ -1659,7 +1659,7 @@ mod tests {
         // SPEC.md §7.32.1: the word is required, and it must be what the
         // compiler's operation does.
         let missing = library(&[(
-            "standard/Console.write.operation.entia",
+            "standard/console/Console.write.operation.entia",
             Some(
                 "/// Writes the text and a line break.\nintrinsic operation Console.write(text: \
                  String) {\n}\n",
@@ -1668,11 +1668,11 @@ mod tests {
         assert_eq!(
             missing.problems,
             [format!(
-                "standard/Console.write.operation.entia: {KIND_MISSING}"
+                "standard/console/Console.write.operation.entia: {KIND_MISSING}"
             )]
         );
         let read = library(&[(
-            "standard/Console.write.operation.entia",
+            "standard/console/Console.write.operation.entia",
             Some(
                 "/// Writes the text and a line break.\nintrinsic read operation \
                  Console.write(text: String) {\n}\n",
@@ -1681,7 +1681,7 @@ mod tests {
         assert_eq!(
             read.problems,
             [
-                "standard/Console.write.operation.entia: the operation is `read`, and what the \
+                "standard/console/Console.write.operation.entia: the operation is `read`, and what the \
               compiler provides for it is `immediate`"
             ]
         );
@@ -1704,7 +1704,7 @@ mod tests {
     fn an_effect_with_atomic_operations_has_a_commit_block() {
         // SPEC.md §7.32.2.
         let without = library(&[(
-            "standard/FileDb.effect.entia",
+            "standard/storage/FileDb.effect.entia",
             Some(
                 "/// Aggregates kept in one JSON file, `db.json` in the program's folder.\n\
                  intrinsic effect FileDb {\n    supports {\n        console\n    }\n}\n",
@@ -1713,12 +1713,12 @@ mod tests {
         assert_eq!(
             without.problems,
             [
-                "standard/FileDb.effect.entia: an effect with `atomic` operations has a `commit { }` \
+                "standard/storage/FileDb.effect.entia: an effect with `atomic` operations has a `commit { }` \
               block"
             ]
         );
         let extra = library(&[(
-            "standard/Console.effect.entia",
+            "standard/console/Console.effect.entia",
             Some(
                 "/// Text in a terminal: what the program writes, what a person types.\n\
                  intrinsic effect Console {\n    supports {\n        console\n    }\n\n    \
@@ -1728,7 +1728,7 @@ mod tests {
         assert_eq!(
             extra.problems,
             [
-                "standard/Console.effect.entia: an effect without `atomic` operations has no \
+                "standard/console/Console.effect.entia: an effect without `atomic` operations has no \
               `commit` block"
             ]
         );
@@ -1758,18 +1758,19 @@ mod tests {
     #[test]
     fn every_file_of_the_folder_is_built_in() {
         let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../../standard");
-        let mut on_disk: Vec<String> = std::fs::read_dir(folder)
-            .expect("the standard folder")
-            .map(|entry| {
-                entry
-                    .expect("an entry")
-                    .file_name()
-                    .into_string()
-                    .expect("a name")
-            })
-            .filter(|name| name.ends_with(".entia"))
-            .map(|name| format!("standard/{name}"))
-            .collect();
+        fn walk(folder: &std::path::Path, prefix: &str, out: &mut Vec<String>) {
+            for entry in std::fs::read_dir(folder).expect("the standard folder") {
+                let entry = entry.expect("an entry");
+                let name = entry.file_name().into_string().expect("a name");
+                if entry.path().is_dir() {
+                    walk(&entry.path(), &format!("{prefix}{name}/"), out);
+                } else if name.ends_with(".entia") {
+                    out.push(format!("{prefix}{name}"));
+                }
+            }
+        }
+        let mut on_disk: Vec<String> = Vec::new();
+        walk(std::path::Path::new(folder), "standard/", &mut on_disk);
         on_disk.sort();
         let mut built_in: Vec<&str> = FILES.iter().map(|(path, _)| *path).collect();
         built_in.sort();

@@ -1,7 +1,13 @@
 import standard {
-    type Identity
-    type Unidentified
     value Int
     value String
+}
+
+import standard.entities {
+    type Identity
+    type Unidentified
+}
+
+import standard.storage {
     effect FileDb
 }

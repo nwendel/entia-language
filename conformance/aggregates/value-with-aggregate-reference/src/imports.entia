@@ -1,4 +1,7 @@
 import standard {
-    value Instant
     value String
+}
+
+import standard.time {
+    value Instant
 }

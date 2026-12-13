@@ -393,7 +393,7 @@ yet; one milestone each:
       fields. A refinement fits where its base does (also inside `List`
       and `Option`); a base becomes one where the rules are proved
       (`E0310`/`E0311`), so nothing is checked at run time. Operators
-      come from the base. `standard/length.function.String.entia`: `length(text:
+      come from the base. `standard/text/length.function.String.entia`: `length(text:
       String): Int`, counted in characters (WebAssembly helper
       `text_len`, Lean `String.length`, an uninterpreted function in the
       prover). `E0260 invalid-refinement`; `E0900 refinement in a

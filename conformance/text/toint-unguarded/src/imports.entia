@@ -1,9 +1,12 @@
 import standard {
     value Int
     value String
-    function isInt(String)
-    function toInt(String)
     operator "<="(Int, Int)
     operator ">="(Int, Int)
     operator "not"(Bool)
+}
+
+import standard.text {
+    function isInt(String)
+    function toInt(String)
 }

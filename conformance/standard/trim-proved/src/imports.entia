@@ -1,8 +1,11 @@
 import standard {
     value String
+    operator "<="(Int, Int)
+    operator ">"(Int, Int)
+}
+
+import standard.text {
     value TrimmedNotEmptyString
     function length(String)
     function trim(String)
-    operator "<="(Int, Int)
-    operator ">"(Int, Int)
 }

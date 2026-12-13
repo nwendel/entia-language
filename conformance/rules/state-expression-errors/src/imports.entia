@@ -1,11 +1,17 @@
 import standard {
-    type Identity
-    type List
     value Int
     value String
-    function all(List, function)
     operator ">"(Int, Int)
     operator "and"(Bool, Bool)
     operator "implies"(Bool, Bool)
     operator "or"(Bool, Bool)
+}
+
+import standard.collections {
+    type List
+    function all(List, function)
+}
+
+import standard.entities {
+    type Identity
 }

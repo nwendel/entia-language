@@ -1,6 +1,5 @@
 import standard {
     value Bool
-    value Date
     value String
     operator "<"(Decimal, Decimal)
     operator "<"(Int, Int)
@@ -8,4 +7,8 @@ import standard {
     operator ">="(Int, Int)
     operator ">="(Item, Item)
     operator "or"(Bool, Bool)
+}
+
+import standard.time {
+    value Date
 }

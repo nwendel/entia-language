@@ -1,14 +1,20 @@
 import standard {
-    type List
     type Option
     value Bool
     value Int
     value String
-    function isInt(String)
-    function length(String)
-    function toInt(String)
     operator "+"(Int, Int)
     operator "<"(Int, Int)
     operator "="(Item, Item)
     operator ">"(Int, Int)
+}
+
+import standard.collections {
+    type List
+}
+
+import standard.text {
+    function isInt(String)
+    function length(String)
+    function toInt(String)
 }

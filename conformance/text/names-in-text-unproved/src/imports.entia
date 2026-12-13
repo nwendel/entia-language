@@ -1,6 +1,9 @@
 import standard {
     value Int
     value String
-    function length(String)
     operator "<="(Int, Int)
+}
+
+import standard.text {
+    function length(String)
 }

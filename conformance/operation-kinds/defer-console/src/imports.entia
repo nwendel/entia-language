@@ -1,4 +1,7 @@
 import standard {
-    effect Console
     value String
+}
+
+import standard.console {
+    effect Console
 }

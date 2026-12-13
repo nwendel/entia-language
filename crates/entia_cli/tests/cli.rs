@@ -304,7 +304,7 @@ fn run_escapes_strings_as_the_spec_says() {
     let dir = scratch("run-escapes");
     std::fs::write(
         dir.join("imports.entia"),
-        "import standard {\n    type Identity\n    value String\n}\n",
+        "import standard {\n    value String\n}\n\nimport standard.entities {\n    type Identity\n}\n",
     )
     .unwrap();
     std::fs::write(

@@ -1,12 +1,15 @@
 import standard {
-    type List
     type Option
     value Decimal
     value Int
     value String
-    function sum(List, function)
     operator "*"(Int, Int)
     operator "+"(Int, Int)
     operator "="(Item, Item)
     operator "and"(Bool, Bool)
+}
+
+import standard.collections {
+    type List
+    function sum(List, function)
 }

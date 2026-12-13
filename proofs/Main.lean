@@ -720,10 +720,10 @@ def typeProblems (inp : Input) (j : Json) : Except String (List String) := do
   -- right for every instance whose body has the shape checked here.
   let shapes := (raw.zip fns).filterMap fun (j, f) =>
     match (field j "standard" >>= str : Except String String) with
-    | .ok "all.function.List.function.entia" =>
+    | .ok "collections/all.function.List.function.entia" =>
       if Entia.Run.isAllBody f.body then none
       else some s!"the function `{f.name}` is not standard's `all` as Entia.Run.allBody (Quantifiers.lean)"
-    | .ok "any.function.List.function.entia" =>
+    | .ok "collections/any.function.List.function.entia" =>
       if Entia.Run.isAnyBody f.body then none
       else some s!"the function `{f.name}` is not standard's `any` as Entia.Run.anyBody (Quantifiers.lean)"
     | _ => none

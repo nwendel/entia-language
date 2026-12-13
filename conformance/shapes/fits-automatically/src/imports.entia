@@ -1,6 +1,9 @@
 import standard {
-    type List
     value Decimal
     value String
     operator "*"(Decimal, Decimal)
+}
+
+import standard.collections {
+    type List
 }

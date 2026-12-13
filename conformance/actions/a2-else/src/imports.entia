@@ -1,6 +1,9 @@
 import standard {
-    type Identity
     type Option
     value Int
     value String
+}
+
+import standard.entities {
+    type Identity
 }

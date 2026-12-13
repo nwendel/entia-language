@@ -1,9 +1,18 @@
 import standard {
-    type Identity
-    type Unidentified
     value Bool
     value Int
     value String
+}
+
+import standard.console {
     effect Console
+}
+
+import standard.entities {
+    type Identity
+    type Unidentified
+}
+
+import standard.storage {
     effect FileDb
 }

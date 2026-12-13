@@ -1,7 +1,10 @@
 import standard {
-    type List
     value Bool
     value String
+}
+
+import standard.collections {
+    type List
     function min(List)
     function sum(List, function)
 }

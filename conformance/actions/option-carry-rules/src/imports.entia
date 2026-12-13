@@ -1,6 +1,9 @@
 import standard {
     type Option
-    value Date
     value Int
     value String
+}
+
+import standard.time {
+    value Date
 }

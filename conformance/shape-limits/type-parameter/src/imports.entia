@@ -1,5 +1,8 @@
 import standard {
     value Bool
     value Int
+}
+
+import standard.collections {
     type List
 }

@@ -1,8 +1,17 @@
 import standard {
-    type Identity
-    type List
     type Option
-    value Date
     value Int
     value String
+}
+
+import standard.collections {
+    type List
+}
+
+import standard.entities {
+    type Identity
+}
+
+import standard.time {
+    value Date
 }

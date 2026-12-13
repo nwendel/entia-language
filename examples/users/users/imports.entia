@@ -2,6 +2,6 @@ import shared {
     value ExternalId
 }
 
-import standard {
+import standard.entities {
     type Identity
 }

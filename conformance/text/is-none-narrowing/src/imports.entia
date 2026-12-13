@@ -1,5 +1,4 @@
 import standard {
-    type List
     type Option
     value Bool
     value Int
@@ -8,4 +7,8 @@ import standard {
     operator "and"(Bool, Bool)
     operator "not"(Bool)
     operator "or"(Bool, Bool)
+}
+
+import standard.collections {
+    type List
 }

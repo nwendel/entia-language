@@ -1,9 +1,21 @@
 import standard {
-    type Identity
-    type List
-    type Unidentified
     value Int
     value String
+}
+
+import standard.collections {
+    type List
+}
+
+import standard.console {
     effect Console
+}
+
+import standard.entities {
+    type Identity
+    type Unidentified
+}
+
+import standard.storage {
     effect FileDb
 }

@@ -1,4 +1,7 @@
 import standard {
-    value Date
     value String
+}
+
+import standard.time {
+    value Date
 }

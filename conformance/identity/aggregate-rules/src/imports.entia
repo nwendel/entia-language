@@ -1,9 +1,18 @@
 import standard {
-    effect Console
-    effect FileDb
-    operator "="(Item, Item)
-    type Identity
     value Bool
     value Int
     value String
+    operator "="(Item, Item)
+}
+
+import standard.console {
+    effect Console
+}
+
+import standard.entities {
+    type Identity
+}
+
+import standard.storage {
+    effect FileDb
 }

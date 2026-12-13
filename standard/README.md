@@ -12,6 +12,20 @@ A declaration without `intrinsic` is plain Entia built on the others:
 `Ordered`, and `>`, `<=` and `>=` for every type that fits it
 (`greaterThan.operator.Item.Item.entia`: `b < a`).
 
+Folders (SPEC.md §7.21.0): the basics stand here at the top, imported as
+`import standard { ... }`: `Bool`, `Int`, `Decimal`, `String`, `Option`,
+`Primitive`, `Ordered`, `Addable`, their operators and constants, and the
+operators written once for any type. The rest is in a folder by topic,
+imported by its path (`import standard.text { ... }`):
+
+- `collections`: `List` and the list functions;
+- `text`: `length`, `trim`, `isInt`, `toInt`, `TrimmedNotEmptyString`,
+  the `StructuredString` values;
+- `time`: `Date`, `Instant`;
+- `entities`: `Identity`, `Unidentified`, `withIdentity`;
+- `console`: the effect `Console`;
+- `storage`: the effects `FileDb` and `MemoryDb`.
+
 What is here:
 
 - the types `Bool`, `Int`, `Decimal`, `String`, `Date`, `Instant`;

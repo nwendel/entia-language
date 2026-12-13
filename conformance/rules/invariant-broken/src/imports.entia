@@ -1,9 +1,12 @@
 import standard {
-    type List
     value Decimal
     value String
     operator "+"(Decimal, Decimal)
     operator "-"(Decimal, Decimal)
     operator "="(Item, Item)
     operator ">="(Decimal, Decimal)
+}
+
+import standard.collections {
+    type List
 }

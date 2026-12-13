@@ -1,4 +1,7 @@
 import standard {
-    effect Console
     value Int
+}
+
+import standard.console {
+    effect Console
 }

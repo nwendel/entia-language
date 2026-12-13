@@ -1,14 +1,29 @@
 import standard {
-    type Identity
-    type List
     type Option
     value Int
     value String
-    value TrimmedNotEmptyString
-    function all(List, function)
     operator ">"(Int, Int)
     operator ">="(Int, Int)
     operator "implies"(Bool, Bool)
+}
+
+import standard.collections {
+    type List
+    function all(List, function)
+}
+
+import standard.console {
     effect Console
+}
+
+import standard.entities {
+    type Identity
+}
+
+import standard.storage {
     effect FileDb
+}
+
+import standard.text {
+    value TrimmedNotEmptyString
 }

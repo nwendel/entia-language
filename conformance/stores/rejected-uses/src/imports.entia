@@ -1,8 +1,20 @@
 import standard {
-    effect Console
-    effect FileDb
-    type Identity
-    type List
     value Int
     value String
+}
+
+import standard.collections {
+    type List
+}
+
+import standard.console {
+    effect Console
+}
+
+import standard.entities {
+    type Identity
+}
+
+import standard.storage {
+    effect FileDb
 }

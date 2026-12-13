@@ -1,5 +1,8 @@
 import standard {
-    effect Console
     value Int
     operator ">"(Int, Int)
+}
+
+import standard.console {
+    effect Console
 }

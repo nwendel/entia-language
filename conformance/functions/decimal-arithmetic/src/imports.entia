@@ -1,5 +1,4 @@
 import standard {
-    type List
     value Bool
     value Decimal
     operator "*"(Decimal, Decimal)
@@ -12,4 +11,8 @@ import standard {
     operator "="(Item, Item)
     operator ">"(Decimal, Decimal)
     operator ">="(Decimal, Decimal)
+}
+
+import standard.collections {
+    type List
 }

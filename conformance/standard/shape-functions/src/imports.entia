@@ -1,10 +1,14 @@
 import standard {
-    type List
     type Option
     value Bool
     value Decimal
     value Int
     value String
+    operator ">="(Int, Int)
+}
+
+import standard.collections {
+    type List
     function at(List, Int)
     function contains(List, Item)
     function count(List)
@@ -15,5 +19,4 @@ import standard {
     function orderBy(List, function)
     function select(List, function)
     function sum(List, function)
-    operator ">="(Int, Int)
 }

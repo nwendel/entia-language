@@ -1,10 +1,16 @@
 import standard {
-    type Identity
-    type List
     value Int
     value String
-    function all(List, function)
-    function any(List, function)
     operator "not"(Bool)
     operator "or"(Bool, Bool)
+}
+
+import standard.collections {
+    type List
+    function all(List, function)
+    function any(List, function)
+}
+
+import standard.entities {
+    type Identity
 }

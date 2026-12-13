@@ -1,4 +1,7 @@
 import standard {
-    effect Console
     value Decimal
+}
+
+import standard.console {
+    effect Console
 }

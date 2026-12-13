@@ -809,7 +809,7 @@ pub struct Function {
     pub requires: Vec<Requires>,
     /// The file, and the place in it of every `At` of this function. Only
     /// the file of a function of the standard library is written, as
-    /// `standard` (its name there, such as `all.function.List.function.entia`):
+    /// `standard` (its path there, such as `collections/all.function.List.function.entia`):
     /// the Lean audit checks the bodies of `all` and `any` (SPEC.md §7.7).
     #[serde(
         rename = "standard",

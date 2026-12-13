@@ -1246,6 +1246,10 @@ fn write_standard(dir: &Path) -> Result<(), String> {
         .map_err(|e| format!("cannot create {}: {e}", folder.display()))?;
     for (name, text) in entia_check::imports::standard_files() {
         let path = folder.join(name);
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)
+                .map_err(|e| format!("cannot create {}: {e}", parent.display()))?;
+        }
         std::fs::write(&path, text).map_err(|e| format!("cannot write {}: {e}", path.display()))?;
     }
     Ok(())

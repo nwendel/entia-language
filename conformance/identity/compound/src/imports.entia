@@ -1,10 +1,22 @@
 import standard {
-    type Identity
-    type List
     value Bool
     value Int
     value String
     operator "="(Item, Item)
+}
+
+import standard.collections {
+    type List
+}
+
+import standard.console {
     effect Console
+}
+
+import standard.entities {
+    type Identity
+}
+
+import standard.storage {
     effect FileDb
 }

@@ -1,8 +1,14 @@
 import standard {
-    type List
     value Bool
     value Int
     value String
+}
+
+import standard.collections {
+    type List
+}
+
+import standard.text {
     function isInt(String)
     function toInt(String)
 }

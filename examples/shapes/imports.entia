@@ -1,4 +1,7 @@
 import standard {
-    type List
     value String
+}
+
+import standard.collections {
+    type List
 }

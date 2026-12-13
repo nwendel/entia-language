@@ -1,4 +1,7 @@
 import standard {
-    type Identity
     value String
+}
+
+import standard.entities {
+    type Identity
 }

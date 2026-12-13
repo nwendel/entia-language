@@ -1,5 +1,11 @@
 import standard {
-    type Identity
-    type List
     value String
+}
+
+import standard.collections {
+    type List
+}
+
+import standard.entities {
+    type Identity
 }

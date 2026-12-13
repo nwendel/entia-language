@@ -72,20 +72,7 @@ impl Libraries {
 /// tool carries, line endings aside; `None` when it is the same.
 fn standard_difference(folder: &std::path::Path) -> Option<String> {
     let mut found: BTreeMap<String, String> = BTreeMap::new();
-    if let Ok(entries) = std::fs::read_dir(folder) {
-        for entry in entries.filter_map(|e| e.ok()) {
-            let name = entry.file_name().to_string_lossy().into_owned();
-            if entry.path().is_dir() {
-                return Some(name);
-            }
-            if name.ends_with(".entia") {
-                let text = std::fs::read(entry.path())
-                    .map(|b| String::from_utf8_lossy(&b).replace("\r\n", "\n"))
-                    .unwrap_or_default();
-                found.insert(name, text);
-            }
-        }
-    }
+    read_entia_files(folder, "", &mut found);
     let mut expected: BTreeMap<&str, &str> = BTreeMap::new();
     for (path, text) in crate::standard::FILES {
         expected.insert(path.strip_prefix("standard/").unwrap_or(path), text);
@@ -100,6 +87,26 @@ fn standard_difference(folder: &std::path::Path) -> Option<String> {
         .keys()
         .find(|name| !expected.contains_key(name.as_str()))
         .cloned()
+}
+
+/// The `.entia` files under `folder`, at any depth, by their
+/// `/`-separated paths below it (with `prefix` in front), with `\r\n`
+/// read as `\n`.
+fn read_entia_files(folder: &std::path::Path, prefix: &str, found: &mut BTreeMap<String, String>) {
+    let Ok(entries) = std::fs::read_dir(folder) else {
+        return;
+    };
+    for entry in entries.filter_map(|e| e.ok()) {
+        let name = format!("{prefix}{}", entry.file_name().to_string_lossy());
+        if entry.path().is_dir() {
+            read_entia_files(&entry.path(), &format!("{name}/"), found);
+        } else if name.ends_with(".entia") {
+            let text = std::fs::read(entry.path())
+                .map(|b| String::from_utf8_lossy(&b).replace("\r\n", "\n"))
+                .unwrap_or_default();
+            found.insert(name, text);
+        }
+    }
 }
 
 /// The files of the standard library the tool carries, by their names in
@@ -128,6 +135,15 @@ fn folder_of(path: &str) -> &str {
 /// `sales.pricing` for `sales/pricing`.
 fn dotted(folder: &str) -> String {
     folder.replace('/', ".")
+}
+
+/// Whether a dotted folder is the standard library or one of its folders:
+/// `standard`, `standard.text`.
+fn is_standard(folder: &str) -> bool {
+    folder == STANDARD
+        || folder
+            .strip_prefix(STANDARD)
+            .is_some_and(|rest| rest.starts_with('.'))
 }
 
 /// Where a declaration comes from: a folder of the program, in its dotted
@@ -285,7 +301,9 @@ impl Declared {
         for (path, text) in crate::standard::FILES {
             let parsed = entia_syntax::parse_source(path, text.as_bytes());
             let file = parsed.lower();
-            if let Some((target, keys)) = declared_in(STANDARD, path, &file) {
+            let origin = dotted(folder_of(path));
+            declared.folders.insert(origin.clone());
+            if let Some((target, keys)) = declared_in(&origin, path, &file) {
                 declared.add(target, keys);
             }
         }
@@ -711,33 +729,31 @@ pub fn check(
                 start: entry.folder[0].span.start,
                 end: entry.folder[entry.folder.len() - 1].span.end,
             };
-            if folder == STANDARD {
-                if libraries.standard == StandardState::Missing {
-                    if missing_standard.insert(import.path) {
-                        out.push(
-                            Diagnostic::new(
-                                Code::LibraryProblem,
-                                import.path,
-                                folder_span,
-                                format!(
-                                    "the program has no `.entia/libraries/{STANDARD}`; run \
-                                     `entia library add {STANDARD}`"
-                                ),
-                            )
-                            .with_expected(format!("`.entia/libraries/{STANDARD}`"))
-                            .with_found("no library".to_string()),
-                        );
-                    }
-                    import.used.set(true);
-                    continue;
+            if is_standard(&folder) && libraries.standard == StandardState::Missing {
+                if missing_standard.insert(import.path) {
+                    out.push(
+                        Diagnostic::new(
+                            Code::LibraryProblem,
+                            import.path,
+                            folder_span,
+                            format!(
+                                "the program has no `.entia/libraries/{STANDARD}`; run \
+                                 `entia library add {STANDARD}`"
+                            ),
+                        )
+                        .with_expected(format!("`.entia/libraries/{STANDARD}`"))
+                        .with_found("no library".to_string()),
+                    );
                 }
-            } else if !declared.folders.contains(&folder) || folder.is_empty() {
+                import.used.set(true);
+                continue;
+            }
+            if !declared.folders.contains(&folder) || folder.is_empty() {
                 let candidates = declared
                     .folders
                     .iter()
                     .filter(|f| !f.is_empty())
-                    .map(String::as_str)
-                    .chain([STANDARD]);
+                    .map(String::as_str);
                 out.push(
                     Diagnostic::new(
                         Code::UnknownImport,

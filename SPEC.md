@@ -119,12 +119,18 @@ and a second entry is one more line:
 
 ```entia
 import standard {
-    type List
     value Int
     value String
-    function length(String)
     operator "+"(Int, Int)
     operator "<="(Int, Int)
+}
+
+import standard.collections {
+    type List
+}
+
+import standard.text {
+    function length(String)
 }
 
 import inventory {
@@ -200,7 +206,8 @@ need no import. There is no renaming.
 
 1.5.5 **Libraries.** A program's libraries are the folders of
 `.entia/libraries/` in its root folder; each library's folder name is the
-first name of its imports (`import standard { value Int }`). Files under
+first name of its imports (`import standard { value Int }`, `import
+standard.text { function trim(String) }` for its folder `text`, §7.21.0). Files under
 `.entia/` are not files of the program. A library name and a top folder
 of the program never meet, since a program's folder names cannot start
 with `.`. Today the one library is `standard` (§7.21): the `entia` tool
@@ -2404,6 +2411,36 @@ which writes them into a program's `.entia/libraries/standard` (§1.5.5).
 Like any other declaration, a program sees what it imports: `import
 standard { value Int }`, `operator "+"(Int, Int)` in such a block (§1.5).
 
+7.21.0 **Folders (decided 2026-12-13).** The basics stand in `standard`
+itself: `Bool`, `Int`, `String`, `Option`, `Primitive`, the shapes
+`Ordered` and `Addable`, the operators of `Bool` and `Int`, `remainder`,
+`Int.zero`, and the operators written once for any type (`=`, `<>`, `>`,
+`<=`, `>=` on `Item`). The rest is in a folder by topic, imported by its
+path like any folder (§1.5.1): `standard.numbers` (`Decimal`, its
+operators, `Decimal.zero`), `standard.text` (`length`, `trim`, `isInt`,
+`toInt`, `TrimmedNotEmptyString`, the `StructuredString` values),
+`standard.time` (`Date`, `Instant`), `standard.collections` (`List` and
+the list functions), `standard.entities` (`Identity`, `Unidentified`,
+`withIdentity`), `standard.console` (`Console`) and `standard.storage`
+(`FileDb`, `MemoryDb`). As in a program, a folder of `standard` is a
+folder of its own: `import standard { ... }` brings nothing of
+`standard.text`. Inside the library every file sees every other.
+
+```entia
+import standard {
+    value Int
+    operator "+"(Int, Int)
+}
+
+import standard.text {
+    function toInt(String)
+}
+
+import standard.console {
+    effect Console
+}
+```
+
 7.21.1 **`intrinsic`.** A declaration that begins with the word
 `intrinsic` is provided by the compiler. It states the name and, for an
 operator or a function, the parameters and the result, and has no body:
@@ -2511,11 +2548,11 @@ library without `intrinsic` is written as in a program; so far that is a
 refinement (§7.23). A program has it as if one of its own files declared
 it: it is checked with the program, its rules are proved where it is
 made, and it is built into the program's code. A file imports it like
-any declaration of the standard library (`import standard {` / `value
-TrimmedNotEmptyString` / `}`), and a program cannot declare a value of
+any declaration of the standard library (`import standard.text {` /
+`value TrimmedNotEmptyString` / `}`), and a program cannot declare a value of
 the same name (`E0200`). A diagnostic about it names its file in the
 program's copy of the library,
-`.entia/libraries/standard/TrimmedNotEmptyString.value.entia`.
+`.entia/libraries/standard/text/TrimmedNotEmptyString.value.entia`.
 
 7.22 **Generics (decided 2026-12-09, X8).** A function can be
 written for types it does not name: a type parameter stands for the type
@@ -3080,7 +3117,7 @@ declared by the standard library only, each with `intrinsic` (§7.21.1),
 one per file:
 
 ```entia
-// .entia/libraries/standard/Console.effect.entia
+// .entia/libraries/standard/console/Console.effect.entia
 /// Text in a terminal: what the program writes, what a person types.
 intrinsic effect Console {
     supports {
@@ -3088,12 +3125,12 @@ intrinsic effect Console {
     }
 }
 
-// .entia/libraries/standard/Console.write.operation.entia
+// .entia/libraries/standard/console/Console.write.operation.entia
 /// Writes the text and a line break.
 intrinsic immediate operation Console.write(text: String) {
 }
 
-// .entia/libraries/standard/Console.ask.operation.entia
+// .entia/libraries/standard/console/Console.ask.operation.entia
 /// Writes the question and reads one line, as the text it is.
 intrinsic immediate operation Console.ask(question: String): String {
 }
@@ -3118,7 +3155,7 @@ intrinsic immediate operation Console.ask(question: String): String {
   the same test).
 
 7.26.2 **Importing an effect.** `effect Console` is an import entry
-(§1.5.1): `import standard {` / `effect Console` / `}`. It brings the
+(§1.5.1): `import standard.console {` / `effect Console` / `}`. It brings the
 effect and all its operations; an operation has no entry of its own. An
 effect that is imported and named in no `uses` block of the files the
 import serves is `E0263 unused-import` (§1.5.4), as for any import.
@@ -3324,11 +3361,11 @@ intrinsic functions (§7.21.1), imported with `function isInt(String)` and
 `function toInt(String)`:
 
 ```entia
-// .entia/libraries/standard/isInt.function.String.entia
+// .entia/libraries/standard/text/isInt.function.String.entia
 intrinsic function isInt(text: String): Bool {
 }
 
-// .entia/libraries/standard/toInt.function.String.entia
+// .entia/libraries/standard/text/toInt.function.String.entia
 intrinsic function toInt(text: String): Int {
     requires {
         isNumber: isInt(text)
@@ -4028,7 +4065,7 @@ nothing behind, except what its immediate calls already did.** The
 details below are Claude's choices.
 
 ```entia
-// .entia/libraries/standard/FileDb.effect.entia
+// .entia/libraries/standard/storage/FileDb.effect.entia
 /// Aggregates kept in one JSON file, `db.json` in the program's folder.
 intrinsic effect FileDb {
     supports {
@@ -4039,7 +4076,7 @@ intrinsic effect FileDb {
     }
 }
 
-// .entia/libraries/standard/FileDb.insert.operation.entia
+// .entia/libraries/standard/storage/FileDb.insert.operation.entia
 /// Puts a new aggregate into the store, kept by its identity.
 intrinsic atomic operation FileDb.insert(stored: Aggregate) {
 }
@@ -6216,7 +6253,7 @@ effect says which kinds it supports, with a `supports` block in its
 declaration, one kind per line:
 
 ```entia
-// .entia/libraries/standard/Console.effect.entia
+// .entia/libraries/standard/console/Console.effect.entia
 effect Console {
     supports {
         console

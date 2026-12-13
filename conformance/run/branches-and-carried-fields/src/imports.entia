@@ -1,14 +1,23 @@
 import standard {
-    type Identity
-    type List
     type Option
     value Bool
-    value Date
     value Decimal
-    value Instant
     value Int
     value String
+    operator "not"(Bool)
+}
+
+import standard.collections {
+    type List
     function all(List, function)
     function any(List, function)
-    operator "not"(Bool)
+}
+
+import standard.entities {
+    type Identity
+}
+
+import standard.time {
+    value Date
+    value Instant
 }

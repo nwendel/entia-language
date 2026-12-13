@@ -2,8 +2,6 @@ import standard {
     value Bool
     value Int
     value String
-    function isInt(String)
-    function toInt(String)
     operator "<"(Int, Int)
     operator "<="(Int, Int)
     operator ">"(Int, Int)
@@ -11,4 +9,9 @@ import standard {
     operator "and"(Bool, Bool)
     operator "not"(Bool)
     operator "or"(Bool, Bool)
+}
+
+import standard.text {
+    function isInt(String)
+    function toInt(String)
 }

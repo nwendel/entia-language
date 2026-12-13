@@ -1,6 +1,9 @@
 import standard {
-    type List
     type Option
     value Int
     value String
+}
+
+import standard.collections {
+    type List
 }

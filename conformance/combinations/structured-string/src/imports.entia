@@ -1,8 +1,11 @@
 import standard {
     value Int
     value String
-    value StructuredStringPlaceholder
-    function length(String)
     operator "+"(Int, Int)
     operator "="(Item, Item)
+}
+
+import standard.text {
+    value StructuredStringPlaceholder
+    function length(String)
 }

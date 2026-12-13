@@ -1,6 +1,12 @@
 import standard {
-    effect Console
     value String
-    function length(String)
     operator "<="(Int, Int)
+}
+
+import standard.console {
+    effect Console
+}
+
+import standard.text {
+    function length(String)
 }

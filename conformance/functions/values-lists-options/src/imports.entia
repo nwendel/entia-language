@@ -1,8 +1,6 @@
 import standard {
-    type List
     type Option
     value Bool
-    value Date
     value Decimal
     value Int
     value String
@@ -11,4 +9,12 @@ import standard {
     operator "<>"(Item, Item)
     operator "="(Item, Item)
     operator "and"(Bool, Bool)
+}
+
+import standard.collections {
+    type List
+}
+
+import standard.time {
+    value Date
 }
