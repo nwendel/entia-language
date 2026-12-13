@@ -29,3 +29,4 @@ import Entia.Core.VerifyEntity
 import Entia.Core.VerifyEntitySim
 import Entia.Core.VerifyEntitySound
 import Entia.Core.VerifyCreate
+import Entia.Core.Sums

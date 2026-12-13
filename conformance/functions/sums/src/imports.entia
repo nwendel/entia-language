@@ -1,0 +1,16 @@
+import standard {
+    value Int
+    value Decimal
+    operator ">"(Int, Int)
+    operator "<="(Int, Int)
+    operator "+"(Int, Int)
+    operator "*"(Decimal, Decimal)
+    operator "="(Item, Item)
+}
+
+import standard.collections {
+    type List
+    function sum(List, function)
+    function count(List)
+    function at(List, Int)
+}

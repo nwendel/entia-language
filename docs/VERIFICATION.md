@@ -525,6 +525,15 @@ conformance cases and Lean statements.
 - **V3 Sums, counts and hints.** `sum`, `count`; the lemma library proved
   in Lean; `fact`, `lemma`, `by induction on`, `using`; `E0312`, `E0313`;
   suggested lemmas in `help`.
+  *Built 2026-12-13 (SPEC §7.46), without hints:* the prover reads a
+  loop that only adds to its `var`s exactly and works the sum out with
+  the library facts of section 5, proved in `proofs/Entia/Core/Sums.lean`
+  for every commutative ring. The induction a lemma would do is done once
+  there: a sum the prover cannot split further is a function `P` whose
+  steps are the term (it always exists), so `sumTimes` of section 3.3 is
+  "the factor comes out", needing no lemma. Section 4's hints are not
+  built: no case needs one yet. The §3.3 action itself cannot be written
+  yet (a change of an entity from its own data is `E0900`).
 - **V4 Is the counterexample reachable?** An inductive counterexample may
   start from a state no sequence of actions can reach (the invariant is
   true, but not provable one action at a time). The compiler then searches

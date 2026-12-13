@@ -21,6 +21,8 @@ use entia_diagnostics::{Code, Diagnostic, ExampleValue, Rule, Span};
 use std::collections::{BTreeMap, HashMap};
 use std::fmt::Write as _;
 
+mod sums;
+
 /// The Z3 version linked in.
 pub fn solver_version() -> String {
     z3::full_version().to_string()
@@ -162,6 +164,9 @@ struct Unit<'p> {
     /// The positions found in lists so far (SPEC.md §7.45.9), by list,
     /// field and key.
     found: HashMap<String, String>,
+    /// The sums of loops that add (SPEC.md §7.46): the functions declared
+    /// for them and what holds of those by how they are chosen.
+    sums: sums::Sums,
 }
 
 /// A list whose items are known by their positions (SPEC.md §7.43.5,
@@ -209,6 +214,7 @@ enum ListDef {
 /// assumed then.
 struct Mark {
     consts: usize,
+    sums: usize,
     shown: usize,
     extra: usize,
     approximate: bool,
@@ -317,6 +323,7 @@ impl<'p> Unit<'p> {
             position: None,
             bound: 0,
             found: HashMap::new(),
+            sums: sums::Sums::default(),
         }
     }
 
@@ -324,6 +331,7 @@ impl<'p> Unit<'p> {
         self.bound += 1;
         Mark {
             consts: self.consts.len(),
+            sums: self.sums.facts.len(),
             shown: self.shown.len(),
             extra: self.extra.len(),
             approximate: self.approximate,
@@ -343,6 +351,7 @@ impl<'p> Unit<'p> {
             self.consts.truncate(mark.consts);
             self.shown.truncate(mark.shown);
             self.extra.truncate(mark.extra);
+            self.sums.facts.truncate(mark.sums);
             self.approximate = mark.approximate;
         }
         kept
@@ -1516,6 +1525,81 @@ impl<'p> Unit<'p> {
         })
     }
 
+    /// Reads a loop whose rounds only add to the `var`s declared before
+    /// it (SPEC.md §7.46.1): `total := total + e`, also inside an `if`,
+    /// where neither `e` nor a condition reads one of them. After the loop
+    /// each is what it was plus the sum, over the loop's numbers, of what
+    /// a round adds to it. `None` when the loop does more, returns, or
+    /// needs a value about which nothing is known.
+    fn added(
+        &mut self,
+        env: &mut Env<'p>,
+        slot: usize,
+        from: &str,
+        to: &str,
+        body: &[FnStmt],
+        slots: &[usize],
+    ) -> Option<Vec<(usize, Sym)>> {
+        // Inside another reading "for every position" a sum would depend
+        // on that position too.
+        if self.bound > 0 || self.position.is_some() {
+            return None;
+        }
+        let mut markers = Vec::new();
+        for &s in slots {
+            let sort = match env.lets[s] {
+                Some(Sym::Int(_)) => sums::Sort::Int,
+                Some(Sym::Dec(_)) => sums::Sort::Real,
+                _ => return None,
+            };
+            markers.push((s, format!("|added {s}|"), sort));
+        }
+        let round = self.each_name();
+        let range = format!("(and (<= {from} {round}) (<= {round} {to}))");
+        let before = env.lets.clone();
+        let guards = self.guards.len();
+        let mark = self.mark();
+        env.lets[slot] = Some(Sym::Int(round.clone()));
+        for (s, marker, sort) in &markers {
+            env.lets[*s] = Some(match sort {
+                sums::Sort::Int => Sym::Int(marker.clone()),
+                sums::Sort::Real => Sym::Dec(marker.clone()),
+            });
+        }
+        self.guards.push(range);
+        let returned = self.block(env, body, None);
+        self.guards.truncate(guards);
+        let after = std::mem::replace(&mut env.lets, before);
+        if !self.kept(&mark) || returned.is_some() {
+            return None;
+        }
+        let mut deltas = Vec::new();
+        for (s, marker, sort) in &markers {
+            let term = match &after[*s] {
+                Some(Sym::Int(t) | Sym::Dec(t)) => t,
+                _ => return None,
+            };
+            let delta = sums::delta(term, marker)?;
+            if markers.iter().any(|(_, m, _)| delta.contains(m.as_str())) {
+                return None;
+            }
+            deltas.push((*s, delta, *sort));
+        }
+        let mut values = Vec::new();
+        for (s, delta, sort) in deltas {
+            let sum = self.sums.sum(from, to, &round, &delta, sort)?;
+            values.push((
+                s,
+                match env.lets[s].clone()? {
+                    Sym::Int(old) => Sym::Int(format!("(+ {old} {sum})")),
+                    Sym::Dec(old) => Sym::Dec(format!("(+ {old} {sum})")),
+                    _ => return None,
+                },
+            ));
+        }
+        Some(values)
+    }
+
     /// The position, from 1, of the first entity of `list` whose field
     /// `field` is `key`; 0 when there is none (SPEC.md §7.45.9).
     fn find(&mut self, list: Sym, element: &Ty, field: usize, key: &Sym) -> Sym {
@@ -1946,6 +2030,19 @@ impl<'p> Unit<'p> {
         if exact.is_some() && path.is_none() {
             return exact;
         }
+        // A loop that only adds to them is read exactly too (SPEC.md
+        // §7.46.1).
+        let added = match slots.is_empty() {
+            true => None,
+            false => self.added(env, slot, &from, &to, body, &slots),
+        };
+        if let (Some(added), None) = (&added, path) {
+            for (s, value) in added {
+                env.lets[*s] = Some(value.clone());
+            }
+            env.lets[slot] = None;
+            return None;
+        }
         // Before the first round every invariant holds, with the loop's
         // name one below the first number.
         env.lets[slot] = Some(Sym::Int(format!("(- {from} 1)")));
@@ -2025,6 +2122,11 @@ impl<'p> Unit<'p> {
             self.extra.push(format!("(=> {reached} {term})"));
         }
         env.lets[slot] = None;
+        if let Some(added) = added {
+            for (s, value) in added {
+                env.lets[s] = Some(value);
+            }
+        }
         if exact.is_some() {
             return exact;
         }
@@ -2232,6 +2334,7 @@ impl<'p> Unit<'p> {
         for (name, sort) in &self.funs {
             let _ = writeln!(out, "(declare-fun {name} (Int) {sort})");
         }
+        self.sums.script(&mut out);
         if self.uses_length {
             let _ = writeln!(out, "(declare-fun |length| (Int) Int)");
             let _ = writeln!(out, "(assert (forall ((t Int)) (>= (|length| t) 0)))");
@@ -2376,22 +2479,63 @@ enum Answer {
 const BUDGET: u32 = 5_000_000;
 
 fn solve(script: &str) -> Answer {
-    let solver = z3::Solver::new();
-    let mut params = z3::Params::new();
-    params.set_u32("rlimit", BUDGET);
-    if solver.set_params(&params).is_err() || solver.load_smtlib2(script).is_err() {
-        return Answer::Unknown;
+    solve_sums(script, &sums::Sums::default())
+}
+
+/// How many times a model is checked against the sums of a script before
+/// it is taken as no example (SPEC.md §7.46.4).
+const SUM_ROUNDS: usize = 4;
+
+/// Solves a script that has the sums `sums` in it. A model is an example
+/// only when its sums are those of the program; otherwise what they are
+/// between the numbers the model uses is added, and the solver asked again.
+fn solve_sums(script: &str, sums: &sums::Sums) -> Answer {
+    let mut added: Vec<String> = Vec::new();
+    // Whether the numbers the sums are taken to are kept small: then a
+    // model is still an example, but no model is not a proof.
+    let mut small = false;
+    for _ in 0..SUM_ROUNDS {
+        let mut full = script.to_string();
+        for fact in &added {
+            let _ = writeln!(full, "(assert {fact})");
+        }
+        if small {
+            full.push_str(&sums.small());
+        }
+        let solver = z3::Solver::new();
+        let mut params = z3::Params::new();
+        params.set_u32("rlimit", BUDGET);
+        if solver.set_params(&params).is_err() || solver.load_smtlib2(full).is_err() {
+            return Answer::Unknown;
+        }
+        // Z3 counts its steps for the whole context, so what one proof
+        // took is the count after its check less the count before it.
+        let before = steps(&solver);
+        let model = match solver.check() {
+            z3::SatResult::Unsat if small => return Answer::Unknown,
+            z3::SatResult::Unsat => return Answer::Proved(steps(&solver).saturating_sub(before)),
+            z3::SatResult::Unknown => return Answer::Unknown,
+            z3::SatResult::Sat => match solver.get_model() {
+                Some(model) => model.to_string(),
+                None => return Answer::Unknown,
+            },
+        };
+        let values = |constant: &str| model_value(&model, constant).and_then(model_int);
+        match sums.consistent(&values, &added) {
+            Ok(()) => return Answer::Broken(model),
+            Err(None) if small => return Answer::Unknown,
+            Err(None) => small = true,
+            Err(Some(facts)) => added.extend(facts),
+        }
     }
-    // Z3 counts its steps for the whole context, so what one proof took
-    // is the count after its check less the count before it.
-    let before = steps(&solver);
-    match solver.check() {
-        z3::SatResult::Unsat => Answer::Proved(steps(&solver).saturating_sub(before)),
-        z3::SatResult::Unknown => Answer::Unknown,
-        z3::SatResult::Sat => match solver.get_model() {
-            Some(model) => Answer::Broken(model.to_string()),
-            None => Answer::Unknown,
-        },
+    Answer::Unknown
+}
+
+/// An integer of a model: `5` or `(- 5)`.
+fn model_int(value: &str) -> Option<i128> {
+    match value.strip_prefix("(- ").and_then(|v| v.strip_suffix(')')) {
+        Some(v) => v.trim().parse::<i128>().ok().map(|n| -n),
+        None => value.trim().parse().ok(),
     }
 }
 
@@ -2687,7 +2831,7 @@ fn prove_subject(program: &Program, subject: &Subject<'_>, out: &mut Vec<Diagnos
         let agrees = matches!(obligation.goal, Goal::Agrees { .. });
         let ensures = matches!(obligation.goal, Goal::Ensures { .. });
         let span = subject.sites[obligation.site];
-        match solve(&script) {
+        match solve_sums(&script, &unit.sums) {
             Answer::Proved(used) => {
                 if fragile(used) {
                     out.push(fragile_warning(subject.path, span, used, rule));
@@ -2883,7 +3027,7 @@ fn prove_step(program: &Program, owner: &Owner<'_>, step: &ProofStep, out: &mut 
             of: owner.name.to_string(),
         };
         let what = format!("the invariant `{name}` of `{}`", owner.name);
-        match solve(&unit.script(&assumed, &obligation)) {
+        match solve_sums(&unit.script(&assumed, &obligation), &unit.sums) {
             Answer::Proved(used) => {
                 if fragile(used) {
                     out.push(fragile_warning(&step.path, step.site, used, rule));
@@ -3004,7 +3148,7 @@ fn prove_entity_use(program: &Program, at: &EntityUse, out: &mut Vec<Diagnostic>
             of: at.constructor.clone(),
         };
         let what = format!("the rule `{}` of `{}`", rule.name, at.constructor);
-        match solve(&unit.script(&assumed, &obligation)) {
+        match solve_sums(&unit.script(&assumed, &obligation), &unit.sums) {
             Answer::Proved(used) => {
                 if fragile(used) {
                     out.push(fragile_warning(&at.path, at.site, used, found));

@@ -906,9 +906,17 @@ yet; one milestone each:
         the invariant holds of every entity after the action as
         `Entia.Run.execD` runs it (`entity_sound`, 0 sorry; the audit
         checks `pathFits` of every entity step).
-- [ ] V3 Sums, counts and hints: `sum`, `count`, lemma library proved in
-      Lean, `fact`, `lemma`, `by induction on`, `using`, `E0312`, `E0313`,
-      suggested lemmas in `help`.
+- [x] V3 Sums and counts (SPEC.md §7.46, 2026-12-13): a loop that only
+      adds to its `var`s is read exactly, so `sum`/`count` of `standard`
+      are proved through `append`, change by identity, `drop` and `for
+      each`, common factors included, with no hint; the facts are proved
+      once in Lean (`Entia/Core/Sums.lean`, `iterate_adds`), 0 sorry;
+      examples are re-checked against real sums. Not built (no case
+      needs them): `fact`, `lemma`, `by induction on`, `using`, `E0312`,
+      `E0313`. Left (§7.46.5): changes of an entity worked out of its own
+      data (`line.price := line.price * factor`, the VERIFICATION §3.3
+      example), list functions with lambdas in an action's `requires`
+      (`E0249`), sums of `Money`, bounds of sums of non-negative terms.
 - [ ] V4 Reachability of counterexamples: search a short real action
       sequence to the bad state; otherwise say it may be unreachable and
       suggest the missing invariant.

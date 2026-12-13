@@ -1,0 +1,11 @@
+constructor Box.create(boxId: Identity<Box>, weight: Int, label: String) {
+    requires {
+        positive: weight > 0
+    }
+
+    return Box {
+        boxId := boxId
+        weight := weight
+        label := label
+    }
+}

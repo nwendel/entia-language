@@ -890,7 +890,23 @@ entity's invariant may read the entities of a list with ordinary list
 functions (`lines |> all(lambda line => line.quantity < 100)`); the
 prover knows what `append`, `drop`, a change by identity and `for each`
 leave, and Lean proves those steps sound. **V2d built 2026-12-13**: Lean
-proves entity steps sound too (`entity_sound`). Next V3.
+proves entity steps sound too (`entity_sound`). **V3 built 2026-12-13**
+(SPEC §7.46; Niklas: go for V3, prefer a smarter prover over new
+syntax): sums and counts need no hints. The prover reads a loop that
+only adds to its `var`s exactly, so `sum` and `count` of `standard` stay
+plain Entia, and it works a sum out with facts proved once in Lean
+(`proofs/Entia/Core/Sums.lean`): factors come out, `append` / change by
+identity / `drop` / `for each` give the old sum plus or minus the item's
+term, the rest is a function `P` with `P(t) - P(t-1)` the term. An
+example of a broken sum is shown only when its sums are those of a real
+list. Claude's choice: `fact`, `lemma`, `by induction on`, `using`,
+`E0312`, `E0313` NOT built (no case needs one; if one does, the prover
+learning it comes first, per Niklas's standing rule). The worked example
+`raisePrices` (`line.price := line.price * factor`) waits for changes of
+an entity that work a value out of its data (§7.12.11, still `E0900`);
+its sum is proved as soon as it can be written (`reprice`, which sets a
+price from a parameter, is the same proof). Next: V4, or those entity
+changes.
 
 - `invariant` takes full expressions over the data of the aggregate or
   entity it sits in (`total = sum line in lines: line.price *

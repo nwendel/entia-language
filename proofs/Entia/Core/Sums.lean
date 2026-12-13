@@ -1,0 +1,341 @@
+import Entia.Core.Expr
+
+/-!
+# Sums over a range of numbers (SPEC.md §7.46, V3)
+
+The prover (`crates/entia_prove/src/sums.rs`) reads a loop whose rounds
+only add to `var`s declared before it exactly: after the loop each `var`
+is what it was plus the sum, over the loop's numbers, of what a round
+adds (`iterate_adds`). It then writes that sum as solver terms, by the
+facts below, each proved here once for every commutative ring (so for
+the integers and for the numbers the prover reads decimals as):
+
+- `sumRange_add`, `sumRange_mul`, `sumRange_neg`: what does not depend on
+  the number comes out of the sum;
+- `sumRange_const`: a sum of one number is that many times it;
+- `sumRange_point`: `[i = k]` keeps the one number `k`;
+- `sumRange_atMost`, `sumRange_atLeast`: `[i <= k]`, `[k <= i]` narrow
+  the range;
+- `sumRange_shift`: a sum that reads only `i + 1` is the sum over the
+  range moved by one;
+- `sumRange_steps`: for ANY function `P` with `P t - P (t - 1) = f t` for
+  every `t`, the sum from `lo` to `hi` is `P hi - P (lo - 1)`; and
+  `prefix_step`: such a `P` exists for every `f`. So the prover may
+  declare `P` as a function of its own, state that difference at the
+  numbers it uses, and write the sum with it: that assumes nothing.
+- `sumRange_indicator`: a sum of 0s and 1s is between 0 and the number
+  of numbers (for the integers).
+- `ite_split`, `ind_not`, `ind_and`, `ind_sq`: an `if` is `b + [c] * (a -
+  b)`, and how indicators of conditions combine; that is all the normal
+  form of the prover uses besides the ring laws.
+
+TRUSTED (SPEC.md §7.19.4, unchanged): that the prover's text says these
+facts, and the solver.
+-/
+
+namespace Entia.Sums
+open Lean.Grind
+
+variable {α : Type} [CommRing α]
+
+/-- The sum of `f i` for the `n` numbers `i` from `lo` on. -/
+def sumN (f : Int → α) (lo : Int) : Nat → α
+  | 0 => 0
+  | n + 1 => sumN f lo n + f (lo + n)
+
+/-- The sum of `f i` for `i` from `lo` to `hi`; 0 when `hi < lo`. -/
+def sumRange (f : Int → α) (lo hi : Int) : α := sumN f lo (hi - lo + 1).toNat
+
+theorem sumN_front (f : Int → α) (lo : Int) (n : Nat) :
+    sumN f lo (n + 1) = f lo + sumN f (lo + 1) n := by
+  induction n with
+  | zero => simp [sumN]; grind
+  | succ n ih =>
+    rw [sumN, ih, sumN]
+    have : lo + 1 + (n : Int) = lo + ((n + 1 : Nat) : Int) := by omega
+    rw [this]; grind
+
+theorem sumN_add (f g : Int → α) (lo : Int) (n : Nat) :
+    sumN (fun i => f i + g i) lo n = sumN f lo n + sumN g lo n := by
+  induction n with
+  | zero => simp [sumN]; grind
+  | succ n ih => simp only [sumN, ih]; grind
+
+theorem sumN_mul (c : α) (f : Int → α) (lo : Int) (n : Nat) :
+    sumN (fun i => c * f i) lo n = c * sumN f lo n := by
+  induction n with
+  | zero => simp [sumN]; grind
+  | succ n ih => simp only [sumN, ih]; grind
+
+theorem sumN_neg (f : Int → α) (lo : Int) (n : Nat) :
+    sumN (fun i => - f i) lo n = - sumN f lo n := by
+  induction n with
+  | zero => simp [sumN]; grind
+  | succ n ih => simp only [sumN, ih]; grind
+
+theorem sumN_congr (f g : Int → α) (lo : Int) (n : Nat)
+    (h : ∀ i, lo ≤ i → i < lo + n → f i = g i) : sumN f lo n = sumN g lo n := by
+  induction n with
+  | zero => rfl
+  | succ n ih =>
+    simp only [sumN]
+    rw [ih (fun i h1 h2 => h i h1 (by omega)), h (lo + n) (by omega) (by omega)]
+
+theorem sumN_const (c : α) (lo : Int) (n : Nat) :
+    sumN (fun _ => c) lo n = sumN (fun _ => 1) lo n * c := by
+  induction n with
+  | zero => simp [sumN]; grind
+  | succ n ih => simp only [sumN, ih]; grind
+
+theorem sumN_one (lo : Int) (n : Nat) : sumN (fun _ => (1 : Int)) lo n = n := by
+  induction n with
+  | zero => rfl
+  | succ n ih => simp only [sumN, ih]; omega
+
+/-- The sum over `n` numbers from `lo`, by any `P` whose steps are `f`. -/
+theorem sumN_steps (f : Int → α) (P : Int → α) (hP : ∀ t, P t - P (t - 1) = f t)
+    (lo : Int) (n : Nat) : sumN f lo n = P (lo + n - 1) - P (lo - 1) := by
+  induction n with
+  | zero => simp [sumN]; grind
+  | succ n ih =>
+    simp only [sumN, ih]
+    have h := hP (lo + n)
+    have e : lo + ((n + 1 : Nat) : Int) - 1 = lo + n := by omega
+    have e2 : lo + (n : Int) - 1 = lo + n - 1 := rfl
+    rw [e]; grind
+
+/-- The sum from `lo` to `hi`, by any `P` whose steps are `f` (SPEC.md
+§7.46.2): what the prover writes. -/
+theorem sumRange_steps (f : Int → α) (P : Int → α) (hP : ∀ t, P t - P (t - 1) = f t)
+    (lo hi : Int) : sumRange f lo hi = if lo ≤ hi then P hi - P (lo - 1) else 0 := by
+  unfold sumRange
+  split
+  · rw [sumN_steps f P hP]
+    have e : lo + ((hi - lo + 1).toNat : Int) - 1 = hi := by omega
+    rw [e]
+  · have e : (hi - lo + 1).toNat = 0 := by omega
+    rw [e]; rfl
+
+/-- A function whose steps are `f`: the sum from 1 to `t`, and below 1
+the sum taken away. -/
+def prefixSum (f : Int → α) (t : Int) : α :=
+  if 0 ≤ t then sumN f 1 t.toNat else - sumN f (t + 1) (-t).toNat
+
+/-- Such a `P` exists for every `f`. -/
+theorem prefix_step (f : Int → α) (t : Int) : prefixSum f t - prefixSum f (t - 1) = f t := by
+  unfold prefixSum
+  by_cases h : 1 ≤ t
+  · rw [if_pos (by omega), if_pos (by omega)]
+    obtain ⟨n, hn⟩ : ∃ n : Nat, t = (n : Int) + 1 := ⟨(t - 1).toNat, by omega⟩
+    subst hn
+    have e1 : ((n : Int) + 1).toNat = n + 1 := by omega
+    have e2 : ((n : Int) + 1 - 1).toNat = n := by omega
+    rw [e1, e2, sumN]
+    have e3 : (1 : Int) + n = n + 1 := by omega
+    rw [e3]; grind
+  · by_cases h0 : t = 0
+    · subst h0
+      rw [if_pos (by omega), if_neg (by omega)]
+      simp [sumN]
+      grind
+    · rw [if_neg (by omega), if_neg (by omega)]
+      obtain ⟨n, hn⟩ : ∃ n : Nat, t = -((n : Int) + 1) := ⟨(-t - 1).toNat, by omega⟩
+      subst hn
+      have e1 : (-(-((n : Int) + 1))).toNat = n + 1 := by omega
+      have e2 : (-(-((n : Int) + 1) - 1)).toNat = n + 2 := by omega
+      rw [e1, e2]
+      have e3 : -((n : Int) + 1) - 1 + 1 = -((n : Int) + 1) := by omega
+      rw [e3, sumN_front f (-((n : Int) + 1)) (n + 1)]
+      have e4 : -((n : Int) + 1) + 1 = -((n : Int) + 1) + 1 := rfl
+      grind
+
+theorem sumRange_add (f g : Int → α) (lo hi : Int) :
+    sumRange (fun i => f i + g i) lo hi = sumRange f lo hi + sumRange g lo hi :=
+  sumN_add f g lo _
+
+theorem sumRange_mul (c : α) (f : Int → α) (lo hi : Int) :
+    sumRange (fun i => c * f i) lo hi = c * sumRange f lo hi :=
+  sumN_mul c f lo _
+
+theorem sumRange_neg (f : Int → α) (lo hi : Int) :
+    sumRange (fun i => - f i) lo hi = - sumRange f lo hi :=
+  sumN_neg f lo _
+
+/-- A sum of one number is that many times it (`sumRange_count`). -/
+theorem sumRange_const (c : α) (lo hi : Int) :
+    sumRange (fun _ => c) lo hi = sumRange (fun _ => 1) lo hi * c :=
+  sumN_const c lo _
+
+theorem sumRange_count (lo hi : Int) :
+    sumRange (fun _ => (1 : Int)) lo hi = if lo ≤ hi then hi - lo + 1 else 0 := by
+  unfold sumRange; rw [sumN_one]; split <;> omega
+
+theorem sumN_point (g : Int → α) (k lo : Int) (n : Nat) :
+    sumN (fun i => if i = k then g i else 0) lo n
+      = if lo ≤ k ∧ k < lo + n then g k else 0 := by
+  induction n with
+  | zero => simp [sumN]; intro h1 h2; omega
+  | succ n ih =>
+    simp only [sumN, ih]
+    by_cases hk : k = lo + n
+    · subst hk
+      rw [if_neg (by omega), if_pos rfl, if_pos (by omega)]; grind
+    · rw [if_neg (Ne.symm hk)]
+      by_cases hin : lo ≤ k ∧ k < lo + n
+      · rw [if_pos hin, if_pos (by omega)]; grind
+      · rw [if_neg hin, if_neg (by omega)]; grind
+
+/-- `[i = k]` keeps the one number `k`. -/
+theorem sumRange_point (g : Int → α) (k lo hi : Int) :
+    sumRange (fun i => if i = k then g i else 0) lo hi
+      = if lo ≤ k ∧ k ≤ hi then g k else 0 := by
+  unfold sumRange
+  rw [sumN_point]
+  by_cases h : lo ≤ k ∧ k ≤ hi
+  · rw [if_pos (by omega), if_pos h]
+  · rw [if_neg (by omega), if_neg h]
+
+/-- `[i <= k]` narrows the range to end at `k`. -/
+theorem sumRange_atMost (f : Int → α) (k lo hi : Int) :
+    sumRange (fun i => if i ≤ k then f i else 0) lo hi
+      = sumRange f lo (if hi ≤ k then hi else k) := by
+  unfold sumRange
+  split
+  · exact sumN_congr _ _ lo _ (fun i _ h2 => by rw [if_pos (by omega)])
+  · rename_i hk
+    -- The numbers above `k` add nothing.
+    have split : ∀ m : Nat,
+        sumN (fun i => if i ≤ k then f i else 0) lo ((k - lo + 1).toNat + m)
+          = sumN f lo (k - lo + 1).toNat := by
+      intro m
+      induction m with
+      | zero =>
+        exact sumN_congr _ _ lo _ (fun i h1 h2 => by rw [if_pos (by omega)])
+      | succ m ih =>
+        rw [Nat.add_succ, sumN, ih, if_neg (by omega)]; grind
+    have e : (hi - lo + 1).toNat = (k - lo + 1).toNat + ((hi - lo + 1).toNat - (k - lo + 1).toNat) := by
+      omega
+    rw [e]; exact split _
+
+/-- `[k <= i]` narrows the range to start at `k`. -/
+theorem sumRange_atLeast (f : Int → α) (k lo hi : Int) :
+    sumRange (fun i => if k ≤ i then f i else 0) lo hi
+      = sumRange f (if lo ≥ k then lo else k) hi := by
+  unfold sumRange
+  split
+  · exact sumN_congr _ _ lo _ (fun i h1 _ => by rw [if_pos (by omega)])
+  · rename_i hk
+    -- The numbers below `k` add nothing; the rest is the sum from `k`.
+    have zero : ∀ m : Nat, m ≤ (k - lo).toNat →
+        sumN (fun i => if k ≤ i then f i else 0) lo m = 0 := by
+      intro m hm
+      induction m with
+      | zero => rfl
+      | succ m ih => rw [sumN, ih (by omega), if_neg (by omega)]; grind
+    have shift : ∀ (g : Int → α) (a : Int) (m n : Nat),
+        sumN g a (m + n) = sumN g a m + sumN g (a + m) n := by
+      intro g a m n
+      induction n with
+      | zero => simp [sumN]; grind
+      | succ n ih =>
+        rw [Nat.add_succ, sumN, ih, sumN]
+        have : a + ((m + n : Nat) : Int) = a + (m : Int) + n := by omega
+        rw [this]; grind
+    by_cases hr : (hi - lo + 1).toNat ≤ (k - lo).toNat
+    · rw [zero _ hr]
+      have : (hi - k + 1).toNat = 0 := by omega
+      rw [this]; rfl
+    · have e : (hi - lo + 1).toNat = (k - lo).toNat + (hi - k + 1).toNat := by omega
+      rw [e, shift, zero _ (Nat.le_refl _)]
+      have e2 : lo + ((k - lo).toNat : Int) = k := by omega
+      rw [e2]
+      have := sumN_congr (fun i => if k ≤ i then f i else 0) f k (hi - k + 1).toNat
+        (fun i h1 _ => by simp only; rw [if_pos h1])
+      rw [this]; grind
+
+/-- A sum that reads only `i + 1` is the sum over the range moved by one. -/
+theorem sumRange_shift (f : Int → α) (lo hi : Int) :
+    sumRange (fun i => f (i + 1)) lo hi = sumRange f (lo + 1) (hi + 1) := by
+  unfold sumRange
+  have e : hi + 1 - (lo + 1) + 1 = hi - lo + 1 := by omega
+  rw [e]
+  generalize (hi - lo + 1).toNat = n
+  induction n with
+  | zero => rfl
+  | succ n ih =>
+    simp only [sumN, ih]
+    have : lo + (n : Int) + 1 = lo + 1 + n := by omega
+    rw [this]
+
+/-! ## The normal form: `if` and indicators -/
+
+/-- `[c]`: 1 where `c` holds, 0 elsewhere. -/
+def ind (c : Prop) [Decidable c] : α := if c then 1 else 0
+
+theorem ite_split (c : Prop) [Decidable c] (a b : α) :
+    (if c then a else b) = b + ind c * (a - b) := by
+  unfold ind; split <;> grind
+
+theorem ind_not (c : Prop) [Decidable c] : (ind (¬c) : α) = 1 - ind c := by
+  unfold ind; by_cases h : c <;> simp [h] <;> grind
+
+theorem ind_and (a b : Prop) [Decidable a] [Decidable b] :
+    (ind (a ∧ b) : α) = ind a * ind b := by
+  unfold ind; by_cases ha : a <;> by_cases hb : b <;> simp [ha, hb] <;> grind
+
+theorem ind_sq (c : Prop) [Decidable c] : (ind c : α) * ind c = ind c := by
+  unfold ind; split <;> grind
+
+/-- A sum of 0s and 1s is between 0 and the number of numbers. -/
+theorem sumRange_indicator (f : Int → Int) (h : ∀ i, f i = 0 ∨ f i = 1) (lo hi : Int) :
+    0 ≤ sumRange f lo hi ∧ sumRange f lo hi ≤ (if lo ≤ hi then hi - lo + 1 else 0) := by
+  unfold sumRange
+  have : ∀ n : Nat, 0 ≤ sumN f lo n ∧ sumN f lo n ≤ n := by
+    intro n
+    induction n with
+    | zero => simp [sumN]
+    | succ n ih => simp only [sumN]; have := h (lo + n); omega
+  have := this (hi - lo + 1).toNat
+  split <;> omega
+
+end Entia.Sums
+
+/-! ## The loop that adds (SPEC.md §7.46.1) -/
+
+namespace Entia.Run
+open Entia.Sums
+
+/-- A loop whose every round adds `d i` to the `Int` in slot `s` (and
+keeps whatever else `Keep` says) leaves in that slot what was there plus
+the sum of `d` over its rounds: `n` rounds from `i`, as `iterate` runs
+them, for every way of running a round the hypothesis describes. This is
+how the prover reads such a loop. -/
+theorem iterate_adds (round : List Value → Int → Except Failure Flow) (s : Nat)
+    (d : Int → Int) (Keep : List Value → Prop)
+    (hround : ∀ lets i a lets', Keep lets → lets[s]? = some (.int a) →
+      round lets i = .ok (.next lets') → Keep lets' ∧ lets'[s]? = some (.int (a + d i))) :
+    ∀ (n : Nat) (i a : Int) (lets lets' : List Value), Keep lets → lets[s]? = some (.int a) →
+      iterate round n i lets = .ok (.next lets') →
+      lets'[s]? = some (.int (a + sumN d i n)) := by
+  intro n
+  induction n with
+  | zero =>
+    intro i a lets lets' _ ha h
+    simp [iterate] at h
+    subst h; simp [sumN, ha]
+  | succ n ih =>
+    intro i a lets lets' hk ha h
+    simp only [iterate, bind, Except.bind] at h
+    cases hr : round lets i with
+    | error e => rw [hr] at h; cases h
+    | ok flow =>
+      rw [hr] at h
+      cases flow with
+      | returned v => cases h
+      | next mid =>
+        obtain ⟨hk', hm⟩ := hround lets i a mid hk ha hr
+        have := ih (i + 1) (a + d i) mid lets' hk' hm h
+        rw [this, sumN_front]
+        congr 2; grind
+
+end Entia.Run

@@ -1,0 +1,17 @@
+aggregate Order {
+    identity key: String
+    units: Int
+    worth: Int
+    bigLines: Int
+    lines: List<OrderLine>
+
+    status: OrderStatus
+
+    invariants {
+        unitsMatch: units = lines |> sum(lambda line => line.quantity)
+        worthMatch: worth = lines |> sum(lambda line => line.price * line.quantity)
+        bigCount: bigLines = lines |> count(lambda line => line.quantity > 10)
+        fewBig: lines |> count(lambda line => line.quantity > 10) <= 3
+        light: lines |> sum(lambda line => line.quantity) <= 100
+    }
+}

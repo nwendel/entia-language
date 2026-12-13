@@ -1,0 +1,45 @@
+{
+  "milestone": "V3",
+  "spec": [
+    "7.46.1",
+    "7.46.2",
+    "7.46.3"
+  ],
+  "description": "Invariants that add up or count the entities of an owned list with the standard library's `sum` and `count` are proved for every change of the list, with no hint: `addLine` (`append`, with `if` on data), `reprice` (`for each` sets every price, and `worth := price * units`: the common factor comes out of the sum), `removeBox` (a removal: the sum of positive weights and the count only shrink), `relabel` (a change by identity of a field that is not added up). The loops of `sum` and `count` only add to their `var`, so the proofs read them exactly (\u00a77.46.1). Nothing is checked when the program runs.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "everyday",
+      "trace": false,
+      "output": {
+        "command": "everyday",
+        "result": "ok",
+        "aggregates": [
+          {
+            "aggregate": "Order",
+            "key": "o1",
+            "units": 14,
+            "worth": 42,
+            "bigLines": 1,
+            "lines": [
+              {
+                "lineId": "L1",
+                "quantity": 2,
+                "price": 3
+              },
+              {
+                "lineId": "L2",
+                "quantity": 12,
+                "price": 3
+              }
+            ],
+            "status": {
+              "state": "Shipped"
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

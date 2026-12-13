@@ -1,0 +1,9 @@
+entity OrderLine {
+    identity lineId: String
+    quantity: Int
+    price: Int
+
+    invariants {
+        positiveQuantity: quantity > 0
+    }
+}

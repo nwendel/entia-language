@@ -1,0 +1,10 @@
+{
+  "milestone": "V3",
+  "spec": [
+    "7.46.1",
+    "7.46.2"
+  ],
+  "description": "A loop that only adds to a `var` declared before it is read exactly, in a function of the program as in `sum` and `count` of the standard library: `countBig` promises the same count as `count` with the same test, and no more than the list's count (a count of 0s and 1s); `scaled` promises that a factor comes out of a sum of decimals.",
+  "verdict": "accepted",
+  "diagnostics": []
+}

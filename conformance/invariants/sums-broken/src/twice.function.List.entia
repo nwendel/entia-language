@@ -1,0 +1,7 @@
+function twice(items: List<Int>): Int {
+    ensures {
+        doubled: result = 2 * (items |> sum(lambda item => item)) + count(items)
+    }
+
+    return items |> sum(lambda item => item + item)
+}

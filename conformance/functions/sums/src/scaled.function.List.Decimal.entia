@@ -1,0 +1,7 @@
+function scaled(prices: List<Decimal>, factor: Decimal): Decimal {
+    ensures {
+        same: result = factor * (prices |> sum(lambda price => price))
+    }
+
+    return prices |> sum(lambda price => price * factor)
+}

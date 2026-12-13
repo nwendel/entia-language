@@ -1,0 +1,9 @@
+aggregate Order {
+    identity key: String
+    units: Int
+    lines: List<OrderLine>
+
+    invariants {
+        unitsMatch: units = lines |> sum(lambda line => line.quantity)
+    }
+}

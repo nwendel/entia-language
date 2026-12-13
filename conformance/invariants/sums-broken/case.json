@@ -1,0 +1,21 @@
+{
+  "milestone": "V3",
+  "spec": [
+    "7.46.1",
+    "7.46.4"
+  ],
+  "description": "A sum that can be false is an error with an example (E0310), at the action or the promise: `addLine` adds the price to `units`, which counts quantities; `twice` promises one too many. An example is given only when its sums are those of a real list (§7.46.4); the list is shown by its count.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "Order.addLine.action.entia",
+      "line": 1
+    },
+    {
+      "code": "E0310",
+      "file": "twice.function.List.entia",
+      "line": 3
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+function countBig(items: List<Int>): Int {
+    ensures {
+        same: result = items |> count(lambda item => item > 10)
+        atMost: result <= count(items)
+    }
+
+    var found := 0
+    for each position in 1 to count(items) {
+        if items |> at(position) > 10 {
+            found := found + 1
+        }
+    }
+    return found
+}

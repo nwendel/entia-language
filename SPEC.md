@@ -38,7 +38,7 @@ limits of type parameters, `Ordered`, and functions that share a name
 (§7.24), **B1** deployables: what `entia build` produces and where it
 starts (§13), **Y1** `ensures`: what a function promises of its result,
 with loops that search and the items of lists read exactly by the proofs
-(§7.43).
+(§7.43), **V3** sums and counts read exactly by the proofs (§7.46).
 
 Naming (Niklas, 2026-11-30): an **aggregate** is the unit that is loaded,
 saved and checked as a whole; it has its own file, its actions and its
@@ -2281,7 +2281,8 @@ round** that did not return, given that it was true after the round
 before (with the loop's name one lower). After the loop, when `first <=
 last`, every invariant is known with the loop's name being `last`, and
 the `var`s the body assigns are otherwise unknown valid values; when
-`first > last` they are what they were. Invariants are not evaluated when
+`first > last` they are what they were (but for a loop that only adds to
+them, which is read exactly: §7.46.1). Invariants are not evaluated when
 the program runs.
 
 A loop with a `return` in its body may return some valid value of the
@@ -5485,6 +5486,109 @@ makes the step again and proves that it says what the executor does
 (`sim_R` in `Entia/Core/VerifyAction.lean`, part of `action_sound`): the
 proof of a data invariant of an aggregate holds for owned lists as for
 its own fields, with nothing more trusted than in §7.44.7.
+
+7.46 **Sums and counts in the proofs (V3, 2026-12-13).** Niklas,
+2026-12-13: go for V3, and "making the prover better ... always wins over
+complicating the language". Nothing new is written: `sum` and `count` of
+the standard library (§7.41) stay plain Entia, and the proofs read the
+loop in them exactly, as they read any loop of its kind. So an invariant,
+a `requires` or an `ensures` that adds up or counts the items of a list
+is proved through every change of the list, with no hint.
+
+```entia
+aggregate Order {
+    identity key: String
+    units: Int
+    worth: Int
+    lines: List<OrderLine>
+
+    invariants {
+        unitsMatch: units = lines |> sum(lambda line => line.quantity)
+        worthMatch: worth = lines |> sum(lambda line => line.price * line.quantity)
+    }
+}
+
+action Order.reprice(price: Int) {
+    for each line in lines {
+        line.price := price
+    }
+    worth := price * units
+}
+```
+
+`reprice` is proved: after it, the sum of `price * line.quantity` is
+`price` times the sum of the quantities, which is `units`.
+
+7.46.1 **A loop that adds.** A `for each name in first to last` loop
+whose body changes the `var`s declared before it only by adding to them
+(`total := total + e` or `total - e`, also inside an `if`, so `found :=
+found + 1` in `if test(item) { }`), where no `e` and no condition reads
+one of them, and
+that does not `return`, is read exactly (in addition to §7.19.7): after
+the loop each such `var` is what it was plus the sum, over the numbers
+from `first` to `last`, of what one round adds; when `first > last` that
+sum is 0. It is general and knows no function by its name; it reads `Int`
+and `Decimal` `var`s. Where a round needs a value about which nothing is
+known, or it is inside another reading "for every position" (§7.43.5),
+the loop is read as in §7.19.7.
+
+7.46.2 **What the proofs know of a sum.** A sum is worked out over what
+one round adds, as a term in the round's number, by the facts of
+`proofs/Entia/Core/Sums.lean`, each proved there once:
+
+- what does not depend on the number comes out of the sum, and a sum of
+  sums is split (`sumRange_add`, `sumRange_mul`, `sumRange_neg`): so a
+  common factor such as `price` above;
+- an `if` on the number `k` alone keeps round `k` (`sumRange_point`); a
+  test `number < k` and the like narrows the range (`sumRange_atMost`,
+  `sumRange_atLeast`); a term that reads only the number plus 1 is the
+  sum over the range moved by one (`sumRange_shift`);
+- what is left is written with a function `P` for it, whose steps are
+  that term (`P(t) - P(t - 1)`, stated at the numbers used; such a `P`
+  always exists: `prefix_step`, and the sum is `P(last) - P(first - 1)`:
+  `sumRange_steps`); one sum over the same term is the same `P`
+  wherever it is read;
+- a count is between 0 and the number of rounds (`sumRange_indicator`).
+
+The items of a list are read as in §7.43.5 and §7.45.9, so what a change
+of an owned list leaves comes out as these facts: `append` adds the new
+item's term, a change by identity takes the old item's term away and
+adds the new one's, `drop` takes the removed item's term away, and `for
+each` gives the sum of the changed items. **[Lean: the facts above are
+proved for every commutative ring (the integers, and the numbers the
+proofs read decimals as), the count bound for the integers, and
+`Entia.Run.iterate_adds` proves that the executor's loop leaves the sum
+in the `var`; that the prover writes these facts is trusted, §7.19.4.]**
+
+7.46.3 **What is proved with them.** Everything of §7.44 and §7.45 that
+reads a sum or a count of an owned list, and every `requires` and
+`ensures` of a function. `units = lines |> sum(...)` with `units := units
++ line.quantity` after `lines.append(line)`; `lines |> count(lambda line
+=> line.quantity > 10) <= 3` after a change by identity that sets a
+quantity of at most 10; `boxes |> sum(lambda box => box.weight) <= 100`
+after a `drop`, since every box keeps `positive: weight > 0`.
+
+7.46.4 **Examples.** An obligation about a sum that can be false is
+`E0310`, with an example, only when the example's sums are those of a
+real list: the proofs write out every sum the example uses between the
+numbers it uses (at most 64 items apart) and ask again, up to four
+times, with small numbers where they were far apart; when no such
+example is found the obligation is `E0311`. A list in an example is shown
+by its count (§7.43.8).
+
+```
+error[E0310] the invariant `unitsMatch` of `Order` does not hold after `Order.addLine` when units = 0, count(lines) = 6, line.quantity = 0, line.price = 1
+```
+
+7.46.5 **Not yet.** A change of an entity that works a value out of the
+entity's own data (`line.price := line.price * factor`, §7.12.11), so the
+worked example of docs/VERIFICATION.md §3.3 cannot be written yet; the
+list functions with a lambda in an action's `requires` (`E0249` there);
+sums of `var`s of other types (`Money` with its own `+`); sums inside
+another reading "for every position"; a sum that is not at least 0
+because its terms are (only counts are bounded). The hints of
+docs/VERIFICATION.md §4 (`fact`, `lemma`, `using`) are not built: no case
+needs one yet.
 
 ## 8. Formatting
 
