@@ -1,0 +1,26 @@
+{
+  "milestone": "V4",
+  "spec": [
+    "7.47.1"
+  ],
+  "description": "An entity given to a call is one a constructor makes: `OrderLine.create` sets `quantity` and `reserved` from one parameter, so they are equal in every line a command can add, and no run gets to the example of `addLine` (a line with more reserved than its quantity). The example can still be false (nothing says it cannot), so it is E0310, with no run.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "W0301",
+      "file": "LineStatus.state.entia",
+      "line": 4
+    },
+    {
+      "code": "E0310",
+      "file": "Order.addLine.action.entia",
+      "line": 1,
+      "calls": []
+    },
+    {
+      "code": "W0301",
+      "file": "OrderStatus.state.entia",
+      "line": 4
+    }
+  ]
+}

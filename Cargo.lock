@@ -369,6 +369,8 @@ version = "0.0.0"
 dependencies = [
  "entia_check",
  "entia_diagnostics",
+ "serde",
+ "serde_json",
  "z3",
 ]
 

@@ -919,17 +919,17 @@ yet; one milestone each:
       (`E0249`), sums of `Money`, bounds of sums of non-negative terms.
 - [x] V4 Reachability of counterexamples (SPEC.md §7.47, 2026-12-13): a
       short real run (a constructor and up to three actions before the
-      action, at most 256 tried) to the bad state, shown as command lines
+      action, every such run looked at in one formula per length) to the
+      bad state, shown as command lines
       (`E0310`, `calls`) and re-run by the Lean executor in the tests
       (`crates/entia_cli/tests/reach_rerun.rs`); otherwise the helper
       invariants of simple forms that every constructor and action keep
       and with which the action is proved are named (`E0311`,
       `suggested`); otherwise `E0310` says no short run was found. Left:
-      runs longer than five calls (a search that picks the action at
-      each place in one formula would go deeper), examples of entity
-      steps, helper invariants of other forms (over lists, sums,
-      options), arguments without a literal (lists, values with
-      fields, entities no constructor makes) shown by their parts.
+      runs longer than five calls, examples of entity steps, helper
+      invariants of other forms (over lists, sums, options, fields the
+      invariant does not read), runs that give entities inside lists or
+      values (not shown: nothing says a constructor made them).
 - [ ] V5 (optional) cvc5 proof certificates checked in Lean for production
       builds, so Z3 leaves the trusted base.
 

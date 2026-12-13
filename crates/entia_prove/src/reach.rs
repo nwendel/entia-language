@@ -7,8 +7,10 @@
 //! - `search` looks for a real run: a constructor, then up to `MIDDLE`
 //!   change actions, then the action, each with arguments of its types
 //!   that keep its rules, every invariant holding until the action breaks
-//!   one. The steps are read one after the other in one formula, so the
-//!   run is found by the same reading as the proofs.
+//!   one. The steps are read one after the other, in one formula per
+//!   length that picks the constructor and the action at each place, so
+//!   every run of up to `MIDDLE + 2` calls is looked at, by the same
+//!   reading as the proofs.
 //! - `helper` looks for what rules the example out when there is no such
 //!   run: invariants of simple forms (a field against a number or another
 //!   field, a `Bool` field, each alone or under `d is S implies`) that
@@ -27,8 +29,6 @@ use entia_diagnostics::Call;
 
 /// Change actions before the one an example is about.
 pub(super) const MIDDLE: usize = 3;
-/// The most runs tried for one example.
-const RUNS: usize = 256;
 /// Numbers in a run are first looked for from 0 to this, so that what is
 /// shown reads well and a command can write it (it has no literal below
 /// 0).
@@ -197,7 +197,12 @@ impl<'p> Unit<'p> {
     /// entity can make (SPEC.md §7.47.1): in the states the constructor
     /// starts in, with fields that keep its `requires`. Without the
     /// constructors in the run form, in states marked `start`.
-    fn entity_made(&mut self, sym: &Sym, made: &mut Vec<Made>) -> Option<String> {
+    fn entity_made(
+        &mut self,
+        sym: &Sym,
+        made: &mut Vec<Made>,
+        unmade: &mut bool,
+    ) -> Option<String> {
         let Sym::Entity {
             entity,
             fields,
@@ -219,19 +224,30 @@ impl<'p> Unit<'p> {
             let mut fits = true;
             let mut guards_extra = Vec::new();
             for (k, value) in create.fields.iter().enumerate() {
-                match value {
+                let given = match value {
                     Val::Param(p) if *p < params.len() && k < fields.len() => {
-                        params[*p] = Some(fields[k].clone())
+                        Some((*p, fields[k].clone()))
                     }
                     // An option field set from a parameter of its inner type.
                     Val::Some(p) if *p < params.len() && k < fields.len() => match &fields[k] {
                         Sym::Option { some, value } => {
                             guards_extra.push(some.clone());
-                            params[*p] = Some((**value).clone());
+                            Some((*p, (**value).clone()))
                         }
-                        _ => fits = false,
+                        _ => None,
                     },
-                    _ => fits = false,
+                    _ => None,
+                };
+                match given {
+                    // A parameter that sets two fields makes them equal.
+                    Some((p, field)) => match &params[p] {
+                        Some(earlier) => {
+                            let same = self.equal(&earlier.clone(), &field);
+                            guards_extra.push(same);
+                        }
+                        None => params[p] = Some(field),
+                    },
+                    None => fits = false,
                 }
             }
             if !fits {
@@ -280,6 +296,8 @@ impl<'p> Unit<'p> {
             ways.push(format!("(and (= {flag} {way}) {flag})"));
         }
         if ways.is_empty() {
+            // No command can make this entity: a run with it is not real.
+            *unmade = true;
             let parts: Vec<String> = decl
                 .starts
                 .iter()
@@ -363,164 +381,205 @@ pub(super) struct Run {
     pub example: Vec<ExampleValue>,
 }
 
+/// What the search for a run gives.
+pub(super) enum Search {
+    Run(Run),
+    /// No run was shown. `complete`: there is none of up to `MIDDLE + 2`
+    /// calls that keeps the invariants until its last call.
+    None {
+        complete: bool,
+    },
+}
+
+/// Whether a value of type `ty` given to a call can be written by a
+/// command: an entity only as itself, made by a constructor (checked
+/// where it is made); none inside a list, an option or a value.
+fn plain(program: &Program, ty: &Ty, depth: usize) -> bool {
+    match ty {
+        Ty::EntityRef(_) => false,
+        Ty::List(inner) | Ty::Option(inner) => plain(program, inner, depth + 1),
+        Ty::Refined { base, .. } | Ty::Identity { base, .. } => plain(program, base, depth),
+        Ty::ValueRef(name) if depth < 8 => program
+            .values
+            .iter()
+            .position(|v| &v.name == name)
+            .is_none_or(|v| {
+                program.value_fields[v]
+                    .iter()
+                    .all(|t| plain(program, t, depth + 1))
+            }),
+        Ty::ValueRef(_) => false,
+        _ => true,
+    }
+}
+
 /// Looks for a run that ends with `target` breaking the invariant of
-/// `goal`, the shortest first.
+/// `goal`, the shortest first: for each length, one formula that picks
+/// the constructor and the action at each place, so that every run of
+/// that length is looked at.
 pub(super) fn search(
     program: &Program,
     aggregate: &Aggregate,
     target: &ProofStep,
     goal: &RuleAt,
-) -> Option<Run> {
-    if has_unknown(target) {
-        return None;
-    }
+) -> Search {
     let creates: Vec<&ProofStep> = aggregate.steps.iter().filter(|s| s.create).collect();
-    let actions: Vec<&ProofStep> = aggregate
-        .steps
-        .iter()
-        .filter(|s| !s.create && !has_unknown(s))
-        .collect();
-    let mut tried = 0;
+    let actions: Vec<&ProofStep> = aggregate.steps.iter().filter(|s| !s.create).collect();
+    let mut complete = true;
+    if creates.is_empty() {
+        return Search::None { complete };
+    }
     for length in 0..=MIDDLE {
-        let mut sequence = vec![0usize; length];
-        loop {
-            for create in &creates {
-                tried += 1;
-                if tried > RUNS {
-                    return None;
-                }
-                let middle: Vec<&ProofStep> = sequence.iter().map(|&k| actions[k]).collect();
-                if let Some(run) = try_run(program, aggregate, create, &middle, target, goal) {
-                    return Some(run);
-                }
-            }
-            // The next sequence of this length.
-            let mut k = 0;
-            loop {
-                if k == length {
-                    break;
-                }
-                sequence[k] += 1;
-                if sequence[k] < actions.len() {
-                    break;
-                }
-                sequence[k] = 0;
-                k += 1;
-            }
-            if k == length {
-                break;
-            }
-        }
-        if actions.is_empty() {
+        if length > 0 && actions.is_empty() {
             break;
         }
+        // Numbers from 0 to SMALL first; then any.
+        for small in [true, false] {
+            let script = run_script(
+                program, aggregate, &creates, &actions, length, target, goal, small,
+            );
+            match solve_sums(&script.text, &script.unit.sums) {
+                Answer::Broken(model) => {
+                    if let Some(run) = finish(script, aggregate, model) {
+                        return Search::Run(run);
+                    }
+                    // A model that is not a run says nothing either way.
+                    complete = false;
+                    break;
+                }
+                Answer::Proved(_) if small => {}
+                Answer::Proved(_) => {}
+                Answer::Unknown => {
+                    complete = false;
+                    break;
+                }
+            }
+        }
     }
-    None
+    Search::None { complete }
 }
 
-/// One run: `create`, then `middle`, then `target`. Its numbers are kept
-/// small when that still breaks the invariant.
-fn try_run(
-    program: &Program,
-    aggregate: &Aggregate,
-    create: &ProofStep,
-    middle: &[&ProofStep],
-    target: &ProofStep,
-    goal: &RuleAt,
-) -> Option<Run> {
-    let small = run_script(program, aggregate, create, middle, target, goal, true);
-    let script = match solve_sums(&small.0, &small.1.sums) {
-        Answer::Broken(model) => return finish(small, aggregate, model, create, middle, target),
-        _ => run_script(program, aggregate, create, middle, target, goal, false),
-    };
-    match solve_sums(&script.0, &script.1.sums) {
-        Answer::Broken(model) => finish(script, aggregate, model, create, middle, target),
-        _ => None,
-    }
+/// One place of a run: the steps that may be called there, each read
+/// after the aggregate before it.
+struct Place<'p> {
+    /// The constant that says which step is called; none for one step.
+    pick: Option<String>,
+    steps: Vec<&'p ProofStep>,
+    /// Per step: its parameters, and whether it is read exactly.
+    params: Vec<Vec<Sym>>,
+    real: Vec<bool>,
 }
 
-type Script<'p> = (String, Unit<'p>, Vec<Vec<Sym>>, bool, Vec<Made>);
-
-fn finish(
-    (_, unit, args, real, made): Script<'_>,
-    aggregate: &Aggregate,
-    model: String,
-    create: &ProofStep,
-    middle: &[&ProofStep],
-    target: &ProofStep,
-) -> Option<Run> {
-    if !real {
-        return None;
-    }
-    let steps: Vec<&ProofStep> = std::iter::once(create)
-        .chain(middle.iter().copied())
-        .chain(std::iter::once(target))
-        .collect();
-    let calls: Vec<Call> = steps
-        .iter()
-        .zip(&args)
-        .map(|(step, args)| unit.call_of(&aggregate.name, step, args, &made, &model))
-        .collect();
-    // A text the run makes up is shown by its number; where the proofs
-    // read what is in a text, that is not the text the model means.
-    let reads_texts = unit.uses_length || unit.uses_trim || unit.uses_to_int;
-    let made_up = calls.iter().flat_map(|c: &Call| &c.arguments).any(|a| {
-        a.value.starts_with("\"text ") && !unit.texts.contains_key(&a.value[1..a.value.len() - 1])
-    });
-    if reads_texts && made_up {
-        return None;
-    }
-    let example = unit.example(&model);
-    Some(Run { calls, example })
+/// The formula of the runs of `length` actions between a constructor and
+/// `target`.
+struct RunScript<'p> {
+    text: String,
+    unit: Unit<'p>,
+    places: Vec<Place<'p>>,
+    made: Vec<Made>,
 }
 
-/// The script of one run, the unit it was read in, the arguments of the
-/// calls before the action, whether a model of it is a real run, and
-/// the names of the action's own parameters.
+#[allow(clippy::too_many_arguments)]
 fn run_script<'p>(
     program: &'p Program,
     aggregate: &'p Aggregate,
-    create: &'p ProofStep,
-    middle: &[&'p ProofStep],
+    creates: &[&'p ProofStep],
+    actions: &[&'p ProofStep],
+    length: usize,
     target: &'p ProofStep,
     goal: &RuleAt,
     small: bool,
-) -> Script<'p> {
+) -> RunScript<'p> {
     let mut unit = Unit::new(program, &[]);
     let mut assumed = Vec::new();
-    let mut args = Vec::new();
     let mut made = Vec::new();
+    let mut places = Vec::new();
     let mut state: Option<State> = None;
-    for (k, step) in std::iter::once(create)
-        .chain(middle.iter().copied())
-        .enumerate()
-    {
-        let prefix = format!("#{} ", k + 1);
-        let read = unit.read_step(
-            aggregate,
-            step,
-            state.as_ref(),
-            &|n| format!("{prefix}{n}"),
-            false,
-            &mut assumed,
-        );
-        assumed.push(read.ok.clone());
-        for param in &read.env.params {
-            if let Some(made) = unit.entity_made(param, &mut made) {
-                assumed.push(made);
+    for k in 0..=length {
+        let steps: Vec<&'p ProofStep> = match k {
+            0 => creates.to_vec(),
+            _ => actions.to_vec(),
+        };
+        let pick = (steps.len() > 1).then(|| {
+            let pick = unit.constant(&format!("pick {k}"), "Int", None);
+            assumed.push(format!("(and (<= 0 {pick}) (< {pick} {}))", steps.len()));
+            pick
+        });
+        let mut place = Place {
+            pick: pick.clone(),
+            steps: steps.clone(),
+            params: Vec::new(),
+            real: Vec::new(),
+        };
+        let mut after: Option<State> = None;
+        for (j, step) in steps.iter().enumerate().rev() {
+            let chosen = match &pick {
+                Some(pick) => format!("(= {pick} {j})"),
+                None => "true".to_string(),
+            };
+            let outer = unit.approximate;
+            unit.approximate = false;
+            unit.guards.push(chosen.clone());
+            let prefix = format!("#{}.{j} ", k + 1);
+            let mut facts = Vec::new();
+            let read = unit.read_step(
+                aggregate,
+                step,
+                state.as_ref(),
+                &|n| format!("{prefix}{n}"),
+                false,
+                &mut facts,
+            );
+            facts.push(read.ok.clone());
+            let mut real = !has_unknown(step);
+            for (i, (param, ty)) in read.env.params.iter().zip(&step.refined).enumerate() {
+                if !matches!(role(step, i), Role::Argument) {
+                    continue;
+                }
+                let mut unmade = false;
+                match unit.entity_made(param, &mut made, &mut unmade) {
+                    Some(term) => facts.push(term),
+                    None => real &= plain(program, ty, 0),
+                }
+                real &= !unmade;
             }
+            unit.guards.pop();
+            real &= !unit.approximate;
+            unit.approximate = outer;
+            assumed.push(format!("(=> {chosen} (and true {}))", facts.join(" ")));
+            place.params.insert(0, read.env.params.clone());
+            place.real.insert(0, real);
+            after = Some(match after {
+                None => read.after,
+                Some(later) => State {
+                    fields: read
+                        .after
+                        .fields
+                        .into_iter()
+                        .zip(later.fields)
+                        .map(|(a, b)| unit.choose(&chosen, a, b))
+                        .collect(),
+                    tags: read
+                        .after
+                        .tags
+                        .iter()
+                        .zip(&later.tags)
+                        .map(|(a, b)| format!("(ite {chosen} {a} {b})"))
+                        .collect(),
+                },
+            });
         }
-        args.push(read.env.params.clone());
+        let after = after.expect("a step at every place");
         // Every invariant holds until the action breaks one. What these
-        // facts leave unknown only narrows the runs looked at: the calls
-        // and what the action breaks are read exactly or not shown.
+        // facts leave unknown only narrows the runs looked at.
         let approximate = unit.approximate;
         for rule in 0..aggregate.rules.len() {
-            let term = unit.rule_on(&aggregate.rules, rule, &read.after);
+            let term = unit.rule_on(&aggregate.rules, rule, &after);
             assumed.push(term);
         }
         unit.approximate = approximate;
-        state = Some(read.after);
+        places.push(place);
+        state = Some(after);
     }
     let state = state.expect("a constructor");
     // The aggregate before the action, shown as the example of §7.44.4.
@@ -536,6 +595,8 @@ fn run_script<'p>(
         let shown = target.shown[*param].clone();
         unit.probe(&Sym::Int(state.tags[d].clone()), &shown, &mut assumed);
     }
+    let outer = unit.approximate;
+    unit.approximate = false;
     let read = unit.read_step(
         aggregate,
         target,
@@ -544,14 +605,27 @@ fn run_script<'p>(
         true,
         &mut assumed,
     );
-    for param in &read.env.params {
-        if let Some(made) = unit.entity_made(param, &mut made) {
-            assumed.push(made);
+    let mut real = !has_unknown(target);
+    for (i, (param, ty)) in read.env.params.iter().zip(&target.refined).enumerate() {
+        if !matches!(role(target, i), Role::Argument) {
+            continue;
         }
+        let mut unmade = false;
+        match unit.entity_made(param, &mut made, &mut unmade) {
+            Some(term) => assumed.push(term),
+            None => real &= plain(program, ty, 0),
+        }
+        real &= !unmade;
     }
-    args.push(read.env.params.clone());
     let term = unit.rule_at(&read.env, &aggregate.rules, goal);
-    let real = !unit.approximate && !term.contains("#unknown");
+    real &= !unit.approximate && !term.contains("#unknown");
+    unit.approximate = outer;
+    places.push(Place {
+        pick: None,
+        steps: vec![target],
+        params: vec![read.env.params.clone()],
+        real: vec![real],
+    });
     if small {
         for (constant, sort) in unit.consts.clone() {
             if sort == "Int" || sort == "Real" {
@@ -573,10 +647,54 @@ fn run_script<'p>(
         },
         path: Vec::new(),
         term: format!("(=> {} {term})", read.ok),
-        approximate: !real,
+        approximate: false,
     };
-    let script = unit.script(&assumed, &obligation);
-    (script, unit, args, real, made)
+    let text = unit.script(&assumed, &obligation);
+    RunScript {
+        text,
+        unit,
+        places,
+        made,
+    }
+}
+
+/// The run a model of a run's formula picks; `None` when a step it
+/// picks is not read exactly, or it makes up a text whose contents the
+/// proofs read.
+fn finish(script: RunScript<'_>, aggregate: &Aggregate, model: String) -> Option<Run> {
+    let RunScript {
+        unit, places, made, ..
+    } = script;
+    let mut calls: Vec<Call> = Vec::new();
+    for place in &places {
+        let j = match &place.pick {
+            Some(pick) => value_of(&model, pick)
+                .and_then(|v| v.parse::<usize>().ok())
+                .unwrap_or(0),
+            None => 0,
+        };
+        if !place.real.get(j).copied().unwrap_or(false) {
+            return None;
+        }
+        calls.push(unit.call_of(
+            &aggregate.name,
+            place.steps[j],
+            &place.params[j],
+            &made,
+            &model,
+        ));
+    }
+    // A text the run makes up is shown by its number; where the proofs
+    // read what is in a text, that is not the text the model means.
+    let reads_texts = unit.uses_length || unit.uses_trim || unit.uses_to_int;
+    let made_up = calls.iter().flat_map(|c| &c.arguments).any(|a| {
+        a.value.starts_with("\"text ") && !unit.texts.contains_key(&a.value[1..a.value.len() - 1])
+    });
+    if reads_texts && made_up {
+        return None;
+    }
+    let example = unit.example(&model);
+    Some(Run { calls, example })
 }
 
 impl Unit<'_> {
@@ -793,34 +911,65 @@ impl Candidate {
     }
 }
 
+/// Every object of the run form's JSON (SPEC.md §11.3) inside `value`.
+fn objects<'v>(
+    value: &'v serde_json::Value,
+    out: &mut Vec<&'v serde_json::Map<String, serde_json::Value>>,
+) {
+    match value {
+        serde_json::Value::Object(map) => {
+            out.push(map);
+            for v in map.values() {
+                objects(v, out);
+            }
+        }
+        serde_json::Value::Array(items) => {
+            for v in items {
+                objects(v, out);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// The run form of `value` as JSON.
+fn json(value: &impl serde::Serialize) -> serde_json::Value {
+    serde_json::to_value(value).unwrap_or(serde_json::Value::Null)
+}
+
 /// The numbers the aggregate's invariants and steps are written with, and
 /// 0 and 1.
 fn numbers(aggregate: &Aggregate) -> Vec<i64> {
-    let mut text = String::new();
-    for rule in &aggregate.rules {
-        let _ = write!(text, "{:?}", rule.expr);
-    }
-    for step in &aggregate.steps {
-        let _ = write!(text, "{:?}{:?}", step.requires, step.body);
-    }
+    let written = json(&(&aggregate.rules, &aggregate.steps));
+    let mut all = Vec::new();
+    objects(&written, &mut all);
     let mut out = vec![0, 1];
-    for (k, _) in text.match_indices("Int(") {
-        let rest = &text[k + 4..];
-        let end = rest.find(')').unwrap_or(0);
-        if let Ok(n) = rest[..end].parse::<i64>()
-            && !out.contains(&n)
-            && n.unsigned_abs() <= 1_000_000
-        {
+    for n in all.iter().filter_map(|o| o.get("int")?.as_i64()) {
+        if !out.contains(&n) && n.unsigned_abs() <= 1_000_000 && out.len() < 8 {
             out.push(n);
-        }
-        if out.len() >= 8 {
-            break;
         }
     }
     out
 }
 
-fn candidates(program: &Program, aggregate: &Aggregate) -> Vec<Candidate> {
+/// The fields the helpers are about: those the invariant reads.
+fn read_fields(aggregate: &Aggregate, goal: &RuleAt) -> Vec<usize> {
+    let fields = aggregate.fields.len();
+    let mut out = Vec::new();
+    let mut all = Vec::new();
+    let rule = json(&aggregate.rules[goal.rule].expr);
+    objects(&rule, &mut all);
+    for k in all.iter().filter_map(|o| o.get("param")?.as_u64()) {
+        out.push(k as usize);
+    }
+    out.retain(|&k| k < fields);
+    out.sort_unstable();
+    out.dedup();
+    out
+}
+
+fn candidates(program: &Program, aggregate: &Aggregate, goal: &RuleAt) -> Vec<Candidate> {
+    let read = read_fields(aggregate, goal);
     let index = program
         .aggregates
         .iter()
@@ -835,10 +984,10 @@ fn candidates(program: &Program, aggregate: &Aggregate) -> Vec<Candidate> {
         ty
     };
     let ints: Vec<usize> = (0..aggregate.fields.len())
-        .filter(|&f| f != aggregate.key && base(&types[f]) == Ty::Int)
+        .filter(|&f| f != aggregate.key && read.contains(&f) && base(&types[f]) == Ty::Int)
         .collect();
     let flags: Vec<usize> = (0..aggregate.fields.len())
-        .filter(|&f| base(&types[f]) == Ty::Bool)
+        .filter(|&f| read.contains(&f) && base(&types[f]) == Ty::Bool)
         .collect();
     let numbers = numbers(aggregate);
     let mut tests = Vec::new();
@@ -993,7 +1142,7 @@ pub(super) fn helper(
     target: &ProofStep,
     goal: &RuleAt,
 ) -> Option<Vec<String>> {
-    let cands = candidates(program, aggregate);
+    let cands = candidates(program, aggregate, goal);
     if cands.is_empty() {
         return None;
     }

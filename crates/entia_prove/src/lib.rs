@@ -3104,6 +3104,7 @@ fn prove_step(program: &Program, owner: &Owner<'_>, step: &ProofStep, out: &mut 
                 // make: show a run that breaks it, or what rules it out
                 // (SPEC.md §7.47).
                 let aggregate = owner.aggregate.filter(|_| !owner.entity && !step.create);
+                let mut searched = false;
                 let Some(aggregate) = aggregate else {
                     let mut diagnostic = Diagnostic::new(
                         Code::RuleBroken,
@@ -3117,16 +3118,33 @@ fn prove_step(program: &Program, owner: &Owner<'_>, step: &ProofStep, out: &mut 
                     out.push(diagnostic.with_rule(rule, values));
                     continue;
                 };
-                if let Some(run) = reach::search(program, aggregate, step, goal) {
+                let complete = match reach::search(program, aggregate, step, goal) {
+                    reach::Search::Run(run) => Some(run),
+                    reach::Search::None { complete } => {
+                        searched = complete;
+                        None
+                    }
+                };
+                if let Some(run) = complete {
                     let (values, example) = described(step, run.example);
                     let calls: Vec<String> = run.calls.iter().map(shown_call).collect();
+                    // Commands have no literal below 0 yet (SPEC.md §7.16.3).
+                    let negative = run
+                        .calls
+                        .iter()
+                        .flat_map(|c| &c.arguments)
+                        .any(|a| a.value.starts_with('-'));
                     let message = format!(
-                        "{what} does not hold after {of}{}; this run gets there: {}",
+                        "{what} does not hold after {of}{}; this run gets there: {}{}",
                         match example.is_empty() {
                             true => String::new(),
                             false => format!(" when {example}"),
                         },
-                        calls.join(", ")
+                        calls.join(", "),
+                        match negative {
+                            true => " (a command cannot write a number below 0 yet)",
+                            false => "",
+                        }
                     );
                     let mut diagnostic =
                         Diagnostic::new(Code::RuleBroken, &step.path, step.site, message);
@@ -3147,7 +3165,8 @@ fn prove_step(program: &Program, owner: &Owner<'_>, step: &ProofStep, out: &mut 
                             step.site,
                             format!(
                                 "cannot prove that {what} holds after {of}: it would not hold{ahead}, \
-                                 but no `{}` can be like that; with {} in its invariants it is proved",
+                                 but no `{}` that keeps its invariants can be like that; with {} \
+                                 among them this action is proved",
                                 aggregate.name,
                                 match listed.len() {
                                     1 => format!("the invariant {}", listed[0]),
@@ -3166,10 +3185,20 @@ fn prove_step(program: &Program, owner: &Owner<'_>, step: &ProofStep, out: &mut 
                             &step.path,
                             step.site,
                             format!(
-                                "{what} does not hold after {of}{ahead}; no run of up to {} \
-                                 calls gets there, so if no `{}` can be like that, state why as \
-                                 one more invariant",
-                                reach::MIDDLE + 2,
+                                "{what} does not hold after {of}{ahead}; {}, so if no `{}` \
+                                 can be like that, state why as one more invariant",
+                                match searched {
+                                    true => format!(
+                                        "no run of up to {} calls that keeps the invariants until \
+                                         its last call gets there",
+                                        reach::MIDDLE + 2
+                                    ),
+                                    false => format!(
+                                        "the proofs found no run of up to {} calls that keeps the \
+                                         invariants until its last call and gets there",
+                                        reach::MIDDLE + 2
+                                    ),
+                                },
                                 aggregate.name
                             ),
                         );

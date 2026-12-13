@@ -542,14 +542,16 @@ conformance cases and Lean statements.
   says the start state may be unreachable and suggests the extra invariant
   that would rule it out.
   *Built 2026-12-13 (SPEC §7.47):* the sequence is looked for by reading
-  the constructor and the actions one after the other in one formula
-  (up to five calls, shortest first), and shown as lines of a command;
+  the constructor and the actions one after the other, one formula per
+  length that picks the call at each place (every run of up to five
+  calls, shortest first), and shown as lines of a command;
   the tests re-run every one a conformance case shows in the Lean
   executor, so a shown run is never trusted (section 7, point 4). The
   extra invariant is found, not guessed: of simple forms, the largest
-  set that every constructor makes true and every action keeps, cut
-  down to the ones the proof uses, so adding them makes the program
-  prove.
+  set that every constructor makes true and every action keeps (with the
+  aggregate's invariants assumed), cut down to the ones the proof uses,
+  so adding them makes the program prove once its other invariants are
+  proved too.
 - **V5 (optional) Proof certificates.** cvc5 proofs checked in Lean for
   production builds, so the solver leaves the trusted base.
 

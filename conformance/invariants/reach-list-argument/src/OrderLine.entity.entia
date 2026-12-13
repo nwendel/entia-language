@@ -1,0 +1,7 @@
+entity OrderLine {
+    identity lineId: String
+    quantity: Int
+    reserved: Int
+
+    status: LineStatus
+}

@@ -1,0 +1,10 @@
+aggregate Order {
+    identity key: String
+    lines: List<OrderLine>
+
+    status: OrderStatus
+
+    invariants {
+        shippedFits: status is Shipped implies lines |> all(lambda line => line.reserved <= line.quantity)
+    }
+}

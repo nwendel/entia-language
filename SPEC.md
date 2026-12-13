@@ -5601,22 +5601,28 @@ that breaks such a proof starts from an aggregate that keeps every
 invariant, but that no run of the program may ever make: the invariant
 is then true of every aggregate the program makes, only not provable one
 action at a time. Nothing new is written; the proofs say which it is.
-This section is about the invariants of aggregates; an example of a
-constructor has no aggregate before it and is always real, and the
-examples of entity steps (§7.45) are shown as in §7.45.5.
+This section is about the change actions of aggregates; the example of a
+constructor has no aggregate before it (it is the constructor's
+arguments) and is shown as in §7.44.4, and the examples of entity steps
+(§7.45) as in §7.45.5.
 
 7.47.1 **A run that gets there.** For the example of a change action the
 proofs look for a run: a constructor, then at most three change actions,
 then the action, each with arguments of its parameter types that keep
 its `requires`, every invariant holding after each call until the last
-one breaks the invariant of the example. Runs are tried shortest first,
-at most 256 of them; numbers are first looked for from 0 to 100, so that
-a command can write them (it has no literal below 0, §7.16.3). An
-entity given to a call is one a constructor of its entity makes: in the
-states that constructor starts in and with fields that keep its
-`requires`. A run in which a value is not known exactly (what the steps
-do not follow, §7.44.5, or a text whose contents the proofs read, such as
-its `length`) is not shown. The run is `E0310`; its message shows the
+one breaks the invariant of the example. Shortest first, every run of
+one length is looked at in one formula that picks the constructor and
+the action at each place, so a run of up to five calls is found when
+there is one; numbers are first looked for from 0 to 100, so that a
+command can write them (it has no literal below 0, §7.16.3; a run that
+needs one says so). An entity given to a call is one a constructor of
+its entity makes: in the states that constructor starts in, with fields
+set as its parameters set them (one parameter that sets two fields makes
+them equal) and that keep its `requires`. A run that picks a call in
+which a value is not known exactly is not shown: what the steps do not
+follow (§7.44.5), an entity no constructor makes, entities inside a list,
+an option or a value given to a call (nothing says a constructor made
+them), a text whose contents the proofs read (such as its `length`). The run is `E0310`; its message shows the
 example of §7.44.4 and the calls as a command writes them, so that they
 can be pasted into one:
 
@@ -5637,8 +5643,8 @@ command, which must be accepted, and the Lean executor (`entia-ref
 nothing broken before it (`crates/entia_cli/tests/reach_rerun.rs`).]**
 
 7.47.2 **What rules the example out.** When there is no such run, the
-proofs look for invariants that do: of simple forms over the
-aggregate's own fields and states (an `Int` field compared with a number
+proofs look for invariants that do: of simple forms over the fields the
+invariant reads and the aggregate's states (an `Int` field compared with a number
 written in the aggregate's invariants or actions, 0 or 1, or with another
 `Int` field, by `>=`, `<=` or `=`; a `Bool` field or `not` it; each alone
 or after `dimension is State implies`). They keep every one of those that
@@ -5646,9 +5652,12 @@ every constructor makes true and every change action keeps when all of
 them and the aggregate's invariants hold before it (the largest such
 set: what a step can make false is dropped until nothing is). When the
 action is proved with them, the ones its proof needs, and those their
-own proofs need, are named in an `E0311`, with the example: adding them
-to the aggregate's `invariants` makes the program prove, since each is
-proved by every constructor and action with the others.
+own proofs need, are named in an `E0311`, with the example: no aggregate
+that keeps its invariants can be like the example. Each is proved by
+every constructor and action with the others and the aggregate's own
+invariants, so once those are proved too (they may have errors of their
+own), adding them to the aggregate's `invariants` makes the program
+prove.
 
 ```entia
 aggregate Account {
@@ -5666,7 +5675,7 @@ aggregate Account {
 ```
 
 ```
-error[E0311] cannot prove that the invariant `closedIsEmpty` of `Account` holds after `Account.close`: it would not hold when balance = 1, status is Frozen, but no `Account` can be like that; with the invariant `status is Frozen implies balance = 0` in its invariants it is proved
+error[E0311] cannot prove that the invariant `closedIsEmpty` of `Account` holds after `Account.close`: it would not hold when balance = 1, status is Frozen, but no `Account` that keeps its invariants can be like that; with the invariant `status is Frozen implies balance = 0` among them this action is proved
 ```
 
 In `--format json` they are `suggested`, as Entia writes them (§10.1).
@@ -5675,8 +5684,10 @@ has is written in it.
 
 7.47.3 **Neither.** With no run and no such invariants, the example can
 still be false, and it is `E0310` as in §7.44.4, the message saying that
-no run of up to five calls gets there, so that if no aggregate can be
-like the example, one more invariant should say why. `calls` is then
+no run of up to five calls that keeps the invariants until its last call
+gets there (or, when a run it picked was not read exactly or the solver
+gave no answer, that the proofs found none), so that if no aggregate can
+be like the example, one more invariant should say why. `calls` is then
 absent. A run longer than five calls (a counter that breaks its bound
 after six) is one of these.
 

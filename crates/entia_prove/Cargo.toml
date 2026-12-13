@@ -9,6 +9,8 @@ publish.workspace = true
 [dependencies]
 entia_check.workspace = true
 entia_diagnostics.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 z3 = { version = "0.25.0", features = ["bundled"] }
 
 [lints]
