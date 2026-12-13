@@ -1,0 +1,29 @@
+{
+  "milestone": "V4",
+  "spec": [
+    "7.47.2"
+  ],
+  "description": "The program of `reach-helper` with the invariant its E0311 names added: every constructor and action is proved, and a run closes an empty account.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "everyday",
+      "trace": false,
+      "output": {
+        "command": "everyday",
+        "result": "ok",
+        "aggregates": [
+          {
+            "aggregate": "Account",
+            "key": "a1",
+            "balance": 0,
+            "status": {
+              "state": "Closed"
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

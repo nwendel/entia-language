@@ -430,11 +430,11 @@ fn try_run(
 ) -> Option<Run> {
     let small = run_script(program, aggregate, create, middle, target, goal, true);
     let script = match solve_sums(&small.0, &small.1.sums) {
-        Answer::Broken(model) => return finish(small, model, create, middle, target),
+        Answer::Broken(model) => return finish(small, aggregate, model, create, middle, target),
         _ => run_script(program, aggregate, create, middle, target, goal, false),
     };
     match solve_sums(&script.0, &script.1.sums) {
-        Answer::Broken(model) => finish(script, model, create, middle, target),
+        Answer::Broken(model) => finish(script, aggregate, model, create, middle, target),
         _ => None,
     }
 }
@@ -443,6 +443,7 @@ type Script<'p> = (String, Unit<'p>, Vec<Vec<Sym>>, bool, Vec<Made>);
 
 fn finish(
     (_, unit, args, real, made): Script<'_>,
+    aggregate: &Aggregate,
     model: String,
     create: &ProofStep,
     middle: &[&ProofStep],
@@ -458,7 +459,7 @@ fn finish(
     let calls: Vec<Call> = steps
         .iter()
         .zip(&args)
-        .map(|(step, args)| unit.call_of(step, args, &made, &model))
+        .map(|(step, args)| unit.call_of(&aggregate.name, step, args, &made, &model))
         .collect();
     // A text the run makes up is shown by its number; where the proofs
     // read what is in a text, that is not the text the model means.
@@ -582,7 +583,14 @@ impl Unit<'_> {
     /// A call of a run as Entia writes it in a command: `let account :=
     /// Account.open("a", 1, 0)` for the constructor, `account.freeze()`
     /// for an action.
-    fn call_of(&self, step: &ProofStep, params: &[Sym], made: &[Made], model: &str) -> Call {
+    fn call_of(
+        &self,
+        owner: &str,
+        step: &ProofStep,
+        params: &[Sym],
+        made: &[Made],
+        model: &str,
+    ) -> Call {
         let mut arguments = Vec::new();
         let mut texts = Vec::new();
         for (k, (param, sym)) in step.params.iter().zip(params).enumerate() {
@@ -606,29 +614,8 @@ impl Unit<'_> {
                 }
             }
         }
-        let (owner, action) = step
-            .path
-            .rsplit('/')
-            .next()
-            .and_then(|file| {
-                let mut parts = file.split('.');
-                Some((parts.next()?.to_string(), parts.next()?.to_string()))
-            })
-            .unwrap_or_default();
-        let owner = match owner.is_empty() {
-            true => step
-                .action
-                .split('.')
-                .next()
-                .unwrap_or_default()
-                .to_string(),
-            false => owner,
-        };
-        let action = match action.is_empty() {
-            true => step.action.clone(),
-            false => action,
-        };
-        let variable = lower_first(&owner);
+        let action = &step.action;
+        let variable = lower_first(owner);
         let text = match step.create {
             true => format!("let {variable} := {owner}.{action}({})", texts.join(", ")),
             false => format!("{variable}.{action}({})", texts.join(", ")),
