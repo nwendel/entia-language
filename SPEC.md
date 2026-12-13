@@ -5245,11 +5245,8 @@ error[E0310] the invariant `closedIsEmpty` of `Account` does not hold after `Acc
 
 7.44.5 **Limits of this milestone.**
 
-- A constructor sets a field from a parameter and has no `requires`
-  (§7.25.1), so an invariant that a constructor's arguments can break is
-  `E0310` there unless the types of the parameters rule it out (a
-  refinement, §7.23). Constructors with `requires` and computed fields
-  are the next milestone (PLAN.md).
+- A constructor of an entity sets a field from a parameter and has no
+  `requires` (§7.25.1); those of aggregates have both (D2).
 - What a change of an owned list (`append` of an entity, `remove`, a
   change of an entity, `for each`) and `remove` on a list of values
   leave in the field is not said yet: after such a change the field is
@@ -5285,6 +5282,19 @@ aggregate the action gives. What it takes from elsewhere is stated as
 hypotheses: the aggregate is of the action's type, the action is one the
 Lean audit accepts, and the prover assumed of each parameter what the
 values passed have.
+
+7.44.8 **Budgets (V1c).** Every proof of the prover (§7.19.3, this
+section) may take a fixed number of solver steps (Z3's resource limit,
+5,000,000), the same on every machine, so a proof found once is found
+again on any computer and in CI. A proof that is found but took more
+than half of them is `W0310 fragile-proof` at the place its `E0310` would
+be, with the same `rule`: a small change elsewhere, such as one more
+invariant to assume, may make it `E0311`. Stating what the proof needs
+as an invariant or a `requires` rule of its own makes each proof short.
+
+```
+warning[W0310] the invariant `total` of `Order` is proved, but the proof took 3104711 of the 5000000 steps it may take, so a small change elsewhere may make it unprovable; state what it needs as an invariant or a `requires` rule of its own
+```
 
 ## 8. Formatting
 
@@ -5629,6 +5639,7 @@ usage or I/O errors.
 | W0301 | unreachable-state | 7.9 | E2 |
 | W0302 | dead-action | 7.9 | E2 (transitions until E3) |
 | W0303 | unused-private-action | 7.13.5 | E4 |
+| W0310 | fragile-proof | 7.44.8 | V1c |
 | W0304 | unused-failure | — | retired 2026-12-11 (A1) |
 | E0900 | not-yet-supported | 9 | E1 |
 | E0999 | not-yet-implemented | — | retired in E1 |

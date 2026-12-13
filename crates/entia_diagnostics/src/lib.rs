@@ -135,6 +135,8 @@ pub enum Code {
     UnreachableState,
     DeadAction,
     UnusedPrivateAction,
+    /// A proof that used more than half of the solver's budget.
+    FragileProof,
     NotYetSupported,
 }
 
@@ -244,15 +246,17 @@ impl Code {
             UnreachableState => ("W0301", "unreachable-state"),
             DeadAction => ("W0302", "dead-action"),
             UnusedPrivateAction => ("W0303", "unused-private-action"),
+            FragileProof => ("W0310", "fragile-proof"),
             NotYetSupported => ("E0900", "not-yet-supported"),
         }
     }
 
     pub fn severity(self) -> Severity {
         match self {
-            Code::UnreachableState | Code::DeadAction | Code::UnusedPrivateAction => {
-                Severity::Warning
-            }
+            Code::UnreachableState
+            | Code::DeadAction
+            | Code::UnusedPrivateAction
+            | Code::FragileProof => Severity::Warning,
             _ => Severity::Error,
         }
     }

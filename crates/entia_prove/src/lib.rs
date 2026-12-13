@@ -1886,7 +1886,7 @@ impl Unit<'_> {
                     ),
                     approximate: true,
                 };
-                matches!(solve(&self.script(assumed, &obligation)), Answer::Proved)
+                matches!(solve(&self.script(assumed, &obligation)), Answer::Proved(_))
             })
         });
         if !proved {
@@ -1907,7 +1907,8 @@ impl Unit<'_> {
 
 /// What the solver said about one script.
 enum Answer {
-    Proved,
+    /// Proved, with the part of the budget it used.
+    Proved(u32),
     /// Not valid: the model, as Z3 prints it.
     Broken(String),
     Unknown,
@@ -1923,14 +1924,48 @@ fn solve(script: &str) -> Answer {
     if solver.set_params(&params).is_err() || solver.load_smtlib2(script).is_err() {
         return Answer::Unknown;
     }
+    // Z3 counts its steps for the whole context, so what one proof took
+    // is the count after its check less the count before it.
+    let before = steps(&solver);
     match solver.check() {
-        z3::SatResult::Unsat => Answer::Proved,
+        z3::SatResult::Unsat => Answer::Proved(steps(&solver).saturating_sub(before)),
         z3::SatResult::Unknown => Answer::Unknown,
         z3::SatResult::Sat => match solver.get_model() {
             Some(model) => Answer::Broken(model.to_string()),
             None => Answer::Unknown,
         },
     }
+}
+
+/// Z3's count of the steps it has taken (its `rlimit count`).
+fn steps(solver: &z3::Solver) -> u32 {
+    match solver.get_statistics().value("rlimit count") {
+        Some(z3::StatisticsValue::UInt(n)) => n,
+        Some(z3::StatisticsValue::Double(n)) => n as u32,
+        None => 0,
+    }
+}
+
+/// A proof that used more than half of its budget may stop being found
+/// after a small change elsewhere (SPEC.md §7.44.8, `W0310`).
+fn fragile(used: u32) -> bool {
+    used > BUDGET / 2
+}
+
+/// The warning for a proof close to its budget, with the rule it is about.
+fn fragile_warning(path: &str, span: Span, used: u32, rule: Rule) -> Diagnostic {
+    Diagnostic::new(
+        Code::FragileProof,
+        path,
+        span,
+        format!(
+            "the {} `{}` of `{}` is proved, but the proof took {used} of the {BUDGET} steps it may \
+             take, so a small change elsewhere may make it unprovable; state what it \
+             needs as an invariant or a `requires` rule of its own",
+            rule.kind, rule.name, rule.of
+        ),
+    )
+    .with_rule(rule, Vec::new())
 }
 
 /// The value the model gives a constant: Z3 prints `name -> value` lines.
@@ -2195,7 +2230,11 @@ fn prove_subject(program: &Program, subject: &Subject<'_>, out: &mut Vec<Diagnos
         let ensures = matches!(obligation.goal, Goal::Ensures { .. });
         let span = subject.sites[obligation.site];
         match solve(&script) {
-            Answer::Proved => {}
+            Answer::Proved(used) => {
+                if fragile(used) {
+                    out.push(fragile_warning(subject.path, span, used, rule));
+                }
+            }
             Answer::Broken(model) if !obligation.approximate => {
                 let values = unit.example(&model);
                 let example = values
@@ -2372,7 +2411,11 @@ fn prove_step(
         };
         let what = format!("the invariant `{name}` of `{}`", aggregate.name);
         match solve(&unit.script(&assumed, &obligation)) {
-            Answer::Proved => {}
+            Answer::Proved(used) => {
+                if fragile(used) {
+                    out.push(fragile_warning(&step.path, step.site, used, rule));
+                }
+            }
             Answer::Broken(model) if !approximate => {
                 let mut values = unit.example(&model);
                 // The state of a dimension by its name.
@@ -2603,6 +2646,37 @@ mod tests {
         );
         let diagnostics = prove(&program);
         assert!(diagnostics.is_empty(), "{diagnostics:#?}");
+    }
+
+    /// A proof reports the part of the budget it used, and one that used
+    /// more than half of it is fragile (SPEC.md §7.44.8).
+    #[test]
+    fn proofs_report_what_they_used() {
+        let script = "(declare-const x Int)(assert (not (=> (> x 2) (> (* x x) 4))))";
+        let Answer::Proved(used) = solve(script) else {
+            panic!("not proved");
+        };
+        assert!(used > 0 && !fragile(used), "{used}");
+        assert!(fragile(BUDGET / 2 + 1) && !fragile(BUDGET / 2));
+        let warning = fragile_warning(
+            "a.entia",
+            Span {
+                start: entia_diagnostics::Position { line: 1, column: 1 },
+                end: entia_diagnostics::Position { line: 1, column: 1 },
+            },
+            BUDGET - 1,
+            Rule {
+                kind: "invariant",
+                name: "lateCounts".into(),
+                of: "Ticket".into(),
+            },
+        );
+        assert_eq!(warning.code, "W0310");
+        assert!(
+            warning
+                .message
+                .starts_with("the invariant `lateCounts` of `Ticket` is proved")
+        );
     }
 
     #[test]

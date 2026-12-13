@@ -493,8 +493,9 @@ conformance cases and Lean statements.
   model checker reaches.
   `vc_sound` is proved for constructors and change actions
   (`create_sound`, `action_sound`). Constructors with `requires` and
-  computed fields are built (D2, SPEC §7.25.1). Open: `W0310`, cache
-  (PLAN.md V1c); re-run of counterexamples moved to V4.
+  computed fields are built (D2, SPEC §7.25.1). `W0310` is built (V1c,
+  SPEC §7.44.8); the cache waits until proofs are slow (PLAN.md V1c has
+  the measurement); re-run of counterexamples moved to V4.
 - **V2 Lists and entities.** `xs |> all(lambda x => expr)` / `any`, entity data
   invariants, by-key edits, `append`, `remove`, `for each` as a map,
   nested levels per the E7 rule. `vc_sound` extended.

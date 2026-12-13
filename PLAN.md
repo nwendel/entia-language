@@ -867,8 +867,13 @@ yet; one milestone each:
         for change actions (SPEC.md §7.44.3, run form `reachable`); the
         Lean audit checks the list covers what Lean's model checker
         reaches. Counterexamples re-run through the executor moved to V4.
-  - [ ] V1c: `W0310` (a proof close to its budget) and a proof cache with
-        deterministic budgets.
+  - [x] V1c: `W0310` (a proof that took more than half of Z3's fixed
+        resource limit, SPEC.md §7.44.8). The cache of proof results is
+        left out until proofs are slow: measured 2026-12-13, the largest
+        proof found in any conformance case or example took 17,246 of
+        5,000,000 steps, and `entia check` of all of them (debug build)
+        takes 28 s together. Several
+        random seeds in CI: also later, with the cache.
 - [ ] V2 Lists and entities: `xs |> all(lambda x => expr)` / `any`, entity data
       invariants, by-key edits, `append`, `remove`, `for each` as a map,
       nested levels per the E7 rule; `vc_sound` extended.
