@@ -1036,7 +1036,8 @@ theorem sim_R (fr : Frame) (hfr : fr.Ok) (s : RStmt) (next : Nat) (u : List (Opt
         rw [hlm]
         simp [List.getD_eq_getElem?_getD, hfl]
   | atE l k c =>
-    simp only [plainFits, decide_eq_true_eq] at hfit
+    simp only [plainFits, Bool.and_eq_true, decide_eq_true_eq] at hfit
+    replace hfit := hfit.1
     simp only [execS] at hexec
     split at hexec
     · cases hexec

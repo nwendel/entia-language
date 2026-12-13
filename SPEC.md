@@ -5417,10 +5417,15 @@ states (§7.37.1).
 step again from the run form (`Entia.Verify.createStep` for constructors,
 `Entia.Verify.entityStep` for change actions) and with `--audit` refuses a
 run form in which one differs; it also evaluates these invariants on every
-entity of every aggregate a run makes. The proof that a valid entity step
-means the invariant holds after the action as the Lean executor runs it
-(`vc_sound` for entity steps) is open (PLAN.md V2d); for the steps of an
-aggregate, owned lists included, it is proved (§7.45.9). That the rules of a
+entity of every aggregate a run makes. That a valid entity step means the
+invariant holds after the action as the Lean executor runs it is proved
+(`Entia.Verify.entity_sound`, V2d): every entity of the list at the step's
+path after the action keeps the invariants, when they held before for the
+entities of that list and of the arguments, for every action the audit
+accepts (it also checks `pathFits`: each owned list on the way is changed
+as a whole or by one identity, and an entity added is an argument). For
+the steps of an aggregate, owned lists included, it is proved too
+(§7.45.9). That the rules of a
 constructor hold for the literals a command gives is trusted to the
 prover, as a function's `requires` at a call is (§7.19.4).
 

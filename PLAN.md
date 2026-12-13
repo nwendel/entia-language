@@ -902,9 +902,10 @@ yet; one milestone each:
         owned-list step again (`Entia.Verify.stepR`), and `sim_R` proves
         each says what `Entia.Run.execS` does (append, drop, by identity,
         for each), 0 sorry.
-  - [ ] V2d `vc_sound` for entity steps (V2a): a valid entity step means
+  - [x] V2d `vc_sound` for entity steps (V2a): a valid entity step means
         the invariant holds of every entity after the action as
-        `Entia.Run.execD` runs it.
+        `Entia.Run.execD` runs it (`entity_sound`, 0 sorry; the audit
+        checks `pathFits` of every entity step).
 - [ ] V3 Sums, counts and hints: `sum`, `count`, lemma library proved in
       Lean, `fact`, `lemma`, `by induction on`, `using`, `E0312`, `E0313`,
       suggested lemmas in `help`.

@@ -516,9 +516,12 @@ conformance cases and Lean statements.
   of an owned list leaves (`append`, `drop`, by identity, `for each` as
   a map with moves as filters), so `all`/`count`/`any` stay plain Entia
   read through the prover's exact loop reading (Y1). Lean proves the
-  aggregate's steps for owned lists sound (`action_sound`). Left: nested
-  list changes, moves into states with fields, and `vc_sound` for entity
-  steps (V2d).
+  aggregate's steps for owned lists sound (`action_sound`). *V2d built
+  2026-12-13:* Lean proves entity steps sound (`entity_sound`,
+  `proofs/Entia/Core/VerifyEntity*.lean`): every entity of the list after
+  the action was kept, came in an argument, or was reached by the action,
+  and the step follows a reached one exactly. Left: nested list changes
+  and moves into states with fields.
 - **V3 Sums, counts and hints.** `sum`, `count`; the lemma library proved
   in Lean; `fact`, `lemma`, `by induction on`, `using`; `E0312`, `E0313`;
   suggested lemmas in `help`.

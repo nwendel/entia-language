@@ -331,6 +331,8 @@ def eachFits (c : Ctx) (next : Nat) : List EStmt → Bool
 def oneFits (c : Ctx) (next : Nat) : EStmt → Bool
   | .set _ v => valFits c next v
   | .ite cond thn els => memberDims c.dims cond && eachFits c next thn && eachFits c next els
+  | .byKey _ _ x => oneFits c next x
+  | .forEach _ body => eachFits c next body
   | _ => true
 end
 
@@ -358,7 +360,7 @@ def plainFits (c : Ctx) (next : Nat) : RStmt → Bool
     valFits c next v
   | .forEach l body => c.lists.getD l 0 < c.fields.length && l < c.lists.length &&
     eachFits c next body
-  | .atE l _ _ => c.lists.getD l 0 < c.fields.length
+  | .atE l _ x => c.lists.getD l 0 < c.fields.length && oneFits c next x
   | .ite _ _ _ => false
   | .fail _ _ => false
 
@@ -638,5 +640,206 @@ def entityStep (r : RAggregate) (n ok : Nat) (act : RAction) (d : DAction)
          goals := rulesAt e.dims.length rules
            ((List.range eFields.length).map fun k => .letVal (c.fieldSlot k))
            fun i => .letVal (c.tagSlot i) }
+
+/-! ## Which actions the proofs of entity steps cover (V2d)
+
+The proof that a valid entity step means the invariant holds after the
+action (`Entia/Core/VerifyEntity.lean`) follows one entity of the list at
+`path` through the run. It needs what the checker already demands of an
+action (SPEC §7.14.3, `E0222`, `E0234`), read here on every branch at
+once: each owned list on the way to the entity is changed by one member
+as a whole (`for each`, `append`, `remove`) or by members that name one
+entity by one identity; no field holding such a list is set; an entity
+added is an argument; a member by identity is never a plain move
+(`atMove` is); the owned lists of each entity on the way are in fields of
+their own; and a condition tests dimensions there are. -/
+
+/-- How a member uses an owned list on the way to the step's entity. -/
+inductive LUse where
+  | key (k : Nat)
+  | each
+  | whole
+  deriving DecidableEq, Repr
+
+/-- The field of each owned list of `path`, in what owns it. -/
+def pathFields : List (Nat × REntity) → List Nat → List Nat
+  | _, [] => []
+  | lists, l :: rest =>
+    match lists[l]? with
+    | some (f, e) => f :: pathFields e.lists rest
+    | none => []
+
+/-- How many owned lists the aggregate and each entity on the way have. -/
+def pathCounts : List (Nat × REntity) → List Nat → List Nat
+  | lists, [] => [lists.length]
+  | lists, l :: rest =>
+    lists.length ::
+    match lists[l]? with
+    | some (_, e) => pathCounts e.lists rest
+    | none => []
+
+/-- The owned lists of the aggregate and of every entity on the way are in
+fields of their own. -/
+def listsApart : List (Nat × REntity) → List Nat → Bool
+  | lists, [] => decide (lists.map (·.1)).Nodup
+  | lists, l :: rest =>
+    decide (lists.map (·.1)).Nodup &&
+    match lists[l]? with
+    | some (_, e) => listsApart e.lists rest
+    | none => false
+
+/-- A condition tests a dimension the aggregate has, and, where it reads
+the step's entity (`line`), one the entity has. -/
+def condOk (aDims eDims : Nat) (line : Bool) : LExpr → Bool
+  | .is d _ => d < aDims
+  | .line d _ => !line || d < eDims
+  | .not x => condOk aDims eDims line x
+  | .and x y => condOk aDims eDims line x && condOk aDims eDims line y
+  | .or x y => condOk aDims eDims line x && condOk aDims eDims line y
+  | _ => true
+
+/-- `dep` lists down `path`, on it. -/
+def onPath (path : List Nat) (dep l : Nat) : Bool := dep < path.length && path[dep]? == some l
+
+/-- What reading the uses needs: the path, the field of each of its lists,
+the action's parameter count, and the dimensions of the aggregate and of
+the step's entity. -/
+structure UCtx where
+  path : List Nat
+  pf : List Nat
+  n : Nat
+  aDims : Nat
+  eDims : Nat
+  /-- How many fields the step's entity has. -/
+  eF : Nat
+  counts : List Nat
+
+/-- A list a member at depth `dep` names is one its entity has, where that
+entity is on the way. -/
+def UCtx.inRange (c : UCtx) (dep l : Nat) : Bool := !(dep ≤ c.path.length) || l < c.counts.getD dep 0
+
+mutual
+/-- The uses of the lists of `path` by a member at depth `dep` (`each`:
+the entity there was reached by `for each`); none when the proofs do not
+cover the member. -/
+def eUses (c : UCtx) : EStmt → Nat → Bool → Option (List (Nat × LUse))
+  | .move d _ _ _, dep, each =>
+    if dep == c.path.length && (!each || !(d < c.eDims)) then none else some []
+  | .set f _, dep, _ =>
+    if dep < c.path.length && c.pf[dep]? == some f then none
+    else if dep == c.path.length && !(f < c.eF) then none else some []
+  | .ite cond thn els, dep, each =>
+    if !condOk c.aDims c.eDims (dep == c.path.length && each) cond then none else
+    match eUsesAll c thn dep each, eUsesAll c els dep each with
+    | some a, some b => some (a ++ b)
+    | _, _ => none
+  | .fail _ _, _, _ => some []
+  | .add l p, dep, _ =>
+    if !c.inRange dep l then none else
+    if onPath c.path dep l then (if p < c.n then some [(dep, .whole)] else none) else some []
+  | .drop l _ _ _ _, dep, _ =>
+    if !c.inRange dep l then none else
+    if onPath c.path dep l then some [(dep, .whole)] else some []
+  | .atMove l k d _ _ _, dep, _ =>
+    if !c.inRange dep l then none else
+    if onPath c.path dep l then
+      (if dep + 1 == c.path.length && !(d < c.eDims) then none else some [(dep, .key k)])
+    else some []
+  | .byKey l k x, dep, _ =>
+    if !c.inRange dep l then none else
+    if onPath c.path dep l then (eUses c x (dep + 1) false).map ((dep, .key k) :: ·)
+    else some []
+  | .forEach l body, dep, _ =>
+    if !c.inRange dep l then none else
+    if onPath c.path dep l then (eUsesAll c body (dep + 1) true).map ((dep, .each) :: ·)
+    else some []
+
+def eUsesAll (c : UCtx) : List EStmt → Nat → Bool → Option (List (Nat × LUse))
+  | [], _, _ => some []
+  | s :: rest, dep, each =>
+    match eUses c s dep each, eUsesAll c rest dep each with
+    | some a, some b => some (a ++ b)
+    | _, _ => none
+end
+
+mutual
+def rUses (c : UCtx) : RStmt → Option (List (Nat × LUse))
+  | .set f _ => if c.pf[0]? == some f then none else some []
+  | .append f _ => if c.pf[0]? == some f then none else some []
+  | .remove f _ => if c.pf[0]? == some f then none else some []
+  | .add l p => if onPath c.path 0 l then (if p < c.n then some [(0, .whole)] else none) else some []
+  | .drop l _ _ _ _ => if onPath c.path 0 l then some [(0, .whole)] else some []
+  | .atMove l k d _ _ _ =>
+    if onPath c.path 0 l then
+      (if c.path.length == 1 && !(d < c.eDims) then none else some [(0, .key k)])
+    else some []
+  | .atSet l k f _ =>
+    if onPath c.path 0 l then
+      (if c.pf[1]? == some f || (c.path.length == 1 && !(f < c.eF)) then none
+       else some [(0, .key k)])
+    else some []
+  | .atE l k e =>
+    if onPath c.path 0 l then (eUses c e 1 false).map ((0, .key k) :: ·) else some []
+  | .forEach l body =>
+    if onPath c.path 0 l then (eUsesAll c body 1 true).map ((0, .each) :: ·) else some []
+  | .ite cond thn els =>
+    if !condOk c.aDims c.eDims false cond then none else
+    match rUsesAll c thn, rUsesAll c els with
+    | some a, some b => some (a ++ b)
+    | _, _ => none
+  | .move _ _ _ _ => some []
+  | .fail _ _ => some []
+
+def rUsesAll (c : UCtx) : List RStmt → Option (List (Nat × LUse))
+  | [] => some []
+  | s :: rest =>
+    match rUses c s, rUsesAll c rest with
+    | some a, some b => some (a ++ b)
+    | _, _ => none
+end
+
+mutual
+def dUses (c : UCtx) : DStmt → Option (List (Nat × LUse))
+  | .plain s => rUses c s
+  | .letS _ _ => some []
+  | .ite cond thn els =>
+    if !condOk c.aDims c.eDims false cond then none else
+    match dUsesAll c thn, dUsesAll c els with
+    | some a, some b => some (a ++ b)
+    | _, _ => none
+  | .ifData _ thn els =>
+    match dUsesAll c thn, dUsesAll c els with
+    | some a, some b => some (a ++ b)
+    | _, _ => none
+
+def dUsesAll (c : UCtx) : List DStmt → Option (List (Nat × LUse))
+  | [] => some []
+  | s :: rest =>
+    match dUses c s, dUsesAll c rest with
+    | some a, some b => some (a ++ b)
+    | _, _ => none
+end
+
+/-- The uses of one list: none, one as a whole, or all by one identity. -/
+def oneUse : List LUse → Bool
+  | [] => true
+  | [.whole] => true
+  | [.each] => true
+  | .key k :: rest => rest.all (· == .key k)
+  | _ => false
+
+/-- The uses at depth `j`. -/
+def usesAt (us : List (Nat × LUse)) (j : Nat) : List LUse :=
+  us.filterMap fun (d, u) => if d == j then some u else none
+
+/-- The action's body is one the proofs of the entity steps for `path`,
+of entity `e`, cover. -/
+def pathFits (r : RAggregate) (path : List Nat) (e : REntity) (eF n : Nat) (body : List DStmt) :
+    Bool :=
+  listsApart r.lists path && e.lists.all (·.1 < eF) &&
+  match dUsesAll { path, pf := pathFields r.lists path, n, aDims := r.dims.length,
+                   eDims := e.dims.length, eF, counts := pathCounts r.lists path } body with
+  | some us => (List.range path.length).all fun j => oneUse (usesAt us j)
+  | none => false
 
 end Entia.Verify

@@ -952,6 +952,8 @@ def stepProblems (inp : Input) (j : Json) : Except String (List String) := do
         let eFields := ((inp.entities.find? (·.name == e.name)).map
           fun sh => sh.fields.map (·.ty)).getD []
         let rules := ((inp.entityRules.find? (·.1 == e.name)).map (·.2)).getD []
+        if !Verify.pathFits r path e eFields.length n d.body then
+          problems := s!"{r.name}.{act.name} changes the lists on the way to {e.name} in a way the proofs of its invariants do not cover" :: problems
         -- Whether the step is made does not depend on `ok`.
         if (Verify.entityStep r n 0 act d invariants path e eFields rules).isNone then continue
         expected := expected ++ [fun s => do

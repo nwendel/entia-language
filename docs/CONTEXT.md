@@ -889,8 +889,8 @@ parameters only), proved at build time for the literals a command gives.
 entity's invariant may read the entities of a list with ordinary list
 functions (`lines |> all(lambda line => line.quantity < 100)`); the
 prover knows what `append`, `drop`, a change by identity and `for each`
-leave, and Lean proves those steps sound. Next V2d (Lean `vc_sound` for
-entity steps), then V3.
+leave, and Lean proves those steps sound. **V2d built 2026-12-13**: Lean
+proves entity steps sound too (`entity_sound`). Next V3.
 
 - `invariant` takes full expressions over the data of the aggregate or
   entity it sits in (`total = sum line in lines: line.price *
