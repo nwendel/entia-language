@@ -1,0 +1,9 @@
+entity Hold {
+    identity holdId: String
+    amount: Int
+    status: HoldStatus
+
+    invariants {
+        positive: amount > 0
+    }
+}

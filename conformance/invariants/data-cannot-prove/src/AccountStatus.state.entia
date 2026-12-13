@@ -1,0 +1,13 @@
+state AccountStatus {
+    start Open {
+    }
+    Frozen {
+    }
+    Closed {
+    }
+
+    transitions {
+        Open to Frozen
+        Frozen to Closed
+    }
+}

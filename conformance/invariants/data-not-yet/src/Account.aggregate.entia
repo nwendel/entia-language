@@ -1,0 +1,12 @@
+aggregate Account {
+    identity key: String
+    balance: Int
+    pending: Int
+    holds: List<Hold>
+    status: AccountStatus
+
+    invariants {
+        closedIsEmpty: status is Closed implies balance = 0
+        releasedOrOwing: holds |> all(lambda hold => hold.status is Released) or balance > 0
+    }
+}

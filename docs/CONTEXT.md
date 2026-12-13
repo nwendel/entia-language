@@ -872,8 +872,14 @@ Steps (PLAN.md E6, E7):
 Niklas (2026-12-08): code written in Entia should be proven; invariants on
 entities and aggregates proved "for all input, similar to how it is done in
 [Dafny]/Lean", and code that breaks an invariant is a compile error. Full
-design with worked examples: `docs/VERIFICATION.md`. Not implemented; steps
-X1, V1 to V5 in PLAN.md.
+design with worked examples: `docs/VERIFICATION.md`. Steps X1, V1 to V5 in
+PLAN.md. **V1 built 2026-12-13** (SPEC §7.44): invariants of an aggregate
+that read its fields, alone or with tests of its own states, proved per
+constructor and per change action; nothing new to write beyond the
+expression in `invariants { }`. Known gap until constructors get
+`requires` and computed fields: a constructor only copies parameters, so
+an invariant on one field (`balance >= 0`) needs a parameter type whose
+rules imply it.
 
 - `invariant` takes full expressions over the data of the aggregate or
   entity it sits in (`total = sum line in lines: line.price *

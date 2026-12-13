@@ -205,6 +205,16 @@ pub struct ValueInvariant {
     pub expr: ValueExpr,
 }
 
+/// An invariant of an aggregate that reads data (SPEC.md §7.44): its
+/// expression with each test of the aggregate's states replaced by the
+/// name `#test<k>` of a `Bool`, and those tests in order.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DataInvariant {
+    pub name: Name,
+    pub expr: ValueExpr,
+    pub tests: Vec<Expr>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Decl {
     pub kind: DeclKind,
@@ -219,6 +229,8 @@ pub struct Decl {
     /// The invariants of a value: expressions over its fields (SPEC.md
     /// §7.19.1), or over `value` in a refinement (SPEC.md §7.23).
     pub value_invariants: Vec<ValueInvariant>,
+    /// The invariants of an aggregate that read data (SPEC.md §7.44).
+    pub data_invariants: Vec<DataInvariant>,
     /// `refines Base` after the name of a value (SPEC.md §7.23).
     pub refines: Option<TypeRef>,
     /// `is A or B or ...` after the name of a value: the cases of a
@@ -1695,6 +1707,7 @@ impl Lower<'_> {
             dimensions: Vec::new(),
             invariants: Vec::new(),
             value_invariants: Vec::new(),
+            data_invariants: Vec::new(),
             refines: None,
             cases: Vec::new(),
             sides: Vec::new(),
@@ -1759,7 +1772,10 @@ impl Lower<'_> {
             match child.kind() {
                 SyntaxKind::Field => decl.fields.extend(self.field(&child)),
                 SyntaxKind::StateDim => decl.dimensions.extend(self.dimension(&child)),
-                SyntaxKind::Invariant => decl.invariants.extend(self.invariant(&child)),
+                SyntaxKind::Invariant => match self.data_invariant(&child, kind) {
+                    Some(rule) => decl.data_invariants.push(rule),
+                    None => decl.invariants.extend(self.invariant(&child)),
+                },
                 SyntaxKind::ValueInvariant => {
                     let name = self.name(&child, SyntaxKind::LowerName);
                     let expr = child
@@ -2073,6 +2089,7 @@ impl Lower<'_> {
                                 dimensions: Vec::new(),
                                 invariants: Vec::new(),
                                 value_invariants: Vec::new(),
+                                data_invariants: Vec::new(),
                                 refines: None,
                                 cases: Vec::new(),
                                 sides: Vec::new(),
@@ -3291,6 +3308,36 @@ impl Lower<'_> {
             },
         };
         ValueExpr { kind, span: e.span }
+    }
+
+    /// An invariant of an aggregate that reads data (SPEC.md §7.44): one
+    /// with no test of states, or one whose tests of states are all of the
+    /// aggregate's own dimensions (`d is S`), which are lifted.
+    fn data_invariant(&self, node: &SyntaxNode, kind: DeclKind) -> Option<DataInvariant> {
+        if kind != DeclKind::Aggregate {
+            return None;
+        }
+        let written = self.rule_value(node)?;
+        let name = self.name(node, SyntaxKind::LowerName)?;
+        match rule_expr(&written) {
+            Expr::Data(expr) if !tests_states(&expr) => Some(DataInvariant {
+                name,
+                expr,
+                tests: Vec::new(),
+            }),
+            expr if mixes(&expr)
+                && expr
+                    .leaves()
+                    .iter()
+                    .all(|l| !matches!(l, Expr::Quant { .. } | Expr::LineIs { .. })) =>
+            {
+                let before = std::mem::take(&mut *self.tests.borrow_mut());
+                let expr = self.lift(&written);
+                let tests = std::mem::replace(&mut *self.tests.borrow_mut(), before);
+                Some(DataInvariant { name, expr, tests })
+            }
+            _ => None,
+        }
     }
 
     fn invariant(&self, node: &SyntaxNode) -> Option<Invariant> {

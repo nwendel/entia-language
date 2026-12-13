@@ -1,0 +1,7 @@
+action Account.note(text: String) {
+    requires {
+        notClosed: status is Open or Frozen
+    }
+
+    notes.append(text)
+}

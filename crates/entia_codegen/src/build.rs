@@ -354,6 +354,9 @@ struct Gen<'p> {
     /// Per refinement rule (by its index among the invariants) the
     /// function that checks it, once made.
     rules: HashMap<usize, u32>,
+    /// Per aggregate and invariant that reads data (SPEC.md §7.44), the
+    /// function that checks it, once made.
+    aggregate_rules: HashMap<(usize, usize), u32>,
     /// Whether code of an action is being made: a failed call there does
     /// not return at once; the action's checks after each value see the
     /// failure (SPEC.md §7.12.11).
@@ -386,6 +389,7 @@ pub fn compile(program: &Program) -> Vec<u8> {
         deferred: None,
         parse_int: None,
         rules: HashMap::new(),
+        aggregate_rules: HashMap::new(),
         in_action: false,
     };
     g.declare_types();

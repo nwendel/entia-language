@@ -3,4 +3,8 @@ entity OrderLine {
     quantity: Int
 
     status: OrderLineStatus
+
+    invariants {
+        onData: quantity > 0
+    }
 }

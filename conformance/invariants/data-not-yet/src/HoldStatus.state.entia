@@ -1,0 +1,10 @@
+state HoldStatus {
+    start Placed {
+    }
+    Released {
+    }
+
+    transitions {
+        Placed to Released
+    }
+}

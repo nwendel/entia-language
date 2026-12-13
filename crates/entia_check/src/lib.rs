@@ -15,6 +15,7 @@ pub mod lower;
 pub mod model;
 pub mod run;
 pub mod standard;
+pub mod steps;
 
 use entia_diagnostics::{Code, Diagnostic, Fix, Span};
 use entia_syntax::ast::{
@@ -73,6 +74,7 @@ fn checker_with<'a>(library: &'static standard::Library) -> Checker<'a> {
         effects: None,
         effect_commands: Vec::new(),
         action_data: Vec::new(),
+        aggregate_rules: Vec::new(),
         loop_slots: HashSet::new(),
         inserted_slots: HashSet::new(),
         loop_floor: 0,
@@ -154,6 +156,18 @@ pub(crate) fn typed_functions(files: &[File<'_>]) -> TypedProgram {
             (name.to_string(), shape)
         })
         .collect();
+    let param_types = files
+        .iter()
+        .filter_map(|f| f.syntax.action.as_ref())
+        .map(|a| {
+            let types = a
+                .params
+                .iter()
+                .map(|p| checker.resolve(&p.ty).unwrap_or(core::Ty::Bool))
+                .collect();
+            ((a.aggregate.text.clone(), a.name.text.clone()), types)
+        })
+        .collect();
     TypedProgram {
         refined_shapes,
         aggregate_fields,
@@ -161,6 +175,8 @@ pub(crate) fn typed_functions(files: &[File<'_>]) -> TypedProgram {
         effect_commands: std::mem::take(&mut checker.effect_commands),
         action_data: std::mem::take(&mut checker.action_data),
         invariants: std::mem::take(&mut checker.invariants),
+        aggregate_rules: std::mem::take(&mut checker.aggregate_rules),
+        param_types,
         agreements: std::mem::take(&mut checker.agreements),
         refinements,
         value_fields,
@@ -173,6 +189,11 @@ pub(crate) struct TypedProgram {
     pub(crate) effect_commands: Vec<run::Function>,
     pub(crate) action_data: Vec<run::ActionData>,
     pub(crate) invariants: Vec<run::Invariant>,
+    pub(crate) aggregate_rules: Vec<functions::rules::TypedRule>,
+    /// The types, with their refinements, of the parameters of every
+    /// constructor and action, by the name of its aggregate or entity and
+    /// its own.
+    pub(crate) param_types: HashMap<(String, String), Vec<core::Ty>>,
     pub(crate) agreements: Vec<run::Agreement>,
     pub(crate) refinements: Vec<core::Refinement>,
     pub(crate) value_fields: Vec<Vec<core::Ty>>,
@@ -317,6 +338,8 @@ struct Checker<'a> {
     read_params: usize,
     /// The typed invariants of the values (SPEC.md §7.19.1).
     invariants: Vec<run::Invariant>,
+    /// The typed invariants of aggregates that read data (SPEC.md §7.44).
+    aggregate_rules: Vec<functions::rules::TypedRule>,
     /// The type parameters of the function whose header or body is being
     /// checked for every type they can stand for (SPEC.md §7.22.3): they
     /// are declared as shapes without fields meanwhile. `true` for the
@@ -1110,18 +1133,28 @@ impl<'a> Checker<'a> {
             lists: &lists,
         };
 
+        // The invariants on states and those that read data (SPEC.md
+        // §7.44) share their names; in the order written.
+        let mut names: Vec<&Name> = decl
+            .invariants
+            .iter()
+            .map(|i| &i.name)
+            .chain(decl.data_invariants.iter().map(|i| &i.name))
+            .collect();
+        names.sort_by_key(|n| (n.span.start.line, n.span.start.column));
         let mut seen = Seen::new();
-        for invariant in &decl.invariants {
-            if let Some(first) = seen.add(&invariant.name) {
-                self.duplicate(
-                    Code::DuplicateInvariant,
-                    path,
-                    &invariant.name,
-                    first,
-                    "invariant",
-                );
+        for name in names {
+            if let Some(first) = seen.add(name) {
+                self.duplicate(Code::DuplicateInvariant, path, name, first, "invariant");
             }
+        }
+        for invariant in &decl.invariants {
             resolver.expr(self, &invariant.expr, &[], None);
+        }
+        for invariant in &decl.data_invariants {
+            for test in &invariant.tests {
+                resolver.expr(self, test, &[], None);
+            }
         }
     }
 
@@ -1846,14 +1879,17 @@ impl Resolver<'_> {
                 Expr::Data(v) => {
                     let (message, found) = if matches!(expr, Expr::Data(v) if !tests_states(v)) {
                         (
-                            "a rule on data is not supported here yet; this rule may read states only",
+                            "a rule on data is not supported here yet; this rule may read states only \
+                             (an invariant of an aggregate may read data)",
                             "rule on data",
                         )
                     } else {
                         (
                             "a rule here may read states only, and a test of states must be one the \
                              state checker reads (one test in a lambda); rules that mix states \
-                             and data are supported in an action's `requires` and `if`",
+                             and data are supported in an action's `requires` and `if`, and in \
+                             an invariant of an aggregate that tests only the aggregate's own \
+                             states",
                             "rule mixing states and data",
                         )
                     };

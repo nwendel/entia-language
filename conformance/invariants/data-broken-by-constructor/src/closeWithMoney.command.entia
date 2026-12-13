@@ -1,0 +1,5 @@
+command closeWithMoney() {
+    let account := Account.open("a1", 5, 0)
+    account.freeze()
+    account.close()
+}

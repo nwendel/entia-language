@@ -1,0 +1,30 @@
+{
+  "milestone": "V1",
+  "spec": [
+    "7.44.3",
+    "7.34.2"
+  ],
+  "description": "A constructor that leaves the identity out is proved like any other: the identity the store gives later is a value about which nothing is known.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "restore",
+      "trace": false,
+      "output": {
+        "command": "restore",
+        "result": "ok",
+        "aggregates": [
+          {
+            "aggregate": "Order",
+            "number": 5,
+            "note": "late",
+            "status": {
+              "state": "Confirmed"
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

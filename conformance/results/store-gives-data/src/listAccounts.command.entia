@@ -1,0 +1,11 @@
+command listAccounts() {
+    uses {
+        Console
+        FileDb
+    }
+
+    let accounts: List<Account> := FileDb.all()
+    for each account in accounts {
+        Console.write(account.key.value)
+    }
+}

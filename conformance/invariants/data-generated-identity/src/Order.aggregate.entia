@@ -1,0 +1,9 @@
+aggregate Order {
+    generated identity number: Int
+    note: String
+    status: OrderStatus
+
+    invariants {
+        confirmedSaysWhy: status is Confirmed implies length(note) > 0
+    }
+}

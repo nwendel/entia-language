@@ -1,0 +1,16 @@
+{
+  "milestone": "V1",
+  "spec": [
+    "7.44.3",
+    "7.44.4"
+  ],
+  "description": "A constructor must make an aggregate for which every invariant that reads data holds, whatever its arguments are (E0310 at the constructor): `balance` is any `Int`. The actions are proved on their own: `deposit` keeps the balance from falling.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "Account.open.constructor.entia",
+      "line": 1
+    }
+  ]
+}

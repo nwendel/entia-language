@@ -1,0 +1,11 @@
+aggregate Account {
+    identity key: String
+    balance: Int
+    pending: Int
+    notes: List<String>
+    status: AccountStatus
+
+    invariants {
+        closedHasFewNotes: status is Closed implies count(notes) <= 3
+    }
+}

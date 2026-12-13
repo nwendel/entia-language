@@ -1,0 +1,7 @@
+action Account.close() {
+    requires {
+        fewNotes: count(notes) <= 3
+    }
+
+    status: Frozen to Closed
+}

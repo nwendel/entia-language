@@ -837,11 +837,30 @@ yet; one milestone each:
         today; intrinsic ones are held to their word by the compiler's
         table).
   - [ ] Deferred calls kept across a host stop (at least once).
-- [ ] V1 Data invariants on an aggregate's own fields: VC generator per
-      action, Z3 statically linked, reachable tags from the model checker
-      as a fact, counterexamples re-run through the executor, `E0310`,
-      `E0311`, `W0310`, cache and deterministic budgets. Lean: VC
-      generator and `vc_sound`, proved for this fragment.
+- [ ] V1 Data invariants on an aggregate's own fields (SPEC §7.44):
+  - [x] V1 (2026-12-13): an invariant of an aggregate reads its fields,
+        alone or with tests of its own states; one proof obligation per
+        constructor and per change action, part of the run form
+        (`rules`, `steps`, SPEC §11.3) and proved by the prover that
+        proves values and functions (Z3, `crates/entia_prove`); `E0310`
+        with the fields, states and arguments as the example, `E0311`;
+        a store's aggregates are checked against them (§7.37.1). Lean:
+        `Entia/Core/Verify.lean` makes every obligation again from the
+        run form, `--audit` compares and evaluates the invariants on
+        every aggregate a run makes.
+  - [ ] `vc_sound`: a valid obligation means the invariant holds after
+        the constructor or the action as the Lean executor runs it, for
+        an evaluator that agrees with `eval` where `eval` succeeds
+        (`Entia/Core/VerifySound.lean`). Proved for constructors
+        (`create_sound`); for change actions (`action_sound`, against
+        `Entia.Run.execD`) it is the open obligation, next.
+  - [ ] Constructors with `requires` and computed fields (also listed
+        under D1): without them an invariant on one field can only be
+        made true by the types of a constructor's parameters.
+  - [ ] V1b: the model checker's reachable states as a fact (today the
+        proof knows the invariants over states, not the reachable set);
+        counterexamples re-run through the executor; `W0310`; cache and
+        deterministic budgets.
 - [ ] V2 Lists and entities: `xs |> all(lambda x => expr)` / `any`, entity data
       invariants, by-key edits, `append`, `remove`, `for each` as a map,
       nested levels per the E7 rule; `vc_sound` extended.

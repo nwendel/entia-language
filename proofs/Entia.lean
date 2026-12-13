@@ -22,3 +22,5 @@ import Entia.Core.Identity
 import Entia.Core.ActionData
 import Entia.Core.Quantifiers
 import Entia.Core.Results
+import Entia.Core.Verify
+import Entia.Core.VerifySound

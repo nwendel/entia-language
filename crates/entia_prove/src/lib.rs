@@ -13,8 +13,8 @@
 
 use entia_check::core::Ty;
 use entia_check::run::{
-    ArithOp, Expr, FnStmt, Function, LoopInvariant, OrderOp, Program, Requires, declared_name,
-    function_text,
+    Aggregate, ArithOp, Expr, FnStmt, Function, LoopInvariant, OrderOp, Program, ProofStep,
+    Requires, RuleAt, declared_name, function_text,
 };
 use entia_check::standard::StoreOp;
 use entia_diagnostics::{Code, Diagnostic, ExampleValue, Rule, Span};
@@ -2266,6 +2266,167 @@ fn prove_subject(program: &Program, subject: &Subject<'_>, out: &mut Vec<Diagnos
     }
 }
 
+impl Unit<'_> {
+    /// An invariant that reads data, at the values `at` gives it in `env`
+    /// (SPEC.md §7.44.3).
+    fn rule_at(&mut self, env: &Env, aggregate: &Aggregate, at: &RuleAt) -> String {
+        let params = at
+            .args
+            .iter()
+            .map(|arg| self.eval(env, arg, None))
+            .collect();
+        let inner = Env {
+            params,
+            lets: Vec::new(),
+            function: None,
+        };
+        self.boolean(&inner, &aggregate.rules[at.rule].expr, None)
+    }
+}
+
+/// Proves that one constructor or one change action keeps the invariants
+/// of its aggregate that read data (SPEC.md §7.44.3): for every aggregate
+/// that keeps them before the step and every argument, each holds after
+/// it. `E0310` with the values before the step that break one, `E0311`
+/// when one is neither proved nor shown broken.
+fn prove_step(
+    program: &Program,
+    aggregate: &Aggregate,
+    step: &ProofStep,
+    out: &mut Vec<Diagnostic>,
+) {
+    let mut unit = Unit::new(program, &[]);
+    let taken = |name: &str| step.shown.iter().any(|shown| shown == name);
+    let mut assumed = Vec::new();
+    let mut params = Vec::new();
+    for ((param, ty), shown) in step.params.iter().zip(&step.refined).zip(&step.shown) {
+        let sym = match ty {
+            // The aggregate before the step: its fields by their names,
+            // told apart from a parameter of the same name.
+            Ty::Aggregate(_) if param.name.is_empty() => {
+                let index = program
+                    .aggregates
+                    .iter()
+                    .position(|a| a.name == aggregate.name)
+                    .expect("the aggregate of the step");
+                let fields = aggregate
+                    .fields
+                    .iter()
+                    .zip(&program.aggregate_fields[index])
+                    .map(|(field, ty)| {
+                        let name = match taken(&field.name) {
+                            true => format!("{} before", field.name),
+                            false => field.name.clone(),
+                        };
+                        unit.any(ty, &name, true)
+                    })
+                    .collect();
+                Sym::Aggregate(fields)
+            }
+            _ if shown.is_empty() => unit.any(ty, &param.name, false),
+            _ => unit.any(ty, shown, true),
+        };
+        unit.valid(ty, &sym, &mut assumed);
+        params.push(sym);
+    }
+    let mut env = Env {
+        params,
+        lets: vec![None; step.let_types.len()],
+        function: None,
+    };
+    for requires in &step.requires {
+        let term = unit.boolean(&env, requires, None);
+        assumed.push(term);
+    }
+    for held in &step.holds {
+        let term = unit.rule_at(&env, aggregate, held);
+        assumed.push(term);
+    }
+    unit.block(&mut env, &step.body, None);
+    let ok = match &env.lets[step.ok] {
+        Some(Sym::Bool(term)) => term.clone(),
+        other => unreachable!("whether the step is made is {other:?}"),
+    };
+    let of = format!("`{}.{}`", aggregate.name, step.action);
+    for goal in &step.goals {
+        let term = unit.rule_at(&env, aggregate, goal);
+        let name = &aggregate.rules[goal.rule].name;
+        // What a change the steps do not say leaves is unknown: a model
+        // that gives it a value is not an example (SPEC.md §7.44.5).
+        let unknown = term.contains("#unknown");
+        let approximate = unit.approximate || unknown;
+        let obligation = Obligation {
+            site: 0,
+            goal: Goal::Invariant {
+                value: aggregate.name.clone(),
+                name: name.clone(),
+            },
+            path: Vec::new(),
+            term: format!("(=> {ok} {term})"),
+            approximate,
+        };
+        let rule = Rule {
+            kind: "invariant",
+            name: name.clone(),
+            of: aggregate.name.clone(),
+        };
+        let what = format!("the invariant `{name}` of `{}`", aggregate.name);
+        match solve(&unit.script(&assumed, &obligation)) {
+            Answer::Proved => {}
+            Answer::Broken(model) if !approximate => {
+                let mut values = unit.example(&model);
+                // The state of a dimension by its name.
+                let mut texts = Vec::new();
+                for value in &mut values {
+                    let states = step.states.iter().find_map(|(param, states)| {
+                        (step.shown[*param] == value.name).then_some(states)
+                    });
+                    match states.and_then(|s| s.get(value.value.parse::<usize>().ok()?)) {
+                        Some(state) => {
+                            value.value = state.clone();
+                            texts.push(format!("{} is {}", value.name, value.value));
+                        }
+                        None => texts.push(format!("{} = {}", value.name, value.value)),
+                    }
+                }
+                let example = texts.join(", ");
+                let message = match example.is_empty() {
+                    true => format!("{what} does not hold after {of}"),
+                    false => format!("{what} does not hold after {of} when {example}"),
+                };
+                let mut diagnostic =
+                    Diagnostic::new(Code::RuleBroken, &step.path, step.site, message);
+                if !example.is_empty() {
+                    diagnostic = diagnostic.with_found(example);
+                }
+                out.push(diagnostic.with_rule(rule, values));
+            }
+            Answer::Broken(_) | Answer::Unknown => {
+                let how = match (step.create, unknown) {
+                    (_, true) => {
+                        "the proofs do not follow a change of an owned list, or a `remove` \
+                         from a list, yet"
+                    }
+                    (true, _) => "give the parameters types whose rules make it true",
+                    (false, _) => {
+                        "state what makes it true in a `requires` of the action or in \
+                         another invariant of the aggregate"
+                    }
+                };
+                out.push(
+                    Diagnostic::new(
+                        Code::CannotProve,
+                        &step.path,
+                        step.site,
+                        format!("cannot prove that {what} holds after {of}; {how}"),
+                    )
+                    .with_rule(rule, Vec::new()),
+                );
+            }
+        }
+    }
+}
+
 /// Proves every obligation of an accepted program (SPEC.md §7.19.4). The
 /// diagnostics are `E0310` (it can be false, with an example) and `E0311`
 /// (not proved).
@@ -2347,6 +2508,32 @@ pub fn prove(program: &Program) -> Vec<Diagnostic> {
             body: Body::Expr(&invariant.expr),
         };
         prove_subject(program, &subject, &mut out);
+    }
+    // The invariants of aggregates that read data (SPEC.md §7.44): what
+    // their own expressions build and call, then that every constructor
+    // and every change action keeps them.
+    for aggregate in &program.aggregates {
+        for rule in &aggregate.rules {
+            let tests: Vec<String> = (0..rule.tests.len()).map(|k| format!("#test{k}")).collect();
+            let subject = Subject {
+                path: &rule.path,
+                sites: &rule.sites,
+                params: aggregate
+                    .fields
+                    .iter()
+                    .map(|f| f.name.as_str())
+                    .chain(tests.iter().map(String::as_str))
+                    .zip(&rule.refined.params)
+                    .collect(),
+                requires: &[],
+                refine_sites: &rule.refined.sites,
+                body: Body::Expr(&rule.expr),
+            };
+            prove_subject(program, &subject, &mut out);
+        }
+        for step in &aggregate.steps {
+            prove_step(program, aggregate, step, &mut out);
+        }
     }
     for agreement in &program.agreements {
         let names: Vec<String> = (0..agreement.params.len())

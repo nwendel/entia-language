@@ -95,6 +95,7 @@ impl Gen<'_> {
                 let a = self.aggregate_index(name);
                 let aggregate = &self.program.aggregates[a];
                 !aggregate.lists.is_empty()
+                    || !aggregate.rules.is_empty()
                     || aggregate
                         .invariants
                         .iter()
@@ -361,6 +362,22 @@ impl Gen<'_> {
                     f.op(I::I32Eqz);
                     f.op(I::If(BlockType::Empty));
                     self.entry(&mut f, broken, named, path, name, &invariant.name);
+                    f.op(I::End);
+                }
+                // Then its invariants that read data (SPEC.md §7.44.4):
+                // the fields, and each test of its states.
+                let fields = self.program.aggregates[a].fields.len();
+                let rules = self.program.aggregates[a].rules.clone();
+                for (j, rule) in rules.iter().enumerate() {
+                    for k in 0..fields {
+                        f.ops([I::LocalGet(value), get(shape.ty, shape.field_slot(k))]);
+                    }
+                    for test in &rule.tests {
+                        self.tag_rule(&mut f, a, shape.clone(), value, test);
+                    }
+                    f.ops([I::Call(self.aggregate_rule_fn(a, j)), I::I32Eqz]);
+                    f.op(I::If(BlockType::Empty));
+                    self.entry(&mut f, broken, named, path, name, &rule.name);
                     f.op(I::End);
                 }
             }
@@ -707,6 +724,49 @@ impl Gen<'_> {
             },
         };
         self.cond(f, &cx, expr, None);
+    }
+
+    /// The function `(fields..., tests...) -> i32` that checks invariant
+    /// `rule` of aggregate `a` that reads data (SPEC.md §7.44): `Param k`
+    /// is field `k`, and after the fields come its tests of states.
+    fn aggregate_rule_fn(&mut self, a: usize, rule: usize) -> u32 {
+        if let Some(index) = self.aggregate_rules.get(&(a, rule)) {
+            return *index;
+        }
+        let program = self.program;
+        let aggregate = &program.aggregates[a];
+        let invariant = &aggregate.rules[rule];
+        let mut fields: Vec<Field> = aggregate.fields.clone();
+        fields.extend((0..invariant.tests.len()).map(|k| Field {
+            name: format!("#test{k}"),
+            ty: Ty::Bool,
+        }));
+        let function = RunFunction {
+            name: invariant.name.clone(),
+            params: fields.clone(),
+            result: Ty::Bool,
+            requires: Vec::new(),
+            path: String::new(),
+            sites: Vec::new(),
+            let_types: Vec::new(),
+            body: vec![FnStmt::Return(invariant.expr.clone())],
+            commits: Vec::new(),
+            refined: Default::default(),
+        };
+        let params: Vec<ValType> = fields.iter().map(|f| self.rep(&f.ty)).collect();
+        let index = self.funcs.len() as u32;
+        self.funcs.push(super::Func {
+            name: format!("rule {}.{}", aggregate.name, invariant.name),
+            params: params.clone(),
+            results: vec![ValType::I32],
+            body: None,
+        });
+        self.aggregate_rules.insert((a, rule), index);
+        let mut f = Fb::new(params.len() as u32);
+        self.statements(&mut f, &function, &[], &function.body);
+        f.op(I::Unreachable);
+        self.funcs[index as usize].body = Some(f);
+        index
     }
 
     /// The function `(fields...) -> i32` that checks the invariant of a

@@ -1,0 +1,7 @@
+action Order.confirm() {
+    requires {
+        saysWhy: length(note) > 0
+    }
+
+    status: Draft to Confirmed
+}

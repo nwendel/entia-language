@@ -1,0 +1,4 @@
+command restore() {
+    let order := Order.restore(5, "late")
+    order.confirm()
+}

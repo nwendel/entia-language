@@ -1,0 +1,3 @@
+action Account.forget(text: String) {
+    notes.remove(text)
+}

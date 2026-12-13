@@ -1,0 +1,35 @@
+{
+  "milestone": "V1",
+  "spec": [
+    "7.37.1",
+    "7.44.6"
+  ],
+  "description": "An aggregate a store gives comes from outside, so its invariants that read data are checked like the others before the command sees it (`BrokenInvariant`, naming each): the proofs are about what the program makes, not about what a person wrote in `db.json`.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "showAccount",
+      "arguments": [
+        "a1"
+      ],
+      "stdout": "a1\n",
+      "external": false
+    },
+    {
+      "command": "showAccount",
+      "arguments": [
+        "a2"
+      ],
+      "stdout": "{ \"command\": \"showAccount\", \"result\": \"failed\", \"failure\": { \"name\": \"BrokenInvariant\", \"broken\": [ { \"operation\": \"FileDb.get\", \"identity\": \"a2\", \"type\": \"Account\", \"invariant\": \"closedIsEmpty\" }, { \"operation\": \"FileDb.get\", \"identity\": \"a2\", \"type\": \"Account\", \"invariant\": \"frozenHasNothingPending\" } ] } }\n",
+      "exit": 1,
+      "external": false
+    },
+    {
+      "command": "listAccounts",
+      "stdout": "{ \"command\": \"listAccounts\", \"result\": \"failed\", \"failure\": { \"name\": \"BrokenInvariant\", \"broken\": [ { \"operation\": \"FileDb.all\", \"identity\": \"a2\", \"type\": \"Account\", \"invariant\": \"closedIsEmpty\" }, { \"operation\": \"FileDb.all\", \"identity\": \"a2\", \"type\": \"Account\", \"invariant\": \"frozenHasNothingPending\" } ] } }\n",
+      "exit": 1,
+      "external": false
+    }
+  ]
+}

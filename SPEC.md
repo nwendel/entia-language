@@ -735,9 +735,11 @@ with no test of states is a rule on data (§7.12.11). A rule that has both
 `requires` rule or an `if` condition of a change action (§7.7.1), `E0900`
 anywhere else. A form the model checker does not read (a lambda with two
 tests, `all` over something that is not an owned list) is `E0900` at the
-first part it cannot read. An invariant of an aggregate or an entity, a
-rule of a deletion and a `where` are on states only (`E0900`, construct
-"rule on data").
+first part it cannot read. An invariant of an aggregate may read data,
+alone or with tests of the aggregate's own states: it is then proved for
+every constructor and action instead of model-checked (§7.44). An
+invariant of an entity, a rule of a deletion and a `where` are on states
+only (`E0900`, construct "rule on data").
 
 Tag expressions are evaluated over an abstract state: `d is S` holds
 when σ(d) ∈ S; `not`, `and`, `or`, `implies` have their classical meaning.
@@ -2241,8 +2243,8 @@ statement of this guarantee over `Entia.Run.eval` is an open obligation
 7.19.5 **Limits of this milestone.** A command cannot yet build a value
 that has invariants: `Name { }` of such a value in a command is `E0900`,
 construct `value with invariants in a command` (a command has no
-expressions and nothing is proved in it yet). Aggregates and entities have
-no invariants over data yet (VERIFICATION.md, V1).
+expressions and nothing is proved in it yet). Aggregates have invariants
+over data since V1 (§7.44); entities do not yet (VERIFICATION.md, V2).
 
 7.19.6 **A function that calls itself ends (X4).** For a function with a
 call to itself in its body, a **measure** must exist: one of its `Int`
@@ -4550,7 +4552,8 @@ there against its type:
   field order, an entity whose identity an entity before it has, earlier
   in its list or in an earlier owned list of the same entity type, breaks
   `uniqueIdentity` (one entry for it, in the order of §12.3, 4); then its
-  own invariants (those over its states and its owned lists, §7.8).
+  own invariants: those over its states and its owned lists (§7.8), then
+  those that read data (§7.44), each kind in the order declared.
 
 7.37.2 **`BrokenInvariant`.** When one or more do not hold, the command
 fails at that call with `BrokenInvariant`, as an argument that breaks a
@@ -5108,6 +5111,127 @@ readings of §7.43.5.]**
 known); `orderBy` promises nothing yet; a body may not end without a
 `return`, so a place that is never reached still returns something
 (`first`). A counterexample shows the count of a list, not its items.
+7.44 **Invariants of an aggregate that read data (V1).** An invariant
+of an aggregate may read the aggregate's fields, alone or together with
+tests of its own states. It is proved, when the program is checked, to
+hold for every aggregate the program can make; nothing is checked when
+the program runs (CONTEXT "Invariants proved for all inputs",
+docs/VERIFICATION.md).
+
+```
+aggregate Account {
+    identity key: String
+    balance: Int
+    pending: Int
+    status: AccountStatus
+
+    invariants {
+        closedIsEmpty: status is Closed implies balance = 0
+        frozenHasNothingPending: status is Frozen or Closed implies pending = 0
+    }
+}
+```
+
+7.44.1 **What may be written.** The expression is a `Bool` expression of
+§7.17.3 in which a field of the aggregate is read by its name; it may
+call functions and use everything a rule of a value may (§7.19.1). A
+test `d is S` of one of the aggregate's own dimensions may stand where
+§7.7 allows a test of states: each maximal test of states is one `Bool`
+for the expression (at most 16 per invariant, `E0900` beyond). An
+invariant with no data in it is an invariant over states as before
+(§7.8), and the two kinds share one `invariants` block and one set of
+names (`E0200`). Not yet (`E0900`): a test over an owned list (`lines |>
+all(...)`) in an invariant that also reads data, a field of a state, and
+data in an invariant of an entity (§7.44.5).
+
+7.44.2 **The guarantee.** In an accepted program, every invariant of an
+aggregate holds for the aggregate every constructor makes and for the
+aggregate every change action leaves. So it holds for every aggregate a
+command works with, except one a store has just given, which is checked
+at that call (§7.37.1).
+
+7.44.3 **What is proved.** One obligation per invariant, per constructor
+and per change action; a deleting action has none.
+
+- *A constructor:* for all arguments, the invariant holds for the
+  aggregate made: every field is the parameter it is set from, every
+  dimension is in the start state named. A constructor that leaves the
+  identity out (§7.34.2) is proved for every identity.
+- *A change action:* for all aggregates and all arguments, **if** every
+  invariant of the aggregate holds before the action (those that read
+  data and those over its own states) **and** the action does not fail
+  (every `requires` rule holds, every dimension it moves is in one of
+  the move's source states), **then** the invariant holds after it.
+
+As in §7.19.3 the parameters are valid values of their types (a
+parameter of a refinement keeps its rules), and numbers are the integers
+themselves: an action in which an `Int` would leave its range fails with
+`Overflow` and changes nothing (§12.3), so it leaves no aggregate to
+prove anything of. The action is read as §12.3 runs it: every value is
+worked out on the aggregate before the step, an `if` on data or on the
+aggregate's states picks its branch, and every assignment and move is
+made at once.
+
+Each obligation is about one action on its own: what is known before the
+action is only that the invariants hold. An invariant that is true of
+every aggregate the program can reach but does not follow from the
+invariants alone is not proved; state the missing fact as one more
+invariant (docs/VERIFICATION.md, V4).
+
+The obligations are part of the run form (§11.3, `steps`), written in
+its own expressions, so that the Lean reference states them again from
+the actions and compares (§7.44.7).
+
+7.44.4 **Diagnostics.** An obligation that can be false is `E0310
+rule-broken`, at the name of the constructor or the action (after the
+dot, in its file), naming the invariant and the aggregate. `found` has
+values that make it false: the fields the aggregate has before the
+action, its states as `dimension is State`, and the arguments (for a
+constructor the arguments alone); `rule` is `{ "kind": "invariant",
+"name", "of": <aggregate> }`. An obligation that is neither proved nor
+shown false is `E0311 cannot-prove`, at the same place. Either rejects
+the program: there is no check at run time instead.
+
+```
+error[E0310] the invariant `closedIsEmpty` of `Account` does not hold after `Account.close` when balance = 1, pending = 0, status is Frozen
+```
+
+7.44.5 **Limits of this milestone.**
+
+- A constructor sets a field from a parameter and has no `requires`
+  (§7.25.1), so an invariant that a constructor's arguments can break is
+  `E0310` there unless the types of the parameters rule it out (a
+  refinement, §7.23). Constructors with `requires` and computed fields
+  are the next milestone (PLAN.md).
+- What a change of an owned list (`append` of an entity, `remove`, a
+  change of an entity, `for each`) and `remove` on a list of values
+  leave in the field is not said yet: after such a change the field is
+  any value of its type, so an invariant that reads it is `E0311` there.
+  `append` on a list of values is the list with one more item at its
+  end.
+- An `if` whose condition tests an owned list is read as "either
+  branch".
+- Data in an invariant of an entity, a test over an owned list together
+  with data, and a field of a state are `E0900` (V2).
+
+7.44.6 **What a store gives.** An aggregate that comes from a store is
+checked against these invariants as against the others (§7.37.1): the
+proofs are about what the program makes, not about what the store held.
+
+7.44.7 **Trusted and proved.** Trusted as in §7.19.4: the translation of
+an obligation into solver formulas and the solver's answer. The Lean
+reference (`proofs/Entia/Core/Verify.lean`) makes the obligation of every
+constructor and every change action again from the run form
+(`createStep`, `actionStep`); with `--audit` the Lean executor compares
+them with the ones the compiler proved and refuses a run form in which
+one differs (exit code 3), and it evaluates every such invariant on every
+aggregate a run makes. Proved (`Entia/Core/VerifySound.lean`,
+`create_sound`): when the obligation of a constructor is valid, the
+invariants hold for the aggregate `Entia.Run.create` makes, for any
+evaluator that gives what `Entia.Run.eval` gives wherever that succeeds
+(one on ideal integers does). The same for a change action as
+`Entia.Run.execD` runs it (`action_sound`) is an open obligation
+(PLAN.md V1).
 
 ## 8. Formatting
 
@@ -5312,7 +5436,8 @@ declared by reserved concepts are not reported as unknown when used.
   `entities` as well, and an `E0300` through owned lists has
   `"approximate": true` (§7.14.7).
 - `rule` is present on `E0310` and `E0311` (§7.19.3): `{ "kind", "name",
-  "of" }`, where `kind` is `"invariant"` (`of` is the value) or
+  "of" }`, where `kind` is `"invariant"` (`of` is the value, or the
+  aggregate for an invariant that reads data, §7.44.4) or
   `"requires"` (`of` is the function called) or `"loop-invariant"` (`of` is
   the function that holds the loop) or `"ensures"` (`of` is the function
   that promises, §7.43.3). `example` is present on an
@@ -5705,7 +5830,12 @@ StateRead ::= (dim : DimIndex, states : [(FieldIndex, isOption : Bool)?], unwrap
 MoveCheck ::= (dim : DimIndex, sources : [StateIndex], target : StateIndex)                -- A2, §7.12.12: checked after the guards, before the values
 Guard    ::= (name, action?, cond : TagExpr, data? : Expr)  -- A2: with `data`, a rule on data; `cond` is then true
 RCreate  ::= (name, params : [Field], fields : [Val], start : [(state, fields : [ParamIndex])])
-RAggregate ::= (name, fields, dims, lists : [FieldIndex], creates : [RCreate], actions : [RAction])
+RAggregate ::= (name, fields, dims, lists : [FieldIndex], creates : [RCreate], actions : [RAction],
+                rules : [DataRule], steps : [ProofStep])                                   -- V1, §7.44
+DataRule ::= (name, tests : [TagExpr], expr : Expr)       -- Param k: field k; after the fields, one Bool per test
+RuleAt   ::= (rule : RuleIndex, args : [Expr])
+ProofStep ::= (action : name, create : Bool, params : [Field], requires : [Expr], holds : [RuleAt],
+               letTypes : [Ty], body : [FnStmt], ok : LetIndex, goals : [RuleAt])          -- V1, §7.44.3
 Lit      ::= Bool b | Int n | Text s | None | Some Lit | List [Lit] | Record [Lit] | Ref LetIndex
 Step     ::= Create (bind : LetIndex, aggregate, create, args : [Lit])
            | Call (target : LetIndex, aggregate, action, args : [Lit])
@@ -5765,6 +5895,37 @@ typed by the parameter it is given for: `Text` is a `String`, `Decimal`,
 `Date` or `Instant`; `Record` gives the fields of a value or entity in
 declaration order; a literal for an `Option<T>` parameter is `None` or
 `Some`.
+
+**Proof steps (V1, §7.44.3).** An aggregate with invariants that read
+data has them as `rules` and has one `ProofStep` per constructor, then
+per constructor that leaves the identity out, then per change action.
+A step is read like a function without a result: for all values of
+`params` for which every expression of `requires` is true and every
+rule of `holds` is true of its arguments, after `body` either let slot
+`ok` is false or every rule of `goals` is true of its arguments.
+
+- *Constructor:* `params` are the constructor's (then the identity, for
+  one that leaves it out); `body` sets `ok`; the arguments of `goals` are
+  the parameters the fields are set from, and each test is read with the
+  start states as literals.
+- *Change action:* `params` are those of the action's values (the
+  aggregate before the step, the action's parameters, its tests of
+  states and the fields of states it reads, §7.12.11), then per
+  dimension an `Int`, the state it is in before the step, then
+  parameters of which nothing is known (`#unknown`). `requires`: each
+  dimension is in one of its states; each test of states the action
+  reads equals the test on those `Int`s; every guard (its `data`, or its
+  condition as an expression); every invariant over the aggregate's own
+  states. `holds`: every rule on the fields before the step. `body`:
+  `ok := true`; one slot per field and one per dimension (after the
+  action's own let slots and `ok`) set to what they are before the step;
+  then the action's body, where a `Let` and an `IfData` are themselves,
+  an `If` tests the `Int`s, a `Move` is `ok := ok and <the dimension is
+  in a source>` and its slot set to the target, a `Set` and an `Append`
+  on a list of values set the field's slot, and every other change sets
+  the slot of the field it changes to an `#unknown` parameter. `goals`:
+  every rule on the slots. A condition that reads an owned list is an
+  `#unknown` `Bool`.
 
 11.4 **Levels** (E7a, §7.14.10). `Program` gets `levels : [AggregateDecl]`,
 one per entity that owns lists of entities, in file path order, written

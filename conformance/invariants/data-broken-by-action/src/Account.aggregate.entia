@@ -1,0 +1,11 @@
+aggregate Account {
+    identity key: String
+    balance: Int
+    pending: Int
+    status: AccountStatus
+
+    invariants {
+        closedIsEmpty: status is Closed implies balance = 0
+        frozenHasNothingPending: status is Frozen or Closed implies pending = 0
+    }
+}

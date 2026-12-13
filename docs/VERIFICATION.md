@@ -480,6 +480,15 @@ conformance cases and Lean statements.
   the model checker's reachable tags as a fact; counterexamples re-run;
   `E0310`, `E0311`, `W0310`; caching and budgets. Lean: VC generator and
   `vc_sound` stated, and proved for this fragment.
+  *Built 2026-12-13 (SPEC §7.44):* the obligations ("steps") are part
+  of the run form, in its own expressions, and the prover that proves
+  values and functions proves them; Lean makes them again
+  (`Verify.createStep`, `Verify.actionStep`) and the audit compares.
+  Different from the plan above: the proof knows the invariants over
+  states, not yet the reachable set; the comparison is of the steps, not
+  of SMT-LIB text (the translation of a step to formulas stays trusted).
+  Open: `vc_sound`, constructors with `requires`, re-run of
+  counterexamples, `W0310`, cache (PLAN.md V1).
 - **V2 Lists and entities.** `xs |> all(lambda x => expr)` / `any`, entity data
   invariants, by-key edits, `append`, `remove`, `for each` as a map,
   nested levels per the E7 rule. `vc_sound` extended.

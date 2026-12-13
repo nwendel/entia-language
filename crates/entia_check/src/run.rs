@@ -235,6 +235,81 @@ pub struct Create {
     pub start: Vec<Start>,
 }
 
+/// An invariant of an aggregate that reads data (SPEC.md §7.44). `Param k`
+/// in `expr` is the aggregate's field `k`; the parameters after the
+/// fields are its tests of the aggregate's states, in order.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct DataInvariant {
+    pub name: String,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub tests: Vec<TagExpr>,
+    pub expr: Expr,
+    #[serde(skip)]
+    pub refined: Refined,
+    #[serde(skip)]
+    pub path: String,
+    /// The places of its `At` expressions.
+    #[serde(skip)]
+    pub sites: Vec<Span>,
+}
+
+/// An invariant that reads data, at some values: `args` are the
+/// aggregate's fields and then the invariant's tests of states, as
+/// expressions of a step's parameters and let slots (SPEC.md §7.44.3).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct RuleAt {
+    /// The invariant, among the aggregate's `rules`.
+    pub rule: usize,
+    pub args: Vec<Expr>,
+}
+
+/// What is proved of one constructor or one change action of an aggregate
+/// that has invariants on data (SPEC.md §7.44.3): for all values of
+/// `params` that keep their types' rules, `requires` and `holds`, after
+/// `body` every one of `goals` holds, where the `Bool` in let slot `ok`
+/// is true. Only the proofs read it; the Lean reference makes it again
+/// from the rest of the run form and compares.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ProofStep {
+    /// The constructor or the action, by its name.
+    pub action: String,
+    /// A constructor: it has no aggregate before the step.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub create: bool,
+    pub params: Vec<Field>,
+    /// What is known before the step besides `holds`: the action's rules
+    /// and the aggregate's invariants on its states.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub requires: Vec<Expr>,
+    /// The invariants on data that hold before the step.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub holds: Vec<RuleAt>,
+    #[serde(rename = "letTypes")]
+    pub let_types: Vec<Ty>,
+    pub body: Vec<FnStmt>,
+    /// The let slot that says whether the step is made: false where a
+    /// move's dimension is in none of its sources.
+    pub ok: usize,
+    /// The invariants on data after the step.
+    pub goals: Vec<RuleAt>,
+    /// The types of the parameters with their refinements.
+    #[serde(skip)]
+    pub refined: Vec<Ty>,
+    /// What an example calls each parameter; empty for one it does not
+    /// show.
+    #[serde(skip)]
+    pub shown: Vec<String>,
+    /// Per parameter that is the state of a dimension, the names of that
+    /// dimension's states.
+    #[serde(skip)]
+    pub states: Vec<(usize, Vec<String>)>,
+    /// The file of the constructor or action, and the place of its name.
+    #[serde(skip)]
+    pub path: String,
+    #[serde(skip)]
+    pub site: Span,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Aggregate {
     pub name: String,
@@ -257,6 +332,14 @@ pub struct Aggregate {
     /// operation gives reads them (SPEC.md §7.37).
     #[serde(skip)]
     pub invariants: Vec<core::Invariant>,
+    /// The invariants that read data (SPEC.md §7.44).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub rules: Vec<DataInvariant>,
+    /// What is proved of them: one step per constructor, then one per
+    /// change action, in the order of `creates`, `drafts` and `actions`
+    /// (SPEC.md §7.44.3).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub steps: Vec<ProofStep>,
 }
 
 /// The fields of an aggregate or an entity and of each state of each of
@@ -1120,6 +1203,20 @@ pub fn elaborate(files: &[File<'_>]) -> Program {
             drafts,
             actions: run_actions,
             invariants: aggregate.invariants.clone(),
+            rules: typed
+                .aggregate_rules
+                .iter()
+                .filter(|r| r.aggregate == aggregate.name)
+                .map(|r| DataInvariant {
+                    name: r.name.clone(),
+                    tests: r.tests.iter().map(|t| cx.names.expr(t, None)).collect(),
+                    expr: r.expr.clone(),
+                    refined: r.refined.clone(),
+                    path: r.path.clone(),
+                    sites: r.sites.clone(),
+                })
+                .collect(),
+            steps: Vec::new(),
         });
     }
     for file in files {
@@ -1145,6 +1242,35 @@ pub fn elaborate(files: &[File<'_>]) -> Program {
                 .unwrap_or_default()
         })
         .collect();
+    // What is proved of the invariants that read data (SPEC.md §7.44.3).
+    for a in 0..program.aggregates.len() {
+        let name = program.aggregates[a].name.clone();
+        let declared: HashMap<&str, crate::steps::Declared> = files
+            .iter()
+            .filter_map(|f| Some((f.path, f.syntax.action.as_ref()?)))
+            .filter(|(_, action)| action.aggregate.text == name)
+            .map(|(path, action)| {
+                let params = typed
+                    .param_types
+                    .get(&(name.clone(), action.name.text.clone()))
+                    .cloned()
+                    .unwrap_or_default();
+                (
+                    action.name.text.as_str(),
+                    crate::steps::Declared {
+                        path: path.to_string(),
+                        site: action.name.span,
+                        params,
+                    },
+                )
+            })
+            .collect();
+        program.aggregates[a].steps = crate::steps::steps(
+            &program.aggregates[a],
+            &program.aggregate_fields[a],
+            &declared,
+        );
+    }
     let shape_of = |name: &str| typed.refined_shapes.get(name).cloned().unwrap_or_default();
     program.aggregate_shapes = program
         .aggregates

@@ -1,0 +1,52 @@
+{
+  "milestone": "V1",
+  "spec": [
+    "7.44",
+    "7.44.1",
+    "7.44.2",
+    "7.44.3"
+  ],
+  "description": "An invariant of an aggregate may read its data, alone or with tests of its own states. It is proved for every constructor and every change action, for all values of the fields and the parameters: a rule in `requires`, a move's source states, the other invariants and a condition on data in `if` are what the proof knows. A proved invariant costs nothing at run time; an action whose rule is false fails `NotEnabled` as before.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "everyday",
+      "trace": false,
+      "output": {
+        "command": "everyday",
+        "result": "ok",
+        "aggregates": [
+          {
+            "aggregate": "Account",
+            "key": "a1",
+            "balance": 5,
+            "pending": 0,
+            "status": {
+              "state": "Frozen"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "command": "closeWithMoney",
+      "trace": false,
+      "output": {
+        "command": "closeWithMoney",
+        "result": "failed",
+        "failure": {
+          "step": 3,
+          "action": "Account.close",
+          "name": "NotEnabled",
+          "broken": [
+            {
+              "rule": "empty"
+            }
+          ]
+        },
+        "aggregates": []
+      }
+    }
+  ]
+}

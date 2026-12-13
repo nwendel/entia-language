@@ -1,0 +1,16 @@
+{
+  "milestone": "V1",
+  "spec": [
+    "7.44.3",
+    "7.44.4"
+  ],
+  "description": "An action after which an invariant that reads data may be false is an error at the action (E0310), with values of the fields before it and of its parameters as the example: `close` moves to `Closed` whatever the balance is.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "Account.close.action.entia",
+      "line": 1
+    }
+  ]
+}

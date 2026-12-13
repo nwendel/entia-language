@@ -17,6 +17,7 @@ use std::collections::{HashMap, HashSet};
 
 mod action_data;
 mod constants;
+pub(crate) mod rules;
 mod shapes;
 mod stores;
 
@@ -1578,6 +1579,14 @@ impl<'a> Checker<'a> {
                 && decl.kind == DeclKind::Value
             {
                 self.value_invariants(file.path, decl, &cx);
+            }
+        }
+        // The invariants of aggregates that read data (SPEC.md §7.44).
+        for file in files {
+            if let Some(decl) = &file.syntax.decl
+                && decl.kind == DeclKind::Aggregate
+            {
+                self.aggregate_rules(file.path, decl, &cx);
             }
         }
 

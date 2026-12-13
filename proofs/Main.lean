@@ -221,6 +221,12 @@ def payload (j : Json) : Except String (List (Core.Name × Payload)) := do
 
 def nats (j : Json) : Except String (List Nat) := do (← arr j).mapM nat
 
+/-- The array under `k`, none when the key is missing. -/
+def optArr (j : Json) (k : String) : Except String (List Json) :=
+  match j.getObjVal? k with
+  | .ok v => arr v
+  | .error _ => pure []
+
 partial def estmt (n : Nat) (j : Json) : Except String EStmt :=
   (do
     let m ← field j "move"
@@ -345,6 +351,8 @@ structure Input where
   data : List (List DAction) := []
   /-- The functions, which actions may call. -/
   functions : List RFunction := []
+  /-- Per aggregate: its invariants that read data (SPEC.md §7.44.1). -/
+  rules : List (List Verify.DataRule) := []
 
 def shape (j : Json) (dims key : Bool) : Except String Shape := do
   return { name := ← str (← field j "name"), fields := ← fields (← field j "fields"),
@@ -693,10 +701,17 @@ def actionData (inp : Input) (j : Json) : Except String (List (List DAction)) :=
       return { rules, body := ← (← arr (← field x "body")).mapM (dstmt inp n), checks, reads,
                tests }
 
+/-- The rules of an aggregate that read data (SPEC.md §7.44.1). -/
+def dataRules (inp : Input) (a : Json) : Except String (List Verify.DataRule) := do
+  (← optArr a "rules").mapM fun x => do
+    return { name := ← str (← field x "name"), tests := ← (← optArr x "tests").mapM lexpr,
+             expr := ← expr inp (← field x "expr") }
+
 /-- The run form with what actions work out and the functions. -/
 def full (j : Json) : Except String Input := do
   let inp ← input j
-  return { inp with data := ← actionData inp j, functions := ← functions inp j }
+  let inp := { inp with data := ← actionData inp j, functions := ← functions inp j }
+  return { inp with rules := ← (← arr (← field j "aggregates")).mapM (dataRules inp) }
 
 /-- With `--audit`: the functions of the run form that the Lean type
 checker (`Entia.Types.checkFunction`, proved to follow the typing rules,
@@ -729,6 +744,70 @@ def typeProblems (inp : Input) (j : Json) : Except String (List String) := do
     | _ => none
   return wrong.map (fun ((f, _), _) => s!"the function `{f.name}` is not well-typed (Entia.Types)")
     ++ shapes
+
+def ruleAts (inp : Input) (j : Json) : Except String (List Verify.RuleAt) := do
+  (← arr j).mapM fun g => do
+    return { rule := ← nat (← field g "rule"), args := ← (← arr (← field g "args")).mapM (expr inp) }
+
+/-- With `--audit`: the steps of the invariants that read data (SPEC.md
+§7.44.3) which are not the ones `Entia.Verify` makes from the run form.
+Empty means that what the prover proved is what `Entia.Verify.createStep`
+and `Entia.Verify.actionStep` state. -/
+def stepProblems (inp : Input) (j : Json) : Except String (List String) := do
+  let same {α : Type} [Repr α] (a b : α) : Bool := toString (repr a) == toString (repr b)
+  let mut problems : List String := []
+  for ((a, r), i) in ((← arr (← field j "aggregates")).zip inp.aggregates).zipIdx do
+    let rules := inp.rules.getD i []
+    if rules.isEmpty then continue
+    if !Verify.rulesPlain r.dims.length rules then
+      problems := s!"an invariant of {r.name} tests states that are not the aggregate's own" :: problems
+    let sh := inp.shapes.getD i { name := "", fields := [] }
+    let fieldTys := sh.fields.map (·.ty)
+    let front ← optArr a "steps"
+    let creates ← arr (← field a "creates")
+    let drafts ← optArr a "drafts"
+    let draftCreates ← drafts.mapM fun c => do
+      let start ← (← arr (← field c "start")).mapM fun s => do
+        return (← nat (← field s "state"), ← nats (← field s "fields"))
+      return ({ name := ← str (← field c "name"),
+                fields := ← (← arr (← field c "fields")).mapM (val 0), start } : RCreate)
+    let actions ← arr (← field a "actions")
+    let invariants := (inp.invariants.getD i []).map (·.2)
+    -- What each step is expected to be, given its `ok` slot: its name, how
+    -- many parameters come before the step's own, and the step.
+    let mut expected : List (String × Nat × (Nat → Verify.PStep) × (Nat → Bool)) := []
+    for (c, cj) in r.creates.zip creates do
+      let n := (← arr (← field cj "params")).length
+      expected := expected ++ [(c.name, n, fun _ => Verify.createStep r.dims.length rules n c none, fun _ => true)]
+    for (c, cj) in draftCreates.zip drafts do
+      let n := (← arr (← field cj "params")).length
+      expected := expected ++ [(c.name, n, fun _ => Verify.createStep r.dims.length rules n c
+        (some (sh.key, fieldTys.getD sh.key .bool)), fun _ => true)]
+    for ((act, d), xj) in (r.actions.zip (inp.data.getD i [])).zip actions do
+      if act.delete then continue
+      let n := (← arr (← field xj "params")).length
+      expected := expected ++ [(act.name, 1 + n + d.tests.length + d.reads.length,
+        fun ok => Verify.actionStep r fieldTys n ok act d invariants rules,
+        fun ok => Verify.actionFits r fieldTys n ok d)]
+    if front.length != expected.length then
+      problems := s!"{r.name} has {front.length} steps for its invariants, not {expected.length}" :: problems
+    for (s, name, base, make, fits) in front.zip expected do
+      let ok ← nat (← field s "ok")
+      let step := make ok
+      let extra ← ((← arr (← field s "params")).drop base).mapM fun p => do ty (← field p "type")
+      let requires ← (← optArr s "requires").mapM (expr inp)
+      let holds ← ruleAts inp (.arr (← optArr s "holds").toArray)
+      let goals ← ruleAts inp (.arr (← optArr s "goals").toArray)
+      let body ← block inp (← arr (← field s "body"))
+      let differs (what : String) := s!"the step of {r.name}.{name} is not the one Entia.Verify makes: {what}"
+      if (← str (← field s "action")) != name then problems := differs "its name" :: problems
+      if !fits ok then problems := differs "the action is not one a step says (Entia.Verify.fits)" :: problems
+      if extra != step.extra then problems := differs "its parameters" :: problems
+      if !same requires step.requires then problems := differs "what it requires" :: problems
+      if !same holds step.holds then problems := differs "what holds before it" :: problems
+      if !same body (Verify.blockOf step.body .done) then problems := differs "its body" :: problems
+      if !same goals step.goals then problems := differs "its goals" :: problems
+  return problems.reverse
 
 /-! ### Commands with effects (SPEC.md §7.26) -/
 
@@ -954,12 +1033,19 @@ where
     let invs := inp.invariants.getD a []
     let e := r.erase invs
     let σ := (tagState r v).alpha e
-    invs.filterMap fun (name, x) =>
+    (invs.filterMap fun (name, x) =>
       if !evalOn r v none x then
         some s!"member {number}: invariant {name} of {r.name} is broken"
       else if !(lowerExpr e.layout x).eval σ then
         some s!"member {number}: the lowered invariant {name} of {r.name} is false on {σ}"
-      else none
+      else none) ++
+    -- The invariants that read data (SPEC.md §7.44): proved for every
+    -- aggregate, so false on none that a run makes.
+    (inp.rules.getD a []).filterMap fun rule =>
+      let params := v.fields ++ rule.tests.map fun t => Value.bool (evalOn r v none t)
+      match eval (callFn inp.functions (callDepth - 1)) params [] rule.expr with
+      | .ok (.bool false) => some s!"member {number}: invariant {rule.name} of {r.name} is broken"
+      | _ => none
 
 end Run
 
@@ -1042,6 +1128,15 @@ def runMain (args : List String) (audit : Bool) : IO UInt32 := do
         IO.eprintln s!"entia-ref: audit: {problem}"
       return 3
     | .error _ => pure ()
+    match parsed >>= fun j => do Entia.Ref.Run.stepProblems (← Entia.Ref.Run.full j) j with
+    | .ok [] => pure ()
+    | .ok problems =>
+      for problem in problems do
+        IO.eprintln s!"entia-ref: audit: {problem}"
+      return 3
+    | .error e =>
+      IO.eprintln s!"entia-ref: audit: the steps of the invariants cannot be read: {e}"
+      return 3
   match parsed >>= fun j => do
       let inp ← Entia.Ref.Run.full j
       let functions ← Entia.Ref.Run.functions inp j

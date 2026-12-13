@@ -1,0 +1,9 @@
+command showAccount(id: Identity<Account>) {
+    uses {
+        Console
+        FileDb
+    }
+
+    let account := FileDb.get(id)
+    Console.write(account.key.value)
+}
