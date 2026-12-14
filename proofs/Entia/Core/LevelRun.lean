@@ -201,6 +201,7 @@ theorem execE_len (r : RAggregate) (ent : REntity) (a : AggVal) (args : List Val
   | .move _ _ _ _, cur, cur', h => by
     simp only [execE] at h; split at h <;> (cases h; rfl)
   | .set _ _, cur, cur', h => by simp only [execE] at h; cases h; simp
+  | .setEach _ _l _, cur, cur', h => by simp only [execE] at h; cases h; simp
   | .ite c thn els, cur, cur', h => by
     simp only [execE] at h
     split at h
@@ -254,6 +255,11 @@ theorem loop_lists (r : RAggregate) (ent : REntity) (hent : ent.Ok) (a : AggVal)
     simp only [execE] at h
     split at h <;> (cases h; exact .inl rfl)
   | .set f v, cur, cur', hok, _, h, l, hl => by
+    simp only [LoopOk] at hok
+    simp only [execE] at h; cases h
+    exact .inl (by simp [Ent.items, List.getD_eq_getElem?_getD,
+      List.getElem?_set_ne (Ne.symm (hok l hl))])
+  | .setEach f _l p, cur, cur', hok, _, h, l, hl => by
     simp only [LoopOk] at hok
     simp only [execE] at h; cases h
     exact .inl (by simp [Ent.items, List.getD_eq_getElem?_getD,
@@ -737,7 +743,7 @@ theorem whole_effect (l : Nat) (hl : l < ent.lists.length) (X : Ent) (c0 : Chg)
     · cases hon
   | atMove l' _ _ _ _ _ | byKey l' _ _ =>
     simp only [Chg.on] at hon; split at hon <;> cases hon
-  | move _ _ _ _ | set _ _ | ite _ _ _ | fail _ _ => simp [Chg.on] at hon
+  | move _ _ _ _ | set _ _ | setEach _ _ _ | ite _ _ _ | fail _ _ => simp [Chg.on] at hon
 
 theorem ownBody_cons (c : Chg) (cs : List Chg) : ownBody (c :: cs) = ownBody [c] ++ ownBody cs := by
   rcases c with _ | c <;> simp [ownBody]

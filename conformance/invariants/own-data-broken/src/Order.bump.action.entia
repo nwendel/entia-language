@@ -1,0 +1,5 @@
+action Order.bump(n: Int) {
+    for each line in lines {
+        line.price := line.price + n
+    }
+}

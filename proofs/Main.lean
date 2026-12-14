@@ -250,18 +250,24 @@ def optArr (j : Json) (k : String) : Except String (List Json) :=
   | .ok v => arr v
   | .error _ => pure []
 
-partial def estmt (n : Nat) (j : Json) : Except String EStmt :=
+/-- `each`: the owned list of the aggregate a top-level `for each` is over,
+whose members may read the values worked out for its entities
+(SPEC.md §7.12.13). -/
+partial def estmt (n : Nat) (j : Json) (each : Option Nat := none) : Except String EStmt :=
   (do
     let m ← field j "move"
     return .move (← nat (← field m "dim")) (← nats (← field m "sources"))
       (← nat (← field m "target")) (← (← arr (← field m "fill")).mapM (fill n))) <|>
   (do
     let s ← field j "set"
-    return .set (← nat (← field s "field")) (← val n (← field s "value"))) <|>
+    let f ← nat (← field s "field")
+    match each, field (← field s "value") "each" with
+    | some l, .ok k => return .setEach f l (n + (← nat k))
+    | _, _ => return .set f (← val n (← field s "value"))) <|>
   (do
     let i ← field j "if"
-    return .ite (← lexpr (← field i "cond")) (← (← arr (← field i "then")).mapM (estmt n))
-      (← (← arr (← field i "else")).mapM (estmt n))) <|>
+    return .ite (← lexpr (← field i "cond")) (← (← arr (← field i "then")).mapM (estmt n · each))
+      (← (← arr (← field i "else")).mapM (estmt n · each))) <|>
   (do
     let f ← field j "fail"
     return .fail (← str (← field f "name")) (← payload (← field f "payload"))) <|>
@@ -326,7 +332,8 @@ partial def rstmt (n : Nat) (j : Json) (both : Bool := false) : Except String RS
     (do return .atE list key (← estmt n change))) <|>
   (do
     let f ← field j "forEach"
-    return .forEach (← nat (← field f "list")) (← (← arr (← field f "body")).mapM (estmt n))) <|>
+    let l ← nat (← field f "list")
+    return .forEach l (← (← arr (← field f "body")).mapM (estmt n · (some l)))) <|>
   (do
     let i ← field j "if"
     return .ite (← lexpr (← field i "cond")) (← (← arr (← field i "then")).mapM (rstmt n · both))
@@ -731,6 +738,13 @@ partial def dstmt (inp : Input) (n : Nat) (j : Json) : Except String DStmt :=
     let i ← field j "if"
     return .ite (← lexpr (← field i "cond")) (← (← arr (← field i "then")).mapM (dstmt inp n))
       (← (← arr (← field i "else")).mapM (dstmt inp n))) <|>
+  (do
+    -- SPEC.md §7.12.13: a `for each` with values worked out for its entities.
+    let f ← field j "forEach"
+    let l ← nat (← field f "list")
+    let vals ← (← arr (← field f "values")).mapM fun v => do
+      return (← nat (← field v "slot"), ← expr inp (← field v "value"))
+    return .forEachD l vals (← (← arr (← field f "body")).mapM (estmt n · (some l)))) <|>
   (do return .plain (← rstmt n j))
 
 /-- Per aggregate and per action, what it works out. -/

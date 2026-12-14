@@ -1,0 +1,20 @@
+{
+  "milestone": "E8",
+  "spec": [
+    "7.12.13"
+  ],
+  "description": "A change of an entity's field worked out from its own data is proved against the aggregate's invariants (E0310 with a run): `bump` adds `n` to every line's price but not to `total`. An entity's own invariant on a field changed this way is proved from the field's type only, so `heavier` (weight := weight + n, with n >= 0) cannot yet be proved to keep `weight > 0` (E0311).",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "Order.bump.action.entia",
+      "line": 1
+    },
+    {
+      "code": "E0311",
+      "file": "Order.heavier.action.entia",
+      "line": 1
+    }
+  ]
+}

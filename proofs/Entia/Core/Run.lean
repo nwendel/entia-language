@@ -80,6 +80,39 @@ def Value.items : Value → List Value
   | .list vs => vs
   | _ => []
 
+mutual
+/-- Two values are the same value, part by part (§7.12.13: the entity a
+value was worked out for). Unlike `Value.eq`, entities are compared too. -/
+def Value.same : Value → Value → Bool
+  | .bool a, .bool b => a == b
+  | .int a, .int b => a == b
+  | .text a, .text b => a == b
+  | .dec a, .dec b => a == b
+  | .none, .none => true
+  | .some a, .some b => Value.same a b
+  | .list as, .list bs => Value.sameAll as bs
+  | .record n as, .record m bs => n == m && Value.sameAll as bs
+  | .entity n fs ds, .entity m gs es => n == m && Value.sameAll fs gs && Value.sameDims ds es
+  | .case n i a, .case m j b => n == m && i == j && Value.same a b
+  | _, _ => false
+
+def Value.sameAll : List Value → List Value → Bool
+  | [], [] => true
+  | a :: as, b :: bs => Value.same a b && Value.sameAll as bs
+  | _, _ => false
+
+def Value.sameDims : List (Nat × List Value) → List (Nat × List Value) → Bool
+  | [], [] => true
+  | (i, a) :: as, (j, b) :: bs => i == j && Value.sameAll a b && Value.sameDims as bs
+  | _, _ => false
+end
+
+/-- §7.12.13: with `values` worked out for the entities `entities` in
+order, the value of the first entity that is `v`; none when none is. -/
+def pickEach : List Value → List Value → Value → Value
+  | e :: es, x :: xs, v => if e.same v then x else pickEach es xs v
+  | _, _, _ => .none
+
 /-- An entity taken apart. -/
 structure Ent where
   name : Name := ""
@@ -149,6 +182,12 @@ inductive EStmt where
   | byKey (list key : Nat) (change : EStmt)
   /-- `for each parcel in line.parcels { body }`. -/
   | forEach (list : Nat) (body : List EStmt)
+  /-- §7.12.13: `field := e` inside `for each` over owned list `list` of
+  the aggregate, where `e` was worked out for every entity of the list
+  before the step: argument `p` holds the values in list order
+  (`Entia.Run.work`), and the field gets the one of the entity before the
+  step (`pickEach`). -/
+  | setEach (field list p : Nat)
   deriving Repr, Inhabited
 
 /-- A member of an expanded body. `at` of §11.3 is `atMove` or `atSet`. -/
@@ -381,6 +420,9 @@ def execE (r : RAggregate) (ent : REntity) (a : AggVal) (args : List Value)
       .ok { cur with dims := setDim cur.dims ent.dims before.dims args d t fill }
     else .ok cur
   | .set f v, cur => .ok { cur with fields := cur.fields.set f (v.eval args (before.fields.getD f .none)) }
+  | .setEach f l p, cur =>
+    let x := pickEach (r.entities a l) (arg args p).items before.toValue
+    .ok { cur with fields := cur.fields.set f x }
   | .ite c thn els, cur =>
     if evalOn r a (some before.dims) c then execEs r ent a args before thn cur
     else execEs r ent a args before els cur

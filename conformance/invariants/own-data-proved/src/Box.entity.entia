@@ -1,0 +1,9 @@
+entity Box {
+    identity boxId: String
+    weight: Int
+    label: String
+
+    invariants {
+        positive: weight > 0
+    }
+}

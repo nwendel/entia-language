@@ -19,7 +19,7 @@ def entityCtx (r : RAggregate) (n ok : Nat) (d : DAction) (path : List Nat) (e :
     eTags := 1 + n + d.tests.length + d.reads.length + r.dims.length + eFields.length,
     unknown0 := (1 + n + d.tests.length + d.reads.length + r.dims.length + eFields.length +
       e.dims.length),
-    path, n }
+    path, n, aLists := r.lists.map (·.1) }
 
 def eRanges (tag : Nat → Expr) (dims : List Dimension) : List Expr :=
   dims.zipIdx.map fun (dim, i) =>
@@ -62,7 +62,7 @@ theorem entityStep_some (r : RAggregate) (n ok : Nat) (act : RAction) (d : DActi
   rw [show ECtx.mk ok (1 + n + d.tests.length + d.reads.length) eFields (e.lists.map (·.1))
     (1 + n + d.tests.length + d.reads.length + r.dims.length + eFields.length)
     (1 + n + d.tests.length + d.reads.length + r.dims.length + eFields.length + e.dims.length)
-    path n = c from rfl]
+    path n (r.lists.map (·.1)) = c from rfl]
   generalize hds : dSteps c d.body [] = ds at h'
   obtain ⟨body, unknown, changed⟩ := ds
   simp only at h'
@@ -80,7 +80,7 @@ theorem entityStep_none (r : RAggregate) (n ok : Nat) (act : RAction) (d : DActi
   rw [show ECtx.mk ok (1 + n + d.tests.length + d.reads.length) eFields (e.lists.map (·.1))
     (1 + n + d.tests.length + d.reads.length + r.dims.length + eFields.length)
     (1 + n + d.tests.length + d.reads.length + r.dims.length + eFields.length + e.dims.length)
-    path n = entityCtx r n ok d path e eFields from rfl]
+    path n (r.lists.map (·.1)) = entityCtx r n ok d path e eFields from rfl]
   generalize dSteps (entityCtx r n ok d path e eFields) d.body [] = ds at h'
   obtain ⟨body, unknown, changed⟩ := ds
   simp only at h'
@@ -211,6 +211,7 @@ theorem entity_sound (call : Nat → List Value → Except Failure Value)
     (a a' : AggVal) (args : List Value)
     (hdel : act.delete = false)
     (hfit : actionFits r fields args.length ok d = true)
+    (hflen : a.fields.length = fields.length)
     (hpf : pathFits r path e eFields.length args.length d.body = true)
     (hpe : entityAt r.lists path = some e)
     (hplain : rulesPlain e.dims.length rules = true)
@@ -321,7 +322,9 @@ theorem entity_sound (call : Nat → List Value → Except Failure Value)
     atag := hatag
     etag := hetag
     bool := hTb
-    tvf := hafter ch x hxa }
+    tvf := hafter ch x hxa
+    before := rfl
+    aLists := rfl }
   have hs : SOk fr us uc ac e.lists :=
     { path := rfl
       n := rfl
@@ -330,6 +333,8 @@ theorem entity_sound (call : Nat → List Value → Except Failure Value)
       eDims := rfl
       aDims := rfl
       clists := rfl
+      alists := rfl
+      aflen := by simp [ac, actionCtx, fr, hflen]
       inF := fun p hp => by simpa using List.all_eq_true.mp hin p hp
       one := fun j hj => List.all_eq_true.mp hm j (by simpa using hj) }
   have hhere : Here fr us uc e.lists 0 r.lists (l0 :: q) ch (aggEnt a) (aggEnt a) x0 :=

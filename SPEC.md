@@ -1213,8 +1213,8 @@ action Order.raisePrices(factor: Int) {
   An invariant of the entity itself that reads a field changed this way
   is proved from the field's type only (§7.45.5).
 - **Names.** The loop's name is read only inside its loop, and only its
-  fields (`line.price`); it may not be a parameter's, a field's or a
-  `let`'s name (`E0241`). A dimension of the entity is read with `is` in
+  fields (`line.price`); it may not be a parameter's name (`E0221`, as
+  for every loop, §7.14.4) nor a field's or a `let`'s name (`E0241`). A dimension of the entity is read with `is` in
   `if` on states only (§7.14.6).
 - **Not yet** (`E0900`): an expression in a nested `for each` (`for each
   parcel in line.parcels`, `expression in nested entity change`), in a
@@ -1224,7 +1224,9 @@ action Order.raisePrices(factor: Int) {
   each a let slot and an expression in which `Param 0` is the entity before
   the step and `Param k+1` is the action data's parameter `k`. Inside the
   loop the field is `Set (field, Each slot)`: the value worked out for
-  that entity.
+  that entity. A proof step (§7.44) first states each slot as the list of
+  the values worked out for the list's entities before the step
+  (`ListMap`), then reads the entity's value from it.
 
 7.13 **Private actions (decided 2026-11-30, E4).** A
 **private action** is a helper: a change action that only other actions can

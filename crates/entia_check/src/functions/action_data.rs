@@ -710,6 +710,10 @@ impl<'a> Checker<'a> {
                     let Some(entity) = self.list_entity(aggregate, &each.list) else {
                         continue;
                     };
+                    // A parameter's name is `E0221` (SPEC.md §7.14.4).
+                    if scope.params.iter().any(|(n, _)| *n == each.line.text) {
+                        continue;
+                    }
                     self.fresh_name(scope, first, &each.line);
                     let param = scope.params.len();
                     scope

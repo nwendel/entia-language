@@ -1,0 +1,7 @@
+constructor Slot.create(slotId: Identity<Slot>, count: Int) {
+    return Slot {
+        slotId := slotId
+        count := count
+        status: Open
+    }
+}

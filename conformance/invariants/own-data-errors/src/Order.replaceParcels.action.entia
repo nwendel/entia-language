@@ -1,0 +1,5 @@
+action Order.replaceParcels() {
+    for each line in lines {
+        line.parcels := line.parcels
+    }
+}

@@ -1,4 +1,5 @@
 import Entia.Core.VerifySound
+import Entia.Core.ExprMono
 
 namespace Entia.Verify
 open Entia.Core Entia.Run
@@ -507,9 +508,12 @@ leaves (§7.45.9); `v` is the entity before the step. -/
 theorem oneItem_sim {fr : Frame} (hfr : fr.Ok) {lets : List Value} {acur : AggVal}
     {L : List Value} (hinv : Inv fr lets acur L) (next : Nat) (hnext : next ≤ fr.c.ok)
     (hF : ∀ j, j < next → fr.F.getD j .none = lets.getD j .none)
-    (ent : REntity) (v : Value) (U : List Value) :
+    (ent : REntity) (v : Value) (U : List Value) (l0 : Nat) (vals : List (Nat × Expr))
+    (hvals : ∀ k e, vals.lookup k = some e → eval fr.call (v :: (fr.P0 ++ U)) L e =
+      .ok (pickEach (fr.r.entities fr.a l0) (Run.arg (fr.args ++ fr.F) (fr.c.n + k)).items
+        v.toEnt.toValue)) :
     ∀ (s : EStmt) (item item' : Expr) (cur cur' : Ent),
-      oneFits fr.c next s = true → oneItem fr.c s item = some item' →
+      oneFits fr.c next s = true → oneItem fr.c l0 vals s item = some item' →
       execE fr.r ent fr.a (fr.args ++ fr.F) v.toEnt s cur = .ok cur' →
       eval fr.call (v :: (fr.P0 ++ U)) L item = .ok cur.toValue →
       eval fr.call (v :: (fr.P0 ++ U)) L item' = .ok cur'.toValue
@@ -522,6 +526,21 @@ theorem oneItem_sim {fr : Frame} (hfr : fr.Ok) {lets : List Value} {acur : AggVa
     have hval := hfr.inner hinv next hnext hF val hfit e2 he2 v U (v.toEnt.fields.getD f .none)
     simp [eval, hitem, evalFields, hval, bind, Except.bind, pure, Except.pure, replaceFields,
       Value.toEnt, Ent.toValue]
+  | .setEach f l p, item, item', cur, cur', _, hone, hexec, hitem => by
+    simp only [oneItem] at hone
+    split at hone
+    · rename_i hc
+      simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hc
+      obtain ⟨rfl, hp⟩ := hc
+      simp only [Option.map_eq_some_iff] at hone
+      obtain ⟨e, he, rfl⟩ := hone
+      simp only [execE, Except.ok.injEq] at hexec
+      subst hexec
+      have hval := hvals _ e he
+      rw [show fr.c.n + (p - fr.c.n) = p by omega] at hval
+      simp [eval, hitem, evalFields, hval, bind, Except.bind, pure, Except.pure, replaceFields,
+        Value.toEnt, Ent.toValue]
+    · cases hone
   | .move d ss t fill, item, item', cur, cur', _, hone, hexec, hitem => by
     simp only [oneItem] at hone
     split at hone
@@ -566,11 +585,13 @@ theorem oneItem_sim {fr : Frame} (hfr : fr.Ok) {lets : List Value} {acur : AggVa
       simp only [execE] at hexec
       split at hexec
       · rename_i hc
-        have := eachItem_sim hfr hinv next hnext hF ent v U thn item a cur cur' hthn ha hexec hitem
+        have := eachItem_sim hfr hinv next hnext hF ent v U l0 vals hvals thn item a cur cur' hthn ha
+          hexec hitem
         simp [eval, hcond, hc, this, bind, Except.bind]
       · rename_i hc
         simp only [Bool.not_eq_true] at hc
-        have := eachItem_sim hfr hinv next hnext hF ent v U els item b cur cur' hels hb hexec hitem
+        have := eachItem_sim hfr hinv next hnext hF ent v U l0 vals hvals els item b cur cur' hels hb
+          hexec hitem
         simp [eval, hcond, hc, this, bind, Except.bind]
     · cases hone
   | .fail _ _, _, _, _, _, _, hone, _, _ => by simp [oneItem] at hone
@@ -583,9 +604,12 @@ theorem oneItem_sim {fr : Frame} (hfr : fr.Ok) {lets : List Value} {acur : AggVa
 theorem eachItem_sim {fr : Frame} (hfr : fr.Ok) {lets : List Value} {acur : AggVal}
     {L : List Value} (hinv : Inv fr lets acur L) (next : Nat) (hnext : next ≤ fr.c.ok)
     (hF : ∀ j, j < next → fr.F.getD j .none = lets.getD j .none)
-    (ent : REntity) (v : Value) (U : List Value) :
+    (ent : REntity) (v : Value) (U : List Value) (l0 : Nat) (vals : List (Nat × Expr))
+    (hvals : ∀ k e, vals.lookup k = some e → eval fr.call (v :: (fr.P0 ++ U)) L e =
+      .ok (pickEach (fr.r.entities fr.a l0) (Run.arg (fr.args ++ fr.F) (fr.c.n + k)).items
+        v.toEnt.toValue)) :
     ∀ (body : List EStmt) (item item' : Expr) (cur cur' : Ent),
-      eachFits fr.c next body = true → eachItem fr.c body item = some item' →
+      eachFits fr.c next body = true → eachItem fr.c l0 vals body item = some item' →
       execEs fr.r ent fr.a (fr.args ++ fr.F) v.toEnt body cur = .ok cur' →
       eval fr.call (v :: (fr.P0 ++ U)) L item = .ok cur.toValue →
       eval fr.call (v :: (fr.P0 ++ U)) L item' = .ok cur'.toValue
@@ -602,9 +626,10 @@ theorem eachItem_sim {fr : Frame} (hfr : fr.Ok) {lets : List Value} {acur : AggV
       simp only [execEs] at hexec
       split at hexec
       · rename_i mid hmid
-        have := oneItem_sim hfr hinv next hnext hF ent v U s item i1 cur mid hfit.1 h1 hmid hitem
-        exact eachItem_sim hfr hinv next hnext hF ent v U rest i1 item' mid cur' hfit.2 hone
-          hexec this
+        have := oneItem_sim hfr hinv next hnext hF ent v U l0 vals hvals s item i1 cur mid hfit.1 h1
+          hmid hitem
+        exact eachItem_sim hfr hinv next hnext hF ent v U l0 vals hvals rest i1 item' mid cur' hfit.2
+          hone hexec this
       · cases hexec
     · cases hone
 end
@@ -614,16 +639,20 @@ end
 theorem eachEntity_map {fr : Frame} (hfr : fr.Ok) {lets : List Value} {acur : AggVal}
     {L : List Value} (hinv : Inv fr lets acur L) (next : Nat) (hnext : next ≤ fr.c.ok)
     (hF : ∀ j, j < next → fr.F.getD j .none = lets.getD j .none)
-    (ent : REntity) (U : List Value) (body : List EStmt) (item : Expr)
-    (hfit : eachFits fr.c next body = true) (hitem : eachItem fr.c body (.param 0) = some item) :
+    (ent : REntity) (U : List Value) (body : List EStmt) (item : Expr) (l0 : Nat)
+    (vals : List (Nat × Expr))
+    (hfit : eachFits fr.c next body = true) (hitem : eachItem fr.c l0 vals body (.param 0) = some item) :
     ∀ (vs out : List Value), (∀ w, w ∈ vs → w.toEnt.toValue = w) →
+      (∀ w, w ∈ vs → ∀ k e, vals.lookup k = some e → eval fr.call (w :: (fr.P0 ++ U)) L e =
+        .ok (pickEach (fr.r.entities fr.a l0) (Run.arg (fr.args ++ fr.F) (fr.c.n + k)).items
+          w.toEnt.toValue)) →
       eachEntity fr.r ent fr.a (fr.args ++ fr.F) body vs = .ok out →
       vs.mapM (fun w => eval fr.call (w :: (fr.P0 ++ U)) L item) = .ok out
-  | [], out, _, h => by
+  | [], out, _, _, h => by
     simp only [eachEntity, Except.ok.injEq] at h
     subst h
     rfl
-  | w :: rest, out, hw, h => by
+  | w :: rest, out, hw, hv, h => by
     simp only [eachEntity] at h
     split at h
     · cases h
@@ -636,11 +665,64 @@ theorem eachEntity_map {fr : Frame} (hfr : fr.Ok) {lets : List Value} {acur : Ag
         have h0 : eval fr.call (w :: (fr.P0 ++ U)) L (.param 0) = .ok w.toEnt.toValue := by
           rw [hw w (by simp)]
           simp [eval]
-        have h1 := eachItem_sim hfr hinv next hnext hF ent w U body (.param 0) item w.toEnt e
-          hfit hitem he h0
-        have h2 := eachEntity_map hfr hinv next hnext hF ent U body item hfit hitem rest done
-          (fun x hx => hw x (by simp [hx])) hdone
+        have h1 := eachItem_sim hfr hinv next hnext hF ent w U l0 vals (hv w (by simp)) body
+          (.param 0) item w.toEnt e hfit hitem he h0
+        have h2 := eachEntity_map hfr hinv next hnext hF ent U body item l0 vals hfit hitem rest done
+          (fun x hx => hw x (by simp [hx])) (fun x hx => hv x (by simp [hx])) hdone
         simp [List.mapM_cons, h1, h2, bind, Except.bind, pure, Except.pure]
+
+/-- A `for each` and its statement in the step; `vals` are the values
+worked out for its entities (§7.12.13), which the step reads right. -/
+theorem sim_forEach (fr : Frame) (hfr : fr.Ok) (l : Nat) (vals : List (Nat × Expr))
+    (body : List EStmt) (next : Nat) (u : List (Option Nat))
+    (U0 : List Value) (hU0 : U0.length = u.length) (lets : List Value) (cur cur' : AggVal)
+    (L : List Value) (hfit : plainFits fr.c next (.forEach l body) = true) (hnext : next ≤ fr.c.ok)
+    (hF : ∀ j, j < next → fr.F.getD j .none = lets.getD j .none)
+    (hexec : execS fr.r fr.a (fr.args ++ fr.F) (.forEach l body) cur = .ok cur')
+    (hinv : Inv fr lets cur L)
+    (hvals : ∀ U, ∀ w, w ∈ fr.r.entities fr.a l → ∀ k e, vals.lookup k = some e →
+      eval fr.call (w :: (fr.P0 ++ U)) L e =
+        .ok (pickEach (fr.r.entities fr.a l) (Run.arg (fr.args ++ fr.F) (fr.c.n + k)).items
+          w.toEnt.toValue)) :
+    SimR fr (fr.c.forEachStep l vals body u) u U0 L lets cur' := by
+  have hfo := hfr.pres _ cur cur' hexec hinv.fo
+  simp only [plainFits, Bool.and_eq_true, decide_eq_true_eq] at hfit
+  obtain ⟨⟨hf, hl⟩, hbody⟩ := hfit
+  obtain ⟨field, ent, hrl, hcl, hck, hent⟩ := hfr.owned l hl
+  rw [hcl] at hf
+  simp only [execS] at hexec
+  rw [hent] at hexec
+  split at hexec
+  · cases hexec
+  · rename_i items heach
+    cases hexec
+    rw [setList_of hrl] at hfo ⊢
+    unfold Ctx.forEachStep
+    cases hit : eachItem fr.c l vals body (.param 0) with
+    | none =>
+      simp only [hcl]
+      exact sim_unknown fr hfr field hf u U0 hU0 lets cur _ L hinv rfl (by simp)
+        (set_frame cur field _) hfo
+    | some item =>
+      simp only [hcl]
+      refine sim_known fr hfr field hf u U0 lets cur _ L hinv _ ?_ rfl (by simp)
+        (set_frame cur field _) hfo
+      intro U
+      apply hfr.agrees.same
+      have hmap := eachEntity_map hfr hinv next hnext hF ent U body item l vals hbody hit
+        (fr.r.entities fr.a l) items (hfr.ents l) (hvals U) heach
+      rw [entities_of hrl] at hmap
+      have hb := hfr.evalBefore (fr.P0 ++ U) L (fun i v h => prefix_get _ _ _ _ h) field hf
+      have hfl : field < cur.fields.length := by rw [hinv.flen]; exact hf
+      unfold Ctx.before
+      rw [hcl]
+      have hlm : eval fr.call (fr.P0 ++ U) L (.listMap (.field (.param 0) field) item) =
+          .ok (.list items) := by
+        unfold eval
+        rw [hb]
+        simp only [bind, Except.bind, hmap, pure, Except.pure]
+      rw [hlm]
+      simp [List.getD_eq_getElem?_getD, hfl]
 
 /-- **A plain member of a body and its statements in the step** (§11.3):
 when the member runs, the statements run to slots that say what it made. -/
@@ -998,43 +1080,8 @@ theorem sim_R (fr : Frame) (hfr : fr.Ok) (s : RStmt) (next : Nat) (u : List (Opt
           rw [hi, hval]
           simp [replaceFields, List.getD_eq_getElem?_getD, hfl]
   | forEach l body =>
-    simp only [plainFits, Bool.and_eq_true, decide_eq_true_eq] at hfit
-    obtain ⟨⟨hf, hl⟩, hbody⟩ := hfit
-    obtain ⟨field, ent, hrl, hcl, hck, hent⟩ := hfr.owned l hl
-    rw [hcl] at hf
-    simp only [execS] at hexec
-    rw [hent] at hexec
-    split at hexec
-    · cases hexec
-    · rename_i items heach
-      cases hexec
-      rw [setList_of hrl] at hfo ⊢
-      simp only [stepR]
-      cases hit : eachItem fr.c body (.param 0) with
-      | none =>
-        simp only [hcl]
-        exact sim_unknown fr hfr field hf u U0 hU0 lets cur _ L hinv rfl (by simp)
-          (set_frame cur field _) hfo
-      | some item =>
-        simp only [hcl]
-        refine sim_known fr hfr field hf u U0 lets cur _ L hinv _ ?_ rfl (by simp)
-          (set_frame cur field _) hfo
-        intro U
-        apply hfr.agrees.same
-        have hmap := eachEntity_map hfr hinv next hnext hF ent U body item hbody hit
-          (fr.r.entities fr.a l) items (hfr.ents l) heach
-        rw [entities_of hrl] at hmap
-        have hb := hfr.evalBefore (fr.P0 ++ U) L (fun i v h => prefix_get _ _ _ _ h) field hf
-        have hfl : field < cur.fields.length := by rw [hinv.flen]; exact hf
-        unfold Ctx.before
-        rw [hcl]
-        have hlm : eval fr.call (fr.P0 ++ U) L (.listMap (.field (.param 0) field) item) =
-            .ok (.list items) := by
-          unfold eval
-          rw [hb]
-          simp only [bind, Except.bind, hmap, pure, Except.pure]
-        rw [hlm]
-        simp [List.getD_eq_getElem?_getD, hfl]
+    exact sim_forEach fr hfr l [] body next u U0 hU0 lets cur cur' L hfit hnext hF hexec hinv
+      (by simp)
   | atE l k c =>
     simp only [plainFits, Bool.and_eq_true, decide_eq_true_eq] at hfit
     replace hfit := hfit.1
@@ -1097,6 +1144,69 @@ theorem SimR.seq {fr : Frame} {u : List (Option Nat)} {U0 L lets1 lets2 : List V
   rw [runSs_append, a1]
   exact a2
 
+/-! ## The values of a `for each` (§7.12.13) -/
+
+theorem slotsFit_mono (c : Ctx) : ∀ (vals : List (Nat × Expr)) (next next' : Nat),
+    slotsFit c vals next = some next' → next ≤ next'
+  | [], next, next', h => by simp only [slotsFit, Option.some.injEq] at h; omega
+  | (k, _) :: rest, next, next', h => by
+    simp only [slotsFit] at h
+    split at h
+    · rename_i hk
+      have := slotsFit_mono c rest (k + 1) next' h; omega
+    · cases h
+
+theorem slotsFit_le (c : Ctx) : ∀ (vals : List (Nat × Expr)) (next next' : Nat),
+    slotsFit c vals next = some next' → next ≤ c.ok → next' ≤ c.ok
+  | [], next, next', h, hn => by simp only [slotsFit, Option.some.injEq] at h; omega
+  | (k, _) :: rest, next, next', h, _ => by
+    simp only [slotsFit] at h
+    split at h
+    · rename_i hk
+      exact slotsFit_le c rest (k + 1) next' h (by omega)
+    · cases h
+
+/-- What `workEach` leaves: the slots it sets are from `next` on, below
+`next'`, and each holds its value for every entity, worked out on let
+slots that it keeps. -/
+theorem workEach_spec (c : Ctx) (call : Nat → List Value → Except Failure Value)
+    (P vs : List Value) :
+    ∀ (vals : List (Nat × Expr)) (next next' : Nat) (lets lets' : List Value),
+      slotsFit c vals next = some next' → lets.length ≤ next →
+      workEach call P vs lets vals = .ok lets' →
+      lets'.length ≤ next' ∧ Holds lets lets' ∧
+      (∀ j, j < next → lets'.getD j .none = lets.getD j .none) ∧
+      ∀ k e, (k, e) ∈ vals → k < next' ∧ ∃ lk xs, Holds lk lets' ∧
+        vs.mapM (fun w => eval call (w :: P) lk e) = .ok xs ∧ lets'.getD k .none = .list xs
+  | [], next, next', lets, lets', h, hlen, hw => by
+    simp only [slotsFit, Option.some.injEq] at h
+    simp only [workEach, Except.ok.injEq] at hw
+    subst h hw
+    exact ⟨hlen, Holds.refl _, fun _ _ => rfl, fun _ _ he => by simp at he⟩
+  | (k, e) :: rest, next, next', lets, lets', h, hlen, hw => by
+    simp only [slotsFit] at h
+    split at h
+    · rename_i hk
+      simp only [workEach] at hw
+      obtain ⟨xs, hxs, hw⟩ := bind_ok hw
+      have hl1 : (setSlot lets k (.list xs)).length ≤ k + 1 := by
+        unfold setSlot; rw [if_neg (by omega)]; simp; omega
+      obtain ⟨hlen', hhold, hframe, hmem⟩ :=
+        workEach_spec c call P vs rest (k + 1) next' _ lets' h hl1 hw
+      have hk' := slotsFit_mono c rest (k + 1) next' h
+      have hset : Holds lets (setSlot lets k (.list xs)) := Holds.setSlot lets k _ (by omega)
+      refine ⟨hlen', hset.trans hhold, ?_, ?_⟩
+      · intro j hj
+        rw [hframe j (by omega), setSlot_getD, if_neg (by omega)]
+      · intro k' e' hm
+        rcases List.mem_cons.mp hm with he | he
+        · simp only [Prod.mk.injEq] at he
+          obtain ⟨rfl, rfl⟩ := he
+          refine ⟨by omega, lets, xs, hset.trans hhold, hxs, ?_⟩
+          rw [hframe k' (by omega), setSlot_getD, if_pos rfl]
+        · exact hmem k' e' he
+    · cases h
+
 mutual
 /-- The let slots are numbered upwards. -/
 theorem fits_mono (c : Ctx) : ∀ (s : DStmt) (next next' : Nat), fits c s next = some next' →
@@ -1125,6 +1235,14 @@ theorem fits_mono (c : Ctx) : ∀ (s : DStmt) (next next' : Nat), fits c s next 
         exact Nat.le_trans (allFit_mono c thn next n1 h1) (allFit_mono c els n1 next' h)
       · cases h
     · cases h
+  | .forEachD l vals body, next, next', h => by
+    simp only [fits] at h
+    split at h
+    · rename_i n1 h1
+      split at h
+      · cases h; exact slotsFit_mono c vals next _ h1
+      · cases h
+    · cases h
 
 theorem allFit_mono (c : Ctx) : ∀ (ds : List DStmt) (next next' : Nat),
     allFit c ds next = some next' → next ≤ next'
@@ -1135,6 +1253,122 @@ theorem allFit_mono (c : Ctx) : ∀ (ds : List DStmt) (next next' : Nat),
     · rename_i n1 h1
       exact Nat.le_trans (fits_mono c s next n1 h1) (allFit_mono c rest n1 next' h)
     · cases h
+end
+
+theorem workEach_frame (c : Ctx) (call : Nat → List Value → Except Failure Value)
+    (P vs : List Value) :
+    ∀ (vals : List (Nat × Expr)) (next next' : Nat) (lets lets' : List Value),
+      slotsFit c vals next = some next' → workEach call P vs lets vals = .ok lets' →
+      ∀ j, j < next → lets'.getD j .none = lets.getD j .none
+  | [], next, next', lets, lets', _, hw => by
+    simp only [workEach, Except.ok.injEq] at hw
+    subst hw; intro _ _; rfl
+  | (k, e) :: rest, next, next', lets, lets', h, hw => by
+    simp only [slotsFit] at h
+    split at h
+    · rename_i hk
+      simp only [workEach] at hw
+      obtain ⟨xs, _, hw⟩ := bind_ok hw
+      intro j hj
+      rw [workEach_frame c call P vs rest (k + 1) next' _ lets' h hw j (by omega), setSlot_getD,
+        if_neg (by omega)]
+    · cases h
+
+mutual
+/-- The let slots set so far are below `next`. -/
+theorem work_len (c : Ctx) (call : Nat → List Value → Except Failure Value) (P : List Value)
+    (r : RAggregate) (a : AggVal) :
+    ∀ (s : DStmt) (next next' : Nat) (lets lets' : List Value) (rs : List RStmt),
+      fits c s next = some next' → lets.length ≤ next → work call P r a lets s = .ok (lets', rs) →
+      lets'.length ≤ next'
+  | .plain _, next, next', lets, lets', rs, hfit, hlen, h => by
+    simp only [fits] at hfit
+    split at hfit
+    · simp only [Option.some.injEq] at hfit
+      simp only [work, Except.ok.injEq, Prod.mk.injEq] at h
+      obtain ⟨rfl, _⟩ := h
+      omega
+    · cases hfit
+  | .letS k e, next, next', lets, lets', rs, hfit, hlen, h => by
+    simp only [fits] at hfit
+    split at hfit
+    · rename_i hk
+      simp only [Option.some.injEq] at hfit
+      simp only [work] at h
+      obtain ⟨v, _, h⟩ := bind_ok h
+      simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at h
+      obtain ⟨rfl, _⟩ := h
+      unfold setSlot; rw [if_neg (by omega)]; simp; omega
+    · cases hfit
+  | .ite cond thn els, next, next', lets, lets', rs, hfit, hlen, h => by
+    simp only [fits] at hfit
+    split at hfit
+    · rename_i n1 h1
+      have hm1 := allFit_mono c thn next n1 h1
+      have hm2 := allFit_mono c els n1 next' hfit
+      simp only [work] at h
+      split at h
+      · obtain ⟨res, ht, h⟩ := bind_ok h
+        simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at h
+        obtain ⟨rfl, _⟩ := h
+        have := workAll_len c call P r a thn next n1 lets res.1 res.2 h1 hlen ht
+        omega
+      · obtain ⟨res, ht, h⟩ := bind_ok h
+        simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at h
+        obtain ⟨rfl, _⟩ := h
+        exact workAll_len c call P r a els n1 next' lets res.1 res.2 hfit (by omega) ht
+    · cases hfit
+  | .ifData k thn els, next, next', lets, lets', rs, hfit, hlen, h => by
+    simp only [fits] at hfit
+    split at hfit
+    · split at hfit
+      · rename_i n1 h1
+        have hm1 := allFit_mono c thn next n1 h1
+        have hm2 := allFit_mono c els n1 next' hfit
+        simp only [work] at h
+        split at h
+        · have := workAll_len c call P r a thn next n1 lets lets' rs h1 hlen h; omega
+        · exact workAll_len c call P r a els n1 next' lets lets' rs hfit (by omega) h
+        · cases h
+      · cases hfit
+    · cases hfit
+  | .forEachD l vals body, next, next', lets, lets', rs, hfit, hlen, h => by
+    simp only [fits] at hfit
+    split at hfit
+    · rename_i n1 h1
+      split at hfit
+      · simp only [Option.some.injEq] at hfit
+        subst hfit
+        simp only [work] at h
+        obtain ⟨l1, he, h⟩ := bind_ok h
+        simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at h
+        obtain ⟨rfl, _⟩ := h
+        exact (workEach_spec c call P _ vals next n1 lets l1 h1 hlen he).1
+      · cases hfit
+    · cases hfit
+
+theorem workAll_len (c : Ctx) (call : Nat → List Value → Except Failure Value)
+    (P : List Value) (r : RAggregate) (a : AggVal) :
+    ∀ (ds : List DStmt) (next next' : Nat) (lets lets' : List Value) (rs : List RStmt),
+      allFit c ds next = some next' → lets.length ≤ next →
+      workAll call P r a lets ds = .ok (lets', rs) → lets'.length ≤ next'
+  | [], next, next', lets, lets', rs, hfit, hlen, h => by
+    simp only [allFit, Option.some.injEq] at hfit
+    simp only [workAll, Except.ok.injEq, Prod.mk.injEq] at h
+    obtain ⟨rfl, _⟩ := h
+    omega
+  | s :: rest, next, next', lets, lets', rs, hfit, hlen, h => by
+    simp only [allFit] at hfit
+    split at hfit
+    · rename_i n1 h1
+      simp only [workAll] at h
+      obtain ⟨res, hs, h⟩ := bind_ok h
+      obtain ⟨res2, hr, h⟩ := bind_ok h
+      simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at h
+      obtain ⟨rfl, _⟩ := h
+      exact workAll_len c call P r a rest n1 next' res.1 res2.1 res2.2 hfit
+        (work_len c call P r a s next n1 lets res.1 res.2 h1 hlen hs) hr
+    · cases hfit
 end
 
 /-! ## Unknown parameters -/
@@ -1148,13 +1382,14 @@ theorem stepR_ext (c : Ctx) (s : RStmt) (u : List (Option Nat)) :
   | atSet l k f v =>
     simp only [stepR]; split <;> simp [Ctx.unknownField]
   | forEach l body =>
-    simp only [stepR]; split <;> simp [Ctx.unknownField]
+    simp only [stepR, Ctx.forEachStep]; split <;> simp [Ctx.unknownField]
   | _ => simp [stepR, Ctx.unknownField]
 
 theorem cond_ext (c : Ctx) (cond : LExpr) (u : List (Option Nat)) :
     ∃ ks, (c.cond cond u).2 = u ++ ks := by
   unfold Ctx.cond
   split <;> simp
+
 
 mutual
 theorem stepD_ext (c : Ctx) : ∀ (s : DStmt) (u : List (Option Nat)),
@@ -1174,6 +1409,8 @@ theorem stepD_ext (c : Ctx) : ∀ (s : DStmt) (u : List (Option Nat)),
     have e : (stepD c (.ifData k thn els) u).2 = (stepDs c els (stepDs c thn u).2).2 := by
       simp [stepD]
     exact ⟨k2 ++ k3, by rw [e, h3, h2]; simp⟩
+  | .forEachD l vals body, u => by
+    simp only [stepD, Ctx.forEachStep]; split <;> simp [Ctx.unknownField]
 
 theorem stepDs_ext (c : Ctx) : ∀ (ds : List DStmt) (u : List (Option Nat)),
     ∃ ks, (stepDs c ds u).2 = u ++ ks
@@ -1249,6 +1486,56 @@ theorem Frame.Ok.value {fr : Frame} (hfr : fr.Ok) {lets : List Value} {cur : Agg
   have := hfr.agrees fr.PW lets e v (more ++ U) L h hinv.lets
   simpa [hmore, List.append_assoc] using this
 
+/-- The values of a `for each` and their statements in the step. -/
+theorem sim_lets (fr : Frame) (hfr : fr.Ok) (l : Nat) (hl : l < fr.c.lists.length)
+    (hf : fr.c.lists.getD l 0 < fr.c.fields.length) (cur : AggVal) :
+    ∀ (vals : List (Nat × Expr)) (next next' : Nat) (lets lets' L : List Value),
+      slotsFit fr.c vals next = some next' → lets.length ≤ next →
+      workEach fr.call fr.PW (fr.r.entities fr.a l) lets vals = .ok lets' →
+      Inv fr lets cur L →
+      ∃ L', (∀ U, runSs fr.evalI (fr.P0 ++ U) L (fr.c.eachLets l vals) = some L') ∧
+        Inv fr lets' cur L'
+  | [], next, next', lets, lets', L, _, _, hw, hinv => by
+    simp only [workEach, Except.ok.injEq] at hw
+    subst hw
+    exact ⟨L, fun _ => by simp [Ctx.eachLets, runSs], hinv⟩
+  | (k, e) :: rest, next, next', lets, lets', L, h, hlen, hw, hinv => by
+    simp only [slotsFit] at h
+    split at h
+    · rename_i hk
+      simp only [workEach] at hw
+      obtain ⟨xs, hxs, hw⟩ := bind_ok hw
+      have hl1 : (setSlot lets k (.list xs)).length ≤ k + 1 := by
+        unfold setSlot; rw [if_neg (by omega)]; simp; omega
+      obtain ⟨field, ent, hrl, hcl, _, _⟩ := hfr.owned l hl
+      rw [hcl] at hf
+      have hev : ∀ U, fr.evalI (fr.P0 ++ U) L (.listMap (fr.c.before l) e) = some (.list xs) := by
+        intro U
+        apply hfr.agrees.same
+        have hb := hfr.evalBefore (fr.P0 ++ U) L (fun i v h => prefix_get _ _ _ _ h) field hf
+        obtain ⟨more, hmore⟩ := hfr.pw
+        have hmap : (fr.r.entities fr.a l).mapM (fun w => eval fr.call (w :: (fr.P0 ++ U)) L e) =
+            .ok xs := by
+          apply mapM_mono _ _ _ xs hxs
+          intro w y _ hy
+          apply eval_mono fr.call e _ _ lets L y _ hinv.lets hy
+          rw [hmore, List.append_assoc]
+          exact (Holds.prefix fr.PW (more ++ U)).cons w
+        rw [entities_of hrl] at hmap
+        unfold Ctx.before
+        rw [hcl]
+        unfold eval
+        rw [hb]
+        simp only [bind, Except.bind, hmap, pure, Except.pure]
+      obtain ⟨L', hrun, hinv'⟩ := sim_lets fr hfr l hl (by rw [hcl]; exact hf) cur rest (k + 1)
+        next' _ lets' _ h hl1 hw (hinv.setLet k (.list xs) hk.2)
+      refine ⟨L', fun U => ?_, hinv'⟩
+      simp only [Ctx.eachLets, List.map_cons]
+      rw [runSs_let _ _ _ _ _ _ _ (hev U)]
+      exact hrun U
+    · cases h
+
+
 /-! ## What a body works out -/
 
 mutual
@@ -1313,6 +1600,16 @@ theorem work_frame (c : Ctx) (call : Nat → List Value → Except Failure Value
             (Nat.lt_of_lt_of_le hj (allFit_mono c thn next n1 h1))
         · cases h
       · cases hfit
+    · cases hfit
+  | .forEachD l vals body, next, next', lets, lets', rs, hfit, h => by
+    simp only [fits] at hfit
+    split at hfit
+    · rename_i n1 h1
+      simp only [work] at h
+      obtain ⟨l1, he, h⟩ := bind_ok h
+      simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at h
+      obtain ⟨rfl, _⟩ := h
+      exact workEach_frame c call P _ vals next n1 lets l1 h1 he
     · cases hfit
 
 theorem workAll_frame (c : Ctx) (call : Nat → List Value → Except Failure Value)
@@ -1413,10 +1710,10 @@ theorem sim_D (fr : Frame) (hfr : fr.Ok) :
       work fr.call fr.PW fr.r fr.a lets s = .ok (lets', rs) →
       (∀ j, j < next' → fr.F.getD j .none = lets'.getD j .none) →
       execSs fr.r fr.a (fr.args ++ fr.F) rs cur = .ok cur' →
-      Inv fr lets cur L →
+      Inv fr lets cur L → lets.length ≤ next →
       SimR fr (stepD fr.c s u) u U0 L lets' cur'
   | .plain s0, next, next', u, U0, lets, lets', rs, cur, cur', L, hU0, hfit, hok, hw, hF, hx,
-      hinv => by
+      hinv, hll => by
     simp only [fits] at hfit
     split at hfit
     · rename_i hp
@@ -1428,7 +1725,7 @@ theorem sim_D (fr : Frame) (hfr : fr.Ok) :
       exact sim_R fr hfr s0 next u U0 hU0 lets cur cur' L hp hok hF hx hinv
     · cases hfit
   | .letS k e, next, next', u, U0, lets, lets', rs, cur, cur', L, hU0, hfit, hok, hw, hF, hx,
-      hinv => by
+      hinv, hll => by
     simp only [fits] at hfit
     split at hfit
     · rename_i hk
@@ -1448,7 +1745,7 @@ theorem sim_D (fr : Frame) (hfr : fr.Ok) :
         rfl
     · cases hfit
   | .ite cond thn els, next, next', u, U0, lets, lets', rs, cur, cur', L, hU0, hfit, hok, hw,
-      hF, hx, hinv => by
+      hF, hx, hinv, hll => by
     simp only [fits] at hfit
     split at hfit
     · rename_i n1 h1
@@ -1469,7 +1766,7 @@ theorem sim_D (fr : Frame) (hfr : fr.Ok) :
           rw [execSs_one] at hx
           simp only [execS, hb, ↓reduceIte] at hx
           exact sim_Ds fr hfr thn next n1 _ U0' lets l1 t cur cur' L hlen h1 (by omega) ht
-            (fun j hj => hF j (by omega)) hx hinv
+            (fun j hj => hF j (by omega)) hx hinv hll
       · intro hb U0' hlen
         rw [if_neg (by simp [hb])] at hw
         cases ht : workAll fr.call fr.PW fr.r fr.a lets els with
@@ -1482,9 +1779,10 @@ theorem sim_D (fr : Frame) (hfr : fr.Ok) :
           rw [execSs_one] at hx
           simp only [execS, hb, Bool.false_eq_true, ↓reduceIte] at hx
           exact sim_Ds fr hfr els n1 next' _ U0' lets l1 t cur cur' L hlen hfit hok ht hF hx hinv
+            (by have := allFit_mono fr.c thn next n1 h1; omega)
     · cases hfit
   | .ifData k thn els, next, next', u, U0, lets, lets', rs, cur, cur', L, hU0, hfit, hok, hw,
-      hF, hx, hinv => by
+      hF, hx, hinv, hll => by
     simp only [fits] at hfit
     split at hfit
     · rename_i hk
@@ -1500,7 +1798,7 @@ theorem sim_D (fr : Frame) (hfr : fr.Ok) :
           apply sim_if fr hfr _ u u [] U0 [] L lets' cur' hU0 (by simp) .nil true heval thn els
           · intro _ U0' hlen
             exact sim_Ds fr hfr thn next n1 _ U0' lets lets' rs cur cur' L hlen h1 (by omega) hw
-              (fun j hj => hF j (by omega)) hx hinv
+              (fun j hj => hF j (by omega)) hx hinv hll
           · intro h; cases h
         · rename_i hkv
           have heval : ∀ U2, fr.evalI (fr.P0 ++ (U0 ++ [] ++ U2)) L (.letVal k) =
@@ -1509,8 +1807,51 @@ theorem sim_D (fr : Frame) (hfr : fr.Ok) :
           · intro h; cases h
           · intro _ U0' hlen
             exact sim_Ds fr hfr els n1 next' _ U0' lets lets' rs cur cur' L hlen hfit hok hw hF hx
-              hinv
+              hinv (by have := allFit_mono fr.c thn next n1 h1; omega)
         · cases hw
+      · cases hfit
+    · cases hfit
+
+  | .forEachD l vals body, next, next', u, U0, lets, lets', rs, cur, cur', L, hU0, hfit, hok,
+      hw, hF, hx, hinv, hll => by
+    simp only [fits] at hfit
+    split at hfit
+    · rename_i n1 h1
+      split at hfit
+      · rename_i hp
+        simp only [Option.some.injEq] at hfit
+        subst hfit
+        simp only [work] at hw
+        obtain ⟨l1, he, hw⟩ := bind_ok hw
+        simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at hw
+        obtain ⟨rfl, rfl⟩ := hw
+        rw [execSs_one] at hx
+        have hp' := hp
+        simp only [plainFits, Bool.and_eq_true, decide_eq_true_eq] at hp'
+        obtain ⟨⟨hf, hl⟩, _⟩ := hp'
+        obtain ⟨_, _, _, hmem⟩ := workEach_spec fr.c fr.call fr.PW _ vals next _ lets l1 h1
+          hll he
+        obtain ⟨L1, hrun, hinv1⟩ := sim_lets fr hfr l hl hf cur vals next _ lets l1 L h1 hll he
+          hinv
+        show SimR fr (fr.c.eachLets l vals ++ (fr.c.forEachStep l vals body u).1,
+          (fr.c.forEachStep l vals body u).2) u U0 L l1 cur'
+        apply SimR.seq (o1 := (fr.c.eachLets l vals, u)) hU0
+          ⟨[], [], L1, by simp, .nil, fun U2 => by simpa using hrun (U0 ++ U2), hinv1⟩
+          (fun u => fr.c.forEachStep l vals body u)
+        intro U0' L2 hlen' hinv2
+        apply sim_forEach fr hfr l vals body _ u U0' hlen' l1 cur cur' L2 hp hok hF hx hinv2
+        intro U w hw k e hke
+        obtain ⟨hk, lk, xs, hhold, hxs, hslot⟩ := hmem k e (lookup_mem vals k e hke)
+        have harg : Run.arg (fr.args ++ fr.F) (fr.c.n + k) = .list xs := by
+          rw [hfr.slot _ (by omega), show fr.c.n + k - fr.c.n = k by omega, hF k hk, hslot]
+        rw [harg]
+        have hpick := pickEach_mapM _ _ xs hxs w hw
+        rw [hfr.ents l w hw]
+        simp only [Value.items]
+        obtain ⟨more, hmore⟩ := hfr.pw
+        apply eval_mono fr.call e _ _ lk L2 _ _ (hhold.trans hinv2.lets) hpick
+        rw [hmore, List.append_assoc]
+        exact (Holds.prefix fr.PW (more ++ U)).cons w
       · cases hfit
     · cases hfit
 
@@ -1521,16 +1862,16 @@ theorem sim_Ds (fr : Frame) (hfr : fr.Ok) :
       workAll fr.call fr.PW fr.r fr.a lets ds = .ok (lets', rs) →
       (∀ j, j < next' → fr.F.getD j .none = lets'.getD j .none) →
       execSs fr.r fr.a (fr.args ++ fr.F) rs cur = .ok cur' →
-      Inv fr lets cur L →
+      Inv fr lets cur L → lets.length ≤ next →
       SimR fr (stepDs fr.c ds u) u U0 L lets' cur'
-  | [], next, next', u, U0, lets, lets', rs, cur, cur', L, _, _, _, hw, _, hx, hinv => by
+  | [], next, next', u, U0, lets, lets', rs, cur, cur', L, _, _, _, hw, _, hx, hinv, _ => by
     simp only [workAll, Except.ok.injEq, Prod.mk.injEq] at hw
     obtain ⟨rfl, rfl⟩ := hw
     simp only [execSs, Except.ok.injEq] at hx
     subst hx
     exact ⟨[], [], L, by simp [stepDs], .nil, fun _ => by simp [stepDs, runSs], hinv⟩
   | s :: rest, next, next', u, U0, lets, lets', rs, cur, cur', L, hU0, hfit, hok, hw, hF, hx,
-      hinv => by
+      hinv, hll => by
     simp only [allFit] at hfit
     split at hfit
     · rename_i n1 h1
@@ -1554,11 +1895,11 @@ theorem sim_Ds (fr : Frame) (hfr : fr.Ok) :
               (fun j hj => by
                 rw [hF j (by omega)]
                 exact workAll_frame fr.c fr.call fr.PW fr.r fr.a rest n1 next' l1 _ more
-                  hfit hr j hj) hx1 hinv)
+                  hfit hr j hj) hx1 hinv hll)
             (stepDs fr.c rest)
           intro U0' L1 hlen hinv1
           exact sim_Ds fr hfr rest n1 next' _ U0' l1 _ more mid cur' L1 hlen hfit hok hr hF
-            hx2 hinv1
+            hx2 hinv1 (work_len fr.c fr.call fr.PW fr.r fr.a s next n1 lets l1 here h1 hll hs)
     · cases hfit
 end
 
@@ -1692,6 +2033,14 @@ theorem fits_le (c : Ctx) : ∀ (s : DStmt) (next next' : Nat), fits c s next = 
     · split at h
       · rename_i n1 h1
         exact allFit_le c els n1 next' h (allFit_le c thn next n1 h1 hn)
+      · cases h
+    · cases h
+  | .forEachD l vals body, next, next', h, hn => by
+    simp only [fits] at h
+    split at h
+    · rename_i n1 h1
+      split at h
+      · cases h; exact slotsFit_le c vals next _ h1 hn
       · cases h
     · cases h
 
@@ -1873,7 +2222,7 @@ theorem action_sound (call : Nat → List Value → Except Failure Value)
     fo := hfoa }
   obtain ⟨ks, U1, L', hk, hK, hbody, hinv⟩ :=
     sim_Ds fr hfr d.body 0 next' [] [] [] lets body a a' L0 rfl hnext hle hw
-      (fun _ _ => rfl) hx hinv0
+      (fun _ _ => rfl) hx hinv0 (by simp)
   have hks : (stepDs c d.body []).2 = ks := by simpa using hk
   have hparams : ∀ i v, (PW ++ tagVals ++ U1)[i]? = some v → T i v := by
     intro i v hv
