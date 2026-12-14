@@ -1,0 +1,24 @@
+{
+  "milestone": "N5",
+  "spec": [
+    "2.4",
+    "1.3",
+    "7.31.2"
+  ],
+  "description": "`value` still starts a declaration, so a second `value` declaration in a file is `E0212`; a value with a field `value` next to a side without fields (whose field is `value`) is the same-field `E0287`.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0287",
+      "file": "Labelled.value.entia",
+      "line": 1,
+      "column": 30
+    },
+    {
+      "code": "E0212",
+      "file": "One.value.entia",
+      "line": 5,
+      "column": 1
+    }
+  ]
+}

@@ -1,0 +1,8 @@
+aggregate Counter {
+    identity key: String
+    value: Int
+
+    invariants {
+        notNegative: value >= 0
+    }
+}

@@ -1,0 +1,25 @@
+{
+  "milestone": "N5",
+  "spec": [
+    "2.4"
+  ],
+  "description": "An aggregate may have a field `value`: its invariant reads it and an action changes it with `value := value + by`.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "count",
+      "output": {
+        "command": "count",
+        "result": "ok",
+        "aggregates": [
+          {
+            "aggregate": "Counter",
+            "key": "counter1",
+            "value": 5
+          }
+        ]
+      }
+    }
+  ]
+}

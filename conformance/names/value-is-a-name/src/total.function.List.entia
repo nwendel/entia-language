@@ -1,0 +1,3 @@
+function total(options: List<QuestionOption>): Int {
+    return options |> sum(lambda value => value.value)
+}

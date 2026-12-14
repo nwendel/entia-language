@@ -1,0 +1,13 @@
+function main(): Int {
+    let option := QuestionOption {
+        key := "monthly"
+        value := 2
+    }
+    let small: SmallOption := SmallOption {
+        key := "weekly"
+        value := 3
+    }
+    let options := [option, small]
+    let value := twice(option.value)
+    return value + total(options) + countUp(3)
+}

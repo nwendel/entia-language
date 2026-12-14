@@ -1,0 +1,7 @@
+function countUp(steps: Int): Int {
+    var value := 0
+    for each step in 1 to steps {
+        value := value + step
+    }
+    return value
+}

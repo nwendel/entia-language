@@ -999,6 +999,14 @@ yet; one milestone each:
 After E7 (2026-12-12, order Niklas suggested): collections,
 uniqueness, then shared state together with effect implementations.
 
+- [x] N5 `value` is a name (SPEC.md §2.4, 2026-12-14, for the
+      questionnaire's `QuestionOption.value`): a word only where a
+      declaration starts and as an import entry's concept; a field,
+      parameter, `let`, `var` or lambda may be named `value`. In a
+      refinement's rules `value` stays the value itself (a base field is
+      `value.value`). Cases `names/value-is-a-name`,
+      `names/value-field-in-aggregate`, `names/value-field-clash`,
+      `names/value-lambda-in-refinement`.
 - [ ] Collections (thread "Design collections"; Niklas said go
       2026-12-12 for what is decided; docs/CONTEXT.md "Collections").
       Decided: chains with `|>` (the dot is for fields only), lambdas

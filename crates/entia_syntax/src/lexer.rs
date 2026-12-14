@@ -7,8 +7,9 @@ use entia_diagnostics::{Code, Diagnostic, Position, Span};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Keyword {
-    // Aggregates track (SPEC.md §2.4).
-    Value,
+    // Aggregates track (SPEC.md §2.4). `value` is not reserved: it is a
+    // word with its meaning only where a declaration or an import entry
+    // starts (SPEC.md §2.4).
     Aggregate,
     Entity,
     Action,
@@ -48,7 +49,6 @@ impl Keyword {
     pub fn from_word(word: &str) -> Option<Keyword> {
         use Keyword::*;
         Some(match word {
-            "value" => Value,
             "aggregate" => Aggregate,
             "entity" => Entity,
             "action" => Action,

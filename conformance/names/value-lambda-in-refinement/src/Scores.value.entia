@@ -1,0 +1,3 @@
+value Scores {
+    items: List<Int>
+}

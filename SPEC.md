@@ -253,7 +253,7 @@ member.
 - Underscores are not allowed in identifiers (`E0001 unexpected-character`).
 
 2.4 **Keywords** (reserved, cannot be used as identifiers):
-`value entity aggregate action function command state invariants
+`entity aggregate action function command state invariants
 when is not and or implies let true false import deployable ensures` and, reserved for later
 concepts and clauses: `query job event screen component permission in rule
 scope requires match return using may`. `where` is not reserved
@@ -263,7 +263,14 @@ standard library (§7.41). `audit` is not reserved either (N2): it is a
 name everywhere (a field, a function, a constant such as
 `Questionnaire.audit`, a `let`), and a word only as the future audit
 clause of §9, a member of a value, entity, aggregate or shape that starts
-with `audit` and is not a field (`audit full`).
+with `audit` and is not a field (`audit full`). `value` is not reserved
+either (N5, decided 2026-12-14): it is a word only where a declaration
+starts (`value QuestionOption {`, `intrinsic value Int`, also `value R
+refines B` and `value H is A or B`) and as the concept of an import entry
+(`value Int`, §1.5.1). Everywhere else it is a name: a field, a parameter,
+a `let`, a `var`, a lambda's name. In the rules of a refinement `value` is
+the refined value itself (§7.23.2), so a field `value` of its base is read
+`value.value` there.
 
 2.5 **Literals** (lexed in v0, used in later milestones):
 - Integer: `0` or `[1-9][0-9]*`, with optional `_` digit separators between
@@ -2795,8 +2802,9 @@ holds the same values as its base, but is still a type of its own
 
 7.23.2 **Rules.** The rules of a refinement are written as the
 invariants of a value (§7.19.1); their only name is `value`, the value
-itself, with its base's type (`E0240` for another name). `value` is a
-name only there. The **rules of a refinement** `R` are its own rules and
+itself, with its base's type (`E0240` for another name). (`value` is
+not reserved, §2.4: elsewhere it is an ordinary name; a field `value` of
+the base is `value.value` in these rules.) The **rules of a refinement** `R` are its own rules and
 those of its base when the base is a refinement too; a value of type `R`
 is **valid** when it is valid as its base and all of `R`'s own rules are
 true of it.
@@ -4190,9 +4198,10 @@ directly; both wait for the design of collections (Niklas, 2026-12-11).
 
 7.31.8 **Not yet.** Giving a side whole when creating (`Person :=
 person`), a refinement of a value with fields as a side, `List<Employee>`
-as a `List<Person>`, and a command that takes a combination. A field of
-a value is not named `value` (the word is the field of a side without
-fields).
+as a `List<Person>`, and a command that takes a combination. A side
+with a field named `value` and a side without fields in one combination
+have the same field, which is invalid like any two sides with one field
+(§7.31.2).
 ### 7.32 Operation kinds, `commit` and `defer` (decided 2026-12-11, K1)
 
 What a command that fails leaves behind is said per operation. Decided by

@@ -1,0 +1,7 @@
+value One {
+    value: Int
+}
+
+value Two {
+    value: Int
+}

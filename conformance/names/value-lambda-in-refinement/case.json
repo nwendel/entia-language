@@ -1,0 +1,17 @@
+{
+  "milestone": "N5",
+  "spec": [
+    "2.4",
+    "7.23.2"
+  ],
+  "description": "In a refinement's rules `value` is the value itself, so a lambda there cannot be named `value` (E0241, like any name already taken).",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0241",
+      "file": "PositiveScores.value.entia",
+      "line": 3,
+      "column": 48
+    }
+  ]
+}

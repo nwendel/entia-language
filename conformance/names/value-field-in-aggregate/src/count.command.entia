@@ -1,0 +1,5 @@
+command count() {
+    let counter := Counter.start("counter1")
+    counter.add(2)
+    counter.add(3)
+}

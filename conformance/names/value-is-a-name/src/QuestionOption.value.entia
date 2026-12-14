@@ -1,0 +1,9 @@
+/// One answer to a question: a text and the points it gives.
+value QuestionOption {
+    key: String
+    value: Int
+
+    invariants {
+        notNegative: value >= 0
+    }
+}

@@ -1,0 +1,13 @@
+{
+  "milestone": "N5",
+  "spec": [
+    "2.4",
+    "7.23.2"
+  ],
+  "description": "`value` is a name, not a reserved word: a field, a parameter, a `let`, a `var` reassigned in a loop and a lambda's name may all be called `value`, and a value's rules read the field; in a refinement's rules `value` is the value itself, so the field is `value.value`.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    { "command": "main", "trace": false, "output": { "function": "main", "result": "ok", "value": 15 } }
+  ]
+}
