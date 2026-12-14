@@ -224,9 +224,51 @@ struct Reader {
     /// `div` and `mod` by a term that is not a number, outside any
     /// quantifier: (dividend, divisor).
     divisions: BTreeSet<(String, String)>,
+    /// Comparisons of numbers outside any quantifier, each read both ways
+    /// (as it is and as its negation): what is at least 0 when it holds.
+    slacks: Vec<Slack>,
+    /// The constants and functions read by a product of two terms that
+    /// are not numbers (it is not linear).
+    nonlinear: BTreeSet<String>,
+}
+
+/// A comparison `lo ≤ hi` (or `lo < hi` when strict) that one of the
+/// script's comparisons, or its negation, says: `hi - lo` is then at least
+/// 0. Products of two of them are the steps of a proof that a product is
+/// large or small (as `side > 2` gives `(side - 3) * (side - 3) ≥ 0`).
+#[derive(Clone, PartialEq)]
+struct Slack {
+    lo: String,
+    hi: String,
+    /// The same as the script writes them.
+    lo_e: S,
+    hi_e: S,
+    strict: bool,
+    sort: Sort,
+    /// The comparison it comes from, and whether it is its negation.
+    from: String,
+    negated: bool,
+    /// The constants and functions it reads.
+    symbols: BTreeSet<String>,
 }
 
 impl Reader {
+    /// The script's constants and functions that `e` reads.
+    fn symbols_of(&self, e: &S, out: &mut BTreeSet<String>) {
+        match e {
+            S::Atom(a) => {
+                if self.symbols.contains_key(a) {
+                    out.insert(a.clone());
+                }
+            }
+            S::List(items) => {
+                for i in items {
+                    self.symbols_of(i, out);
+                }
+            }
+        }
+    }
+
     fn lookup<'a>(&'a self, symbol: &str, env: &'a [Bound]) -> Option<(&'a [Sort], Sort)> {
         if let Some(b) = env.iter().rev().find(|b| b.symbol == symbol) {
             return Some((&[], b.sort));
@@ -371,7 +413,49 @@ impl Reader {
                     .iter()
                     .map(|a| self.term(a, env))
                     .collect::<Result<Vec<_>, _>>()?;
-                pairs(&parts, op)
+                let out = pairs(&parts, op)?;
+                if self.naming
+                    && env.is_empty()
+                    && let [a, b] = parts.as_slice()
+                    && let [a_e, b_e] = args
+                {
+                    let sort = self.sort(&args[0], env)?;
+                    let mut symbols = BTreeSet::new();
+                    for x in args {
+                        self.symbols_of(x, &mut symbols);
+                    }
+                    // `a < b` and `a ≤ b`, with `>` and `≥` turned around;
+                    // the negation is the other way, strict where the
+                    // comparison is not.
+                    let (lo, hi) = match head.as_str() {
+                        "<" | "<=" => ((a, a_e), (b, b_e)),
+                        _ => ((b, b_e), (a, a_e)),
+                    };
+                    let strict = matches!(head.as_str(), "<" | ">");
+                    for (lo, hi, strict, negated) in
+                        [(lo, hi, strict, false), (hi, lo, !strict, true)]
+                    {
+                        let slack = Slack {
+                            lo: lo.0.clone(),
+                            hi: hi.0.clone(),
+                            lo_e: lo.1.clone(),
+                            hi_e: hi.1.clone(),
+                            strict,
+                            sort,
+                            from: out.clone(),
+                            negated,
+                            symbols: symbols.clone(),
+                        };
+                        if matches!(sort, Sort::Int | Sort::Real)
+                            && !self.slacks.iter().any(|s| {
+                                (&s.lo, &s.hi, s.strict) == (&slack.lo, &slack.hi, slack.strict)
+                            })
+                        {
+                            self.slacks.push(slack);
+                        }
+                    }
+                }
+                Ok(out)
             }
             "=" | "distinct" => {
                 let first = args.first().ok_or("an empty `=`")?;
@@ -414,6 +498,11 @@ impl Reader {
                 if self.naming && unbound && atoms && factors.len() == 2 {
                     self.products
                         .insert((factors[0].clone(), factors[1].clone(), sort));
+                    let mut symbols = BTreeSet::new();
+                    for a in args.iter().filter(|a| !is_number(a)) {
+                        self.symbols_of(a, &mut symbols);
+                    }
+                    self.nonlinear.extend(symbols);
                 }
                 // `x * (n / d)`: Lean's arithmetic reads `x * d⁻¹` as a
                 // term of its own, so it is told that `d` of it is `x`.
@@ -666,6 +755,11 @@ pub fn theorem(index: usize, script: &str, tactic: &str) -> Result<String, Strin
     let subst: String = (0..reader.named.len())
         .map(|i| format!("subst e{i}\n  "))
         .collect();
+    let (lemmas, products) = if tactic.contains("{products}") {
+        products(&reader, index, &r.binders)?
+    } else {
+        Default::default()
+    };
     let witnesses = if tactic.contains("{witnesses}") {
         witnesses(&mut plain, &reader.named)?
     } else {
@@ -677,6 +771,7 @@ pub fn theorem(index: usize, script: &str, tactic: &str) -> Result<String, Strin
         tactic
             .replace("{subst}", &subst)
             .replace("{witnesses}", &witnesses)
+            .replace("{products}", &products)
     );
     let mut proof = format!("obligation{index}Named");
     for (n, _) in &r.binders {
@@ -692,8 +787,197 @@ pub fn theorem(index: usize, script: &str, tactic: &str) -> Result<String, Strin
         let _ = write!(proof, " h{i}");
     }
     Ok(format!(
-        "{helper}\n{main} :=\n  {proof}\n\n#print axioms obligation{index}\n"
+        "{lemmas}{helper}\n{main} :=\n  {proof}\n\n#print axioms obligation{index}\n"
     ))
+}
+
+/// The most comparisons whose products are given to Lean.
+const SLACKS: usize = 12;
+
+/// When the script is not linear: for every two of its comparisons (or
+/// their negations), that the product of how far each holds is at least 0
+/// (above 0 when both are strict fractions). These are the steps a proof
+/// of a nonlinear fact is made of (`side > 2`, so `side ≥ 3` and
+/// `(side - 3) * (side - 3) ≥ 0`, so `side * side ≥ 6 * side - 9 ≥ 9`);
+/// Lean's arithmetic then finds the sum of them that gives `False`. Each
+/// product is a lemma of its own, proved from the two comparisons alone,
+/// so none is trusted. Comparisons that read what a product reads come
+/// first. Gives the lemmas (before the helper theorem) and the lines that
+/// use them (in its proof).
+fn products(
+    reader: &Reader,
+    index: usize,
+    binders: &[(String, String)],
+) -> Result<(String, String), String> {
+    let mut lemmas = String::new();
+    let mut uses = String::new();
+    if reader.nonlinear.is_empty() {
+        return Ok((lemmas, uses));
+    }
+    let mut plain = Reader {
+        symbols: reader.symbols.clone(),
+        ..Reader::default()
+    };
+    let relevant = |s: &Slack| !s.symbols.is_disjoint(&reader.nonlinear);
+    let chosen: Vec<&Slack> = reader
+        .slacks
+        .iter()
+        .filter(|s| relevant(s))
+        .chain(reader.slacks.iter().filter(|s| !relevant(s)))
+        .filter(|s| s.sort == Sort::Int || scale(s).is_some())
+        .take(SLACKS)
+        .collect();
+    // What it says (the comparison or its negation), how far it holds
+    // (`hi - lo` as Lean writes it, `hi - (lo + 1)` for a strict one on
+    // `Int`, `k * hi - k * lo` without fractions on `Rat`), and the proof
+    // that this is at least 0 (above 0) from `h`.
+    let mut read = |s: &Slack, h: &str| -> Result<(String, String, String), String> {
+        let says = match s.negated {
+            false => s.from.clone(),
+            true => format!("(¬ {})", s.from),
+        };
+        if s.sort == Sort::Real {
+            // Lean's arithmetic does not read a fraction times an unknown
+            // (`(3 / 2) * b`), so every fraction is scaled away; the
+            // lemma's own arithmetic shows that it holds.
+            let (lo, hi) = scale(s).ok_or("a comparison that cannot be scaled")?;
+            let lo = plain.term(&lo, &mut Vec::new())?;
+            let hi = plain.term(&hi, &mut Vec::new())?;
+            return Ok((says, format!("({hi} - {lo})"), "(by grind)".into()));
+        }
+        let lo = match s.strict {
+            true => format!("({} + 1)", s.lo),
+            false => s.lo.clone(),
+        };
+        let proof = match (s.negated, s.strict) {
+            (false, _) => h.to_string(),
+            // `¬ (a ≤ b)` gives `b < a`, `¬ (a < b)` gives `b ≤ a`.
+            (true, true) => format!("(Int.not_le.mp {h})"),
+            (true, false) => format!("(Int.not_lt.mp {h})"),
+        };
+        Ok((
+            says,
+            format!("({} - {lo})", s.hi),
+            format!("(Int.sub_nonneg.mpr {proof})"),
+        ))
+    };
+    let names: Vec<&str> = binders.iter().map(|(n, _)| n.as_str()).collect();
+    let mut count = 0;
+    for (i, a) in chosen.iter().enumerate() {
+        for b in &chosen[i..] {
+            if a.sort != b.sort || (a.from == b.from && a.negated != b.negated) {
+                continue;
+            }
+            let (says_a, d_a, p_a) = read(a, "h1")?;
+            let (says_b, d_b, p_b) = read(b, "h2")?;
+            let (rel, lemma) = match (a.sort, a.strict && b.strict) {
+                (Sort::Real, true) => ("<", "Rat.mul_pos"),
+                (Sort::Real, false) => ("≤", "Rat.mul_nonneg"),
+                _ => ("≤", "Int.mul_nonneg"),
+            };
+            let weak = |s: &Slack, p: String| match (s.sort, s.strict, a.strict && b.strict) {
+                (Sort::Real, true, false) => format!("(Rat.le_of_lt {p})"),
+                _ => p,
+            };
+            let (p_a, p_b) = (weak(a, p_a), weak(b, p_b));
+            let _ = write!(lemmas, "theorem obligation{index}Product{count}");
+            for (n, ty) in binders {
+                let _ = write!(lemmas, " ({n} : {ty})");
+            }
+            let _ = writeln!(
+                lemmas,
+                " :\n    {says_a} → {says_b} → 0 {rel} {d_a} * {d_b} :=\n  \
+                 fun h1 h2 => {lemma} {p_a} {p_b}\n"
+            );
+            let _ = write!(
+                uses,
+                "have := obligation{index}Product{count} {}\n  ",
+                names.join(" ")
+            );
+            count += 1;
+        }
+    }
+    Ok((lemmas, uses))
+}
+
+/// A comparison on `Rat` times the least number that takes every fraction
+/// in it away (`a > 3 / 2` is `2 * a > 3`), as the script would write it:
+/// `None` when a fraction is a factor of a product (`x * 1.25`), which
+/// Lean's arithmetic would still not read.
+fn scale(s: &Slack) -> Option<(S, S)> {
+    fn denominators(e: &S, k: &mut u128, ok: &mut bool) {
+        match e {
+            S::Atom(a) => {
+                if let Some((_, d)) = decimal(a) {
+                    *k = lcm(*k, d);
+                }
+            }
+            S::List(items) => {
+                if let Some(S::Atom(h)) = items.first()
+                    && h == "*"
+                    && items[1..]
+                        .iter()
+                        .any(|i| matches!(i, S::Atom(a) if decimal(a).is_some_and(|(_, d)| d > 1)))
+                {
+                    *ok = false;
+                }
+                for i in items {
+                    denominators(i, k, ok);
+                }
+            }
+        }
+    }
+    fn gcd(a: u128, b: u128) -> u128 {
+        if b == 0 { a } else { gcd(b, a % b) }
+    }
+    fn lcm(a: u128, b: u128) -> u128 {
+        a / gcd(a, b) * b
+    }
+    fn times(e: &S, k: u128) -> S {
+        match e {
+            S::Atom(a) => match decimal(a) {
+                Some((n, d)) => S::Atom(format!("{}.0", n * (k / d))),
+                None => S::List(vec![
+                    S::Atom("*".into()),
+                    S::Atom(format!("{k}.0")),
+                    e.clone(),
+                ]),
+            },
+            S::List(items) => match items.first() {
+                Some(S::Atom(h)) if h == "+" || h == "-" => S::List(
+                    std::iter::once(items[0].clone())
+                        .chain(items[1..].iter().map(|i| times(i, k)))
+                        .collect(),
+                ),
+                _ => S::List(vec![
+                    S::Atom("*".into()),
+                    S::Atom(format!("{k}.0")),
+                    e.clone(),
+                ]),
+            },
+        }
+    }
+    let (mut k, mut ok) = (1, true);
+    denominators(&s.lo_e, &mut k, &mut ok);
+    denominators(&s.hi_e, &mut k, &mut ok);
+    if !ok {
+        return None;
+    }
+    if k == 1 {
+        return Some((s.lo_e.clone(), s.hi_e.clone()));
+    }
+    Some((times(&s.lo_e, k), times(&s.hi_e, k)))
+}
+
+/// Whether the script multiplies two terms that are not numbers outside
+/// every quantifier: only then do the tries with [`products`] differ from
+/// the ones without.
+fn nonlinear(script: &str) -> bool {
+    let mut reader = Reader {
+        naming: true,
+        ..Reader::default()
+    };
+    render(&mut reader, script).is_ok_and(|_| !reader.nonlinear.is_empty())
 }
 
 /// For each named existential over one `Int`: when it holds, its witness
@@ -818,6 +1102,7 @@ fn range(body: &S, x: &str) -> Option<(i64, i64)> {
 pub const PREAMBLE: &str = "\
 set_option maxRecDepth 4096
 set_option autoImplicit false
+set_option linter.unusedVariables false
 open Classical
 
 theorem entiaIntSigns (a b : Int) :
@@ -849,8 +1134,10 @@ pub type Lines = Result<(usize, usize), String>;
 
 /// How Lean is asked to prove a theorem, tried in order, each with a budget
 /// of its own: an obligation not proved by one is tried with the next.
-pub const TRIES: [&str; 8] = [
+pub const TRIES: [&str; 10] = [
     "grind",
+    "{products}grind",
+    "{products}grind +splitImp (splits := 100)",
     "grind +splitImp",
     "grind (splits := 100)",
     "grind +splitImp (splits := 100) (gen := 3)",
@@ -957,6 +1244,14 @@ pub fn recheck(lean: &[String], scripts: &[&str]) -> Result<Vec<Outcome>, String
             .collect();
         if left.is_empty() {
             break;
+        }
+        // With no product of two unknowns, `{products}` adds nothing.
+        let left: Vec<usize> = left
+            .into_iter()
+            .filter(|&i| !tactic.contains("{products}") || nonlinear(scripts[i]))
+            .collect();
+        if left.is_empty() {
+            continue;
         }
         for (i, o) in run(lean, scripts, &left, tactic)? {
             outcome[i] = o;
@@ -1184,6 +1479,49 @@ mod tests {
         let right = "(declare-const x Int)(assert (> x 0))(assert (< x 1))";
         let outcome = recheck(&lean, &[wrong, right]).expect("Lean ran");
         assert_eq!(outcome, vec![Outcome::NotProved, Outcome::Rechecked]);
+    }
+
+    /// A product of two unknowns: Lean is given the products of the
+    /// script's comparisons, and re-checks the proof (V5b). Needs Lean,
+    /// as the test above.
+    #[test]
+    fn products_of_two_unknowns_are_rechecked() {
+        let square =
+            "(declare-const side Int)(assert (> side 2))(assert (not (> (* side side) 4)))";
+        let area = "(declare-const a Real)(declare-const b Real)\
+                    (assert (and (> a 1.5) (> b 2.0)))(assert (<= (* a b) 3.0))";
+        let text = theorem(0, square, TRIES[1]).expect("stated");
+        assert!(
+            text.contains(
+                "theorem obligation0Product0 («side» : Int) :\n    \
+                 («side» > (2 : Int)) → («side» > (2 : Int)) → \
+                 0 ≤ («side» - ((2 : Int) + 1)) * («side» - ((2 : Int) + 1))"
+            ),
+            "{text}"
+        );
+        assert!(
+            text.contains("have := obligation0Product0 «side»"),
+            "{text}"
+        );
+        // Fractions are scaled away: `a > 3 / 2` is `2 * a - 3`.
+        let text = theorem(0, area, TRIES[1]).expect("stated");
+        assert!(text.contains("(((2 : Rat) * «a») - (3 : Rat))"), "{text}");
+        assert!(nonlinear(square) && nonlinear(area));
+        assert!(!nonlinear("(declare-const x Int)(assert (> (* 2 x) 2))"));
+        let lean = match lean_command() {
+            Ok(lean) => lean,
+            Err(why) if std::env::var_os("ENTIA_REQUIRE_LEAN").is_none() => {
+                eprintln!("skipped: {why}");
+                return;
+            }
+            Err(why) => panic!("{why}"),
+        };
+        let wrong = "(declare-const side Int)(assert (> side 2))(assert (not (> (* side side) 9)))";
+        let outcome = recheck(&lean, &[square, area, wrong]).expect("Lean ran");
+        assert_eq!(
+            outcome,
+            vec![Outcome::Rechecked, Outcome::Rechecked, Outcome::NotProved]
+        );
     }
 
     #[test]

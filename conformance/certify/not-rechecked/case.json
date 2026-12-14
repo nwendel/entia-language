@@ -3,13 +3,13 @@
   "spec": [
     "7.48.1"
   ],
-  "description": "The solver proves that a square of a number above 2 is above 4, but Lean's procedures do not find a proof of that product within the budget: with `--certify` the promise is `E0314` at its name, with the rule, and the program is rejected. Without `--certify` the same program is accepted.",
+  "description": "The solver proves that a cube of a number above 2 is above 8, but Lean does not find a proof of that product of three unknowns within the budget (it is given products of two comparisons only, §7.48.1): with `--certify` the promise is `E0314` at its name, with the rule, and the program is rejected. Without `--certify` the same program is accepted.",
   "certify": true,
   "verdict": "rejected",
   "diagnostics": [
     {
       "code": "E0314",
-      "file": "square.function.Int.entia",
+      "file": "cube.function.Int.entia",
       "line": 7,
       "column": 9
     }

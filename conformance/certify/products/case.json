@@ -1,0 +1,10 @@
+{
+  "milestone": "V5",
+  "spec": [
+    "7.48.1"
+  ],
+  "description": "With `--certify`, Lean re-checks proofs about products of two unknowns, which are not linear: a square of a number above 2 is above 4 (`square`), a product of numbers above 2 and 3 is above 6 (`area`), and the same for two `Decimal`s (`cost`). Lean is given that the product of how far two of the formula's comparisons hold is not negative (`(side - 3) * (side - 3) >= 0`), proves each such fact itself, and finds the proof from them. The program stays accepted.",
+  "certify": true,
+  "verdict": "accepted",
+  "diagnostics": []
+}
