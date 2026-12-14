@@ -1,0 +1,9 @@
+import standard {
+    value String
+    operator "="(Item, Item)
+    operator "implies"(Bool, Bool)
+}
+
+import standard.entities {
+    type Identity
+}

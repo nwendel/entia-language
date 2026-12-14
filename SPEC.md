@@ -5603,10 +5603,10 @@ that breaks such a proof starts from an aggregate that keeps every
 invariant, but that no run of the program may ever make: the invariant
 is then true of every aggregate the program makes, only not provable one
 action at a time. Nothing new is written; the proofs say which it is.
-This section is about the change actions of aggregates; the example of a
-constructor has no aggregate before it (it is the constructor's
-arguments) and is shown as in §7.44.4, and the examples of entity steps
-(§7.45) as in §7.45.5.
+This section is about the change actions of aggregates and, since V4b,
+the invariants of the entities of their owned lists (§7.47.5); the
+example of a constructor has no aggregate before it (it is the
+constructor's arguments) and is shown as in §7.44.4.
 
 7.47.1 **A run that gets there.** For the example of a change action the
 proofs look for a run: a constructor, then at most three change actions,
@@ -5649,16 +5649,31 @@ command, which must be accepted, and the Lean executor (`entia-ref
 nothing broken before it (`crates/entia_cli/tests/reach_rerun.rs`).]**
 
 7.47.2 **What rules the example out.** When there is no such run, the
-proofs look for invariants that do: of simple forms over the fields the
-invariant reads and the aggregate's states (an `Int` field compared with a number
-written in the aggregate's invariants or actions, 0 or 1, or with another
-`Int` field, by `>=`, `<=` or `=`; a `Bool` field or `not` it; each alone
-or after `dimension is State implies`). They keep every one of those that
+proofs look for invariants that do. They are of simple forms over the
+aggregate's fields (those the invariant reads first) and states, each
+alone or after `dimension is State implies`:
+
+- an `Int` field compared with a number written in the aggregate's
+  invariants or actions, 0 or 1, or with another `Int` field, by `>=`,
+  `<=` or `=`;
+- a `Bool` field or `not` it;
+- `field is none` or `not (field is none)` for an option field (V4b);
+- a term the aggregate's invariants write over its fields that reads a
+  list or calls a function, and the count of each list field (V4b): an
+  `Int` one (`count(lines)`, `lines |> sum(lambda line => line.price)`)
+  compared with such a number or with an `Int` field, a `Bool` one
+  (`lines |> all(lambda line => line.price > 0)`) or `not` it;
+- what the solver found when it shows that no run of any length gets to
+  the example (§7.47.4), where Entia can write it.
+
+They keep every one of those that
 every constructor makes true and every change action keeps when all of
 them and the aggregate's invariants hold before it (the largest such
 set: what a step can make false is dropped until nothing is). When the
 action is proved with them, the ones its proof needs, and those their
-own proofs need, are named in an `E0311`, with the example: no aggregate
+own proofs need, are named in an `E0311` (those of the simple forms
+alone when they do; `a = b` in place of `a >= b` or `a <= b` when both
+are kept), with the example: no aggregate
 that keeps its invariants can be like the example. Each is proved by
 every constructor and action with the others and the aggregate's own
 invariants, so once those are proved too (they may have errors of their
@@ -5694,8 +5709,71 @@ no run of up to five calls that keeps the invariants until its last call
 gets there (or, when calls were left out as §7.47.1 says, a model was not
 a run, or the solver gave no answer, that the proofs found none), so that if no aggregate can
 be like the example, one more invariant should say why. `calls` is then
-absent. A run longer than five calls (a counter that breaks its bound
-after six) is one of these.
+absent. When the solver shows that a run gets there but none of up to
+fourteen calls does (§7.47.4), the message says so: a longer run gets
+there. When it shows that no run of any length gets there, the
+invariant holds of every aggregate the program makes and is only not
+proved one action at a time: `E0311`, saying that no run gets there and
+that one more invariant should say why. The words "no run" are never
+written when a search was not complete.
+
+7.47.4 **Runs of any length (V4b, 2026-12-14).** Niklas, 2026-12-14:
+"ok lets do 2". When no run of up to five calls gets to the example of a
+change action, the proofs ask Z3's solver for Horn clauses (Spacer)
+about runs of every length at once. The aggregates a run can make are
+the least set that holds every aggregate a constructor makes and every
+aggregate a change action makes from one in it that keeps the
+invariants; each call is read as §7.47.1 reads it, its arguments any
+that keep its `requires`, an entity given to it one its constructor
+makes. The question is whether an aggregate of that set that keeps the
+invariants is like the example. Nothing new is written. The answer is
+one of three:
+
+- *Some run gets there.* The search of §7.47.1 goes on with runs of up
+  to fourteen calls (a constructor and up to twelve actions before the
+  action), shortest first, and the first it finds is shown as there;
+  when none of those gets there, the message says that a longer run does
+  (§7.47.3).
+- *No run gets there.* The solver gives a set that holds every aggregate
+  a run makes and none like the example. Its parts that Entia can write
+  (comparisons of sums of `Int` fields times numbers, `Bool` fields,
+  options set or not, texts that are the same, tests of states written
+  `dimension is State implies`) are tried as helpers with those of
+  §7.47.2, and checked the same way, so a helper of any of these forms
+  is named, such as `spent + reserved <= limit`:
+
+```
+error[E0311] cannot prove that the invariant `within` of `Budget` holds after `Budget.spend`: it would not hold when spent = 0, reserved = 1, limit = 0, amount = 1, but no `Budget` that keeps its invariants can be like that; with the invariant `spent + reserved <= limit` among them this action is proved
+```
+
+- *No answer within its budget*, or the aggregate has a field the solver
+  for Horn clauses does not read (a list, so also a sum or a count), or a
+  call was left out as §7.47.1 says: nothing more is known, and §7.47.2
+  and §7.47.3 apply as before.
+
+The budget is a fixed resource limit, the same on every machine.
+**[Lean: what the solver for Horn clauses answers is not trusted for
+anything that is accepted: a run it says exists is only shown once the
+search of §7.47.1 finds it, and is then re-run as §7.47.1 says; a set
+it gives is only offered, as helpers are.]**
+
+7.47.5 **Runs to an entity in a list (V4b, 2026-12-14).** The example of
+a change action that does not keep an invariant of an entity of an owned
+list of the aggregate itself (§7.45.3) is shown with a run as §7.47.1
+says, of up to five calls: the run's last call is the action, and after
+it some entity of the list breaks the invariant, every invariant (of the
+aggregate and of every entity of its lists) holding after each call
+before it. The run is read with the steps of the aggregate's actions
+(§7.45.9), which say exactly what each does to the list, so the entity
+the run breaks is one the Lean executor has too:
+
+```
+error[E0310] the invariant `positiveQuantity` of `OrderLine` does not hold after `Order.changeQuantity` for an entity of `Order`; this run gets there: `let order := Order.create("text 0")`, `order.addLine(OrderLine.create("text 0", 1, 1))`, `order.changeQuantity("text 0", 0)`
+```
+
+Without a run the message is as §7.47.3 says, about the entity. Not
+yet: lists inside entities (`lines.parcels`), runs longer than five
+calls to an entity, and helpers for invariants of entities.
 
 7.48 **Proofs re-checked by Lean (V5, 2026-12-13).** Niklas, 2026-12-13:
 "lets do that too". Every proof of §7.19 and §7.43 to §7.46 is the
@@ -5973,7 +6051,7 @@ declared by reserved concepts are not reported as unknown when used.
   each `value` a string in Entia notation (`"0.0"`, `"\"SEK\""`,
   `"true"`). `found` and the message keep the same example as text.
   `calls` is present on an `E0310` of an action when a run gets to its
-  example (§7.47.1): a list of `{ "action", "arguments", "text" }`, the
+  example (§7.47.1, §7.47.4; of an invariant of an entity, §7.47.5): a list of `{ "action", "arguments", "text" }`, the
   constructor first and the action last, `action` the dotted name,
   `arguments` a list of `{ "name", "value" }` as in `example`, `text` the
   call as a command writes it. `suggested` is present on an `E0311` that

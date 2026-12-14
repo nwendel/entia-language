@@ -27,8 +27,13 @@ use entia_check::core::Ty;
 use entia_check::run::Val;
 use entia_diagnostics::Call;
 
-/// Change actions before the one an example is about.
+mod any;
+
+/// Change actions before the one an example is about, looked at first.
 pub(super) const MIDDLE: usize = 3;
+/// Change actions before it looked at when runs of any length are known
+/// to get there (SPEC.md §7.47.4).
+pub(super) const LONG: usize = 12;
 /// Numbers in a run are first looked for from 0 to this, so that what is
 /// shown reads well and a command can write it (it has no literal below
 /// 0).
@@ -84,6 +89,34 @@ fn role(step: &ProofStep, param: usize) -> Role {
 /// A step leaves something the steps do not follow (SPEC.md §7.44.5).
 fn has_unknown(step: &ProofStep) -> bool {
     step.params.iter().any(|p| p.name.starts_with("#unknown"))
+}
+
+/// The fields a constructor makes, as expressions of its step: its
+/// parameters, a parameter given to an option, or a value it worked out
+/// (SPEC.md §7.44.3); the identity a draft leaves out is its last
+/// parameter.
+fn made_fields(aggregate: &Aggregate, step: &ProofStep) -> Vec<Expr> {
+    let draft = aggregate.drafts.iter().any(|c| c.name == step.action);
+    let create = aggregate
+        .creates
+        .iter()
+        .chain(&aggregate.drafts)
+        .find(|c| c.name == step.action)
+        .expect("the constructor of a step");
+    let mut fields: Vec<Expr> = create
+        .fields
+        .iter()
+        .map(|v| match v {
+            Val::Param(p) => Expr::Param(*p),
+            Val::Some(p) => Expr::Some(Box::new(Expr::Param(*p))),
+            Val::Let(k) => Expr::Let(*k),
+            other => unreachable!("a constructor gives {other:?}"),
+        })
+        .collect();
+    if draft {
+        fields.insert(aggregate.key, Expr::Param(step.params.len() - 1));
+    }
+    fields
 }
 
 /// The start state of every dimension after a constructor.
@@ -164,8 +197,7 @@ impl<'p> Unit<'p> {
         let fields = aggregate.fields.len();
         let after = match step.create {
             true => {
-                let goal = &step.goals[0];
-                let fields = goal.args[..fields]
+                let fields = made_fields(aggregate, step)
                     .iter()
                     .map(|arg| self.eval(&env, arg, None))
                     .collect();
@@ -334,6 +366,30 @@ impl<'p> Unit<'p> {
         self.boolean(&env, &rules[rule].expr, None)
     }
 
+    /// The invariant `rule` of the entity `item`.
+    fn entity_rule_on(&mut self, rules: &[DataInvariant], rule: usize, item: &Sym) -> String {
+        let Sym::Entity { fields, tags, .. } = item else {
+            unreachable!("an item of an owned list is {item:?}")
+        };
+        let tests = Env {
+            params: tags.iter().map(|t| Sym::Int(t.clone())).collect(),
+            lets: Vec::new(),
+            function: None,
+        };
+        let mut params = fields.clone();
+        for test in &rules[rule].tests {
+            let test = entia_check::steps::test_expr(test, &Expr::Param)
+                .expect("a test of the entity's own states");
+            params.push(Sym::Bool(self.boolean(&tests, &test, None)));
+        }
+        let env = Env {
+            params,
+            lets: Vec::new(),
+            function: None,
+        };
+        self.boolean(&env, &rules[rule].expr, None)
+    }
+
     /// Shown constants, named `name`, for the parts of `sym` an example
     /// shows (SPEC.md §7.44.4): numbers, truth values, texts, whether an
     /// option is set, and the count of a list.
@@ -381,14 +437,45 @@ pub(super) struct Run {
     pub example: Vec<ExampleValue>,
 }
 
+/// What a run must break at its last call.
+#[derive(Clone, Copy)]
+pub(super) enum Aim<'r> {
+    /// An invariant of the aggregate, as the action's step reads it.
+    Aggregate(&'r RuleAt),
+    /// The invariant `rule` of an entity of the owned list in the field
+    /// `list` (SPEC.md §7.47.5): some entity of the list after the call
+    /// does not keep it.
+    Entity {
+        list: usize,
+        rules: &'r [DataInvariant],
+        rule: usize,
+    },
+}
+
 /// What the search for a run gives.
 pub(super) enum Search {
     Run(Run),
+    /// Some run gets there (SPEC.md §7.47.4), but none of up to `LONG + 2`
+    /// calls does.
+    Longer,
     /// No run was shown. `complete`: there is none of up to `MIDDLE + 2`
-    /// calls that keeps the invariants until its last call.
+    /// calls that keeps the invariants until its last call. `never`: there
+    /// is none of any length; `lemmas` are what rules the example out, as
+    /// the solver found it (each as an SMT term over the parts of an
+    /// aggregate, and as Entia writes it).
     None {
         complete: bool,
+        never: bool,
+        lemmas: Vec<Lemma>,
     },
+}
+
+/// A part of what the solver found to rule an example out (SPEC.md
+/// §7.47.4).
+#[derive(Clone, Debug)]
+pub(super) struct Lemma {
+    smt: String,
+    text: String,
 }
 
 /// Whether a value of type `ty` given to a call can be written by a
@@ -423,32 +510,106 @@ pub(super) fn search(
     target: &ProofStep,
     goal: &RuleAt,
 ) -> Search {
-    let creates: Vec<&ProofStep> = aggregate.steps.iter().filter(|s| s.create).collect();
-    let actions: Vec<&ProofStep> = aggregate.steps.iter().filter(|s| !s.create).collect();
+    let aim = Aim::Aggregate(goal);
+    let (found, complete) = deepen(program, aggregate, target, aim, 0, MIDDLE);
+    if let Some(run) = found {
+        return Search::Run(run);
+    }
+    // Is there a longer one? (SPEC.md §7.47.4)
+    match any::any_length(program, aggregate, target, goal) {
+        any::Any::Reached => match deepen(program, aggregate, target, aim, MIDDLE + 1, LONG).0 {
+            Some(run) => Search::Run(run),
+            None => Search::Longer,
+        },
+        any::Any::Unreached { lemmas } => Search::None {
+            complete: true,
+            never: true,
+            lemmas,
+        },
+        any::Any::Unknown => Search::None {
+            complete,
+            never: false,
+            lemmas: Vec::new(),
+        },
+    }
+}
+
+/// Looks for a run that ends with the change action `action` breaking
+/// the invariant `rule` of an entity of the owned list `path` (SPEC.md
+/// §7.47.5): only the lists of the aggregate itself are looked at, with
+/// runs of up to `MIDDLE + 2` calls.
+pub(super) fn search_entity(
+    program: &Program,
+    aggregate: &Aggregate,
+    action: &str,
+    path: &[usize],
+    rules: &[DataInvariant],
+    rule: usize,
+) -> Search {
+    let none = Search::None {
+        complete: false,
+        never: false,
+        lemmas: Vec::new(),
+    };
+    let ([list], Some(target)) = (
+        path,
+        aggregate
+            .run_steps
+            .iter()
+            .find(|s| !s.create && s.action == action),
+    ) else {
+        return none;
+    };
+    let aim = Aim::Entity {
+        list: aggregate.lists[*list],
+        rules,
+        rule,
+    };
+    match deepen(program, aggregate, target, aim, 0, MIDDLE) {
+        (Some(run), _) => Search::Run(run),
+        (None, complete) => Search::None {
+            complete,
+            never: false,
+            lemmas: Vec::new(),
+        },
+    }
+}
+
+/// Looks for a run with `from` to `to` change actions before `target`,
+/// the shortest first; and whether none was left out.
+fn deepen(
+    program: &Program,
+    aggregate: &Aggregate,
+    target: &ProofStep,
+    aim: Aim<'_>,
+    from: usize,
+    to: usize,
+) -> (Option<Run>, bool) {
+    let creates: Vec<&ProofStep> = aggregate.run_steps.iter().filter(|s| s.create).collect();
+    let actions: Vec<&ProofStep> = aggregate.run_steps.iter().filter(|s| !s.create).collect();
     let mut complete = true;
     if creates.is_empty() {
-        return Search::None { complete };
+        return (None, complete);
     }
-    for length in 0..=MIDDLE {
+    for length in from..=to {
         if length > 0 && actions.is_empty() {
             break;
         }
         // Numbers from 0 to SMALL first; then any.
         for small in [true, false] {
             let script = run_script(
-                program, aggregate, &creates, &actions, length, target, goal, small,
+                program, aggregate, &creates, &actions, length, target, aim, small,
             );
             complete &= !script.excluded;
             match solve_sums(&script.text, &script.unit.sums) {
                 Answer::Broken(model) => {
                     if let Some(run) = finish(script, aggregate, model) {
-                        return Search::Run(run);
+                        return (Some(run), complete);
                     }
                     // A model that is not a run says nothing either way.
                     complete = false;
                     break;
                 }
-                Answer::Proved(_) if small => {}
                 Answer::Proved(_) => {}
                 Answer::Unknown => {
                     complete = false;
@@ -457,7 +618,7 @@ pub(super) fn search(
             }
         }
     }
-    Search::None { complete }
+    (None, complete)
 }
 
 /// One place of a run: the steps that may be called there, each read
@@ -490,7 +651,7 @@ fn run_script<'p>(
     actions: &[&'p ProofStep],
     length: usize,
     target: &'p ProofStep,
-    goal: &RuleAt,
+    aim: Aim<'_>,
     small: bool,
 ) -> RunScript<'p> {
     let mut unit = Unit::new(program, &[]);
@@ -580,9 +741,15 @@ fn run_script<'p>(
             });
         }
         let after = after.expect("a step at every place");
-        // Every invariant holds until the action breaks one. What these
-        // facts leave unknown only narrows the runs looked at.
+        // Every invariant holds until the action breaks one, those of the
+        // entities of its lists too (`valid`). What these facts leave
+        // unknown only narrows the runs looked at.
         let approximate = unit.approximate;
+        unit.valid(
+            &Ty::Aggregate(aggregate.name.clone()),
+            &Sym::Aggregate(after.fields.clone()),
+            &mut assumed,
+        );
         for rule in 0..aggregate.rules.len() {
             let term = unit.rule_on(&aggregate.rules, rule, &after);
             assumed.push(term);
@@ -631,7 +798,32 @@ fn run_script<'p>(
         }
         real &= !unmade;
     }
-    let term = unit.rule_at(&read.env, &aggregate.rules, goal);
+    let (term, name) = match aim {
+        Aim::Aggregate(goal) => (
+            unit.rule_at(&read.env, &aggregate.rules, goal),
+            aggregate.rules[goal.rule].name.clone(),
+        ),
+        // Some entity of the list after the call breaks it.
+        Aim::Entity { list, rules, rule } => {
+            let name = rules[rule].name.clone();
+            let element = match &aggregate.fields[list].ty {
+                Ty::List(element) => element.as_ref().clone(),
+                other => unreachable!("an owned list is {other:?}"),
+            };
+            let after = read.after.fields[list].clone();
+            let term = match unit.by_position(&after) {
+                Some(of) => {
+                    let position = unit.constant("position", "Int", None);
+                    let count = Unit::count(&after);
+                    assumed.push(format!("(<= 1 {position} {count})"));
+                    let item = unit.item_at(of, &element, &position);
+                    unit.entity_rule_on(rules, rule, &item)
+                }
+                None => "true".to_string(),
+            };
+            (term, name)
+        }
+    };
     real &= !unit.approximate && !term.contains("#unknown");
     unit.approximate = outer;
     places.push(Place {
@@ -657,7 +849,7 @@ fn run_script<'p>(
         site: 0,
         goal: Goal::Invariant {
             value: aggregate.name.clone(),
-            name: aggregate.rules[goal.rule].name.clone(),
+            name,
         },
         path: Vec::new(),
         term: format!("(=> {} {term})", read.ok),
@@ -861,8 +1053,7 @@ fn value_of(model: &str, term: &str) -> Option<String> {
 // ---- helper invariants ----------------------------------------------------
 
 /// An invariant of a simple form, tried as a helper: `test`, or `states
-/// implies test`, where `test` compares an `Int` field with a number or
-/// another `Int` field, or is a `Bool` field or its negation.
+/// implies test`.
 #[derive(Clone, Debug)]
 struct Candidate {
     states: Option<(usize, usize)>,
@@ -877,10 +1068,59 @@ enum Test {
     Fields(usize, &'static str, usize),
     /// `field` or `not field`.
     Flag(usize, bool),
+    /// `field is none` (true) or `not (field is none)` (false).
+    Unset(usize, bool),
+    /// `term op number`, where `term` is an `Int` the invariants of the
+    /// aggregate write (a sum, a count), by its index among the terms.
+    Term(usize, &'static str, i64),
+    /// `field op term`.
+    FieldTerm(usize, &'static str, usize),
+    /// A `Bool` term the invariants write (`lines |> all(...)`), or `not`
+    /// it.
+    Holds(usize, bool),
+    /// A part of what the solver found to rule the example out (SPEC.md
+    /// §7.47.4).
+    Lemma(Lemma),
+}
+
+/// A term the invariants of an aggregate write, over its fields only: an
+/// expression, and how Entia writes it.
+#[derive(Clone, Debug)]
+struct Term {
+    expr: Expr,
+    text: String,
+}
+
+/// What the helpers are made of.
+struct Forms {
+    terms: Vec<Term>,
+}
+
+/// An aggregate between two steps with the terms of `Forms` worked out
+/// on it once each.
+struct At<'s> {
+    state: &'s State,
+    values: Vec<Option<Sym>>,
+}
+
+impl<'s> At<'s> {
+    fn new(state: &'s State) -> At<'s> {
+        At {
+            state,
+            values: Vec::new(),
+        }
+    }
 }
 
 impl Candidate {
-    fn term(&self, state: &State) -> String {
+    fn term(
+        &self,
+        unit: &mut Unit<'_>,
+        aggregate: &Aggregate,
+        forms: &Forms,
+        at: &mut At<'_>,
+    ) -> Option<String> {
+        let state = at.state;
         let int = |f: usize| match &state.fields[f] {
             Sym::Int(t) => t.clone(),
             other => unreachable!("an Int field is {other:?}"),
@@ -888,6 +1128,20 @@ impl Candidate {
         let number = |n: i64| match n < 0 {
             true => format!("(- {})", n.unsigned_abs()),
             false => n.to_string(),
+        };
+        let mut value = |unit: &mut Unit<'_>, k: usize| {
+            if at.values.len() <= k {
+                at.values.resize(k + 1, None);
+            }
+            if at.values[k].is_none() {
+                let env = Env {
+                    params: state.fields.clone(),
+                    lets: Vec::new(),
+                    function: None,
+                };
+                at.values[k] = Some(unit.eval(&env, &forms.terms[k].expr, None));
+            }
+            at.values[k].clone().expect("worked out")
         };
         let test = match &self.test {
             Test::Number(f, op, n) => format!("({op} {} {})", int(*f), number(*n)),
@@ -897,15 +1151,55 @@ impl Candidate {
                 Sym::Bool(t) => format!("(not {t})"),
                 other => unreachable!("a Bool field is {other:?}"),
             },
+            Test::Unset(f, none) => match &state.fields[*f] {
+                Sym::Option { some, .. } if *none => format!("(not {some})"),
+                Sym::Option { some, .. } => some.clone(),
+                other => unreachable!("an option field is {other:?}"),
+            },
+            Test::Term(k, op, n) => match value(unit, *k) {
+                Sym::Int(t) => format!("({op} {t} {})", number(*n)),
+                _ => return None,
+            },
+            Test::FieldTerm(f, op, k) => match value(unit, *k) {
+                Sym::Int(t) => format!("({op} {} {t})", int(*f)),
+                _ => return None,
+            },
+            Test::Holds(k, truth) => match value(unit, *k) {
+                Sym::Bool(t) if *truth => t,
+                Sym::Bool(t) => format!("(not {t})"),
+                _ => return None,
+            },
+            Test::Lemma(lemma) => {
+                let (parts, _) = any::flat_state(aggregate, state)?;
+                any::instantiate(&lemma.smt, &parts)?
+            }
         };
-        match self.states {
+        Some(match self.states {
             Some((d, s)) => format!("(=> (= {} {s}) {test})", state.tags[d]),
             None => test,
+        })
+    }
+
+    /// Whether `other` is this comparison with `=` in place of `>=` or
+    /// `<=`.
+    fn equal_twin(&self, other: &Candidate) -> bool {
+        if self.states != other.states {
+            return false;
+        }
+        let ordered = |op: &str| op == ">=" || op == "<=";
+        match (&self.test, &other.test) {
+            (Test::Number(f, o, n), Test::Number(g, "=", m)) => ordered(o) && f == g && n == m,
+            (Test::Fields(f, o, a), Test::Fields(g, "=", b)) => ordered(o) && f == g && a == b,
+            (Test::Term(t, o, n), Test::Term(u, "=", m)) => ordered(o) && t == u && n == m,
+            (Test::FieldTerm(f, o, t), Test::FieldTerm(g, "=", u)) => {
+                ordered(o) && f == g && t == u
+            }
+            _ => false,
         }
     }
 
     /// As Entia writes it.
-    fn text(&self, aggregate: &Aggregate) -> String {
+    fn text(&self, aggregate: &Aggregate, forms: &Forms) -> String {
         let field = |f: usize| aggregate.fields[f].name.clone();
         let op = |op: &str| match op {
             ">=" => ">=",
@@ -917,6 +1211,13 @@ impl Candidate {
             Test::Fields(f, o, g) => format!("{} {} {}", field(*f), op(o), field(*g)),
             Test::Flag(f, true) => field(*f),
             Test::Flag(f, false) => format!("not {}", field(*f)),
+            Test::Unset(f, true) => format!("{} is none", field(*f)),
+            Test::Unset(f, false) => format!("not ({} is none)", field(*f)),
+            Test::Term(k, o, n) => format!("{} {} {n}", forms.terms[*k].text, op(o)),
+            Test::FieldTerm(f, o, k) => format!("{} {} {}", field(*f), op(o), forms.terms[*k].text),
+            Test::Holds(k, true) => forms.terms[*k].text.clone(),
+            Test::Holds(k, false) => format!("not ({})", forms.terms[*k].text),
+            Test::Lemma(lemma) => lemma.text.clone(),
         };
         match self.states {
             Some((d, s)) => {
@@ -957,7 +1258,7 @@ fn json(value: &impl serde::Serialize) -> serde_json::Value {
 /// The numbers the aggregate's invariants and steps are written with, and
 /// 0 and 1.
 fn numbers(aggregate: &Aggregate) -> Vec<i64> {
-    let written = json(&(&aggregate.rules, &aggregate.steps));
+    let written = json(&(&aggregate.rules, &aggregate.run_steps));
     let mut all = Vec::new();
     objects(&written, &mut all);
     let mut out = vec![0, 1];
@@ -985,7 +1286,214 @@ fn read_fields(aggregate: &Aggregate, goal: &RuleAt) -> Vec<usize> {
     out
 }
 
-fn candidates(program: &Program, aggregate: &Aggregate, goal: &RuleAt) -> Vec<Candidate> {
+/// Whether `e` reads only the fields of the aggregate (parameters below
+/// `fields`) and no `let`.
+fn over_fields(e: &Expr, fields: usize) -> bool {
+    let mut all = Vec::new();
+    let json = json(e);
+    objects(&json, &mut all);
+    all.iter().all(|o| {
+        o.get("param")
+            .and_then(|p| p.as_u64())
+            .is_none_or(|p| (p as usize) < fields)
+            && !o.contains_key("let")
+    })
+}
+
+/// The parts of an expression, as far as the terms of helpers go.
+fn parts(e: &Expr) -> Vec<&Expr> {
+    match e {
+        Expr::At { of, .. }
+        | Expr::Some(of)
+        | Expr::Not(of)
+        | Expr::Neg { of, .. }
+        | Expr::ListCount(of)
+        | Expr::IsNone(of)
+        | Expr::Held(of)
+        | Expr::Length(of) => vec![of],
+        Expr::Arith { left, right, .. }
+        | Expr::Order { left, right, .. }
+        | Expr::Equal { left, right, .. } => vec![left, right],
+        Expr::And(a, b) | Expr::Or(a, b) | Expr::Implies(a, b) => vec![a, b],
+        Expr::Else { of, otherwise, .. } => vec![of, otherwise],
+        Expr::Call { args, .. } => args.iter().collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// Without the marks of places.
+fn bare(e: &Expr) -> &Expr {
+    match e {
+        Expr::At { of, .. } => bare(of),
+        other => other,
+    }
+}
+
+/// The type a term is, `Int` or `Bool`; `None` for others.
+fn term_type(program: &Program, e: &Expr) -> Option<bool> {
+    match bare(e) {
+        Expr::ListCount(_) => Some(false),
+        Expr::Arith { dec: false, .. } => Some(false),
+        Expr::Call { function, .. } => match &program.functions[*function].result {
+            Ty::Int => Some(false),
+            Ty::Bool => Some(true),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// Whether a term is worth a helper: it reads a list or calls a function.
+fn rich(e: &Expr) -> bool {
+    match bare(e) {
+        Expr::ListCount(_) | Expr::Call { .. } => true,
+        other => parts(other).into_iter().any(rich),
+    }
+}
+
+/// How Entia writes `e`, its parameters called `names`; `None` for what
+/// this does not write.
+fn expr_text(program: &Program, names: &[String], e: &Expr) -> Option<String> {
+    let inner = |e: &Expr| -> Option<String> {
+        let text = expr_text(program, names, e)?;
+        Some(match bare(e) {
+            Expr::Arith { .. }
+            | Expr::Order { .. }
+            | Expr::Equal { .. }
+            | Expr::And(..)
+            | Expr::Or(..)
+            | Expr::Implies(..)
+            | Expr::Not(_)
+            | Expr::IsNone(_) => format!("({text})"),
+            _ => text,
+        })
+    };
+    Some(match bare(e) {
+        Expr::Bool(b) => b.to_string(),
+        Expr::Int(n) => n.to_string(),
+        Expr::Dec(d) => d.clone(),
+        Expr::Param(k) => names.get(*k)?.clone(),
+        Expr::Neg { of, .. } => format!("-{}", inner(of)?),
+        Expr::Arith {
+            op, left, right, ..
+        } => {
+            let op = match op {
+                ArithOp::Add => "+",
+                ArithOp::Sub => "-",
+                ArithOp::Mul => "*",
+            };
+            format!("{} {op} {}", inner(left)?, inner(right)?)
+        }
+        Expr::Order {
+            op, left, right, ..
+        } => {
+            let op = match op {
+                OrderOp::Lt => "<",
+                OrderOp::Le => "<=",
+                OrderOp::Gt => ">",
+                OrderOp::Ge => ">=",
+            };
+            format!("{} {op} {}", inner(left)?, inner(right)?)
+        }
+        Expr::Equal { left, right, .. } => format!("{} = {}", inner(left)?, inner(right)?),
+        Expr::Not(of) => format!("not {}", inner(of)?),
+        Expr::And(a, b) => format!("{} and {}", inner(a)?, inner(b)?),
+        Expr::Or(a, b) => format!("{} or {}", inner(a)?, inner(b)?),
+        Expr::Implies(a, b) => format!("{} implies {}", inner(a)?, inner(b)?),
+        Expr::ListCount(of) => format!("count({})", expr_text(program, names, of)?),
+        Expr::IsNone(of) => format!("{} is none", expr_text(program, names, of)?),
+        Expr::EntityField { of, entity, field } => {
+            let decl = program.entities.iter().find(|d| &d.name == entity)?;
+            format!("{}.{}", inner(of)?, decl.fields.get(*field)?.name)
+        }
+        Expr::Call { function, args } => {
+            let callee = &program.functions[*function];
+            let name = &callee.name;
+            let base: String = name
+                .chars()
+                .take_while(|c| *c != '<' && *c != '(')
+                .collect();
+            // `sum<CartLine, Int>(Cart.aggregate.lambda1)`: a function
+            // given a lambda, written `list |> sum(lambda line => ...)`.
+            if let Some(open) = name.rfind(">(") {
+                let given = name.get(open + 2..name.len() - 1)?;
+                let lambda = program.functions.iter().find(|f| f.name == given)?;
+                let ([list], [param], [FnStmt::Return(body)]) = (
+                    args.as_slice(),
+                    lambda.params.as_slice(),
+                    lambda.body.as_slice(),
+                ) else {
+                    return None;
+                };
+                let body = expr_text(program, std::slice::from_ref(&param.name), body)?;
+                format!(
+                    "{} |> {base}(lambda {} => {body})",
+                    expr_text(program, names, list)?,
+                    param.name
+                )
+            } else if name.contains('(') || name.contains('.') {
+                return None;
+            } else {
+                let args: Vec<String> = args
+                    .iter()
+                    .map(|a| expr_text(program, names, a))
+                    .collect::<Option<_>>()?;
+                format!("{base}({})", args.join(", "))
+            }
+        }
+        _ => return None,
+    })
+}
+
+/// The `Int` and `Bool` terms over the aggregate's fields that its
+/// invariants write and that read a list or call a function (`count(lines)`,
+/// `lines |> sum(lambda line => line.price)`, `lines |> all(...)`), and the
+/// count of each of its lists.
+fn written_terms(program: &Program, aggregate: &Aggregate) -> Vec<Term> {
+    let fields = aggregate.fields.len();
+    let names: Vec<String> = aggregate.fields.iter().map(|f| f.name.clone()).collect();
+    let mut out: Vec<Term> = Vec::new();
+    let mut push = |expr: &Expr| {
+        let Some(text) = expr_text(program, &names, expr) else {
+            return;
+        };
+        if !out.iter().any(|t| t.text == text) {
+            out.push(Term {
+                expr: expr.clone(),
+                text,
+            });
+        }
+    };
+    for (f, field) in aggregate.fields.iter().enumerate() {
+        if matches!(field.ty, Ty::List(_)) {
+            push(&Expr::ListCount(Box::new(Expr::Param(f))));
+        }
+    }
+    fn walk<'e>(e: &'e Expr, out: &mut Vec<&'e Expr>) {
+        out.push(e);
+        for part in parts(e) {
+            walk(part, out);
+        }
+    }
+    for rule in &aggregate.rules {
+        let mut all = Vec::new();
+        walk(&rule.expr, &mut all);
+        for e in all {
+            if term_type(program, e).is_some() && rich(e) && over_fields(e, fields) {
+                push(bare(e));
+            }
+        }
+    }
+    out
+}
+
+fn candidates(
+    program: &Program,
+    aggregate: &Aggregate,
+    goal: &RuleAt,
+    forms: &Forms,
+    lemmas: &[Lemma],
+) -> Vec<Candidate> {
     let read = read_fields(aggregate, goal);
     let index = program
         .aggregates
@@ -1000,14 +1508,31 @@ fn candidates(program: &Program, aggregate: &Aggregate, goal: &RuleAt) -> Vec<Ca
         }
         ty
     };
-    let ints: Vec<usize> = (0..aggregate.fields.len())
-        .filter(|&f| f != aggregate.key && read.contains(&f) && base(&types[f]) == Ty::Int)
+    // The fields the invariant reads first, then the others.
+    let mut order: Vec<usize> = read.clone();
+    order.extend((0..aggregate.fields.len()).filter(|f| !read.contains(f)));
+    order.retain(|&f| f != aggregate.key);
+    let ints: Vec<usize> = order
+        .iter()
+        .copied()
+        .filter(|&f| base(&types[f]) == Ty::Int)
         .collect();
-    let flags: Vec<usize> = (0..aggregate.fields.len())
-        .filter(|&f| read.contains(&f) && base(&types[f]) == Ty::Bool)
+    let flags: Vec<usize> = order
+        .iter()
+        .copied()
+        .filter(|&f| base(&types[f]) == Ty::Bool)
+        .collect();
+    let options: Vec<usize> = order
+        .iter()
+        .copied()
+        .filter(|&f| matches!(base(&types[f]), Ty::Option(_)))
         .collect();
     let numbers = numbers(aggregate);
     let mut tests = Vec::new();
+    // What the solver found first: each is a whole helper.
+    for lemma in lemmas {
+        tests.push(Test::Lemma(lemma.clone()));
+    }
     for &f in &ints {
         for &n in &numbers {
             for op in [">=", "<=", "="] {
@@ -1024,6 +1549,31 @@ fn candidates(program: &Program, aggregate: &Aggregate, goal: &RuleAt) -> Vec<Ca
         tests.push(Test::Flag(f, true));
         tests.push(Test::Flag(f, false));
     }
+    for &f in &options {
+        tests.push(Test::Unset(f, true));
+        tests.push(Test::Unset(f, false));
+    }
+    for (k, term) in forms.terms.iter().enumerate() {
+        match term_type(program, &term.expr) {
+            Some(true) => {
+                tests.push(Test::Holds(k, true));
+                tests.push(Test::Holds(k, false));
+            }
+            Some(false) => {
+                for &n in &numbers {
+                    for op in [">=", "<=", "="] {
+                        tests.push(Test::Term(k, op, n));
+                    }
+                }
+                for &f in &ints {
+                    for op in [">=", "<=", "="] {
+                        tests.push(Test::FieldTerm(f, op, k));
+                    }
+                }
+            }
+            None => {}
+        }
+    }
     let mut out: Vec<Candidate> = tests
         .iter()
         .map(|test| Candidate {
@@ -1033,7 +1583,7 @@ fn candidates(program: &Program, aggregate: &Aggregate, goal: &RuleAt) -> Vec<Ca
         .collect();
     for (d, dim) in aggregate.dims.iter().enumerate() {
         for s in 0..dim.states.len() {
-            for test in &tests {
+            for test in tests.iter().filter(|t| !matches!(t, Test::Lemma(_))) {
                 out.push(Candidate {
                     states: Some((d, s)),
                     test: test.clone(),
@@ -1048,10 +1598,12 @@ fn candidates(program: &Program, aggregate: &Aggregate, goal: &RuleAt) -> Vec<Ca
 /// Reads `step` from an aggregate that keeps the invariants and the
 /// `active` helpers (each behind its literal when `literals`), into a
 /// unit and the facts assumed.
+#[allow(clippy::too_many_arguments)]
 fn helper_unit<'p>(
     program: &'p Program,
     aggregate: &'p Aggregate,
     step: &'p ProofStep,
+    forms: &Forms,
     cands: &[Candidate],
     active: &[bool],
     literals: bool,
@@ -1062,40 +1614,15 @@ fn helper_unit<'p>(
     let before = match step.create {
         true => None,
         false => {
-            let mut fields = Vec::new();
-            let index = program
-                .aggregates
-                .iter()
-                .position(|a| a.name == aggregate.name)
-                .expect("a declared aggregate");
-            for (f, ty) in aggregate
-                .fields
-                .iter()
-                .zip(&program.aggregate_fields[index])
-            {
-                fields.push(unit.any(ty, &f.name, false));
-            }
-            let mut tags = Vec::new();
-            for dim in &aggregate.dims {
-                let tag = unit.constant(&dim.name, "Int", None);
-                assumed.push(format!("(and (<= 0 {tag}) (< {tag} {}))", dim.states.len()));
-                tags.push(tag);
-            }
-            let state = State { fields, tags };
-            unit.valid(
-                &Ty::Aggregate(aggregate.name.clone()),
-                &Sym::Aggregate(state.fields.clone()),
-                &mut assumed,
-            );
-            for rule in 0..aggregate.rules.len() {
-                let term = unit.rule_on(&aggregate.rules, rule, &state);
-                assumed.push(term);
-            }
+            let state = any::fresh_state(&mut unit, aggregate, "", &mut assumed);
+            let mut at = At::new(&state);
             for (k, cand) in cands.iter().enumerate() {
                 if !active[k] {
                     continue;
                 }
-                let term = cand.term(&state);
+                let Some(term) = cand.term(&mut unit, aggregate, forms, &mut at) else {
+                    continue;
+                };
                 match literals {
                     true => {
                         let literal = unit.constant(&format!("use{k}"), "Bool", None);
@@ -1120,7 +1647,7 @@ fn helper_unit<'p>(
 }
 
 /// Solves `script` under the literals `names`: the ones the proof used,
-/// or `None` when it is not proved.
+/// none of which can be left out, or `None` when it is not proved.
 fn core(script: &str, names: &[String]) -> Option<Vec<usize>> {
     let solver = z3::Solver::new();
     let mut params = z3::Params::new();
@@ -1128,38 +1655,68 @@ fn core(script: &str, names: &[String]) -> Option<Vec<usize>> {
     if solver.set_params(&params).is_err() || solver.load_smtlib2(script.to_string()).is_err() {
         return None;
     }
-    let literals: Vec<z3::ast::Bool> = names
+    let literal = |k: usize| z3::ast::Bool::new_const(format!("use{k}"));
+    let all: Vec<usize> = names
         .iter()
-        .map(|n| z3::ast::Bool::new_const(n.as_str()))
+        .filter_map(|n| n.strip_prefix("use")?.parse().ok())
         .collect();
-    match solver.check_assumptions(&literals) {
-        z3::SatResult::Unsat => Some(
-            solver
-                .get_unsat_core()
-                .iter()
-                .filter_map(|b| {
-                    b.to_string()
-                        .trim_matches('|')
-                        .strip_prefix("use")?
-                        .parse()
-                        .ok()
-                })
-                .collect(),
-        ),
-        _ => None,
+    let used = |with: &[usize]| -> Option<Vec<usize>> {
+        let literals: Vec<z3::ast::Bool> = with.iter().map(|&k| literal(k)).collect();
+        match solver.check_assumptions(&literals) {
+            z3::SatResult::Unsat => Some(
+                solver
+                    .get_unsat_core()
+                    .iter()
+                    .filter_map(|b| {
+                        b.to_string()
+                            .trim_matches('|')
+                            .strip_prefix("use")?
+                            .parse()
+                            .ok()
+                    })
+                    .collect(),
+            ),
+            _ => None,
+        }
+    };
+    let mut kept = used(&all)?;
+    kept.sort_unstable();
+    // The solver's core may hold more than it needs: leave each out in
+    // turn while the proof stands.
+    let mut k = 0;
+    while k < kept.len() {
+        let without: Vec<usize> = kept
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| *i != k)
+            .map(|(_, c)| *c)
+            .collect();
+        match used(&without) {
+            Some(mut smaller) => {
+                smaller.sort_unstable();
+                kept = smaller;
+            }
+            None => k += 1,
+        }
     }
+    Some(kept)
 }
 
 /// Helper invariants with which `goal` is proved after `target` (SPEC.md
 /// §7.47.2), as Entia writes them; `None` when there are none of the
-/// forms tried.
+/// forms tried. `lemmas`: what the solver found to rule the example out
+/// (§7.47.4), tried first.
 pub(super) fn helper(
     program: &Program,
     aggregate: &Aggregate,
     target: &ProofStep,
     goal: &RuleAt,
+    lemmas: &[Lemma],
 ) -> Option<Vec<String>> {
-    let cands = candidates(program, aggregate, goal);
+    let forms = Forms {
+        terms: written_terms(program, aggregate),
+    };
+    let cands = candidates(program, aggregate, goal, &forms, lemmas);
     if cands.is_empty() {
         return None;
     }
@@ -1169,16 +1726,21 @@ pub(super) fn helper(
     let mut changed = true;
     while changed {
         changed = false;
-        for step in &aggregate.steps {
+        for step in &aggregate.run_steps {
             loop {
                 let (mut unit, mut assumed, read, _) =
-                    helper_unit(program, aggregate, step, &cands, &active, false);
+                    helper_unit(program, aggregate, step, &forms, &cands, &active, false);
                 let mut after = Vec::new();
+                let mut at = At::new(&read.after);
                 for (k, cand) in cands.iter().enumerate() {
                     if !active[k] {
                         continue;
                     }
-                    let term = cand.term(&read.after);
+                    let Some(term) = cand.term(&mut unit, aggregate, &forms, &mut at) else {
+                        active[k] = false;
+                        changed = true;
+                        continue;
+                    };
                     let name = unit.constant(&format!("keeps{k}"), "Bool", None);
                     assumed.push(format!("(= {name} {term})"));
                     after.push((k, name));
@@ -1201,7 +1763,10 @@ pub(super) fn helper(
                     term: format!("(=> {} (and true {all}))", read.ok),
                     approximate: false,
                 };
-                match solve_sums(&unit.script(&assumed, &obligation), &unit.sums) {
+                // Any model will do to drop helpers, though its sums are
+                // not those of a list: dropping more keeps what is left a
+                // set every step keeps.
+                match solve(&unit.script(&assumed, &obligation)) {
                     Answer::Proved(_) => break,
                     Answer::Broken(model) => {
                         let mut dropped = false;
@@ -1221,11 +1786,50 @@ pub(super) fn helper(
             }
         }
     }
-    // The action with them, and which it needs.
-    let needs = |step: &ProofStep, term: &dyn Fn(&mut Unit<'_>, &Read<'_>) -> String| {
+    // The action with them, and which it needs: the simple forms alone
+    // first, so that what the solver found is named only when they do not
+    // do.
+    let simple: Vec<bool> = active
+        .iter()
+        .zip(&cands)
+        .map(|(a, c)| *a && !matches!(c.test, Test::Lemma(_)))
+        .collect();
+    let mut needed = needed_helpers(program, aggregate, target, goal, &forms, &cands, &simple)
+        .or_else(|| needed_helpers(program, aggregate, target, goal, &forms, &cands, &active))?;
+    needed.sort_unstable();
+    // `a = b` reads better than `a >= b` where both are kept.
+    for k in needed.iter_mut() {
+        if let Some(twin) = (0..cands.len()).find(|&j| active[j] && cands[*k].equal_twin(&cands[j]))
+        {
+            *k = twin;
+        }
+    }
+    let mut texts: Vec<String> = Vec::new();
+    for k in needed {
+        let text = cands[k].text(aggregate, &forms);
+        if !texts.contains(&text) {
+            texts.push(text);
+        }
+    }
+    Some(texts)
+}
+
+/// The helpers among `active` that the proof of `goal` after `target`
+/// needs, and those their own proofs need, until nothing more is; `None`
+/// when they do not prove it.
+fn needed_helpers(
+    program: &Program,
+    aggregate: &Aggregate,
+    target: &ProofStep,
+    goal: &RuleAt,
+    forms: &Forms,
+    cands: &[Candidate],
+    active: &[bool],
+) -> Option<Vec<usize>> {
+    let needs = |step: &ProofStep, term: &dyn Fn(&mut Unit<'_>, &Read<'_>) -> Option<String>| {
         let (mut unit, assumed, read, names) =
-            helper_unit(program, aggregate, step, &cands, &active, true);
-        let term = term(&mut unit, &read);
+            helper_unit(program, aggregate, step, forms, cands, active, true);
+        let term = term(&mut unit, &read)?;
         let obligation = Obligation {
             site: 0,
             goal: Goal::Invariant {
@@ -1239,15 +1843,16 @@ pub(super) fn helper(
         core(&unit.script(&assumed, &obligation), &names)
     };
     let mut needed: Vec<usize> = needs(target, &|unit, read| {
-        unit.rule_at(&read.env, &aggregate.rules, goal)
+        Some(unit.rule_at(&read.env, &aggregate.rules, goal))
     })?;
-    // And what each of those needs, until nothing more is.
     let mut next = 0;
     while next < needed.len() {
         let k = needed[next];
         next += 1;
-        for step in aggregate.steps.iter().filter(|s| !s.create) {
-            let more = needs(step, &|_, read| cands[k].term(&read.after))?;
+        for step in aggregate.run_steps.iter().filter(|s| !s.create) {
+            let more = needs(step, &|unit, read| {
+                cands[k].term(unit, aggregate, forms, &mut At::new(&read.after))
+            })?;
             for m in more {
                 if !needed.contains(&m) {
                     needed.push(m);
@@ -1255,6 +1860,5 @@ pub(super) fn helper(
             }
         }
     }
-    needed.sort_unstable();
-    Some(needed.iter().map(|&k| cands[k].text(aggregate)).collect())
+    Some(needed)
 }

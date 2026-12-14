@@ -1,0 +1,4 @@
+action Booking.hold(chosen: Int) {
+    seat := chosen
+    status: Requested to Held
+}

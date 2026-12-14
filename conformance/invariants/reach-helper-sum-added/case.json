@@ -1,0 +1,36 @@
+{
+  "milestone": "V4b",
+  "spec": [
+    "7.47.2"
+  ],
+  "description": "The program of `reach-helper-sum` with the invariant its E0311 names added: every constructor and action is proved, and a run adds two lines.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "everyday",
+      "trace": false,
+      "output": {
+        "command": "everyday",
+        "result": "ok",
+        "aggregates": [
+          {
+            "aggregate": "Cart",
+            "key": "c1",
+            "total": 900,
+            "lines": [
+              {
+                "lineId": "L1",
+                "price": 400
+              },
+              {
+                "lineId": "L2",
+                "price": 500
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

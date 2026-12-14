@@ -1,0 +1,6 @@
+action Order.ship() {
+    for each line in lines {
+        line.status: Open to Shipped
+    }
+    status: Open to Shipped
+}

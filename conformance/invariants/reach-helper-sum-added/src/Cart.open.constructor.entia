@@ -1,0 +1,7 @@
+constructor Cart.open(key: Identity<Cart>) {
+    return Cart {
+        key := key
+        total := 0
+        lines := []
+    }
+}

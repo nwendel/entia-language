@@ -1,0 +1,13 @@
+state BookingStatus {
+    start Requested {
+    }
+    Held {
+    }
+    Confirmed {
+    }
+
+    transitions {
+        Requested to Held
+        Held to Confirmed
+    }
+}

@@ -1,0 +1,10 @@
+aggregate Booking {
+    identity key: String
+    seat: Option<Int>
+
+    status: BookingStatus
+
+    invariants {
+        confirmedHasSeat: status is Confirmed implies not (seat is none)
+    }
+}

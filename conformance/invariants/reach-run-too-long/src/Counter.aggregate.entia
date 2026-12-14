@@ -1,0 +1,8 @@
+aggregate Counter {
+    identity key: String
+    count: Int
+
+    invariants {
+        small: count <= 20
+    }
+}

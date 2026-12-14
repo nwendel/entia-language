@@ -1,0 +1,8 @@
+constructor Pair.start(key: Identity<Pair>, name: String) {
+    return Pair {
+        key := key
+        left := name
+        right := name
+        status: Open
+    }
+}

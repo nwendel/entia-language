@@ -1,0 +1,10 @@
+import standard {
+    value String
+    value Decimal
+    operator "="(Item, Item)
+    operator "implies"(Bool, Bool)
+}
+
+import standard.entities {
+    type Identity
+}

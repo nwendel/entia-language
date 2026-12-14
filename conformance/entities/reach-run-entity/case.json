@@ -1,0 +1,31 @@
+{
+  "milestone": "V4b",
+  "spec": [
+    "7.45.5",
+    "7.47.5"
+  ],
+  "description": "An invariant of an entity inside an owned list is shown broken with a run, as one of an aggregate is: the run makes an order, adds a line a constructor of `OrderLine` makes, and the action breaks the invariant of a line of the list. `changeQuantity` sets a quantity of 0; `ship` ships a line without a price.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "Order.changeQuantity.action.entia",
+      "line": 1,
+      "calls": [
+        "Order.create",
+        "Order.addLine",
+        "Order.changeQuantity"
+      ]
+    },
+    {
+      "code": "E0310",
+      "file": "Order.ship.action.entia",
+      "line": 1,
+      "calls": [
+        "Order.create",
+        "Order.addLine",
+        "Order.ship"
+      ]
+    }
+  ]
+}

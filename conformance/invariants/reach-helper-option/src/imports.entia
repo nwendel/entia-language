@@ -1,0 +1,11 @@
+import standard {
+    type Option
+    value Int
+    value String
+    operator "implies"(Bool, Bool)
+    operator "not"(Bool)
+}
+
+import standard.entities {
+    type Identity
+}

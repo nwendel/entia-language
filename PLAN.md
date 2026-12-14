@@ -930,6 +930,18 @@ yet; one milestone each:
       invariants of other forms (over lists, sums, options, fields the
       invariant does not read), runs that give entities inside lists or
       values (not shown: nothing says a constructor made them).
+- [x] V4b Longer runs, runs to entities, more helpers (SPEC.md §7.47.4,
+      §7.47.5, 2026-12-14): Z3's solver for Horn clauses (Spacer) decides
+      whether a run of any length gets to an action's example (aggregates
+      without lists); when one does, the run search goes on up to
+      fourteen calls; when none does, what it found is offered as helpers
+      (`spent + reserved <= limit`). Runs to an invariant of an entity of
+      an owned list of the aggregate (`E0310`, `calls`, re-run by the Lean
+      executor). Helpers over options, the sums/counts/`all` terms the
+      invariants write, and every field. Left: Spacer for aggregates with
+      lists (sums), runs to entities of lists inside entities, runs longer
+      than five calls to an entity, helpers for entity invariants, runs
+      longer than fourteen calls shown.
 - [x] V5 Proofs re-checked by Lean (SPEC.md §7.48, 2026-12-13): with
       `entia check --certify` / `entia build --certify` every obligation
       Z3 proved is stated word for word as a Lean theorem (its formula has

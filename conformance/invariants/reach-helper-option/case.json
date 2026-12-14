@@ -1,0 +1,18 @@
+{
+  "milestone": "V4b",
+  "spec": [
+    "7.47.2"
+  ],
+  "description": "`confirm` would break `confirmedHasSeat` for a held booking without a seat, which no run makes: `hold` always sets the seat. The helpers include whether an option field holds something: E0311 names `status is Held implies not (seat is none)`.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0311",
+      "file": "Booking.confirm.action.entia",
+      "line": 1,
+      "suggested": [
+        "status is Held implies not (seat is none)"
+      ]
+    }
+  ]
+}

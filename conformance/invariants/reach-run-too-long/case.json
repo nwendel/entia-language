@@ -1,0 +1,17 @@
+{
+  "milestone": "V4b",
+  "spec": [
+    "7.47.3",
+    "7.47.4"
+  ],
+  "description": "`bump` breaks `small` only after twenty bumps. The solver for Horn clauses finds that some run gets there, but none of up to fourteen calls does: E0310 with the example and no run, saying that a longer run gets there.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "Counter.bump.action.entia",
+      "line": 1,
+      "calls": []
+    }
+  ]
+}

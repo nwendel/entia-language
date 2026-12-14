@@ -1,0 +1,19 @@
+{
+  "milestone": "V4b",
+  "spec": [
+    "7.47.2",
+    "7.47.4"
+  ],
+  "description": "`start` sets both texts from one parameter and nothing changes them, so `doneMatches` holds of every Pair; `finish` is proved only knowing that. The set the solver for Horn clauses finds says the two texts are the same: E0311 names `left = right`.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0311",
+      "file": "Pair.finish.action.entia",
+      "line": 1,
+      "suggested": [
+        "left = right"
+      ]
+    }
+  ]
+}

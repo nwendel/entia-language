@@ -1,0 +1,19 @@
+{
+  "milestone": "V4b",
+  "spec": [
+    "7.47.2",
+    "7.47.4"
+  ],
+  "description": "`within` holds of every Budget the program makes, but `spend` is proved only knowing that what is spent and reserved together stays within the limit, a sum of two fields that the simple forms of helpers do not write. The solver for Horn clauses finds that no run of any length gets to the example, and the set it finds is the helper: E0311 names `spent + reserved <= limit`.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0311",
+      "file": "Budget.spend.action.entia",
+      "line": 1,
+      "suggested": [
+        "spent + reserved <= limit"
+      ]
+    }
+  ]
+}
