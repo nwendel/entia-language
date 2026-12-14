@@ -1,3 +1,5 @@
 function twice(item: Line): Line {
-    return item with { quantity := item.quantity * 2 }
+    return item with {
+        quantity := item.quantity * 2
+    }
 }

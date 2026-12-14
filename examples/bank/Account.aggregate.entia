@@ -2,6 +2,5 @@ aggregate Account {
     identity key: String
     balance: Int
     largeDeposits: Int
-
     status: AccountStatus
 }
