@@ -16,7 +16,8 @@ Where the ideas come from:
 - Lean: the proofs behind the compiler
 - Laravel: getting things done quickly
 
-*Entia non sunt multiplicanda praeter necessitatem.*
+*Entia non sunt multiplicanda praeter necessitatem*: "entities must not be
+multiplied beyond necessity" (Occam's razor), where the name comes from.
 
 ## Try it
 
