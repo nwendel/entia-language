@@ -1597,13 +1597,18 @@ impl Parser<'_> {
             "`.` and the name of the constant, as in `Int.zero`",
         );
         self.expect_name(NameClass::Lower);
-        if self.at(TokenKind::Colon) {
+        let typed = self.at(TokenKind::Colon);
+        if typed {
             self.bump();
             type_ref(self);
         }
         if self.expect(
             TokenKind::ColonEquals,
-            "`:=` and the value of the constant, or `:` and its type",
+            if typed {
+                "`:=` and the value of the constant"
+            } else {
+                "`:=` and the value of the constant, or `:` and its type"
+            },
         ) {
             value_expr(self);
         }

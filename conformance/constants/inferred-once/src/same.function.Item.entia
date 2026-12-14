@@ -1,0 +1,3 @@
+function same<Item: Type>(a: Item): Item {
+    return nope
+}

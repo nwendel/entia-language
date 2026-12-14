@@ -1,0 +1,2 @@
+/// The error in `same` is reported once.
+constant Int.a := same(1)

@@ -728,6 +728,17 @@ fn describe(e: &ValueExpr) -> &'static str {
 }
 
 /// The functions called in an expression, by name.
+/// The lengths and copies `Checker::save` keeps.
+struct Saved {
+    out: usize,
+    instances: usize,
+    lambdas: usize,
+    agreements: usize,
+    invariants: usize,
+    unusable: HashSet<String>,
+    choices: crate::Choices,
+}
+
 /// The constants without their type written (SPEC.md §7.42.1), by
 /// index, each after the ones its value uses. A cycle (`E0248`, reported
 /// on its own) is taken in any order.
@@ -1608,34 +1619,51 @@ impl<'a> Checker<'a> {
             .map(|(_, f)| f.name.text.as_str())
             .collect();
         self.overload_rules(&declared, &overloads);
-        // The constants without their type written, each after the
-        // constants it uses: the type of its value is then known where it
-        // is used (SPEC.md §7.42.1).
-        let mut inferred: HashMap<usize, Option<RunFunction>> = HashMap::new();
-        for index in inferred_order(&declared[..plain]) {
-            let (path, function) = declared[index];
-            if function.has_broken_members {
-                continue;
+        // The types of the constants without their type written (SPEC.md
+        // §7.42.1), worked out before anything uses them: each after the
+        // constants its value names, and again while one more gets its type
+        // (a constant a shape asks for may be reached only through a generic
+        // call). This only works out types: what it reports and records is
+        // dropped, and every constant is checked below like any function,
+        // with all the types known.
+        let order = inferred_order(&declared[..plain]);
+        loop {
+            let mut progress = false;
+            for &index in &order {
+                let (path, function) = declared[index];
+                let Some(signature) = signatures.get(function.name.text.as_str()) else {
+                    continue;
+                };
+                if function.has_broken_members
+                    || signature.index != index
+                    || signature.result.is_some()
+                {
+                    continue;
+                }
+                let saved = self.save();
+                let typed = self.function(
+                    path,
+                    function,
+                    &Cx {
+                        signatures: &signatures,
+                        overloads: &overloads,
+                        requires: &requires,
+                        broken: &broken,
+                        operators: &operators,
+                    },
+                );
+                let clean = self.out.len() == saved.out;
+                self.restore(saved);
+                if let Some(result) = typed.filter(|_| clean).and_then(|t| t.refined.result)
+                    && let Some(signature) = signatures.get_mut(function.name.text.as_str())
+                {
+                    signature.result = Some(result);
+                    progress = true;
+                }
             }
-            let before = self.out.len();
-            let typed = self.function(
-                path,
-                function,
-                &Cx {
-                    signatures: &signatures,
-                    overloads: &overloads,
-                    requires: &requires,
-                    broken: &broken,
-                    operators: &operators,
-                },
-            );
-            let typed = typed.filter(|_| self.out.len() == before);
-            if let Some(signature) = signatures.get_mut(function.name.text.as_str())
-                && signature.index == index
-            {
-                signature.result = typed.as_ref().and_then(|t| t.refined.result.clone());
+            if !progress {
+                break;
             }
-            inferred.insert(index, typed);
         }
         let cx = Cx {
             signatures: &signatures,
@@ -1697,12 +1725,8 @@ impl<'a> Checker<'a> {
         }
 
         let mut out = Vec::new();
-        for (index, (path, function)) in declared[..plain].iter().enumerate() {
+        for (path, function) in &declared[..plain] {
             if function.has_broken_members {
-                continue;
-            }
-            if function.result_inferred {
-                out.extend(inferred.remove(&index).flatten());
                 continue;
             }
             let before = self.out.len();
@@ -3326,6 +3350,30 @@ impl<'a> Checker<'a> {
             commits: Vec::new(),
             refined,
         })
+    }
+
+    /// What checking a function adds to the checker, so that working out a
+    /// constant's type can be undone (SPEC.md §7.42.1).
+    fn save(&self) -> Saved {
+        Saved {
+            out: self.out.len(),
+            instances: self.instances.len(),
+            lambdas: self.lambdas.len(),
+            agreements: self.agreements.len(),
+            invariants: self.invariants.len(),
+            unusable: self.unusable.clone(),
+            choices: self.choices.clone(),
+        }
+    }
+
+    fn restore(&mut self, saved: Saved) {
+        self.out.truncate(saved.out);
+        self.instances.truncate(saved.instances);
+        self.lambdas.truncate(saved.lambdas);
+        self.agreements.truncate(saved.agreements);
+        self.invariants.truncate(saved.invariants);
+        self.unusable = saved.unusable;
+        self.choices = saved.choices;
     }
 
     /// The value of a constant without its type written: its type is what

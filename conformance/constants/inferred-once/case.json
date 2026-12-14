@@ -1,0 +1,9 @@
+{
+  "milestone": "N3",
+  "spec": ["7.42.1", "10"],
+  "description": "Working out the type of a constant without one reports nothing of its own: an error in a generic function that the constant calls is reported once.",
+  "verdict": "rejected",
+  "diagnostics": [
+    { "code": "E0240", "file": "same.function.Item.entia", "line": 2, "column": 12 }
+  ]
+}
