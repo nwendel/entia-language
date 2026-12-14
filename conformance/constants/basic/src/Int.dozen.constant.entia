@@ -1,1 +1,1 @@
-constant Int.dozen: Int := 12
+constant Int.dozen := 12

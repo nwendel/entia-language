@@ -1223,14 +1223,16 @@ impl Statement {
     }
 }
 
-/// `constant Int.zero: Int := 0` (SPEC.md §7.42.1).
+/// `constant Int.zero := 0` or `constant Int.zero: Int := 0` (SPEC.md
+/// §7.42.1).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ConstantDecl {
     /// The type the constant belongs to: `Int` of `Int.zero`.
     pub owner: Name,
     /// `zero` of `Int.zero`.
     pub name: Name,
-    pub ty: TypeRef,
+    /// The type written after the name; `None` when the value says it.
+    pub ty: Option<TypeRef>,
     pub value: ValueExpr,
 }
 
@@ -1288,6 +1290,9 @@ pub struct Function {
     pub type_parameters: Vec<TypeParameter>,
     pub params: Vec<Param>,
     pub result: TypeRef,
+    /// A constant without its type written (SPEC.md §7.42.1): `result` is
+    /// only a stand-in, and the value says the type.
+    pub result_inferred: bool,
     /// The `requires name: expression` lines (SPEC.md §7.19.2).
     pub requires: Vec<(Name, ValueExpr)>,
     /// The `name: expression` lines of `ensures` (SPEC.md §7.43.1).
@@ -1318,7 +1323,7 @@ pub struct SourceFile {
     pub effect: Option<EffectDecl>,
     /// `intrinsic operation Console.write(text: String) { }`.
     pub operation: Option<OperationDecl>,
-    /// `constant Int.zero: Int := 0` (SPEC.md §7.42).
+    /// `constant Int.zero := 0` (SPEC.md §7.42).
     pub constant: Option<ConstantDecl>,
     /// The file holds a constant that did not parse.
     pub broken_constant: bool,
@@ -1478,7 +1483,16 @@ pub fn lower_named(root: &SyntaxNode, text: &str, stem: &str, shared: &[String])
                     intrinsic: None,
                     type_parameters: Vec::new(),
                     params: Vec::new(),
-                    result: c.ty.clone(),
+                    // Without a type written, a stand-in named after the
+                    // constant; the checker reads the value's type.
+                    result: c.ty.clone().unwrap_or_else(|| TypeRef {
+                        name: Name {
+                            text: String::new(),
+                            span: c.name.span,
+                        },
+                        args: None,
+                    }),
+                    result_inferred: c.ty.is_none(),
                     requires: Vec::new(),
                     ensures: Vec::new(),
                     body: vec![Statement::Return(c.value.clone())],
@@ -1993,6 +2007,7 @@ impl Lower<'_> {
             type_parameters,
             params,
             result,
+            result_inferred: false,
             requires: Vec::new(),
             ensures: Vec::new(),
             body: Vec::new(),
@@ -2010,7 +2025,7 @@ impl Lower<'_> {
         })
     }
 
-    /// `constant Int.zero: Int := 0` (SPEC.md §7.42.1); `None` when it is
+    /// `constant Int.zero := 0` (SPEC.md §7.42.1); `None` when it is
     /// broken.
     fn constant(&self, node: &SyntaxNode) -> Option<ConstantDecl> {
         if node.children().any(|n| n.kind() == SyntaxKind::Error) {
@@ -2024,7 +2039,10 @@ impl Lower<'_> {
         let name = names
             .iter()
             .find(|t| t.kind() == SyntaxKind::LowerName && t.text() != "constant")?;
-        let ty = self.type_ref(&node.children().find(|n| n.kind() == SyntaxKind::Type)?)?;
+        let ty = match node.children().find(|n| n.kind() == SyntaxKind::Type) {
+            Some(ty) => Some(self.type_ref(&ty)?),
+            None => None,
+        };
         let value = node
             .children()
             .filter(|n| !matches!(n.kind(), SyntaxKind::Type | SyntaxKind::Marker))

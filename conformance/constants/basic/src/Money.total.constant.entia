@@ -1,1 +1,1 @@
-constant Money.total: Int := Money.prices |> sum(lambda price => price)
+constant Money.total := Money.prices |> sum(lambda price => price)

@@ -1,0 +1,2 @@
+/// Uses a constant whose value is wrong: nothing more is reported.
+constant Money.usesBad := Money.bad + 1

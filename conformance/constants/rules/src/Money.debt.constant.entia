@@ -1,3 +1,3 @@
-constant Money.debt: Money := Money {
+constant Money.debt := Money {
     cents := 0 - 5
 }

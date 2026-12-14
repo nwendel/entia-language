@@ -52,7 +52,7 @@ pub enum SyntaxKind {
     ShapeSignature,
     /// `constant Item.zero: Item` in a shape (SPEC.md §7.42.5).
     ShapeConstant,
-    /// `constant Int.zero: Int := 0` (SPEC.md §7.42).
+    /// `constant Int.zero := 0` (SPEC.md §7.42).
     ConstantDecl,
     /// `Int.zero`: a constant of a type (SPEC.md §7.42.3).
     ConstantExpr,

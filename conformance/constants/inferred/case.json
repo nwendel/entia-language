@@ -1,0 +1,10 @@
+{
+  "milestone": "N3",
+  "spec": ["7.42.1", "7.17.5"],
+  "description": "A constant without its type written has the type of its value, as a `let` without one: `Money { ... }` is a `Money`, `[Money.zero, Money.one]` a `List<Money>`, `0.5` a `Decimal`. It may use constants whose files come after its own. A written type still says the value's type: `constant Money.small: Decimal := 2`.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    { "command": "main", "trace": false, "output": { "function": "main", "result": "ok", "value": 2 } }
+  ]
+}
