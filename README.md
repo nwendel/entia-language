@@ -7,6 +7,10 @@ time, and comes with no support.
 Entia is a statically typed, declaration-first language for line-of-business
 applications, designed to be written by AI: strict, provable, one way to do things.
 
+Inspired by Domain-Driven Design (values, entities, aggregates), Eiffel and
+Dafny (contracts proved at build time), Ada (`:=`, readable words over
+symbols) and Elm (the client model).
+
 *Entia non sunt multiplicanda praeter necessitatem.*
 
 ## Try it
