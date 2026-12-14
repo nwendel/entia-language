@@ -209,11 +209,16 @@ def Ctx.inner (c : Ctx) : Val → Option Expr
   | _ => none
 
 mutual
-/-- What a member of `for each` makes of the entity `item`, with the
-entity before the step as parameter 0 (§7.45.9): a set field, a move into
-a state without fields where the entity is in a source, and `if`. -/
-def oneItem (c : Ctx) : EStmt → Expr → Option Expr
+/-- What a member of `for each` over owned list `l0` makes of the entity
+`item`, with the entity before the step as parameter 0 (§7.45.9): a set
+field, a move into a state without fields where the entity is in a source,
+and `if`. A field given a value worked out for the entity (§7.12.13) is
+that value's expression among `vals`. -/
+def oneItem (c : Ctx) (l0 : Nat) (vals : List (Nat × Expr)) : EStmt → Expr → Option Expr
   | .set f v, item => (c.inner v).map fun e => .entityWith item [(f, e)]
+  | .setEach f l p, item =>
+    if l == l0 && c.n ≤ p then (vals.lookup (p - c.n)).map fun e => .entityWith item [(f, e)]
+    else none
   | .move d ss t fill, item =>
     if fill.isEmpty then
       some (.choose (isAny (.entityState (.param 0) d) ss) (.entityMove item d t) item)
@@ -221,18 +226,32 @@ def oneItem (c : Ctx) : EStmt → Expr → Option Expr
   | .ite cond thn els, item =>
     match memberTest (fun d => .param (1 + c.tags + d))
         (some fun d => .entityState (.param 0) d) cond,
-      eachItem c thn item, eachItem c els item with
+      eachItem c l0 vals thn item, eachItem c l0 vals els item with
     | some e, some a, some b => some (.choose e a b)
     | _, _, _ => none
   | _, _ => none
 
-def eachItem (c : Ctx) : List EStmt → Expr → Option Expr
+def eachItem (c : Ctx) (l0 : Nat) (vals : List (Nat × Expr)) : List EStmt → Expr → Option Expr
   | [], item => some item
   | s :: rest, item =>
-    match oneItem c s item with
-    | some item => eachItem c rest item
+    match oneItem c l0 vals s item with
+    | some item => eachItem c l0 vals rest item
     | none => none
 end
+
+/-- A `for each` over owned list `l`: the list after it is the entity
+`eachItem` makes of each entity before the step, or unknown where the
+steps do not follow the body. -/
+def Ctx.forEachStep (c : Ctx) (l : Nat) (vals : List (Nat × Expr)) (body : List EStmt)
+    (u : List (Option Nat)) : List SStmt × List (Option Nat) :=
+  match eachItem c l vals body (.param 0) with
+  | some item => ([.letS (c.fieldSlot (c.lists.getD l 0)) (.listMap (c.before l) item)], u)
+  | none => c.unknownField (c.lists.getD l 0) u
+
+/-- The values of a `for each` (§7.12.13): slot `k` holds the value of
+expression `e` for every entity of list `l` before the step. -/
+def Ctx.eachLets (c : Ctx) (l : Nat) (vals : List (Nat × Expr)) : List SStmt :=
+  vals.map fun (k, e) => .letS k (.listMap (c.before l) e)
 
 /-- A member of an expanded body as statements of the step. An `if` is
 never a member here (it is a `DStmt.ite`, `stepD`), nor is a `fail`. A
@@ -274,10 +293,7 @@ def stepR (c : Ctx) : RStmt → List (Option Nat) → List SStmt × List (Option
           (.letVal (c.fieldSlot (c.lists.getD l 0))) (c.find l k) (.entityWith (.param 0) [(f, e)]))]
         [.letS c.ok (.bool false)]], u)
     | none => c.unknownField (c.lists.getD l 0) u
-  | .forEach l body, u =>
-    match eachItem c body (.param 0) with
-    | some item => ([.letS (c.fieldSlot (c.lists.getD l 0)) (.listMap (c.before l) item)], u)
-    | none => c.unknownField (c.lists.getD l 0) u
+  | .forEach l body, u => c.forEachStep l [] body u
   | .atE l _ _, u => c.unknownField (c.lists.getD l 0) u
   | .ite _ _ _, u => ([.letS c.ok (.bool false)], u)
   | .fail _ _, u => ([.letS c.ok (.bool false)], u)
@@ -296,6 +312,10 @@ def stepD (c : Ctx) : DStmt → List (Option Nat) → List SStmt × List (Option
     let (t, u) := stepDs c thn u
     let (f, u) := stepDs c els u
     ([.ifS (.letVal k) t f], u)
+  -- §7.12.13: each value, for every entity of the list before the step,
+  -- then the loop with the values read.
+  | .forEachD l vals body, u =>
+    (c.eachLets l vals ++ (c.forEachStep l vals body u).1, (c.forEachStep l vals body u).2)
 
 def stepDs (c : Ctx) : List DStmt → List (Option Nat) → List SStmt × List (Option Nat)
   | [], u => ([], u)
@@ -364,6 +384,12 @@ def plainFits (c : Ctx) (next : Nat) : RStmt → Bool
   | .ite _ _ _ => false
   | .fail _ _ => false
 
+/-- The let slots of the values of a `for each` (§7.12.13) are numbered in
+order, below `ok`: the first let slot not set after them. -/
+def slotsFit (c : Ctx) : List (Nat × Expr) → Nat → Option Nat
+  | [], next => some next
+  | (k, _) :: rest, next => if next ≤ k ∧ k < c.ok then slotsFit c rest (k + 1) else none
+
 mutual
 /-- The body is one the steps read right (`plainFits`), and its lets are
 numbered in the order written, below `ok`: the first let slot not set
@@ -381,6 +407,10 @@ def fits (c : Ctx) : DStmt → Nat → Option Nat
       | some next => allFit c els next
       | none => none
     else none
+  | .forEachD l vals body, next =>
+    match slotsFit c vals next with
+    | some next => if plainFits c next (.forEach l body) then some next else none
+    | none => none
 
 def allFit (c : Ctx) : List DStmt → Nat → Option Nat
   | [], next => some next
@@ -459,6 +489,8 @@ structure ECtx where
   unknown0 : Nat
   path : List Nat
   n : Nat
+  /-- The field of each owned list of the aggregate. -/
+  aLists : List Nat := []
 
 def ECtx.fieldSlot (c : ECtx) (f : Nat) : Nat := c.ok + 1 + f
 
@@ -511,6 +543,8 @@ def eStep (c : ECtx) : EStmt → Nat → Bool → List Ty → List SStmt × List
     if dep == c.path.length then (c.move each d ss t, u, true) else ([], u, false)
   | .set f v, dep, _, u =>
     if dep == c.path.length then let (s, u) := c.value f v u; (s, u, true) else ([], u, false)
+  | .setEach f _l _, dep, _, u =>
+    if dep == c.path.length then let (s, u) := c.unknownField f u; (s, u, true) else ([], u, false)
   | .ite cond thn els, dep, each, u =>
     let (e, u) := c.cond cond (dep == c.path.length && each) u
     let (t, u, ch1) := eSteps c thn dep each u
@@ -578,6 +612,11 @@ def dStep (c : ECtx) : DStmt → List Ty → List SStmt × List Ty × Bool
     let (t, u, ch1) := dSteps c thn u
     let (f, u, ch2) := dSteps c els u
     ([.ifS (.letVal k) t f], u, ch1 || ch2)
+  -- §7.12.13: the values of the loop, as in `stepD`.
+  | .forEachD l vals body, u =>
+    let (s, u, ch) := rStep c (.forEach l body) u
+    (vals.map (fun (k, e) => SStmt.letS k (.listMap (.field (.param 0) (c.aLists.getD l 0)) e)) ++ s,
+      u, ch)
 
 def dSteps (c : ECtx) : List DStmt → List Ty → List SStmt × List Ty × Bool
   | [], u => ([], u, false)
@@ -614,7 +653,7 @@ def entityStep (r : RAggregate) (n ok : Nat) (act : RAction) (d : DAction)
   let fields0 := aTags + r.dims.length
   let eTags := fields0 + eFields.length
   let c : ECtx := { ok, aTags, fields := eFields, lists := e.lists.map (·.1), eTags,
-                    unknown0 := eTags + e.dims.length, path, n }
+                    unknown0 := eTags + e.dims.length, path, n, aLists := r.lists.map (·.1) }
   let aTag := fun i => Expr.param (aTags + i)
   let ranges (tag : Nat → Expr) (dims : List Dimension) : List Expr := dims.zipIdx.map fun (dim, i) =>
     Expr.and (.order .ge false (tag i) (.int 0)) (.order .lt false (tag i) (.int dim.states.length))
@@ -728,6 +767,9 @@ def eUses (c : UCtx) : EStmt → Nat → Bool → Option (List (Nat × LUse))
   | .set f _, dep, _ =>
     if dep < c.path.length && c.pf[dep]? == some f then none
     else if dep == c.path.length && !(f < c.eF) then none else some []
+  | .setEach f _l _, dep, _ =>
+    if dep < c.path.length && c.pf[dep]? == some f then none
+    else if dep == c.path.length && !(f < c.eF) then none else some []
   | .ite cond thn els, dep, each =>
     if !condOk c.aDims c.eDims (dep == c.path.length && each) cond then none else
     match eUsesAll c thn dep each, eUsesAll c els dep each with
@@ -811,6 +853,7 @@ def dUses (c : UCtx) : DStmt → Option (List (Nat × LUse))
     match dUsesAll c thn, dUsesAll c els with
     | some a, some b => some (a ++ b)
     | _, _ => none
+  | .forEachD l _ body => rUses c (.forEach l body)
 
 def dUsesAll (c : UCtx) : List DStmt → Option (List (Nat × LUse))
   | [] => some []

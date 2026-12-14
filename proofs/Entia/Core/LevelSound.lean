@@ -162,6 +162,8 @@ theorem child_tags (r : RAggregate) (child : REntity) (a : AggVal) (args : List 
       cases h; simp [hc']
   | .set f val, cur, cur', h => by
     simp only [execE] at h; cases h; simp [cStmts, eachBody]
+  | .setEach f _l p, cur, cur', h => by
+    simp only [execE] at h; cases h; simp [cStmts, eachBody]
   | .ite c thn els, cur, cur', h => by
     simp only [execE] at h
     simp only [cStmts, eachBody, eachStmt, ccond_eval r a t v c]
@@ -224,6 +226,7 @@ theorem eachIn_tags (r : RAggregate) (child : REntity) (a : AggVal) (args : List
 nested `for each`, and sets no owned list. -/
 def LoopOk (ent : REntity) : EStmt → Prop
   | .set f _ => ent.Plain f
+  | .setEach f _l _ => ent.Plain f
   | .ite _ thn els => (∀ s ∈ thn, LoopOk ent s) ∧ (∀ s ∈ els, LoopOk ent s)
   | .forEach l _ => l < ent.lists.length
   | .move _ _ _ _ => True
@@ -269,6 +272,12 @@ theorem target_tags (r : RAggregate) (ent : REntity) (hent : ent.Ok) (a : AggVal
         simpa [lv, stateOf_eq] using hc
       simpa [LExpr.evalT] using this
   | .set f v, cur, cur', hok, hfo, h => by
+    simp only [LoopOk] at hok
+    simp only [execE] at h; cases h
+    refine ⟨by intro l hl; simpa using hfo l hl, ?_⟩
+    rw [lv_setField ent cur f _ hok]
+    simpa [tStmts] using (TBody.nil (lv ent cur) : TBody (lv ent before) pick dims [] _ _)
+  | .setEach f _l p, cur, cur', hok, hfo, h => by
     simp only [LoopOk] at hok
     simp only [execE] at h; cases h
     refine ⟨by intro l hl; simpa using hfo l hl, ?_⟩
@@ -375,7 +384,7 @@ theorem cStmts_congr (v w : LExpr → Bool) :
       cStmts_congr v w thn (fun e he => h e (.inl (.inl (.inr he)))),
       cStmts_congr v w els (fun e he => h e (.inl (.inr he))),
       cStmts_congr v w rest (fun e he => h e (.inr he))]
-  | .set _ _ :: rest, h | .fail _ _ :: rest, h | .add _ _ :: rest, h
+  | .set _ _ :: rest, h | .setEach _ _l _ :: rest, h | .fail _ _ :: rest, h | .add _ _ :: rest, h
   | .drop _ _ _ _ _ :: rest, h | .atMove _ _ _ _ _ _ :: rest, h | .byKey _ _ _ :: rest, h
   | .forEach _ _ :: rest, h => by
     simp only [cStmts, foreignC] at *; exact cStmts_congr v w rest h
@@ -395,7 +404,7 @@ theorem tStmts_congr (v w : LExpr → Bool) :
     simp only [tStmts, foreignB, List.mem_append] at *
     rw [cStmts_congr v w b (fun e he => h e (.inl he)),
       tStmts_congr v w rest (fun e he => h e (.inr he))]
-  | .set _ _ :: rest, h | .fail _ _ :: rest, h | .add _ _ :: rest, h
+  | .set _ _ :: rest, h | .setEach _ _l _ :: rest, h | .fail _ _ :: rest, h | .add _ _ :: rest, h
   | .drop _ _ _ _ _ :: rest, h | .atMove _ _ _ _ _ _ :: rest, h | .byKey _ _ _ :: rest, h => by
     simp only [tStmts, foreignB] at *; exact tStmts_congr v w rest h
 
@@ -578,6 +587,7 @@ theorem own_step (r : RAggregate) (ent : REntity) (hent : ent.Ok) (a : AggVal)
   | ite _ _ _ => simp [OwnOk] at hok
   | fail _ _ => simp [OwnOk] at hok
   | forEach _ _ => simp [OwnOk] at hok
+  | setEach _ _ _ => simp [OwnOk] at hok
 
 /-! ## What `covers` gives -/
 

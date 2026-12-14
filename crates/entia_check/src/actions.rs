@@ -731,14 +731,26 @@ impl<'a> Checker<'a> {
     }
 }
 
-/// A state field of an entity given by an expression: not yet (SPEC.md
-/// §7.12.11).
+/// A field of an entity of an entity's own list given by an expression:
+/// not yet (SPEC.md §7.12.13).
 fn computed_in_entity(path: &str, at: &Name) -> Diagnostic {
     reserved(
         path,
         at,
-        "expression in entity change",
-        "a change of an entity takes a parameter for now: `field := param`",
+        "expression in nested entity change",
+        "a change of an entity of an entity's own list takes a parameter for now: \
+         `field := param`",
+    )
+}
+
+/// A state field of an entity given by an expression: not yet (SPEC.md
+/// §7.12.13).
+fn computed_in_move(path: &str, at: &Name) -> Diagnostic {
+    reserved(
+        path,
+        at,
+        "expression in entity move",
+        "a field of an entity's new state takes a parameter for now: `field := param`",
     )
 }
 
@@ -821,7 +833,7 @@ impl<'b> Body<'b> {
                     if let Some(entity) =
                         self.by_key(checker, &mut changed.lists, (list, line), key)
                     {
-                        self.entity_change(checker, resolver, line, change, entity);
+                        self.entity_change(checker, resolver, line, change, entity, false);
                     }
                 }
                 StmtKind::Each { line, .. } => {
@@ -871,6 +883,7 @@ impl<'b> Body<'b> {
                         &each.body,
                         (&each.line, line),
                         &mut LineChanged::default(),
+                        false,
                     );
                 }
                 StmtKind::If(branch) => {
@@ -897,6 +910,7 @@ impl<'b> Body<'b> {
         body: &'s [Stmt],
         line: (&Name, &Decl),
         changed: &mut LineChanged<'s>,
+        nested: bool,
     ) {
         let (name, decl) = line;
         for stmt in body {
@@ -908,7 +922,7 @@ impl<'b> Body<'b> {
                     change: LineChange::Move(m),
                     ..
                 } if !m.computed.is_empty() => {
-                    checker.report(computed_in_entity(self.path, &m.computed[0].field));
+                    checker.report(computed_in_move(self.path, &m.computed[0].field));
                 }
                 StmtKind::Each {
                     change: LineChange::Move(m),
@@ -943,9 +957,20 @@ impl<'b> Body<'b> {
                     }
                 }
                 StmtKind::Each {
-                    change: LineChange::Compute { field },
+                    change: LineChange::Compute { field, .. },
                     ..
-                } => checker.report(computed_in_entity(self.path, field)),
+                } if nested => checker.report(computed_in_entity(self.path, field)),
+                // Typed with the function checker (SPEC.md §7.12.13).
+                StmtKind::Each {
+                    change: LineChange::Compute { field, .. },
+                    ..
+                } => {
+                    if !changed.fields.insert(&field.text) {
+                        self.conflict(checker, field, "field");
+                    } else {
+                        self.line_compute(checker, decl, field);
+                    }
+                }
                 StmtKind::Each {
                     change: LineChange::Assign { field, param },
                     ..
@@ -1034,6 +1059,7 @@ impl<'b> Body<'b> {
                         &each.body,
                         (&each.line, child),
                         &mut LineChanged::default(),
+                        true,
                     );
                 }
                 StmtKind::ForEach(ForEach {
@@ -1053,9 +1079,16 @@ impl<'b> Body<'b> {
                 StmtKind::If(branch) => {
                     resolver.expr(checker, &branch.cond, &[], Some((&name.text, decl)));
                     let mut then = changed.clone();
-                    self.each_block(checker, resolver, &branch.then, line, &mut then);
+                    self.each_block(checker, resolver, &branch.then, line, &mut then, nested);
                     let mut otherwise = changed.clone();
-                    self.each_block(checker, resolver, &branch.otherwise, line, &mut otherwise);
+                    self.each_block(
+                        checker,
+                        resolver,
+                        &branch.otherwise,
+                        line,
+                        &mut otherwise,
+                        nested,
+                    );
                     changed.merge(then);
                     changed.merge(otherwise);
                 }
@@ -1173,10 +1206,11 @@ impl<'b> Body<'b> {
         line: &Decl,
         change: &'s LineChange,
         changed: &mut Changed<'s>,
+        nested: bool,
     ) {
         match change {
             LineChange::Move(m) if !m.computed.is_empty() => {
-                checker.report(computed_in_entity(self.path, &m.computed[0].field));
+                checker.report(computed_in_move(self.path, &m.computed[0].field));
             }
             LineChange::Move(m) => {
                 if !changed.dimensions.insert(&m.dimension.text) {
@@ -1193,8 +1227,16 @@ impl<'b> Body<'b> {
                     self.line_assign(checker, line, field, param);
                 }
             }
-            LineChange::Compute { field } => {
+            LineChange::Compute { field, .. } if nested => {
                 checker.report(computed_in_entity(self.path, field));
+            }
+            // Typed with the function checker (SPEC.md §7.12.13).
+            LineChange::Compute { field, .. } => {
+                if !changed.fields.insert(&field.text) {
+                    self.conflict(checker, field, "field");
+                } else {
+                    self.line_compute(checker, line, field);
+                }
             }
             LineChange::List {
                 field,
@@ -1231,7 +1273,7 @@ impl<'b> Body<'b> {
                     return;
                 };
                 if let Some(entity) = self.by_key(checker, &mut changed.lists, (list, child), key) {
-                    self.entity_change(checker, resolver, child, change, entity);
+                    self.entity_change(checker, resolver, child, change, entity, true);
                 }
             }
             LineChange::Drop { list, key, name } => {
@@ -1338,6 +1380,36 @@ impl<'b> Body<'b> {
             return None;
         };
         Some(declared)
+    }
+
+    /// `field := expression` on an entity (SPEC.md §7.12.13): the field
+    /// exists and is neither the identity nor an owned list; the
+    /// expression is typed with the function checker.
+    fn line_compute(&self, checker: &mut Checker<'_>, line: &Decl, field: &Name) {
+        let Some(declared) = self.line_field(checker, line, field) else {
+            return;
+        };
+        if declared.identity.is_some() {
+            checker.report(reserved(
+                self.path,
+                field,
+                "assign key",
+                "changing the identity of an entity is not supported yet; remove it and \
+                 append a new one",
+            ));
+        } else if checker
+            .owned_lists(line)
+            .iter()
+            .any(|(l, _)| *l == field.text)
+        {
+            checker.report(reserved(
+                self.path,
+                field,
+                "assign owned list",
+                "replacing an owned list in a change action is not supported yet; use \
+                 `append`, `remove`, `list[key]` or `for each`",
+            ));
+        }
     }
 
     fn line_assign(&self, checker: &mut Checker<'_>, line: &Decl, field: &Name, param: &Name) {

@@ -1,0 +1,5 @@
+action Order.rename() {
+    for each line in lines {
+        line.lineId := "same"
+    }
+}

@@ -5,6 +5,7 @@
 //! reads a function, and the Lean reference makes it again and compares.
 
 use crate::core::{EntityDecl, Field, TagExpr, Ty};
+use crate::functions::EACH;
 use crate::model::AggregateResult;
 use crate::run::{
     Action, Aggregate, Create, Expr, FnStmt, OrderOp, Program, ProofStep, RuleAt, Stmt, Val,
@@ -221,6 +222,9 @@ struct Build<'a> {
     /// The entities of the program, for the owned lists of an aggregate's
     /// step; none for a step of an entity's invariants.
     entities: &'a [EntityDecl],
+    /// The values loops work out for each of their entities, by let slot
+    /// (SPEC.md §7.12.13).
+    each: HashMap<usize, Expr>,
 }
 
 impl<'a> Build<'a> {
@@ -279,12 +283,15 @@ impl<'a> Build<'a> {
 
     /// A value given to a field of an entity, with the parameters
     /// `shift` places further on; `None` for one the steps do not follow.
-    fn value(value: &Val, shift: usize) -> Option<Expr> {
+    /// Inside `for each` (`shift` 2, the entity being parameter 0), a value
+    /// worked out for the entity is its expression (SPEC.md §7.12.13).
+    fn value(&self, value: &Val, shift: usize) -> Option<Expr> {
         match value {
             Val::Param(p) => Some(Expr::Param(shift + p)),
             Val::Let(slot) => Some(Expr::Let(*slot)),
+            Val::Each(slot) if shift == 2 => self.each.get(slot).cloned(),
             Val::Some(p) => Some(Expr::Some(Box::new(Expr::Param(shift + p)))),
-            Val::Appended(_) | Val::Removed(_) => None,
+            Val::Appended(_) | Val::Removed(_) | Val::Each(_) => None,
         }
     }
 
@@ -306,7 +313,7 @@ impl<'a> Build<'a> {
                 Stmt::Set { field, value } => Expr::EntityWith {
                     of: Box::new(item),
                     entity: entity.name.clone(),
-                    fields: vec![(*field, Self::value(value, 2)?)],
+                    fields: vec![(*field, self.value(value, 2)?)],
                 },
                 Stmt::Move {
                     dim,
@@ -399,7 +406,7 @@ impl<'a> Build<'a> {
             }],
             Stmt::At { key, change, .. } => {
                 let then = match change.as_ref() {
-                    Stmt::Set { field: f, value } => match Self::value(value, 2) {
+                    Stmt::Set { field: f, value } => match self.value(value, 2) {
                         Some(value) => vec![update(
                             find(self, *key),
                             Expr::EntityWith {
@@ -455,18 +462,44 @@ impl<'a> Build<'a> {
                     otherwise: vec![self.fails()],
                 }]
             }
-            Stmt::ForEach { body, .. } => match self.each_item(entity, body, Expr::Param(0)) {
-                Some(item) => vec![FnStmt::Let {
-                    slot,
-                    value: Expr::ListMap {
-                        of: Box::new(self.before(field)),
-                        item: Box::new(item),
-                    },
-                }],
-                None => vec![self.unknown_field(field)],
-            },
+            Stmt::ForEach { body, values, .. } => {
+                // Read where the loop gives them (SPEC.md §7.12.13).
+                for v in values {
+                    self.each.insert(v.slot, v.value.clone());
+                }
+                match self.each_item(entity, body, Expr::Param(0)) {
+                    Some(item) => vec![FnStmt::Let {
+                        slot,
+                        value: Expr::ListMap {
+                            of: Box::new(self.before(field)),
+                            item: Box::new(item),
+                        },
+                    }],
+                    None => vec![self.unknown_field(field)],
+                }
+            }
             _ => unreachable!("a change of an owned list"),
         }
+    }
+
+    /// The let slots of a loop's values (SPEC.md §7.12.13): slot `k` is
+    /// the value of its expression for every entity of the list before
+    /// the step, in list order (`Entia.Verify.Ctx.eachLets`).
+    fn each_lets(&self, stmt: &Stmt) -> Vec<FnStmt> {
+        let Stmt::ForEach { list, values, .. } = stmt else {
+            return Vec::new();
+        };
+        let field = self.aggregate.lists[*list];
+        values
+            .iter()
+            .map(|v| FnStmt::Let {
+                slot: v.slot,
+                value: Expr::ListMap {
+                    of: Box::new(self.before(field)),
+                    item: Box::new(v.value.clone()),
+                },
+            })
+            .collect()
     }
 
     fn unknown_field(&mut self, field: usize) -> FnStmt {
@@ -538,7 +571,7 @@ impl<'a> Build<'a> {
                         Val::Param(p) => Some(Expr::Param(1 + p)),
                         Val::Let(slot) => Some(Expr::Let(*slot)),
                         Val::Some(p) => Some(Expr::Some(Box::new(Expr::Param(1 + p)))),
-                        Val::Appended(_) | Val::Removed(_) => None,
+                        Val::Appended(_) | Val::Removed(_) | Val::Each(_) => None,
                     };
                     out.push(match value {
                         Some(value) => FnStmt::Let {
@@ -568,6 +601,9 @@ impl<'a> Build<'a> {
                 | Stmt::Drop { list, .. }
                 | Stmt::At { list, .. }
                 | Stmt::ForEach { list, .. } => {
+                    // The values of a loop, for every entity of the list
+                    // before the step (SPEC.md §7.12.13).
+                    out.extend(self.each_lets(stmt));
                     if self.entities.is_empty() {
                         let field = self.aggregate.lists[*list];
                         out.push(self.unknown_field(field));
@@ -579,6 +615,35 @@ impl<'a> Build<'a> {
         }
         out
     }
+}
+
+/// The let types of an action's data, where the slot of a loop's value
+/// holds it for every entity of the list (SPEC.md §7.12.13).
+fn each_types(body: &[Stmt], mut lets: Vec<Ty>) -> Vec<Ty> {
+    fn walk(body: &[Stmt], lets: &mut [Ty]) {
+        for stmt in body {
+            match stmt {
+                Stmt::ForEach { values, .. } => {
+                    for v in values {
+                        let ty = lets[v.slot].clone();
+                        lets[v.slot] = Ty::List(Box::new(ty));
+                    }
+                }
+                Stmt::If {
+                    then, otherwise, ..
+                }
+                | Stmt::IfData {
+                    then, otherwise, ..
+                } => {
+                    walk(then, lets);
+                    walk(otherwise, lets);
+                }
+                _ => {}
+            }
+        }
+    }
+    walk(body, &mut lets);
+    lets
 }
 
 fn action_step(
@@ -594,11 +659,19 @@ fn action_step(
     // data its tests of states and the fields of states it reads (SPEC.md
     // §7.12.11).
     let (mut params, mut refined, lets) = match &action.data {
-        Some(data) => (
-            data.params.clone(),
-            data.refined.params.clone(),
-            data.let_types.clone(),
-        ),
+        Some(data) => {
+            // The entities of loops are the data's own (SPEC.md §7.12.13).
+            let n = data
+                .params
+                .iter()
+                .position(|p| p.name.starts_with(EACH))
+                .unwrap_or(data.params.len());
+            (
+                data.params[..n].to_vec(),
+                data.refined.params[..n].to_vec(),
+                each_types(&action.body, data.let_types.clone()),
+            )
+        }
         None => {
             let mut params = vec![Field {
                 name: String::new(),
@@ -641,6 +714,7 @@ fn action_step(
         tags,
         ok,
         entities,
+        each: HashMap::new(),
     };
     let before_tag = |d: usize| Expr::Param(tags + d);
     let mut requires = Vec::new();
@@ -932,6 +1006,18 @@ impl EntityBuild<'_> {
     }
 
     fn member(&mut self, stmt: &Stmt, depth: usize, reach: Reach) -> Vec<FnStmt> {
+        // The values of a loop of the aggregate, as in its own step
+        // (SPEC.md §7.12.13).
+        let mut out = if depth == 0 {
+            self.build.each_lets(stmt)
+        } else {
+            Vec::new()
+        };
+        out.extend(self.member_change(stmt, depth, reach));
+        out
+    }
+
+    fn member_change(&mut self, stmt: &Stmt, depth: usize, reach: Reach) -> Vec<FnStmt> {
         let here = depth == self.path.len();
         match stmt {
             Stmt::Let { slot, value } => vec![FnStmt::Let {
@@ -975,7 +1061,7 @@ impl EntityBuild<'_> {
             Stmt::At { list, change, .. } if !here && *list == self.path[depth] => {
                 self.member(change, depth + 1, Reach::Key)
             }
-            Stmt::ForEach { list, body } if !here && *list == self.path[depth] => {
+            Stmt::ForEach { list, body, .. } if !here && *list == self.path[depth] => {
                 self.block(body, depth + 1, Reach::Each)
             }
             Stmt::Move {
@@ -1017,11 +1103,14 @@ impl EntityBuild<'_> {
                 }
             }
             Stmt::Set { field, value } if here && depth > 0 => {
+                // A value worked out for each entity of a loop is not
+                // followed here: the field keeps its type only (SPEC.md
+                // §7.12.13).
                 let value = match value {
                     Val::Param(p) => Some(Expr::Param(1 + p)),
                     Val::Let(slot) => Some(Expr::Let(*slot)),
                     Val::Some(p) => Some(Expr::Some(Box::new(Expr::Param(1 + p)))),
-                    Val::Appended(_) | Val::Removed(_) => None,
+                    Val::Appended(_) | Val::Removed(_) | Val::Each(_) => None,
                 };
                 match value {
                     Some(value) => {
@@ -1125,11 +1214,19 @@ fn entity_action_step(
     let (step_path, site, own_types) = place(declared, &action.name);
     let own = 1 + action.params.len();
     let (mut params, mut refined, lets) = match &action.data {
-        Some(data) => (
-            data.params.clone(),
-            data.refined.params.clone(),
-            data.let_types.clone(),
-        ),
+        Some(data) => {
+            // The entities of loops are the data's own (SPEC.md §7.12.13).
+            let n = data
+                .params
+                .iter()
+                .position(|p| p.name.starts_with(EACH))
+                .unwrap_or(data.params.len());
+            (
+                data.params[..n].to_vec(),
+                data.refined.params[..n].to_vec(),
+                each_types(&action.body, data.let_types.clone()),
+            )
+        }
         None => {
             let mut params = vec![Field {
                 name: String::new(),
@@ -1213,6 +1310,7 @@ fn entity_action_step(
             tags,
             ok,
             entities: &[],
+            each: HashMap::new(),
         },
         entities,
         path,

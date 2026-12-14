@@ -286,7 +286,12 @@ action Order.raisePrices(factor: Int) {
 }
 ```
 
-This is correct, but the solver cannot prove it. To show `total * factor
+*Status (2026-12-14, E8, SPEC §7.12.13):* this action builds today with
+no hint: the prover takes the common factor out of the sum itself (facts
+proved once in Lean, §7.46), so the rest of this section is the original
+design and is not built.
+
+This is correct, but a plain solver cannot prove it. To show `total * factor
 = sum line in lines': line.price * line.quantity` it needs
 
 ```

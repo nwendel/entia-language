@@ -960,6 +960,17 @@ yet; one milestone each:
       file. Left: products of three or more (`side * side * side > 8`,
       case `certify/not-rechecked`); no cache of re-checked proofs; the reading of a formula in Lean stays
       trusted, as the translation into formulas does.
+- [x] E8 Changing an entity from its own data (SPEC.md §7.12.13,
+      2026-12-14): inside `for each line in lines`, a field may be given
+      an expression reading the entity's own fields (`line.price :=
+      line.price * factor`), worked out for every entity before the step;
+      a change by identity takes an expression too. No new syntax. Proved
+      like every action (aggregate invariants over sums, refinements of
+      the field), run by WASM and the Lean executor, `action_sound` and
+      `entity_sound` keep holding (0 sorry). Left (`E0900`): expressions
+      in nested loops, in supplied state fields of an entity move, `if` on
+      data inside `for each`; an entity's own invariant on a field changed
+      this way is proved from the field's type only (`E0311`).
 
 After E7 (2026-12-12, order Niklas suggested): collections,
 uniqueness, then shared state together with effect implementations.

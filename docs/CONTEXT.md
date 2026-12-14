@@ -902,10 +902,15 @@ example of a broken sum is shown only when its sums are those of a real
 list. Claude's choice: `fact`, `lemma`, `by induction on`, `using`,
 `E0312`, `E0313` NOT built (no case needs one; if one does, the prover
 learning it comes first, per Niklas's standing rule). The worked example
-`raisePrices` (`line.price := line.price * factor`) waits for changes of
-an entity that work a value out of its data (§7.12.11, still `E0900`);
-its sum is proved as soon as it can be written (`reprice`, which sets a
-price from a parameter, is the same proof). Next: V4, or those entity
+`raisePrices` (`line.price := line.price * factor`) waited for changes of
+an entity that work a value out of its data; **built as E8 2026-12-14**
+(SPEC §7.12.13, Niklas picked it): inside `for each`, a field may take an
+expression reading the loop entity's fields (as before the step), worked
+out for every entity before any change, in list order; `raisePrices` is
+proved with no hint. Claude's mechanics: run form `ForEach.values` + `Set
+(field, Each slot)`; proof steps state each slot as a `ListMap` of the
+list before the step; an entity's own invariant on such a field is proved
+from the field's type only for now (`E0311`). Next: V4, or those entity
 changes. **V4 built 2026-12-13** (SPEC §7.47; Niklas: "do v4"): nothing
 new is written. When the proof of an action has an example, the prover
 first looks for a real run to it (a constructor and up to three actions

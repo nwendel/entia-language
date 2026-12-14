@@ -24,6 +24,9 @@ pub enum Val {
     Param(usize),
     /// A value the action worked out, in this let slot (SPEC.md §7.12.11).
     Let(usize),
+    /// Inside `ForEach`: the value the action worked out for the loop's
+    /// entity, in the table of this let slot (SPEC.md §7.12.13).
+    Each(usize),
     Some(usize),
     Appended(usize),
     Removed(usize),
@@ -113,9 +116,15 @@ pub enum Stmt {
         key: usize,
         change: Box<Stmt>,
     },
+    /// `for each` over the owned list `list`. Before any change is made
+    /// (SPEC.md §7.12.13), each of `values` is worked out for every entity
+    /// of the list as it is before the step, in list order; inside `body`,
+    /// `Val::Each` reads the one of the entity the loop is at.
     ForEach {
         list: usize,
         body: Vec<Stmt>,
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        values: Vec<EachValue>,
     },
     If {
         cond: TagExpr,
@@ -123,6 +132,22 @@ pub enum Stmt {
         #[serde(rename = "else")]
         otherwise: Vec<Stmt>,
     },
+}
+
+/// A value a loop works out for each of its entities (SPEC.md §7.12.13):
+/// let slot `slot` holds them, one per entity. In `value`, `Param 0` is
+/// the entity before the step and `Param k+1` the parameter `k` of the
+/// action's data.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct EachValue {
+    pub slot: usize,
+    pub value: Expr,
+    /// `value` as an expression of the action's data, where the entity is
+    /// the parameter `param`.
+    #[serde(skip)]
+    pub local: Expr,
+    #[serde(skip)]
+    pub param: usize,
 }
 
 /// The data of a change action as the checker typed it (SPEC.md §7.12.11).
@@ -151,6 +176,9 @@ pub struct ActionData {
     /// given after `:=`, by its field's name, or `dimension.field` for a
     /// field of a start state.
     pub named: Vec<(String, usize)>,
+    /// The let slots a loop works out for each of its entities, with the
+    /// parameter of `function` that is that entity (SPEC.md §7.12.13).
+    pub each: Vec<(usize, usize)>,
 }
 
 /// A field of the state a dimension is in before the step, read by name in
@@ -727,6 +755,218 @@ pub enum Expr {
         of: Box<Expr>,
         case: usize,
     },
+}
+
+impl Expr {
+    /// The expression with every parameter `k` it reads made `f(k)`. In the
+    /// `item` of `ListUpdate` and `ListMap`, parameter 0 is the item and the
+    /// others are one place further on.
+    pub fn map_params(&self, f: &dyn Fn(usize) -> usize) -> Expr {
+        let m = |e: &Expr| Box::new(e.map_params(f));
+        let all = |es: &[Expr]| es.iter().map(|e| e.map_params(f)).collect::<Vec<_>>();
+        let pairs = |es: &[(usize, Expr)]| {
+            es.iter()
+                .map(|(k, e)| (*k, e.map_params(f)))
+                .collect::<Vec<_>>()
+        };
+        let item = |e: &Expr| {
+            let inner = |k: usize| if k == 0 { 0 } else { f(k - 1) + 1 };
+            Box::new(e.map_params(&inner))
+        };
+        match self {
+            Expr::Param(k) => Expr::Param(f(*k)),
+            Expr::Bool(_)
+            | Expr::Int(_)
+            | Expr::Text(_)
+            | Expr::Dec(_)
+            | Expr::None { .. }
+            | Expr::Let(_) => self.clone(),
+            Expr::Some(e) => Expr::Some(m(e)),
+            Expr::List { element, items } => Expr::List {
+                element: element.clone(),
+                items: all(items),
+            },
+            Expr::Record { value, fields } => Expr::Record {
+                value: *value,
+                fields: all(fields),
+            },
+            Expr::With {
+                base,
+                value,
+                fields,
+            } => Expr::With {
+                base: m(base),
+                value: *value,
+                fields: pairs(fields),
+            },
+            Expr::Shape { of, shape, fields } => Expr::Shape {
+                of: m(of),
+                shape: *shape,
+                fields: fields.clone(),
+            },
+            Expr::At { site, of } => Expr::At {
+                site: *site,
+                of: m(of),
+            },
+            Expr::Field { of, value, field } => Expr::Field {
+                of: m(of),
+                value: *value,
+                field: *field,
+            },
+            Expr::Call { function, args } => Expr::Call {
+                function: *function,
+                args: all(args),
+            },
+            Expr::Neg { dec, of } => Expr::Neg {
+                dec: *dec,
+                of: m(of),
+            },
+            Expr::Arith {
+                op,
+                dec,
+                left,
+                right,
+            } => Expr::Arith {
+                op: *op,
+                dec: *dec,
+                left: m(left),
+                right: m(right),
+            },
+            Expr::Order {
+                op,
+                dec,
+                left,
+                right,
+            } => Expr::Order {
+                op: *op,
+                dec: *dec,
+                left: m(left),
+                right: m(right),
+            },
+            Expr::Equal { ty, left, right } => Expr::Equal {
+                ty: ty.clone(),
+                left: m(left),
+                right: m(right),
+            },
+            Expr::Not(e) => Expr::Not(m(e)),
+            Expr::Length(e) => Expr::Length(m(e)),
+            Expr::Trim(e) => Expr::Trim(m(e)),
+            Expr::ListCount(e) => Expr::ListCount(m(e)),
+            Expr::ListAt {
+                element,
+                of,
+                position,
+            } => Expr::ListAt {
+                element: element.clone(),
+                of: m(of),
+                position: m(position),
+            },
+            Expr::ListAppend { element, of, item } => Expr::ListAppend {
+                element: element.clone(),
+                of: m(of),
+                item: m(item),
+            },
+            Expr::And(a, b) => Expr::And(m(a), m(b)),
+            Expr::Or(a, b) => Expr::Or(m(a), m(b)),
+            Expr::Implies(a, b) => Expr::Implies(m(a), m(b)),
+            Expr::Remainder(a, b) => Expr::Remainder(m(a), m(b)),
+            Expr::IsInt(e) => Expr::IsInt(m(e)),
+            Expr::ToInt(e) => Expr::ToInt(m(e)),
+            Expr::Join(es) => Expr::Join(all(es)),
+            Expr::IsNone(e) => Expr::IsNone(m(e)),
+            Expr::Held(e) => Expr::Held(m(e)),
+            Expr::Else {
+                of,
+                otherwise,
+                keep,
+            } => Expr::Else {
+                of: m(of),
+                otherwise: m(otherwise),
+                keep: *keep,
+            },
+            Expr::AggregateField {
+                of,
+                aggregate,
+                field,
+            } => Expr::AggregateField {
+                of: m(of),
+                aggregate: aggregate.clone(),
+                field: *field,
+            },
+            Expr::EntityField { of, entity, field } => Expr::EntityField {
+                of: m(of),
+                entity: entity.clone(),
+                field: *field,
+            },
+            Expr::EntityState { of, entity, dim } => Expr::EntityState {
+                of: m(of),
+                entity: entity.clone(),
+                dim: *dim,
+            },
+            Expr::EntityWith { of, entity, fields } => Expr::EntityWith {
+                of: m(of),
+                entity: entity.clone(),
+                fields: pairs(fields),
+            },
+            Expr::ListFind {
+                of,
+                entity,
+                field,
+                key,
+            } => Expr::ListFind {
+                of: m(of),
+                entity: entity.clone(),
+                field: *field,
+                key: m(key),
+            },
+            Expr::ListUpdate {
+                of,
+                position,
+                item: i,
+            } => Expr::ListUpdate {
+                of: m(of),
+                position: m(position),
+                item: item(i),
+            },
+            Expr::EntityMove {
+                of,
+                entity,
+                dim,
+                target,
+            } => Expr::EntityMove {
+                of: m(of),
+                entity: entity.clone(),
+                dim: *dim,
+                target: *target,
+            },
+            Expr::ListRemoveAt { of, position } => Expr::ListRemoveAt {
+                of: m(of),
+                position: m(position),
+            },
+            Expr::ListMap { of, item: i } => Expr::ListMap {
+                of: m(of),
+                item: item(i),
+            },
+            Expr::Choose {
+                cond,
+                then,
+                otherwise,
+            } => Expr::Choose {
+                cond: m(cond),
+                then: m(then),
+                otherwise: m(otherwise),
+            },
+            Expr::Case { choice, case, of } => Expr::Case {
+                choice: *choice,
+                case: *case,
+                of: m(of),
+            },
+            Expr::CaseOf { of, case } => Expr::CaseOf {
+                of: m(of),
+                case: *case,
+            },
+        }
+    }
 }
 
 impl Program {
@@ -1308,6 +1548,7 @@ pub fn elaborate(files: &[File<'_>]) -> Program {
             deletions: &deletions,
             data: std::cell::Cell::new(None),
             values: std::cell::RefCell::new(std::collections::VecDeque::new()),
+            each: std::cell::RefCell::new(std::collections::VecDeque::new()),
         };
         let mut creates = Vec::new();
         let mut drafts = Vec::new();
@@ -1519,6 +1760,9 @@ struct Cx<'c> {
     /// be placed, in body order (SPEC.md §7.12.11).
     data: std::cell::Cell<Option<&'c ActionData>>,
     values: std::cell::RefCell<std::collections::VecDeque<(usize, Expr)>>,
+    /// The let slots of the loop being expanded, in the order its members
+    /// give them (SPEC.md §7.12.13).
+    each: std::cell::RefCell<std::collections::VecDeque<usize>>,
 }
 
 /// A condition written on an entity's own dimensions (a deletion's
@@ -1874,7 +2118,15 @@ impl Cx<'_> {
         let owned = |name: &str| lists.iter().position(|(l, _)| l == name);
         match change {
             LineChange::Move(m) => Self::mv(&entity.dims, m, env, &[], &[]),
-            LineChange::Compute { .. } => unreachable!("rejected by the checker (E0900)"),
+            // Inside `for each`, the value worked out for the entity; by
+            // identity, the value in the next let slot (SPEC.md §7.12.13).
+            LineChange::Compute { field, .. } => Stmt::Set {
+                field: core::position(entity.fields.iter().map(|f| &f.name), &field.text),
+                value: match self.each.borrow_mut().pop_front() {
+                    Some(slot) => Val::Each(slot),
+                    None => Val::Let(self.next_value().0),
+                },
+            },
             LineChange::Nested { list, key, change } => {
                 let l = owned(&list.text).expect("an owned list of the entity");
                 Stmt::At {
@@ -2024,6 +2276,10 @@ impl Cx<'_> {
                     out.extend(self.expand(callee, &inner, params, guards));
                 }
                 StmtKind::Line { list, key, change } => {
+                    if let LineChange::Compute { .. } = change {
+                        let (slot, value) = self.values.borrow()[0].clone();
+                        out.push(Stmt::Let { slot, value });
+                    }
                     let list = self.names.list(&list.text);
                     out.push(Stmt::At {
                         list,
@@ -2052,7 +2308,31 @@ impl Cx<'_> {
                             (l, self.entity(l))
                         }
                     };
+                    // The values of the loop, for each of its entities
+                    // (SPEC.md §7.12.13).
+                    let mut slots = std::collections::VecDeque::new();
+                    let mut values = Vec::new();
+                    if line.is_none() {
+                        let data = self.data.get();
+                        for _ in crate::functions::each_values(&each.body) {
+                            let (slot, local) = self.next_value();
+                            let param = data
+                                .and_then(|d| d.each.iter().find(|(s, _)| *s == slot))
+                                .map(|(_, p)| *p)
+                                .expect("a loop's value has its entity");
+                            let value = local.map_params(&|k| if k == param { 0 } else { k + 1 });
+                            values.push(EachValue {
+                                slot,
+                                value,
+                                local,
+                                param,
+                            });
+                            slots.push_back(slot);
+                        }
+                    }
+                    let outer = self.each.replace(slots);
                     let inner = self.body(&each.body, env, params, guards, Some(entity));
+                    self.each.replace(outer);
                     let body = match &each.filter {
                         Some(c) => vec![Stmt::If {
                             cond: self.names.expr_in(c, Some(&entity.dims)),
@@ -2061,7 +2341,7 @@ impl Cx<'_> {
                         }],
                         None => inner,
                     };
-                    out.push(Stmt::ForEach { list, body });
+                    out.push(Stmt::ForEach { list, body, values });
                 }
                 StmtKind::If(i) => out.push(Stmt::If {
                     cond: self.names.expr_in(&i.cond, line.map(|e| &e.dims[..])),

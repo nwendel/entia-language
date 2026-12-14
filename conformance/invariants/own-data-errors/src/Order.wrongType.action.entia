@@ -1,0 +1,5 @@
+action Order.wrongType() {
+    for each line in lines {
+        line.price := line.lineId
+    }
+}

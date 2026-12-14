@@ -42,6 +42,7 @@ mutual
 def EStmt.erase : EStmt → List Stmt
   | .move d ss t _ => [.move ⟨d, ss, t⟩]
   | .set _ _ => []
+  | .setEach _ _l _ => []
   | .ite c thn els => [.ite c (EStmt.eraseAll thn) (EStmt.eraseAll els)]
   | .fail name _ => [.fail name]
   -- A change of the entity's own lists leaves its states as they are; the
@@ -363,6 +364,8 @@ theorem execE_tags (r : RAggregate) (ent : REntity) (a : AggVal) (args : List Va
       cases h; simp [hc']
   | .set f v, cur, cur', h => by
     simp only [execE] at h; cases h; simp [EStmt.erase, eachBody]
+  | .setEach f _l p, cur, cur', h => by
+    simp only [execE] at h; cases h; simp [EStmt.erase, eachBody]
   | .ite c thn els, cur, cur', h => by
     simp only [execE] at h
     have hc := evalOn_eq r a (some before.dims) c
@@ -431,6 +434,7 @@ mutual
 entity is never its key. -/
 def EStmt.keepsKey (key : Nat) (ent : REntity) : EStmt → Bool
   | .set f _ => f != key
+  | .setEach f _l _ => f != key
   | .ite _ thn els => EStmt.allKeepKey key ent thn && EStmt.allKeepKey key ent els
   | .add l _ => (ent.list l).1 != key
   | .drop l _ _ _ _ => (ent.list l).1 != key
@@ -978,6 +982,10 @@ theorem execE_key (r : RAggregate) (ent : REntity) (a : AggVal) (args : List Val
     simp only [execE] at h
     split at h <;> (cases h; rfl)
   | .set f v, cur, cur', hk, h => by
+    simp only [execE] at h; cases h
+    have : f ≠ key := by simpa [EStmt.keepsKey] using hk
+    simp [List.getD_eq_getElem?_getD, List.getElem?_set_ne this]
+  | .setEach f _l p, cur, cur', hk, h => by
     simp only [execE] at h; cases h
     have : f ≠ key := by simpa [EStmt.keepsKey] using hk
     simp [List.getD_eq_getElem?_getD, List.getElem?_set_ne this]

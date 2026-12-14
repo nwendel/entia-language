@@ -3329,8 +3329,9 @@ fn prove_step(program: &Program, owner: &Owner<'_>, step: &ProofStep, out: &mut 
             Answer::Broken(_) | Answer::Unknown => {
                 let how = match (step.create, unknown) {
                     (_, true) => {
-                        "the proofs do not follow a change of an owned list, or a `remove` \
-                         from a list, yet"
+                        "the proofs do not follow a change of an owned list, a `remove` from \
+                         a list, or (for an entity's own invariants) a value worked out from \
+                         the entity's own data, yet"
                     }
                     (true, _) => "give the parameters types whose rules make it true",
                     (false, _) => {

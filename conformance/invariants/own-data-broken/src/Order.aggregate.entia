@@ -1,0 +1,9 @@
+aggregate Order {
+    identity key: String
+    total: Int
+    lines: List<OrderLine>
+
+    invariants {
+        totalMatch: total = lines |> sum(lambda line => line.price)
+    }
+}
