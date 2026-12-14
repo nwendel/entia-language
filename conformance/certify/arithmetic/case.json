@@ -1,0 +1,11 @@
+{
+  "milestone": "V5",
+  "spec": [
+    "7.48.1",
+    "7.48.2"
+  ],
+  "description": "With `--certify`, Lean re-checks proofs about the remainder by a parameter (`wrap`: `remainder` is SMT-LIB's `mod`, which is Lean's `%` but by 0), the product of two numbers that are not negative (`area`), and a `Decimal` scaled by a fraction (`withFee`: a `Decimal` reads as a `Rat`, `1.25` as `5 / 4`), and the calls of `main`. The program stays accepted.",
+  "certify": true,
+  "verdict": "accepted",
+  "diagnostics": []
+}

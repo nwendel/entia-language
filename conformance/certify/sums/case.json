@@ -1,0 +1,12 @@
+{
+  "milestone": "V5",
+  "spec": [
+    "7.48",
+    "7.48.1",
+    "7.48.2"
+  ],
+  "description": "The program of `invariants/sums-proved`, checked with `--certify`: every proof of the solver (sums and counts of an owned list through `append`, `for each`, a removal and a change by identity) is stated as a Lean theorem and proved by Lean, so the program stays accepted with no diagnostic.",
+  "certify": true,
+  "verdict": "accepted",
+  "diagnostics": []
+}

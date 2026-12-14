@@ -1,0 +1,17 @@
+{
+  "milestone": "V5",
+  "spec": [
+    "7.48.1"
+  ],
+  "description": "The solver proves that a square of a number above 2 is above 4, but Lean's procedures do not find a proof of that product within the budget: with `--certify` the promise is `E0314` at its name, with the rule, and the program is rejected. Without `--certify` the same program is accepted.",
+  "certify": true,
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0314",
+      "file": "square.function.Int.entia",
+      "line": 7,
+      "column": 9
+    }
+  ]
+}

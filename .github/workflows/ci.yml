@@ -74,3 +74,5 @@ jobs:
         run: scripts/check.sh reference
       - name: Conformance suite (Rust implementation)
         run: scripts/check.sh conformance
+      - name: Every proof re-checked by Lean (--certify)
+        run: scripts/check.sh certify

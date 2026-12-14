@@ -1,0 +1,6 @@
+constructor Crate.create(key: Identity<Crate>) {
+    return Crate {
+        key := key
+        boxes := []
+    }
+}

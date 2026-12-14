@@ -1,0 +1,11 @@
+function wrap(position: Int, size: Int): Int {
+    requires {
+        positive: size > 0
+    }
+
+    ensures {
+        inside: result >= 0 and result < size
+    }
+
+    return remainder(position, size)
+}

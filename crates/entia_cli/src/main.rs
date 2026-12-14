@@ -24,7 +24,7 @@ use entia_syntax::{ParsedFile, parse_source};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-const USAGE: &str = "usage: entia check [<dir>] [--format json|text]\n       entia run [<dir>] [<command> [<argument>...]] [--trace] [--compact]\n       entia build [<dir>] [-o <file.wasm>]\n       entia format [--check] [<path>...]\n       entia new <folder>\n       entia library add|update standard [<dir>]\n       entia core [<dir>] [--run]\n       entia help | --version\n<dir> defaults to the current folder. Before the command: [--audit] [--model-checker \"<cmd>\"] [--executor \"<cmd>\"]";
+const USAGE: &str = "usage: entia check [<dir>] [--format json|text] [--certify]\n       entia run [<dir>] [<command> [<argument>...]] [--trace] [--compact]\n       entia build [<dir>] [-o <file.wasm>] [--certify]\n       entia format [--check] [<path>...]\n       entia new <folder>\n       entia library add|update standard [<dir>]\n       entia core [<dir>] [--run]\n       entia help | --version\n<dir> defaults to the current folder. Before the command: [--audit] [--model-checker \"<cmd>\"] [--executor \"<cmd>\"]";
 
 const HELP: &str = "entia: the Entia developer tool\n\n  entia check            check the program in the current folder\n  entia run              list the commands you can run\n  entia run <command>    run a command and print the result as JSON\n  entia build            write <folder>.wasm, the WebAssembly module\n  entia format           put every .entia file in the canonical layout\n  entia new <folder>     start a program, with the standard library\n  entia library update standard   replace the standard library with this entia's\n\nEvery command also takes a folder: `entia run examples/orders shipOrder`.\n";
 
@@ -109,9 +109,11 @@ fn main() -> ExitCode {
 fn run_check(args: &[String], model_checker: &ModelChecker) -> Result<bool, String> {
     let mut dir = None;
     let mut format = Format::Text;
+    let mut certify = false;
     let mut iter = args.iter();
     while let Some(arg) = iter.next() {
         match arg.as_str() {
+            "--certify" => certify = true,
             "--format" => {
                 format = match iter.next().map(String::as_str) {
                     Some("json") => Format::Json,
@@ -124,7 +126,7 @@ fn run_check(args: &[String], model_checker: &ModelChecker) -> Result<bool, Stri
         }
     }
     let dir = dir.unwrap_or_else(|| PathBuf::from("."));
-    let report = check(&dir, model_checker)?;
+    let report = check(&dir, model_checker, certify)?;
     match format {
         Format::Json => println!("{}", report.to_json()),
         Format::Text => print_text(&report),
@@ -191,6 +193,7 @@ fn run_core(args: &[String]) -> Result<bool, String> {
 fn compile(
     dir: &Path,
     model_checker: &ModelChecker,
+    certify: bool,
 ) -> Result<Option<(entia_check::run::Program, Vec<u8>)>, String> {
     if source_files(dir)?.is_empty() {
         let shown = if dir == Path::new(".") {
@@ -202,7 +205,7 @@ fn compile(
             "no .entia files in {shown}; give the program's folder, as in `entia run examples/orders`"
         ));
     }
-    let (report, reached) = check_reaching(dir, model_checker)?;
+    let (report, reached) = check_reaching(dir, model_checker, certify)?;
     if report.verdict != Verdict::Accepted {
         print_text(&report);
         return Ok(None);
@@ -224,10 +227,12 @@ fn compile(
 fn run_build(args: &[String], model_checker: &ModelChecker) -> Result<bool, String> {
     let mut dir = None;
     let mut out = None;
+    let mut certify = false;
     let mut iter = args.iter();
     while let Some(arg) = iter.next() {
         match arg.as_str() {
             "-o" => out = Some(iter.next().ok_or(USAGE)?.clone()),
+            "--certify" => certify = true,
             _ if arg.starts_with('-') => return Err(USAGE.to_string()),
             _ if dir.is_none() => dir = Some(arg.as_str()),
             _ => return Err(USAGE.to_string()),
@@ -238,7 +243,7 @@ fn run_build(args: &[String], model_checker: &ModelChecker) -> Result<bool, Stri
         Some(out) => out,
         None => format!("{}.wasm", folder_name(dir)),
     };
-    let Some((program, module)) = compile(dir, model_checker)? else {
+    let Some((program, module)) = compile(dir, model_checker, certify)? else {
         return Ok(false);
     };
     std::fs::write(&out, &module).map_err(|e| format!("cannot write {out}: {e}"))?;
@@ -279,7 +284,7 @@ fn run_run(
         }
         [command, rest @ ..] => (".", Some(command.as_str()), rest),
     };
-    let Some((program, module)) = compile(Path::new(dir), model_checker)? else {
+    let Some((program, module)) = compile(Path::new(dir), model_checker, false)? else {
         return Ok(false);
     };
     // What can be run: the commands, then the functions without parameters
@@ -976,8 +981,8 @@ fn front_end(dir: &Path) -> Result<FrontEnd, String> {
 
 /// The front end, then — only for a program without errors — the state
 /// checks of SPEC.md §7.8–§7.9.
-fn check(dir: &Path, model_checker: &ModelChecker) -> Result<Report, String> {
-    Ok(check_reaching(dir, model_checker)?.0)
+fn check(dir: &Path, model_checker: &ModelChecker, certify: bool) -> Result<Report, String> {
+    Ok(check_reaching(dir, model_checker, certify)?.0)
 }
 
 /// `check`, and what the model checker reached: one result per aggregate,
@@ -985,6 +990,7 @@ fn check(dir: &Path, model_checker: &ModelChecker) -> Result<Report, String> {
 fn check_reaching(
     dir: &Path,
     model_checker: &ModelChecker,
+    certify: bool,
 ) -> Result<(Report, Vec<entia_check::model::AggregateResult>), String> {
     let mut front = front_end(dir)?;
     // What the model checker reached: a fact for the proofs of the
@@ -1021,27 +1027,36 @@ fn check_reaching(
         let mut program = front.with_files(entia_check::run::elaborate);
         entia_check::steps::with_reachable(&mut program, &reached);
         let files = constants::files(&program);
+        // What the solver proved, for Lean to re-check (`--certify`).
+        let mut proved = Vec::new();
         if files.is_empty() {
-            front.diagnostics.extend(prove(&program)?);
+            let (found, all) = prove(&program, certify)?;
+            front.diagnostics.extend(found);
+            proved = all;
         } else {
-            let first: Vec<Diagnostic> = prove(&program)?
+            let (found, all) = prove(&program, certify)?;
+            let first: Vec<Diagnostic> = found
                 .into_iter()
                 .filter(|d| files.contains(&d.file))
                 .collect();
+            proved.extend(all.into_iter().filter(|p| files.contains(&p.path)));
             if first.is_empty() {
                 let failed = fold_constants(&front, &mut program)?;
                 if failed.is_empty() {
-                    front.diagnostics.extend(
-                        prove(&program)?
-                            .into_iter()
-                            .filter(|d| !files.contains(&d.file)),
-                    );
+                    let (found, all) = prove(&program, certify)?;
+                    front
+                        .diagnostics
+                        .extend(found.into_iter().filter(|d| !files.contains(&d.file)));
+                    proved.extend(all.into_iter().filter(|p| !files.contains(&p.path)));
                 } else {
                     front.diagnostics.extend(failed);
                 }
             } else {
                 front.diagnostics.extend(first);
             }
+        }
+        if certify && !front.has_errors() {
+            front.diagnostics.extend(recheck(proved)?);
         }
     }
     Ok((Report::new(front.diagnostics), reached))
@@ -1089,21 +1104,231 @@ fn fold_constants(
 }
 
 #[cfg(feature = "prover")]
-fn prove(program: &entia_check::run::Program) -> Result<Vec<Diagnostic>, String> {
-    Ok(entia_prove::prove(program))
+type Proved = entia_prove::certify::Proved;
+
+/// The proofs, and with `certify` every obligation the solver proved.
+#[cfg(feature = "prover")]
+fn prove(
+    program: &entia_check::run::Program,
+    certify: bool,
+) -> Result<(Vec<Diagnostic>, Vec<Proved>), String> {
+    Ok(match certify {
+        true => entia_prove::prove_certified(program),
+        false => (entia_prove::prove(program), Vec::new()),
+    })
+}
+
+/// Has Lean re-check every proof of the solver (SPEC.md §7.48): one Lean
+/// file per processor, each obligation a theorem; an obligation Lean did
+/// not prove is `E0314`.
+#[cfg(feature = "prover")]
+fn recheck(proved: Vec<Proved>) -> Result<Vec<Diagnostic>, String> {
+    use entia_prove::certify;
+    if proved.is_empty() {
+        return Ok(Vec::new());
+    }
+    // One theorem per distinct script.
+    let mut scripts: Vec<&str> = Vec::new();
+    let mut of: Vec<usize> = Vec::new();
+    for p in &proved {
+        match scripts.iter().position(|s| *s == p.script) {
+            Some(i) => of.push(i),
+            None => {
+                of.push(scripts.len());
+                scripts.push(&p.script);
+            }
+        }
+    }
+    let lean = lean_command()?;
+    let mut outcome = vec![Outcome::NotProved; scripts.len()];
+    for tactic in certify::TRIES {
+        let left: Vec<usize> = (0..scripts.len())
+            .filter(|&i| outcome[i] == Outcome::NotProved)
+            .collect();
+        if left.is_empty() {
+            break;
+        }
+        for (i, o) in run_lean(&lean, &scripts, &left, tactic)? {
+            outcome[i] = o;
+        }
+    }
+    Ok(proved
+        .iter()
+        .zip(&of)
+        .filter_map(|(p, &i)| match &outcome[i] {
+            Outcome::Rechecked => None,
+            Outcome::NotProved => Some(certify::not_rechecked(p, None)),
+            Outcome::CannotState(why) => Some(certify::not_rechecked(p, Some(why))),
+        })
+        .collect())
+}
+
+/// What Lean made of one script.
+#[cfg(feature = "prover")]
+#[derive(Clone, PartialEq)]
+enum Outcome {
+    Rechecked,
+    NotProved,
+    /// It cannot be stated in Lean, and why.
+    CannotState(String),
+}
+
+/// Runs Lean on the scripts `which` with one tactic, one file per
+/// processor in parallel; gives each script's outcome.
+#[cfg(feature = "prover")]
+fn run_lean(
+    lean: &[String],
+    scripts: &[&str],
+    which: &[usize],
+    tactic: &str,
+) -> Result<Vec<(usize, Outcome)>, String> {
+    use entia_prove::certify;
+    use std::io::Write as _;
+    let parts = std::thread::available_parallelism()
+        .map_or(1, |n| n.get())
+        .min(which.len())
+        .max(1);
+    let chunks: Vec<Vec<usize>> = (0..parts)
+        .map(|k| which.iter().copied().skip(k).step_by(parts).collect())
+        .collect();
+    type Ran = Result<(Vec<usize>, Vec<certify::Lines>, String), String>;
+    let results: Vec<Ran> = std::thread::scope(|scope| {
+        let handles: Vec<_> = chunks
+            .iter()
+            .map(|chunk| {
+                let texts: Vec<&str> = chunk.iter().map(|&i| scripts[i]).collect();
+                scope.spawn(move || {
+                    let (file, lines) = certify::file(&texts, tactic);
+                    let mut child = std::process::Command::new(&lean[0])
+                        .args(&lean[1..])
+                        .arg("--stdin")
+                        .stdin(std::process::Stdio::piped())
+                        .stdout(std::process::Stdio::piped())
+                        .stderr(std::process::Stdio::piped())
+                        .spawn()
+                        .map_err(|e| format!("cannot start Lean ({}): {e}", lean.join(" ")))?;
+                    let mut stdin = child.stdin.take().expect("piped");
+                    let writer = std::thread::spawn(move || stdin.write_all(file.as_bytes()));
+                    let output = child
+                        .wait_with_output()
+                        .map_err(|e| format!("Lean did not finish: {e}"))?;
+                    let _ = writer.join();
+                    let text = format!(
+                        "{}{}",
+                        String::from_utf8_lossy(&output.stdout),
+                        String::from_utf8_lossy(&output.stderr)
+                    );
+                    Ok((chunk.clone(), lines, text))
+                })
+            })
+            .collect();
+        handles
+            .into_iter()
+            .map(|h| {
+                h.join()
+                    .unwrap_or_else(|_| Err("Lean's runner panicked".into()))
+            })
+            .collect()
+    });
+    let mut out = Vec::new();
+    for result in results {
+        let (chunk, lines, output) = result?;
+        let errors = certify::error_lines(&output);
+        // An error outside every theorem (the preamble, or Lean itself)
+        // fails the whole run.
+        let inside = |l: &usize| lines.iter().flatten().any(|(s, e)| (s..=e).contains(&l));
+        if let Some(l) = errors.iter().find(|l| !inside(l)) {
+            return Err(format!("Lean rejected line {l} of the proofs:\n{output}"));
+        }
+        if errors.is_empty() && output.contains("error") {
+            return Err(format!("Lean could not check the proofs:\n{output}"));
+        }
+        for (&i, at) in chunk.iter().zip(&lines) {
+            out.push((
+                i,
+                match at {
+                    Err(why) => Outcome::CannotState(why.clone()),
+                    Ok((start, end)) if errors.iter().any(|l| (start..=end).contains(&l)) => {
+                        Outcome::NotProved
+                    }
+                    Ok(_) => Outcome::Rechecked,
+                },
+            ));
+        }
+    }
+    Ok(out)
+}
+
+/// How to run Lean: `ENTIA_LEAN` when it is set, else the release
+/// `certify::LEAN_VERSION` through elan when elan is installed, else
+/// `lean`; it must be that release.
+#[cfg(feature = "prover")]
+fn lean_command() -> Result<Vec<String>, String> {
+    use entia_prove::certify::LEAN_VERSION;
+    let runs = |cmd: &[String]| {
+        std::process::Command::new(&cmd[0])
+            .args(&cmd[1..])
+            .arg("--version")
+            .output()
+            .ok()
+            .filter(|o| o.status.success())
+            .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+    };
+    let candidates: Vec<Vec<String>> = match std::env::var("ENTIA_LEAN") {
+        Ok(cmd) => vec![cmd.split_whitespace().map(String::from).collect()],
+        Err(_) => vec![
+            [
+                "elan",
+                "run",
+                &format!("leanprover/lean4:v{LEAN_VERSION}"),
+                "lean",
+            ]
+            .map(String::from)
+            .to_vec(),
+            vec!["lean".to_string()],
+        ],
+    };
+    let mut seen = Vec::new();
+    for cmd in candidates.into_iter().filter(|c| !c.is_empty()) {
+        if let Some(version) = runs(&cmd) {
+            if version.contains(&format!("version {LEAN_VERSION}")) {
+                return Ok(cmd);
+            }
+            seen.push(format!("`{}` is {}", cmd.join(" "), version.trim()));
+        }
+    }
+    Err(format!(
+        "--certify needs Lean {LEAN_VERSION}: install elan (https://github.com/leanprover/elan), \
+         or set ENTIA_LEAN to a `lean` of that release{}",
+        match seen.is_empty() {
+            true => String::new(),
+            false => format!(" ({})", seen.join("; ")),
+        }
+    ))
 }
 
 /// A tool built without the prover accepts only programs with nothing to
 /// prove.
 #[cfg(not(feature = "prover"))]
-fn prove(program: &entia_check::run::Program) -> Result<Vec<Diagnostic>, String> {
+struct Proved;
+
+#[cfg(not(feature = "prover"))]
+fn recheck(_: Vec<Proved>) -> Result<Vec<Diagnostic>, String> {
+    Err("--certify needs the prover, and this `entia` was built without it".into())
+}
+
+#[cfg(not(feature = "prover"))]
+fn prove(
+    program: &entia_check::run::Program,
+    _certify: bool,
+) -> Result<(Vec<Diagnostic>, Vec<Proved>), String> {
     if program.invariants.is_empty()
         && program
             .functions
             .iter()
             .all(|f| f.requires.is_empty() && f.refined.ensures.is_empty())
     {
-        return Ok(Vec::new());
+        return Ok((Vec::new(), Vec::new()));
     }
     Err(
         "this program has invariants in values or `requires` on functions, and this `entia` \

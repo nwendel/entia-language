@@ -21,6 +21,7 @@ use entia_diagnostics::{Code, Diagnostic, ExampleValue, Rule, Span};
 use std::collections::{BTreeMap, HashMap};
 use std::fmt::Write as _;
 
+pub mod certify;
 mod reach;
 mod sums;
 
@@ -2508,7 +2509,9 @@ impl Unit<'_> {
             None => int(syms, p),
             Some(q) => format!("(- {} {})", int(syms, q), int(syms, p)),
         };
+        let mut scripts = Vec::new();
         let proved = measures.iter().any(|m| {
+            scripts.clear();
             self.self_calls.iter().all(|call| {
                 let before = measure(m, params);
                 let obligation = Obligation {
@@ -2524,9 +2527,18 @@ impl Unit<'_> {
                     ),
                     approximate: true,
                 };
-                matches!(solve(&self.script(assumed, &obligation)), Answer::Proved(_))
+                let script = self.script(assumed, &obligation);
+                let proved = matches!(solve(&script), Answer::Proved(_));
+                scripts.push((call.site, script));
+                proved
             })
         });
+        if proved {
+            let what = format!("that {} always ends", function_text(name));
+            for (site, script) in &scripts {
+                certify::record(subject.path, subject.sites[*site], &what, None, script);
+            }
+        }
         if !proved {
             out.push(Diagnostic::new(
                 Code::MayNotEnd,
@@ -2899,6 +2911,7 @@ fn prove_subject(program: &Program, subject: &Subject<'_>, out: &mut Vec<Diagnos
         let span = subject.sites[obligation.site];
         match solve_sums(&script, &unit.sums) {
             Answer::Proved(used) => {
+                certify::record(subject.path, span, &what, Some(&rule), &script);
                 if fragile(used) {
                     out.push(fragile_warning(subject.path, span, used, rule));
                 }
@@ -3093,8 +3106,11 @@ fn prove_step(program: &Program, owner: &Owner<'_>, step: &ProofStep, out: &mut 
             of: owner.name.to_string(),
         };
         let what = format!("the invariant `{name}` of `{}`", owner.name);
-        match solve_sums(&unit.script(&assumed, &obligation), &unit.sums) {
+        let script = unit.script(&assumed, &obligation);
+        match solve_sums(&script, &unit.sums) {
             Answer::Proved(used) => {
+                let after = format!("{what}, after {of}");
+                certify::record(&step.path, step.site, &after, Some(&rule), &script);
                 if fragile(used) {
                     out.push(fragile_warning(&step.path, step.site, used, rule));
                 }
@@ -3340,8 +3356,11 @@ fn prove_entity_use(program: &Program, at: &EntityUse, out: &mut Vec<Diagnostic>
             of: at.constructor.clone(),
         };
         let what = format!("the rule `{}` of `{}`", rule.name, at.constructor);
-        match solve_sums(&unit.script(&assumed, &obligation), &unit.sums) {
+        let script = unit.script(&assumed, &obligation);
+        match solve_sums(&script, &unit.sums) {
             Answer::Proved(used) => {
+                let given = format!("{what}, for the arguments given");
+                certify::record(&at.path, at.site, &given, Some(&found), &script);
                 if fragile(used) {
                     out.push(fragile_warning(&at.path, at.site, used, found));
                 }
@@ -3369,6 +3388,13 @@ fn prove_entity_use(program: &Program, at: &EntityUse, out: &mut Vec<Diagnostic>
             ),
         }
     }
+}
+
+/// Proves every obligation of an accepted program, as [`prove`], and gives
+/// every obligation the solver proved, for Lean to re-check (SPEC.md
+/// §7.48).
+pub fn prove_certified(program: &Program) -> (Vec<Diagnostic>, Vec<certify::Proved>) {
+    certify::collect(|| prove(program))
 }
 
 /// Proves every obligation of an accepted program (SPEC.md §7.19.4). The

@@ -1,0 +1,11 @@
+function square(side: Int): Int {
+    requires {
+        long: side > 2
+    }
+
+    ensures {
+        large: result > 4
+    }
+
+    return side * side
+}

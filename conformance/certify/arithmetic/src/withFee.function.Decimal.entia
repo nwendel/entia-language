@@ -1,0 +1,11 @@
+function withFee(price: Decimal): Decimal {
+    requires {
+        notNegative: price >= 0.0
+    }
+
+    ensures {
+        atLeast: result >= price
+    }
+
+    return price * 1.25 + 0.50
+}

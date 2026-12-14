@@ -6,7 +6,7 @@
 #   scripts/check.sh            run every step, in order
 #   scripts/check.sh STEP...    run only the named steps
 #
-# Steps: format clippy test conformance lean reference
+# Steps: format clippy test conformance lean reference certify
 # CI runs these steps in three parallel jobs (.github/workflows/ci.yml).
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -81,12 +81,29 @@ step_reference() {
   target/debug/entia-conformance --impl "target/debug/entia --audit --model-checker $reference --executor $reference"
 }
 
+# Lean re-checks every proof of the solver (SPEC.md §7.48): the suite with
+# `--certify` must give every case its verdict and diagnostics, and every
+# example that is accepted stays accepted. Needs Lean 4.24.0 (elan, as the
+# `lean` step, or ENTIA_LEAN).
+step_certify() {
+  cargo build --workspace --quiet
+  echo "conformance: every case with --certify"
+  target/debug/entia-conformance --impl target/debug/entia --certify
+  local example
+  for example in examples/*/; do
+    if target/debug/entia check "$example" >/dev/null 2>&1; then
+      echo "certify: $example"
+      target/debug/entia check "$example" --certify
+    fi
+  done
+}
+
 if [ $# -gt 0 ]; then
   for step in "$@"; do
     case "$step" in
-      format | clippy | test | conformance | lean | reference) "step_$step" ;;
+      format | clippy | test | conformance | lean | reference | certify) "step_$step" ;;
       *)
-        echo "unknown step: $step (format clippy test conformance lean reference)" >&2
+        echo "unknown step: $step (format clippy test conformance lean reference certify)" >&2
         exit 2
         ;;
     esac
@@ -98,6 +115,7 @@ elif command -v lake >/dev/null 2>&1; then
   # With the reference built, one test run covers the differential tests too.
   step_reference
   step_conformance
+  step_certify
 else
   echo "lake not found: skipping the Lean build and the Lean conformance run (CI runs them)" >&2
   step_format

@@ -429,3 +429,17 @@ fn new_and_library_write_the_standard_library() {
     assert_eq!(entia(&["library", "update", "standard", path]).0, 0);
     assert_eq!(entia(&["check", path]).0, 0);
 }
+
+/// `--certify` without the Lean it needs stops with exit code 2 and says
+/// how to get it (SPEC.md §7.48.3).
+#[test]
+fn certify_says_when_lean_is_missing() {
+    let output = Command::new(env!("CARGO_BIN_EXE_entia"))
+        .args(["check", &example("money"), "--certify"])
+        .env("ENTIA_LEAN", "/nonexistent/lean")
+        .output()
+        .expect("runs");
+    assert_eq!(output.status.code(), Some(2));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("--certify needs Lean 4.24.0"), "{stderr}");
+}

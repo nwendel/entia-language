@@ -1,0 +1,11 @@
+function area(width: Int, height: Int): Int {
+    requires {
+        notNegative: width >= 0 and height >= 0
+    }
+
+    ensures {
+        notNegative: result >= 0
+    }
+
+    return width * height
+}

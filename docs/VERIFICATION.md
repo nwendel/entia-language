@@ -449,8 +449,9 @@ programs. This design keeps that division and closes the gap between them:
    generator is the one that runs.
 3. **Library facts and the induction rule are Lean theorems** (section 5).
 4. **What stays trusted** (stated openly, principle 6): Z3's "valid"
-   answer, the SMT-LIB encoding of the Lean formula type, and the Lean
-   kernel. Counterexamples are not trusted at all: they are re-run.
+   answer (not with `--certify`, point 6), the SMT-LIB encoding of the
+   Lean formula type, and the Lean kernel. Counterexamples are not trusted
+   at all: they are re-run.
 5. **Types and the prover split the work (2026-12-10, PLAN 0.6).** Type
    soundness is proved in `proofs/Entia/Core/Types.lean`
    (`type_soundness`): a well-typed function never gets stuck; it gives a
@@ -460,10 +461,14 @@ programs. This design keeps that division and closes the gap between them:
    of a `none`. So the theorem the VC work adds for functions is "a
    function whose VCs are valid never fails with `Unproved`", and with
    `type_soundness` that leaves only `Overflow` and `TooDeep`.
-6. **Later, to take Z3 out of the trusted base:** have cvc5 produce a proof
-   for each VC and check it in Lean (the Lean-SMT work does this
-   reconstruction). That would run in production builds only, where time
-   matters less. This is V5 and optional.
+6. **Z3 out of the trusted base (V5, built 2026-12-13, SPEC.md §7.48):**
+   with `--certify`, every formula Z3 proved is stated word for word as a
+   Lean theorem and Lean proves it itself (`grind`, with hints it proves in
+   the same file), the kernel checking each proof. Planned here was cvc5
+   producing proofs that Lean reconstructs (Lean-SMT); not done, since it
+   ships a second solver and needs Lean-SMT and Mathlib, and Lean
+   re-proving gives the same guarantee. A proof Lean does not find is
+   `E0314`, so `--certify` is for release builds.
 
 ## 8. Steps
 
@@ -552,8 +557,9 @@ conformance cases and Lean statements.
   aggregate's invariants assumed), cut down to the ones the proof uses,
   so adding them makes the program prove once its other invariants are
   proved too.
-- **V5 (optional) Proof certificates.** cvc5 proofs checked in Lean for
-  production builds, so the solver leaves the trusted base.
+- **V5 Proofs re-checked by Lean** (built 2026-12-13, SPEC.md §7.48):
+  `--certify` has Lean prove every formula the solver proved, so the
+  solver leaves the trusted base (section 7, point 6).
 
 ## 9. Decisions
 

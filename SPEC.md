@@ -2236,7 +2236,9 @@ parameters, the only kind that is run (§12.8), therefore only ever builds
 valid values. Trusted, not proved: the translation of obligations into
 solver formulas (`crates/entia_prove`), and the solver's answer that a
 formula has no counterexample (Z3, linked into the tool, with a fixed
-resource limit so that the answer is the same on every machine). The Lean
+resource limit so that the answer is the same on every machine); with
+`--certify`, Lean re-checks that answer and the solver is no longer
+trusted (§7.48). The Lean
 statement of this guarantee over `Entia.Run.eval` is an open obligation
 (PLAN.md X3).
 
@@ -5695,6 +5697,64 @@ be like the example, one more invariant should say why. `calls` is then
 absent. A run longer than five calls (a counter that breaks its bound
 after six) is one of these.
 
+7.48 **Proofs re-checked by Lean (V5, 2026-12-13).** Niklas, 2026-12-13:
+"lets do that too". Every proof of §7.19 and §7.43 to §7.46 is the
+solver's answer that a formula has no counterexample, and that answer is
+trusted (§7.19.4). With `--certify` it is not: Lean proves each formula
+again, and Lean's kernel checks the proof. A mistake in the solver can
+then not let a program through. Nothing a program says changes, and
+without `--certify` nothing changes either; it is meant for release
+builds, where the extra time matters less.
+
+7.48.1 **What `--certify` does.** `entia check --certify` and `entia build
+--certify` check the program as without it; when it has no errors, every
+obligation the solver proved is stated as a Lean theorem: for all values
+of the formula's constants and functions, its assertions together give
+`False`. Lean proves each with its own decision procedures (`grind`),
+helped by facts that it proves itself in the same file: each closed
+`exists` of the formula is given a name, each product of two terms its
+signs, and an `exists` over a few whole numbers written in the formula
+its cases. A theorem Lean does not prove within its budget (400,000
+heartbeats, the same on every machine) is `E0314 not-rechecked` at the
+place of the obligation, with the rule it is about; so is a formula that
+cannot be stated (it uses something §7.48.2 does not read). Either makes
+the program rejected:
+
+```
+error[E0314] the solver proved the invariant `light` of `Crate`, after `Crate.removeBox`, but Lean could not re-check that proof within its budget
+```
+
+The fix is a simpler invariant or `requires`, as for `E0311`. What is
+not a proof is not re-checked: examples (`E0310`) are re-run instead
+(§7.19.4), and the runs and helper invariants of §7.47 are only shown.
+
+7.48.2 **How a formula reads in Lean.** Word for word: an `Int` is an
+`Int`; a `Bool` is a proposition; a `Real` (a `Decimal`) is a `Rat`, a
+fraction, since every `Decimal` a program has is one, and a decimal
+literal is the fraction it writes (`12.50` is `25 / 2`); a function of
+the formula is a function of the theorem. `+`, `-`, `*`, comparisons,
+`and`, `or`, `not`, `=>`, `ite`, `=`, `distinct`, `forall` and `exists`
+are Lean's. `div` and `mod` are Lean's `/` and `%` on `Int` (both
+Euclidean, as SMT-LIB's), except by 0, where SMT-LIB leaves them open: by
+0 they are functions of the theorem of their own.
+
+7.48.3 **Which Lean.** The theorems are written for Lean 4.24.0, the
+release `proofs/lean-toolchain` pins. The tool runs `ENTIA_LEAN` when it
+is set (a command, such as a path to `lean`); otherwise that release
+through elan (`elan run leanprover/lean4:v4.24.0 lean`, which installs it
+the first time); otherwise `lean`. It must be that release. Without one
+the command stops with exit code 2 and says how to get it. The theorems
+go to Lean on standard input, one file per processor, in parallel.
+
+7.48.4 **What stays trusted.** With `--certify`: the translation of the
+program into formulas (§7.19.4, `crates/entia_prove`), the reading of a
+formula as a Lean theorem (§7.48.2, `statement` in
+`crates/entia_prove/src/certify.rs`, with a test), and Lean's kernel. The
+solver is no longer trusted. **[Lean: the theorems are Lean; no theorem
+about them is needed. The conformance runs check that every proof the
+suite's accepted programs have is re-checked (`scripts/check.sh
+certify`).]**
+
 ## 8. Formatting
 
 8.1 `entia format [<path>...]` rewrites each `.entia` file (directories are
@@ -6042,6 +6102,7 @@ usage or I/O errors.
 | E0310 | rule-broken | 7.19.3 | X3 |
 | E0311 | cannot-prove | 7.19.3 | X3 |
 | E0312 | may-not-end | 7.19.6 | X4 |
+| E0314 | not-rechecked | 7.48.1 | V5 |
 | W0301 | unreachable-state | 7.9 | E2 |
 | W0302 | dead-action | 7.9 | E2 (transitions until E3) |
 | W0303 | unused-private-action | 7.13.5 | E4 |

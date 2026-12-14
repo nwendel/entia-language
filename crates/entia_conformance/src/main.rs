@@ -9,13 +9,13 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
-const USAGE: &str = "usage: entia-conformance --impl \"<command> [args]\" [--through <milestone>] [--verbose] [<cases-dir>]";
-const MILESTONES: [&str; 62] = [
+const USAGE: &str = "usage: entia-conformance --impl \"<command> [args]\" [--through <milestone>] [--certify] [--verbose] [<cases-dir>]";
+const MILESTONES: [&str; 63] = [
     "E0", "E1", "E2", "E3", "E4", "E5", "W1", "E6", "X1", "X2", "X3", "X4", "X5", "X6", "X7", "X8",
     "X10", "X12", "X13", "X14", "D1", "X15", "X16", "X17", "U1", "U2", "S1", "C1", "U3", "A1",
     "S2", "X18", "K1", "I1", "I2", "I3", "I4", "I5", "I6", "I8", "A2", "I9", "R1", "E7", "P1",
     "L1", "L1b", "L2", "Q1", "Q2", "L3", "N1", "L4", "Y1", "F2", "V1", "D2", "V1b", "V2a", "V2b",
-    "V3", "V4",
+    "V3", "V4", "V5",
 ];
 
 #[derive(Deserialize)]
@@ -29,6 +29,9 @@ struct Case {
     /// Commands to run and the result each must print (SPEC.md §12.4).
     #[serde(default)]
     run: Vec<Run>,
+    /// The case is checked with `--certify` (SPEC.md §7.48).
+    #[serde(default)]
+    certify: bool,
 }
 
 #[derive(Deserialize)]
@@ -130,6 +133,9 @@ struct Options {
     implementation: Vec<String>,
     through: Option<String>,
     verbose: bool,
+    /// Every case is checked with `--certify`: what Lean re-checks must not
+    /// change a verdict (SPEC.md §7.48).
+    certify: bool,
     cases: PathBuf,
 }
 
@@ -155,6 +161,7 @@ fn parse_args() -> Result<Options, String> {
     let mut implementation = None;
     let mut through = None;
     let mut verbose = false;
+    let mut certify = false;
     let mut cases = None;
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
@@ -170,6 +177,7 @@ fn parse_args() -> Result<Options, String> {
             }
             "--through" => through = Some(args.next().ok_or(USAGE)?),
             "--verbose" => verbose = true,
+            "--certify" => certify = true,
             _ if cases.is_none() => cases = Some(PathBuf::from(arg)),
             _ => return Err(USAGE.to_string()),
         }
@@ -182,6 +190,7 @@ fn parse_args() -> Result<Options, String> {
         implementation,
         through,
         verbose,
+        certify,
         cases: cases.unwrap_or_else(|| PathBuf::from("conformance")),
     })
 }
@@ -354,6 +363,7 @@ fn run_case(options: &Options, dir: &Path, case: &Case) -> Result<Result<(), Str
         .arg("check")
         .arg(&program.dir)
         .args(["--format", "json"])
+        .args((case.certify || options.certify).then_some("--certify"))
         .output()
         .map_err(|e| format!("cannot run implementation: {e}"))?;
     let report: Value = match serde_json::from_slice(&output.stdout) {

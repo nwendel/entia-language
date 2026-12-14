@@ -683,6 +683,12 @@ function add(a: Money, b: Money): Money {
   `value` pairs.
 - `E0311` means it could not be proved. State the missing fact in a
   `requires` or as an invariant of a value the code reads.
+- For a release, check with `entia check --certify` (or `entia build
+  --certify`): Lean then proves every proof of the solver again (SPEC.md
+  §7.48; needs Lean 4.24.0 through elan or `ENTIA_LEAN`). `E0314` means
+  Lean did not find a proof the solver found, usually arithmetic that
+  multiplies unknowns; make the rule simpler or state the step as a
+  `requires` / invariant, as for `E0311`.
 - A function can promise something about its result in an `ensures {
   name: expression }` block, right after `requires` (SPEC.md §7.43);
   `result` is the result there. It is proved once against the body

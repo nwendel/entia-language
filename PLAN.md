@@ -930,8 +930,22 @@ yet; one milestone each:
       invariants of other forms (over lists, sums, options, fields the
       invariant does not read), runs that give entities inside lists or
       values (not shown: nothing says a constructor made them).
-- [ ] V5 (optional) cvc5 proof certificates checked in Lean for production
-      builds, so Z3 leaves the trusted base.
+- [x] V5 Proofs re-checked by Lean (SPEC.md §7.48, 2026-12-13): with
+      `entia check --certify` / `entia build --certify` every obligation
+      Z3 proved is stated word for word as a Lean theorem (its formula has
+      no model) and proved by Lean's own procedures (`grind`, tried in
+      several ways, each with a fixed budget), with hints Lean proves itself
+      (names for existentials, signs of products, witnesses and their
+      neighbours, fractions, `div`/`mod`); the kernel checks every proof, so
+      Z3 leaves the trusted base. What Lean does not re-check is `E0314`.
+      Every proof of the suite's accepted cases and examples re-checks
+      (`scripts/check.sh certify`, a CI step). Route changed from the plan:
+      not cvc5 certificates reconstructed in Lean (that needs cvc5 shipped
+      and Lean-SMT with Mathlib), but Lean re-proving each formula, which
+      gives the same guarantee. Left: products Lean's arithmetic does not
+      reach (`side * side > 4` from `side > 2`, case `certify/not-rechecked`);
+      no cache of re-checked proofs; the reading of a formula in Lean stays
+      trusted, as the translation into formulas does.
 
 After E7 (2026-12-12, order Niklas suggested): collections,
 uniqueness, then shared state together with effect implementations.

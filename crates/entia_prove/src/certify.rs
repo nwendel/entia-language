@@ -1,0 +1,980 @@
+//! Proofs re-checked by Lean (SPEC.md §7.48, V5).
+//!
+//! Every obligation the solver proved is a script that it found to have no
+//! model. With `--certify` the dev tool states each such script again as a
+//! Lean theorem (`False` from the script's assertions, for all values of
+//! its constants and functions) and has Lean prove it. Lean's kernel checks
+//! the proof, so a wrong answer of the solver cannot let a program through.
+//!
+//! The statement is a word-for-word reading of the script (this module's
+//! [`statement`], which stays trusted, as the scripts themselves are). The
+//! proof is not trusted at all: it may name existentials, add instances and
+//! use lemmas proved in the same file, because Lean checks all of it.
+//!
+//! What a script may use is what the prover writes: `Int`, `Bool` and
+//! `Real` constants, functions from `Int`, `+ - *`, `div` and `mod`,
+//! comparisons, `and or not => ite = distinct`, `forall`/`exists` and `!`
+//! annotations. Anything else cannot be stated, and the obligation is then
+//! not re-checked (`E0314`).
+
+use entia_diagnostics::{Code, Diagnostic, Rule, Span};
+use std::cell::RefCell;
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
+
+/// The Lean release the theorems are written for; `proofs/lean-toolchain`
+/// pins the same one (a test checks that).
+pub const LEAN_VERSION: &str = "4.24.0";
+
+/// The budget of one proof, in Lean's heartbeats (thousands): like the
+/// solver's resource limit, the same on every machine.
+pub const HEARTBEATS: u32 = 400_000;
+
+/// One obligation the solver proved, and where it was asked.
+#[derive(Debug, Clone)]
+pub struct Proved {
+    pub path: String,
+    pub span: Span,
+    /// What was proved, as the diagnostics of the prover say it (`the
+    /// invariant `positive` of `Money``).
+    pub what: String,
+    pub rule: Option<Rule>,
+    /// The solver's script: its assertions have no model.
+    pub script: String,
+}
+
+thread_local! {
+    /// The obligations proved since [`collect`] began, when it has.
+    static PROVED: RefCell<Option<Vec<Proved>>> = const { RefCell::new(None) };
+}
+
+/// Notes an obligation the solver proved, when they are being collected.
+pub(crate) fn record(path: &str, span: Span, what: &str, rule: Option<&Rule>, script: &str) {
+    PROVED.with(|p| {
+        if let Some(list) = p.borrow_mut().as_mut() {
+            list.push(Proved {
+                path: path.to_string(),
+                span,
+                what: what.to_string(),
+                rule: rule.cloned(),
+                script: script.to_string(),
+            });
+        }
+    });
+}
+
+/// Runs `prove` and gives what it says with every obligation it proved.
+pub fn collect<T>(prove: impl FnOnce() -> T) -> (T, Vec<Proved>) {
+    PROVED.with(|p| *p.borrow_mut() = Some(Vec::new()));
+    let out = prove();
+    let proved = PROVED.with(|p| p.borrow_mut().take().unwrap_or_default());
+    (out, proved)
+}
+
+// ---- reading a script ----------------------------------------------------
+
+#[derive(Debug, Clone, PartialEq)]
+enum S {
+    Atom(String),
+    List(Vec<S>),
+}
+
+fn parse(text: &str) -> Result<Vec<S>, String> {
+    let mut stack: Vec<Vec<S>> = vec![Vec::new()];
+    let mut chars = text.chars().peekable();
+    while let Some(&c) = chars.peek() {
+        match c {
+            ';' => {
+                while chars.peek().is_some_and(|&c| c != '\n') {
+                    chars.next();
+                }
+            }
+            '(' => {
+                chars.next();
+                stack.push(Vec::new());
+            }
+            ')' => {
+                chars.next();
+                let list = stack.pop().ok_or("unbalanced `)`")?;
+                stack
+                    .last_mut()
+                    .ok_or("unbalanced `)`")?
+                    .push(S::List(list));
+            }
+            '|' => {
+                chars.next();
+                let mut atom = String::from("|");
+                loop {
+                    match chars.next() {
+                        Some('|') => break,
+                        Some(c) => atom.push(c),
+                        None => return Err("unclosed `|`".into()),
+                    }
+                }
+                atom.push('|');
+                stack.last_mut().expect("stack").push(S::Atom(atom));
+            }
+            c if c.is_whitespace() => {
+                chars.next();
+            }
+            _ => {
+                let mut atom = String::new();
+                while let Some(&c) = chars.peek() {
+                    if c.is_whitespace() || c == '(' || c == ')' || c == ';' {
+                        break;
+                    }
+                    atom.push(c);
+                    chars.next();
+                }
+                stack.last_mut().expect("stack").push(S::Atom(atom));
+            }
+        }
+    }
+    match stack.len() {
+        1 => Ok(stack.pop().expect("one")),
+        _ => Err("unbalanced `(`".into()),
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Sort {
+    Int,
+    Bool,
+    Real,
+}
+
+impl Sort {
+    fn read(s: &S) -> Result<Sort, String> {
+        match s {
+            S::Atom(a) if a == "Int" => Ok(Sort::Int),
+            S::Atom(a) if a == "Bool" => Ok(Sort::Bool),
+            S::Atom(a) if a == "Real" => Ok(Sort::Real),
+            other => Err(format!("the sort {other:?}")),
+        }
+    }
+
+    /// `Real` is read as `Rat`: every `Decimal` a program has is a
+    /// fraction, so what holds for every fraction is what is needed.
+    fn lean(self) -> &'static str {
+        match self {
+            Sort::Int => "Int",
+            Sort::Bool => "Prop",
+            Sort::Real => "Rat",
+        }
+    }
+}
+
+/// A Lean name for a symbol of the script.
+fn name(symbol: &str) -> Result<String, String> {
+    let bare = symbol
+        .strip_prefix('|')
+        .and_then(|s| s.strip_suffix('|'))
+        .unwrap_or(symbol);
+    if bare.contains('«') || bare.contains('»') || bare.is_empty() {
+        return Err(format!("the name {symbol}"));
+    }
+    Ok(format!("«{bare}»"))
+}
+
+fn integer(a: &str) -> Option<&str> {
+    (!a.is_empty() && a.bytes().all(|b| b.is_ascii_digit())).then_some(a)
+}
+
+/// A decimal literal (`12.50`) as a fraction in lowest terms.
+fn decimal(a: &str) -> Option<(u128, u128)> {
+    let (whole, part) = a.split_once('.')?;
+    if integer(whole).is_none() || integer(part).is_none() {
+        return None;
+    }
+    let mut num: u128 = format!("{whole}{part}").parse().ok()?;
+    let mut den: u128 = 10u128.checked_pow(part.len() as u32)?;
+    let (mut x, mut y) = (num, den);
+    while y != 0 {
+        (x, y) = (y, x % y);
+    }
+    if x > 1 {
+        num /= x;
+        den /= x;
+    }
+    Some((num, den))
+}
+
+/// A bound variable: its name in the script, its sort, and what it stands
+/// for when an instance is written (`None`: itself).
+#[derive(Clone)]
+struct Bound {
+    symbol: String,
+    sort: Sort,
+    value: Option<String>,
+}
+
+#[derive(Default)]
+struct Reader {
+    symbols: BTreeMap<String, (Vec<Sort>, Sort)>,
+    /// Closed existentials named in the proof: (the existential with its
+    /// bound names normalized, the Lean name, the existential).
+    named: Vec<(S, String, S)>,
+    /// Name them: false while the statement is written.
+    naming: bool,
+    /// Products of two terms outside any quantifier, for their signs.
+    products: BTreeSet<(String, String, Sort)>,
+    /// Products of a term and a fraction `n / d` outside any quantifier:
+    /// (the term, `d`).
+    fractions: BTreeSet<(String, u128)>,
+    /// `div` and `mod` by a term that is not a number, outside any
+    /// quantifier: (dividend, divisor).
+    divisions: BTreeSet<(String, String)>,
+}
+
+impl Reader {
+    fn lookup<'a>(&'a self, symbol: &str, env: &'a [Bound]) -> Option<(&'a [Sort], Sort)> {
+        if let Some(b) = env.iter().rev().find(|b| b.symbol == symbol) {
+            return Some((&[], b.sort));
+        }
+        self.symbols.get(symbol).map(|(a, r)| (a.as_slice(), *r))
+    }
+
+    fn sort(&self, e: &S, env: &[Bound]) -> Result<Sort, String> {
+        match e {
+            S::Atom(a) if a == "true" || a == "false" => Ok(Sort::Bool),
+            S::Atom(a) if integer(a).is_some() => Ok(Sort::Int),
+            S::Atom(a) if decimal(a).is_some() => Ok(Sort::Real),
+            S::Atom(a) => self
+                .lookup(a, env)
+                .map(|(_, r)| r)
+                .ok_or_else(|| format!("the symbol {a}")),
+            S::List(items) => {
+                let Some(S::Atom(head)) = items.first() else {
+                    return Err("an application without a name".into());
+                };
+                match head.as_str() {
+                    "and" | "or" | "not" | "=>" | "<" | "<=" | ">" | ">=" | "=" | "distinct"
+                    | "forall" | "exists" => Ok(Sort::Bool),
+                    "div" | "mod" => Ok(Sort::Int),
+                    "+" | "-" | "*" => self.sort(items.get(1).ok_or("an empty sum")?, env),
+                    "ite" => self.sort(items.get(2).ok_or("a short `ite`")?, env),
+                    "!" => self.sort(items.get(1).ok_or("an empty `!`")?, env),
+                    _ => self
+                        .lookup(head, env)
+                        .map(|(_, r)| r)
+                        .ok_or_else(|| format!("the function {head}")),
+                }
+            }
+        }
+    }
+
+    fn term(&mut self, e: &S, env: &mut Vec<Bound>) -> Result<String, String> {
+        let items = match e {
+            S::Atom(a) if a == "true" => return Ok("True".into()),
+            S::Atom(a) if a == "false" => return Ok("False".into()),
+            S::Atom(a) if integer(a).is_some() => return Ok(format!("({a} : Int)")),
+            S::Atom(a) => {
+                if let Some((num, den)) = decimal(a) {
+                    return Ok(match den {
+                        1 => format!("({num} : Rat)"),
+                        _ => format!("(({num} : Rat) / {den})"),
+                    });
+                }
+                if let Some(b) = env.iter().rev().find(|b| &b.symbol == a) {
+                    return match &b.value {
+                        Some(v) => Ok(v.clone()),
+                        None => name(a),
+                    };
+                }
+                if self.symbols.contains_key(a) {
+                    return name(a);
+                }
+                return Err(format!("the symbol {a}"));
+            }
+            S::List(items) => items,
+        };
+        let Some(S::Atom(head)) = items.first() else {
+            return Err("an application without a name".into());
+        };
+        let args = &items[1..];
+        let joined = |r: &mut Reader, env: &mut Vec<Bound>, op: &str| -> Result<String, String> {
+            let parts = args
+                .iter()
+                .map(|a| r.term(a, env))
+                .collect::<Result<Vec<_>, _>>()?;
+            Ok(format!("({})", parts.join(op)))
+        };
+        match head.as_str() {
+            "!" => self.term(args.first().ok_or("an empty `!`")?, env),
+            "forall" | "exists" => {
+                let [S::List(vars), body] = args else {
+                    return Err(format!("a `{head}` of another form"));
+                };
+                if head == "exists" && self.naming && env.iter().all(|b| b.value.is_some()) {
+                    let key = normalized(e);
+                    if let Some((_, n, _)) = self.named.iter().find(|(k, _, _)| *k == key) {
+                        return Ok(n.clone());
+                    }
+                    let n = format!("«∃{}»", self.named.len());
+                    self.named.push((key, n.clone(), e.clone()));
+                    return Ok(n);
+                }
+                let mut binders = Vec::new();
+                let depth = env.len();
+                for v in vars {
+                    let S::List(pair) = v else {
+                        return Err("a bound variable of another form".into());
+                    };
+                    let [S::Atom(symbol), sort] = pair.as_slice() else {
+                        return Err("a bound variable of another form".into());
+                    };
+                    let sort = Sort::read(sort)?;
+                    binders.push(format!("({} : {})", name(symbol)?, sort.lean()));
+                    env.push(Bound {
+                        symbol: symbol.clone(),
+                        sort,
+                        value: None,
+                    });
+                }
+                let body = self.term(body, env);
+                env.truncate(depth);
+                let q = if head == "forall" { "∀" } else { "∃" };
+                Ok(format!("({q} {}, {})", binders.join(" "), body?))
+            }
+            "and" if args.is_empty() => Ok("True".into()),
+            "or" if args.is_empty() => Ok("False".into()),
+            "and" => joined(self, env, " ∧ "),
+            "or" => joined(self, env, " ∨ "),
+            "not" => Ok(format!("(¬ {})", self.term(one(args)?, env)?)),
+            "=>" => {
+                let (last, before) = args.split_last().ok_or("an empty `=>`")?;
+                let mut out = self.term(last, env)?;
+                for a in before.iter().rev() {
+                    out = format!("({} → {out})", self.term(a, env)?);
+                }
+                Ok(out)
+            }
+            "ite" => {
+                let [c, a, b] = args else {
+                    return Err("a short `ite`".into());
+                };
+                Ok(format!(
+                    "(if {} then {} else {})",
+                    self.term(c, env)?,
+                    self.term(a, env)?,
+                    self.term(b, env)?
+                ))
+            }
+            "<" | "<=" | ">" | ">=" => {
+                let op = match head.as_str() {
+                    "<" => "<",
+                    "<=" => "≤",
+                    ">" => ">",
+                    _ => "≥",
+                };
+                let parts = args
+                    .iter()
+                    .map(|a| self.term(a, env))
+                    .collect::<Result<Vec<_>, _>>()?;
+                pairs(&parts, op)
+            }
+            "=" | "distinct" => {
+                let first = args.first().ok_or("an empty `=`")?;
+                let boolean = self.sort(first, env)? == Sort::Bool;
+                let parts = args
+                    .iter()
+                    .map(|a| self.term(a, env))
+                    .collect::<Result<Vec<_>, _>>()?;
+                if head == "=" {
+                    return pairs(&parts, if boolean { "↔" } else { "=" });
+                }
+                let mut out = Vec::new();
+                for (i, a) in parts.iter().enumerate() {
+                    for b in &parts[i + 1..] {
+                        out.push(match boolean {
+                            true => format!("(¬ ({a} ↔ {b}))"),
+                            false => format!("({a} ≠ {b})"),
+                        });
+                    }
+                }
+                Ok(format!("({})", out.join(" ∧ ")))
+            }
+            "-" if args.len() == 1 => Ok(format!("(-{})", self.term(&args[0], env)?)),
+            "+" | "-" => joined(self, env, &format!(" {head} ")),
+            "*" => {
+                let sort = self.sort(e, env)?;
+                let parts = args
+                    .iter()
+                    .map(|a| self.term(a, env))
+                    .collect::<Result<Vec<_>, _>>()?;
+                let unbound = env.iter().all(|b| b.value.is_some());
+                let factors: Vec<&String> = args
+                    .iter()
+                    .zip(&parts)
+                    .filter(|(a, _)| !is_number(a))
+                    .map(|(_, p)| p)
+                    .collect();
+                // A factor that is an `ite` is split on instead.
+                let atoms = args.iter().all(|a| is_number(a) || !is_ite(a));
+                if self.naming && unbound && atoms && factors.len() == 2 {
+                    self.products
+                        .insert((factors[0].clone(), factors[1].clone(), sort));
+                }
+                // `x * (n / d)`: Lean's arithmetic reads `x * d⁻¹` as a
+                // term of its own, so it is told that `d` of it is `x`.
+                if self.naming && unbound && args.len() == 2 {
+                    for (k, a) in args.iter().enumerate() {
+                        if let S::Atom(a) = a
+                            && let Some((_, den)) = decimal(a).filter(|(_, d)| *d > 1)
+                        {
+                            self.fractions.insert((parts[1 - k].clone(), den));
+                        }
+                    }
+                }
+                Ok(format!("({})", parts.join(" * ")))
+            }
+            "div" | "mod" => {
+                let [a, b] = args else {
+                    return Err(format!("a `{head}` of another form"));
+                };
+                let op = if head == "div" { "/" } else { "%" };
+                let x = self.term(a, env)?;
+                let y = self.term(b, env)?;
+                match b {
+                    // SMT-LIB's `div` and `mod` are Lean's `/` and `%` on
+                    // `Int` (both Euclidean) for every divisor but 0.
+                    S::Atom(n) if integer(n).is_some_and(|n| n.bytes().any(|b| b != b'0')) => {
+                        Ok(format!("({x} {op} {y})"))
+                    }
+                    // By 0 they are functions of their own.
+                    _ => {
+                        if self.naming && env.iter().all(|b| b.value.is_some()) {
+                            self.divisions.insert((x.clone(), y.clone()));
+                        }
+                        Ok(format!(
+                            "(if {y} = 0 then «{head} by zero» {x} else {x} {op} {y})"
+                        ))
+                    }
+                }
+            }
+            _ => {
+                let (arity, _) = self
+                    .lookup(head, env)
+                    .ok_or_else(|| format!("the function {head}"))?;
+                if arity.len() != args.len() {
+                    return Err(format!("{head} with {} arguments", args.len()));
+                }
+                let f = name(head)?;
+                let parts = args
+                    .iter()
+                    .map(|a| self.term(a, env))
+                    .collect::<Result<Vec<_>, _>>()?;
+                Ok(format!("({f} {})", parts.join(" ")))
+            }
+        }
+    }
+}
+
+fn one(args: &[S]) -> Result<&S, String> {
+    match args {
+        [a] => Ok(a),
+        _ => Err("one argument expected".into()),
+    }
+}
+
+fn is_number(e: &S) -> bool {
+    match e {
+        S::Atom(a) => integer(a).is_some() || decimal(a).is_some(),
+        S::List(items) => {
+            matches!(items.as_slice(), [S::Atom(m), x] if m == "-" && is_number(x))
+        }
+    }
+}
+
+fn is_ite(e: &S) -> bool {
+    matches!(e, S::List(items) if matches!(items.first(), Some(S::Atom(h)) if h == "ite"))
+}
+
+fn pairs(parts: &[String], op: &str) -> Result<String, String> {
+    if parts.len() < 2 {
+        return Err(format!("`{op}` with one argument"));
+    }
+    let out: Vec<String> = parts
+        .windows(2)
+        .map(|w| format!("({} {op} {})", w[0], w[1]))
+        .collect();
+    Ok(match out.len() {
+        1 => out.into_iter().next().expect("one"),
+        _ => format!("({})", out.join(" ∧ ")),
+    })
+}
+
+/// An expression with its bound names replaced by their depth, so that
+/// two existentials that differ only in those names are one.
+fn normalized(e: &S) -> S {
+    fn go(e: &S, names: &mut Vec<(String, String)>) -> S {
+        match e {
+            S::Atom(a) => S::Atom(
+                names
+                    .iter()
+                    .rev()
+                    .find(|(n, _)| n == a)
+                    .map_or_else(|| a.clone(), |(_, k)| k.clone()),
+            ),
+            S::List(items) => match items.as_slice() {
+                [S::Atom(q), S::List(vars), body] if q == "forall" || q == "exists" => {
+                    let depth = names.len();
+                    let mut new_vars = Vec::new();
+                    for v in vars {
+                        if let S::List(pair) = v
+                            && let [S::Atom(n), sort] = pair.as_slice()
+                        {
+                            let k = format!("#{}", names.len());
+                            names.push((n.clone(), k.clone()));
+                            new_vars.push(S::List(vec![S::Atom(k), sort.clone()]));
+                        }
+                    }
+                    let body = go(body, names);
+                    names.truncate(depth);
+                    S::List(vec![S::Atom(q.clone()), S::List(new_vars), body])
+                }
+                _ => S::List(items.iter().map(|i| go(i, names)).collect()),
+            },
+        }
+    }
+    go(e, &mut Vec::new())
+}
+
+/// A script read as Lean: its binders (name, type), in order, and its
+/// assertions.
+struct Rendered {
+    binders: Vec<(String, String)>,
+    hypotheses: Vec<String>,
+}
+
+fn render(reader: &mut Reader, script: &str) -> Result<Rendered, String> {
+    let mut binders = Vec::new();
+    let mut asserted = Vec::new();
+    for command in parse(script)? {
+        let S::List(items) = &command else {
+            return Err(format!("the command {command:?}"));
+        };
+        let Some(S::Atom(head)) = items.first() else {
+            return Err("an empty command".into());
+        };
+        match (head.as_str(), &items[1..]) {
+            ("declare-const", [S::Atom(n), sort]) => {
+                let sort = Sort::read(sort)?;
+                reader.symbols.insert(n.clone(), (Vec::new(), sort));
+                binders.push((name(n)?, sort.lean().to_string()));
+            }
+            ("declare-fun", [S::Atom(n), S::List(args), sort]) => {
+                let args = args.iter().map(Sort::read).collect::<Result<Vec<_>, _>>()?;
+                let sort = Sort::read(sort)?;
+                let ty: Vec<&str> = args.iter().map(|s| s.lean()).chain([sort.lean()]).collect();
+                reader.symbols.insert(n.clone(), (args, sort));
+                binders.push((name(n)?, ty.join(" → ")));
+            }
+            ("assert", [e]) => asserted.push(e.clone()),
+            ("check-sat" | "set-option" | "set-logic" | "set-info", _) => {}
+            _ => return Err(format!("the command `{head}`")),
+        }
+    }
+    let hypotheses = asserted
+        .iter()
+        .map(|h| reader.term(h, &mut Vec::new()))
+        .collect::<Result<Vec<_>, _>>()?;
+    // `div` and `mod` by 0 are functions of their own (SMT-LIB leaves
+    // them open).
+    for zero in ["div by zero", "mod by zero"] {
+        let n = format!("«{zero}»");
+        if hypotheses.iter().any(|h| h.contains(&n)) {
+            binders.push((n, "Int → Int".into()));
+        }
+    }
+    Ok(Rendered {
+        binders,
+        hypotheses,
+    })
+}
+
+/// The Lean theorem that says the script has no model: `name_` takes every
+/// constant and function of the script and its assertions, and gives
+/// `False`. This is the trusted reading of the script.
+pub fn statement(name_: &str, script: &str) -> Result<String, String> {
+    let r = render(&mut Reader::default(), script)?;
+    let mut out = format!("theorem {name_}");
+    for (n, ty) in &r.binders {
+        let _ = write!(out, " ({n} : {ty})");
+    }
+    for (i, h) in r.hypotheses.iter().enumerate() {
+        let _ = write!(out, "\n    (h{i} : {h})");
+    }
+    out.push_str(" :\n    False");
+    Ok(out)
+}
+
+/// The theorem for one script, with its proof: a helper theorem in which
+/// every closed existential is a name of its own (with its definition),
+/// every product of two terms has its signs and an existential over a few
+/// numbers its instances, proved by `grind`; the theorem itself is the
+/// helper with each name given its existential.
+pub fn theorem(index: usize, script: &str, tactic: &str) -> Result<String, String> {
+    let main = statement(&format!("obligation{index}"), script)?;
+    let mut reader = Reader {
+        naming: true,
+        ..Reader::default()
+    };
+    let r = render(&mut reader, script)?;
+    let mut plain = Reader {
+        symbols: reader.symbols.clone(),
+        ..Reader::default()
+    };
+    let mut helper = format!("theorem obligation{index}Named");
+    for (n, ty) in &r.binders {
+        let _ = write!(helper, " ({n} : {ty})");
+    }
+    let mut bodies = Vec::new();
+    for (_, n, e) in &reader.named {
+        let _ = write!(helper, " ({n} : Prop)");
+        bodies.push(plain.term(e, &mut Vec::new())?);
+    }
+    for (i, ((_, n, _), body)) in reader.named.iter().zip(&bodies).enumerate() {
+        let _ = write!(helper, "\n    (e{i} : {n} = {body})");
+    }
+    for (i, h) in r.hypotheses.iter().enumerate() {
+        let _ = write!(helper, "\n    (h{i} : {h})");
+    }
+    helper.push_str(" :\n    False := by\n");
+    for (a, b, sort) in &reader.products {
+        let lemma = match sort {
+            Sort::Real => "entiaRatSigns",
+            _ => "entiaIntSigns",
+        };
+        let _ = writeln!(helper, "  have := {lemma} {a} {b}");
+    }
+    for (x, d) in &reader.fractions {
+        let _ = writeln!(helper, "  have := entiaRatScale {x} {d} (by decide)");
+    }
+    for (x, y) in &reader.divisions {
+        let _ = writeln!(helper, "  have := entiaDivMod {x} {y}");
+    }
+    for (i, (_, n, e)) in reader.named.iter().enumerate() {
+        for (value, body) in instances(&mut plain, e)? {
+            let _ = writeln!(
+                helper,
+                "  have : {body} → {n} := fun h => by rw [e{i}]; exact ⟨{value}, h⟩"
+            );
+        }
+    }
+    // `{subst}`: the names given back their existentials.
+    let subst: String = (0..reader.named.len())
+        .map(|i| format!("subst e{i}\n  "))
+        .collect();
+    let witnesses = if tactic.contains("{witnesses}") {
+        witnesses(&mut plain, &reader.named)?
+    } else {
+        String::new()
+    };
+    let _ = writeln!(
+        helper,
+        "  {}",
+        tactic
+            .replace("{subst}", &subst)
+            .replace("{witnesses}", &witnesses)
+    );
+    let mut proof = format!("obligation{index}Named");
+    for (n, _) in &r.binders {
+        let _ = write!(proof, " {n}");
+    }
+    for body in &bodies {
+        let _ = write!(proof, " {body}");
+    }
+    for _ in &bodies {
+        proof.push_str(" rfl");
+    }
+    for i in 0..r.hypotheses.len() {
+        let _ = write!(proof, " h{i}");
+    }
+    Ok(format!("{helper}\n{main} :=\n  {proof}\n"))
+}
+
+/// For each named existential over one `Int`: when it holds, its witness
+/// `xI` is taken, and every other named existential is given its body at
+/// `xI`, `xI + 1` and `xI - 1` (an item and its neighbours, as when a list
+/// loses or gains one).
+fn witnesses(plain: &mut Reader, named: &[(S, String, S)]) -> Result<String, String> {
+    let mut out = String::new();
+    let single = |e: &S| -> Option<(String, Sort)> {
+        let S::List(items) = e else { return None };
+        let [_, S::List(vars), _] = items.as_slice() else {
+            return None;
+        };
+        let [S::List(pair)] = vars.as_slice() else {
+            return None;
+        };
+        let [S::Atom(x), sort] = pair.as_slice() else {
+            return None;
+        };
+        let sort = Sort::read(sort).ok()?;
+        (sort == Sort::Int).then(|| (x.clone(), sort))
+    };
+    for (i, (_, n, e)) in named.iter().enumerate() {
+        if single(e).is_none() {
+            continue;
+        }
+        let _ = write!(
+            out,
+            "all_goals by_cases w{i} : {n}\n  \
+             all_goals try (rw [e{i}] at w{i}; obtain ⟨x{i}, hx{i}⟩ := w{i})\n  "
+        );
+        for (j, (_, m, f)) in named.iter().enumerate() {
+            let Some((y, sort)) = single(f).filter(|_| j != i) else {
+                continue;
+            };
+            let S::List(items) = f else { continue };
+            let body = &items[2];
+            for t in [
+                format!("x{i}"),
+                format!("(x{i} + 1)"),
+                format!("(x{i} - 1)"),
+            ] {
+                let mut env = vec![Bound {
+                    symbol: y.clone(),
+                    sort,
+                    value: Some(t.clone()),
+                }];
+                let b = plain.term(body, &mut env)?;
+                let _ = write!(
+                    out,
+                    "all_goals try (have : {b} → {m} := fun h => by rw [e{j}]; exact ⟨{t}, h⟩)\n  "
+                );
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// For an existential `exists ((x Int)) (and (and (<= lo x) (<= x hi)) ...)`
+/// with `lo` and `hi` written as numbers a few apart: each number and the
+/// body at it.
+fn instances(reader: &mut Reader, e: &S) -> Result<Vec<(String, String)>, String> {
+    let S::List(items) = e else {
+        return Ok(Vec::new());
+    };
+    let [_, S::List(vars), body] = items.as_slice() else {
+        return Ok(Vec::new());
+    };
+    let [S::List(pair)] = vars.as_slice() else {
+        return Ok(Vec::new());
+    };
+    let [S::Atom(x), sort] = pair.as_slice() else {
+        return Ok(Vec::new());
+    };
+    let Some((lo, hi)) = range(body, x) else {
+        return Ok(Vec::new());
+    };
+    if hi < lo || hi - lo > 32 {
+        return Ok(Vec::new());
+    }
+    let sort = Sort::read(sort)?;
+    let mut out = Vec::new();
+    for k in lo..=hi {
+        let value = format!("({k} : Int)");
+        let mut env = vec![Bound {
+            symbol: x.clone(),
+            sort,
+            value: Some(value.clone()),
+        }];
+        out.push((value, reader.term(body, &mut env)?));
+    }
+    Ok(out)
+}
+
+/// `lo` and `hi` of a body `(and (and (<= lo x) (<= x hi)) ...)`.
+fn range(body: &S, x: &str) -> Option<(i64, i64)> {
+    let S::List(items) = body else { return None };
+    let [S::Atom(and), S::List(bounds), ..] = items.as_slice() else {
+        return None;
+    };
+    if and != "and" {
+        return None;
+    }
+    let [S::Atom(and2), S::List(low), S::List(high)] = bounds.as_slice() else {
+        return None;
+    };
+    if and2 != "and" {
+        return None;
+    }
+    let lo = match low.as_slice() {
+        [S::Atom(le), S::Atom(n), S::Atom(v)] if le == "<=" && v == x => n.parse().ok()?,
+        _ => return None,
+    };
+    let hi = match high.as_slice() {
+        [S::Atom(le), S::Atom(v), S::Atom(n)] if le == "<=" && v == x => n.parse().ok()?,
+        _ => return None,
+    };
+    Some((lo, hi))
+}
+
+/// Lemmas the proofs use, proved in the same file.
+pub const PREAMBLE: &str = "\
+set_option maxRecDepth 4096
+open Classical
+
+theorem entiaIntSigns (a b : Int) :
+    (0 ≤ a → 0 ≤ b → 0 ≤ a * b) ∧ (a ≤ 0 → b ≤ 0 → 0 ≤ a * b) ∧
+    (0 ≤ a → b ≤ 0 → a * b ≤ 0) ∧ (a ≤ 0 → 0 ≤ b → a * b ≤ 0) :=
+  ⟨Int.mul_nonneg, Int.mul_nonneg_of_nonpos_of_nonpos, Int.mul_nonpos_of_nonneg_of_nonpos,
+   fun h1 h2 => by have := Int.mul_nonpos_of_nonneg_of_nonpos h2 h1; rwa [Int.mul_comm] at this⟩
+
+theorem entiaRatScale (x d : Rat) (h : d ≠ 0) : d * (x * d⁻¹) = x := by
+  rw [Rat.mul_comm x, ← Rat.mul_assoc, Rat.mul_inv_cancel _ h, Rat.one_mul]
+
+theorem entiaDivMod (a b : Int) :
+    b * (a / b) + a % b = a ∧ (b ≠ 0 → 0 ≤ a % b) ∧ (b > 0 → a % b < b) ∧ (b < 0 → a % b < -b) :=
+  ⟨Int.mul_ediv_add_emod a b, Int.emod_nonneg a, Int.emod_lt_of_pos a,
+   fun h => by have := Int.emod_lt a (b := b) (by omega); omega⟩
+
+theorem entiaRatSigns (a b : Rat) :
+    (0 ≤ a → 0 ≤ b → 0 ≤ a * b) ∧ (a ≤ 0 → b ≤ 0 → 0 ≤ a * b) ∧
+    (0 ≤ a → b ≤ 0 → a * b ≤ 0) ∧ (a ≤ 0 → 0 ≤ b → a * b ≤ 0) := by
+  refine ⟨Rat.mul_nonneg, fun h1 h2 => ?_, fun h1 h2 => ?_, fun h1 h2 => ?_⟩
+  · have := Rat.mul_nonneg (a := -a) (b := -b) (by grind) (by grind); grind
+  · have := Rat.mul_nonneg (a := a) (b := -b) h1 (by grind); grind
+  · have := Rat.mul_nonneg (a := -a) (b := b) (by grind) h2; grind
+";
+
+/// The first and last line of a script's theorems in a file, or why it
+/// cannot be stated.
+pub type Lines = Result<(usize, usize), String>;
+
+/// How Lean is asked to prove a theorem, tried in order, each with a budget
+/// of its own: an obligation not proved by one is tried with the next.
+pub const TRIES: [&str; 8] = [
+    "grind",
+    "grind +splitImp",
+    "grind (splits := 100)",
+    "grind +splitImp (splits := 100) (gen := 3)",
+    "{subst}grind (splits := 100)",
+    "{subst}grind +splitImp (splits := 100) (gen := 3)",
+    "{witnesses}all_goals grind (splits := 100)",
+    "{witnesses}all_goals grind +splitImp (splits := 100) (gen := 3)",
+];
+
+/// One Lean file: the preamble, then a theorem per script, proved by
+/// `tactic` (one of [`TRIES`]). Gives the file and, for each script, the
+/// lines its theorems take (`Err`: it cannot be stated, with why).
+pub fn file(scripts: &[&str], tactic: &str) -> (String, Vec<Lines>) {
+    let mut out = String::from(PREAMBLE);
+    let _ = writeln!(out, "set_option maxHeartbeats {HEARTBEATS}\n");
+    let mut lines = Vec::new();
+    for (i, script) in scripts.iter().enumerate() {
+        match theorem(i, script, tactic) {
+            Ok(text) => {
+                let start = out.lines().count() + 1;
+                out.push_str(&text);
+                out.push('\n');
+                let end = out.lines().count();
+                lines.push(Ok((start, end)));
+            }
+            Err(why) => lines.push(Err(why)),
+        }
+    }
+    (out, lines)
+}
+
+/// The lines Lean reported an error at, or a theorem that rests on
+/// `sorry`, from its output for a file given on standard input
+/// (`<stdin>:12:3: error: ...`).
+pub fn error_lines(output: &str) -> Vec<usize> {
+    output
+        .lines()
+        .filter_map(|l| {
+            let rest = l.strip_prefix("<stdin>:")?;
+            let (line, rest) = rest.split_once(':')?;
+            let (_, rest) = rest.split_once(':')?;
+            let rest = rest.trim_start();
+            (rest.starts_with("error") || rest.contains("declaration uses 'sorry'"))
+                .then(|| line.parse().ok())?
+        })
+        .collect()
+}
+
+/// The diagnostic of an obligation Lean did not re-check.
+pub fn not_rechecked(p: &Proved, why: Option<&str>) -> Diagnostic {
+    let message = match why {
+        None => format!(
+            "the solver proved {}, but Lean could not re-check that proof within its budget",
+            p.what
+        ),
+        Some(why) => format!(
+            "the solver proved {}, but the proof cannot be stated in Lean ({why})",
+            p.what
+        ),
+    };
+    let d = Diagnostic::new(Code::NotRechecked, &p.path, p.span, message);
+    match &p.rule {
+        Some(rule) => d.with_rule(rule.clone(), Vec::new()),
+        None => d,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_script_reads_as_a_theorem() {
+        let script = "(declare-const |n| Int)\n(declare-fun |f| (Int) Bool)\n\
+                      (assert (>= |n| 0))\n(assert (not (=> (|f| |n|) (> (+ |n| 1) 0))))";
+        let text = statement("t", script).expect("stated");
+        assert_eq!(
+            text,
+            "theorem t («n» : Int) («f» : Int → Prop)\n    (h0 : («n» ≥ (0 : Int)))\n    \
+             (h1 : (¬ ((«f» «n») → ((«n» + (1 : Int)) > (0 : Int))))) :\n    False"
+        );
+    }
+
+    /// The theorems are written for the Lean the proofs use.
+    #[test]
+    fn the_lean_release_is_the_proofs_one() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../proofs/lean-toolchain");
+        let toolchain = std::fs::read_to_string(path).expect("proofs/lean-toolchain");
+        assert_eq!(
+            toolchain.trim(),
+            format!("leanprover/lean4:v{LEAN_VERSION}")
+        );
+    }
+
+    /// Hints are only in the proof: the statement is the script word for
+    /// word, and the theorem ends with it, given the helper.
+    #[test]
+    fn the_theorem_states_the_script() {
+        let script = "(declare-const |x| Int)(declare-const |y| Int)\
+                      (assert (exists ((|i| Int)) (> |i| |x|)))(assert (not (>= (* |x| |y|) 0)))";
+        let text = theorem(3, script, TRIES[0]).expect("stated");
+        let main = statement("obligation3", script).expect("stated");
+        assert!(
+            text.contains(&format!("{main} :=\n  obligation3Named")),
+            "{text}"
+        );
+        assert!(text.contains("have := entiaIntSigns «x» «y»"), "{text}");
+        assert!(text.contains("(«∃0» : Prop)"), "{text}");
+    }
+
+    #[test]
+    fn decimals_are_fractions() {
+        assert_eq!(decimal("12.50"), Some((25, 2)));
+        assert_eq!(decimal("3.0"), Some((3, 1)));
+        assert_eq!(decimal("3"), None);
+    }
+
+    #[test]
+    fn what_cannot_be_stated_says_so() {
+        assert!(theorem(0, "(declare-const x Int)(assert (= (/ x 2) 1))", "grind").is_err());
+        assert!(theorem(0, "(declare-const x String)", "grind").is_err());
+    }
+
+    #[test]
+    fn errors_are_read_by_line() {
+        let out = "<stdin>:12:2: error: `grind` failed\n<stdin>:3:1: warning: unused\n\
+                   <stdin>:20:8: warning: declaration uses 'sorry'\n";
+        assert_eq!(error_lines(out), vec![12, 20]);
+    }
+}

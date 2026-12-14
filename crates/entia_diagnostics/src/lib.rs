@@ -132,6 +132,8 @@ pub enum Code {
     RuleBroken,
     CannotProve,
     MayNotEnd,
+    /// A proof of the solver that Lean did not re-check (`--certify`).
+    NotRechecked,
     UnreachableState,
     DeadAction,
     UnusedPrivateAction,
@@ -243,6 +245,7 @@ impl Code {
             RuleBroken => ("E0310", "rule-broken"),
             CannotProve => ("E0311", "cannot-prove"),
             MayNotEnd => ("E0312", "may-not-end"),
+            NotRechecked => ("E0314", "not-rechecked"),
             UnreachableState => ("W0301", "unreachable-state"),
             DeadAction => ("W0302", "dead-action"),
             UnusedPrivateAction => ("W0303", "unused-private-action"),

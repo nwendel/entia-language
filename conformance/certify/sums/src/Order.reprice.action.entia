@@ -1,0 +1,6 @@
+action Order.reprice(price: Int) {
+    for each line in lines {
+        line.price := price
+    }
+    worth := price * units
+}

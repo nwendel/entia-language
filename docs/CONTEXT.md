@@ -949,8 +949,16 @@ example stays `E0310` and says no run of up to five calls was found.
 - Lean: the VC generator is written in Lean too and proved sound against
   the W1b executor (`vc_sound`); Rust and Lean generators are compared in
   the conformance run. Trusted: Z3's "valid", the SMT-LIB encoding, the
-  Lean kernel. Optional later: cvc5 proof certificates checked in Lean so
-  Z3 leaves the trusted base.
+  Lean kernel. With `--certify` (V5, built 2026-12-13, SPEC §7.48) Lean
+  re-proves every formula Z3 proved and its kernel checks the proof, so Z3
+  leaves the trusted base; what stays trusted is the encoding and its word
+  for word reading as a Lean theorem. Decided (Claude, mechanics): Lean's
+  own `grind` with hints proved in the same file, not cvc5 proof
+  certificates reconstructed in Lean (that would ship a second solver and
+  pull in Lean-SMT and Mathlib); `Real` reads as `Rat` (every `Decimal` is
+  a fraction); a proof Lean does not find is `E0314 not-rechecked`;
+  Lean 4.24.0 pinned with the proofs, found through `ENTIA_LEAN`, elan or
+  `lean`.
 - Values (decided 2026-12-08, "Values"): value invariants are assumed
   wherever a value appears, proved wherever one is built (literal, `with`
   copy, function result); a function's `requires` is proved at each call;
@@ -3501,7 +3509,8 @@ of the trusted definitions a human must review, and the trusted runtime base.
 - Trusted base: Lean kernel, reviewed semantics definitions and host axioms,
   Wasm runtime, host, RavenDB, JS patch applier. With invariants proved for
   all inputs (2026-12-08): also Z3's "valid" answers and the SMT-LIB
-  encoding, until proof certificates (PLAN V5).
+  encoding; with `--certify` (V5, SPEC §7.48) Z3's answers are re-checked
+  by Lean and only the encoding stays.
 - Lean stays for everything (Niklas, 2026-12-09, decision card): every
   soundness-relevant feature keeps getting its Lean theorems in the same
   milestone, as the working rules say. Rejected: Lean for the core only
