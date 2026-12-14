@@ -756,7 +756,9 @@ pub fn theorem(index: usize, script: &str, tactic: &str) -> Result<String, Strin
         .map(|i| format!("subst e{i}\n  "))
         .collect();
     let (lemmas, products) = if tactic.contains("{products}") {
-        products(&reader, index, &r.binders)?
+        // A products pass never makes a theorem one that cannot be stated:
+        // without its lemmas the theorem is the one before V5b.
+        products(&reader, index, &r.binders).unwrap_or_default()
     } else {
         Default::default()
     };
@@ -905,13 +907,14 @@ fn products(
 /// `None` when a fraction is a factor of a product (`x * 1.25`), which
 /// Lean's arithmetic would still not read.
 fn scale(s: &Slack) -> Option<(S, S)> {
-    fn denominators(e: &S, k: &mut u128, ok: &mut bool) {
+    /// The least common multiple of every denominator in `e`; `None` when
+    /// a fraction is a factor of a product or the number is too large.
+    fn denominators(e: &S, k: u128) -> Option<u128> {
         match e {
-            S::Atom(a) => {
-                if let Some((_, d)) = decimal(a) {
-                    *k = lcm(*k, d);
-                }
-            }
+            S::Atom(a) => match decimal(a) {
+                Some((_, d)) => lcm(k, d),
+                None => Some(k),
+            },
             S::List(items) => {
                 if let Some(S::Atom(h)) = items.first()
                     && h == "*"
@@ -919,54 +922,49 @@ fn scale(s: &Slack) -> Option<(S, S)> {
                         .iter()
                         .any(|i| matches!(i, S::Atom(a) if decimal(a).is_some_and(|(_, d)| d > 1)))
                 {
-                    *ok = false;
+                    return None;
                 }
-                for i in items {
-                    denominators(i, k, ok);
-                }
+                items.iter().try_fold(k, |k, i| denominators(i, k))
             }
         }
     }
     fn gcd(a: u128, b: u128) -> u128 {
         if b == 0 { a } else { gcd(b, a % b) }
     }
-    fn lcm(a: u128, b: u128) -> u128 {
-        a / gcd(a, b) * b
+    fn lcm(a: u128, b: u128) -> Option<u128> {
+        (a / gcd(a, b)).checked_mul(b)
     }
-    fn times(e: &S, k: u128) -> S {
-        match e {
+    /// `k * e`, with every number in a sum multiplied out; `None` when a
+    /// number is too large.
+    fn times(e: &S, k: u128) -> Option<S> {
+        let factor = || {
+            S::List(vec![
+                S::Atom("*".into()),
+                S::Atom(format!("{k}.0")),
+                e.clone(),
+            ])
+        };
+        Some(match e {
             S::Atom(a) => match decimal(a) {
-                Some((n, d)) => S::Atom(format!("{}.0", n * (k / d))),
-                None => S::List(vec![
-                    S::Atom("*".into()),
-                    S::Atom(format!("{k}.0")),
-                    e.clone(),
-                ]),
+                Some((n, d)) => S::Atom(format!("{}.0", n.checked_mul(k / d)?)),
+                None => factor(),
             },
             S::List(items) => match items.first() {
                 Some(S::Atom(h)) if h == "+" || h == "-" => S::List(
-                    std::iter::once(items[0].clone())
+                    std::iter::once(Some(items[0].clone()))
                         .chain(items[1..].iter().map(|i| times(i, k)))
-                        .collect(),
+                        .collect::<Option<Vec<_>>>()?,
                 ),
-                _ => S::List(vec![
-                    S::Atom("*".into()),
-                    S::Atom(format!("{k}.0")),
-                    e.clone(),
-                ]),
+                _ => factor(),
             },
-        }
+        })
     }
-    let (mut k, mut ok) = (1, true);
-    denominators(&s.lo_e, &mut k, &mut ok);
-    denominators(&s.hi_e, &mut k, &mut ok);
-    if !ok {
-        return None;
-    }
+    let k = denominators(&s.lo_e, 1)?;
+    let k = denominators(&s.hi_e, k)?;
     if k == 1 {
         return Some((s.lo_e.clone(), s.hi_e.clone()));
     }
-    Some((times(&s.lo_e, k), times(&s.hi_e, k)))
+    Some((times(&s.lo_e, k)?, times(&s.hi_e, k)?))
 }
 
 /// Whether the script multiplies two terms that are not numbers outside
@@ -1522,6 +1520,30 @@ mod tests {
             outcome,
             vec![Outcome::Rechecked, Outcome::Rechecked, Outcome::NotProved]
         );
+    }
+
+    /// A fraction too fine for a number too large is not scaled (the
+    /// comparison is left out), never a wrong or overflowing number.
+    #[test]
+    fn large_numbers_are_not_scaled() {
+        let script = "(declare-const x Real)(declare-const y Real)\
+                      (assert (> (+ x 0.0000000001) 123456789012345678901234567890.0))\
+                      (assert (> (* x y) 1.5))";
+        let mut reader = Reader {
+            naming: true,
+            ..Reader::default()
+        };
+        render(&mut reader, script).expect("stated");
+        let big = reader.slacks.first().expect("a comparison");
+        assert!(scale(big).is_none());
+        let small = reader
+            .slacks
+            .iter()
+            .find(|s| s.from.contains("«y»"))
+            .expect("one");
+        assert!(scale(small).is_some());
+        let text = theorem(0, script, TRIES[1]).expect("stated");
+        assert!(text.contains("Product0"), "{text}");
     }
 
     #[test]

@@ -5721,8 +5721,9 @@ product of how far each holds is at least 0 (above 0 when both are
 strict comparisons of fractions): `side > 2` gives
 `(side - 3) * (side - 3) >= 0`, from which Lean's arithmetic finds
 `side * side > 4`. Each such product is proved in the file from its two
-comparisons, so none is trusted. Twelve comparisons at most are used,
-those that read what a product reads first; a proof that needs a
+comparisons, so none is trusted. Twelve at most are used, a comparison
+and its negation counting as two, those that read what a product reads
+first; a proof that needs a
 product of three (`side * side * side > 8`) is not found (V5b,
 2026-12-14). A theorem Lean does not prove within its budget (400,000
 heartbeats, the same on every machine) is `E0314 not-rechecked` at the
