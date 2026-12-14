@@ -1,0 +1,4 @@
+action Order.addLine(line: OrderLine) {
+    lines.append(line)
+    total := total + line.price
+}

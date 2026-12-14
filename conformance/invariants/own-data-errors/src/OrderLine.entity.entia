@@ -1,0 +1,12 @@
+entity OrderLine {
+    identity lineId: String
+    price: Int
+    weight: Int
+    parcels: List<Parcel>
+
+    status: LineStatus
+
+    invariants {
+        light: weight > 0
+    }
+}

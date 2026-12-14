@@ -1,0 +1,5 @@
+command tooBig() {
+    let order := Order.create("o2")
+    order.addLine(OrderLine.create("L1", 2, 5))
+    order.raisePrices(4000000000000000000)
+}

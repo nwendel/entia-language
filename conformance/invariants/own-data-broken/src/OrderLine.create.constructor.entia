@@ -1,0 +1,11 @@
+constructor OrderLine.create(lineId: Identity<OrderLine>, price: Int, weight: Int) {
+    requires {
+        positive: weight > 0
+    }
+
+    return OrderLine {
+        lineId := lineId
+        price := price
+        weight := weight
+    }
+}

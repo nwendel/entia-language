@@ -1,0 +1,10 @@
+action Order.raisePrices(factor: Int) {
+    requires {
+        atLeastOne: factor >= 1
+    }
+
+    for each line in lines {
+        line.price := line.price * factor
+    }
+    worth := worth * factor
+}

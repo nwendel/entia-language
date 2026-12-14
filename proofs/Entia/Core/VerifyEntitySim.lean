@@ -126,6 +126,12 @@ theorem eStep_ext (c : ECtx) : ∀ (s : EStmt) (dep : Nat) (each : Bool) (u : Li
     split
     · exact value_ext c f v u
     · exact ⟨[], by simp, by simp⟩
+  | .setEach f _l p, dep, each, u => by
+    simp only [eStep]
+    split
+    · exact ⟨[c.fields.getD f .bool], by simp [ECtx.unknownField],
+        by simp only [List.mem_singleton]; intro t ht; exact .inr ⟨_, ht⟩⟩
+    · exact ⟨[], by simp, by simp⟩
   | .ite cond thn els, dep, each, u => by
     obtain ⟨k1, h1, h1'⟩ := cond_extE c cond (dep == c.path.length && each) u
     obtain ⟨k2, h2, h2'⟩ := eSteps_ext c thn dep each (c.cond cond (dep == c.path.length && each) u).2
@@ -229,6 +235,9 @@ theorem dStep_ext (c : ECtx) : ∀ (s : DStmt) (u : List Ty),
     obtain ⟨k3, h3, h3'⟩ := dSteps_ext c els (dSteps c thn u).2.1
     obtain ⟨ks, hks, hks'⟩ := ext_trans h2 h2' h3 h3'
     exact ⟨ks, by simpa [dStep] using hks, hks'⟩
+  | .forEachD l vals body, u => by
+    obtain ⟨ks, hks, hks'⟩ := rStep_ext c (.forEach l body) u
+    exact ⟨ks, by simpa [dStep] using hks, hks'⟩
 
 theorem dSteps_ext (c : ECtx) : ∀ (body : List DStmt) (u : List Ty),
     ∃ ks, (dSteps c body u).2.1 = u ++ ks ∧ ∀ t, t ∈ ks → okTy c t
@@ -273,6 +282,9 @@ structure EFrame.Ok (fr : EFrame) : Prop where
   bool : ∀ b, fr.TV .bool (.bool b)
   tvf : ∀ f, f < fr.c.fields.length →
     fr.TV (fr.c.fields.getD f .bool) (fr.xf.fields.getD f .none)
+  /-- The values are worked out on the aggregate before the step. -/
+  before : fr.PW[0]? = some (.record fr.r.name fr.a.fields)
+  aLists : fr.c.aLists = fr.r.lists.map (·.1)
 
 /-- The step's slots say what the run has made of the entity `E` so far:
 the action's own let slots `lets`, `ok`, a field as it is now or as it is
@@ -817,6 +829,8 @@ structure SOk (fr : EFrame) (us : List (Nat × LUse)) (uc : UCtx) (ac : Ctx)
   eDims : uc.eDims = fr.eDims
   aDims : uc.aDims = fr.r.dims.length
   clists : fr.c.lists = elists.map (·.1)
+  alists : ac.lists = fr.r.lists.map (·.1)
+  aflen : ac.fields.length = fr.a.fields.length
   inF : ∀ p, p ∈ elists → p.1 < fr.c.fields.length
   one : ∀ j, j < uc.path.length → oneUse (usesAt us j) = true
 
@@ -964,6 +978,13 @@ theorem eUses_range (c : UCtx) : ∀ (s : EStmt) (dep : Nat) (each : Bool)
     · split at h
       · cases h
       · simp only [Option.some.injEq] at h; subst h; simp
+  | .setEach _ _l _, dep, each, uses, h => by
+    simp only [eUses] at h
+    split at h
+    · cases h
+    · split at h
+      · cases h
+      · simp only [Option.some.injEq] at h; subst h; simp
   | .ite cond thn els, dep, each, uses, h => by
     simp only [eUses] at h
     split at h
@@ -1085,6 +1106,14 @@ theorem eStep_set (c : ECtx) (f : Nat) (v : Val) (dep : Nat) (each : Bool) (u : 
       if dep == c.path.length then ((c.value f v u).1, (c.value f v u).2, true)
       else ([], u, false) := by
   cases h : c.value f v u
+  simp [eStep, h]
+
+theorem eStep_setEach (c : ECtx) (f l p : Nat) (dep : Nat) (each : Bool) (u : List Ty) :
+    eStep c (.setEach f l p) dep each u =
+      if dep == c.path.length then
+        ((c.unknownField f u).1, (c.unknownField f u).2, true)
+      else ([], u, false) := by
+  cases h : c.unknownField f u
   simp [eStep, h]
 
 theorem own_eq (c : ECtx) (l dep : Nat) (u : List Ty) :
@@ -1284,6 +1313,40 @@ theorem sim_E : ∀ (s : EStmt) (dep : Nat) (each : Bool) (ent : REntity) (q ch 
         intro hf; subst hf
         simp [eUses, hlt, hpf] at hu
       apply out_same (fr := fr) (uc := uc) _ (fun u => by rw [eStep_set, hdl]; rfl)
+      simp only [execE, Except.ok.injEq] at hx
+      subst hx
+      rw [entAt_items _ _ Cd l0 q _ f0 e0 hl0 (by
+        have : ¬ f = f0 := hne
+        simp [Ent.items, List.getD_eq_getElem?_getD, this])]
+      exact hh.now
+  | .setEach f l p, dep, each, ent, q, ch, Bd, Cd, Cd', E, uses, hh, hu, hsub, hfresh, hx => by
+    cases q with
+    | nil =>
+      obtain ⟨rfl, rfl, hCE, hls, hdep, hin⟩ := hh.nil
+      subst hCE
+      have hdl : (dep == fr.c.path.length) = true := by rw [← hs.path, hdep]; simp
+      have hf : f < uc.eF := by
+        by_cases hf : f < uc.eF
+        · exact hf
+        · simp [eUses, hdep, hf] at hu
+      refine ⟨Cd', by simp [entAt], fun j h1 h2 _ => absurd h2 (by omega), ?_⟩
+      intro next u U0 L lets hfit hnext hF hinv hU0
+      show SimE fr (eStep fr.c (.setEach f l p) dep each u) u U0 L lets Cd'
+      rw [eStep_setEach, hdl, if_pos rfl]
+      simp only [execE, Except.ok.injEq] at hx
+      subst hx
+      have hf' : f < fr.c.fields.length := hs.eF ▸ hf
+      have hflen : f < Cd.fields.length := by rw [hinv.flen]; exact hf'
+      exact sim_unknownE fr hfr f hf' u U0 hU0 lets Cd _ L hinv rfl (List.length_set ..)
+        (ent_set_frame Cd f _)
+    | cons l0 q =>
+      obtain ⟨i0, ch', f0, e0, v', w, rfl, hl0, hv, hw, how, hlt, hget, hchild, hbefore⟩ := hh.cons
+      have hdl := dep_false fr us uc ac elists hs hlt
+      obtain ⟨hpf, _⟩ := hh.kctx.pfAt (fun _ => True) fr.A uc hl0
+      have hne : f ≠ f0 := by
+        intro hf; subst hf
+        simp [eUses, hlt, hpf] at hu
+      apply out_same (fr := fr) (uc := uc) _ (fun u => by rw [eStep_setEach, hdl]; rfl)
       simp only [execE, Except.ok.injEq] at hx
       subst hx
       rw [entAt_items _ _ Cd l0 q _ f0 e0 hl0 (by
@@ -2218,6 +2281,7 @@ theorem dUses_range (c : UCtx) : ∀ (s : DStmt) (uses : List (Nat × LUse)),
       · exact dUsesAll_range c thn a ha y hy
       · exact dUsesAll_range c els b hb y hy
     · cases h
+  | .forEachD l _ body, uses, h => rUses_range c (.forEach l body) uses h
 
 theorem dUsesAll_range (c : UCtx) : ∀ (body : List DStmt) (uses : List (Nat × LUse)),
     dUsesAll c body = some uses → ∀ y, y ∈ uses → y.1 < c.path.length
@@ -2268,6 +2332,56 @@ def DOut (fr : EFrame) (uc : UCtx) (ls : List (Nat × REntity)) (q ch : List Nat
     ∀ (u : List Ty) (U0 L : List Value),
       (∀ j, j < next' → fr.F.getD j .none = lets'.getD j .none) →
       EInv fr lets E L → U0.length = u.length → SimE fr (out u) u U0 L lets' E'
+
+/-- The values of a `for each` (§7.12.13) and their statements in the
+entity's step: the entity stays as it is. -/
+theorem esim_lets (fr : EFrame) (hfr : fr.Ok) (l : Nat) (field : Nat) (ent : REntity)
+    (hrl : fr.r.lists[l]? = some (field, ent)) (hf : field < fr.a.fields.length) (E : Ent) :
+    ∀ (vals : List (Nat × Expr)) (ac : Ctx) (next next' : Nat) (lets lets' L : List Value),
+      slotsFit ac vals next = some next' → next' ≤ fr.c.ok →
+      workEach fr.call fr.PW (fr.r.entities fr.a l) lets vals = .ok lets' →
+      EInv fr lets E L →
+      ∃ L', (∀ U, runSs fr.evalI (fr.P0 ++ U) L
+          (vals.map fun (k, e) => SStmt.letS k (.listMap (.field (.param 0) (fr.c.aLists.getD l 0)) e))
+          = some L') ∧
+        EInv fr lets' E L' ∧ ∀ j, fr.c.ok ≤ j → L'[j]? = L[j]?
+  | [], _, next, next', lets, lets', L, _, _, hw, hinv => by
+    simp only [workEach, Except.ok.injEq] at hw
+    subst hw
+    exact ⟨L, fun _ => by simp [runSs], hinv, fun _ _ => rfl⟩
+  | (k, e) :: rest, ac, next, next', lets, lets', L, h, hok, hw, hinv => by
+    simp only [slotsFit] at h
+    split at h
+    · rename_i hk
+      have hm := slotsFit_mono ac rest (k + 1) next' h
+      simp only [workEach] at hw
+      obtain ⟨xs, hxs, hw⟩ := bind_ok hw
+      have hfield : fr.c.aLists.getD l 0 = field := by
+        rw [hfr.aLists]
+        have hl : l < fr.r.lists.length := by
+          cases Nat.lt_or_ge l fr.r.lists.length with
+          | inl h' => exact h'
+          | inr h' => simp [List.getElem?_eq_none h'] at hrl
+        simp [List.getD_eq_getElem?_getD, hl] at hrl ⊢
+        rw [hrl]
+      have hev : eval fr.call fr.PW lets
+          (.listMap (.field (.param 0) (fr.c.aLists.getD l 0)) e) = .ok (.list xs) := by
+        rw [hfield]
+        rw [entities_of hrl] at hxs
+        have hget : fr.a.fields[field]? = some (fr.a.fields.getD field .none) := by
+          simp [List.getD_eq_getElem?_getD, hf]
+        simp only [eval, hfr.before, hget, bind, Except.bind, pure, Except.pure, hxs]
+      have hkL : k < L.length := by have := hinv.len; omega
+      obtain ⟨L', hrun, hinv', hsame⟩ := esim_lets fr hfr l field ent hrl hf E rest ac (k + 1)
+        next' _ lets' _ h hok hw (hinv.setLet k (.list xs) (by omega))
+      refine ⟨L', fun U => ?_, hinv', ?_⟩
+      · simp only [List.map_cons]
+        rw [runSs_let _ _ _ _ _ _ _ (hfr.value hinv _ _ hev U)]
+        exact hrun U
+      · intro j hj
+        rw [hsame j hj]
+        exact (setSlot_in L k _ hkL).2.2 j (by omega)
+    · cases h
 
 section SimD
 variable (fr : EFrame) (hfr : fr.Ok) (us : List (Nat × LUse)) (uc : UCtx) (ac : Ctx)
@@ -2450,6 +2564,48 @@ theorem esim_D : ∀ (s : DStmt) (next next' : Nat) (lets lets' : List Value) (r
         · cases hfit
       · cases hfit
     · cases hu
+
+  | .forEachD l vals body, next, next', lets, lets', rs, l0, q, ch, cur, cur', E, uses, hh, hu,
+      hsub, hfresh, hfit, hok, hw, hx => by
+    simp only [fits] at hfit
+    split at hfit
+    · rename_i n1 h1
+      split at hfit
+      · rename_i hp
+        simp only [Option.some.injEq] at hfit
+        subst hfit
+        simp only [work] at hw
+        obtain ⟨l1, he, hw⟩ := bind_ok hw
+        simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at hw
+        obtain ⟨rfl, rfl⟩ := hw
+        rw [execSs_one] at hx
+        simp only [dUses] at hu
+        obtain ⟨E', h1', hnt, hstep⟩ := esim_R fr hfr us uc ac elists hs (.forEach l body) l0 q ch
+          cur cur' E uses hh hu hsub hfresh hx
+        refine ⟨E', h1', fun j h2 h3 => hnt j (Nat.zero_le _) h2 h3, ?_⟩
+        intro u U0 L hF hinv hU0
+        have hp' := hp
+        simp only [plainFits, Bool.and_eq_true, decide_eq_true_eq] at hp'
+        obtain ⟨⟨hf, hl⟩, _⟩ := hp'
+        rw [hs.alists] at hf hl
+        simp only [List.length_map] at hl
+        have hrl : fr.r.lists[l]? = some ((fr.r.lists[l]).1, (fr.r.lists[l]).2) := by
+          simp [List.getElem?_eq_getElem hl]
+        have hf' : (fr.r.lists[l]).1 < fr.a.fields.length := by
+          rw [← hs.aflen]
+          simpa [List.getD_eq_getElem?_getD, hl] using hf
+        obtain ⟨L1, hrun, hinv1, hsame⟩ := esim_lets fr hfr l _ _ hrl hf' E vals ac next _ lets l1 L
+          h1 hok he hinv
+        have := SimE.seq (o1 := (vals.map fun (k, e) =>
+            SStmt.letS k (.listMap (.field (.param 0) (fr.c.aLists.getD l 0)) e), u, false)) hU0
+          ⟨[], [], L1, by simp, .nil, fun U2 => by simpa using hrun (U0 ++ U2), hinv1,
+            fun _ => hsame⟩
+          (fun u => rStep fr.c (.forEach l body) u)
+          (fun U0' L2 hl' hinv2 => hstep _ u U0' L2 l1 hp hok hF hinv2 hl')
+        simpa [dStep] using this
+      · cases hfit
+    · cases hfit
+
 
 theorem esim_Ds : ∀ (ds : List DStmt) (next next' : Nat) (lets lets' : List Value)
     (rs : List RStmt) (l0 : Nat) (q ch : List Nat) (cur cur' : AggVal) (E : Ent)

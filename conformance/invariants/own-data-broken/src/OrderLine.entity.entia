@@ -1,0 +1,9 @@
+entity OrderLine {
+    identity lineId: String
+    price: Int
+    weight: Int
+
+    invariants {
+        light: weight > 0
+    }
+}

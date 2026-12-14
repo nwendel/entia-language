@@ -7,6 +7,7 @@ import Entia.Core.OwnedLines
 import Entia.Core.Lines
 import Entia.Core.Run
 import Entia.Core.Expr
+import Entia.Core.ExprMono
 import Entia.Core.Tags
 import Entia.Core.Lowering
 import Entia.Core.RunProofs

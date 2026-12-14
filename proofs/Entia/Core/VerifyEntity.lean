@@ -446,6 +446,23 @@ theorem kept_E : ∀ (s : EStmt) (dep : Nat) (each : Bool) (ent : REntity) (q : 
         apply kept_same G us args hl0 _ hA
         have : ¬ f = f0 := hne
         simp [Ent.items, List.getD_eq_getElem?_getD, this]
+  | .setEach f _l v, dep, each, ent, q, b, A, A', u, hk, hu, hus, hA, hx => by
+    cases q with
+    | nil => exact kept_end G us args _ _ _ _
+    | cons l0 q =>
+      cases hl0 : ent.lists[l0]? with
+      | none => exact kept_none G us args hl0
+      | some p0 =>
+        obtain ⟨f0, e0⟩ := p0
+        obtain ⟨hpf, hlt⟩ := hk.pfAt G args uc hl0
+        have hne : f ≠ f0 := by
+          intro hf; subst hf
+          simp [eUses, hlt, hpf] at hu
+        simp only [execE, Except.ok.injEq] at hx
+        subst hx
+        apply kept_same G us args hl0 _ hA
+        have : ¬ f = f0 := hne
+        simp [Ent.items, List.getD_eq_getElem?_getD, this]
   | .ite cond thn els, dep, each, ent, q, b, A, A', u, hk, hu, hus, hA, hx => by
     simp only [eUses] at hu
     split at hu
@@ -1176,6 +1193,15 @@ theorem work_uses (c : UCtx) (call : Nat → List Value → Except Failure Value
         exact ⟨u', hu', fun y hy => by simp [hsub y hy]⟩
       · cases hw
     · cases hu
+  | .forEachD l vals body, lets, lets', rs, u, hw, hu => by
+    simp only [dUses] at hu
+    simp only [work] at hw
+    cases he : workEach call P (r.entities a l) lets vals with
+    | error f => simp [he, bind, Except.bind] at hw
+    | ok l1 =>
+      simp only [he, bind, Except.bind, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at hw
+      obtain ⟨_, rfl⟩ := hw
+      exact ⟨u, by simp [rUsesAll, hu], fun y hy => hy⟩
 
 theorem workAll_uses (c : UCtx) (call : Nat → List Value → Except Failure Value)
     (P : List Value) : ∀ (ds : List DStmt) (lets lets' : List Value) (rs : List RStmt)

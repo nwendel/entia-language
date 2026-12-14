@@ -1118,11 +1118,11 @@ action Account.close() {
 - **The old state's fields** are read by name too (§7.12.12).
 - **Not yet** (`E0900`, with these construct names): a value other than a
   parameter in a constructor of an entity (`expression in constructor`,
-  at the field; §7.25.1), in a change of an entity, `lines[k].f := e` or a supplied state
-  field of an entity, also inside `for each` (`expression in entity
-  change`), an `if` on data inside `for each` (`data condition in for
-  each`), and any of these statements in a private action (`data in
-  private action`, at the action's name; §7.13). Loops, `var` and `return`
+  at the field; §7.25.1); in a change of an entity, what §7.12.13 lists;
+  and any of these statements in a private action (`data in
+  private action`, at the action's name; §7.13). A field of an entity
+  given an expression, `lines[k].f := e` and `line.f := e` inside `for
+  each`, is §7.12.13. Loops, `var` and `return`
   are not action statements (`E0100`).
 
 7.12.12 **Reading the old state's fields (2026-12-12, A2).** An action's
@@ -1171,6 +1171,62 @@ action Ticket.close(day: Int) {
 - **Run form** (§11.3). The action carries `reads` and `checks` (the
   moves above); the reads are parameters of the action's data after its
   own, in the order of `reads`.
+
+7.12.13 **Changing an entity from its own data (2026-12-14, E8).** Inside
+a `for each`, a field of the loop's entity may be given any expression,
+and the expression may read that entity's fields by `line.field`, with
+everything else §7.12.11 lets a value read (parameters, `let`s, the
+aggregate's fields, the old state's fields of §7.12.12). Outside a loop,
+a change by identity takes an expression too, `lines[line].price :=
+price * 2`; there no entity is named, so it reads what any value reads.
+
+```entia
+action Order.raisePrices(factor: Int) {
+    requires {
+        isDraft: status is Draft
+        atLeastOne: factor >= 1
+    }
+
+    for each line in lines {
+        line.price := line.price * factor
+    }
+    total := total * factor
+}
+```
+
+- **Before the step.** `line.price` is the entity's field as it is before
+  the step, like every name of §7.12.11: in `line.price := line.price *
+  factor` the right side is the old price.
+- **When it is worked out** (§12.3). A value inside `for each` is worked
+  out for every entity of the list as it is before the step, in list
+  order, at the place of the loop among the action's values, before any
+  change is made. So an `Overflow` in the price of the third line comes
+  before any `NotFound` of the action. A loop inside an `if` that does not
+  run works nothing out.
+- **Types and proofs.** The expression has the field's type (`E0226`); a
+  refinement of the field is proved for every entity the loop can be at,
+  which keeps its type's invariants (§7.45), with the rules on data
+  assumed (§7.12.11). An invariant of the aggregate that reads the list
+  (`total = lines |> sum(lambda line => line.price * line.quantity)`) is
+  proved with the changed entities (§7.45.9, §7.46): `raisePrices` above
+  is proved with no hint, since the common factor comes out of the sum.
+  An invariant of the entity itself that reads a field changed this way
+  is proved from the field's type only (§7.45.5).
+- **Names.** The loop's name is read only inside its loop, and only its
+  fields (`line.price`); it may not be a parameter's name (`E0221`, as
+  for every loop, §7.14.4) nor a field's or a `let`'s name (`E0241`). A dimension of the entity is read with `is` in
+  `if` on states only (§7.14.6).
+- **Not yet** (`E0900`): an expression in a nested `for each` (`for each
+  parcel in line.parcels`, `expression in nested entity change`), in a
+  supplied state field of an entity (`expression in entity move`), and an
+  `if` on data inside `for each` (`data condition in for each`).
+- **Run form** (§11.3). A loop's values are its `ForEach`'s `values`,
+  each a let slot and an expression in which `Param 0` is the entity before
+  the step and `Param k+1` is the action data's parameter `k`. Inside the
+  loop the field is `Set (field, Each slot)`: the value worked out for
+  that entity. A proof step (§7.44) first states each slot as the list of
+  the values worked out for the list's entities before the step
+  (`ListMap`), then reads the entity's value from it.
 
 7.13 **Private actions (decided 2026-11-30, E4).** A
 **private action** is a helper: a change action that only other actions can
@@ -5586,9 +5642,10 @@ by its count (§7.43.8).
 error[E0310] the invariant `unitsMatch` of `Order` does not hold after `Order.addLine` when units = 0, count(lines) = 6, line.quantity = 0, line.price = 1
 ```
 
-7.46.5 **Not yet.** A change of an entity that works a value out of the
-entity's own data (`line.price := line.price * factor`, §7.12.11), so the
-worked example of docs/VERIFICATION.md §3.3 cannot be written yet; the
+7.46.5 **Not yet.** (A change of an entity that works a value out of the
+entity's own data, `line.price := line.price * factor`, is §7.12.13 since
+E8, 2026-12-14; the worked example of docs/VERIFICATION.md §3.3 is
+proved with no hint.) The
 list functions with a lambda in an action's `requires` (`E0249` there);
 sums of `var`s of other types (`Money` with its own `+`); sums inside
 another reading "for every position"; a sum that is not at least 0
@@ -6361,6 +6418,7 @@ likewise; removing them is cleanup); in short:
 Val      ::= Param ParamIndex | Some ParamIndex         -- Some: wrapped into an Option field
            | Appended ParamIndex | Removed ParamIndex   -- a list field of an entity, edited (§7.14.3)
            | Let LetIndex                               -- A2, §7.12.11: a value the action worked out
+           | Each LetIndex                              -- E8, §7.12.13: inside ForEach, the value worked out for the loop's entity
 Fill     ::= Param ParamIndex | Carry | CarryOption     -- per field of a move's target state (§7.12.3, §7.12.3.1)
            | Let LetIndex                               -- A2
 RStmt    ::= Move (dim, sources, target, fill : [Fill]) -- inside ForEach: of the loop's entity, a filter
@@ -6368,7 +6426,7 @@ RStmt    ::= Move (dim, sources, target, fill : [Fill]) -- inside ForEach: of th
            | Append (field, param) | Remove (field, param)      -- a list that is not owned
            | Add (list, param) | Drop (list, key : ParamIndex, guard : TagExpr)  -- an owned list; guard: the entity's deletion
            | At (list, key : ParamIndex, change : RStmt)        -- change is a Move or a Set
-           | ForEach (list, body : [RStmt])
+           | ForEach (list, body : [RStmt], values? : [(slot : LetIndex, value : Expr)])  -- values: E8, §7.12.13; per entity of the list before the step, Param 0 the entity
            | If (cond : TagExpr, then : [RStmt], else : [RStmt])
            | Let (slot : LetIndex, value : Expr)        -- A2, §7.12.11: worked out before any change
            | IfData (slot : LetIndex, then : [RStmt], else : [RStmt])  -- A2: the Bool in `slot` picks
@@ -6570,6 +6628,8 @@ followed in order, and the first thing that fails decides the failure:
    is not in its sources; then every `let` and every expression after `:=`
    along the way the conditions choose, in the order written, each read on
    `a`; an `if` on data takes its branch by its condition's value. A
+   `for each` with values (§7.12.13) works each of them out for every
+   entity of `a`'s list, in list order, where the loop is written. A
    failure while working one out is the action's failure.
 3. Each member of the expanded body, in order:
    - `d: S to T { ... }`: when `a`'s state of `d` is not in `S`,
@@ -6596,7 +6656,8 @@ followed in order, and the first thing that fails decides the failure:
    - `for each x in list`: the entities of `a`'s list in list order, each
      with the loop's members in order. A move is a filter (§7.14.4): an
      entity whose state is not in the sources is left alone. A list edit
-     reads the entity's list in `a`.
+     reads the entity's list in `a`. A field given an expression gets the
+     value step 2 worked out for that entity (§7.12.13).
    - `if`: the branch of the first condition that holds on `a` (and on the
      loop's entity), or the `else`; for an `if` on data, the branch step 2
      took.

@@ -1,0 +1,9 @@
+action Order.heavier(n: Int) {
+    requires {
+        notNegative: n >= 0
+    }
+
+    for each line in lines {
+        line.weight := line.weight + n
+    }
+}

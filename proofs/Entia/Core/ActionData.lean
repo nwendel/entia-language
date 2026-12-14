@@ -16,7 +16,9 @@ in front of `Entia.Run.exec`, which stays as it is:
 2. When every rule holds, the moves of a dimension whose state's fields
    the values read are checked (`NotEnabled`, §7.12.12), then every value
    along the way the conditions choose is worked out, in the order written, again on the aggregate before the step
-   (`work`). A `let` gives a slot; a condition on data picks its branch.
+   (`work`). A `let` gives a slot; a condition on data picks its branch;
+   a `for each` with values works each of them out for every entity of
+   its list before the step, in list order (§7.12.13, `workEach`).
 3. What is left is an ordinary action (`RAction`) whose values are extra
    arguments after the action's own: `exec` makes the changes.
 
@@ -25,7 +27,7 @@ So an action fails with what step 1 or step 2 found before any `NotFound`,
 plain `RAction`, so everything `Entia.RunProofs` proves of `exec` holds of
 it.
 
-TRUSTED DEFINITIONS: `DStmt`, `StateRead`, `DAction`, `StateRead.value`, `before`, `work`, `workAll`,
+TRUSTED DEFINITIONS: `DStmt`, `StateRead`, `DAction`, `StateRead.value`, `before`, `workEach`, `work`, `workAll`,
 `prepare`, `execD`, `DCreate`, `workLets`, `prepareCreate`, `runStepD`, `runStepsD`
 and `runD`. They are the meaning of
 §7.12.11 and §12.3; review them like spec text.
@@ -45,6 +47,11 @@ inductive DStmt where
   | ite (cond : LExpr) (thn els : List DStmt)
   /-- `if` on data: slot `slot` holds the condition's value. -/
   | ifData (slot : Nat) (thn els : List DStmt)
+  /-- `for each` over owned list `list` whose members give fields values
+  worked out from the entity (§7.12.13): per value its let slot and its
+  expression, in which parameter 0 is the entity before the step and
+  parameter `k + 1` the action's parameter `k`. -/
+  | forEachD (list : Nat) (vals : List (Nat × Expr)) (body : List EStmt)
   deriving Inhabited
 
 /-- A field of the state a dimension is in before the step, read by name in
@@ -86,6 +93,16 @@ def StateRead.value (rd : StateRead) (a : AggVal) : Value :=
 expressions: a record of its fields (§7.12.11). -/
 def before (r : RAggregate) (a : AggVal) : Value := .record r.name a.fields
 
+/-- §7.12.13: the values of a `for each`, each worked out for every entity
+`vs` of the list before the step, in list order; slot `k` holds them as a
+list. -/
+def workEach (call : Nat → List Value → Except Failure Value) (params vs : List Value) :
+    List Value → List (Nat × Expr) → Except Failure (List Value)
+  | lets, [] => .ok lets
+  | lets, (k, e) :: rest => do
+    let xs ← vs.mapM fun w => eval call (w :: params) lets e
+    workEach call params vs (setSlot lets k (.list xs)) rest
+
 mutual
 /-- Works out the values of one member on the way the conditions choose:
 the let slots after it and the plain members to run. -/
@@ -107,6 +124,9 @@ def work (call : Nat → List Value → Except Failure Value) (params : List Val
     | some (.bool true) => workAll call params r a lets thn
     | some (.bool false) => workAll call params r a lets els
     | _ => .error stuck
+  | lets, .forEachD l vals body => do
+    let lets ← workEach call params (r.entities a l) lets vals
+    return (lets, [.forEach l body])
 
 def workAll (call : Nat → List Value → Except Failure Value) (params : List Value)
     (r : RAggregate) (a : AggVal) : List Value → List DStmt → Except Failure (List Value × List RStmt)
