@@ -1004,7 +1004,9 @@ uniqueness, then shared state together with effect implementations.
       declaration starts and as an import entry's concept; a field,
       parameter, `let`, `var` or lambda may be named `value`. In a
       refinement's rules `value` stays the value itself (a base field is
-      `value.value`). Case `names/value-is-a-name`.
+      `value.value`). Cases `names/value-is-a-name`,
+      `names/value-field-in-aggregate`, `names/value-field-clash`,
+      `names/value-lambda-in-refinement`.
 - [ ] Collections (thread "Design collections"; Niklas said go
       2026-12-12 for what is decided; docs/CONTEXT.md "Collections").
       Decided: chains with `|>` (the dot is for fields only), lambdas

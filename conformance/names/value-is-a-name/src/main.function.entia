@@ -9,5 +9,5 @@ function main(): Int {
     }
     let options := [option, small]
     let value := twice(option.value)
-    return value + total(options)
+    return value + total(options) + countUp(3)
 }

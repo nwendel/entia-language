@@ -1,0 +1,5 @@
+value PositiveScores refines Scores {
+    invariants {
+        allPositive: value.items |> all(lambda value => value > 0)
+    }
+}

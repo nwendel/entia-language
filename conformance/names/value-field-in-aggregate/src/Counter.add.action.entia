@@ -1,0 +1,7 @@
+action Counter.add(by: Int) {
+    requires {
+        notNegative: by >= 0
+    }
+
+    value := value + by
+}
