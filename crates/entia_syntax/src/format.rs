@@ -1857,7 +1857,9 @@ function f(orders: List<Order>): Bool {
         let words = "function g(a: Option<Int>, n: Int): Int {\n    for each i in (n - n) to (n) {\n        return i\n    }\n    return a else (n + 1)\n}\n";
         assert_eq!(fmt(words), words);
         assert_eq!(
-            fmt("function g(a: Option<Int>, n: Int): Int {\n    for each i in(n - n) to(n) {\n        return i\n    }\n    return a else(n + 1)\n}\n"),
+            fmt(
+                "function g(a: Option<Int>, n: Int): Int {\n    for each i in(n - n) to(n) {\n        return i\n    }\n    return a else(n + 1)\n}\n"
+            ),
             words
         );
     }
