@@ -1,3 +1,0 @@
-/// The sum. The run fails with `Overflow` when the result does not fit.
-intrinsic operator "+"(a: Int, b: Int): Int {
-}

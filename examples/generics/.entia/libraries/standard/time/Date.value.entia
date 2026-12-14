@@ -1,3 +1,0 @@
-/// A calendar day, written `"2026-12-09"`.
-intrinsic value Date {
-}

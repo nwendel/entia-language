@@ -1,9 +1,0 @@
-/// The aggregate an `Unidentified<...>` becomes with the identity given: every
-/// field of the unidentified one, and the identity. What a store's `insert`
-/// does once it has chosen the identity, and how a program gives the identity
-/// itself. The aggregate is not in a store yet.
-intrinsic function withIdentity<Item: Entity>(
-    unidentified: Unidentified<Item>,
-    identity: Identity<Item>
-): Item {
-}

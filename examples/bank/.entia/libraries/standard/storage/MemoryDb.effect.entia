@@ -1,9 +1,0 @@
-/// Aggregates kept in memory, for as long as the host runs.
-intrinsic effect MemoryDb {
-    supports {
-        console
-    }
-
-    commit {
-    }
-}

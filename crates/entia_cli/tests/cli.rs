@@ -427,11 +427,87 @@ fn new_and_library_write_the_standard_library() {
         "function one(): Int {\n    return 1\n}\n",
     )
     .unwrap();
-    let (code, out) = entia(&["check", path]);
-    assert_eq!(code, 1);
-    assert!(out.contains("error[E0266]"), "{out}");
     assert_eq!(entia(&["library", "update", "standard", path]).0, 0);
+    assert!(
+        !std::fs::read_to_string(&int)
+            .unwrap()
+            .contains("// changed")
+    );
     assert_eq!(entia(&["check", path]).0, 0);
+}
+
+/// SPEC.md §1.5.5: like `dotnet build` restoring packages, `entia check`,
+/// `run` and `build` add `.entia/libraries/standard` when it is missing
+/// and replace it when it is not the tool's, and say so on stderr.
+#[test]
+fn check_run_and_build_restore_the_standard_library() {
+    let base = std::env::temp_dir().join(format!("entia-cli-restore-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    std::fs::create_dir_all(&base).unwrap();
+    std::fs::write(
+        base.join("imports.entia"),
+        "import standard {\n    value Int\n}\n",
+    )
+    .unwrap();
+    std::fs::write(
+        base.join("one.function.entia"),
+        "function one(): Int {\n    return 1\n}\n",
+    )
+    .unwrap();
+    let path = base.to_str().unwrap();
+    let standard = base.join(".entia/libraries/standard");
+    let int = standard.join("Int.value.entia");
+    let entia_err = |args: &[&str]| {
+        let output = Command::new(env!("CARGO_BIN_EXE_entia"))
+            .args(args)
+            .output()
+            .expect("runs");
+        (
+            output.status.code().unwrap_or(-1),
+            String::from_utf8_lossy(&output.stdout).into_owned(),
+            String::from_utf8_lossy(&output.stderr).into_owned(),
+        )
+    };
+    // Missing: added, and the JSON report on stdout stays JSON.
+    let (code, out, err) = entia_err(&["check", path, "--format", "json"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(
+        serde_json::from_str::<serde_json::Value>(&out).is_ok(),
+        "{out}"
+    );
+    assert!(err.contains("added .entia"), "{err}");
+    assert!(int.is_file());
+    // Present: nothing said, nothing written.
+    let (code, _, err) = entia_err(&["check", path]);
+    assert_eq!(code, 0);
+    assert!(!err.contains("standard"), "{err}");
+    // Changed, or a file too many: replaced.
+    std::fs::write(&int, "intrinsic value Int {\n}\n// changed\n").unwrap();
+    std::fs::write(standard.join("extra.entia"), "value Extra {\n}\n").unwrap();
+    let (code, out, err) = entia_err(&["check", path]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(err.contains("updated .entia"), "{err}");
+    assert!(!std::fs::read_to_string(&int).unwrap().contains("changed"));
+    assert!(!standard.join("extra.entia").exists());
+    // Line endings of a Windows checkout (`\r\n`) are no difference.
+    let crlf = std::fs::read_to_string(&int).unwrap().replace('\n', "\r\n");
+    std::fs::write(&int, &crlf).unwrap();
+    let (code, _, err) = entia_err(&["check", path]);
+    assert_eq!(code, 0);
+    assert!(!err.contains("standard"), "{err}");
+    assert_eq!(std::fs::read_to_string(&int).unwrap(), crlf);
+    // `build` and `run` restore too.
+    std::fs::remove_dir_all(&standard).unwrap();
+    let wasm = base.join("out.wasm");
+    let (code, out, err) = entia_err(&["build", path, "-o", wasm.to_str().unwrap()]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(err.contains("added .entia"), "{err}");
+    std::fs::remove_dir_all(&standard).unwrap();
+    let (code, out, err) = entia_err(&["run", path, "one"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(err.contains("added .entia"), "{err}");
+    assert!(int.is_file());
+    let _ = std::fs::remove_dir_all(&base);
 }
 
 /// `--certify` without the Lean it needs stops with exit code 2 and says

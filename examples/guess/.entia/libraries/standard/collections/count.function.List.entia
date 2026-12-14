@@ -1,3 +1,0 @@
-/// How many items a list has.
-intrinsic function count<Item: Type>(items: List<Item>): Int {
-}

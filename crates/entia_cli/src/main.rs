@@ -19,6 +19,7 @@
 
 mod constants;
 mod stores;
+use entia_check::imports::StandardState;
 use entia_diagnostics::{Diagnostic, Report, Verdict};
 use entia_syntax::{ParsedFile, parse_source};
 use std::path::{Path, PathBuf};
@@ -926,6 +927,10 @@ impl FrontEnd {
 }
 
 fn front_end(dir: &Path) -> Result<FrontEnd, String> {
+    let files = source_files(dir)?;
+    if !files.is_empty() {
+        restore_standard(dir);
+    }
     // The values of the standard library written in Entia are checked
     // and built as the program's own (SPEC.md §7.21.5), first, so that a
     // program's declaration of the same name is the one reported; the
@@ -937,7 +942,7 @@ fn front_end(dir: &Path) -> Result<FrontEnd, String> {
         })
         .collect();
     let library = parsed.len();
-    for (relative, path) in source_files(dir)? {
+    for (relative, path) in files {
         let bytes =
             std::fs::read(&path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
         let file = parse_source(&relative, &bytes);
@@ -1318,27 +1323,82 @@ fn print_text(report: &Report) {
 // ---- new and library (SPEC.md §1.5.5) -----------------------------------
 
 /// Writes the standard library the tool carries into `dir`'s
-/// `.entia/libraries/standard`, replacing what is there.
+/// `.entia/libraries/standard`, replacing what is there. The files are
+/// written to a folder beside it first and then put in place, so that a
+/// check running at the same time never meets half a library.
 fn write_standard(dir: &Path) -> Result<(), String> {
-    let folder = dir
-        .join(".entia")
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let libraries = dir.join(".entia").join("libraries");
+    let folder = libraries.join(entia_check::imports::STANDARD);
+    let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let new = libraries.join(format!(".standard-new-{}-{n}", std::process::id()));
+    let old = libraries.join(format!(".standard-old-{}-{n}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&new);
+    // Old copies an earlier run could not remove (on Windows, a file held
+    // open by an editor).
+    if let Ok(entries) = std::fs::read_dir(&libraries) {
+        for entry in entries.filter_map(|e| e.ok()) {
+            if entry
+                .file_name()
+                .to_string_lossy()
+                .starts_with(".standard-old-")
+            {
+                let _ = std::fs::remove_dir_all(entry.path());
+            }
+        }
+    }
+    let written = (|| {
+        std::fs::create_dir_all(&new)
+            .map_err(|e| format!("cannot create {}: {e}", new.display()))?;
+        for (name, text) in entia_check::imports::standard_files() {
+            let path = new.join(name);
+            if let Some(parent) = path.parent() {
+                std::fs::create_dir_all(parent)
+                    .map_err(|e| format!("cannot create {}: {e}", parent.display()))?;
+            }
+            std::fs::write(&path, text)
+                .map_err(|e| format!("cannot write {}: {e}", path.display()))?;
+        }
+        if folder.exists() {
+            std::fs::rename(&folder, &old)
+                .map_err(|e| format!("cannot replace {}: {e}", folder.display()))?;
+            let _ = std::fs::remove_dir_all(&old);
+        }
+        std::fs::rename(&new, &folder)
+            .map_err(|e| format!("cannot write {}: {e}", folder.display()))
+    })();
+    let _ = std::fs::remove_dir_all(&new);
+    match written {
+        // Another `entia` may have put the same library in place meanwhile.
+        Err(_) if entia_check::imports::Libraries::read(dir).standard == StandardState::Present => {
+            Ok(())
+        }
+        written => written,
+    }
+}
+
+/// Like `dotnet build` restoring packages: before `entia check`, `run` and
+/// `build` read a program, its `.entia/libraries/standard` is added when
+/// it is missing and replaced when it is not the one of this `entia`
+/// (SPEC.md §1.5.5). Says so on stderr (stdout may be a JSON report). The
+/// compiler reads the copy it carries, so a folder it cannot write is only
+/// a warning.
+fn restore_standard(dir: &Path) {
+    let done = match entia_check::imports::Libraries::read(dir).standard {
+        StandardState::Present => return,
+        StandardState::Missing => "added",
+        StandardState::Differs(_) => "updated",
+    };
+    let folder = Path::new(".entia")
         .join("libraries")
         .join(entia_check::imports::STANDARD);
-    if folder.exists() {
-        std::fs::remove_dir_all(&folder)
-            .map_err(|e| format!("cannot replace {}: {e}", folder.display()))?;
+    match write_standard(dir) {
+        Ok(()) => eprintln!(
+            "{done} {} (the standard library of this entia)",
+            folder.display()
+        ),
+        Err(e) => eprintln!("warning: {e}"),
     }
-    std::fs::create_dir_all(&folder)
-        .map_err(|e| format!("cannot create {}: {e}", folder.display()))?;
-    for (name, text) in entia_check::imports::standard_files() {
-        let path = folder.join(name);
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent)
-                .map_err(|e| format!("cannot create {}: {e}", parent.display()))?;
-        }
-        std::fs::write(&path, text).map_err(|e| format!("cannot write {}: {e}", path.display()))?;
-    }
-    Ok(())
 }
 
 /// `entia new <folder>`: a new program, with the standard library.

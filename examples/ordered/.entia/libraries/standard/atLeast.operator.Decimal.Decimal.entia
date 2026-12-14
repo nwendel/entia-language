@@ -1,3 +1,0 @@
-/// Whether `a` is larger than or the same as `b`.
-intrinsic operator ">="(a: Decimal, b: Decimal): Bool {
-}

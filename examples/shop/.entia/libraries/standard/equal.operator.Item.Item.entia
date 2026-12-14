@@ -1,3 +1,0 @@
-/// Whether the two are the same: built the same way from the same parts.
-intrinsic operator "="<Item: Value>(a: Item, b: Item): Bool {
-}

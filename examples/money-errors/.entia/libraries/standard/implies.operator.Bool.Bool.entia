@@ -1,3 +1,0 @@
-/// Whether `b` is `true` whenever `a` is. `b` is worked out only when `a` is `true`.
-intrinsic operator "implies"(a: Bool, b: Bool): Bool {
-}

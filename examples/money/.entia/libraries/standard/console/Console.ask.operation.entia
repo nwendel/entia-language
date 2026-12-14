@@ -1,3 +1,0 @@
-/// Writes the question and reads one line, as the text it is.
-intrinsic immediate operation Console.ask(question: String): String {
-}

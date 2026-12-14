@@ -1,0 +1,3 @@
+# Entia sources are compared and embedded byte for byte: keep `\n` line
+# endings in every checkout, Windows included.
+*.entia text eol=lf

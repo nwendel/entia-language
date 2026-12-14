@@ -1,4 +1,0 @@
-/// A text with names inside, `"Took {attempt} guesses."`: the finished
-/// text, which it is wherever a `String` is expected, and what it was made
-/// of (SPEC.md §7.31.7).
-value StructuredString is String and StructuredStringTemplate

@@ -52,6 +52,9 @@ impl Libraries {
             .filter_map(|e| e.ok())
             .filter(|e| e.path().is_dir())
             .map(|e| e.file_name().to_string_lossy().into_owned())
+            // A library being written (by `entia`, beside the one it
+            // replaces) is not a library yet.
+            .filter(|name| !name.starts_with('.'))
             .collect();
         names.sort();
         for name in names {
@@ -71,12 +74,22 @@ impl Libraries {
 /// The first file in which `folder` differs from the standard library the
 /// tool carries, line endings aside; `None` when it is the same.
 fn standard_difference(folder: &std::path::Path) -> Option<String> {
+    difference(folder, crate::standard::FILES.iter().copied())
+}
+
+/// The first file in which `folder` differs from `expected` (paths that
+/// start with `standard/`), line endings aside on both sides: a tool built
+/// from a checkout with `\r\n` line endings carries them in its copy
+/// (SPEC.md §1.5.5).
+fn difference<'a>(
+    folder: &std::path::Path,
+    expected: impl Iterator<Item = (&'a str, &'a str)>,
+) -> Option<String> {
     let mut found: BTreeMap<String, String> = BTreeMap::new();
     read_entia_files(folder, "", &mut found);
-    let mut expected: BTreeMap<&str, &str> = BTreeMap::new();
-    for (path, text) in crate::standard::FILES {
-        expected.insert(path.strip_prefix("standard/").unwrap_or(path), text);
-    }
+    let expected: BTreeMap<&str, String> = expected
+        .map(|(path, text)| (path.strip_prefix("standard/").unwrap_or(path), lf(text)))
+        .collect();
     for (name, text) in &expected {
         match found.get(*name) {
             Some(have) if have == text => {}
@@ -87,6 +100,11 @@ fn standard_difference(folder: &std::path::Path) -> Option<String> {
         .keys()
         .find(|name| !expected.contains_key(name.as_str()))
         .cloned()
+}
+
+/// `text` with `\r\n` read as `\n`.
+fn lf(text: &str) -> String {
+    text.replace("\r\n", "\n")
 }
 
 /// The `.entia` files under `folder`, at any depth, by their
@@ -102,7 +120,7 @@ fn read_entia_files(folder: &std::path::Path, prefix: &str, found: &mut BTreeMap
             read_entia_files(&entry.path(), &format!("{name}/"), found);
         } else if name.ends_with(".entia") {
             let text = std::fs::read(entry.path())
-                .map(|b| String::from_utf8_lossy(&b).replace("\r\n", "\n"))
+                .map(|b| lf(&String::from_utf8_lossy(&b)))
                 .unwrap_or_default();
             found.insert(name, text);
         }
@@ -110,11 +128,12 @@ fn read_entia_files(folder: &std::path::Path, prefix: &str, found: &mut BTreeMap
 }
 
 /// The files of the standard library the tool carries, by their names in
-/// its folder: what `entia library add standard` writes.
-pub fn standard_files() -> impl Iterator<Item = (&'static str, &'static str)> {
+/// its folder, with `\n` line endings whatever the checkout the tool was
+/// built from had: what `entia library add standard` writes.
+pub fn standard_files() -> impl Iterator<Item = (&'static str, String)> {
     crate::standard::FILES
         .iter()
-        .map(|(path, text)| (path.strip_prefix("standard/").unwrap_or(path), *text))
+        .map(|(path, text)| (path.strip_prefix("standard/").unwrap_or(path), lf(text)))
 }
 
 /// One file of the program for the import checks: its path, its lowered
@@ -135,15 +154,6 @@ fn folder_of(path: &str) -> &str {
 /// `sales.pricing` for `sales/pricing`.
 fn dotted(folder: &str) -> String {
     folder.replace('/', ".")
-}
-
-/// Whether a dotted folder is the standard library or one of its folders:
-/// `standard`, `standard.text`.
-fn is_standard(folder: &str) -> bool {
-    folder == STANDARD
-        || folder
-            .strip_prefix(STANDARD)
-            .is_some_and(|rest| rest.starts_with('.'))
 }
 
 /// Where a declaration comes from: a folder of the program, in its dotted
@@ -615,23 +625,8 @@ pub fn check(
 ) -> Vec<Diagnostic> {
     let mut out = Vec::new();
     let declared = Declared::new(sources);
-    // The libraries.
-    match &libraries.standard {
-        StandardState::Differs(file) => out.push(
-            Diagnostic::new(
-                Code::LibraryProblem,
-                format!(".entia/libraries/{STANDARD}/{file}"),
-                file_start(),
-                format!(
-                    "`.entia/libraries/{STANDARD}` is not the standard library of this `entia` \
-                     (`{file}` differs); run `entia library update {STANDARD}`"
-                ),
-            )
-            .with_expected("the standard library of this `entia`")
-            .with_found(file.clone()),
-        ),
-        StandardState::Missing | StandardState::Present => {}
-    }
+    // The libraries: `standard` is the tool's copy by now (the `entia` tool
+    // writes it before a check, SPEC.md §1.5.5); any other is not supported.
     for other in &libraries.others {
         out.push(
             Diagnostic::new(
@@ -694,7 +689,6 @@ pub fn check(
         seen
     };
     // Unknown and repeated imports.
-    let mut missing_standard: BTreeSet<&str> = BTreeSet::new();
     let all = shared
         .values()
         .chain(folder_imports.values())
@@ -729,25 +723,6 @@ pub fn check(
                 start: entry.folder[0].span.start,
                 end: entry.folder[entry.folder.len() - 1].span.end,
             };
-            if is_standard(&folder) && libraries.standard == StandardState::Missing {
-                if missing_standard.insert(import.path) {
-                    out.push(
-                        Diagnostic::new(
-                            Code::LibraryProblem,
-                            import.path,
-                            folder_span,
-                            format!(
-                                "the program has no `.entia/libraries/{STANDARD}`; run \
-                                 `entia library add {STANDARD}`"
-                            ),
-                        )
-                        .with_expected(format!("`.entia/libraries/{STANDARD}`"))
-                        .with_found("no library".to_string()),
-                    );
-                }
-                import.used.set(true);
-                continue;
-            }
             if !declared.folders.contains(&folder) || folder.is_empty() {
                 let candidates = declared
                     .folders
@@ -951,4 +926,97 @@ fn closest<'c>(name: &str, candidates: impl Iterator<Item = &'c str>) -> Option<
         .filter(|(d, _)| *d <= limit)
         .min()
         .map(|(_, c)| c)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn folder(name: &str, files: &[(&str, &str)]) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("entia-imports-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        for (path, text) in files {
+            let path = dir.join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        }
+        dir
+    }
+
+    /// Regression (Windows): a tool built from a checkout with `\r\n` line
+    /// endings carries them in its copy of `standard`, while the folder it
+    /// wrote or a checkout with `\n` has the other kind. Neither is a
+    /// difference (SPEC.md §1.5.5).
+    #[test]
+    fn line_endings_are_no_difference() {
+        let carried = [
+            ("standard/Int.value.entia", "intrinsic value Int {\r\n}\r\n"),
+            ("standard/text/trim.function.String.entia", "a\r\nb\n"),
+        ];
+        let disk = folder(
+            "lf",
+            &[
+                ("Int.value.entia", "intrinsic value Int {\n}\n"),
+                ("text/trim.function.String.entia", "a\nb\n"),
+            ],
+        );
+        assert_eq!(difference(&disk, carried.iter().copied()), None);
+        let lf = [
+            ("standard/Int.value.entia", "intrinsic value Int {\n}\n"),
+            ("standard/text/trim.function.String.entia", "a\nb\n"),
+        ];
+        let crlf = folder(
+            "crlf",
+            &[
+                ("Int.value.entia", "intrinsic value Int {\r\n}\r\n"),
+                ("text/trim.function.String.entia", "a\r\nb\r\n"),
+            ],
+        );
+        assert_eq!(difference(&crlf, lf.iter().copied()), None);
+        let _ = std::fs::remove_dir_all(disk);
+        let _ = std::fs::remove_dir_all(crlf);
+    }
+
+    #[test]
+    fn a_changed_missing_or_extra_file_is_a_difference() {
+        let carried = [
+            ("standard/Int.value.entia", "value\n"),
+            ("standard/b.entia", "b\n"),
+        ];
+        let changed = folder(
+            "changed",
+            &[("Int.value.entia", "other\n"), ("b.entia", "b\n")],
+        );
+        assert_eq!(
+            difference(&changed, carried.iter().copied()),
+            Some("Int.value.entia".to_string())
+        );
+        let missing = folder("missing", &[("Int.value.entia", "value\n")]);
+        assert_eq!(
+            difference(&missing, carried.iter().copied()),
+            Some("b.entia".to_string())
+        );
+        let extra = folder(
+            "extra",
+            &[
+                ("Int.value.entia", "value\n"),
+                ("b.entia", "b\n"),
+                ("c.entia", "c\n"),
+            ],
+        );
+        assert_eq!(
+            difference(&extra, carried.iter().copied()),
+            Some("c.entia".to_string())
+        );
+        for dir in [changed, missing, extra] {
+            let _ = std::fs::remove_dir_all(dir);
+        }
+    }
+
+    /// What `entia library add standard` writes has `\n` line endings.
+    #[test]
+    fn written_standard_has_lf_line_endings() {
+        assert!(standard_files().all(|(_, text)| !text.contains('\r')));
+        assert!(standard_files().count() > 0);
+    }
 }

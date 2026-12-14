@@ -1,3 +1,0 @@
-/// Whether one of them is `true`. `b` is worked out only when `a` is `false`.
-intrinsic operator "or"(a: Bool, b: Bool): Bool {
-}
