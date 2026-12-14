@@ -1,9 +1,13 @@
 name: ci
 
 # Each job runs steps of scripts/check.sh, so CI and a local
-# `scripts/check.sh` check the same things. Three jobs run in parallel:
-# format (seconds), clippy (its own check-mode build), and one job that
-# builds the Rust workspace once and runs everything that needs it.
+# `scripts/check.sh` check the same things. Four jobs run in parallel:
+# format (seconds), clippy (its own check-mode build), `reference` (the Lean
+# build, the tests with the differential comparison against Lean, and the
+# audited conformance run) and `conformance` (the conformance suite on the
+# Rust implementation, and every proof re-checked by Lean). The two long
+# jobs each build the Rust workspace; the test and conformance runners run a
+# few cases at a time, one per processor.
 
 on:
   push:
@@ -15,13 +19,17 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
+  # No debug info: Z3 and the test binaries build and link faster, and the
+  # Rust cache and the target directory are a fraction of the size. Debug
+  # assertions and overflow checks stay on (they are separate settings).
+  CARGO_PROFILE_DEV_DEBUG: "0"
 
 jobs:
   format:
     name: Format and file names
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Rust toolchain (from rust-toolchain.toml)
         run: rustup toolchain install && rustup show active-toolchain
       - name: cargo fmt --check, case-only file name clashes
@@ -31,26 +39,25 @@ jobs:
     name: Clippy
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Rust toolchain (from rust-toolchain.toml)
         run: rustup toolchain install && rustup show active-toolchain
       - uses: Swatinem/rust-cache@v2
       - name: cargo clippy -D warnings
         run: scripts/check.sh clippy
 
-  # The id `reference` keeps the Rust cache saved under it by earlier runs.
   reference:
-    name: Lean, tests and conformance
+    name: Lean, tests and audited conformance
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      # The debug test binaries, Z3 built from source and the Lean build
-      # fill the runner's disk (the linker then dies with a bus error):
-      # drop preinstalled toolchains this job does not use.
-      - name: Free disk space
+      - uses: actions/checkout@v7
+      # The test binaries, Z3 built from source and the Lean build can fill
+      # the runner's disk (the linker then dies with a bus error): drop
+      # preinstalled toolchains this job does not use. The removal runs in
+      # the background while the job goes on; it takes about two minutes.
+      - name: Free disk space (in the background)
         run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
-          df -h /
+          nohup sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL >/dev/null 2>&1 &
       - name: Rust toolchain (from rust-toolchain.toml)
         run: rustup toolchain install && rustup show active-toolchain
       - uses: Swatinem/rust-cache@v2
@@ -59,7 +66,7 @@ jobs:
           curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh \
             | sh -s -- -y --default-toolchain none
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: |
             ~/.elan/toolchains
@@ -72,7 +79,37 @@ jobs:
         run: cargo build --workspace
       - name: Tests, differential against Lean, audited conformance
         run: scripts/check.sh reference
+      - name: Disk use
+        if: always()
+        run: df -h /
+
+  conformance:
+    name: Conformance and Lean re-check (--certify)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Rust toolchain (from rust-toolchain.toml)
+        run: rustup toolchain install && rustup show active-toolchain
+      - uses: Swatinem/rust-cache@v2
+      # `--certify` runs `lean` of the release in proofs/lean-toolchain;
+      # it needs the toolchain only, not the build of the proofs.
+      - name: Lean toolchain (from proofs/lean-toolchain)
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh \
+            | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - uses: actions/cache@v6
+        with:
+          path: ~/.elan/toolchains
+          key: lean-toolchain-${{ hashFiles('proofs/lean-toolchain') }}
+      - name: Install the Lean release
+        run: cd proofs && lean --version
+      - name: Build Rust workspace
+        run: cargo build --workspace
       - name: Conformance suite (Rust implementation)
         run: scripts/check.sh conformance
       - name: Every proof re-checked by Lean (--certify)
         run: scripts/check.sh certify
+      - name: Disk use
+        if: always()
+        run: df -h /

@@ -284,8 +284,8 @@ fn webassembly_and_reference_evaluator_agree() {
         code, 0,
         "the generated program in {path} is rejected:\n{out}"
     );
-    let (mut ok, mut failed_runs) = (0, 0);
-    for name in &names {
+    // Every function runs on its own; a few run at once.
+    let outcomes = common::in_parallel(&names, |name| {
         let (code, out, err) = entia(&["run", path, name, "--compact"]);
         let result: serde_json::Value = serde_json::from_str(&out)
             .unwrap_or_else(|e| panic!("{name} in {path}: no JSON ({e}): {out}{err}"));
@@ -293,10 +293,8 @@ fn webassembly_and_reference_evaluator_agree() {
         assert_eq!(code, i32::from(failed), "{name}");
         if failed {
             assert_eq!(result["failure"]["name"], "Overflow", "{out}");
-            failed_runs += 1;
         } else {
             assert_eq!(result["result"], "ok", "{out}");
-            ok += 1;
         }
         if let Some(reference) = &reference {
             let (ref_code, ref_out, ref_err) = entia(&[
@@ -317,7 +315,10 @@ fn webassembly_and_reference_evaluator_agree() {
             );
             assert_eq!(code, ref_code, "{name}");
         }
-    }
+        failed
+    });
+    let failed_runs = outcomes.iter().filter(|failed| **failed).count();
+    let ok = outcomes.len() - failed_runs;
     eprintln!("{functions} functions: {ok} ok, {failed_runs} failed with Overflow");
     // The test must exercise both outcomes.
     assert!(ok > 0 && failed_runs > 0, "{ok} ok, {failed_runs} failed");
