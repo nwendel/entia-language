@@ -5964,10 +5964,11 @@ errors.
   starts the next line one level deeper, and the `)` that close it follow
   the body on its last line. The body line is laid out by these rules
   again, so nested lambdas step in one level each. This comes before the
-  chain rule and the list rule, except that a line with two or more `|>`
-  outside brackets is first cut by step; a step that is still too wide
-  then breaks after its lambda's `=>`. It applies only when the line up
-  to `=>` fits.
+  chain rule and the list rule, except that a chain of two or more steps
+  that is the whole line (not an operand) is first cut by step; a step
+  that is still too wide then breaks after its lambda's `=>`. It applies
+  only when the line up to `=>` fits. In the header of an `if` or a `for
+  each`, the `{` of the block follows the closing `)`.
 
   ```
   optionsHaveTexts: questionnaire.questions |> all(lambda question =>

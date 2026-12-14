@@ -493,7 +493,8 @@ fn top_lists(tokens: &[Tok]) -> Vec<(usize, usize)> {
 
 /// The position of the first `=>` of a lambda that is the last argument of
 /// a call whose `)` is followed only by closing brackets, up to the end of
-/// the line: the lambda's body then runs to the end of the line.
+/// the line or the `{` of a block header: the lambda's body then runs to
+/// the end of the line.
 fn trailing_lambda(tokens: &[Tok]) -> Option<usize> {
     tokens.iter().enumerate().find_map(|(arrow, token)| {
         if token.kind != SyntaxKind::FatArrow {
@@ -532,7 +533,14 @@ fn trailing_lambda(tokens: &[Tok]) -> Option<usize> {
             }
         }
         let close = close?;
-        (close > arrow + 1 && tokens[close + 1..].iter().all(closes)).then_some(arrow)
+        // A block header ends with the `{` of its block.
+        let tail = match tokens.last() {
+            Some(t) if t.kind == SyntaxKind::LeftBrace && tokens.len() > close + 1 => {
+                &tokens[close + 1..tokens.len() - 1]
+            }
+            _ => &tokens[close + 1..],
+        };
+        (close > arrow + 1 && tail.iter().all(closes)).then_some(arrow)
     })
 }
 
@@ -1811,6 +1819,23 @@ function f(lines: List<Line>): Int {
 ";
         assert_eq!(fmt(chain), chain_expected);
         assert_eq!(fmt(chain_expected), chain_expected);
+        // In the condition of an `if` or an `else if`, the `{` follows. (A
+        // `for each` header names a list or range, never a lambda.)
+        let block = "function f(orders: List<Order>): Bool {\n    if orders |> any(lambda order => order.lines |> all(lambda line => line.quantity > 0 and line.price > 1000)) {\n        return true\n    } else if orders |> all(lambda order => order.lines |> any(lambda line => line.quantity > 0 and line.price > 1000)) {\n        return false\n    }\n    return false\n}\n";
+        let block_expected = "\
+function f(orders: List<Order>): Bool {
+    if orders |> any(lambda order =>
+        order.lines |> all(lambda line => line.quantity > 0 and line.price > 1000)) {
+        return true
+    } else if orders |> all(lambda order =>
+        order.lines |> any(lambda line => line.quantity > 0 and line.price > 1000)) {
+        return false
+    }
+    return false
+}
+";
+        assert_eq!(fmt(block), block_expected);
+        assert_eq!(fmt(block_expected), block_expected);
         // A lambda that is not the last argument keeps the list rule.
         let middle = "function f(lines: List<Line>): Int {\n    return fold(lines, lambda total, line => total + line.price * line.quantity * line.someFactor, initialTotalAmount)\n}\n";
         assert!(fmt(middle).contains("(\n        lines,\n"));
