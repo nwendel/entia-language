@@ -1220,7 +1220,14 @@ action Order.raisePrices(factor: Int) {
   proved with the changed entities (§7.45.9, §7.46): `raisePrices` above
   is proved with no hint, since the common factor comes out of the sum.
   An invariant of the entity itself that reads a field changed this way
-  is proved from the field's type only (§7.45.5).
+  is proved with the value's expression on the entity before the step,
+  with that entity's invariants assumed (§7.45.5): `line.weight :=
+  line.weight + n` with `n >= 0` keeps `weight > 0`. This holds for an
+  entity of one of the aggregate's own lists; an entity of a list inside
+  an entity is still proved from the field's type only. The step's
+  parameter for the entity before the step as a whole has the states of
+  the entity's state parameters, and the value is read on it with every
+  field set to the field's parameter.
 - **Names.** The loop's name is read only inside its loop, and only its
   fields (`line.price`); it may not be a parameter's name (`E0221`, as
   for every loop, §7.14.4) nor a field's or a `let`'s name (`E0241`). A dimension of the entity is read with `is` in
@@ -5370,6 +5377,11 @@ than half of them is `W0310 fragile-proof` at the place its `E0310` would
 be, with the same `rule`: a small change elsewhere, such as one more
 invariant to assume, may make it `E0311`. Stating what the proof needs
 as an invariant or a `requires` rule of its own makes each proof short.
+A few procedures of Z3 (its nonlinear arithmetic) do not stop at the
+step limit, so each check also has a backstop of 20 seconds (2026-12-14,
+E8): a check that reaches it is not known, `E0311`, never a hang. The
+backstop is far above what a proof within the step limit takes, so the
+step limit stays what decides.
 
 ```
 warning[W0310] the invariant `total` of `Order` is proved, but the proof took 3104711 of the 5000000 steps it may take, so a small change elsewhere may make it unprovable; state what it needs as an invariant or a `requires` rule of its own

@@ -353,6 +353,7 @@ def oneFits (c : Ctx) (next : Nat) : EStmt → Bool
   | .ite cond thn els => memberDims c.dims cond && eachFits c next thn && eachFits c next els
   | .byKey _ _ x => oneFits c next x
   | .forEach _ body => eachFits c next body
+  | .setEach _ _ p => c.n ≤ p && p - c.n < next
   | _ => true
 end
 
@@ -491,6 +492,14 @@ structure ECtx where
   n : Nat
   /-- The field of each owned list of the aggregate. -/
   aLists : List Nat := []
+  /-- The first parameter that is a field of the entity before the step. -/
+  fields0 : Nat := 0
+  /-- The parameter that is the entity before the step as a whole. -/
+  whole : Nat := 0
+  /-- The values of the loop the members are in, by let slot, and the
+  loop's list (§7.12.13). -/
+  vals : List (Nat × Expr) := []
+  vList : Nat := 0
 
 def ECtx.fieldSlot (c : ECtx) (f : Nat) : Nat := c.ok + 1 + f
 
@@ -512,6 +521,22 @@ def ECtx.cond (c : ECtx) (test : LExpr) (line : Bool) (u : List Ty) : Expr × Li
 (§7.45.5). -/
 def ECtx.unknownField (c : ECtx) (f : Nat) (u : List Ty) : List SStmt × List Ty :=
   ([.letS (c.fieldSlot f) (.param (c.unknown0 + u.length))], u ++ [c.fields.getD f .bool])
+
+/-- The value `e` of a loop (parameter 0 the entity, the step's parameters
+after it) read on the entity before the step: the entity `whole` with every
+field the field's parameter (§7.12.13). -/
+def ECtx.eachValue (c : ECtx) (e : Expr) : Expr :=
+  .itemAt (.listMap (.list [.entityWith (.param c.whole)
+    ((List.range c.fields.length).map fun j => (j, .param (c.fields0 + j)))]) e) (.int 1)
+
+/-- A field given the value a loop worked out (`setEach`): the value's
+expression on the entity before the step, or unknown. -/
+def ECtx.eachSet (c : ECtx) (f l p : Nat) (u : List Ty) : List SStmt × List Ty :=
+  if c.path = [c.vList] ∧ l = c.vList ∧ c.n ≤ p then
+    match c.vals.lookup (p - c.n) with
+    | some e => ([.letS (c.fieldSlot f) (c.eachValue e)], u)
+    | none => c.unknownField f u
+  else c.unknownField f u
 
 /-- The value of `field := v` on the entity. -/
 def ECtx.value (c : ECtx) (f : Nat) : Val → List Ty → List SStmt × List Ty
@@ -543,8 +568,8 @@ def eStep (c : ECtx) : EStmt → Nat → Bool → List Ty → List SStmt × List
     if dep == c.path.length then (c.move each d ss t, u, true) else ([], u, false)
   | .set f v, dep, _, u =>
     if dep == c.path.length then let (s, u) := c.value f v u; (s, u, true) else ([], u, false)
-  | .setEach f _l _, dep, _, u =>
-    if dep == c.path.length then let (s, u) := c.unknownField f u; (s, u, true) else ([], u, false)
+  | .setEach f l p, dep, _, u =>
+    if dep == c.path.length then let (s, u) := c.eachSet f l p u; (s, u, true) else ([], u, false)
   | .ite cond thn els, dep, each, u =>
     let (e, u) := c.cond cond (dep == c.path.length && each) u
     let (t, u, ch1) := eSteps c thn dep each u
@@ -614,7 +639,7 @@ def dStep (c : ECtx) : DStmt → List Ty → List SStmt × List Ty × Bool
     ([.ifS (.letVal k) t f], u, ch1 || ch2)
   -- §7.12.13: the values of the loop, as in `stepD`.
   | .forEachD l vals body, u =>
-    let (s, u, ch) := rStep c (.forEach l body) u
+    let (s, u, ch) := rStep { c with vals, vList := l } (.forEach l body) u
     (vals.map (fun (k, e) => SStmt.letS k (.listMap (.field (.param 0) (c.aLists.getD l 0)) e)) ++ s,
       u, ch)
 
@@ -653,7 +678,8 @@ def entityStep (r : RAggregate) (n ok : Nat) (act : RAction) (d : DAction)
   let fields0 := aTags + r.dims.length
   let eTags := fields0 + eFields.length
   let c : ECtx := { ok, aTags, fields := eFields, lists := e.lists.map (·.1), eTags,
-                    unknown0 := eTags + e.dims.length, path, n, aLists := r.lists.map (·.1) }
+                    unknown0 := eTags + e.dims.length + 1, path, n, aLists := r.lists.map (·.1),
+                    fields0, whole := eTags + e.dims.length }
   let aTag := fun i => Expr.param (aTags + i)
   let ranges (tag : Nat → Expr) (dims : List Dimension) : List Expr := dims.zipIdx.map fun (dim, i) =>
     Expr.and (.order .ge false (tag i) (.int 0)) (.order .lt false (tag i) (.int dim.states.length))
@@ -672,8 +698,14 @@ def entityStep (r : RAggregate) (n ok : Nat) (act : RAction) (d : DAction)
     (List.range e.dims.length).map (fun i => .letS (c.tagSlot i) (c.eTag i))
   let (body, unknown, changed) := dSteps c d.body []
   if !changed then none else
-  some { extra := r.dims.map (fun _ => Ty.int) ++ eFields ++ e.dims.map (fun _ => Ty.int) ++ unknown,
-         requires := ranges aTag r.dims ++ ranges c.eTag e.dims ++ tests ++ guards ++ later ++ known,
+  -- The entity before the step as a whole has the states of the
+  -- parameters above (§7.12.13).
+  let same := (List.range e.dims.length).map fun i =>
+    Expr.equal (.entityState (.param c.whole) i) (c.eTag i)
+  some { extra := r.dims.map (fun _ => Ty.int) ++ eFields ++ e.dims.map (fun _ => Ty.int) ++
+           [.entityRef e.name] ++ unknown,
+         requires := ranges aTag r.dims ++ ranges c.eTag e.dims ++ same ++ tests ++ guards ++ later ++
+           known,
          holds := rulesAt e.dims.length rules before c.eTag,
          body := start ++ body, ok,
          goals := rulesAt e.dims.length rules

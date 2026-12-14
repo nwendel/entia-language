@@ -107,6 +107,18 @@ theorem value_ext (c : ECtx) (f : Nat) (v : Val) (u : List Ty) :
   | removed p => exact ⟨[c.fields.getD f .bool], by simp [ECtx.value, ECtx.unknownField],
       by simp only [List.mem_singleton]; intro t ht; exact .inr ⟨_, ht⟩⟩
 
+theorem eachSet_ext (c : ECtx) (f l p : Nat) (u : List Ty) :
+    ∃ ks, (c.eachSet f l p u).2 = u ++ ks ∧ ∀ t, t ∈ ks → okTy c t := by
+  have hu : ∃ ks, (c.unknownField f u).2 = u ++ ks ∧ ∀ t, t ∈ ks → okTy c t :=
+    ⟨[c.fields.getD f .bool], by simp [ECtx.unknownField],
+      by simp only [List.mem_singleton]; intro t ht; exact .inr ⟨_, ht⟩⟩
+  unfold ECtx.eachSet
+  split
+  · split
+    · exact ⟨[], by simp, by simp⟩
+    · exact hu
+  · exact hu
+
 theorem ext_trans {c : ECtx} {u u1 u2 k1 k2 : List Ty} (h1 : u1 = u ++ k1)
     (h1' : ∀ t, t ∈ k1 → okTy c t) (h2 : u2 = u1 ++ k2) (h2' : ∀ t, t ∈ k2 → okTy c t) :
     ∃ ks, u2 = u ++ ks ∧ ∀ t, t ∈ ks → okTy c t :=
@@ -129,8 +141,7 @@ theorem eStep_ext (c : ECtx) : ∀ (s : EStmt) (dep : Nat) (each : Bool) (u : Li
   | .setEach f _l p, dep, each, u => by
     simp only [eStep]
     split
-    · exact ⟨[c.fields.getD f .bool], by simp [ECtx.unknownField],
-        by simp only [List.mem_singleton]; intro t ht; exact .inr ⟨_, ht⟩⟩
+    · exact eachSet_ext c f _l p u
     · exact ⟨[], by simp, by simp⟩
   | .ite cond thn els, dep, each, u => by
     obtain ⟨k1, h1, h1'⟩ := cond_extE c cond (dep == c.path.length && each) u
@@ -236,7 +247,7 @@ theorem dStep_ext (c : ECtx) : ∀ (s : DStmt) (u : List Ty),
     obtain ⟨ks, hks, hks'⟩ := ext_trans h2 h2' h3 h3'
     exact ⟨ks, by simpa [dStep] using hks, hks'⟩
   | .forEachD l vals body, u => by
-    obtain ⟨ks, hks, hks'⟩ := rStep_ext c (.forEach l body) u
+    obtain ⟨ks, hks, hks'⟩ := rStep_ext { c with vals, vList := l } (.forEach l body) u
     exact ⟨ks, by simpa [dStep] using hks, hks'⟩
 
 theorem dSteps_ext (c : ECtx) : ∀ (body : List DStmt) (u : List Ty),
@@ -285,6 +296,56 @@ structure EFrame.Ok (fr : EFrame) : Prop where
   /-- The values are worked out on the aggregate before the step. -/
   before : fr.PW[0]? = some (.record fr.r.name fr.a.fields)
   aLists : fr.c.aLists = fr.r.lists.map (·.1)
+  /-- The entity before the step: its fields, and it as a whole (§7.12.13). -/
+  efield : ∀ j, j < fr.c.fields.length → fr.P0[fr.c.fields0 + j]? = some (fr.x0.fields.getD j .none)
+  whole : fr.P0[fr.c.whole]? = some fr.x0.toValue
+  x0len : fr.x0.fields.length = fr.c.fields.length
+  top : ∀ l, fr.c.path = [l] → fr.x0.toValue ∈ fr.r.entities fr.a l
+  /-- What the run worked out for the loop the step's members are in. -/
+  each : fr.c.path = [fr.c.vList] → ∀ k e, fr.c.vals.lookup k = some e →
+    ∃ lk xs, lk.length ≤ k ∧ (∀ i v, lk[i]? = some v → fr.F.getD i .none = v) ∧
+      (fr.r.entities fr.a fr.c.vList).mapM (fun w => eval fr.call (w :: fr.PW) lk e) = .ok xs ∧
+      fr.F.getD k .none = .list xs
+
+theorem evalFields_params (call : Nat → List Value → Except Failure Value) (P L xs : List Value)
+    (f0 : Nat) : ∀ js : List Nat, (∀ j, j ∈ js → P[f0 + j]? = some (xs.getD j .none)) →
+    evalFields call P L (js.map fun j => (j, Expr.param (f0 + j))) =
+      .ok (js.map fun j => (j, xs.getD j .none))
+  | [], _ => rfl
+  | j :: js, h => by
+    have hj := h j (by simp)
+    have hr := evalFields_params call P L xs f0 js (fun j hj => h j (by simp [hj]))
+    simp [evalFields, eval, hj, hr, bind, Except.bind, pure, Except.pure]
+
+theorem replaceFields_same (xs : List Value) : ∀ js : List Nat, (∀ j, j ∈ js → j < xs.length) →
+    replaceFields xs (js.map fun j => (j, xs.getD j .none)) = xs
+  | [], _ => rfl
+  | j :: js, h => by
+    have hj := h j (by simp)
+    have : xs.set j (xs.getD j .none) = xs := by
+      simp [List.getD_eq_getElem?_getD, hj]
+    simp only [List.map_cons, replaceFields, this]
+    exact replaceFields_same xs js (fun j hj => h j (by simp [hj]))
+
+/-- The value of a loop on the entity before the step, as the step reads
+it (§7.12.13). -/
+theorem eachValue_eval (call : Nat → List Value → Except Failure Value) (c : ECtx)
+    (P L : List Value) (x : Ent) (e : Expr) (v : Value)
+    (hw : P[c.whole]? = some x.toValue)
+    (hf : ∀ j, j < c.fields.length → P[c.fields0 + j]? = some (x.fields.getD j .none))
+    (hlen : x.fields.length = c.fields.length)
+    (h : eval call (x.toValue :: P) L e = .ok v) :
+    eval call P L (c.eachValue e) = .ok v := by
+  have hfs := evalFields_params call P L x.fields c.fields0 (List.range c.fields.length)
+    (fun j hj => hf j (List.mem_range.mp hj))
+  have hrep := replaceFields_same x.fields (List.range c.fields.length)
+    (fun j hj => by rw [hlen]; exact List.mem_range.mp hj)
+  have hte : x.toValue.toEnt = x := by cases x; rfl
+  have hx : Ent.toValue { x with fields := x.fields } = x.toValue := rfl
+  unfold ECtx.eachValue
+  simp only [eval, evalAll, hw, hfs, hte, hrep, hx, bind, Except.bind, pure, Except.pure,
+    Value.items, List.mapM_cons, List.mapM_nil, h]
+  rfl
 
 /-- The step's slots say what the run has made of the entity `E` so far:
 the action's own let slots `lets`, `ok`, a field as it is now or as it is
@@ -1111,9 +1172,9 @@ theorem eStep_set (c : ECtx) (f : Nat) (v : Val) (dep : Nat) (each : Bool) (u : 
 theorem eStep_setEach (c : ECtx) (f l p : Nat) (dep : Nat) (each : Bool) (u : List Ty) :
     eStep c (.setEach f l p) dep each u =
       if dep == c.path.length then
-        ((c.unknownField f u).1, (c.unknownField f u).2, true)
+        ((c.eachSet f l p u).1, (c.eachSet f l p u).2, true)
       else ([], u, false) := by
-  cases h : c.unknownField f u
+  cases h : c.eachSet f l p u
   simp [eStep, h]
 
 theorem own_eq (c : ECtx) (l dep : Nat) (u : List Ty) :
@@ -1337,8 +1398,45 @@ theorem sim_E : ∀ (s : EStmt) (dep : Nat) (each : Bool) (ent : REntity) (q ch 
       subst hx
       have hf' : f < fr.c.fields.length := hs.eF ▸ hf
       have hflen : f < Cd.fields.length := by rw [hinv.flen]; exact hf'
-      exact sim_unknownE fr hfr f hf' u U0 hU0 lets Cd _ L hinv rfl (List.length_set ..)
-        (ent_set_frame Cd f _)
+      have hunk : SimE fr ((fr.c.unknownField f u).1, (fr.c.unknownField f u).2, true) u U0 L lets
+          { Cd with fields := Cd.fields.set f (pickEach (fr.r.entities fr.a l) (Run.arg fr.A p).items fr.x0.toValue) } :=
+        sim_unknownE fr hfr f hf' u U0 hU0 lets Cd _ L hinv rfl (List.length_set ..)
+          (ent_set_frame Cd f _)
+      unfold ECtx.eachSet
+      split
+      · rename_i hc
+        obtain ⟨hpath, rfl, hnp⟩ := hc
+        split
+        · rename_i e hlook
+          obtain ⟨lk, xs, hlk, hlkF, hmap, hFk⟩ := hfr.each hpath (p - fr.c.n) e hlook
+          have harg : Run.arg fr.A p = .list xs := by rw [hfr.slot p hnp, hFk]
+          have hmem := hfr.top fr.c.vList hpath
+          have hpick := pickEach_mapM _ _ xs hmap _ hmem
+          have hfitp : p - fr.c.n < next := by
+            have := hfit
+            simp only [oneFits, Bool.and_eq_true, decide_eq_true_eq, hs.acn] at this
+            exact this.2
+          have hholds : Holds lk L := by
+            intro i v hi
+            have hil : i < lk.length := (List.getElem?_eq_some_iff.mp hi).1
+            rw [hinv.sync i (by omega), ← hF i (by omega), hlkF i v hi]
+          refine sim_knownE fr f hf' u U0 lets Cd _ L hinv _ ?_ rfl (List.length_set ..)
+            (ent_set_frame Cd f _)
+          intro U
+          apply hfr.agrees.same
+          have hget : (Cd.fields.set f (pickEach (fr.r.entities fr.a fr.c.vList) (Run.arg fr.A p).items fr.x0.toValue)).getD f .none =
+              pickEach (fr.r.entities fr.a fr.c.vList) xs fr.x0.toValue := by
+            simp [List.getD_eq_getElem?_getD, hflen, harg, Value.items]
+          simp only [hget]
+          apply eachValue_eval fr.call fr.c _ L fr.x0 e _
+            (prefix_get _ _ _ _ hfr.whole)
+            (fun j hj => prefix_get _ _ _ _ (hfr.efield j hj)) hfr.x0len
+          obtain ⟨more, hmore⟩ := hfr.pw
+          apply eval_mono fr.call e _ _ lk L _ _ hholds hpick
+          rw [hmore, List.append_assoc]
+          exact (Holds.prefix fr.PW (more ++ U)).cons _
+        · exact hunk
+      · exact hunk
     | cons l0 q =>
       obtain ⟨i0, ch', f0, e0, v', w, rfl, hl0, hv, hw, how, hlt, hget, hchild, hbefore⟩ := hh.cons
       have hdl := dep_false fr us uc ac elists hs hlt
@@ -2383,6 +2481,41 @@ theorem esim_lets (fr : EFrame) (hfr : fr.Ok) (l : Nat) (field : Nat) (ent : REn
         exact (setSlot_in L k _ hkL).2.2 j (by omega)
     · cases h
 
+/-! ## The frame with a loop's values (§7.12.13)
+
+Only the step's context reads the values of the loop it is in; everything
+else about the frame stays. -/
+
+/-- The frame inside `for each` with values `vals` over list `l`. -/
+def EFrame.withVals (fr : EFrame) (vals : List (Nat × Expr)) (l : Nat) : EFrame :=
+  { fr with c := { fr.c with vals := vals, vList := l } }
+
+theorem SOk.withVals {fr : EFrame} {us : List (Nat × LUse)} {uc : UCtx} {ac : Ctx}
+    {elists : List (Nat × REntity)} (h : SOk fr us uc ac elists) (vals : List (Nat × Expr))
+    (l : Nat) : SOk (fr.withVals vals l) us uc ac elists :=
+  ⟨h.path, h.n, h.acn, h.eF, h.eDims, h.aDims, h.clists, h.alists, h.aflen, h.inF, h.one⟩
+
+theorem Here.withVals {fr : EFrame} {us : List (Nat × LUse)} {uc : UCtx}
+    {elists : List (Nat × REntity)} {dep : Nat} {ls : List (Nat × REntity)} {q ch : List Nat}
+    {Bd Cd E : Ent} (h : Here fr us uc elists dep ls q ch Bd Cd E) (vals : List (Nat × Expr))
+    (l : Nat) : Here (fr.withVals vals l) us uc elists dep ls q ch Bd Cd E :=
+  ⟨h.kctx, h.hdep, h.lists, h.sel, h.before, h.now⟩
+
+theorem EInv.withVals {fr : EFrame} {lets : List Value} {E : Ent} {L : List Value}
+    (h : EInv fr lets E L) (vals : List (Nat × Expr)) (l : Nat) :
+    EInv (fr.withVals vals l) lets E L :=
+  ⟨h.letsLen, h.sync, h.len, h.ok, h.field, h.tag, h.flen, h.dlen⟩
+
+theorem EInv.ofVals {fr : EFrame} {vals : List (Nat × Expr)} {l : Nat} {lets : List Value}
+    {E : Ent} {L : List Value} (h : EInv (fr.withVals vals l) lets E L) : EInv fr lets E L :=
+  ⟨h.letsLen, h.sync, h.len, h.ok, h.field, h.tag, h.flen, h.dlen⟩
+
+theorem SimE.ofVals {fr : EFrame} {vals : List (Nat × Expr)} {l : Nat}
+    {out : List SStmt × List Ty × Bool} {u : List Ty} {U0 L lets : List Value} {E : Ent}
+    (h : SimE (fr.withVals vals l) out u U0 L lets E) : SimE fr out u U0 L lets E := by
+  obtain ⟨ks, U1, L', h1, h2, h3, h4, h5⟩ := h
+  exact ⟨ks, U1, L', h1, h2, h3, h4.ofVals, h5⟩
+
 section SimD
 variable (fr : EFrame) (hfr : fr.Ok) (us : List (Nat × LUse)) (uc : UCtx) (ac : Ctx)
   (elists : List (Nat × REntity)) (hs : SOk fr us uc ac elists)
@@ -2395,13 +2528,13 @@ theorem esim_D : ∀ (s : DStmt) (next next' : Nat) (lets lets' : List Value) (r
     Here fr us uc elists 0 fr.r.lists (l0 :: q) ch (aggEnt fr.a) (aggEnt cur) E →
     dUses uc s = some uses → uses.Sublist us →
     ((∃ j, (j, LUse.each) ∈ uses) → E = fr.x0) →
-    fits ac s next = some next' → next' ≤ fr.c.ok →
+    fits ac s next = some next' → lets.length ≤ next → next' ≤ fr.c.ok →
     work fr.call fr.PW fr.r fr.a lets s = .ok (lets', rs) →
     execSs fr.r fr.a fr.A rs cur = .ok cur' →
     DOut fr uc fr.r.lists (l0 :: q) ch (aggEnt cur') E uses next' lets lets'
       (fun u => dStep fr.c s u)
   | .plain s0, next, next', lets, lets', rs, l0, q, ch, cur, cur', E, uses, hh, hu, hsub,
-      hfresh, hfit, hok, hw, hx => by
+      hfresh, hfit, hlen, hok, hw, hx => by
     simp only [fits] at hfit
     split at hfit
     · rename_i hp
@@ -2416,7 +2549,7 @@ theorem esim_D : ∀ (s : DStmt) (next next' : Nat) (lets lets' : List Value) (r
         fun u U0 L hF hinv hU0 => hstep next u U0 L lets hp hok hF hinv hU0⟩
     · cases hfit
   | .letS k e, next, next', lets, lets', rs, l0, q, ch, cur, cur', E, uses, hh, hu, hsub,
-      hfresh, hfit, hok, hw, hx => by
+      hfresh, hfit, hlen, hok, hw, hx => by
     simp only [fits] at hfit
     split at hfit
     · rename_i hk
@@ -2443,7 +2576,7 @@ theorem esim_D : ∀ (s : DStmt) (next next' : Nat) (lets lets' : List Value) (r
           exact (setSlot_in L k v hkL).2.2 j (by omega)
     · cases hfit
   | .ite cond thn els, next, next', lets, lets', rs, l0, q, ch, cur, cur', E, uses, hh, hu, hsub,
-      hfresh, hfit, hok, hw, hx => by
+      hfresh, hfit, hlen, hok, hw, hx => by
     simp only [dUses] at hu
     split at hu
     · cases hu
@@ -2473,7 +2606,7 @@ theorem esim_D : ∀ (s : DStmt) (next next' : Nat) (lets lets' : List Value) (r
             simp only [execS, hb0, ↓reduceIte] at hx
             obtain ⟨E', h1', hnt, hstep⟩ := esim_Ds thn next n1 lets l1 t l0 q ch cur cur' E a hh ha
               ((List.sublist_append_left a b).trans hsub)
-              (fun ⟨j, hj⟩ => hfresh ⟨j, List.mem_append_left _ hj⟩) h1 (by omega) ht hx
+              (fun ⟨j, hj⟩ => hfresh ⟨j, List.mem_append_left _ hj⟩) h1 hlen (by omega) ht hx
             refine ⟨E', h1', fun j h2 h3 => hnt j h2 (fun y hy => h3 y (List.mem_append_left _ hy)),
               ?_⟩
             intro u U0 L hF hinv hU0
@@ -2500,7 +2633,8 @@ theorem esim_D : ∀ (s : DStmt) (next next' : Nat) (lets lets' : List Value) (r
             have hle : next ≤ n1 := allFit_mono ac thn next n1 h1
             obtain ⟨E', h1', hnt, hstep⟩ := esim_Ds els n1 next' lets l1 t l0 q ch cur cur' E b hh hb
               ((List.sublist_append_right a b).trans hsub)
-              (fun ⟨j, hj⟩ => hfresh ⟨j, List.mem_append_right _ hj⟩) hfit hok ht hx
+              (fun ⟨j, hj⟩ => hfresh ⟨j, List.mem_append_right _ hj⟩) hfit
+              (by have := allFit_mono ac thn next n1 h1; omega) hok ht hx
             refine ⟨E', h1', fun j h2 h3 => hnt j h2 (fun y hy => h3 y (List.mem_append_right _ hy)),
               ?_⟩
             intro u U0 L hF hinv hU0
@@ -2516,7 +2650,7 @@ theorem esim_D : ∀ (s : DStmt) (next next' : Nat) (lets lets' : List Value) (r
       · cases hfit
     · cases hu
   | .ifData k thn els, next, next', lets, lets', rs, l0, q, ch, cur, cur', E, uses, hh, hu, hsub,
-      hfresh, hfit, hok, hw, hx => by
+      hfresh, hfit, hlen, hok, hw, hx => by
     simp only [dUses] at hu
     split at hu
     · rename_i a b ha hb
@@ -2533,7 +2667,7 @@ theorem esim_D : ∀ (s : DStmt) (next next' : Nat) (lets lets' : List Value) (r
           · rename_i hkv
             obtain ⟨E', h1', hnt, hstep⟩ := esim_Ds thn next n1 lets lets' rs l0 q ch cur cur' E a
               hh ha ((List.sublist_append_left a b).trans hsub)
-              (fun ⟨j, hj⟩ => hfresh ⟨j, List.mem_append_left _ hj⟩) h1 (by omega) hw hx
+              (fun ⟨j, hj⟩ => hfresh ⟨j, List.mem_append_left _ hj⟩) h1 hlen (by omega) hw hx
             refine ⟨E', h1', fun j h2 h3 => hnt j h2 (fun y hy => h3 y (List.mem_append_left _ hy)),
               ?_⟩
             intro u U0 L hF hinv hU0
@@ -2548,7 +2682,8 @@ theorem esim_D : ∀ (s : DStmt) (next next' : Nat) (lets lets' : List Value) (r
           · rename_i hkv
             obtain ⟨E', h1', hnt, hstep⟩ := esim_Ds els n1 next' lets lets' rs l0 q ch cur cur' E b
               hh hb ((List.sublist_append_right a b).trans hsub)
-              (fun ⟨j, hj⟩ => hfresh ⟨j, List.mem_append_right _ hj⟩) hfit hok hw hx
+              (fun ⟨j, hj⟩ => hfresh ⟨j, List.mem_append_right _ hj⟩) hfit
+              (by have := allFit_mono ac thn next n1 h1; omega) hok hw hx
             refine ⟨E', h1', fun j h2 h3 => hnt j h2 (fun y hy => h3 y (List.mem_append_right _ hy)),
               ?_⟩
             intro u U0 L hF hinv hU0
@@ -2566,7 +2701,7 @@ theorem esim_D : ∀ (s : DStmt) (next next' : Nat) (lets lets' : List Value) (r
     · cases hu
 
   | .forEachD l vals body, next, next', lets, lets', rs, l0, q, ch, cur, cur', E, uses, hh, hu,
-      hsub, hfresh, hfit, hok, hw, hx => by
+      hsub, hfresh, hfit, hlen, hok, hw, hx => by
     simp only [fits] at hfit
     split at hfit
     · rename_i n1 h1
@@ -2596,12 +2731,37 @@ theorem esim_D : ∀ (s : DStmt) (next next' : Nat) (lets lets' : List Value) (r
           simpa [List.getD_eq_getElem?_getD, hl] using hf
         obtain ⟨L1, hrun, hinv1, hsame⟩ := esim_lets fr hfr l _ _ hrl hf' E vals ac next _ lets l1 L
           h1 hok he hinv
+        -- The loop's members read the values just worked out (§7.12.13).
+        obtain ⟨_, _, _, hmem⟩ := workEach_spec ac fr.call fr.PW (fr.r.entities fr.a l) vals next _
+          lets l1 h1 hlen he
+        have hfr' : (fr.withVals vals l).Ok :=
+          { agrees := hfr.agrees, pw := hfr.pw, plen := hfr.plen, arg := hfr.arg,
+            slot := hfr.slot, atag := hfr.atag, etag := hfr.etag, bool := hfr.bool,
+            tvf := hfr.tvf, before := hfr.before, aLists := hfr.aLists, efield := hfr.efield,
+            whole := hfr.whole, x0len := hfr.x0len, top := hfr.top
+            each := by
+              intro _ k e hke
+              obtain ⟨hk, lk, xs, hlk, hhold, hxs, hslot⟩ := hmem k e (lookup_mem vals k e hke)
+              refine ⟨lk, xs, hlk, ?_, hxs, ?_⟩
+              · intro i v hi
+                have hil : i < lk.length := (List.getElem?_eq_some_iff.mp hi).1
+                have hv := hhold i v hi
+                show fr.F.getD i .none = v
+                rw [hF i (by omega)]
+                simp [List.getD_eq_getElem?_getD, hv]
+              · show fr.F.getD k .none = .list xs
+                rw [hF k hk, hslot] }
+        obtain ⟨E'', h1'', _, hstep'⟩ := esim_R (fr.withVals vals l)
+          hfr' us uc ac elists (hs.withVals vals l) (.forEach l body) l0 q ch cur cur' E uses
+          (hh.withVals vals l) hu hsub hfresh hx
+        have hEE : E' = E'' := Option.some.inj (h1'.symm.trans h1'')
+        subst hEE
         have := SimE.seq (o1 := (vals.map fun (k, e) =>
             SStmt.letS k (.listMap (.field (.param 0) (fr.c.aLists.getD l 0)) e), u, false)) hU0
           ⟨[], [], L1, by simp, .nil, fun U2 => by simpa using hrun (U0 ++ U2), hinv1,
             fun _ => hsame⟩
-          (fun u => rStep fr.c (.forEach l body) u)
-          (fun U0' L2 hl' hinv2 => hstep _ u U0' L2 l1 hp hok hF hinv2 hl')
+          (fun u => rStep { fr.c with vals := vals, vList := l } (.forEach l body) u)
+          (fun U0' L2 hl' hinv2 => (hstep' _ u U0' L2 l1 hp hok hF (hinv2.withVals vals l) hl').ofVals)
         simpa [dStep] using this
       · cases hfit
     · cases hfit
@@ -2613,20 +2773,20 @@ theorem esim_Ds : ∀ (ds : List DStmt) (next next' : Nat) (lets lets' : List Va
     Here fr us uc elists 0 fr.r.lists (l0 :: q) ch (aggEnt fr.a) (aggEnt cur) E →
     dUsesAll uc ds = some uses → uses.Sublist us →
     ((∃ j, (j, LUse.each) ∈ uses) → E = fr.x0) →
-    allFit ac ds next = some next' → next' ≤ fr.c.ok →
+    allFit ac ds next = some next' → lets.length ≤ next → next' ≤ fr.c.ok →
     workAll fr.call fr.PW fr.r fr.a lets ds = .ok (lets', rs) →
     execSs fr.r fr.a fr.A rs cur = .ok cur' →
     DOut fr uc fr.r.lists (l0 :: q) ch (aggEnt cur') E uses next' lets lets'
       (fun u => dSteps fr.c ds u)
   | [], next, next', lets, lets', rs, l0, q, ch, cur, cur', E, uses, hh, hu, hsub, hfresh,
-      hfit, hok, hw, hx => by
+      hfit, hlen, hok, hw, hx => by
     simp only [workAll, Except.ok.injEq, Prod.mk.injEq] at hw
     obtain ⟨rfl, rfl⟩ := hw
     simp only [execSs, Except.ok.injEq] at hx
     subst hx
     exact ⟨E, hh.now, fun _ _ _ => rfl, fun u U0 L _ hinv _ => SimE.nil hinv⟩
   | s :: rest, next, next', lets, lets', rs, l0, q, ch, cur, cur', E, uses, hh, hu, hsub,
-      hfresh, hfit, hok, hw, hx => by
+      hfresh, hfit, hlen, hok, hw, hx => by
     simp only [dUsesAll] at hu
     split at hu
     · rename_i a b ha hb
@@ -2651,7 +2811,7 @@ theorem esim_Ds : ∀ (ds : List DStmt) (next next' : Nat) (lets lets' : List Va
             obtain ⟨mid, hx1, hx2⟩ := execSs_append _ _ _ here more cur cur' hx
             obtain ⟨E1, ht1, hnt1, hstep1⟩ := esim_D s next n1 lets l1 here l0 q ch cur mid E a hh
               ha ((List.sublist_append_left a b).trans hsub)
-              (fun ⟨j, hj⟩ => hfresh ⟨j, List.mem_append_left _ hj⟩) h1 (by omega) hs1 hx1
+              (fun ⟨j, hj⟩ => hfresh ⟨j, List.mem_append_left _ hj⟩) h1 hlen (by omega) hs1 hx1
             have hfresh1 : (∃ j, (j, LUse.each) ∈ b) → E1 = fr.x0 := by
               intro ⟨j, hj⟩
               have hjr := dUsesAll_range uc rest b hb _ hj
@@ -2660,7 +2820,7 @@ theorem esim_Ds : ∀ (ds : List DStmt) (next next' : Nat) (lets lets' : List Va
               exact hfresh ⟨j, List.mem_append_right _ hj⟩
             obtain ⟨E2, ht2, hnt2, hstep2⟩ := esim_Ds rest n1 next' l1 l2 more l0 q ch mid cur' E1
               b { hh with now := ht1 } hb ((List.sublist_append_right a b).trans hsub) hfresh1
-              hfit hok hr hx2
+              hfit (work_len ac fr.call fr.PW fr.r fr.a s next n1 lets l1 here h1 hlen hs1) hok hr hx2
             refine ⟨E2, ht2, ?_, ?_⟩
             · intro j h2 h3
               rw [hnt2 j h2 (fun y hy => h3 y (List.mem_append_right _ hy)),

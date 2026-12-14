@@ -1176,7 +1176,7 @@ theorem workEach_spec (c : Ctx) (call : Nat → List Value → Except Failure Va
       workEach call P vs lets vals = .ok lets' →
       lets'.length ≤ next' ∧ Holds lets lets' ∧
       (∀ j, j < next → lets'.getD j .none = lets.getD j .none) ∧
-      ∀ k e, (k, e) ∈ vals → k < next' ∧ ∃ lk xs, Holds lk lets' ∧
+      ∀ k e, (k, e) ∈ vals → k < next' ∧ ∃ lk xs, lk.length ≤ k ∧ Holds lk lets' ∧
         vs.mapM (fun w => eval call (w :: P) lk e) = .ok xs ∧ lets'.getD k .none = .list xs
   | [], next, next', lets, lets', h, hlen, hw => by
     simp only [slotsFit, Option.some.injEq] at h
@@ -1202,7 +1202,7 @@ theorem workEach_spec (c : Ctx) (call : Nat → List Value → Except Failure Va
         rcases List.mem_cons.mp hm with he | he
         · simp only [Prod.mk.injEq] at he
           obtain ⟨rfl, rfl⟩ := he
-          refine ⟨by omega, lets, xs, hset.trans hhold, hxs, ?_⟩
+          refine ⟨by omega, lets, xs, by omega, hset.trans hhold, hxs, ?_⟩
           rw [hframe k' (by omega), setSlot_getD, if_pos rfl]
         · exact hmem k' e' he
     · cases h
@@ -1841,7 +1841,7 @@ theorem sim_D (fr : Frame) (hfr : fr.Ok) :
         intro U0' L2 hlen' hinv2
         apply sim_forEach fr hfr l vals body _ u U0' hlen' l1 cur cur' L2 hp hok hF hx hinv2
         intro U w hw k e hke
-        obtain ⟨hk, lk, xs, hhold, hxs, hslot⟩ := hmem k e (lookup_mem vals k e hke)
+        obtain ⟨hk, lk, xs, _, hhold, hxs, hslot⟩ := hmem k e (lookup_mem vals k e hke)
         have harg : Run.arg (fr.args ++ fr.F) (fr.c.n + k) = .list xs := by
           rw [hfr.slot _ (by omega), show fr.c.n + k - fr.c.n = k by omega, hF k hk, hslot]
         rw [harg]

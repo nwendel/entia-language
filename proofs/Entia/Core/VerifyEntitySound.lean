@@ -18,8 +18,11 @@ def entityCtx (r : RAggregate) (n ok : Nat) (d : DAction) (path : List Nat) (e :
     lists := e.lists.map (·.1),
     eTags := 1 + n + d.tests.length + d.reads.length + r.dims.length + eFields.length,
     unknown0 := (1 + n + d.tests.length + d.reads.length + r.dims.length + eFields.length +
-      e.dims.length),
-    path, n, aLists := r.lists.map (·.1) }
+      e.dims.length + 1),
+    path, n, aLists := r.lists.map (·.1),
+    fields0 := 1 + n + d.tests.length + d.reads.length + r.dims.length,
+    whole := 1 + n + d.tests.length + d.reads.length + r.dims.length + eFields.length +
+      e.dims.length }
 
 def eRanges (tag : Nat → Expr) (dims : List Dimension) : List Expr :=
   dims.zipIdx.map fun (dim, i) =>
@@ -33,8 +36,10 @@ theorem entityStep_some (r : RAggregate) (n ok : Nat) (act : RAction) (d : DActi
     let aTag := fun i => Expr.param (c.aTags + i)
     entityStep r n ok act d invariants path e eFields rules = some
       { extra := r.dims.map (fun _ => Ty.int) ++ eFields ++ e.dims.map (fun _ => Ty.int) ++
-          (dSteps c d.body []).2.1,
+          [.entityRef e.name] ++ (dSteps c d.body []).2.1,
         requires := eRanges aTag r.dims ++ eRanges c.eTag e.dims ++
+          (List.range e.dims.length).map (fun i =>
+            Expr.equal (.entityState (.param c.whole) i) (c.eTag i)) ++
           d.tests.zipIdx.filterMap (fun (t, k) =>
             (testExpr r.dims.length aTag t).map fun x => Expr.equal (.param (1 + n + k)) x) ++
           (act.guards.zip d.rules).filterMap (fun (g, rule) =>
@@ -61,8 +66,10 @@ theorem entityStep_some (r : RAggregate) (n ok : Nat) (act : RAction) (d : DActi
   simp only []
   rw [show ECtx.mk ok (1 + n + d.tests.length + d.reads.length) eFields (e.lists.map (·.1))
     (1 + n + d.tests.length + d.reads.length + r.dims.length + eFields.length)
+    (1 + n + d.tests.length + d.reads.length + r.dims.length + eFields.length + e.dims.length + 1)
+    path n (r.lists.map (·.1)) (1 + n + d.tests.length + d.reads.length + r.dims.length)
     (1 + n + d.tests.length + d.reads.length + r.dims.length + eFields.length + e.dims.length)
-    path n (r.lists.map (·.1)) = c from rfl]
+    [] 0 = c from rfl]
   generalize hds : dSteps c d.body [] = ds at h'
   obtain ⟨body, unknown, changed⟩ := ds
   simp only at h'
@@ -79,8 +86,10 @@ theorem entityStep_none (r : RAggregate) (n ok : Nat) (act : RAction) (d : DActi
   simp only []
   rw [show ECtx.mk ok (1 + n + d.tests.length + d.reads.length) eFields (e.lists.map (·.1))
     (1 + n + d.tests.length + d.reads.length + r.dims.length + eFields.length)
+    (1 + n + d.tests.length + d.reads.length + r.dims.length + eFields.length + e.dims.length + 1)
+    path n (r.lists.map (·.1)) (1 + n + d.tests.length + d.reads.length + r.dims.length)
     (1 + n + d.tests.length + d.reads.length + r.dims.length + eFields.length + e.dims.length)
-    path n (r.lists.map (·.1)) = entityCtx r n ok d path e eFields from rfl]
+    [] 0 = entityCtx r n ok d path e eFields from rfl]
   generalize dSteps (entityCtx r n ok d path e eFields) d.body [] = ds at h'
   obtain ⟨body, unknown, changed⟩ := ds
   simp only at h'
@@ -171,6 +180,36 @@ theorem estart_run (evalI : List Value → List Value → Expr → Option Value)
   rw [map_getD_range fieldVals _ hfl, map_getD_range tagVals _ htl]
 
 
+/-- The entity at one position of a top-level list is one of that list's
+entities, when they are entities. -/
+theorem entAt_top (r : RAggregate) (a : AggVal) (l : Nat) (ch : List Nat) (x : Ent)
+    (hents : ∀ l v, v ∈ r.entities a l → v.toEnt.toValue = v)
+    (h : entAt r.lists (aggEnt a) [l] ch = some x) : x.toValue ∈ r.entities a l := by
+  rcases ch with _ | ⟨i, _ | ⟨j, ch⟩⟩
+  · simp [entAt] at h
+  · unfold entAt at h
+    cases hr : r.lists[l]? with
+    | none => simp [hr] at h
+    | some p =>
+      obtain ⟨f, e'⟩ := p
+      simp only [hr] at h
+      cases hv : ((aggEnt a).items f)[i]? with
+      | none => simp [hv] at h
+      | some v =>
+        simp only [hv, entAt, Option.some.injEq] at h
+        subst h
+        have hmem : v ∈ r.entities a l := by
+          simp only [RAggregate.entities, hr]
+          exact List.mem_of_getElem? hv
+        rw [hents l v hmem]
+        exact hmem
+  · unfold entAt at h
+    split at h
+    · split at h
+      · simp [entAt] at h
+      · cases h
+    · cases h
+
 /-! ## The theorem -/
 
 /-- The invariants of entity type `rules` hold of entity `x`. -/
@@ -190,7 +229,7 @@ def eTagVals (m : Nat) (x : Ent) : List Value :=
 entity `x` before the action. -/
 def entityParams (r : RAggregate) (a : AggVal) (args : List Value) (d : DAction) (m : Nat)
     (x : Ent) : List Value :=
-  stepParams r a args d ++ x.fields ++ eTagVals m x
+  stepParams r a args d ++ x.fields ++ eTagVals m x ++ [x.toValue]
 
 /-- **A proved change action keeps the invariants of the entities of an
 owned list** (§7.45.7). When the step of the action for the list at `path`
@@ -217,6 +256,7 @@ theorem entity_sound (call : Nat → List Value → Except Failure Value)
     (hplain : rulesPlain e.dims.length rules = true)
     (hwf : ∀ i dim, r.dims[i]? = some dim → stateOf a.dims i < dim.states.length)
     (hinvs : ∀ x, x ∈ invariants → evalOn r a none x = true)
+    (hents : ∀ l v, v ∈ r.entities a l → v.toEnt.toValue = v)
     (hbefore : ∀ ch x, entAt r.lists (aggEnt a) path ch = some x →
       EntGood evalI r rules x ∧ EntWf eFields e x)
     (hargs : ArgsG (EntGood evalI r rules) args args.length r.lists path)
@@ -269,7 +309,7 @@ theorem entity_sound (call : Nat → List Value → Except Failure Value)
   let PW := before r a :: (args ++ (d.tests.map (fun c => Value.bool (evalOn r a none c)) ++
     d.reads.map (·.value a)))
   let aTagVals := (List.range r.dims.length).map fun i => Value.int (stateOf a.dims i)
-  let P0 := PW ++ aTagVals ++ x0.fields ++ eTagVals e.dims.length x0
+  let P0 := PW ++ aTagVals ++ x0.fields ++ eTagVals e.dims.length x0 ++ [x0.toValue]
   have hP0 : entityParams r a args d e.dims.length x0 = P0 := rfl
   have hPWlen : PW.length = c.aTags := by
     simp [PW, c, entityCtx]; omega
@@ -300,11 +340,17 @@ theorem entity_sound (call : Nat → List Value → Except Failure Value)
       List.getElem?_append_right (by simp [aTagVals, c, entityCtx] at hPWlen ⊢; omega)]
     have : c.eTags + i - PW.length - aTagVals.length - x0.fields.length = i := by
       simp [aTagVals, c, entityCtx] at hPWlen ⊢; omega
-    rw [this]
+    rw [this, List.getElem?_append_left (by simp [eTagVals]; omega)]
     simp [eTagVals, hi]
+  have hwhole : P0[c.whole]? = some x0.toValue := by
+    have hl : (PW ++ aTagVals ++ x0.fields ++ eTagVals e.dims.length x0).length = c.whole := by
+      simp [aTagVals, eTagVals, hfl0, c, entityCtx] at hPWlen ⊢; omega
+    simp only [P0]
+    rw [List.getElem?_append_right (by omega), hl]
+    simp
   have hfr : fr.Ok := {
     agrees := hI
-    pw := ⟨aTagVals ++ x0.fields ++ eTagVals e.dims.length x0, by simp [fr, P0]⟩
+    pw := ⟨aTagVals ++ x0.fields ++ eTagVals e.dims.length x0 ++ [x0.toValue], by simp [fr, P0]⟩
     plen := hP0len
     arg := by
       intro p hp
@@ -324,7 +370,19 @@ theorem entity_sound (call : Nat → List Value → Except Failure Value)
     bool := hTb
     tvf := hafter ch x hxa
     before := rfl
-    aLists := rfl }
+    aLists := rfl
+    efield := hfield
+    whole := hwhole
+    x0len := by rw [hfl0]; rfl
+    top := by
+      intro l hl
+      have hl' : l0 :: q = [l] := hl
+      simp only [List.cons.injEq] at hl'
+      obtain ⟨rfl, rfl⟩ := hl'
+      exact entAt_top r a l0 ch x0 hents hx0
+    each := by
+      intro _ k ex h
+      exact absurd h (by simp [fr, c, entityCtx]) }
   have hs : SOk fr us uc ac e.lists :=
     { path := rfl
       n := rfl
@@ -351,7 +409,7 @@ theorem entity_sound (call : Nat → List Value → Except Failure Value)
       before := hx0
       now := hx0 }
   obtain ⟨E', hE', _, hstep⟩ := esim_Ds fr hfr us uc ac e.lists hs d.body 0 next' [] lets body
-    l0 q ch a a' x0 us hhere hus' (List.Sublist.refl _) (fun _ => rfl) hnext hle hw hx
+    l0 q ch a a' x0 us hhere hus' (List.Sublist.refl _) (fun _ => rfl) hnext (by simp) hle hw hx
   have hEx : E' = x := by rw [hxa] at hE'; exact (Option.some.inj hE').symm
   subst hEx
   let tv0 := eTagVals e.dims.length x0
@@ -498,6 +556,8 @@ theorem entity_sound (call : Nat → List Value → Except Failure Value)
     have hcc : entityCtx r args.length ok d (l0 :: q) e eFields = c := rfl
     have hreq : ∀ ex, ex ∈ eRanges (fun i => Expr.param (c.aTags + i)) r.dims ++
         eRanges c.eTag e.dims ++
+        (List.range e.dims.length).map (fun i =>
+          Expr.equal (.entityState (.param c.whole) i) (c.eTag i)) ++
         d.tests.zipIdx.filterMap (fun (t, k) =>
           (testExpr r.dims.length (fun i => Expr.param (c.aTags + i)) t).map fun x =>
             Expr.equal (.param (1 + args.length + k)) x) ++
@@ -511,7 +571,7 @@ theorem entity_sound (call : Nat → List Value → Except Failure Value)
         evalI (P0 ++ U1) [] ex = some (.bool true) := by
       intro ex he
       simp only [List.mem_append] at he
-      rcases he with (((((hr | hr) | ht) | hg') | hl) | hk')
+      rcases he with ((((((hr | hr) | hsm) | ht) | hg') | hl) | hk')
       · simp only [eRanges, List.mem_map] at hr
         obtain ⟨⟨dim, i⟩, hm, rfl⟩ := hr
         have hi : r.dims[i]? = some dim := by simpa [List.mk_mem_zipIdx_iff_getElem?] using hm
@@ -532,13 +592,22 @@ theorem entity_sound (call : Nat → List Value → Except Failure Value)
         simp only [ECtx.eTag, eval, h1, bind, Except.bind, pure, Except.pure, OrderOp.holds]
         simp
         omega
+      · simp only [List.mem_map, List.mem_range] at hsm
+        obtain ⟨i, hi, rfl⟩ := hsm
+        have h1 := prefix_get _ U1 _ _ hwhole
+        have h2 := prefix_get _ U1 _ _ (hetag i hi)
+        have hte0 : x0.toValue.toEnt = x0 := by cases x0; rfl
+        apply hI.same
+        simp only [ECtx.eTag, eval, h1, h2, hte0, bind, Except.bind, pure, Except.pure]
+        simp [Value.eq]
       · simp only [List.mem_filterMap, Option.map_eq_some_iff] at ht
         obtain ⟨⟨t, k⟩, hm, e', he', rfl⟩ := ht
         have hk : d.tests[k]? = some t := by simpa [List.mk_mem_zipIdx_iff_getElem?] using hm
         have hklt : k < d.tests.length := (List.getElem?_eq_some_iff.mp hk).1
         have hp : (P0 ++ U1)[1 + args.length + k]? = some (.bool (evalOn r a none t)) := by
           apply prefix_get
-          show (PW ++ aTagVals ++ x0.fields ++ eTagVals e.dims.length x0)[1 + args.length + k]? = _
+          show (PW ++ aTagVals ++ x0.fields ++ eTagVals e.dims.length x0 ++ [x0.toValue])[1 + args.length + k]? = _
+          apply prefix_get
           apply prefix_get
           apply prefix_get
           apply prefix_get
@@ -576,7 +645,7 @@ theorem entity_sound (call : Nat → List Value → Except Failure Value)
             simp only [evalOn] at hb
             subst hb
             have := hI _ [] e0 (.bool true)
-              (d.reads.map (·.value a) ++ aTagVals ++ x0.fields ++ eTagVals e.dims.length x0 ++ U1)
+              (d.reads.map (·.value a) ++ aTagVals ++ x0.fields ++ eTagVals e.dims.length x0 ++ [x0.toValue] ++ U1)
               [] hev (fun _ _ h => h)
             simpa [P0, PW, List.append_assoc] using this
       · simp only [List.mem_filterMap] at hl
