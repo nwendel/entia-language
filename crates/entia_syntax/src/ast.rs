@@ -355,9 +355,11 @@ pub enum LineChange {
         field: Name,
         param: Name,
     },
-    /// `field := expression`: not yet (SPEC.md §7.12.11).
+    /// `field := expression` (SPEC.md §7.12.11): inside `for each` the
+    /// expression may read the loop's entity (§7.12.13).
     Compute {
         field: Name,
+        value: ValueExpr,
     },
     /// `field.operation(param)` on a list field of the entity.
     List {
@@ -2947,6 +2949,7 @@ impl Lower<'_> {
             SyntaxKind::Move => Some(LineChange::Move(self.mv(&child)?)),
             SyntaxKind::ComputedAssign => Some(LineChange::Compute {
                 field: self.lower_names(&child).first()?.clone(),
+                value: self.value_expr(&child.children().next()?)?,
             }),
             SyntaxKind::ListEdit => match self.lower_names(&child).as_slice() {
                 [field, operation, param] => Some(LineChange::List {

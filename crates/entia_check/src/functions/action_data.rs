@@ -19,6 +19,11 @@ use std::collections::{HashMap, HashSet};
 
 /// The names of the tests of states in the data of an action (SPEC.md
 /// §7.7.1): not names a program can write.
+/// The name the data of an action gives the parameter that is the entity
+/// of a loop with values (SPEC.md §7.12.13), followed by its number: not a
+/// name a program can write.
+pub const EACH: &str = "#each";
+
 const TESTS: [&str; 16] = [
     "#test0", "#test1", "#test2", "#test3", "#test4", "#test5", "#test6", "#test7", "#test8",
     "#test9", "#test10", "#test11", "#test12", "#test13", "#test14", "#test15",
@@ -40,10 +45,40 @@ pub(super) fn has_data(action: &Action) -> bool {
                 change: LineChange::Move(m),
                 ..
             } => !m.computed.is_empty(),
+            StmtKind::Line {
+                change: LineChange::Compute { .. },
+                ..
+            }
+            | StmtKind::Each {
+                change: LineChange::Compute { .. },
+                ..
+            } => true,
             _ => false,
         })
     }
     !action.data_requires.is_empty() || body(&action.body)
+}
+
+/// The values a `for each` works out for each of its entities (SPEC.md
+/// §7.12.13): the fields its members give an expression, in the order the
+/// run form visits them (an `if` on states: its first branch, then its
+/// second). A nested `for each` gives none (`E0900`).
+pub(crate) fn each_values(body: &[AstStmt]) -> Vec<(&Name, &ValueExpr)> {
+    let mut out = Vec::new();
+    for stmt in body {
+        match &stmt.kind {
+            StmtKind::Each {
+                change: LineChange::Compute { field, value },
+                ..
+            } => out.push((field, value)),
+            StmtKind::If(branch) if branch.data.is_none() => {
+                out.extend(each_values(&branch.then));
+                out.extend(each_values(&branch.otherwise));
+            }
+            _ => {}
+        }
+    }
+    out
 }
 
 impl<'a> Checker<'a> {
@@ -142,6 +177,10 @@ impl<'a> Checker<'a> {
         // own (SPEC.md §7.12.12).
         self.read_params = scope.params.len();
         let (reads, checks) = self.state_reads(action, aggregate, &mut scope, &mut first);
+        // The entities of the loops with values come after (SPEC.md
+        // §7.12.13).
+        self.each.clear();
+        let first_each = scope.params.len();
         let mut let_types: Vec<Option<Ty>> = Vec::new();
         let mut values: Vec<(usize, Option<Expr>)> = Vec::new();
         let body = self.data_block(
@@ -183,9 +222,13 @@ impl<'a> Checker<'a> {
             params: scope
                 .params
                 .iter()
-                .map(|(name, ty)| {
+                .enumerate()
+                .map(|(k, (name, ty))| {
                     Some(Field {
-                        name: name.to_string(),
+                        name: match k >= first_each {
+                            true => format!("{EACH}{}", k - first_each),
+                            false => name.to_string(),
+                        },
                         ty: ty.as_ref()?.erased(),
                     })
                 })
@@ -208,6 +251,7 @@ impl<'a> Checker<'a> {
             reads,
             checks,
             named: Vec::new(),
+            each: std::mem::take(&mut self.each),
         })
     }
 
@@ -383,6 +427,7 @@ impl<'a> Checker<'a> {
             reads: Vec::new(),
             checks: Vec::new(),
             named,
+            each: Vec::new(),
         })
     }
 
@@ -639,6 +684,50 @@ impl<'a> Checker<'a> {
                         }
                     }
                 }
+                // `lines[line].f := e` (SPEC.md §7.12.13).
+                StmtKind::Line {
+                    list,
+                    change: LineChange::Compute { field, value },
+                    ..
+                } => {
+                    let ty = self
+                        .list_entity(aggregate, list)
+                        .and_then(|entity| self.aggregate_field_type(&entity, field));
+                    let e = self.data_value(cx, scope, value, ty.as_ref());
+                    let slot = self.data_slot(scope, let_types, values, "", ty, e.clone());
+                    if let Some(e) = e {
+                        out.push(Stmt::Let { slot, value: e });
+                    }
+                }
+                // A loop whose members work values out of its entity
+                // (SPEC.md §7.12.13): the entity is one more parameter,
+                // about which only its type is known.
+                StmtKind::ForEach(each) if each.owner.is_none() => {
+                    let computed = each_values(&each.body);
+                    if computed.is_empty() {
+                        continue;
+                    }
+                    let Some(entity) = self.list_entity(aggregate, &each.list) else {
+                        continue;
+                    };
+                    self.fresh_name(scope, first, &each.line);
+                    let param = scope.params.len();
+                    scope
+                        .params
+                        .push((each.line.text.as_str(), Some(Ty::EntityRef(entity.clone()))));
+                    for (field, value) in computed {
+                        let ty = self.aggregate_field_type(&entity, field);
+                        let e = self.data_value(cx, scope, value, ty.as_ref());
+                        let slot = self.data_slot(scope, let_types, values, "", ty, e.clone());
+                        self.each.push((slot, param));
+                        if let Some(e) = e {
+                            out.push(Stmt::Let { slot, value: e });
+                        }
+                    }
+                    // The entity is read inside its loop only.
+                    scope.params[param].0 = "";
+                    first.remove(each.line.text.as_str());
+                }
                 StmtKind::If(branch) => match &branch.data {
                     Some(cond) => {
                         let typed = self.expr(cx, scope, cond, Expect::Type(&Ty::Bool));
@@ -817,6 +906,17 @@ impl<'a> Checker<'a> {
             }
         }
         Some(otherwise)
+    }
+
+    /// The entity of an owned list of the aggregate.
+    fn list_entity(&self, aggregate: &str, list: &Name) -> Option<String> {
+        match self.aggregate_field_type(aggregate, list)? {
+            Ty::List(element) => match *element {
+                Ty::EntityRef(entity) => Some(entity),
+                _ => None,
+            },
+            _ => None,
+        }
     }
 
     fn aggregate_field_type(&self, aggregate: &str, field: &Name) -> Option<Ty> {

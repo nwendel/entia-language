@@ -54,6 +54,7 @@ fn checker_with<'a>(library: &'static standard::Library) -> Checker<'a> {
         sites: Vec::new(),
         refine_sites: Vec::new(),
         carried: Vec::new(),
+        each: Vec::new(),
         read_params: usize::MAX,
         invariants: Vec::new(),
         limits: HashMap::new(),
@@ -333,6 +334,10 @@ struct Checker<'a> {
     /// The let slots of the action being checked that hold the fallback of
     /// `field := field else fallback` in a move (SPEC.md §7.12.3.2).
     carried: Vec<usize>,
+    /// The let slots of the action being checked that a loop works out for
+    /// each of its entities, with the parameter that is that entity
+    /// (SPEC.md §7.12.13).
+    each: Vec<(usize, usize)>,
     /// In an action's data: the first parameter that is a field of a state
     /// read by name (SPEC.md §7.12.12).
     read_params: usize,

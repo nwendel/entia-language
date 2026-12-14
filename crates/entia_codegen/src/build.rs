@@ -3,8 +3,8 @@
 use crate::runtime::{self as rt, count_loop};
 use entia_check::core::{Dimension, Field, TagExpr, Ty};
 use entia_check::run::{
-    Action, Aggregate, ArithOp, Create, Expr, Fill, FnStmt, Function as RunFunction, Lit, OrderOp,
-    Program, StateRead, Step, Stmt, Val, readable_type_name,
+    Action, Aggregate, ArithOp, Create, EachValue, Expr, Fill, FnStmt, Function as RunFunction,
+    Lit, OrderOp, Program, StateRead, Step, Stmt, Val, readable_type_name,
 };
 use std::collections::HashMap;
 use wasm_encoder::{
@@ -363,6 +363,31 @@ struct Gen<'p> {
     /// not return at once; the action's checks after each value see the
     /// failure (SPEC.md §7.12.11).
     in_action: bool,
+    /// In the action being made: per let slot a loop works out for each
+    /// of its entities, the local of its array (SPEC.md §7.12.13); and
+    /// inside such a loop, the local of the entity's position.
+    each: HashMap<usize, u32>,
+    each_index: Option<u32>,
+}
+
+/// The let slots of the values of the loops of a body, at any depth
+/// (SPEC.md §7.12.13).
+fn each_slots(body: &[Stmt], out: &mut Vec<usize>) {
+    for stmt in body {
+        match stmt {
+            Stmt::ForEach { values, .. } => out.extend(values.iter().map(|v| v.slot)),
+            Stmt::If {
+                then, otherwise, ..
+            }
+            | Stmt::IfData {
+                then, otherwise, ..
+            } => {
+                each_slots(then, out);
+                each_slots(otherwise, out);
+            }
+            _ => {}
+        }
+    }
 }
 
 pub fn compile(program: &Program) -> Vec<u8> {
@@ -394,6 +419,8 @@ pub fn compile(program: &Program) -> Vec<u8> {
         aggregate_rules: HashMap::new(),
         entity_rule_fns: HashMap::new(),
         in_action: false,
+        each: HashMap::new(),
+        each_index: None,
     };
     g.declare_types();
     for (name, params, results, body) in rt::functions() {
@@ -1297,7 +1324,7 @@ impl Gen<'_> {
                     self.wrap(&mut f, inner);
                 }
                 Val::Let(k) => f.get(lets[*k]),
-                Val::Appended(_) | Val::Removed(_) => {
+                Val::Appended(_) | Val::Removed(_) | Val::Each(_) => {
                     unreachable!("a constructor sets whole fields")
                 }
             }
@@ -1346,6 +1373,21 @@ impl Gen<'_> {
                 f.local(rep)
             })
             .collect();
+        // The arrays of the values loops work out (SPEC.md §7.12.13).
+        self.each.clear();
+        if let Some(data) = &action.data {
+            let mut slots = Vec::new();
+            each_slots(&action.body, &mut slots);
+            for slot in slots {
+                let rep = self.rep(&data.let_types[slot]);
+                let array = self.array_of(rep);
+                let local = f.local(ValType::Ref(RefType {
+                    nullable: true,
+                    heap_type: HeapType::Concrete(array),
+                }));
+                self.each.insert(slot, local);
+            }
+        }
         let cx = ActionCx {
             data: action.data.as_ref(),
             lets,
@@ -1742,6 +1784,14 @@ impl Gen<'_> {
                     self.work_out(f, cx, data, otherwise);
                     f.op(I::End);
                 }
+                // For every entity of the list before the step, in order
+                // (SPEC.md §7.12.13): the entity is the data's parameter
+                // `param`, whose local has its index.
+                Stmt::ForEach { list, values, .. } => {
+                    for value in values {
+                        self.each_value(f, cx, data, *list, value);
+                    }
+                }
                 Stmt::IfData {
                     slot,
                     then,
@@ -1757,6 +1807,63 @@ impl Gen<'_> {
                 _ => {}
             }
         }
+    }
+
+    /// A value of a loop for every entity of its list before the step, in
+    /// order, into the array of its let slot (SPEC.md §7.12.13). The entity
+    /// is the data's parameter `param`, whose local has its index.
+    fn each_value(
+        &mut self,
+        f: &mut Fb,
+        cx: &ActionCx<'_>,
+        data: &RunFunction,
+        list: usize,
+        value: &EachValue,
+    ) {
+        let (_, ty, array, field_slot, _, _) = self.list_in(cx, None, list);
+        let Ty::List(element) = &ty else {
+            unreachable!()
+        };
+        let old = Self::old_list_of(f, &cx.target, array, field_slot);
+        let rep = self.rep(&data.let_types[value.slot]);
+        let values = self.array_of(rep);
+        let out = self.each[&value.slot];
+        let i = f.local(ValType::I32);
+        let n = f.local(ValType::I32);
+        let held = f.local(rep);
+        f.get(old);
+        f.ops([I::ArrayLen, I::LocalTee(n), I::ArrayNewDefault(values)]);
+        f.set(out);
+        f.ops([
+            I::I32Const(0),
+            I::LocalSet(i),
+            I::Block(BlockType::Empty),
+            I::Loop(BlockType::Empty),
+            I::LocalGet(i),
+            I::LocalGet(n),
+            I::I32GeU,
+            I::BrIf(1),
+        ]);
+        f.get(old);
+        f.op(I::LocalGet(i));
+        self.element(f, element);
+        f.op(I::LocalSet(value.param as u32));
+        self.expr(f, data, &cx.lets, &value.local);
+        f.set(held);
+        self.data_failed(f, cx);
+        f.get(out);
+        f.op(I::LocalGet(i));
+        f.get(held);
+        f.ops([
+            I::ArraySet(values),
+            I::LocalGet(i),
+            I::I32Const(1),
+            I::I32Add,
+            I::LocalSet(i),
+            I::Br(0),
+            I::End,
+            I::End,
+        ]);
     }
 
     /// After a value of the action's data: when it failed (`Overflow`,
@@ -1891,6 +1998,12 @@ impl Gen<'_> {
                 self.wrap(f, inner);
             }
             Val::Let(slot) => f.get(cx.lets[*slot]),
+            // The value worked out for the loop's entity (SPEC.md §7.12.13).
+            Val::Each(slot) => {
+                f.get(self.each[slot]);
+                f.get(self.each_index.expect("inside the loop"));
+                self.element(f, field);
+            }
             Val::Appended(_) | Val::Removed(_) => unreachable!("handled as a list edit"),
         }
     }
@@ -2535,7 +2648,7 @@ impl Gen<'_> {
                 f.get(cur);
                 f.op(I::ArraySet(array));
             }
-            Stmt::ForEach { list, body } => {
+            Stmt::ForEach { list, body, .. } => {
                 let (owner, ty, array, slot, _, shape) = self.list_in(cx, entity, *list);
                 let Ty::List(element) = &ty else {
                     unreachable!()
@@ -2571,7 +2684,9 @@ impl Gen<'_> {
                 f.op(I::LocalGet(i));
                 f.ops(read.code);
                 f.ops([I::LocalTee(before), I::LocalSet(cur)]);
+                let outer = self.each_index.replace(i);
                 self.stmts(f, cx, body, Some(&one));
+                self.each_index = outer;
                 f.get(new);
                 f.op(I::LocalGet(i));
                 f.get(cur);
