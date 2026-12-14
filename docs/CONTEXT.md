@@ -254,6 +254,14 @@ Earlier mechanics picks (X13, shown to Niklas, no objection):
   the first one outside any brackets whose items make the line too wide; a
   line too wide because of a long expression stays as it is (expressions
   are not broken).
+- **A long lambda breaks after its `=>`** (Niklas, 2026-12-14, "do what
+  you think"; SPEC §8.2). A too-wide line that ends with a call whose last
+  argument is a lambda keeps `... |> all(lambda question =>` on one line;
+  the body goes one level deeper, closing `)` at its end, so nested
+  lambdas step in one level each. Breaking before `=>` was weighed (he
+  noted Microsoft often breaks before operators); C# keeps `=>` at the
+  line end, so after it is. A chain of two or more `|>` is still cut by
+  step first.
 - Grouping related fields is done with a `value` (`shipping: ShippingInfo,`),
   not with a layout or `group` construct; the formatter keeps its fixed
   order (fields, states, invariants). Decided by Niklas 2026-12-03.

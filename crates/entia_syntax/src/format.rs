@@ -412,7 +412,24 @@ fn wrap(tokens: &[Tok], indent: usize, lead: usize) -> Vec<(usize, String)> {
     // level deeper (SPEC.md §8.2).
     // Not where the chain is an operand: then the line is not one chain.
     let pipes: Vec<usize> = top_pipes(tokens).into_iter().filter(|&p| p > 0).collect();
-    if !pipes.is_empty() && !top_operator(tokens) {
+    let chain = !pipes.is_empty() && !top_operator(tokens);
+    // A line that ends in a lambda, the last argument of a call, breaks
+    // after the lambda's `=>`: its body goes on the next line, one level
+    // deeper, followed by the `)` that close it (SPEC.md §8.2). A chain of
+    // several steps is first cut by step.
+    if !(chain && pipes.len() > 1)
+        && let Some(arrow) = trailing_lambda(tokens)
+        && fits(&join(&tokens[..=arrow]))
+    {
+        let mut lines = vec![(0, join(&tokens[..=arrow]))];
+        lines.extend(
+            wrap(&tokens[arrow + 1..], indent + 1, 0)
+                .into_iter()
+                .map(|(depth, text)| (depth + 1, text)),
+        );
+        return lines;
+    }
+    if chain {
         let mut lines = wrap(&tokens[..pipes[0]], indent, lead);
         for (k, &start) in pipes.iter().enumerate() {
             let end = pipes.get(k + 1).copied().unwrap_or(tokens.len());
@@ -472,6 +489,59 @@ fn top_lists(tokens: &[Tok]) -> Vec<(usize, usize)> {
         }
     }
     lists
+}
+
+/// The position of the first `=>` of a lambda that is the last argument of
+/// a call whose `)` is followed only by closing brackets, up to the end of
+/// the line or the `{` of a block header: the lambda's body then runs to
+/// the end of the line.
+fn trailing_lambda(tokens: &[Tok]) -> Option<usize> {
+    tokens.iter().enumerate().find_map(|(arrow, token)| {
+        if token.kind != SyntaxKind::FatArrow {
+            return None;
+        }
+        // The bracket the lambda is in.
+        let mut depth = 0usize;
+        let open = tokens[..arrow].iter().rposition(|t| {
+            if closes(t) {
+                depth += 1;
+            } else if opens(t) {
+                if depth == 0 {
+                    return true;
+                }
+                depth -= 1;
+            }
+            false
+        })?;
+        if !tokens[open].list {
+            return None;
+        }
+        // Its `)`, with no `,` of this list between the `=>` and it.
+        let mut depth = 0usize;
+        let mut close = None;
+        for (i, t) in tokens.iter().enumerate().skip(arrow + 1) {
+            if opens(t) {
+                depth += 1;
+            } else if closes(t) {
+                if depth == 0 {
+                    close = Some(i);
+                    break;
+                }
+                depth -= 1;
+            } else if depth == 0 && t.kind == SyntaxKind::Comma {
+                return None;
+            }
+        }
+        let close = close?;
+        // A block header ends with the `{` of its block.
+        let tail = match tokens.last() {
+            Some(t) if t.kind == SyntaxKind::LeftBrace && tokens.len() > close + 1 => {
+                &tokens[close + 1..tokens.len() - 1]
+            }
+            _ => &tokens[close + 1..],
+        };
+        (close > arrow + 1 && tail.iter().all(closes)).then_some(arrow)
+    })
 }
 
 /// The positions of the `|>` outside any brackets.
@@ -1698,6 +1768,78 @@ function f(a: Int): Int {
         let operand = "function f(a: Int): Bool {\n    return firstQuiteLongArgumentName |> combineWithAnother(secondQuiteLongArgumentName) > firstQuiteLongArgumentName |> addOneMore(thirdQuiteLongArgumentName)\n}\n";
         assert_eq!(fmt(&fmt(operand)), fmt(operand));
         assert!(!fmt(operand).contains("\n        |>"));
+    }
+
+    #[test]
+    fn long_lambdas_break_after_their_arrow() {
+        let expected = "\
+value Localized {
+    questionnaire: Questionnaire
+    translation: Translation
+
+    invariants {
+        optionsHaveTexts: questionnaire.questions |> all(lambda question =>
+            question.options |> all(lambda option =>
+                translation.texts |> any(lambda entry => entry.key = option.textKey)))
+        notOpen: not (questionnaire.questions |> any(lambda question =>
+            question.options |> all(lambda option => option.textKey = questionnaire.titleKey)))
+    }
+}
+";
+        let input = "\
+value Localized {
+    questionnaire: Questionnaire
+    translation: Translation
+
+    invariants {
+        optionsHaveTexts: questionnaire.questions
+            |> all(
+                lambda question => question.options |> all(
+                    lambda option => translation.texts |> any(
+                        lambda entry => entry.key = option.textKey
+                    )
+                )
+            )
+        notOpen: not (questionnaire.questions |> any(lambda question => question.options |> all(lambda option => option.textKey = questionnaire.titleKey)))
+    }
+}
+";
+        assert_eq!(fmt(input), expected);
+        assert_eq!(fmt(expected), expected);
+        // Short lambdas stay on their line; a chain of several steps is cut
+        // by step first, then a step that is still too wide by its lambda.
+        let chain = "function f(lines: List<Line>): Int {\n    return lines |> where(lambda line => line.quantity > 0 and line.price > 0 and line.isNotCancelled) |> sum(lambda line => line.price * line.quantity * line.someVeryLongFactorName + line.anotherAddedAmountName)\n}\n";
+        let chain_expected = "\
+function f(lines: List<Line>): Int {
+    return lines
+        |> where(lambda line => line.quantity > 0 and line.price > 0 and line.isNotCancelled)
+        |> sum(lambda line =>
+            line.price * line.quantity * line.someVeryLongFactorName + line.anotherAddedAmountName)
+}
+";
+        assert_eq!(fmt(chain), chain_expected);
+        assert_eq!(fmt(chain_expected), chain_expected);
+        // In the condition of an `if` or an `else if`, the `{` follows. (A
+        // `for each` header names a list or range, never a lambda.)
+        let block = "function f(orders: List<Order>): Bool {\n    if orders |> any(lambda order => order.lines |> all(lambda line => line.quantity > 0 and line.price > 1000)) {\n        return true\n    } else if orders |> all(lambda order => order.lines |> any(lambda line => line.quantity > 0 and line.price > 1000)) {\n        return false\n    }\n    return false\n}\n";
+        let block_expected = "\
+function f(orders: List<Order>): Bool {
+    if orders |> any(lambda order =>
+        order.lines |> all(lambda line => line.quantity > 0 and line.price > 1000)) {
+        return true
+    } else if orders |> all(lambda order =>
+        order.lines |> any(lambda line => line.quantity > 0 and line.price > 1000)) {
+        return false
+    }
+    return false
+}
+";
+        assert_eq!(fmt(block), block_expected);
+        assert_eq!(fmt(block_expected), block_expected);
+        // A lambda that is not the last argument keeps the list rule.
+        let middle = "function f(lines: List<Line>): Int {\n    return fold(lines, lambda total, line => total + line.price * line.quantity * line.someFactor, initialTotalAmount)\n}\n";
+        assert!(fmt(middle).contains("(\n        lines,\n"));
+        assert_eq!(fmt(&fmt(middle)), fmt(middle));
     }
 
     #[test]

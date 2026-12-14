@@ -6038,6 +6038,30 @@ errors.
   its own, one level deeper than the line the chain starts on; each of
   these lines is then laid out by the rule above. `|>` has a space on
   both sides.
+- A lambda (§7.39.2) that is the last argument of a call, in a line that
+  is wider than 100 characters and ends with that call (only closing
+  brackets after its `)`), breaks after its `=>` (Niklas, 2026-12-14):
+  the line up to and including `=>` stays one line, the lambda's body
+  starts the next line one level deeper, and the `)` that close it follow
+  the body on its last line. The body line is laid out by these rules
+  again, so nested lambdas step in one level each. This comes before the
+  chain rule and the list rule, except that a chain of two or more steps
+  that is the whole line (not an operand) is first cut by step; a step
+  that is still too wide then breaks after its lambda's `=>`. It applies
+  only when the line up to `=>` fits. In the header of an `if` or an
+  `else if`, the `{` of the block follows the closing `)`.
+
+  ```
+  optionsHaveTexts: questionnaire.questions |> all(lambda question =>
+      question.options |> all(lambda option =>
+          translation.texts |> any(lambda entry => entry.key = option.textKey)))
+  return lines
+      |> where(lambda line => line.quantity > 0)
+      |> sum(lambda line =>
+          line.price * line.quantity * line.discountFactor + line.shippingShare)
+  ```
+  (`=>` ends the line as in C#: the head of the line says what is being
+  tested, and each nested lambda adds one level.)
 - Spacing inside a line: one space between tokens, except none before `,`
   `:` `)` `<` `>` `.`, none after `(` `<` `.`, none before a `(` that follows
   a name or the quoted operator of a declaration (`Order.confirm(by: User)`,
