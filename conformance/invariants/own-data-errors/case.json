@@ -4,9 +4,15 @@
     "7.12.13",
     "7.14.4"
   ],
-  "description": "What a value worked out from an entity's own data may not do yet, or at all (§7.12.13): an expression in a nested `for each` (`E0900`, expression in nested entity change), in a supplied field of the entity's new state (`E0900`, expression in entity move), for the identity (`E0900`, assign key) or an owned list (`E0900`, assign owned list); a value of the wrong type (`E0226`); a loop named like a parameter (`E0221`) or a field (`E0241`).",
+  "description": "What a value worked out from an entity's own data may not do yet, or at all (§7.12.13): an expression in a nested `for each` (`E0900`, expression in nested entity change), in a supplied field of the entity's new state (`E0900`, expression in entity move), for the identity (`E0900`, assign key) or an owned list (`E0900`, assign owned list); a value of the wrong type (`E0226`); a loop named like a parameter (`E0221`) or a field (`E0241`). A value under a test of the aggregate's own states inside the loop is not yet supported (`aggregateTest`, E0900, `aggregate test in for each`); a plain parameter under such a test still builds (`plainAggregateTest`).",
   "verdict": "rejected",
   "diagnostics": [
+    {
+      "code": "E0900",
+      "file": "Order.aggregateTest.action.entia",
+      "line": 4,
+      "column": 18
+    },
     {
       "code": "E0221",
       "file": "Order.clash.action.entia",

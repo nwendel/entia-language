@@ -1,0 +1,8 @@
+command skipClosed() {
+    let shelf := Shelf.create("s1")
+    shelf.addSlot(Slot.create("A", 1, 0))
+    shelf.addSlot(Slot.create("B", 9000000000000000000, 0))
+    shelf.close("B")
+    shelf.restock(1000000000000000000)
+    shelf.restockOpen(1)
+}

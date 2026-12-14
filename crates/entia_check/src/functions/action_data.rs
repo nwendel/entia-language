@@ -59,26 +59,84 @@ pub(super) fn has_data(action: &Action) -> bool {
     !action.data_requires.is_empty() || body(&action.body)
 }
 
+/// A value a `for each` works out for its entities (SPEC.md §7.12.13):
+/// the field, its expression, and the tests of states on the way to it in
+/// the loop's body, each with the branch taken (`true`: `then`).
+pub(crate) type EachValue<'s> = (&'s Name, &'s ValueExpr, Vec<(&'s AstExpr, bool)>);
+
 /// The values a `for each` works out for each of its entities (SPEC.md
 /// §7.12.13): the fields its members give an expression, in the order the
 /// run form visits them (an `if` on states: its first branch, then its
 /// second). A nested `for each` gives none (`E0900`).
-pub(crate) fn each_values(body: &[AstStmt]) -> Vec<(&Name, &ValueExpr)> {
+pub(crate) fn each_values(body: &[AstStmt]) -> Vec<EachValue<'_>> {
     let mut out = Vec::new();
+    each_values_in(body, &mut Vec::new(), &mut out);
+    out
+}
+
+fn each_values_in<'s>(
+    body: &'s [AstStmt],
+    path: &mut Vec<(&'s AstExpr, bool)>,
+    out: &mut Vec<EachValue<'s>>,
+) {
     for stmt in body {
         match &stmt.kind {
             StmtKind::Each {
                 change: LineChange::Compute { field, value },
                 ..
-            } => out.push((field, value)),
+            } => out.push((field, value, path.clone())),
             StmtKind::If(branch) if branch.data.is_none() => {
-                out.extend(each_values(&branch.then));
-                out.extend(each_values(&branch.otherwise));
+                path.push((&branch.cond, true));
+                each_values_in(&branch.then, path, out);
+                path.pop();
+                path.push((&branch.cond, false));
+                each_values_in(&branch.otherwise, path, out);
+                path.pop();
             }
             _ => {}
         }
     }
-    out
+}
+
+/// A test of states of a loop's entity `of` as an expression (SPEC.md
+/// §7.12.13): `None` when it reads the aggregate's states.
+fn line_test(decl: &entia_syntax::ast::Decl, entity: &str, of: &Expr, e: &AstExpr) -> Option<Expr> {
+    let go = |e: &AstExpr| line_test(decl, entity, of, e).map(Box::new);
+    Some(match e {
+        AstExpr::LineIs {
+            dimension, states, ..
+        } => {
+            let dim = decl
+                .dimensions
+                .iter()
+                .position(|d| d.name.text == dimension.text)?;
+            let named = &decl.dimensions[dim].states;
+            states
+                .iter()
+                .map(|s| {
+                    let k = named.iter().position(|n| n.name.text == s.text)?;
+                    Some(Expr::Equal {
+                        ty: Ty::Int,
+                        left: Box::new(Expr::EntityState {
+                            of: Box::new(of.clone()),
+                            entity: entity.to_string(),
+                            dim,
+                        }),
+                        right: Box::new(Expr::Int(k as i64)),
+                    })
+                })
+                .collect::<Option<Vec<_>>>()?
+                .into_iter()
+                .reduce(|a, b| Expr::Or(Box::new(a), Box::new(b)))
+                .unwrap_or(Expr::Bool(false))
+        }
+        AstExpr::Literal(b) => Expr::Bool(*b),
+        AstExpr::Not(a) => Expr::Not(go(a)?),
+        AstExpr::And(a, b) => Expr::And(go(a)?, go(b)?),
+        AstExpr::Or(a, b) => Expr::Or(go(a)?, go(b)?),
+        AstExpr::Implies(a, b) => Expr::Implies(go(a)?, go(b)?),
+        AstExpr::Is { .. } | AstExpr::Quant { .. } | AstExpr::Data(_) => return None,
+    })
 }
 
 impl<'a> Checker<'a> {
@@ -719,13 +777,75 @@ impl<'a> Checker<'a> {
                     scope
                         .params
                         .push((each.line.text.as_str(), Some(Ty::EntityRef(entity.clone()))));
-                    for (field, value) in computed {
+                    let decl = self.declared.get(entity.as_str()).map(|d| d.decl);
+                    for (field, value, path) in computed {
                         let ty = self.aggregate_field_type(&entity, field);
                         let e = self.data_value(cx, scope, value, ty.as_ref());
-                        let slot = self.data_slot(scope, let_types, values, "", ty, e.clone());
+                        // Worked out only for the entities the tests of
+                        // states on the way reach; the others keep the
+                        // field as it is (SPEC.md §7.12.13).
+                        let tests = each.filter.iter().map(|f| (f, true)).chain(path);
+                        let mut guard: Option<Expr> = None;
+                        let mut reads_aggregate = false;
+                        for (test, taken) in tests {
+                            let of = Expr::Param(param);
+                            match decl.and_then(|d| line_test(d, &entity, &of, test)) {
+                                Some(t) => {
+                                    let t = match taken {
+                                        true => t,
+                                        false => Expr::Not(Box::new(t)),
+                                    };
+                                    guard = Some(match guard {
+                                        Some(g) => Expr::And(Box::new(g), Box::new(t)),
+                                        None => t,
+                                    });
+                                }
+                                None => reads_aggregate = true,
+                            }
+                        }
+                        if reads_aggregate {
+                            self.report(
+                                Diagnostic::new(
+                                    Code::NotYetSupported,
+                                    scope.path,
+                                    field.span,
+                                    "a field given an expression inside `for each` may be under \
+                                     tests of the loop's entity's states only, for now",
+                                )
+                                .with_found("aggregate test in for each"),
+                            );
+                        }
+                        let index = decl
+                            .and_then(|d| d.fields.iter().position(|f| f.name.text == field.text));
+                        // The run form works the value out as a choice;
+                        // the proof sees the tests as the way to it, so a
+                        // refinement is proved under them.
+                        let old = index.map(|index| Expr::EntityField {
+                            of: Box::new(Expr::Param(param)),
+                            entity: entity.clone(),
+                            field: index,
+                        });
+                        let (run, proof) = match (e, guard, old) {
+                            (Some(e), Some(g), Some(old)) => (
+                                Some(Expr::Choose {
+                                    cond: Box::new(g.clone()),
+                                    then: Box::new(e.clone()),
+                                    otherwise: Box::new(old.clone()),
+                                }),
+                                Some((e, Some((g, old)))),
+                            ),
+                            (e, _, _) => (e.clone(), e.map(|e| (e, None))),
+                        };
+                        let slot = self.data_slot(scope, let_types, values, "", ty, run);
                         self.each.push((slot, param));
-                        if let Some(e) = e {
-                            out.push(Stmt::Let { slot, value: e });
+                        match proof {
+                            Some((e, Some((g, old)))) => out.push(Stmt::If {
+                                cond: g,
+                                then: vec![Stmt::Let { slot, value: e }],
+                                otherwise: vec![Stmt::Let { slot, value: old }],
+                            }),
+                            Some((e, None)) => out.push(Stmt::Let { slot, value: e }),
+                            None => {}
                         }
                     }
                     // The entity is read inside its loop only.

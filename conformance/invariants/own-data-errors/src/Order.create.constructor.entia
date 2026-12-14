@@ -3,5 +3,6 @@ constructor Order.create(key: Identity<Order>) {
         key := key
         total := 0
         lines := []
+        phase: Open
     }
 }

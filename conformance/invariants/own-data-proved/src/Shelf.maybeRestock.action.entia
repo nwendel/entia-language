@@ -1,0 +1,7 @@
+action Shelf.maybeRestock(amount: Int) {
+    if amount > 0 {
+        for each slot in slots {
+            slot.count := slot.count + amount
+        }
+    }
+}

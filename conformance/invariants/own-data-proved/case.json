@@ -6,7 +6,7 @@
     "7.46.1",
     "12.3"
   ],
-  "description": "A field of an entity may be given a value worked out from that entity's own data (§7.12.13), with no hint and no new syntax: `raisePrices` scales every line's price (`line.price := line.price * factor`) and `worth := worth * factor`, and the invariant `worth = lines |> sum(lambda line => line.price * line.quantity)` is proved (the factor comes out of the sum). `restock` adds to the count of every open slot (`if` on the entity's states inside the loop); `take` gives one slot an expression by identity (`slots[slot].count := left * 2`). The values are worked out for every entity of the list before the step, in list order, before any change: `tooBig` fails `Overflow` while working out a price.",
+  "description": "A field of an entity may be given a value worked out from that entity's own data (§7.12.13), with no hint and no new syntax: `raisePrices` scales every line's price (`line.price := line.price * factor`) and `worth := worth * factor`, and the invariant `worth = lines |> sum(lambda line => line.price * line.quantity)` is proved (the factor comes out of the sum). `restock` adds to the count of every open slot (`if` on the entity's states inside the loop); `take` gives one slot an expression by identity (`slots[slot].count := left * 2`). A value is worked out only for the entities its tests of states let through: `skipClosed` restocks with a huge amount, and the closed slot whose count would overflow is not reached, so nothing fails. `mixed` runs an `if`/`else` giving the same field in both branches (`adjust`), a loop inside an `if` on data (`maybeRestock`), `where` with a `let` (`restockOpen`) and a swap of two fields that reads the values before the step (`swap`). The values are worked out for every entity of the list before the step, in list order, before any change: `tooBig` fails `Overflow` while working out a price.",
   "verdict": "accepted",
   "diagnostics": [],
   "run": [
@@ -56,6 +56,7 @@
               {
                 "slotId": "A",
                 "count": 8,
+                "spare": 0,
                 "status": {
                   "state": "Open"
                 }
@@ -63,6 +64,7 @@
               {
                 "slotId": "B",
                 "count": 2,
+                "spare": 0,
                 "status": {
                   "state": "Closed"
                 }
@@ -84,6 +86,70 @@
           "name": "Overflow"
         },
         "aggregates": []
+      }
+    },
+    {
+      "command": "skipClosed",
+      "trace": false,
+      "output": {
+        "command": "skipClosed",
+        "result": "ok",
+        "aggregates": [
+          {
+            "aggregate": "Shelf",
+            "key": "s1",
+            "slots": [
+              {
+                "slotId": "A",
+                "count": 1000000000000000003,
+                "spare": 0,
+                "status": {
+                  "state": "Open"
+                }
+              },
+              {
+                "slotId": "B",
+                "count": 9000000000000000000,
+                "spare": 0,
+                "status": {
+                  "state": "Closed"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "command": "mixed",
+      "trace": false,
+      "output": {
+        "command": "mixed",
+        "result": "ok",
+        "aggregates": [
+          {
+            "aggregate": "Shelf",
+            "key": "s1",
+            "slots": [
+              {
+                "slotId": "A",
+                "count": 10,
+                "spare": 11,
+                "status": {
+                  "state": "Open"
+                }
+              },
+              {
+                "slotId": "B",
+                "count": 20,
+                "spare": 8,
+                "status": {
+                  "state": "Closed"
+                }
+              }
+            ]
+          }
+        ]
       }
     }
   ]

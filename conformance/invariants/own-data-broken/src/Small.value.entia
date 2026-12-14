@@ -1,0 +1,5 @@
+value Small refines Int {
+    invariants {
+        small: value <= 100
+    }
+}
