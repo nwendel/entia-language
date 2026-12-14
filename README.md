@@ -1,15 +1,20 @@
 # Entia
 
-**A personal experiment.** Entia is a language I am designing for fun and
-learning. It is not meant for production use, may change completely at any
-time, and comes with no support.
+**A personal experiment**, not meant for production use; it may change
+completely at any time.
 
 Entia is a statically typed, declaration-first language for line-of-business
 applications, designed to be written by AI: strict, provable, one way to do things.
 
-Inspired by Domain-Driven Design (values, entities, aggregates), Eiffel and
-Dafny (contracts proved at build time), Ada (`:=`, readable words over
-symbols) and Elm (the client model).
+Where the ideas come from:
+
+- Domain-Driven Design: values, entities, aggregates
+- Eiffel, Dafny, SPARK: `requires`, `ensures`, invariants, proved at build time
+- Ada: `:=` and readable words over symbols
+- Elm: the client model
+- F#: the pipeline `|>`
+- Lean: the proofs behind the compiler
+- Laravel: getting things done quickly
 
 *Entia non sunt multiplicanda praeter necessitatem.*
 
