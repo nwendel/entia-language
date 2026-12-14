@@ -247,8 +247,8 @@ struct Tok {
     operator: bool,
     /// The `-` of a negation: no space after it.
     negation: bool,
-    /// The `(` of a parameter or argument list: one item per line when the
-    /// line is too wide (SPEC.md §8.2).
+    /// The `(` of a parameter or argument list, or the `[` of a list: one
+    /// item per line when the line is too wide (SPEC.md §8.2).
     list: bool,
     /// A `(` that does not group an expression: no space before it after a
     /// name. A grouping `(` after a name follows a marker word used as a
@@ -323,18 +323,20 @@ fn tok(token: &SyntaxToken) -> Tok {
         operator: parent == Some(SyntaxKind::BinaryExpr)
             || matches!(token.kind(), SyntaxKind::PipeArrow | SyntaxKind::FatArrow),
         negation: parent == Some(SyntaxKind::UnaryExpr) && token.kind() == SyntaxKind::Minus,
-        list: token.kind() == SyntaxKind::LeftParen
-            && matches!(
-                parent,
-                Some(
-                    SyntaxKind::ParamList
-                        | SyntaxKind::ArgList
-                        | SyntaxKind::CallExpr
-                        | SyntaxKind::OperationCallExpr
-                        | SyntaxKind::ActionCallExpr
-                        | SyntaxKind::Call
-                )
-            ),
+        list: token.kind() == SyntaxKind::LeftBracket
+            && matches!(parent, Some(SyntaxKind::ListExpr | SyntaxKind::ListLiteral))
+            || token.kind() == SyntaxKind::LeftParen
+                && matches!(
+                    parent,
+                    Some(
+                        SyntaxKind::ParamList
+                            | SyntaxKind::ArgList
+                            | SyntaxKind::CallExpr
+                            | SyntaxKind::OperationCallExpr
+                            | SyntaxKind::ActionCallExpr
+                            | SyntaxKind::Call
+                    )
+                ),
         call: token.kind() == SyntaxKind::LeftParen
             && !matches!(parent, Some(SyntaxKind::ParenExpr | SyntaxKind::GroupExpr)),
     }
@@ -520,7 +522,7 @@ fn trailing_lambda(tokens: &[Tok]) -> Option<usize> {
             }
             false
         })?;
-        if !tokens[open].list {
+        if !tokens[open].list || tokens[open].kind != SyntaxKind::LeftParen {
             return None;
         }
         // Its `)`, with no `,` of this list between the `=>` and it.
@@ -1182,11 +1184,13 @@ fn literal_lines(tokens: &[Tok], indent: usize) -> Vec<(usize, String)> {
     };
     let mut lines = Vec::new();
     let mut current: Vec<Tok> = Vec::new();
-    // The open brackets around the current token; the depth of a line is
-    // the number of `{` among those open where it starts.
-    let mut open: Vec<SyntaxKind> = Vec::new();
+    // The open brackets around the current token, each with whether it is
+    // written open: a `{`, and a `[ ]` list whose items hold a `{` (one
+    // item per line, SPEC.md §8.2). The depth of a line is the number of
+    // open ones among those open where it starts.
+    let mut open: Vec<(SyntaxKind, bool)> = Vec::new();
     let mut depth = 0;
-    let braces = |open: &[SyntaxKind]| open.iter().filter(|k| **k == LeftBrace).count();
+    let level = |open: &[(SyntaxKind, bool)]| open.iter().filter(|(_, o)| *o).count();
     let piece = |lines: &mut Vec<(usize, String)>, depth: usize, tokens: &[Tok]| {
         lines.extend(
             wrap(tokens, indent + depth, 0)
@@ -1194,14 +1198,14 @@ fn literal_lines(tokens: &[Tok], indent: usize) -> Vec<(usize, String)> {
                 .map(|(inner, text)| (depth + inner, text)),
         );
     };
-    for token in tokens {
+    for (i, token) in tokens.iter().enumerate() {
         match token.kind {
             LeftBrace => {
                 current.push(token.clone());
                 piece(&mut lines, depth, &current);
                 current.clear();
-                open.push(LeftBrace);
-                depth = braces(&open);
+                open.push((LeftBrace, true));
+                depth = level(&open);
             }
             RightBrace => {
                 if !current.is_empty() {
@@ -1209,16 +1213,43 @@ fn literal_lines(tokens: &[Tok], indent: usize) -> Vec<(usize, String)> {
                     current.clear();
                 }
                 open.pop();
-                depth = braces(&open);
+                depth = level(&open);
                 current.push(token.clone());
             }
-            Comma if open.last() == Some(&LeftBrace) => {
+            LeftBracket if token.list && holds_brace(&tokens[i..]) => {
+                current.push(token.clone());
+                piece(&mut lines, depth, &current);
+                current.clear();
+                open.push((LeftBracket, true));
+                depth = level(&open);
+            }
+            RightBracket if open.last() == Some(&(LeftBracket, true)) => {
+                if !current.is_empty() {
+                    piece(&mut lines, depth, &current);
+                    current.clear();
+                }
+                open.pop();
+                depth = level(&open);
+                current.push(token.clone());
+            }
+            Comma if open.last() == Some(&(LeftBrace, true)) => {
                 piece(&mut lines, depth, &current);
                 current.clear();
             }
+            // Each item of an open list ends its line with `,`, but the
+            // last (SPEC.md §8.2).
+            Comma if open.last() == Some(&(LeftBracket, true)) => {
+                if tokens.get(i + 1).is_some_and(|t| t.kind != RightBracket) {
+                    current.push(token.clone());
+                }
+                if !current.is_empty() {
+                    piece(&mut lines, depth, &current);
+                    current.clear();
+                }
+            }
             kind => {
                 match kind {
-                    LeftParen | LeftBracket => open.push(kind),
+                    LeftParen | LeftBracket => open.push((kind, false)),
                     RightParen | RightBracket => {
                         open.pop();
                     }
@@ -1232,6 +1263,25 @@ fn literal_lines(tokens: &[Tok], indent: usize) -> Vec<(usize, String)> {
         piece(&mut lines, depth, &current);
     }
     lines
+}
+
+/// Whether the bracket that opens `tokens` holds a `{` before it closes.
+fn holds_brace(tokens: &[Tok]) -> bool {
+    let mut depth = 0usize;
+    for token in tokens {
+        if token.kind == SyntaxKind::LeftBrace {
+            return true;
+        }
+        if opens(token) {
+            depth += 1;
+        } else if closes(token) {
+            depth -= 1;
+            if depth == 0 {
+                return false;
+            }
+        }
+    }
+    false
 }
 
 #[cfg(test)]
@@ -1670,8 +1720,68 @@ action Order.ship(id: String) {
 
     #[test]
     fn list_literal_after_assignment_keeps_its_space() {
-        let text = "command demo() {\n    let o := O.create([L {\n        id := \"a\"\n        notes := [\"x\"]\n    }, L {\n        id := \"b\"\n        notes := []\n    }])\n}\n";
+        let text = "command demo() {\n    let o := O.create([\n        L {\n            id := \"a\"\n            notes := [\"x\"]\n        },\n        L {\n            id := \"b\"\n            notes := []\n        }\n    ])\n}\n";
         assert_eq!(fmt(text), text);
+    }
+
+    /// Regression (Niklas, 2026-12-14): the items of a list of `Name { }`
+    /// literals were written `}, OptionQuestion {` on one line. Each item
+    /// now starts on its own line, `}` and its `,` end it, and `]` has a
+    /// line of its own.
+    #[test]
+    fn list_items_with_braces_are_one_per_line() {
+        let input = "constant Q.audit := Q {\n    name := \"AUDIT\"\n    questions := [O {\n        key := \"1\"\n        options := A.often\n    }, O {\n        key := \"2\"\n        options := [1, 2]\n    },]\n}\n";
+        let expected = "\
+constant Q.audit := Q {
+    name := \"AUDIT\"
+    questions := [
+        O {
+            key := \"1\"
+            options := A.often
+        },
+        O {
+            key := \"2\"
+            options := [1, 2]
+        }
+    ]
+}
+";
+        assert_eq!(fmt(input), expected);
+        assert_eq!(fmt(expected), expected);
+        // One item, an item without braces, and a list in a function.
+        let mixed = "function f(): List<O> {\n    return [O {\n        key := \"1\"\n    }, O.empty, O {\n        key := \"2\"\n    }]\n}\n";
+        assert_eq!(
+            fmt(mixed),
+            "function f(): List<O> {\n    return [\n        O {\n            key := \"1\"\n        },\n        O.empty,\n        O {\n            key := \"2\"\n        }\n    ]\n}\n"
+        );
+        let one = "constant Q.one := [O {\n    key := \"1\"\n}]\n";
+        assert_eq!(
+            fmt(one),
+            "constant Q.one := [\n    O {\n        key := \"1\"\n    }\n]\n"
+        );
+        // A list of plain items stays on its line while it fits.
+        let short = "constant Q.keys := [\"1\", \"2\", \"3\"]\n";
+        assert_eq!(fmt(short), short);
+    }
+
+    /// A `[ ]` list that makes its line too wide is laid out like an
+    /// argument list: one item per line (SPEC.md §8.2).
+    #[test]
+    fn wide_lists_are_one_item_per_line() {
+        let wide = "function f(): List<String> {\n    return [\"alpha-alpha-alpha\", \"beta-beta-beta-beta\", \"gamma-gamma-gamma\", \"delta-delta-delta\", \"epsilon\"]\n}\n";
+        let expected = "\
+function f(): List<String> {
+    return [
+        \"alpha-alpha-alpha\",
+        \"beta-beta-beta-beta\",
+        \"gamma-gamma-gamma\",
+        \"delta-delta-delta\",
+        \"epsilon\"
+    ]
+}
+";
+        assert_eq!(fmt(wide), expected);
+        assert_eq!(fmt(expected), expected);
     }
 
     #[test]
