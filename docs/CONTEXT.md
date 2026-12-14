@@ -270,6 +270,14 @@ Earlier mechanics picks (X13, shown to Niklas, no objection):
   noted Microsoft often breaks before operators); C# keeps `=>` at the
   line end, so after it is. A chain of two or more `|>` is still cut by
   step first.
+- **List items on their own lines** (Niklas, 2026-12-14, on the AUDIT
+  questionnaire constant: he expected a new line after `},` and the next
+  `OptionQuestion {` on its own line; SPEC §8.2). A `[ ]` list whose items
+  hold a `{` is always one item per line: `[` ends its line, each item
+  starts its own line, `},` ends every item but the last, `]` on its own
+  line. Other `[ ]` lists follow the width rule of parameter and argument
+  lists (one line if it fits). Claude's mechanics: the separator `,` stays
+  (as in argument lists), no trailing `,` after the last item.
 - Grouping related fields is done with a `value` (`shipping: ShippingInfo,`),
   not with a layout or `group` construct; the formatter keeps its fixed
   order (fields, states, invariants). Decided by Niklas 2026-12-03.

@@ -494,7 +494,8 @@ reused (§10.3).
 the formatter decides which by width (§8.2). A trailing comma after the last
 parameter is allowed and the formatter drops it. So is one after the last
 argument of a call and the last item of a `[ ]` list; these lists keep their
-`,` between items.
+`,` between items, and a `[ ]` list may be spread over lines the same way
+(after `[` or `,`, before `]`).
 
 3.3 A syntax error is `E0100 unexpected-token` with `expected` and `found`,
 reported at the unexpected token (or at the end of the file). The parser is
@@ -6071,8 +6072,9 @@ errors.
   A line, indentation included and a trailing comment not, of at most
   100 characters stays on one line, also when the source spread it over
   several. A wider line has its first parameter or argument list (a
-  declaration's `( )`, a call's `( )`; not a `( )` that groups an
-  expression, not `< >`, not `[ ]`) that is the cause written one item
+  declaration's `( )`, a call's `( )`, a list's `[ ]`; not a `( )`
+  that groups an expression, not `< >`, not the `[ ]` of `lines[key]`)
+  that is the cause written one item
   per line: `(` ends the line, each item is on its own line one level
   deeper with `,` after every item but the last, and `)` starts the next
   line at the level of the `(` line, followed by the rest of the line
@@ -6100,6 +6102,28 @@ errors.
   ```
   (The width rule keeps short lists like `add(a, b)` on one line; a list
   that grows past the width changes layout, and so its diff, once.)
+- A `[ ]` list is laid out like an argument list (Niklas, 2026-12-14):
+  by width, as above, and always one item per line when an item holds a
+  `{` (a `Name { }` or `with { }` written open). Then `[` ends its line,
+  each item starts a line of its own one level deeper, `,` follows every
+  item but the last (after the item's closing `}`), and `]` starts the
+  next line at the level of the `[` line, followed by the rest of that
+  line:
+
+  ```
+  questions := [
+      OptionQuestion {
+          key := "1"
+          options := AuditOptions.drinkingFrequency
+      },
+      OptionQuestion {
+          key := "2"
+          options := AuditOptions.drinksPerDay
+      }
+  ]
+  ```
+  (An item never shares a line with the end of the item before it, so
+  adding, removing or moving an item only touches its own lines.)
 - A chain (§7.38) of at most 100 characters stays on its line. In a wider
   line that has `|>` outside brackets, every such `|>` starts a line of
   its own, one level deeper than the line the chain starts on; each of
