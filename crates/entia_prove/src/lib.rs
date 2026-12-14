@@ -2591,6 +2591,13 @@ fn solve(script: &str) -> Answer {
 /// small and every step of every sum between them stated; a model of that
 /// is one.
 fn solve_sums(script: &str, sums: &sums::Sums) -> Answer {
+    // Each check gets a context of its own, so what Z3 did for earlier
+    // checks (its terms, their order) cannot change this answer: a proof
+    // gives the same answer whatever else the program holds.
+    z3::with_z3_config(&z3::Config::new(), || solve_sums_alone(script, sums))
+}
+
+fn solve_sums_alone(script: &str, sums: &sums::Sums) -> Answer {
     let mut full = script.to_string();
     let solver = z3::Solver::new();
     let params = limits();
