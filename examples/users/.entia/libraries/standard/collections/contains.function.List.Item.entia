@@ -1,7 +1,7 @@
 /// Whether a list has an item equal to `item`.
 function contains<Item: Value>(items: List<Item>, item: Item): Bool {
     for each position in 1 to count(items) {
-        if(items |> at(position)) = item {
+        if (items |> at(position)) = item {
             return true
         }
     }

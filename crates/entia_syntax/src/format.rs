@@ -312,6 +312,14 @@ fn tok(token: &SyntaxToken) -> Tok {
         // space before its `(` (SPEC.md §7.39.1).
         kind: match token.kind() {
             SyntaxKind::Keyword if parent == Some(SyntaxKind::Type) => SyntaxKind::LowerName,
+            // The marker `if` is spaced as a keyword: `if (a) = b {` keeps
+            // its space before `(` (SPEC.md §8.2).
+            SyntaxKind::LowerName
+                if token.text() == "if"
+                    && matches!(parent, Some(SyntaxKind::IfMember | SyntaxKind::ElseClause)) =>
+            {
+                SyntaxKind::Keyword
+            }
             kind => kind,
         },
         text: token.text().to_string(),
@@ -1840,6 +1848,12 @@ function f(orders: List<Order>): Bool {
         let middle = "function f(lines: List<Line>): Int {\n    return fold(lines, lambda total, line => total + line.price * line.quantity * line.someFactor, initialTotalAmount)\n}\n";
         assert!(fmt(middle).contains("(\n        lines,\n"));
         assert_eq!(fmt(&fmt(middle)), fmt(middle));
+    }
+
+    #[test]
+    fn if_keeps_its_space_before_a_paren() {
+        let text = "function f(xs: List<Int>, p: Int): Bool {\n    if (xs |> at(p)) = 3 {\n        return true\n    } else if (p) = 2 {\n        return true\n    }\n    return false\n}\n";
+        assert_eq!(fmt(text), text);
     }
 
     #[test]
