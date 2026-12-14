@@ -1,0 +1,4 @@
+value Entry {
+    key: Key
+    text: String
+}

@@ -2903,6 +2903,21 @@ and a text is its own trim or longer than it. Each is a theorem in
 `proofs/Entia/Text/Trim.lean`, about a definition of `trim` that is this
 section.
 
+The solver is first given these facts, and that every length is at least
+0, only for the texts the proof trims or measures, when the proof has no
+"for every" of its own (a text written in the program needs none: its trim
+and length are stated). What that proves follows from the facts for every
+text, and Lean re-checks that proof (§7.48). A model of it is an example:
+the named texts keep what the model gives them, texts written in the
+program keep their stated trim and length (true of the real texts, so the
+facts hold for them), and every other text is its own trim, of length 0
+(`ground_model_extends` in `proofs/Entia/Text/Trim.lean`, applied with the
+texts written in the program among the trimmed and measured ones).
+Only when that gives no answer is the solver given the facts
+for every text. So a rule that texts written in the program break, such as
+the same refined key twice in a list of a constant, is reported as broken
+(`E0310`) with its example, as quickly as with `String` keys.
+
 7.23.9 **Limits of this milestone.** A command cannot give a refinement
 from a literal (`E0900`, construct `refinement in a command`, at the
 literal), as for a value with invariants (§7.19.5). Text outside the program is not checked against a

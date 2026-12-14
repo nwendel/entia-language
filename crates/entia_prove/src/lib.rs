@@ -2755,7 +2755,7 @@ impl<'p> Unit<'p> {
         self.sums.script(&mut out);
         if self.uses_length {
             let _ = writeln!(out, "(declare-fun |length| (Int) Int)");
-            let _ = writeln!(out, "(assert (forall ((t Int)) (>= (|length| t) 0)))");
+            let _ = writeln!(out, "{LENGTH_AT_LEAST_0}");
             for (text, code) in &self.texts {
                 let n = text.chars().count();
                 let _ = writeln!(out, "(assert (= (|length| {code}) {n}))");
@@ -2763,20 +2763,8 @@ impl<'p> Unit<'p> {
         }
         if self.uses_trim {
             let _ = writeln!(out, "(declare-fun |trim| (Int) Int)");
-            // Trimming twice is trimming once.
-            let _ = writeln!(
-                out,
-                "(assert (forall ((t Int)) (! (= (|trim| (|trim| t)) (|trim| t)) \
-                 :pattern ((|trim| (|trim| t))))))"
-            );
-            // Trimming only takes characters away: a text is its own trim
-            // or longer than it.
-            let _ = writeln!(
-                out,
-                "(assert (forall ((t Int)) (! (and (<= (|length| (|trim| t)) (|length| t)) \
-                 (or (= (|trim| t) t) (< (|length| (|trim| t)) (|length| t)))) \
-                 :pattern ((|trim| t)))))"
-            );
+            let _ = writeln!(out, "{TRIM_TWICE}");
+            let _ = writeln!(out, "{TRIM_SHORTER}");
             for (text, code) in &self.texts {
                 let trimmed = entia_check::run::trim(text);
                 match self.texts.get(&trimmed) {
@@ -2868,9 +2856,13 @@ impl Unit<'_> {
                     approximate: true,
                 };
                 let script = self.script(assumed, &obligation);
-                let proved = matches!(solve(&script), Answer::Proved(_));
-                scripts.push((call.site, script));
-                proved
+                match solve(&script) {
+                    Answer::Proved(_, proved) => {
+                        scripts.push((call.site, proved.unwrap_or(script)));
+                        true
+                    }
+                    _ => false,
+                }
             })
         });
         if proved {
@@ -2897,8 +2889,10 @@ impl Unit<'_> {
 
 /// What the solver said about one script.
 enum Answer {
-    /// Proved, with the part of the budget it used.
-    Proved(u32),
+    /// Proved, with the part of the budget it used, and the script that
+    /// was proved when it is not the one asked: what Lean re-checks
+    /// (SPEC.md §7.48).
+    Proved(u32, Option<String>),
     /// Not valid: the model, as Z3 prints it.
     Broken(String),
     Unknown,
@@ -2938,6 +2932,151 @@ fn solve_sums(script: &str, sums: &sums::Sums) -> Answer {
 }
 
 fn solve_sums_alone(script: &str, sums: &sums::Sums) -> Answer {
+    // The rules of `length` and `trim` for all texts first stated for the
+    // texts the script names only (SPEC.md §7.23.8): quick, and a model of
+    // that is an example. What that leaves open is asked with the rules
+    // for all texts.
+    if let Some(ground) = grounded(script) {
+        match solve_script(&ground, sums) {
+            Answer::Unknown => {}
+            Answer::Proved(used, _) => return Answer::Proved(used, Some(ground)),
+            answer => return answer,
+        }
+    }
+    solve_script(script, sums)
+}
+
+/// `length` is at least 0 (SPEC.md §7.23.7).
+const LENGTH_AT_LEAST_0: &str = "(assert (forall ((t Int)) (>= (|length| t) 0)))";
+
+/// Trimming twice is trimming once (SPEC.md §7.23.8).
+const TRIM_TWICE: &str = "(assert (forall ((t Int)) (! (= (|trim| (|trim| t)) (|trim| t)) \
+                          :pattern ((|trim| (|trim| t))))))";
+
+/// Trimming only takes characters away: a text is its own trim or longer
+/// than it (SPEC.md §7.23.8).
+const TRIM_SHORTER: &str = "(assert (forall ((t Int)) (! (and (<= (|length| (|trim| t)) \
+                            (|length| t)) (or (= (|trim| t) t) (< (|length| (|trim| t)) \
+                            (|length| t)))) :pattern ((|trim| t)))))";
+
+/// The arguments of the calls of the function `name` (as `|name|`) in
+/// `text`, each once, in the order they first appear.
+fn call_args(text: &str, name: &str, out: &mut Vec<String>) {
+    let head = format!("({name} ");
+    let bytes = text.as_bytes();
+    let mut bar = false;
+    let mut i = 0;
+    while i < bytes.len() {
+        if !bar && text[i..].starts_with(&head) {
+            let start = i + head.len();
+            let (mut depth, mut inner_bar, mut end) = (0usize, false, None);
+            for (j, c) in text[start..].char_indices() {
+                match c {
+                    '|' => inner_bar = !inner_bar,
+                    '(' if !inner_bar => depth += 1,
+                    ')' if !inner_bar && depth == 0 => {
+                        end = Some(start + j);
+                        break;
+                    }
+                    ')' if !inner_bar => depth -= 1,
+                    _ => {}
+                }
+            }
+            if let Some(end) = end {
+                let arg = text[start..end].trim().to_string();
+                if !out.contains(&arg) {
+                    out.push(arg);
+                }
+            }
+            // On past the opening `(`; the name's own bars toggle below.
+        } else if bytes[i] == b'|' {
+            bar = !bar;
+        }
+        i += 1;
+    }
+}
+
+/// `script` with its rules of `length` and `trim` for all texts replaced
+/// by those rules for each text it names (SPEC.md §7.23.8), or `None` when
+/// there is nothing to replace or the script has quantifiers of its own
+/// (whose texts are not named).
+///
+/// What that proves follows from the rules for all texts, as each of these
+/// is one of them. And a model of it is one of the rules for all texts
+/// too, so it is an example: where a named text `x` is trimmed, the rules
+/// hold for `x` by its own instances; a text written in the program keeps
+/// its stated trim and length, which are true of the real text, so the
+/// rules hold for it without instances; every other text is its own trim,
+/// for which both rules hold, and has the length the model gives it, or 0
+/// (`ground_model_extends` in `proofs/Entia/Text/Trim.lean`, with the texts
+/// written in the program among `trimmed` and `measured`).
+fn grounded(script: &str) -> Option<String> {
+    let rules = [LENGTH_AT_LEAST_0, TRIM_TWICE, TRIM_SHORTER];
+    let lines: Vec<&str> = script.lines().collect();
+    if !lines.iter().any(|l| rules.contains(l)) {
+        return None;
+    }
+    let rest: Vec<&str> = lines
+        .iter()
+        .copied()
+        .filter(|l| !rules.contains(l))
+        .collect();
+    let body = rest.join("\n");
+    if body.contains("forall") || body.contains("exists") {
+        return None;
+    }
+    // A text written in the program whose trim (a text written in the
+    // program too) and length the script states needs no instance: what
+    // the script states of it is true of the text, so the rules hold.
+    let number = |t: &str| t.parse::<i128>().is_ok();
+    let stated = |name: &str| -> Vec<String> {
+        let head = format!("(assert (= ({name} ");
+        rest.iter()
+            .filter_map(|l| l.strip_prefix(head.as_str())?.strip_suffix("))"))
+            .filter_map(|l| l.split_once(") "))
+            .filter(|(x, y)| number(x) && number(y))
+            .map(|(x, _)| x.to_string())
+            .collect()
+    };
+    let (trim_stated, length_stated) = (stated("|trim|"), stated("|length|"));
+    let trims = lines.contains(&TRIM_TWICE);
+    let mut trimmed = Vec::new();
+    if trims {
+        call_args(&body, "|trim|", &mut trimmed);
+    }
+    trimmed.retain(|x| !trim_stated.contains(x));
+    let mut measured = Vec::new();
+    call_args(&body, "|length|", &mut measured);
+    measured.retain(|x| !length_stated.contains(x));
+    for x in &trimmed {
+        for t in [x.clone(), format!("(|trim| {x})")] {
+            if !measured.contains(&t) && !length_stated.contains(&t) {
+                measured.push(t);
+            }
+        }
+    }
+    // The instances come after every declaration, at the end.
+    let mut out = String::new();
+    for line in &rest {
+        let _ = writeln!(out, "{line}");
+    }
+    if lines.contains(&LENGTH_AT_LEAST_0) {
+        for x in &measured {
+            let _ = writeln!(out, "(assert (>= (|length| {x}) 0))");
+        }
+    }
+    for x in &trimmed {
+        let _ = writeln!(out, "(assert (= (|trim| (|trim| {x})) (|trim| {x})))");
+        let _ = writeln!(
+            out,
+            "(assert (and (<= (|length| (|trim| {x})) (|length| {x})) (or (= (|trim| {x}) {x}) \
+             (< (|length| (|trim| {x})) (|length| {x})))))"
+        );
+    }
+    Some(out)
+}
+
+fn solve_script(script: &str, sums: &sums::Sums) -> Answer {
     let mut full = script.to_string();
     let solver = z3::Solver::new();
     let params = limits();
@@ -2948,7 +3087,7 @@ fn solve_sums_alone(script: &str, sums: &sums::Sums) -> Answer {
     // is the count after its check less the count before it.
     let before = steps(&solver);
     match solver.check() {
-        z3::SatResult::Unsat => return Answer::Proved(steps(&solver).saturating_sub(before)),
+        z3::SatResult::Unsat => return Answer::Proved(steps(&solver).saturating_sub(before), None),
         z3::SatResult::Unknown => return Answer::Unknown,
         z3::SatResult::Sat if sums.prefixes.is_empty() => {
             return match solver.get_model() {
@@ -3270,7 +3409,8 @@ fn prove_subject(program: &Program, subject: &Subject<'_>, out: &mut Vec<Diagnos
         let ensures = matches!(obligation.goal, Goal::Ensures { .. });
         let span = subject.sites[obligation.site];
         match solve_sums(&script, &unit.sums) {
-            Answer::Proved(used) => {
+            Answer::Proved(used, proved) => {
+                let script = proved.unwrap_or(script);
                 certify::record(subject.path, span, &what, Some(&rule), &script);
                 if fragile(used) {
                     out.push(fragile_warning(subject.path, span, used, rule));
@@ -3471,7 +3611,8 @@ fn prove_step(program: &Program, owner: &Owner<'_>, step: &ProofStep, out: &mut 
         let what = format!("the invariant `{name}` of `{}`", owner.name);
         let script = unit.script(&assumed, &obligation);
         match solve_sums(&script, &unit.sums) {
-            Answer::Proved(used) => {
+            Answer::Proved(used, proved) => {
+                let script = proved.unwrap_or(script);
                 let after = format!("{what}, after {of}");
                 certify::record(&step.path, step.site, &after, Some(&rule), &script);
                 if fragile(used) {
@@ -3825,7 +3966,8 @@ fn prove_entity_use(program: &Program, at: &EntityUse, out: &mut Vec<Diagnostic>
         let what = format!("the rule `{}` of `{}`", rule.name, at.constructor);
         let script = unit.script(&assumed, &obligation);
         match solve_sums(&script, &unit.sums) {
-            Answer::Proved(used) => {
+            Answer::Proved(used, proved) => {
+                let script = proved.unwrap_or(script);
                 let given = format!("{what}, for the arguments given");
                 certify::record(&at.path, at.site, &given, Some(&found), &script);
                 if fragile(used) {
@@ -4102,12 +4244,69 @@ mod tests {
         assert!(diagnostics.is_empty(), "{diagnostics:#?}");
     }
 
+    /// The facts about `length` and `trim` are stated for the texts a
+    /// script names (SPEC.md §7.23.8): the rules for every text are
+    /// replaced by their instances, at the end, once per text.
+    #[test]
+    fn text_facts_are_stated_for_the_texts_named() {
+        let script = format!(
+            "(declare-const |a| Int)\n(declare-const |b c| Int)\n\
+             (declare-fun |length| (Int) Int)\n{LENGTH_AT_LEAST_0}\n\
+             (assert (= (|length| 0) 3))\n(declare-fun |trim| (Int) Int)\n\
+             {TRIM_TWICE}\n{TRIM_SHORTER}\n(assert (= (|trim| 0) 0))\n\
+             (assert (= (|trim| |a|) (|trim| (+ |b c| 1))))\n\
+             (assert (not (> (|length| |a|) 0)))\n"
+        );
+        let ground = grounded(&script).expect("grounded");
+        assert!(!ground.contains("forall"), "{ground}");
+        for x in ["|a|", "(+ |b c| 1)"] {
+            assert!(
+                ground.contains(&format!("(assert (= (|trim| (|trim| {x})) (|trim| {x})))")),
+                "{x}: {ground}"
+            );
+        }
+        for x in ["|a|", "(|trim| |a|)", "(+ |b c| 1)"] {
+            let fact = format!("(assert (>= (|length| {x}) 0))");
+            assert_eq!(ground.matches(&fact).count(), 1, "{x}: {ground}");
+        }
+        // A text written in the program whose trim and length are stated
+        // needs no instance.
+        assert!(!ground.contains("(|trim| (|trim| 0))"), "{ground}");
+        assert!(!ground.contains("(>= (|length| 0) 0)"), "{ground}");
+        // Every instance comes after the declarations.
+        let declared = ground.rfind("declare-").unwrap();
+        assert!(ground.find("(|trim| (|trim|").unwrap() > declared);
+        // Proved and broken as with the rules for every text.
+        assert!(matches!(
+            solve(&script),
+            Answer::Proved(..) | Answer::Broken(_)
+        ));
+        assert!(matches!(solve(&ground), Answer::Broken(_)));
+        let trimmed_twice = script.replace(
+            "(assert (not (> (|length| |a|) 0)))",
+            "(assert (not (= (|trim| (|trim| |a|)) (|trim| |a|))))",
+        );
+        assert!(matches!(solve(&trimmed_twice), Answer::Proved(_, Some(_))));
+    }
+
+    /// A script with a quantifier of its own keeps the rules for every
+    /// text, and one without those rules is not changed.
+    #[test]
+    fn text_facts_stay_for_every_text_under_a_quantifier() {
+        let script = format!(
+            "(declare-fun |length| (Int) Int)\n{LENGTH_AT_LEAST_0}\n\
+             (assert (forall ((p Int)) (>= (|length| p) 1)))\n"
+        );
+        assert!(grounded(&script).is_none());
+        assert!(grounded("(declare-const x Int)\n(assert (> x 0))\n").is_none());
+    }
+
     /// A proof reports the part of the budget it used, and one that used
     /// more than half of it is fragile (SPEC.md §7.44.8).
     #[test]
     fn proofs_report_what_they_used() {
         let script = "(declare-const x Int)(assert (not (=> (> x 2) (> (* x x) 4))))";
-        let Answer::Proved(used) = solve(script) else {
+        let Answer::Proved(used, _) = solve(script) else {
             panic!("not proved");
         };
         assert!(used > 0 && !fragile(used), "{used}");

@@ -1,0 +1,12 @@
+{
+  "milestone": "N5",
+  "spec": [
+    "7.23.8",
+    "7.42.6.1"
+  ],
+  "description": "Keys of a refinement of `TrimmedNotEmptyString`: a value's rule that counts with a lambda inside `all` is shown broken (`E0310`, not `E0311`) on a constant with a key twice, as with `String` keys.",
+  "verdict": "rejected",
+  "diagnostics": [
+    { "code": "E0310", "file": "Translation.broken.constant.entia", "line": 1, "column": 32 }
+  ]
+}

@@ -995,6 +995,20 @@ yet; one milestone each:
       every position" are read as before; a rule that mixes a constant
       with unknown values keeps named round values, which Lean re-checks
       slowly (10 keys about 2 minutes before the folding).
+- [x] N5 Rules on refined text keys in constants (SPEC.md §7.23.8,
+      2026-12-14, found by the questionnaire's `DefinitionKey`): the facts
+      about `length` and `trim` are first given to the solver for the
+      texts a proof names only, so a key twice in a constant is `E0310`
+      with its example in about a second, not `E0311` after the solver
+      ran out (the AUDIT texts: 17 s down to 1 s). Only when that gives
+      no answer are the facts for every text given. A model of the named
+      facts is an example; Lean re-checks the script that was proved.
+      Cases `constants/known-refined-keys` (`E0310`),
+      `known-refined-keys-proved` (certified); `standard/trim-broken`
+      `maybeEmpty` (the trim of a text that comes in may be empty) is now
+      `E0310`, was `E0311`.
+      Left: a proof with a "for every" of its own gets the facts for
+      every text, as before.
 
 After E7 (2026-12-12, order Niklas suggested): collections,
 uniqueness, then shared state together with effect implementations.

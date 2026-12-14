@@ -107,4 +107,43 @@ theorem trim_eq_or_shorter (s : List Char) :
   · exact Or.inr h
   · exact Or.inl ((trim_infix s).eq_of_length h)
 
+/-- The facts for the texts a proof names are enough for an example
+(SPEC.md §7.23.8): the prover first states the three facts, and that a
+length is at least 0, only for the texts a script trims (`trimmed`) or
+measures (`measured`, which holds each trimmed text and its trim), with
+`trim` and `length` as functions of the integers that stand for texts.
+Texts written in the program get no instances: their trim and length
+are stated, and true of the real texts, so they satisfy `h0`-`h2`. The
+theorem is applied with them in `trimmed` and `measured` too. Any model of
+the instances and the stated facts is then one of the facts for every
+text: the named texts and the texts written in the program keep what the
+model gives them, every other text is its own trim, and its length is 0. -/
+theorem ground_model_extends (trimmed measured : List Int) (tr len : Int → Int)
+    (hm : ∀ x ∈ trimmed, x ∈ measured ∧ tr x ∈ measured)
+    (h0 : ∀ x ∈ measured, 0 ≤ len x)
+    (h1 : ∀ x ∈ trimmed, tr (tr x) = tr x)
+    (h2 : ∀ x ∈ trimmed, len (tr x) ≤ len x ∧ (tr x = x ∨ len (tr x) < len x)) :
+    ∃ tr' len' : Int → Int,
+      (∀ x ∈ trimmed, tr' x = tr x) ∧ (∀ x ∈ measured, len' x = len x) ∧
+      (∀ t, 0 ≤ len' t) ∧ (∀ t, tr' (tr' t) = tr' t) ∧
+      (∀ t, len' (tr' t) ≤ len' t ∧ (tr' t = t ∨ len' (tr' t) < len' t)) := by
+  refine ⟨fun t => if t ∈ trimmed then tr t else t,
+    fun t => if t ∈ measured then len t else 0, ?_, ?_, ?_, ?_, ?_⟩
+  · intro x hx; simp [hx]
+  · intro x hx; simp [hx]
+  · intro t; by_cases h : t ∈ measured
+    · simp [h, h0 t h]
+    · simp [h]
+  · intro t
+    by_cases h : t ∈ trimmed
+    · by_cases h' : tr t ∈ trimmed
+      · simp [h, h', h1 t h]
+      · simp [h, h']
+    · simp [h]
+  · intro t
+    by_cases h : t ∈ trimmed
+    · have ⟨hx, htx⟩ := hm t h
+      simp [h, hx, htx, h2 t h]
+    · simp [h]
+
 end Entia.Text
