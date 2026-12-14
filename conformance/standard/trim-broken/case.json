@@ -4,7 +4,7 @@
     "7.21.5",
     "7.23.8"
   ],
-  "description": "A text that may be empty, or may start or end with a space, is not a `TrimmedNotEmptyString`: `E0310` where the prover finds such a text, `E0311` where it cannot decide.",
+  "description": "A text that may be empty, or may start or end with a space, is not a `TrimmedNotEmptyString`: `E0310` where the prover finds such a text, also the trim of a text that comes in (`maybeEmpty`: it may be empty; `E0311` before N5, SPEC §7.23.8).",
   "verdict": "rejected",
   "diagnostics": [
     {
@@ -14,7 +14,7 @@
       "column": 12
     },
     {
-      "code": "E0311",
+      "code": "E0310",
       "file": "maybeEmpty.function.String.entia",
       "line": 2,
       "column": 12

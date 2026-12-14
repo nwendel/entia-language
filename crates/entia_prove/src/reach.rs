@@ -614,7 +614,7 @@ fn deepen(
                     complete = false;
                     break;
                 }
-                Answer::Proved(_) => {}
+                Answer::Proved(..) => {}
                 Answer::Unknown => {
                     complete = false;
                     break;
@@ -1775,7 +1775,7 @@ pub(super) fn helper(
                 // not those of a list: dropping more keeps what is left a
                 // set every step keeps.
                 match solve(&unit.script(&assumed, &obligation)) {
-                    Answer::Proved(_) => break,
+                    Answer::Proved(..) => break,
                     Answer::Broken(model) => {
                         let mut dropped = false;
                         for (k, name) in &after {

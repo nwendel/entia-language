@@ -1,0 +1,5 @@
+value Key refines TrimmedNotEmptyString {
+    invariants {
+        short: length(value) <= 40
+    }
+}

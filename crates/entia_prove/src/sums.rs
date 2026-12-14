@@ -855,7 +855,7 @@ mod tests {
         let mut script = decls.to_string();
         sums.script(&mut script);
         script.push_str(&format!("(assert (not (= {left} {right})))\n"));
-        matches!(crate::solve_sums(&script, sums), crate::Answer::Proved(_))
+        matches!(crate::solve_sums(&script, sums), crate::Answer::Proved(..))
     }
 
     const DECLS: &str = "(declare-fun |f| (Int) Int)\n(declare-const n Int)\n\
