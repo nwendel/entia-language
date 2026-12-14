@@ -980,7 +980,12 @@ named first, and `a = b` is preferred over `a >= b`.
   pull in Lean-SMT and Mathlib); `Real` reads as `Rat` (every `Decimal` is
   a fraction); a proof Lean does not find is `E0314 not-rechecked`;
   Lean 4.24.0 pinned with the proofs, found through `ENTIA_LEAN`, elan or
-  `lean`.
+  `lean`. Products of two unknowns (V5b, 2026-12-14, Niklas asked why
+  they were rejected): Lean is handed the steps a nonlinear proof is made
+  of, the product of every two comparisons of the formula (as Mathlib's
+  `nlinarith` does), each proved in the same file, so nothing new is
+  trusted; not Z3's own proof replayed (its nonlinear engine's proofs
+  are not available in a form Lean can check without Mathlib).
 - Values (decided 2026-12-08, "Values"): value invariants are assumed
   wherever a value appears, proved wherever one is built (literal, `with`
   copy, function result); a function's `requires` is proved at each call;

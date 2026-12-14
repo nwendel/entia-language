@@ -5795,7 +5795,18 @@ of the formula's constants and functions, its assertions together give
 helped by facts that it proves itself in the same file: each closed
 `exists` of the formula is given a name, each product of two terms its
 signs, and an `exists` over a few whole numbers written in the formula
-its cases. A theorem Lean does not prove within its budget (400,000
+its cases. When the formula multiplies two unknowns (it is not linear),
+Lean is also given, for every two of its comparisons outside any
+`forall` or `exists` (each read as it is and as its negation), that the
+product of how far each holds is at least 0 (above 0 when both are
+strict comparisons of fractions): `side > 2` gives
+`(side - 3) * (side - 3) >= 0`, from which Lean's arithmetic finds
+`side * side > 4`. Each such product is proved in the file from its two
+comparisons, so none is trusted. Twelve at most are used, a comparison
+and its negation counting as two, those that read what a product reads
+first; a proof that needs a
+product of three (`side * side * side > 8`) is not found (V5b,
+2026-12-14). A theorem Lean does not prove within its budget (400,000
 heartbeats, the same on every machine) is `E0314 not-rechecked` at the
 place of the obligation, with the rule it is about; so is a formula that
 cannot be stated (it uses something §7.48.2 does not read). Either makes

@@ -954,9 +954,11 @@ yet; one milestone each:
       (`scripts/check.sh certify`, a CI step). Route changed from the plan:
       not cvc5 certificates reconstructed in Lean (that needs cvc5 shipped
       and Lean-SMT with Mathlib), but Lean re-proving each formula, which
-      gives the same guarantee. Left: products Lean's arithmetic does not
-      reach (`side * side > 4` from `side > 2`, case `certify/not-rechecked`);
-      no cache of re-checked proofs; the reading of a formula in Lean stays
+      gives the same guarantee. V5b (2026-12-14): products of two unknowns
+      re-check (`side * side > 4` from `side > 2`, case `certify/products`):
+      Lean is given products of every two comparisons, each proved in the
+      file. Left: products of three or more (`side * side * side > 8`,
+      case `certify/not-rechecked`); no cache of re-checked proofs; the reading of a formula in Lean stays
       trusted, as the translation into formulas does.
 
 After E7 (2026-12-12, order Niklas suggested): collections,

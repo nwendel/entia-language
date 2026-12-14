@@ -1,0 +1,11 @@
+function cube(side: Int): Int {
+    requires {
+        long: side > 2
+    }
+
+    ensures {
+        large: result > 8
+    }
+
+    return side * side * side
+}

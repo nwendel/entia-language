@@ -1,0 +1,11 @@
+function area(width: Int, height: Int): Int {
+    requires {
+        wide: width > 2 and height > 3
+    }
+
+    ensures {
+        large: result > 6
+    }
+
+    return width * height
+}

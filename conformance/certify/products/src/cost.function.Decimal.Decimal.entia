@@ -1,0 +1,11 @@
+function cost(price: Decimal, quantity: Decimal): Decimal {
+    requires {
+        positive: price > 1.5 and quantity > 2.0
+    }
+
+    ensures {
+        large: result > 3.0
+    }
+
+    return price * quantity
+}
