@@ -1,0 +1,11 @@
+constant Questionnaire.backwards: Questionnaire := Questionnaire {
+    questions := [Question {
+        key := "often"
+    }, Question {
+        key := "many"
+    }]
+    skips := [Skip {
+        after := "many"
+        to := "often"
+    }]
+}

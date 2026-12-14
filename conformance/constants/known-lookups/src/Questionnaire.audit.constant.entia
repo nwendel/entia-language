@@ -1,0 +1,15 @@
+constant Questionnaire.audit: Questionnaire := Questionnaire {
+    questions := [Question {
+        key := "often"
+    }, Question {
+        key := "many"
+    }, Question {
+        key := "guilt"
+    }, Question {
+        key := "injured"
+    }]
+    skips := [Skip {
+        after := "often"
+        to := "injured"
+    }]
+}

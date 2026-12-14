@@ -1,0 +1,13 @@
+{
+  "milestone": "N4",
+  "spec": [
+    "7.42.6",
+    "7.42.6.1"
+  ],
+  "description": "A value's rule that calls a helper function with a loop that returns (the position of a question by its key) is proved on a constant: the skip of `Questionnaire.audit` goes forward, the one of `Questionnaire.backwards` does not.",
+  "verdict": "rejected",
+  "certify": true,
+  "diagnostics": [
+    { "code": "E0310", "file": "Questionnaire.backwards.constant.entia", "line": 1, "column": 52 }
+  ]
+}

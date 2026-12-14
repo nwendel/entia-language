@@ -5101,6 +5101,46 @@ ends. `entia run <folder> Int.zero` runs a constant as a function
 (§12.8). A value the run form cannot write as a literal (an entity)
 stays a body that runs at each use; the proofs then read the body.
 
+7.42.6.1 **Loops whose numbers are known (N4, 2026-12-14).** Since the
+value of a constant is known, a rule on it may call functions whose loops
+run over that value: `count` with a lambda, `all` inside `all`, or a
+program's own helper that searches a list:
+
+```
+/// Translation.value.entia
+invariants {
+    keysOnce: texts |> all(lambda entry => texts |> count(lambda other => other.key = entry.key) = 1)
+}
+
+/// positionOf.function.List.String.entia
+function positionOf(questions: List<Question>, key: String): Int {
+    for each position in 1 to count(questions) {
+        if (questions |> at(position)).key = key {
+            return position
+        }
+    }
+    return 0
+}
+```
+
+Where the proofs read a call (§7.19.3) and both numbers of a `for each
+name in first to last` loop in it are literals, as `count` of a list
+whose items are written out gives, the loop is read **round by round**:
+each round with its number and the `var`s the round before left, and the
+loop returns what the first round that returns gives (Lean:
+`iterate_append` in `Unroll.lean`, the reference loop read in parts). It
+is the run itself, worked out in the formulas, so no loop invariant is
+needed for it: those stay for the proof of the function itself, which
+reads the loop for any numbers (§7.19.7, §7.43.5). So `keysOnce` holds of
+a `Translation` constant whose keys differ and is `E0310` for one with a
+key twice, and a rule `positionOf(questions, skip.after) <
+positionOf(questions, skip.to)` holds or is `E0310` for each skip.
+Nothing is new in the language, and no function is known by its name.
+One proof reads at most 20,000 rounds this way (a list of 140 items
+counted inside `all` over it); past that, and inside a reading "for
+every position" (§7.43.5), a loop is read as before, which may be
+`E0311`.
+
 7.42.7 **In the standard library.** `Int.zero` (`0`), `Decimal.zero`
 (`0`) and the shape `Addable` are files of the standard library written
 in Entia; a program has the constants as if its own files declared them

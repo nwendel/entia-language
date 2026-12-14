@@ -1,0 +1,12 @@
+constant Translation.broken: Translation := Translation {
+    texts := [Entry {
+        key := "title"
+        text := "AUDIT"
+    }, Entry {
+        key := "often"
+        text := "How often?"
+    }, Entry {
+        key := "title"
+        text := "Again"
+    }]
+}

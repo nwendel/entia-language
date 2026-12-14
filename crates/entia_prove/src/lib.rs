@@ -169,6 +169,52 @@ struct Unit<'p> {
     /// The sums of loops that add (SPEC.md §7.46): the functions declared
     /// for them and what holds of those by how they are chosen.
     sums: sums::Sums,
+    /// The rounds of loops read one by one so far (SPEC.md §7.42.6), at
+    /// most `UNROLLED`.
+    unrolled: usize,
+}
+
+/// The most rounds of loops one proof reads one by one (SPEC.md §7.42.6):
+/// past that, a loop is read as for any numbers.
+const UNROLLED: usize = 20_000;
+
+/// The number an `Int` term is when it is a literal: `3`, `(- 3)`, or
+/// `+`, `-` and `*` of such.
+fn literal(term: &str) -> Option<i64> {
+    let term = term.trim();
+    if let Ok(n) = term.parse::<i64>() {
+        return Some(n);
+    }
+    let inner = term.strip_prefix('(')?.strip_suffix(')')?;
+    let (op, rest) = inner.split_once(' ')?;
+    // The operands: literals themselves, split at the top level.
+    let mut args = Vec::new();
+    let (mut depth, mut start) = (0usize, 0usize);
+    for (i, c) in rest.char_indices() {
+        match c {
+            '(' => depth += 1,
+            ')' => depth = depth.checked_sub(1)?,
+            ' ' if depth == 0 => {
+                if i > start {
+                    args.push(literal(&rest[start..i])?);
+                }
+                start = i + 1;
+            }
+            _ => {}
+        }
+    }
+    if start < rest.len() {
+        args.push(literal(&rest[start..])?);
+    }
+    match (op, args.as_slice()) {
+        ("-", [a]) => a.checked_neg(),
+        ("-", [a, rest @ ..]) if !rest.is_empty() => {
+            rest.iter().try_fold(*a, |acc, b| acc.checked_sub(*b))
+        }
+        ("+", [_, ..]) => args.iter().try_fold(0i64, |acc, b| acc.checked_add(*b)),
+        ("*", [_, ..]) => args.iter().try_fold(1i64, |acc, b| acc.checked_mul(*b)),
+        _ => None,
+    }
 }
 
 /// A list whose items are known by their positions (SPEC.md §7.43.5,
@@ -329,6 +375,7 @@ impl<'p> Unit<'p> {
             bound: 0,
             found: HashMap::new(),
             sums: sums::Sums::default(),
+            unrolled: 0,
         }
     }
 
@@ -380,6 +427,12 @@ impl<'p> Unit<'p> {
                 item
             }
             ListDef::Known(items) => {
+                // At a known position, the item itself; past the end, the
+                // last one.
+                if let Some(k) = literal(position) {
+                    let k = usize::try_from(k.max(1)).unwrap_or(1).min(items.len());
+                    return items[k - 1].clone();
+                }
                 let mut out = items.last().expect("a known list with items").clone();
                 for (k, item) in items.iter().enumerate().rev().skip(1) {
                     out = self.choose(&format!("(= {position} {})", k + 1), item.clone(), out);
@@ -2087,6 +2140,13 @@ impl<'p> Unit<'p> {
         };
         let from = int(self.eval(env, from, path));
         let to = int(self.eval(env, to, path));
+        // Numbers known from where it is called: read round by round
+        // (SPEC.md §7.42.6).
+        if path.is_none()
+            && let Some(ret) = self.unroll(env, slot, &from, &to, body)
+        {
+            return ret;
+        }
         let mut slots = Vec::new();
         assigned(body, &mut slots);
         slots.sort();
@@ -2219,6 +2279,129 @@ impl<'p> Unit<'p> {
                 ),
             }
         })
+    }
+
+    /// Reads a loop whose numbers are literals, as a call on known values
+    /// gives them (SPEC.md §7.42.6), round by round: each round with its
+    /// number, the slots what the round before left, the loop returning
+    /// what the first round that returns does. `None` (read it as for any
+    /// numbers) when the numbers are not literals, inside a reading "for
+    /// every position", or past `UNROLLED` rounds. The proof of the
+    /// function itself still reads the loop for any numbers, so its loop
+    /// invariants are not needed here.
+    fn unroll(
+        &mut self,
+        env: &mut Env<'p>,
+        slot: usize,
+        from: &str,
+        to: &str,
+        body: &[FnStmt],
+    ) -> Option<Option<Ret>> {
+        if self.bound > 0 || self.position.is_some() {
+            return None;
+        }
+        let (from, to) = (literal(from)?, literal(to)?);
+        let rounds = usize::try_from((to - from).saturating_add(1)).unwrap_or(0);
+        if self.unrolled + rounds > UNROLLED {
+            return None;
+        }
+        self.unrolled += rounds;
+        let before: Vec<bool> = env.lets.iter().map(Option::is_some).collect();
+        let guards = self.guards.len();
+        let mut earlier: Vec<Ret> = Vec::new();
+        let mut last = None;
+        for number in from..=to {
+            env.lets[slot] = Some(Sym::Int(number.to_string()));
+            let Some(ret) = self.block(env, body, None) else {
+                self.named(env);
+                continue;
+            };
+            if ret.cond == "true" {
+                last = Some(ret.value);
+                break;
+            }
+            self.named(env);
+            let cond = self.defined(Sym::Bool(ret.cond));
+            let Sym::Bool(cond) = cond else {
+                unreachable!("a condition is a Bool")
+            };
+            self.guards.push(format!("(not {cond})"));
+            let value = self.defined(ret.value);
+            earlier.push(Ret { cond, value });
+        }
+        self.guards.truncate(guards);
+        // Only what was declared before the loop lives on after it.
+        for (s, declared) in before.into_iter().enumerate() {
+            if !declared {
+                env.lets[s] = None;
+            }
+        }
+        env.lets[slot] = None;
+        let cond = match (&last, earlier.len()) {
+            (Some(_), _) => "true".to_string(),
+            (None, 0) => return Some(None),
+            (None, _) => {
+                let conds: Vec<&str> = earlier.iter().map(|r| r.cond.as_str()).collect();
+                format!("(or false {})", conds.join(" "))
+            }
+        };
+        let mut value = match last {
+            Some(value) => value,
+            None => earlier.pop().expect("a return").value,
+        };
+        for ret in earlier.into_iter().rev() {
+            value = self.choose(&ret.cond, ret.value, value);
+        }
+        Some(Some(Ret { cond, value }))
+    }
+
+    /// Gives every slot that has a value a name of its own, so that the
+    /// next round reads the name and not the whole term again.
+    fn named(&mut self, env: &mut Env<'p>) {
+        for s in 0..env.lets.len() {
+            if let Some(sym) = env.lets[s].take() {
+                env.lets[s] = Some(self.defined(sym));
+            }
+        }
+    }
+
+    /// `sym` with each part that is not a name or a literal replaced by a
+    /// new constant, defined to be that part. Only outside a reading "for
+    /// every position", where a constant is one value.
+    fn defined(&mut self, sym: Sym) -> Sym {
+        let leaf = |this: &mut Self, term: String, sort: &'static str| -> String {
+            if !term.starts_with('(') || term.starts_with("(- ") && literal(&term).is_some() {
+                return term;
+            }
+            this.fresh += 1;
+            let name = this.constant(&format!("round value {}", this.fresh), sort, None);
+            this.extra.push(format!("(= {name} {term})"));
+            name
+        };
+        match sym {
+            Sym::Bool(t) => Sym::Bool(leaf(self, t, "Bool")),
+            Sym::Int(t) => Sym::Int(leaf(self, t, "Int")),
+            Sym::Dec(t) => Sym::Dec(leaf(self, t, "Real")),
+            Sym::Text(t) => {
+                let named = leaf(self, t.clone(), "Int");
+                if named != t {
+                    self.text_names.push(named.clone());
+                }
+                Sym::Text(named)
+            }
+            Sym::Record(value, fields) => {
+                Sym::Record(value, fields.into_iter().map(|f| self.defined(f)).collect())
+            }
+            Sym::Option { some, value } => Sym::Option {
+                some: leaf(self, some, "Bool"),
+                value: Box::new(self.defined(*value)),
+            },
+            Sym::Choice { tag, cases } => Sym::Choice {
+                tag: leaf(self, tag, "Int"),
+                cases: cases.into_iter().map(|c| self.defined(c)).collect(),
+            },
+            other => other,
+        }
     }
 
     /// Reads `for each x in list` (SPEC.md §7.28.3): the body is read once,
@@ -3791,6 +3974,18 @@ mod tests {
                 .message
                 .starts_with("the invariant `lateCounts` of `Ticket` is proved")
         );
+    }
+
+    #[test]
+    fn literal_numbers_are_read() {
+        assert_eq!(literal("3"), Some(3));
+        assert_eq!(literal("(- 3)"), Some(-3));
+        assert_eq!(literal("(- 5 1)"), Some(4));
+        assert_eq!(literal("(+ 1 (* 2 3))"), Some(7));
+        assert_eq!(literal("(- (+ 2 2) 1 1)"), Some(2));
+        assert_eq!(literal("|count(items)|"), None);
+        assert_eq!(literal("(+ 1 |n|)"), None);
+        assert_eq!(literal("(ite true 1 2)"), None);
     }
 
     #[test]

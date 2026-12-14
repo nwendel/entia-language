@@ -1,0 +1,12 @@
+constant Translation.english: Translation := Translation {
+    texts := [Entry {
+        key := "title"
+        text := "AUDIT"
+    }, Entry {
+        key := "often"
+        text := "How often?"
+    }, Entry {
+        key := "many"
+        text := "How many?"
+    }]
+}

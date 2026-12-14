@@ -979,6 +979,16 @@ yet; one milestone each:
       full`, the future audit clause of 5.6) is still `E0900`; the clause
       makes it a word there when it is built. Cases `names/audit-is-a-name`,
       `names/audit-field-in-aggregate`.
+- [x] N4 Rules on constants that count or look up (SPEC.md §7.42.6.1,
+      2026-12-14, for the questionnaire's `keysOnce` and skips by
+      question key): where a call's loop has literal numbers, the prover
+      reads it round by round, so `count` with a lambda inside `all`, and
+      a program's own search helper, are proved (or `E0310`) on constants.
+      No new syntax, nothing known by name. Lean: `iterate_append`
+      (`Unroll.lean`). Cases `constants/known-counts`,
+      `constants/known-lookups` (both certified). Left: at most 20,000
+      rounds per proof; loops inside a reading "for every position" are
+      read as before.
 
 After E7 (2026-12-12, order Niklas suggested): collections,
 uniqueness, then shared state together with effect implementations.

@@ -3859,3 +3859,16 @@ not a reserved word (SPEC §2.4): it is a name everywhere, and a word only
 where the future audit-log clause (PLAN 5.6, `audit full` / `audit reads`)
 stands, a member of a value, entity, aggregate or shape that starts with
 `audit` and has no `:` after it. That stays `E0900` until the clause is built.
+
+### Rules on constants that count or look up (2026-12-14, N4)
+
+Niklas said yes (thread "Prove counts and lookups on constants") to making
+the prover prove the questionnaire's rules on constants: a `Translation`'s
+`keysOnce` (`count` with a lambda inside `all`) and skips given by question
+key (a program's own `positionOf` helper with a searching loop). Per his
+standing rule, the prover got smarter and the language did not change: where
+a call's `for each` loop has literal numbers (a constant's list has a known
+count), the prover reads it round by round, which is the run itself in
+formulas (SPEC §7.42.6.1). Bounded at 20,000 rounds per proof; Lean states
+the reading as `iterate_append` (`Unroll.lean`), and `--certify` re-checks
+every proof that uses it.
