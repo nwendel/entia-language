@@ -1140,8 +1140,8 @@ Goal: the three artifacts that let an unreviewed author be trusted.
       the steps of `scripts/check.sh` (format, clippy, test, conformance,
       lean, reference, certify) in four parallel jobs (format, clippy,
       `reference`: Lean build + tests + audited conformance, and
-      `conformance`: Rust conformance + `--certify`) on push and pull
-      request; the test and conformance runners run a few cases at a
+      `conformance`: Rust conformance + `--certify`) on pull requests and
+      on pushes to main; the test and conformance runners run a few cases at a
       time (2026-12-14: a run with a warm cache takes 9 min, down from
       33-39 min). It has
       run since 2026-12-13 on the private repo
