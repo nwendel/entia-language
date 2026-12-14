@@ -7,7 +7,7 @@
 #   scripts/check.sh STEP...    run only the named steps
 #
 # Steps: format clippy test conformance lean reference certify
-# CI runs these steps in three parallel jobs (.github/workflows/ci.yml).
+# CI runs these steps in four parallel jobs (.github/workflows/ci.yml).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

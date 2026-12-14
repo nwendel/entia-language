@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
-const USAGE: &str = "usage: entia-conformance --impl \"<command> [args]\" [--through <milestone>] [--certify] [--verbose] [<cases-dir>]";
+const USAGE: &str = "usage: entia-conformance --impl \"<command> [args]\" [--through <milestone>] [--certify] [--jobs <n>] [--verbose] [<cases-dir>]";
 const MILESTONES: [&str; 68] = [
     "E0", "E1", "E2", "E3", "E4", "E5", "W1", "E6", "X1", "X2", "X3", "X4", "X5", "X6", "X7", "X8",
     "X10", "X12", "X13", "X14", "D1", "X15", "X16", "X17", "U1", "U2", "S1", "C1", "U3", "A1",
@@ -136,6 +136,9 @@ struct Options {
     /// Every case is checked with `--certify`: what Lean re-checks must not
     /// change a verdict (SPEC.md §7.48).
     certify: bool,
+    /// How many cases run at once; each case is independent (its own
+    /// program directory), and the report keeps the cases' sorted order.
+    jobs: usize,
     cases: PathBuf,
 }
 
@@ -162,6 +165,7 @@ fn parse_args() -> Result<Options, String> {
     let mut through = None;
     let mut verbose = false;
     let mut certify = false;
+    let mut jobs = None;
     let mut cases = None;
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
@@ -178,6 +182,14 @@ fn parse_args() -> Result<Options, String> {
             "--through" => through = Some(args.next().ok_or(USAGE)?),
             "--verbose" => verbose = true,
             "--certify" => certify = true,
+            "--jobs" => {
+                jobs = Some(
+                    args.next()
+                        .and_then(|n| n.parse::<usize>().ok())
+                        .filter(|n| *n > 0)
+                        .ok_or(USAGE)?,
+                )
+            }
             _ if cases.is_none() => cases = Some(PathBuf::from(arg)),
             _ => return Err(USAGE.to_string()),
         }
@@ -191,6 +203,7 @@ fn parse_args() -> Result<Options, String> {
         through,
         verbose,
         certify,
+        jobs: jobs.unwrap_or_else(|| std::thread::available_parallelism().map_or(1, |n| n.get())),
         cases: cases.unwrap_or_else(|| PathBuf::from("conformance")),
     })
 }
@@ -221,16 +234,43 @@ fn run(options: &Options) -> Result<bool, String> {
     let mut pending_passing = 0;
     let mut per_milestone: BTreeMap<String, usize> = BTreeMap::new();
 
-    for dir in &case_dirs {
+    // The cases run `options.jobs` at a time; the outcomes are then read in
+    // the cases' sorted order, so the report does not depend on timing.
+    type Outcome = Result<(Case, Result<(), String>), String>;
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let outcomes: Vec<std::sync::Mutex<Option<Outcome>>> = case_dirs
+        .iter()
+        .map(|_| std::sync::Mutex::new(None))
+        .collect();
+    std::thread::scope(|scope| {
+        for _ in 0..options.jobs.min(case_dirs.len()) {
+            scope.spawn(|| {
+                loop {
+                    let k = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    let Some(dir) = case_dirs.get(k) else { break };
+                    let outcome = load_case(dir).and_then(|case| {
+                        let result = run_case(options, dir, &case)?;
+                        Ok((case, result))
+                    });
+                    *outcomes[k].lock().expect("not poisoned") = Some(outcome);
+                }
+            });
+        }
+    });
+
+    for (dir, outcome) in case_dirs.iter().zip(outcomes) {
         let name = dir
             .strip_prefix(&options.cases)
             .unwrap_or(dir)
             .display()
             .to_string();
-        let case = load_case(dir).map_err(|e| format!("{name}: {e}"))?;
+        let (case, outcome) = outcome
+            .into_inner()
+            .expect("not poisoned")
+            .expect("every case ran")
+            .map_err(|e| format!("{name}: {e}"))?;
         let rank = milestone_rank(&case.milestone).map_err(|e| format!("{name}: {e}"))?;
         *per_milestone.entry(case.milestone.clone()).or_default() += 1;
-        let outcome = run_case(options, dir, &case).map_err(|e| format!("{name}: {e}"))?;
         let required = rank <= through_rank;
         match (required, outcome) {
             (true, Ok(())) => passed += 1,

@@ -791,33 +791,60 @@ fn webassembly_and_reference_executor_agree() {
         eprintln!("ENTIA_REF not set: skipping the comparison with the Lean executor");
     }
     let mut rng = Rng(0x9E37_79B9_7F4A_7C15);
-    let (mut accepted, mut runs, mut ok, mut steps) = (0, 0, 0, 0);
-    let mut failures = BTreeSet::new();
+    let jobs = std::thread::available_parallelism().map_or(1, |n| n.get());
+    // The programs are generated one after another from one random stream,
+    // and checked a few at a time; the first `programs` that are accepted,
+    // in the order they were generated, are run.
+    // A program: its seed, its folder and its commands with their members.
+    type Generated = (usize, PathBuf, Vec<(String, Vec<String>)>);
+    let mut chosen: Vec<Generated> = Vec::new();
     let mut seed = 0;
-    while accepted < programs {
-        seed += 1;
-        assert!(
-            seed <= programs * 4,
-            "too many generated programs are rejected: {accepted} of {seed} accepted"
-        );
-        let dir = scratch(&seed.to_string());
-        let commands = program(&mut rng, &dir);
-        let path = dir.to_str().expect("utf-8 path");
-        // The standard library, and the imports the files need (SPEC.md §1.5).
-        assert_eq!(entia(&["library", "add", "standard", path]).0, 0);
-        common::add_imports(&dir);
-        let (code, out, _) = entia(&["check", path]);
-        if code != 0 {
-            // The generator does not track every rule; a rejected program is skipped.
-            assert_eq!(code, 1, "{out}");
-            if std::env::var("ENTIA_RUN_DEBUG").is_ok() {
-                eprintln!("rejected: {out}");
-            }
-            let _ = std::fs::remove_dir_all(&dir);
-            continue;
+    while chosen.len() < programs {
+        let mut batch = Vec::new();
+        for _ in 0..jobs {
+            seed += 1;
+            let dir = scratch(&seed.to_string());
+            let commands = program(&mut rng, &dir);
+            batch.push((seed, dir, commands));
         }
-        accepted += 1;
-        for (command, members) in &commands {
+        let accepted = common::in_parallel(&batch, |(_, dir, _)| {
+            let path = dir.to_str().expect("utf-8 path");
+            // The standard library, and the imports the files need (SPEC.md §1.5).
+            assert_eq!(entia(&["library", "add", "standard", path]).0, 0);
+            common::add_imports(dir);
+            let (code, out, _) = entia(&["check", path]);
+            if code != 0 {
+                // The generator does not track every rule; a rejected program is skipped.
+                assert_eq!(code, 1, "{out}");
+                if std::env::var("ENTIA_RUN_DEBUG").is_ok() {
+                    eprintln!("rejected: {out}");
+                }
+            }
+            code == 0
+        });
+        for (program, accepted) in batch.into_iter().zip(accepted) {
+            assert!(
+                program.0 <= programs * 4 || chosen.len() >= programs,
+                "too many generated programs are rejected: {} of {} accepted",
+                chosen.len(),
+                program.0 - 1
+            );
+            if accepted && chosen.len() < programs {
+                chosen.push(program);
+            } else {
+                let _ = std::fs::remove_dir_all(&program.1);
+            }
+        }
+    }
+    let accepted = chosen.len();
+    // The programs generated up to the last one run (a batch checks a few more).
+    let seed = chosen.last().map_or(seed, |program| program.0);
+    // Each program runs its commands in order; a few programs run at once.
+    let tallies = common::in_parallel(&chosen, |(seed, dir, commands)| {
+        let (seed, path) = (*seed, dir.to_str().expect("utf-8 path"));
+        let (mut runs, mut ok, mut steps) = (0, 0, 0);
+        let mut failures = BTreeSet::new();
+        for (command, members) in commands {
             // A failed run is repeated without the member that failed, so
             // that runs get long; every run is compared.
             let mut members = members.clone();
@@ -863,12 +890,21 @@ fn webassembly_and_reference_executor_agree() {
                 }
                 let step = result["failure"]["step"].as_u64().expect("a step") as usize;
                 members.remove(step - 1);
-                write_command(&dir, command, &members);
+                write_command(dir, command, &members);
             }
         }
         if std::env::var("ENTIA_RUN_KEEP").is_err() {
-            let _ = std::fs::remove_dir_all(&dir);
+            let _ = std::fs::remove_dir_all(dir);
         }
+        (runs, ok, steps, failures)
+    });
+    let (mut runs, mut ok, mut steps) = (0, 0, 0);
+    let mut failures = BTreeSet::new();
+    for (r, o, s, f) in tallies {
+        runs += r;
+        ok += o;
+        steps += s;
+        failures.extend(f);
     }
     eprintln!(
         "{accepted} programs accepted of {seed} generated; {runs} runs, {ok} ok with {steps} members; failures seen: {failures:?}"
