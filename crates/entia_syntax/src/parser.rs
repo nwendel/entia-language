@@ -146,8 +146,7 @@ fn is_declaration_keyword(kind: TokenKind) -> bool {
     matches!(
         kind,
         TokenKind::Keyword(
-            Value
-                | Aggregate
+            Aggregate
                 | Entity
                 | Action
                 | Function
@@ -718,7 +717,10 @@ impl Parser<'_> {
             Some(_) => self.declaration(),
         }
         if let Some(token) = self.peek().cloned() {
-            if is_declaration_keyword(token.kind) || self.at_private_action() {
+            if is_declaration_keyword(token.kind)
+                || self.at_private_action()
+                || (self.at_marker("value") && self.nth_kind(1).is_some_and(is_name))
+            {
                 self.out.push(Diagnostic::new(
                     Code::OneDeclarationPerFile,
                     self.file,
@@ -825,7 +827,9 @@ impl Parser<'_> {
                                 `value Int`";
         let concept = match self.peek() {
             Some(t) => match t.kind {
-                TokenKind::Keyword(Keyword::Value) => Some("value"),
+                // `value` is a word with this meaning only here and where
+                // a declaration starts (SPEC.md §2.4).
+                TokenKind::LowerName if t.text == "value" => Some("value"),
                 TokenKind::Keyword(Keyword::Aggregate) => Some("aggregate"),
                 TokenKind::Keyword(Keyword::Entity) => Some("entity"),
                 TokenKind::Keyword(Keyword::State) => Some("state"),
@@ -899,7 +903,7 @@ impl Parser<'_> {
         // kind of a declaration the compiler provides (SPEC.md §7.21).
         if self.at_marker("intrinsic") {
             match self.nth_kind(1) {
-                Some(TokenKind::Keyword(Keyword::Value)) => {
+                Some(TokenKind::LowerName) if self.nth_marker(1, "value") => {
                     self.intrinsic = true;
                     return self.decl(SyntaxKind::ValueDecl, value_member);
                 }
@@ -966,7 +970,9 @@ impl Parser<'_> {
             {
                 self.effect_decl()
             }
-            Some(TokenKind::Keyword(Keyword::Value)) => {
+            // `value` is a word with this meaning only here and in an
+            // import entry (SPEC.md §2.4): elsewhere it is a name.
+            Some(TokenKind::LowerName) if self.at_marker("value") => {
                 self.decl(SyntaxKind::ValueDecl, value_member)
             }
             Some(TokenKind::Keyword(Keyword::Aggregate)) => {
@@ -3218,13 +3224,7 @@ fn postfix(p: &mut Parser<'_>) {
     loop {
         if p.at(TokenKind::Dot) {
             p.bump();
-            // `.value`: the field of a combination's side without fields
-            // (SPEC.md §7.31.2).
-            if p.at_keyword(Keyword::Value) {
-                p.bump();
-            } else {
-                p.expect_name(NameClass::Lower);
-            }
+            p.expect_name(NameClass::Lower);
             p.wrap(checkpoint, SyntaxKind::FieldExpr);
         } else if p.at_marker("with") && p.nth_kind(1) == Some(TokenKind::LeftBrace) {
             p.bump(); // with
@@ -3258,14 +3258,6 @@ fn postfix(p: &mut Parser<'_>) {
 }
 
 fn field_value(p: &mut Parser<'_>) -> SyntaxKind {
-    // `value := ...`: the field of a combination's side without fields
-    // (SPEC.md §7.31.2).
-    if p.at_keyword(Keyword::Value) && p.nth_kind(1) == Some(TokenKind::ColonEquals) {
-        p.bump();
-        p.expect_fill();
-        value_expr(p);
-        return SyntaxKind::FieldValue;
-    }
     if !at_fill(p) {
         p.error_unexpected("a field `name := expression`");
         return SyntaxKind::Error;
@@ -3347,9 +3339,9 @@ fn primary(p: &mut Parser<'_>) {
             expressions(p, TokenKind::RightParen, "`,` or `)`");
             p.finish_node();
         }
-        // `value` names the value itself in the rules of a refinement
-        // (SPEC.md §7.23.2).
-        Some(TokenKind::LowerName | TokenKind::Keyword(Keyword::Value)) => {
+        // A name; `value` names the value itself in the rules of a
+        // refinement (SPEC.md §7.23.2).
+        Some(TokenKind::LowerName) => {
             p.start_node(SyntaxKind::NameExpr);
             p.bump();
             p.finish_node();
@@ -3393,10 +3385,8 @@ fn primary(p: &mut Parser<'_>) {
         Some(TokenKind::UpperName)
             if p.nth_kind(1) != Some(TokenKind::LeftBrace)
                 || !(p.nth_kind(2) == Some(TokenKind::RightBrace)
-                    || (matches!(
-                        p.nth_kind(2),
-                        Some(TokenKind::LowerName | TokenKind::Keyword(Keyword::Value))
-                    ) && p.nth_kind(3) == Some(TokenKind::ColonEquals))) =>
+                    || (p.nth_kind(2) == Some(TokenKind::LowerName)
+                        && p.nth_kind(3) == Some(TokenKind::ColonEquals))) =>
         {
             p.start_node(SyntaxKind::RecordExpr);
             p.bump();

@@ -1679,15 +1679,12 @@ impl Lower<'_> {
             .map(|t| self.token_name(&t))
     }
 
-    /// The name of a field a node gives or reads: its lowerName, or the
-    /// word `value`, the field of a combination's side without fields
-    /// (SPEC.md §7.31.2).
+    /// The name of a field a node gives or reads: its lowerName (`value`
+    /// too, the field of a combination's side without fields, SPEC.md
+    /// §7.31.2).
     fn field_name(&self, node: &SyntaxNode) -> Option<Name> {
         tokens(node)
-            .find(|t| {
-                t.kind() == SyntaxKind::LowerName
-                    || (t.kind() == SyntaxKind::Keyword && t.text() == "value")
-            })
+            .find(|t| t.kind() == SyntaxKind::LowerName)
             .map(|t| self.token_name(&t))
     }
 

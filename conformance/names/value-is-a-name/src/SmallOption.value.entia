@@ -1,0 +1,7 @@
+/// An option worth at most 4 points: in a refinement's rules `value` is the
+/// option itself, so its field is `value.value`.
+value SmallOption refines QuestionOption {
+    invariants {
+        atMostFour: value.value <= 4
+    }
+}

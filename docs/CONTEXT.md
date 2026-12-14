@@ -3886,6 +3886,19 @@ where the future audit-log clause (PLAN 5.6, `audit full` / `audit reads`)
 stands, a member of a value, entity, aggregate or shape that starts with
 `audit` and has no `:` after it. That stays `E0900` until the clause is built.
 
+### `value` is a name (decided 2026-12-14, N5)
+
+Niklas: "value being stolen as a keyword is going to cause a lot of
+issues". Same route as `audit` (N2): `value` is no longer reserved (SPEC
+§2.4). It is a word only where a declaration starts (`value X {`, `intrinsic
+value`, `value R refines B`, `value H is A or B`) and as the concept of an
+import entry (`value Int`); everywhere else a name, so the questionnaire's
+`QuestionOption` can have a field `value`. Inside a refinement's rules
+`value` keeps meaning the refined value itself, so a base field `value` is
+`value.value` there. A combination's side without fields still becomes the
+field `value`; a side with its own field `value` next to it is the usual
+same-field error (E0287).
+
 ### Rules on constants that count or look up (2026-12-14, N4)
 
 Niklas said yes (thread "Prove counts and lookups on constants") to making
