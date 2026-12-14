@@ -1,10 +1,9 @@
 {
   "milestone": "X13",
   "spec": ["1.5.5"],
-  "description": "A .entia/libraries/standard that is not the tool's standard library, and a library other than standard, are reported once each.",
+  "description": "A .entia/libraries/standard that is not the tool's standard library is replaced before the check, so only a library other than standard is reported.",
   "verdict": "rejected",
   "diagnostics": [
-    { "code": "E0266", "file": ".entia/libraries/payments", "line": 1, "column": 1 },
-    { "code": "E0266", "file": ".entia/libraries/standard/Addable.shape.entia", "line": 1, "column": 1 }
+    { "code": "E0266", "file": ".entia/libraries/payments", "line": 1, "column": 1 }
   ]
 }

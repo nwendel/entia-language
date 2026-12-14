@@ -1,6 +1,0 @@
-/// A type whose values can be added up: it has `+`, and a zero to start
-/// from, which adding changes nothing.
-shape Addable<Item: Type> {
-    operator "+"(a: Item, b: Item): Item
-    constant Item.zero: Item
-}

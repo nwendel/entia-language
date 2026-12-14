@@ -1,3 +1,0 @@
-/// `true` or `false`.
-intrinsic value Bool {
-}

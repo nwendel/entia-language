@@ -339,14 +339,11 @@ fn load_case(dir: &Path) -> Result<Case, String> {
 /// removed again when the case is done.
 struct Program {
     dir: PathBuf,
-    copy: bool,
 }
 
 impl Drop for Program {
     fn drop(&mut self) {
-        if self.copy {
-            let _ = std::fs::remove_dir_all(&self.dir);
-        }
+        let _ = std::fs::remove_dir_all(&self.dir);
     }
 }
 
@@ -364,40 +361,23 @@ fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-fn program(options: &Options, dir: &Path) -> Result<Program, String> {
+/// A copy of the case's program to check: `entia check` writes its
+/// `.entia/libraries/standard` when it is missing or not the tool's
+/// (SPEC.md §1.5.5), and the case's own folder stays as committed.
+fn program(dir: &Path) -> Result<Program, String> {
     let src = dir.join("src");
-    if src.join(".entia").exists() {
-        return Ok(Program {
-            dir: src,
-            copy: false,
-        });
-    }
     static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let copy = std::env::temp_dir().join(format!("entia-conformance-{}-{n}", std::process::id()));
     let _ = std::fs::remove_dir_all(&copy);
-    let program = Program {
-        dir: copy.clone(),
-        copy: true,
-    };
+    let program = Program { dir: copy.clone() };
     copy_tree(&src, &copy).map_err(|e| format!("cannot copy {}: {e}", src.display()))?;
-    let output = Command::new(&options.implementation[0])
-        .args(["library", "add", "standard"])
-        .arg(&copy)
-        .output()
-        .map_err(|e| format!("cannot run implementation: {e}"))?;
-    if !output.status.success() {
-        return Err(format!(
-            "`library add standard` failed: {}",
-            String::from_utf8_lossy(&output.stderr)
-        ));
-    }
     Ok(program)
 }
 
 /// Ok(()) when the implementation's report matches; Err(explanation) otherwise.
 fn run_case(options: &Options, dir: &Path, case: &Case) -> Result<Result<(), String>, String> {
-    let program = program(options, dir)?;
+    let program = program(dir)?;
     let output = Command::new(&options.implementation[0])
         .args(&options.implementation[1..])
         .arg("check")

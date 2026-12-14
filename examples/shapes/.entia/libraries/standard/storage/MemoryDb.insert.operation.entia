@@ -1,3 +1,0 @@
-/// Puts a new aggregate into the store, kept by its identity.
-intrinsic atomic operation MemoryDb.insert(stored: Aggregate) {
-}

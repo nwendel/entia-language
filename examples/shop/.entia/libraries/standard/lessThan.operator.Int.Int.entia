@@ -1,3 +1,0 @@
-/// Whether `a` is smaller than `b`.
-intrinsic operator "<"(a: Int, b: Int): Bool {
-}

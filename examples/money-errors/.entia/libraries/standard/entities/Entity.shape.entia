@@ -1,4 +1,0 @@
-/// Every entity and every aggregate: a declaration with an identity. The
-/// compiler says which declarations fit (SPEC.md §7.21.6).
-intrinsic shape Entity {
-}

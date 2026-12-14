@@ -1,3 +1,0 @@
-/// An exact decimal number such as `12.50`, with up to 18 digits.
-intrinsic value Decimal {
-}

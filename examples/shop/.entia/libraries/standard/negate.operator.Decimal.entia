@@ -1,3 +1,0 @@
-/// The number with its sign changed. The run fails with `Overflow` when the result does not fit.
-intrinsic operator "-"(a: Decimal): Decimal {
-}

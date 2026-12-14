@@ -1,4 +1,0 @@
-/// Whether the two differ.
-operator "<>"<Item: Value>(a: Item, b: Item): Bool {
-    return not (a = b)
-}

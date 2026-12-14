@@ -53,7 +53,8 @@ with the milestone that implements it.
   declarations cannot be imported from other folders. A program keeps its
   libraries in `.entia/libraries/`: `entia new <folder>` starts a program
   with `standard`, `entia library add standard` adds it, `entia library
-  update standard` replaces it after the tool changed (`E0266` says when).
+  update standard` replaces it; `entia check`, `run` and `build` also add
+  or replace it themselves when it is missing or from another `entia`.
 - Run `entia check <dir> --format json` after every edit. Fix the first
   error first; later ones are often caused by it. Many diagnostics carry a
   `fix` with exact replacement edits (misspelled type, wrong name casing,

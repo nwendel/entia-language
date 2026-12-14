@@ -3,3 +3,8 @@ _to_delete/
 proofs/.lake/
 bin/
 .bundles/
+# A program's libraries: `entia check`, `run` and `build` write
+# `.entia/libraries/standard` when it is missing or out of date.
+.entia/
+# Except the conformance cases about a program's libraries.
+!/conformance/imports/libraries/src/.entia/

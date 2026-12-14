@@ -1,3 +1,0 @@
-/// A list with the items of `items` and then `item`. `items` itself is not changed.
-intrinsic function append<Item: Type>(items: List<Item>, item: Item): List<Item> {
-}

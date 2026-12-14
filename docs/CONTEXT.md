@@ -151,6 +151,14 @@ Decided by Niklas:
   over `libraries/` and `.libraries/` because more tool things may go there
   later). `entia new`, `entia library add standard`, `entia library update
   standard` write the tool's copy. No versioning yet.
+- 2026-12-14 (Niklas, "like dotnet restore"): `entia check`/`run`/`build`
+  add `.entia/libraries/standard` when missing and replace it when it
+  differs from the tool's copy, instead of `E0266`; `.entia/` is gitignored
+  in program folders (only the conformance case about libraries keeps one).
+  Line endings never count as a difference (a Windows build embedded
+  `\r\n` and reported `E0266` forever); `*.entia` is `eol=lf` in
+  `.gitattributes`. Only `standard`; a library list in the project file is
+  a later step.
 
 Changed by Niklas later on 2026-12-09 (X14), replacing "import by name":
 - **Each entry names one declaration, as it is declared:** its concept,
@@ -205,9 +213,9 @@ Earlier mechanics picks (X13, shown to Niklas, no objection):
   they are imported too, also in state conditions (`"implies"`).
 - Unknown (`E0264`), repeated (`E0265`), unused (`E0263`, only in a program
   without other errors) and missing (`E0262`, fix adds the `import` line to the
-  file) imports; `E0266` for a missing or different `standard` (compared
-  file by file with the tool's copy, line endings aside) and for any other
-  library (not supported yet).
+  file) imports; `E0266` for any library other than `standard` (not
+  supported yet). A missing or different `standard` is restored by the
+  tool since 2026-12-14 (see above).
 - The root folder's declarations cannot be imported (folders are
   `lowerName`s; the root has none).
 - Declaration names stay unique across the whole program (§6.1) for now, so

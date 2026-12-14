@@ -1,0 +1,7 @@
+{
+  "milestone": "X13",
+  "spec": ["1.5.5"],
+  "description": "A program without .entia/libraries/standard can import from the standard library: checking it adds the library first, as `entia library add standard` would.",
+  "verdict": "accepted",
+  "diagnostics": []
+}

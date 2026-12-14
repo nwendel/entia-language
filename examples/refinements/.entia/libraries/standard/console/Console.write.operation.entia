@@ -1,3 +1,0 @@
-/// Writes the text and a line break.
-intrinsic immediate operation Console.write(text: String) {
-}

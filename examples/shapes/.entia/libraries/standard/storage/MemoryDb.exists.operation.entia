@@ -1,3 +1,0 @@
-/// Whether the store has an aggregate with this id.
-intrinsic read operation MemoryDb.exists(id: Identity<Aggregate>): Bool {
-}

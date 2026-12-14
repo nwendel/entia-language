@@ -1,8 +1,0 @@
-/// Text with at least one character, and no spaces, tabs or line breaks
-/// at its start or its end.
-value TrimmedNotEmptyString refines String {
-    invariants {
-        notEmpty: length(value) > 0
-        trimmed: trim(value) = value
-    }
-}

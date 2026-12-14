@@ -1,9 +1,0 @@
-/// The identity of an aggregate or an entity: `Order/1` for an aggregate in a
-/// store; for an entity, a value with one field, `value`, of the type of its
-/// `identity` field (`"L1"`). Made from a literal where one is expected,
-/// `Identity<OrderLine> { value := code }`, or the entity's identity field;
-/// `id.value` gives the value back. It never turns into or from a `String`
-/// on its own, and identities of different entities never mix. The type of
-/// `value` is filled in by the compiler (SPEC.md §7.14.9).
-intrinsic type Identity<Item: Entity> {
-}

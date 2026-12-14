@@ -214,11 +214,17 @@ of the program never meet, since a program's folder names cannot start
 with `.`. Today the one library is `standard` (§7.21): the `entia` tool
 carries the copy that fits its compiler and writes it with `entia new`
 and `entia library add standard`, and `entia library update standard`
-replaces it. `import standard ...` in a program without
-`.entia/libraries/standard` is `E0266 library-problem`, at `standard`,
-and so is any other library (not yet supported) and a `standard` that is
-not the one of the tool (its files differ from the tool's copy, line
-endings aside), once, at `.entia/libraries/standard`.
+replaces it. Like `dotnet build` restoring packages, `entia check`,
+`entia run` and `entia build` first add `.entia/libraries/standard` when
+the program has none and replace it when it is not the one of the tool
+(its files differ from the tool's copy, line endings aside: `\r\n` and
+`\n` are the same, on either side), and say so on stderr (stdout may be
+a JSON report); a folder they cannot write is a warning, since the
+compiler reads the copy it carries. So `.entia/` need not be kept with a
+program's sources (a repository ignores it), and `standard` never stands
+in the way of a check. The copy is written with `\n` line endings. Any
+other library (not yet supported) is `E0266 library-problem`, once, at
+`.entia/libraries/<name>`.
 
 1.5.6 **Not yet.** Declarations keep one name across the whole program
 (§6.1): two folders cannot declare the same name yet, except functions
@@ -765,7 +771,8 @@ entity, exactly the quantifier's value (`all_body_evalT`,
 `any_body_evalT`). With `--audit` the Lean executor checks that every
 instance of `all` / `any` in the run form (marked `"standard"` with its
 file) has that body (`audited_all`, `audited_any`); a program's copy of
-`standard` that differs from the tool's is refused (`E0266`). **[Lean]**
+`standard` that differs from the tool's is replaced before the check
+(§1.5.5), so the bodies audited are the tool's. **[Lean]**
 
 7.7.1 **Mixed rules (Q2).** In a change action, a `requires` rule or an
 `if` condition (outside `for each`) may mix tests of states with data:
