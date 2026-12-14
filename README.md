@@ -13,6 +13,7 @@ Where the ideas come from:
 - Ada: `:=` and readable words over symbols
 - Elm: the client model
 - F#: the pipeline `|>`
+- Z3: the prover that checks your rules at build time
 - Lean: the proofs behind the compiler
 
 *Entia non sunt multiplicanda praeter necessitatem*: "entities must not be
