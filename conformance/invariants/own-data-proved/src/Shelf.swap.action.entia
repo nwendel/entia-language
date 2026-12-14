@@ -1,0 +1,6 @@
+action Shelf.swap() {
+    for each slot in slots {
+        slot.count := slot.spare
+        slot.spare := slot.count
+    }
+}

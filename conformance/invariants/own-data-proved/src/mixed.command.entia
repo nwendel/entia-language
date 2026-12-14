@@ -1,0 +1,11 @@
+command mixed() {
+    let shelf := Shelf.create("s1")
+    shelf.addSlot(Slot.create("A", 1, 10))
+    shelf.addSlot(Slot.create("B", 2, 20))
+    shelf.close("B")
+    shelf.adjust(5)
+    shelf.maybeRestock(0)
+    shelf.maybeRestock(3)
+    shelf.restockOpen(1)
+    shelf.swap()
+}

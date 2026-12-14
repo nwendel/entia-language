@@ -1,0 +1,7 @@
+action Order.swap() {
+    for each line in lines {
+        line.price := line.quantity
+        line.quantity := line.price
+    }
+    worth := worth
+}

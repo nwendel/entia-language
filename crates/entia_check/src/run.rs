@@ -683,7 +683,8 @@ pub enum Expr {
         field: usize,
     },
     /// The index of the state the dimension `dim` of the entity `of` is
-    /// in (SPEC.md §7.45.9). Only proof steps have it.
+    /// in (SPEC.md §7.45.9). Proof steps and the values of a loop
+    /// (§7.12.13) have it.
     EntityState {
         of: Box<Expr>,
         entity: String,
@@ -736,7 +737,7 @@ pub enum Expr {
         item: Box<Expr>,
     },
     /// `then` when `cond` is true, `otherwise` when it is false (SPEC.md
-    /// §7.45.9). Only proof steps have it.
+    /// §7.45.9). Proof steps and the values of a loop (§7.12.13) have it.
     Choose {
         cond: Box<Expr>,
         then: Box<Expr>,

@@ -1,0 +1,6 @@
+entity Slot {
+    identity slotId: String
+    count: Int
+
+    status: SlotStatus
+}

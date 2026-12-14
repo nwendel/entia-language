@@ -1,0 +1,6 @@
+constructor Bin.create(key: Identity<Bin>) {
+    return Bin {
+        key := key
+        cells := []
+    }
+}

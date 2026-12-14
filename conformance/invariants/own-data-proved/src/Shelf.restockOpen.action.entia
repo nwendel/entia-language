@@ -1,0 +1,6 @@
+action Shelf.restockOpen(amount: Int) {
+    let extra := amount * 2
+    for each slot in slots where slot.status is Open {
+        slot.count := slot.count + extra
+    }
+}

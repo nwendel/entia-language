@@ -1,0 +1,4 @@
+aggregate Bin {
+    identity key: String
+    cells: List<Cell>
+}

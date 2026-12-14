@@ -1659,8 +1659,7 @@ fn helper_unit<'p>(
 /// none of which can be left out, or `None` when it is not proved.
 fn core(script: &str, names: &[String]) -> Option<Vec<usize>> {
     let solver = z3::Solver::new();
-    let mut params = z3::Params::new();
-    params.set_u32("rlimit", BUDGET);
+    let params = crate::limits();
     if solver.set_params(&params).is_err() || solver.load_smtlib2(script.to_string()).is_err() {
         return None;
     }

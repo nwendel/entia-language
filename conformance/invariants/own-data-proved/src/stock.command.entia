@@ -1,7 +1,7 @@
 command stock() {
     let shelf := Shelf.create("s1")
-    shelf.addSlot(Slot.create("A", 1))
-    shelf.addSlot(Slot.create("B", 2))
+    shelf.addSlot(Slot.create("A", 1, 0))
+    shelf.addSlot(Slot.create("B", 2, 0))
     shelf.close("B")
     shelf.restock(5)
     shelf.take("A", 4)
