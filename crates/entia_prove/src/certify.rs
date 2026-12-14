@@ -691,7 +691,9 @@ pub fn theorem(index: usize, script: &str, tactic: &str) -> Result<String, Strin
     for i in 0..r.hypotheses.len() {
         let _ = write!(proof, " h{i}");
     }
-    Ok(format!("{helper}\n{main} :=\n  {proof}\n"))
+    Ok(format!(
+        "{helper}\n{main} :=\n  {proof}\n\n#print axioms obligation{index}\n"
+    ))
 }
 
 /// For each named existential over one `Int`: when it holds, its witness
@@ -815,6 +817,7 @@ fn range(body: &S, x: &str) -> Option<(i64, i64)> {
 /// Lemmas the proofs use, proved in the same file.
 pub const PREAMBLE: &str = "\
 set_option maxRecDepth 4096
+set_option autoImplicit false
 open Classical
 
 theorem entiaIntSigns (a b : Int) :
@@ -915,6 +918,211 @@ pub fn not_rechecked(p: &Proved, why: Option<&str>) -> Diagnostic {
     }
 }
 
+/// The axioms a re-checked theorem may rest on: Lean's own (`sorryAx`,
+/// for one, is not among them).
+pub const TRUSTED_AXIOMS: [&str; 3] = ["propext", "Classical.choice", "Quot.sound"];
+
+/// What `#print axioms` said of each theorem: its name and the axioms it
+/// rests on (`'t' depends on axioms: [a, b]`, `'t' does not depend on any
+/// axioms`).
+pub fn axioms(output: &str) -> BTreeMap<String, Vec<String>> {
+    let mut out = BTreeMap::new();
+    for line in output.lines() {
+        let Some(rest) = line.strip_prefix('\'') else {
+            continue;
+        };
+        let Some((name, rest)) = rest.split_once('\'') else {
+            continue;
+        };
+        if rest == " does not depend on any axioms" {
+            out.insert(name.to_string(), Vec::new());
+        } else if let Some(list) = rest
+            .strip_prefix(" depends on axioms: [")
+            .and_then(|l| l.strip_suffix(']'))
+        {
+            let used = list.split(',').map(|a| a.trim().to_string()).collect();
+            out.insert(name.to_string(), used);
+        }
+    }
+    out
+}
+
+/// Has Lean prove every script, trying each of [`TRIES`] on what is left;
+/// gives each script's outcome.
+pub fn recheck(lean: &[String], scripts: &[&str]) -> Result<Vec<Outcome>, String> {
+    let mut outcome = vec![Outcome::NotProved; scripts.len()];
+    for tactic in TRIES {
+        let left: Vec<usize> = (0..scripts.len())
+            .filter(|&i| outcome[i] == Outcome::NotProved)
+            .collect();
+        if left.is_empty() {
+            break;
+        }
+        for (i, o) in run(lean, scripts, &left, tactic)? {
+            outcome[i] = o;
+        }
+    }
+    Ok(outcome)
+}
+
+/// What Lean made of one script.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Outcome {
+    Rechecked,
+    NotProved,
+    /// It cannot be stated in Lean, and why.
+    CannotState(String),
+}
+
+/// Runs Lean on the scripts `which` with one tactic, one file per
+/// processor in parallel; gives each script's outcome.
+fn run(
+    lean: &[String],
+    scripts: &[&str],
+    which: &[usize],
+    tactic: &str,
+) -> Result<Vec<(usize, Outcome)>, String> {
+    use std::io::Write as _;
+    let parts = std::thread::available_parallelism()
+        .map_or(1, |n| n.get())
+        .min(which.len())
+        .max(1);
+    let chunks: Vec<Vec<usize>> = (0..parts)
+        .map(|k| which.iter().copied().skip(k).step_by(parts).collect())
+        .collect();
+    type Ran = Result<(Vec<usize>, Vec<Lines>, String, std::process::ExitStatus), String>;
+    let results: Vec<Ran> = std::thread::scope(|scope| {
+        let handles: Vec<_> = chunks
+            .iter()
+            .map(|chunk| {
+                let texts: Vec<&str> = chunk.iter().map(|&i| scripts[i]).collect();
+                scope.spawn(move || {
+                    let (file, lines) = file(&texts, tactic);
+                    let mut child = std::process::Command::new(&lean[0])
+                        .args(&lean[1..])
+                        .arg("--stdin")
+                        .stdin(std::process::Stdio::piped())
+                        .stdout(std::process::Stdio::piped())
+                        .stderr(std::process::Stdio::piped())
+                        .spawn()
+                        .map_err(|e| format!("cannot start Lean ({}): {e}", lean.join(" ")))?;
+                    let mut stdin = child.stdin.take().expect("piped");
+                    let writer = std::thread::spawn(move || stdin.write_all(file.as_bytes()));
+                    let output = child
+                        .wait_with_output()
+                        .map_err(|e| format!("Lean did not finish: {e}"))?;
+                    let _ = writer.join();
+                    let text = format!(
+                        "{}{}",
+                        String::from_utf8_lossy(&output.stdout),
+                        String::from_utf8_lossy(&output.stderr)
+                    );
+                    Ok((chunk.clone(), lines, text, output.status))
+                })
+            })
+            .collect();
+        handles
+            .into_iter()
+            .map(|h| {
+                h.join()
+                    .unwrap_or_else(|_| Err("Lean's runner panicked".into()))
+            })
+            .collect()
+    });
+    let mut out = Vec::new();
+    for result in results {
+        let (chunk, lines, output, status) = result?;
+        let errors = error_lines(&output);
+        // Lean ends with 0, or with 1 when a theorem has errors; anything
+        // else (a crash, a kill) fails the whole run, whatever it printed.
+        match status.code() {
+            Some(0) => {}
+            Some(1) if !errors.is_empty() => {}
+            _ => {
+                return Err(format!(
+                    "Lean stopped before checking every proof ({status}):\n{output}"
+                ));
+            }
+        }
+        let axioms = axioms(&output);
+        // An error outside every theorem (the preamble, or Lean itself)
+        // fails the whole run.
+        let inside = |l: &usize| lines.iter().flatten().any(|(s, e)| (s..=e).contains(&l));
+        if let Some(l) = errors.iter().find(|l| !inside(l)) {
+            return Err(format!("Lean rejected line {l} of the proofs:\n{output}"));
+        }
+        if errors.is_empty() && output.contains("error") {
+            return Err(format!("Lean could not check the proofs:\n{output}"));
+        }
+        for (k, (&i, at)) in chunk.iter().zip(&lines).enumerate() {
+            out.push((
+                i,
+                match at {
+                    Err(why) => Outcome::CannotState(why.clone()),
+                    Ok((start, end)) if errors.iter().any(|l| (start..=end).contains(&l)) => {
+                        Outcome::NotProved
+                    }
+                    // Proved only when Lean says what the theorem rests
+                    // on, and that is no more than Lean's own axioms.
+                    Ok(_) => match axioms.get(&format!("obligation{k}")) {
+                        Some(used) if used.iter().all(|a| TRUSTED_AXIOMS.contains(&a.as_str())) => {
+                            Outcome::Rechecked
+                        }
+                        _ => Outcome::NotProved,
+                    },
+                },
+            ));
+        }
+    }
+    Ok(out)
+}
+
+/// How to run Lean: `ENTIA_LEAN` when it is set, else the release
+/// `certify::LEAN_VERSION` through elan when elan is installed, else
+/// `lean`; it must be that release.
+pub fn lean_command() -> Result<Vec<String>, String> {
+    let runs = |cmd: &[String]| {
+        std::process::Command::new(&cmd[0])
+            .args(&cmd[1..])
+            .arg("--version")
+            .output()
+            .ok()
+            .filter(|o| o.status.success())
+            .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+    };
+    let candidates: Vec<Vec<String>> = match std::env::var("ENTIA_LEAN") {
+        Ok(cmd) => vec![cmd.split_whitespace().map(String::from).collect()],
+        Err(_) => vec![
+            [
+                "elan",
+                "run",
+                &format!("leanprover/lean4:v{LEAN_VERSION}"),
+                "lean",
+            ]
+            .map(String::from)
+            .to_vec(),
+            vec!["lean".to_string()],
+        ],
+    };
+    let mut seen = Vec::new();
+    for cmd in candidates.into_iter().filter(|c| !c.is_empty()) {
+        if let Some(version) = runs(&cmd) {
+            if version.contains(&format!("version {LEAN_VERSION}")) {
+                return Ok(cmd);
+            }
+            seen.push(format!("`{}` is {}", cmd.join(" "), version.trim()));
+        }
+    }
+    Err(format!(
+        "--certify needs Lean {LEAN_VERSION}: install elan (https://github.com/leanprover/elan), \
+         or set ENTIA_LEAN to a `lean` of that release{}",
+        match seen.is_empty() {
+            true => String::new(),
+            false => format!(" ({})", seen.join("; ")),
+        }
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -956,6 +1164,35 @@ mod tests {
         );
         assert!(text.contains("have := entiaIntSigns «x» «y»"), "{text}");
         assert!(text.contains("(«∃0» : Prop)"), "{text}");
+    }
+
+    /// The core guarantee: a script with a model (as a wrong answer of the
+    /// solver would give) is never re-checked, and a true one is. Needs
+    /// Lean; skipped without it unless `ENTIA_REQUIRE_LEAN` is set (the
+    /// `certify` step of scripts/check.sh sets it).
+    #[test]
+    fn a_false_proof_is_not_rechecked() {
+        let lean = match lean_command() {
+            Ok(lean) => lean,
+            Err(why) if std::env::var_os("ENTIA_REQUIRE_LEAN").is_none() => {
+                eprintln!("skipped: {why}");
+                return;
+            }
+            Err(why) => panic!("{why}"),
+        };
+        let wrong = "(declare-const x Int)(assert (> x 0))(assert (< x 10))";
+        let right = "(declare-const x Int)(assert (> x 0))(assert (< x 1))";
+        let outcome = recheck(&lean, &[wrong, right]).expect("Lean ran");
+        assert_eq!(outcome, vec![Outcome::NotProved, Outcome::Rechecked]);
+    }
+
+    #[test]
+    fn axioms_are_read() {
+        let out = "'obligation0' depends on axioms: [propext, sorryAx]\n\
+                   <stdin>:3:1: warning: x\n'obligation1' does not depend on any axioms\n";
+        let read = axioms(out);
+        assert_eq!(read["obligation0"], vec!["propext", "sorryAx"]);
+        assert!(read["obligation1"].is_empty());
     }
 
     #[test]

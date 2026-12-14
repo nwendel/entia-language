@@ -443,3 +443,94 @@ fn certify_says_when_lean_is_missing() {
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.contains("--certify needs Lean 4.24.0"), "{stderr}");
 }
+
+/// A stand-in for Lean that says it is 4.24.0 and then does `on_proofs`
+/// with the proofs it is given.
+#[cfg(unix)]
+fn fake_lean(name: &str, on_proofs: &str) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let path = std::env::temp_dir().join(format!("entia-fake-lean-{name}-{}", std::process::id()));
+    std::fs::write(
+        &path,
+        format!(
+            "#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then echo \"Lean (version 4.24.0, test)\"; exit 0; fi\n\
+             cat > /dev/null\n{on_proofs}\n"
+        ),
+    )
+    .expect("write");
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+    path
+}
+
+/// A conformance case's program, with the standard library, in a scratch
+/// folder.
+#[cfg(unix)]
+fn case_program(case: &str) -> PathBuf {
+    let dir = scratch(&case.replace('/', "-"));
+    let from = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../conformance")
+        .join(case)
+        .join("src");
+    copy_tree(&from, &dir);
+    dir
+}
+
+#[cfg(unix)]
+fn certify_with(lean: &std::path::Path, dir: &std::path::Path) -> (i32, String, String) {
+    let output = Command::new(env!("CARGO_BIN_EXE_entia"))
+        .args(["check", dir.to_str().unwrap(), "--certify"])
+        .env("ENTIA_LEAN", lean)
+        .output()
+        .expect("runs");
+    (
+        output.status.code().unwrap_or(-1),
+        String::from_utf8_lossy(&output.stdout).into_owned(),
+        String::from_utf8_lossy(&output.stderr).into_owned(),
+    )
+}
+
+/// Lean that stops before the end (a crash, here exit code 134 with
+/// nothing printed) never lets a program through: the whole run fails
+/// (SPEC.md §7.48.1).
+#[cfg(unix)]
+#[test]
+fn certify_fails_when_lean_stops() {
+    let lean = fake_lean("crash", "exit 134");
+    let (code, out, err) = certify_with(&lean, &case_program("functions/ensures"));
+    assert_eq!(code, 2, "{out}{err}");
+    assert!(
+        err.contains("Lean stopped before checking every proof"),
+        "{err}"
+    );
+}
+
+/// Lean that ends well but says nothing about the theorems re-checks none
+/// of them: a proof counts only when Lean names the axioms it rests on. So
+/// every obligation the solver proved comes back as `E0314`, from each
+/// place that proves: functions, a function that ends, the steps of
+/// actions and constructors, and the rules of a constructor at a call.
+#[cfg(unix)]
+#[test]
+fn certify_rechecks_every_kind_of_proof() {
+    let lean = fake_lean("silent", "exit 0");
+    let mut messages = String::new();
+    for case in ["functions/ensures", "entities/data-invariants-proved"] {
+        let (code, out, err) = certify_with(&lean, &case_program(case));
+        assert_eq!(code, 1, "{out}{err}");
+        messages.push_str(&out);
+    }
+    for kind in [
+        "the solver proved the promise `bigger` of `grow`,",
+        "the solver proved that `total` always ends,",
+        "of `OrderLine`, after `Order.ship`,",
+        "of `OrderLine.create`, for the arguments given,",
+    ] {
+        assert!(messages.contains(kind), "no E0314 for {kind}:\n{messages}");
+    }
+    assert!(
+        !messages
+            .lines()
+            .any(|l| l.contains("error[") && !l.contains("E0314")),
+        "{messages}"
+    );
+}

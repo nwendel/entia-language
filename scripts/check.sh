@@ -87,6 +87,7 @@ step_reference() {
 # `lean` step, or ENTIA_LEAN).
 step_certify() {
   cargo build --workspace --quiet
+  ENTIA_REQUIRE_LEAN=1 cargo test -p entia_prove --quiet certify
   echo "conformance: every case with --certify"
   target/debug/entia-conformance --impl target/debug/entia --certify
   local example

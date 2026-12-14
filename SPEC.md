@@ -5724,7 +5724,12 @@ the program rejected:
 error[E0314] the solver proved the invariant `light` of `Crate`, after `Crate.removeBox`, but Lean could not re-check that proof within its budget
 ```
 
-The fix is a simpler invariant or `requires`, as for `E0311`. What is
+A theorem counts as re-checked only when Lean reports no error in it and
+says it rests on no axioms but Lean's own (`propext`, `Classical.choice`,
+`Quot.sound`; `#print axioms` after each). Lean that stops before the end
+of a file (a crash, a kill, an exit code other than 0, or 1 with errors)
+fails the whole command with exit code 2, whatever it printed. The fix
+for `E0314` is a simpler invariant or `requires`, as for `E0311`. What is
 not a proof is not re-checked: examples (`E0310`) are re-run instead
 (§7.19.4), and the runs and helper invariants of §7.47 are only shown.
 
