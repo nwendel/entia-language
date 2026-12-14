@@ -1,0 +1,3 @@
+function audit(audit: Int): Int {
+    return audit + 1
+}
