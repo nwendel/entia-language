@@ -538,3 +538,36 @@ fn certify_rechecks_every_kind_of_proof() {
         "{messages}"
     );
 }
+
+/// A loop whose literal numbers are too far apart to read round by round
+/// (their difference does not fit in an `Int`) is read as for any numbers
+/// (SPEC.md §7.42.6.1), not run round by round: a regression of N4, where
+/// the difference wrapped and the check never ended. Not a conformance
+/// case: Lean does not re-check that reading (`E0314` with `--certify`).
+#[test]
+fn loops_too_long_to_read_round_by_round() {
+    let dir = scratch("huge-range");
+    let files = [
+        (
+            "imports.entia",
+            "import standard {\n    value Int\n    operator \"=\"(Item, Item)\n    operator \">=\"(Int, Int)\n}\n",
+        ),
+        (
+            "Box.value.entia",
+            "value Box {\n    size: Int\n\n    invariants {\n        found: inRange(size) >= 1\n    }\n}\n",
+        ),
+        (
+            "inRange.function.Int.entia",
+            "function inRange(size: Int): Int {\n    for each step in -9223372036854775807 to 9223372036854775807 {\n        if step = size {\n            return 1\n        }\n    }\n    return 0\n}\n",
+        ),
+        (
+            "Box.five.constant.entia",
+            "constant Box.five: Box := Box {\n    size := 5\n}\n",
+        ),
+    ];
+    for (name, text) in files {
+        std::fs::write(dir.join(name), text).unwrap();
+    }
+    let (code, out) = entia(&["check", dir.to_str().unwrap()]);
+    assert_eq!(code, 0, "{out}");
+}

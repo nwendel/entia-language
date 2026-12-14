@@ -1,0 +1,8 @@
+value Questionnaire {
+    questions: List<Question>
+    skips: List<Skip>
+
+    invariants {
+        skipsGoForward: skips |> all(lambda skip => positionOf(questions, skip.after) >= 1 and positionOf(questions, skip.after) < positionOf(questions, skip.to))
+    }
+}
