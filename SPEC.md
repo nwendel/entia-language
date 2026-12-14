@@ -250,10 +250,14 @@ member.
 `value entity aggregate action function command state invariants
 when is not and or implies let true false import deployable ensures` and, reserved for later
 concepts and clauses: `query job event screen component permission in rule
-scope audit requires match return using may`. `where` is not reserved
+scope requires match return using may`. `where` is not reserved
 (L2): it is a word only after the list of a `for each` in an action
 (§7.14), and otherwise a name, as that of the function `where` of the
-standard library (§7.41).
+standard library (§7.41). `audit` is not reserved either (N2): it is a
+name everywhere (a field, a function, a constant such as
+`Questionnaire.audit`, a `let`), and a word only as the future audit
+clause of §9, a member of a value, entity, aggregate or shape that starts
+with `audit` and is not a field (`audit full`).
 
 2.5 **Literals** (lexed in v0, used in later milestones):
 - Integer: `0` or `[1-9][0-9]*`, with optional `_` digit separators between
@@ -6045,7 +6049,9 @@ Any declaration of a reserved concept (`query`, `job`,
 form `command name()` of §7.16.1 or is a command with effects of
 §7.26), and any aggregate clause `in`,
 `rule`, `scope` or `audit`, is reported as `E0900 not-yet-supported` with the
-construct's name, at its keyword. The parser skips the construct and
+construct's name, at its keyword. (`audit` is not a keyword, §2.4: a member
+starting with `audit` is the clause only when no `:` follows, so `audit:
+Int` is a field.) The parser skips the construct and
 continues: a reserved-concept declaration up to its closing `}`; an aggregate
 clause up to the next `,` or `}` at the same depth. (Before A1 an action
 clause after the parameter list was `E0900`; since A1 anything between the

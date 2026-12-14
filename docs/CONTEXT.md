@@ -3849,3 +3849,12 @@ Language: **Entia** (Latin plural of *ens* — "entities"; Occam's razor motto).
 Repo folder named `entia-language` because an unrelated C# game-dev ECS
 framework already uses "Entia". File extension and CLI naming to be settled in
 phase 0 (candidates: `.entia`, `entia check/test/build`).
+
+### `audit` is a name (decided 2026-12-14, N2)
+
+Niklas chose to free the word `audit` so the questionnaire app can name its
+first questionnaire `constant Questionnaire.audit`. Like `where` (L2), it is
+not a reserved word (SPEC §2.4): it is a name everywhere, and a word only
+where the future audit-log clause (PLAN 5.6, `audit full` / `audit reads`)
+stands, a member of a value, entity, aggregate or shape that starts with
+`audit` and has no `:` after it. That stays `E0900` until the clause is built.
