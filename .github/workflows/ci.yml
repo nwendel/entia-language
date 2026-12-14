@@ -25,11 +25,8 @@ env:
   CARGO_PROFILE_DEV_DEBUG: "0"
 
 jobs:
-  # A branch of this repository is checked by its push; a pull request runs
-  # CI again only when it comes from a fork, so one change is not built twice.
   format:
     name: Format and file names
-    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -40,7 +37,6 @@ jobs:
 
   clippy:
     name: Clippy
-    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -52,7 +48,6 @@ jobs:
 
   reference:
     name: Lean, tests and audited conformance
-    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -90,7 +85,6 @@ jobs:
 
   conformance:
     name: Conformance and Lean re-check (--certify)
-    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
