@@ -927,6 +927,28 @@ needed (`E0311`, `suggested`). Asked Niklas 2026-12-13 whether the
 compiler should name the helper (built, recommended: every invariant
 stays written in the program) or use it silently. With neither, the
 example stays `E0310` and says no run of up to five calls was found.
+**V4b built 2026-12-14** (SPEC §7.47.2, §7.47.4, §7.47.5; Niklas: "ok
+lets do 2"): still nothing new is written. (1) Runs of any length: when
+no short run is found, Z3's solver for Horn clauses (Spacer) is asked
+about runs of every length at once (only for aggregates without lists:
+it reads no lists, sums or text functions). If it says a run exists,
+the run search goes on up to fourteen calls and shows the shortest; if
+none that short, the message says a longer run gets there. If it says
+none exists, the set it found is offered as helpers (rendered as Entia:
+`spent + reserved <= limit`, `left = right`), and with no writable
+helper the error is `E0311` "no run of any length gets there". "No run"
+is never claimed when a search was incomplete. Claude's mechanics
+choice: Spacer decides, but the shown run always comes from the
+ordinary search, so it is read like every other run and re-run in the
+Lean executor; Spacer's answer is never trusted for acceptance. (2)
+Entity invariants: an action that breaks an invariant of an entity of
+the aggregate's own owned list gets a run too, read with the aggregate's
+steps so the broken entity is the executor's (lists inside entities: not
+yet). (3) Helpers also over options (`status is Held implies not (seat is
+none)`), the sums, counts and `all(...)` terms the invariants write
+(`total = lines |> sum(lambda line => line.price)`), all fields (not only
+those the invariant reads), and Spacer's findings; the simple forms are
+named first, and `a = b` is preferred over `a >= b`.
 
 - `invariant` takes full expressions over the data of the aggregate or
   entity it sits in (`total = sum line in lines: line.price *

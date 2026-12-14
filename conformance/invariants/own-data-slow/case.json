@@ -2,40 +2,67 @@
   "milestone": "E8",
   "spec": [
     "7.12.13",
-    "7.44"
+    "7.44",
+    "7.47.5"
   ],
-  "description": "Regression: with these three actions together, one re-solve of an example with sums (Z3's nonlinear arithmetic) did not stop at the step budget and the check never finished. A time backstop next to the budget ends it as not known, which is the answer the same proofs give when they are checked alone, so the diagnostics are those of each action on its own. `badRaise` scales the prices but not `worth` (E0310); `swap` gives the price the old quantity and the quantity the old price, which breaks the quantity sums (E0310 with runs) and cannot be proved to keep the line's own `quantity > 0` (E0311); `maybeRaise` is proved.",
+  "description": "Regression: with these three actions together, one re-solve of an example with sums (Z3's nonlinear arithmetic) did not stop at the step budget and the check never finished. A time backstop next to the budget ends it as not known, which is the answer the same proofs give when they are checked alone, so the diagnostics are those of each action on its own. `badRaise` scales the prices but not `worth` (E0310); `swap` gives the price the old quantity and the quantity the old price, which breaks the quantity sums (E0310 with runs, except `fewBig`, for which the search finds no run) and breaks the line's own `quantity > 0` for a line with price 0 (E0310 with a run of an entity in the list, SPEC.md §7.47.5); `maybeRaise` is proved.",
   "verdict": "rejected",
   "diagnostics": [
     {
       "code": "E0310",
       "file": "Order.badRaise.action.entia",
-      "line": 1
+      "line": 1,
+      "calls": [
+        "Order.create",
+        "Order.addLine",
+        "Order.badRaise"
+      ]
     },
     {
       "code": "E0310",
       "file": "Order.swap.action.entia",
-      "line": 1
+      "line": 1,
+      "calls": [
+        "Order.create",
+        "Order.addLine",
+        "Order.swap"
+      ]
     },
     {
       "code": "E0310",
       "file": "Order.swap.action.entia",
-      "line": 1
+      "line": 1,
+      "calls": [
+        "Order.create",
+        "Order.addLine",
+        "Order.swap"
+      ]
     },
     {
       "code": "E0310",
       "file": "Order.swap.action.entia",
-      "line": 1
+      "line": 1,
+      "calls": []
     },
     {
       "code": "E0310",
       "file": "Order.swap.action.entia",
-      "line": 1
+      "line": 1,
+      "calls": [
+        "Order.create",
+        "Order.addLine",
+        "Order.swap"
+      ]
     },
     {
-      "code": "E0311",
+      "code": "E0310",
       "file": "Order.swap.action.entia",
-      "line": 1
+      "line": 1,
+      "calls": [
+        "Order.create",
+        "Order.addLine",
+        "Order.swap"
+      ]
     }
   ]
 }

@@ -1,0 +1,10 @@
+constructor CartLine.create(lineId: Identity<CartLine>, price: Int) {
+    requires {
+        positive: price >= 0
+    }
+
+    return CartLine {
+        lineId := lineId
+        price := price
+    }
+}

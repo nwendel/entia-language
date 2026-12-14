@@ -1,0 +1,25 @@
+{
+  "milestone": "V4b",
+  "spec": [
+    "7.47.1",
+    "7.47.4"
+  ],
+  "description": "`bump` breaks `small` only after five bumps, a run longer than the first search looks at (up to five calls). The solver for Horn clauses finds that some run gets there, so the search goes on with longer runs and shows the shortest: the constructor and seven calls in all (E0310 with `calls`).",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "Counter.bump.action.entia",
+      "line": 1,
+      "calls": [
+        "Counter.start",
+        "Counter.bump",
+        "Counter.bump",
+        "Counter.bump",
+        "Counter.bump",
+        "Counter.bump",
+        "Counter.bump"
+      ]
+    }
+  ]
+}

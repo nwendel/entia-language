@@ -1,0 +1,6 @@
+constructor Counter.start(key: Identity<Counter>) {
+    return Counter {
+        key := key
+        count := 0
+    }
+}

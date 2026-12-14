@@ -31,12 +31,12 @@ use std::collections::BTreeMap;
 
 /// An s-expression of SMT-LIB text.
 #[derive(Debug, Clone, PartialEq)]
-enum S {
+pub(super) enum S {
     Atom(String),
     List(Vec<S>),
 }
 
-fn parse(text: &str) -> Option<S> {
+pub(super) fn parse(text: &str) -> Option<S> {
     let chars: Vec<char> = text.chars().collect();
     let mut at = 0;
     let s = parse_at(&chars, &mut at)?;
@@ -87,7 +87,7 @@ fn parse_at(chars: &[char], at: &mut usize) -> Option<S> {
     }
 }
 
-fn print(s: &S) -> String {
+pub(super) fn print(s: &S) -> String {
     match s {
         S::Atom(a) => a.clone(),
         S::List(items) => {

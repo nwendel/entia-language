@@ -1,0 +1,10 @@
+aggregate Budget {
+    identity key: String
+    spent: Int
+    reserved: Int
+    limit: Int
+
+    invariants {
+        within: spent <= limit
+    }
+}

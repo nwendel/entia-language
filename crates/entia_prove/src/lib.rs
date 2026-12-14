@@ -2591,6 +2591,13 @@ fn solve(script: &str) -> Answer {
 /// small and every step of every sum between them stated; a model of that
 /// is one.
 fn solve_sums(script: &str, sums: &sums::Sums) -> Answer {
+    // Each check gets a context of its own, so what Z3 did for earlier
+    // checks (its terms, their order) cannot change this answer: a proof
+    // gives the same answer whatever else the program holds.
+    z3::with_z3_config(&z3::Config::new(), || solve_sums_alone(script, sums))
+}
+
+fn solve_sums_alone(script: &str, sums: &sums::Sums) -> Answer {
     let mut full = script.to_string();
     let solver = z3::Solver::new();
     let params = limits();
@@ -3030,6 +3037,9 @@ struct Owner<'p> {
     entity: bool,
     rules: &'p [DataInvariant],
     aggregate: Option<&'p Aggregate>,
+    /// For the invariants of an entity in an action of an aggregate: the
+    /// owned list the entity is in (SPEC.md §7.45.3).
+    list: &'p [usize],
 }
 
 fn prove_step(program: &Program, owner: &Owner<'_>, step: &ProofStep, out: &mut Vec<Diagnostic>) {
@@ -3139,6 +3149,60 @@ fn prove_step(program: &Program, owner: &Owner<'_>, step: &ProofStep, out: &mut 
                 // (SPEC.md §7.47).
                 let aggregate = owner.aggregate.filter(|_| !owner.entity && !step.create);
                 let mut searched = false;
+                // The entities of an owned list: a run that breaks the
+                // invariant of one of them (SPEC.md §7.47.5).
+                if let Some(owning) = owner.aggregate.filter(|_| owner.entity && !step.create) {
+                    let search = reach::search_entity(
+                        program,
+                        owning,
+                        &step.action,
+                        owner.list,
+                        owner.rules,
+                        goal.rule,
+                    );
+                    let message = match search {
+                        reach::Search::Run(run) => {
+                            let calls: Vec<String> = run.calls.iter().map(shown_call).collect();
+                            let mut diagnostic = Diagnostic::new(
+                                Code::RuleBroken,
+                                &step.path,
+                                step.site,
+                                format!(
+                                    "{what} does not hold after {of} for an entity of `{}`; this \
+                                     run gets there: {}{}",
+                                    owning.name,
+                                    calls.join(", "),
+                                    negative_note(&run.calls)
+                                ),
+                            );
+                            diagnostic.calls = run.calls;
+                            out.push(diagnostic.with_rule(rule, Vec::new()));
+                            continue;
+                        }
+                        reach::Search::None { complete: true, .. } => format!(
+                            "{what} does not hold after {of}{ahead}; no run of up to {} calls \
+                             that keeps the invariants until its last call gets there, so if no \
+                             `{}` can be like that, state why as one more invariant",
+                            reach::MIDDLE + 2,
+                            owner.name
+                        ),
+                        _ => format!(
+                            "{what} does not hold after {of}{ahead}; the proofs found no run of \
+                             up to {} calls that keeps the invariants until its last call and \
+                             gets there, so if no `{}` can be like that, state why as one more \
+                             invariant",
+                            reach::MIDDLE + 2,
+                            owner.name
+                        ),
+                    };
+                    let mut diagnostic =
+                        Diagnostic::new(Code::RuleBroken, &step.path, step.site, message);
+                    if !example.is_empty() {
+                        diagnostic = diagnostic.with_found(example);
+                    }
+                    out.push(diagnostic.with_rule(rule, values));
+                    continue;
+                }
                 let Some(aggregate) = aggregate else {
                     let mut diagnostic = Diagnostic::new(
                         Code::RuleBroken,
@@ -3152,22 +3216,47 @@ fn prove_step(program: &Program, owner: &Owner<'_>, step: &ProofStep, out: &mut 
                     out.push(diagnostic.with_rule(rule, values));
                     continue;
                 };
+                let mut lemmas = Vec::new();
+                let mut never = false;
                 let complete = match reach::search(program, aggregate, step, goal) {
                     reach::Search::Run(run) => Some(run),
-                    reach::Search::None { complete } => {
+                    reach::Search::Longer { complete } => {
+                        let message = match complete {
+                            true => format!(
+                                "{what} does not hold after {of}{ahead}; a run that keeps the \
+                                 invariants until its last call gets there, but it is longer than \
+                                 {} calls",
+                                reach::LONG + 2
+                            ),
+                            false => format!(
+                                "{what} does not hold after {of}{ahead}; a run that keeps the \
+                                 invariants until its last call gets there, but the proofs found \
+                                 none of up to {} calls to show",
+                                reach::LONG + 2
+                            ),
+                        };
+                        let mut diagnostic =
+                            Diagnostic::new(Code::RuleBroken, &step.path, step.site, message);
+                        if !example.is_empty() {
+                            diagnostic = diagnostic.with_found(example);
+                        }
+                        out.push(diagnostic.with_rule(rule, values));
+                        continue;
+                    }
+                    reach::Search::None {
+                        complete,
+                        never: none_at_all,
+                        lemmas: found,
+                    } => {
                         searched = complete;
+                        never = none_at_all;
+                        lemmas = found;
                         None
                     }
                 };
                 if let Some(run) = complete {
                     let (values, example) = described(step, run.example);
                     let calls: Vec<String> = run.calls.iter().map(shown_call).collect();
-                    // Commands have no literal below 0 yet (SPEC.md §7.16.3).
-                    let negative = run
-                        .calls
-                        .iter()
-                        .flat_map(|c| &c.arguments)
-                        .any(|a| a.value.starts_with('-'));
                     let message = format!(
                         "{what} does not hold after {of}{}; this run gets there: {}{}",
                         match example.is_empty() {
@@ -3175,10 +3264,7 @@ fn prove_step(program: &Program, owner: &Owner<'_>, step: &ProofStep, out: &mut 
                             false => format!(" when {example}"),
                         },
                         calls.join(", "),
-                        match negative {
-                            true => " (a command cannot write a number below 0 yet)",
-                            false => "",
-                        }
+                        negative_note(&run.calls)
                     );
                     let mut diagnostic =
                         Diagnostic::new(Code::RuleBroken, &step.path, step.site, message);
@@ -3189,7 +3275,7 @@ fn prove_step(program: &Program, owner: &Owner<'_>, step: &ProofStep, out: &mut 
                     out.push(diagnostic.with_rule(rule, values));
                     continue;
                 }
-                let mut diagnostic = match reach::helper(program, aggregate, step, goal) {
+                let mut diagnostic = match reach::helper(program, aggregate, step, goal, &lemmas) {
                     Some(helpers) => {
                         let listed: Vec<String> =
                             helpers.iter().map(|h| format!("`{h}`")).collect();
@@ -3211,6 +3297,20 @@ fn prove_step(program: &Program, owner: &Owner<'_>, step: &ProofStep, out: &mut 
                         d.suggested = helpers;
                         d
                     }
+                    // No run of any length gets there (SPEC.md §7.47.4),
+                    // but no invariant Entia can write was found to say
+                    // why.
+                    None if never => Diagnostic::new(
+                        Code::CannotProve,
+                        &step.path,
+                        step.site,
+                        format!(
+                            "cannot prove that {what} holds after {of}: it would not hold{ahead}, \
+                             but no run of any length that keeps the invariants until its last \
+                             call gets there; state why as one more invariant of `{}`",
+                            aggregate.name
+                        ),
+                    ),
                     // It can be false: the example is shown, though no
                     // short run was found to get there.
                     None => {
@@ -3275,6 +3375,19 @@ fn prove_step(program: &Program, owner: &Owner<'_>, step: &ProofStep, out: &mut 
 
 /// A call of a run as a message shows it: as a command writes it, with
 /// the parts of an argument that has no one-line literal.
+/// Commands have no literal below 0 yet (SPEC.md §7.16.3): a run that
+/// needs one says so.
+fn negative_note(calls: &[entia_diagnostics::Call]) -> &'static str {
+    match calls
+        .iter()
+        .flat_map(|c| &c.arguments)
+        .any(|a| a.value.starts_with('-'))
+    {
+        true => " (a command cannot write a number below 0 yet)",
+        false => "",
+    }
+}
+
 fn shown_call(call: &entia_diagnostics::Call) -> String {
     let parts: Vec<String> = call
         .arguments
@@ -3527,6 +3640,7 @@ pub fn prove(program: &Program) -> Vec<Diagnostic> {
             entity: false,
             rules: &aggregate.rules,
             aggregate: Some(aggregate),
+            list: &[],
         };
         for step in &aggregate.steps {
             prove_step(program, &owner, step, &mut out);
@@ -3543,6 +3657,7 @@ pub fn prove(program: &Program) -> Vec<Diagnostic> {
                 entity: true,
                 rules: &rules.rules,
                 aggregate: Some(aggregate),
+                list: &at.path,
             };
             prove_step(program, &owner, &at.step, &mut out);
         }
@@ -3575,6 +3690,7 @@ pub fn prove(program: &Program) -> Vec<Diagnostic> {
             entity: true,
             rules: &rules.rules,
             aggregate: None,
+            list: &[],
         };
         for step in &rules.steps {
             prove_step(program, &owner, step, &mut out);

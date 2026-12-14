@@ -387,6 +387,11 @@ pub struct Aggregate {
     /// (SPEC.md §7.44.3).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub steps: Vec<ProofStep>,
+    /// The same steps, also when the aggregate has no invariants that read
+    /// data: what the runs that break an invariant of one of its entities
+    /// are made of (SPEC.md §7.47.5). Only the proofs read them.
+    #[serde(skip)]
+    pub run_steps: Vec<ProofStep>,
     /// The states of the aggregate's own dimensions in the states the
     /// model checker reaches (SPEC.md §7.44.3): known before every change
     /// action's step. Empty when no model checker ran.
@@ -1629,6 +1634,7 @@ pub fn elaborate(files: &[File<'_>]) -> Program {
             steps: Vec::new(),
             reachable: Vec::new(),
             entity_steps: Vec::new(),
+            run_steps: Vec::new(),
         });
     }
     for file in files {
@@ -1658,12 +1664,15 @@ pub fn elaborate(files: &[File<'_>]) -> Program {
     for a in 0..program.aggregates.len() {
         let name = program.aggregates[a].name.clone();
         let declared = declared_actions(files, &typed.param_types, &name);
-        program.aggregates[a].steps = crate::steps::steps(
+        program.aggregates[a].run_steps = crate::steps::steps(
             &program.aggregates[a],
             &program.aggregate_fields[a],
             &program.entities,
             &declared,
         );
+        if !program.aggregates[a].rules.is_empty() {
+            program.aggregates[a].steps = program.aggregates[a].run_steps.clone();
+        }
     }
     let shape_of = |name: &str| typed.refined_shapes.get(name).cloned().unwrap_or_default();
     program.aggregate_shapes = program

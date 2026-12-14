@@ -1,0 +1,10 @@
+aggregate Cart {
+    identity key: String
+    total: Int
+    lines: List<CartLine>
+
+    invariants {
+        withinLimit: lines |> sum(lambda line => line.price) <= 1000
+        tracked: total = lines |> sum(lambda line => line.price)
+    }
+}

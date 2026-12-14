@@ -1,0 +1,8 @@
+entity CartLine {
+    identity lineId: String
+    price: Int
+
+    invariants {
+        positive: price >= 0
+    }
+}

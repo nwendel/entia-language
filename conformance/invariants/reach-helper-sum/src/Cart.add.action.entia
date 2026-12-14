@@ -1,0 +1,8 @@
+action Cart.add(line: CartLine) {
+    requires {
+        fits: total + line.price <= 1000
+    }
+
+    lines.append(line)
+    total := total + line.price
+}

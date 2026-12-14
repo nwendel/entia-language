@@ -1,0 +1,12 @@
+constructor Budget.start(key: Identity<Budget>, limit: Int) {
+    requires {
+        positive: limit >= 0
+    }
+
+    return Budget {
+        key := key
+        spent := 0
+        reserved := 0
+        limit := limit
+    }
+}

@@ -1,0 +1,15 @@
+{
+  "milestone": "V4b",
+  "spec": [
+    "7.47.4"
+  ],
+  "description": "As `reach-helper-text`, with two decimals. The solver for Horn clauses finds that no run of any length gets to the example, but what it found is about decimals, which the helpers do not write: E0311 says that no run gets there and that one more invariant should say why, with no `suggested`.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0311",
+      "file": "Pair.finish.action.entia",
+      "line": 1
+    }
+  ]
+}

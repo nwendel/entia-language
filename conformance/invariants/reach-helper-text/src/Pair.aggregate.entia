@@ -1,0 +1,11 @@
+aggregate Pair {
+    identity key: String
+    left: String
+    right: String
+
+    status: PairStatus
+
+    invariants {
+        doneMatches: status is Done implies left = right
+    }
+}

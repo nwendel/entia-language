@@ -1,0 +1,8 @@
+action Budget.reserve(amount: Int) {
+    requires {
+        positive: amount >= 0
+        fits: spent + reserved + amount <= limit
+    }
+
+    reserved := reserved + amount
+}

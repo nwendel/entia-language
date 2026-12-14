@@ -1,0 +1,18 @@
+{
+  "milestone": "V4b",
+  "spec": [
+    "7.47.2"
+  ],
+  "description": "`add` checks the running `total` but `withinLimit` is about the sum of the lines' prices. The helpers are also made of the terms the aggregate's invariants write (here the sum): E0311 names `total = lines |> sum(lambda line => line.price)`, which every constructor and action keeps and with which `add` is proved.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0311",
+      "file": "Cart.add.action.entia",
+      "line": 1,
+      "suggested": [
+        "total = lines |> sum(lambda line => line.price)"
+      ]
+    }
+  ]
+}

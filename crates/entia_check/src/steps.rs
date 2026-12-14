@@ -82,17 +82,13 @@ pub struct Declared {
 }
 
 /// The steps of an aggregate: per constructor, then per constructor that
-/// leaves the identity out, then per change action. None for an aggregate
-/// without invariants that read data.
+/// leaves the identity out, then per change action.
 pub fn steps(
     aggregate: &Aggregate,
     field_types: &[Ty],
     entities: &[EntityDecl],
     declared: &HashMap<&str, Declared>,
 ) -> Vec<ProofStep> {
-    if aggregate.rules.is_empty() {
-        return Vec::new();
-    }
     let mut out = Vec::new();
     for create in &aggregate.creates {
         out.push(create_step(aggregate, field_types, create, false, declared));
