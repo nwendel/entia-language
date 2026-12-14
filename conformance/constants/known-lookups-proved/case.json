@@ -1,0 +1,11 @@
+{
+  "milestone": "N4",
+  "spec": [
+    "7.42.6",
+    "7.42.6.1"
+  ],
+  "description": "A value's rule that calls a helper function with a searching loop is proved on a constant whose skip goes forward, and every proof is re-checked by Lean.",
+  "verdict": "accepted",
+  "certify": true,
+  "diagnostics": []
+}

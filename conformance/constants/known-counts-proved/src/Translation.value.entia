@@ -1,0 +1,7 @@
+value Translation {
+    texts: List<Entry>
+
+    invariants {
+        keysOnce: texts |> all(lambda entry => texts |> count(lambda other => other.key = entry.key) = 1)
+    }
+}

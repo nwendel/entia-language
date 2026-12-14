@@ -217,6 +217,135 @@ fn literal(term: &str) -> Option<i64> {
     }
 }
 
+/// A part of a term as [`simplified`] reads it: a literal it worked out,
+/// or a term it could not.
+enum Folded {
+    Int(i128),
+    Bool(bool),
+    Term(String),
+}
+
+impl Folded {
+    fn term(self) -> String {
+        match self {
+            Folded::Int(n) if n < 0 => format!("(- {})", -n),
+            Folded::Int(n) => n.to_string(),
+            Folded::Bool(b) => b.to_string(),
+            Folded::Term(t) => t,
+        }
+    }
+}
+
+/// The top-level parts of a term in parentheses: its operator and its
+/// operands; `None` for an atom.
+fn parts(term: &str) -> Option<Vec<&str>> {
+    let inner = term.strip_prefix('(')?.strip_suffix(')')?;
+    let mut out = Vec::new();
+    let (mut depth, mut start, mut bar) = (0usize, 0usize, false);
+    for (i, c) in inner.char_indices() {
+        match c {
+            '|' => bar = !bar,
+            '(' if !bar => depth += 1,
+            ')' if !bar => depth = depth.checked_sub(1)?,
+            ' ' if depth == 0 && !bar => {
+                if i > start {
+                    out.push(&inner[start..i]);
+                }
+                start = i + 1;
+            }
+            _ => {}
+        }
+    }
+    if start < inner.len() {
+        out.push(&inner[start..]);
+    }
+    (depth == 0 && !out.is_empty()).then_some(out)
+}
+
+/// `term` with what its literals decide worked out (SPEC.md §7.42.6.1):
+/// `+ - *`, comparisons, `and or not => ite` of literal integers and
+/// truth values, and an `ite` whose test is decided by its branch. What
+/// reads anything else stays as it is.
+fn simplified(term: &str) -> Folded {
+    let term = term.trim();
+    if let Ok(n) = term.parse::<i128>() {
+        return Folded::Int(n);
+    }
+    match term {
+        "true" => return Folded::Bool(true),
+        "false" => return Folded::Bool(false),
+        _ => {}
+    }
+    let Some(parts) = parts(term) else {
+        return Folded::Term(term.to_string());
+    };
+    let (op, args) = (parts[0], &parts[1..]);
+    if op == "ite" && args.len() == 3 {
+        return match simplified(args[0]) {
+            Folded::Bool(true) => simplified(args[1]),
+            Folded::Bool(false) => simplified(args[2]),
+            cond => {
+                let (a, b) = (simplified(args[1]).term(), simplified(args[2]).term());
+                Folded::Term(format!("(ite {} {a} {b})", cond.term()))
+            }
+        };
+    }
+    let folded: Vec<Folded> = args.iter().map(|a| simplified(a)).collect();
+    let ints: Option<Vec<i128>> = folded
+        .iter()
+        .map(|f| match f {
+            Folded::Int(n) => Some(*n),
+            _ => None,
+        })
+        .collect();
+    let bools: Option<Vec<bool>> = folded
+        .iter()
+        .map(|f| match f {
+            Folded::Bool(b) => Some(*b),
+            _ => None,
+        })
+        .collect();
+    let decided = match (op, ints.as_deref(), bools.as_deref()) {
+        ("+", Some(n), _) if !n.is_empty() => n
+            .iter()
+            .try_fold(0i128, |a, b| a.checked_add(*b))
+            .map(Folded::Int),
+        ("-", Some([a]), _) => a.checked_neg().map(Folded::Int),
+        ("-", Some([a, rest @ ..]), _) if !rest.is_empty() => rest
+            .iter()
+            .try_fold(*a, |acc, b| acc.checked_sub(*b))
+            .map(Folded::Int),
+        ("*", Some(n), _) if !n.is_empty() => n
+            .iter()
+            .try_fold(1i128, |a, b| a.checked_mul(*b))
+            .map(Folded::Int),
+        ("=", Some([a, b]), _) => Some(Folded::Bool(a == b)),
+        ("=", _, Some([a, b])) => Some(Folded::Bool(a == b)),
+        ("distinct", Some([a, b]), _) => Some(Folded::Bool(a != b)),
+        ("<", Some([a, b]), _) => Some(Folded::Bool(a < b)),
+        ("<=", Some([a, b]), _) => Some(Folded::Bool(a <= b)),
+        (">", Some([a, b]), _) => Some(Folded::Bool(a > b)),
+        (">=", Some([a, b]), _) => Some(Folded::Bool(a >= b)),
+        ("not", _, Some([a])) => Some(Folded::Bool(!a)),
+        ("=>", _, Some([a, b])) => Some(Folded::Bool(!a || *b)),
+        _ => None,
+    };
+    if let Some(decided) = decided {
+        return decided;
+    }
+    // `and` / `or`: decided by one operand, or by all of them.
+    let all_bool = |f: &Folded, v: bool| matches!(f, Folded::Bool(b) if *b == v);
+    match op {
+        "and" if folded.iter().any(|f| all_bool(f, false)) => return Folded::Bool(false),
+        "and" if folded.iter().all(|f| all_bool(f, true)) => return Folded::Bool(true),
+        "or" if folded.iter().any(|f| all_bool(f, true)) => return Folded::Bool(true),
+        "or" if folded.iter().all(|f| all_bool(f, false)) => return Folded::Bool(false),
+        _ => {}
+    }
+    let args: Vec<String> = folded.into_iter().map(Folded::term).collect();
+    Folded::Term(format!("({op} {})", args.join(" ")))
+}
+
 /// A list whose items are known by their positions (SPEC.md §7.43.5,
 /// §7.45.9): one of its own, whose items are functions of the position,
 /// or one made from others by a change.
@@ -418,6 +547,15 @@ impl<'p> Unit<'p> {
     /// The item of the list `list` at `position` (SPEC.md §7.43.5): each
     /// of its parts is a function of the position.
     fn item_at(&mut self, list: usize, element: &Ty, position: &str) -> Sym {
+        // At a known position of a list whose items are known, the item
+        // itself; outside 1 to the count, the last one, as below. Read
+        // without copying the list: a loop over a constant reads every
+        // item.
+        if let (ListDef::Known(items), Some(k)) = (&self.lists[list], literal(position)) {
+            let n = items.len();
+            let k = usize::try_from(k).ok().filter(|k| (1..=n).contains(k));
+            return items[k.unwrap_or(n) - 1].clone();
+        }
         match self.lists[list].clone() {
             ListDef::Named(name) => {
                 let name = format!("{name}[]");
@@ -427,12 +565,6 @@ impl<'p> Unit<'p> {
                 item
             }
             ListDef::Known(items) => {
-                // At a known position, the item itself; past the end, the
-                // last one.
-                if let Some(k) = literal(position) {
-                    let k = usize::try_from(k.max(1)).unwrap_or(1).min(items.len());
-                    return items[k - 1].clone();
-                }
                 let mut out = items.last().expect("a known list with items").clone();
                 for (k, item) in items.iter().enumerate().rev().skip(1) {
                     out = self.choose(&format!("(= {position} {})", k + 1), item.clone(), out);
@@ -986,6 +1118,15 @@ impl<'p> Unit<'p> {
                     unreachable!("an Int position");
                 };
                 match list {
+                    // At a known position, the item itself; outside 1 to
+                    // the count, the last one, as below.
+                    Sym::List(mut items) if !items.is_empty() && literal(&position).is_some() => {
+                        let n = items.len();
+                        let k = literal(&position)
+                            .and_then(|k| usize::try_from(k).ok())
+                            .filter(|k| (1..=n).contains(k));
+                        items.swap_remove(k.unwrap_or(n) - 1)
+                    }
                     Sym::List(items) if !items.is_empty() => {
                         let mut items = items.into_iter().enumerate().rev();
                         let (_, mut item) = items.next().expect("an item");
@@ -2301,8 +2442,11 @@ impl<'p> Unit<'p> {
             return None;
         }
         let (from, to) = (literal(from)?, literal(to)?);
-        let rounds = usize::try_from((to - from).saturating_add(1)).unwrap_or(0);
-        if self.unrolled + rounds > UNROLLED {
+        // No round when `to` is below `from`; too many rounds (however
+        // far apart the numbers are) read as for any numbers.
+        let rounds = (i128::from(to) - i128::from(from) + 1).max(0);
+        let rounds = usize::try_from(rounds).ok()?;
+        if rounds > UNROLLED - self.unrolled {
             return None;
         }
         self.unrolled += rounds;
@@ -2317,13 +2461,20 @@ impl<'p> Unit<'p> {
                 continue;
             };
             if ret.cond == "true" {
-                last = Some(ret.value);
+                last = Some(self.defined(ret.value));
                 break;
             }
             self.named(env);
-            let cond = self.defined(Sym::Bool(ret.cond));
-            let Sym::Bool(cond) = cond else {
-                unreachable!("a condition is a Bool")
+            let cond = match simplified(&ret.cond) {
+                Folded::Bool(true) => {
+                    last = Some(self.defined(ret.value));
+                    break;
+                }
+                Folded::Bool(false) => continue,
+                _ => match self.defined(Sym::Bool(ret.cond)) {
+                    Sym::Bool(cond) => cond,
+                    other => unreachable!("a condition is a Bool, not {other:?}"),
+                },
             };
             self.guards.push(format!("(not {cond})"));
             let value = self.defined(ret.value);
@@ -2370,7 +2521,13 @@ impl<'p> Unit<'p> {
     /// every position", where a constant is one value.
     fn defined(&mut self, sym: Sym) -> Sym {
         let leaf = |this: &mut Self, term: String, sort: &'static str| -> String {
-            if !term.starts_with('(') || term.starts_with("(- ") && literal(&term).is_some() {
+            // Only where the term is integers and truth values: decimals
+            // are left as they are.
+            let term = match sort {
+                "Int" | "Bool" => simplified(&term).term(),
+                _ => term,
+            };
+            if !term.starts_with('(') || literal(&term).is_some() {
                 return term;
             }
             this.fresh += 1;

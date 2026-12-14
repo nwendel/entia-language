@@ -5131,15 +5131,20 @@ loop returns what the first round that returns gives (Lean:
 `iterate_append` in `Unroll.lean`, the reference loop read in parts). It
 is the run itself, worked out in the formulas, so no loop invariant is
 needed for it: those stay for the proof of the function itself, which
-reads the loop for any numbers (§7.19.7, §7.43.5). So `keysOnce` holds of
+reads the loop for any numbers (§7.19.7, §7.43.5). What literals decide
+is worked out as the rounds go (`+ - *`, comparisons, `and`, `or`, `not`,
+and an `if` whose test they decide), so on a constant such a rule ends as
+`true` or `false`. So `keysOnce` holds of
 a `Translation` constant whose keys differ and is `E0310` for one with a
 key twice, and a rule `positionOf(questions, skip.after) <
 positionOf(questions, skip.to)` holds or is `E0310` for each skip.
 Nothing is new in the language, and no function is known by its name.
 One proof reads at most 20,000 rounds this way (a list of 140 items
-counted inside `all` over it); past that, and inside a reading "for
-every position" (§7.43.5), a loop is read as before, which may be
-`E0311`.
+counted inside `all` over it); past that, when the numbers are too far
+apart for an `Int`, and inside a reading "for every position" (§7.43.5),
+a loop is read as before, which may be `E0311`. A position outside 1 to
+the count of a written-out list reads its last item, however it is
+read (`at` requires a position inside).
 
 7.42.7 **In the standard library.** `Int.zero` (`0`), `Decimal.zero`
 (`0`) and the shape `Addable` are files of the standard library written

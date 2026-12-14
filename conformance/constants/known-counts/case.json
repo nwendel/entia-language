@@ -4,9 +4,8 @@
     "7.42.6",
     "7.42.6.1"
   ],
-  "description": "A value's rule that counts with a lambda inside `all` is proved on a constant: every key of `Translation.english` is there once, and `Translation.broken` has `title` twice.",
+  "description": "A value's rule that counts with a lambda inside `all` is shown broken on a constant with a key twice.",
   "verdict": "rejected",
-  "certify": true,
   "diagnostics": [
     { "code": "E0310", "file": "Translation.broken.constant.entia", "line": 1, "column": 45 }
   ]

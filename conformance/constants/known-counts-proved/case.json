@@ -1,0 +1,11 @@
+{
+  "milestone": "N4",
+  "spec": [
+    "7.42.6",
+    "7.42.6.1"
+  ],
+  "description": "A value's rule that counts with a lambda inside `all` is proved on a constant whose keys differ, and every proof is re-checked by Lean.",
+  "verdict": "accepted",
+  "certify": true,
+  "diagnostics": []
+}
