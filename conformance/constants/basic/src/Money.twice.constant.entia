@@ -1,1 +1,1 @@
-constant Money.twice: Int := Money.total * 2
+constant Money.twice := Money.total * 2

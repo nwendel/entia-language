@@ -80,7 +80,7 @@ Order.aggregate.entia              aggregate Order { ... }
 OrderLine.entity.entia             entity OrderLine { ... }
 OrderLifecycle.state.entia         state OrderLifecycle { ... }
 Order.confirm.action.entia         action Order.confirm() { ... }
-Int.zero.constant.entia            constant Int.zero: Int := 0
+Int.zero.constant.entia            constant Int.zero := 0
 shipOrder.command.entia            command shipOrder() { ... }
 total.function.entia               function total(): Int { ... }
 describe.function.Money.entia      function describe(of: Money): String { ... }
@@ -316,7 +316,7 @@ declaration   = value_decl | entity_decl | aggregate_decl | action_decl
               | state_decl                                      (* A2, §7.1 *)
               | deployable_decl                                 (* B1, §13 *)
               | constant_decl ;                                 (* N1, §7.42 *)
-constant_decl = "constant" UpperName "." lowerName ":" type ":=" expression ;  (* §7.42.1 *)
+constant_decl = "constant" UpperName "." lowerName [ ":" type ] ":=" expression ;  (* §7.42.1 *)
 deployable_decl = "deployable" lowerName "{" { lowerName ":=" lowerName NL } "}" ;  (* §13.1 *)
 (* X7, §7.21: in the standard library a value_decl, an operator_decl or a
    function_decl may begin with "intrinsic"; an intrinsic operator_decl
@@ -5010,22 +5010,37 @@ time in some language but without the keyword").
 
 ```
 /// Int.zero.constant.entia
-constant Int.zero: Int := 0
+constant Int.zero := 0
 
 /// Order.maxDiscount.constant.entia
-constant Order.maxDiscount: Int := Order.discountSteps |> sum(lambda step => step)
+constant Order.maxDiscount := Order.discountSteps |> sum(lambda step => step)
 ```
 
-7.42.1 **Declaring.** `constant Type.name: Type := expression`, one per
-file, in `Type.name.constant.entia` (§1.3; another name is `E0213`).
+7.42.1 **Declaring.** `constant Type.name := expression`, or with the
+constant's type written, `constant Type.name: Type := expression`, one
+per file, in `Type.name.constant.entia` (§1.3; another name is `E0213`).
+The type is written only where the value cannot tell it, exactly as for a
+`let` (decided by Niklas, 2026-12-14: "Type optional, like let",
+§7.17.2): without it the constant has the type its value has where the
+place says nothing (§7.17.5), so `constant Questionnaire.audit :=
+Questionnaire { ... }` is a `Questionnaire`, `[5, 10, 20]` a `List<Int>`
+and `0` an `Int`. With it, the value's place says its type: `constant
+Decimal.zero: Decimal := 0`, `constant Money.note: Option<String> :=
+none`, and `constant Money.steps: List<Int> := []`; a written type may also
+view a refinement as its base or check a value against a refinement's
+rules, as a typed `let` does (§7.23.3). A bare `none` or `[]` without the type is `E0249
+type-not-known`, at the value, saying to write the type; one deeper in
+the value is `E0249` as in a `let`. A constant that uses other
+constants without their type written gets its type after theirs; a
+cycle is `E0248` (§7.42.2).
 `constant` is a word with this meaning only at the start of a file and
 in a shape (§7.42.5). The type before the dot is the type the constant
 **belongs to**: any type the file sees (§1.5), a value, an entity, an
 aggregate, a choice or a type of the standard library, so a program may
-write `constant Int.secondsPerDay: Int := 86400`. An unknown type is
+write `constant Int.secondsPerDay := 86400`. An unknown type is
 `E0201`; a shape, or `List`, `Option`, `Identity` or `Unidentified`, is
 `E0226`. The constant's own type is any type (it need not be the type it
-belongs to: `constant Order.maxLines: Int := 50`). Two constants of one
+belongs to: `constant Order.maxLines := 50`). Two constants of one
 name, `Int.zero` in two files or a program's `Int.zero` beside the
 standard library's, are `E0200`. A constant and a field of its type may
 share a name: a field is read through a value, a constant through the
@@ -5035,9 +5050,9 @@ type.
 names: a constant has no parameters and no lets (a name is `E0240`).
 It may use literals, values, other constants, operators, functions and
 lambdas; there are no effects in an expression (§7.26). Its type must be
-the declared type (`E0226`). Like the body of a function, it is proved:
-the invariants of the values it makes and the `requires` of what it
-calls (`E0310`, `E0311`). A constant that uses itself, directly or
+the declared type, when one is written (`E0226`). Like the body of a
+function, it is proved: the invariants of the values it makes and the
+`requires` of what it calls (`E0310`, `E0311`). A constant that uses itself, directly or
 through other constants or functions, is `E0248`, at the first in the
 cycle.
 

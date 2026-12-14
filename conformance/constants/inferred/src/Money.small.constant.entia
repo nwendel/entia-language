@@ -1,0 +1,2 @@
+/// The type written: the value alone would be an `Int`.
+constant Money.small: Decimal := 2

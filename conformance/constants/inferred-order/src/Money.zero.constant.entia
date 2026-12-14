@@ -1,0 +1,2 @@
+/// An `Int`, not a `Money`: `Money` does not fit `Addable`.
+constant Money.zero := 0

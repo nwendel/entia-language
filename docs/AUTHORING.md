@@ -820,15 +820,19 @@ function largest<Item: Ordered>(a: Item, b: Item): Item {
 
 ## Constants: named values of a type
 
-- `constant Int.zero: Int := 0` in `Int.zero.constant.entia`, used as
+- `constant Int.zero := 0` in `Int.zero.constant.entia`, used as
   `Int.zero` (SPEC.md §7.42). A constant always belongs to a type (any
   type the file sees, also `Int`); its type may be another:
-  `constant Order.maxLines: Int := 50`.
+  `constant Order.maxLines := 50`.
+- Its type is what the value says, as for a `let`; write `: Type` only
+  where the value cannot tell it: `constant Decimal.zero: Decimal := 0`,
+  `constant Order.note: Option<String> := none`, `constant Order.none:
+  List<Int> := []`. A bare `none` or `[]` without it is `E0249`.
 - The value is any expression without effects, other constants
   included; it is proved, and worked out once when the program is
   built, so the proofs know it: after
-  `constant Order.steps: List<Int> := [5, 10, 20]` and
-  `constant Order.maxDiscount: Int := Order.steps |> sum(lambda step => step)`,
+  `constant Order.steps := [5, 10, 20]` and
+  `constant Order.maxDiscount := Order.steps |> sum(lambda step => step)`,
   `Order.maxDiscount` is 35 to the proofs.
 - Import one of another folder or of `standard` by its own entry:
   `constant Int.zero`.

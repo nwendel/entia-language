@@ -728,6 +728,60 @@ fn describe(e: &ValueExpr) -> &'static str {
 }
 
 /// The functions called in an expression, by name.
+/// The lengths and copies `Checker::save` keeps.
+struct Saved {
+    out: usize,
+    instances: usize,
+    lambdas: usize,
+    agreements: usize,
+    invariants: usize,
+    unusable: HashSet<String>,
+    choices: crate::Choices,
+}
+
+/// The constants without their type written (SPEC.md §7.42.1), by
+/// index, each after the ones its value uses. A cycle (`E0248`, reported
+/// on its own) is taken in any order.
+fn inferred_order(declared: &[(&str, &Function)]) -> Vec<usize> {
+    let index: HashMap<&str, usize> = declared
+        .iter()
+        .enumerate()
+        .filter(|(_, (_, f))| f.result_inferred)
+        .map(|(i, (_, f))| (f.name.text.as_str(), i))
+        .collect();
+    fn visit(
+        i: usize,
+        declared: &[(&str, &Function)],
+        index: &HashMap<&str, usize>,
+        seen: &mut HashSet<usize>,
+        order: &mut Vec<usize>,
+    ) {
+        if !seen.insert(i) {
+            return;
+        }
+        let mut exprs = Vec::new();
+        Statement::exprs(&declared[i].1.body, &mut exprs);
+        let mut names = Vec::new();
+        for e in exprs {
+            calls(e, &mut names);
+        }
+        for name in names {
+            if let Some(&used) = index.get(name.as_str()) {
+                visit(used, declared, index, seen, order);
+            }
+        }
+        order.push(i);
+    }
+    let mut seen = HashSet::new();
+    let mut order = Vec::new();
+    let mut all: Vec<usize> = index.values().copied().collect();
+    all.sort();
+    for i in all {
+        visit(i, declared, &index, &mut seen, &mut order);
+    }
+    order
+}
+
 fn calls(e: &ValueExpr, out: &mut Vec<String>) {
     match &e.kind {
         ValueExprKind::Call { name, args, .. } => {
@@ -1428,7 +1482,7 @@ impl<'a> Checker<'a> {
                 .params
                 .iter()
                 .map(|p| (&p.ty, true))
-                .chain([(&function.result, false)])
+                .chain((!function.result_inferred).then_some((&function.result, false)))
             {
                 // A shape of the standard library asks for operators: it
                 // is only a limit (SPEC.md §7.24.2).
@@ -1500,7 +1554,12 @@ impl<'a> Checker<'a> {
                         .iter()
                         .map(|p| no_entity(self.resolve(&p.ty)))
                         .collect(),
-                    result: no_entity(self.resolve(&function.result)),
+                    // A constant without its type written has the type of
+                    // its value, worked out below (SPEC.md §7.42.1).
+                    result: match function.result_inferred {
+                        true => None,
+                        false => no_entity(self.resolve(&function.result)),
+                    },
                     type_parameters: function
                         .type_parameters
                         .iter()
@@ -1560,6 +1619,52 @@ impl<'a> Checker<'a> {
             .map(|(_, f)| f.name.text.as_str())
             .collect();
         self.overload_rules(&declared, &overloads);
+        // The types of the constants without their type written (SPEC.md
+        // §7.42.1), worked out before anything uses them: each after the
+        // constants its value names, and again while one more gets its type
+        // (a constant a shape asks for may be reached only through a generic
+        // call). This only works out types: what it reports and records is
+        // dropped, and every constant is checked below like any function,
+        // with all the types known.
+        let order = inferred_order(&declared[..plain]);
+        loop {
+            let mut progress = false;
+            for &index in &order {
+                let (path, function) = declared[index];
+                let Some(signature) = signatures.get(function.name.text.as_str()) else {
+                    continue;
+                };
+                if function.has_broken_members
+                    || signature.index != index
+                    || signature.result.is_some()
+                {
+                    continue;
+                }
+                let saved = self.save();
+                let typed = self.function(
+                    path,
+                    function,
+                    &Cx {
+                        signatures: &signatures,
+                        overloads: &overloads,
+                        requires: &requires,
+                        broken: &broken,
+                        operators: &operators,
+                    },
+                );
+                let clean = self.out.len() == saved.out;
+                self.restore(saved);
+                if let Some(result) = typed.filter(|_| clean).and_then(|t| t.refined.result)
+                    && let Some(signature) = signatures.get_mut(function.name.text.as_str())
+                {
+                    signature.result = Some(result);
+                    progress = true;
+                }
+            }
+            if !progress {
+                break;
+            }
+        }
         let cx = Cx {
             signatures: &signatures,
             overloads: &overloads,
@@ -3119,7 +3224,12 @@ impl<'a> Checker<'a> {
             fields: None,
             functions,
         };
-        let result = no_entity(&function.result, self.resolve(&function.result));
+        // A constant without its type written gets the type of its value
+        // below (SPEC.md §7.42.1).
+        let mut result = match function.result_inferred {
+            true => None,
+            false => no_entity(&function.result, self.resolve(&function.result)),
+        };
         self.sites.clear();
         self.refine_sites.clear();
         if let (Some((name, _)), true) = (function.requires.first(), function.params.is_empty()) {
@@ -3184,14 +3294,22 @@ impl<'a> Checker<'a> {
             .map(|p| (p.name.text.as_str(), p.name.span))
             .collect();
         let mut let_types = Vec::new();
-        let body = self.block(
-            cx,
-            &mut scope,
-            &mut first,
-            &mut let_types,
-            result.as_ref(),
-            &function.body,
-        );
+        let body = match (function.result_inferred, function.body.as_slice()) {
+            // As a `let` without a type (SPEC.md §7.42.1, §7.17.5).
+            (true, [Statement::Return(value)]) => {
+                let typed = self.inferred_constant(cx, &scope, function, value);
+                result = typed.ty;
+                typed.expr.map(|e| vec![Stmt::Return(e)])
+            }
+            _ => self.block(
+                cx,
+                &mut scope,
+                &mut first,
+                &mut let_types,
+                result.as_ref(),
+                &function.body,
+            ),
+        };
         self.run_name = None;
         self.checking = None;
         // The run form has the types without their refinements; the
@@ -3232,6 +3350,65 @@ impl<'a> Checker<'a> {
             commits: Vec::new(),
             refined,
         })
+    }
+
+    /// What checking a function adds to the checker, so that working out a
+    /// constant's type can be undone (SPEC.md §7.42.1).
+    fn save(&self) -> Saved {
+        Saved {
+            out: self.out.len(),
+            instances: self.instances.len(),
+            lambdas: self.lambdas.len(),
+            agreements: self.agreements.len(),
+            invariants: self.invariants.len(),
+            unusable: self.unusable.clone(),
+            choices: self.choices.clone(),
+        }
+    }
+
+    fn restore(&mut self, saved: Saved) {
+        self.out.truncate(saved.out);
+        self.instances.truncate(saved.instances);
+        self.lambdas.truncate(saved.lambdas);
+        self.agreements.truncate(saved.agreements);
+        self.invariants.truncate(saved.invariants);
+        self.unusable = saved.unusable;
+        self.choices = saved.choices;
+    }
+
+    /// The value of a constant without its type written: its type is what
+    /// the value says, as for a `let` (SPEC.md §7.42.1). A bare `none` or
+    /// `[]` says no type: the constant's type must be written.
+    fn inferred_constant(
+        &mut self,
+        cx: &Cx<'_, 'a>,
+        scope: &Scope<'_>,
+        function: &Function,
+        value: &ValueExpr,
+    ) -> Typed {
+        let bare = match &value.ungrouped().kind {
+            ValueExprKind::None => Some(("none", "Option<String>")),
+            ValueExprKind::List(items) if items.is_empty() => Some(("[]", "List<Int>")),
+            _ => None,
+        };
+        if let Some((found, example)) = bare {
+            self.report(
+                Diagnostic::new(
+                    Code::TypeNotKnown,
+                    scope.path,
+                    value.span,
+                    format!(
+                        "nothing in `{found}` says the type of the constant `{name}`; write \
+                         it after the name, as in `constant {name}: {example} := {found}`",
+                        name = function.name.text
+                    ),
+                )
+                .with_expected("the constant's type, written after its name")
+                .with_found(found),
+            );
+            return Typed::failed();
+        }
+        self.expr(cx, scope, value, Expect::Free)
     }
 
     /// A command with effects (SPEC.md §7.26.3, §7.26.4): its parameters,

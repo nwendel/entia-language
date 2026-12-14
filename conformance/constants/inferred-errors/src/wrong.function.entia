@@ -1,0 +1,3 @@
+function wrong(): String {
+    return Money.count
+}

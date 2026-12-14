@@ -1583,6 +1583,7 @@ impl Parser<'_> {
     /// `function name(params): Type { lets, result }` (SPEC.md §7.17). The
     /// header is one error unit, like an action's: a syntax error in it
     /// wraps it in an `Error` node, which drops the function.
+    /// `constant Type.name := expression`, or with its type written,
     /// `constant Type.name: Type := expression` (SPEC.md §7.42.1).
     fn constant_decl(&mut self) {
         self.start_node(SyntaxKind::ConstantDecl);
@@ -1596,9 +1597,19 @@ impl Parser<'_> {
             "`.` and the name of the constant, as in `Int.zero`",
         );
         self.expect_name(NameClass::Lower);
-        self.expect(TokenKind::Colon, "`:` and the type of the constant");
-        type_ref(self);
-        if self.expect(TokenKind::ColonEquals, "`:=` and the value of the constant") {
+        let typed = self.at(TokenKind::Colon);
+        if typed {
+            self.bump();
+            type_ref(self);
+        }
+        if self.expect(
+            TokenKind::ColonEquals,
+            if typed {
+                "`:=` and the value of the constant"
+            } else {
+                "`:=` and the value of the constant, or `:` and its type"
+            },
+        ) {
             value_expr(self);
         }
         let failed = self.failed();

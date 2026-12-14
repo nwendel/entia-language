@@ -1,0 +1,13 @@
+{
+  "milestone": "N3",
+  "spec": ["7.42.1", "7.17.5"],
+  "description": "A constant without its type written needs a value that says its type: a bare `none` or `[]` is `E0249`, telling to write the type; one deeper in the value is `E0249` as in a `let`. A constant without a type has its value's type where it is used (`Money.count` is an `Int`), and one that uses a broken constant reports nothing more.",
+  "verdict": "rejected",
+  "diagnostics": [
+    { "code": "E0295", "file": "Money.bad.constant.entia", "line": 1, "column": 23 },
+    { "code": "E0249", "file": "Money.empty.constant.entia", "line": 1, "column": 25 },
+    { "code": "E0249", "file": "Money.nested.constant.entia", "line": 1, "column": 27 },
+    { "code": "E0249", "file": "Money.nothing.constant.entia", "line": 1, "column": 27 },
+    { "code": "E0226", "file": "wrong.function.entia", "line": 2, "column": 12 }
+  ]
+}

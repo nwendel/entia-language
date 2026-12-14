@@ -480,7 +480,7 @@ fn references(source: &Source<'_>, declared: &Declared, choices: &Choices) -> Ve
                     type_name(&token, &mut out);
                 }
             }
-            // `constant Int.zero: ...` names the type `Int` (SPEC.md
+            // `constant Int.zero ...` names the type `Int` (SPEC.md
             // §7.42.1).
             SyntaxKind::ConstantDecl => {
                 if let Some(token) = first_token(&node, SyntaxKind::UpperName) {

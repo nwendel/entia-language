@@ -1,5 +1,5 @@
 /// No money.
-constant Money.zero: Money := Money {
+constant Money.zero := Money {
     amount := 0
     currency := "SEK"
 }

@@ -1,0 +1,3 @@
+function total<Item: Addable>(a: Item, b: Item): Item {
+    return a + b
+}

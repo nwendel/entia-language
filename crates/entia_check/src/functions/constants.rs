@@ -1,4 +1,4 @@
-//! Constants (SPEC.md §7.42): `constant Int.zero: Int := 0`, used as
+//! Constants (SPEC.md §7.42): `constant Int.zero := 0`, used as
 //! `Int.zero`. A constant is checked and run as a function without
 //! parameters named `Int.zero`; a use is a call of it. In a function whose
 //! type parameter a shape limits, `Item.zero` is the constant the shape asks
