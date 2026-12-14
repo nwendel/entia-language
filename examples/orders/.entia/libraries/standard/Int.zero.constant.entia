@@ -1,2 +1,2 @@
 /// The number 0: adding it changes nothing.
-constant Int.zero: Int := 0
+constant Int.zero := 0

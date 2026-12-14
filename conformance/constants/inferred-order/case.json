@@ -1,0 +1,9 @@
+{
+  "milestone": "N3",
+  "spec": ["7.42.1", "7.42.5"],
+  "description": "A constant without its type written gets its type before any constant is checked, also one a shape asks for that a constant reaches only through a generic call: `Money.a` is rejected although its file comes before `Money.zero`'s, which is an `Int`, so `Money` does not fit `Addable`.",
+  "verdict": "rejected",
+  "diagnostics": [
+    { "code": "E0226", "file": "Money.a.constant.entia", "line": 2, "column": 21 }
+  ]
+}

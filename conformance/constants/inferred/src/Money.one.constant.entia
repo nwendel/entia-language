@@ -1,0 +1,4 @@
+constant Money.one := Money {
+    amount := 1
+    currency := "SEK"
+}

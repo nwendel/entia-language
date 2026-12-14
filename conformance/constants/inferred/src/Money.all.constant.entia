@@ -1,0 +1,2 @@
+/// Uses constants whose files come after its own.
+constant Money.all := [Money.zero, Money.one]

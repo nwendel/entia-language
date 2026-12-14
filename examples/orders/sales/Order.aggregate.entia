@@ -3,11 +3,11 @@ aggregate Order {
     note: Option<String>
     tags: List<String>
     lines: List<OrderLine>
-
     lifecycle: OrderLifecycle
     fulfillment: OrderFulfillment
 
     invariants {
-        shippedMeansLinesDone: fulfillment is Shipped implies lines |> all(lambda line => line.status is Shipped or Cancelled)
+        shippedMeansLinesDone: fulfillment is Shipped implies lines |> all(lambda line =>
+            line.status is Shipped or Cancelled)
     }
 }

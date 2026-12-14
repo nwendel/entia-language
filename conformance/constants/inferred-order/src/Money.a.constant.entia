@@ -1,0 +1,6 @@
+/// Its file comes before `Money.zero`'s, which `Addable` asks for.
+constant Money.a := total(Money {
+    cents := 5
+}, Money {
+    cents := 2
+})

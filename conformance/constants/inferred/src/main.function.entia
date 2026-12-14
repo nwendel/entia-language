@@ -1,0 +1,8 @@
+function main(): Int {
+    let one := Money.one
+    let half: Decimal := Money.half
+    if one.amount = 1 and half + Money.small < 3 and Money.name = "money" {
+        return count(Money.all)
+    }
+    return 0
+}

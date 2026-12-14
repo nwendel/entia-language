@@ -254,6 +254,14 @@ Earlier mechanics picks (X13, shown to Niklas, no objection):
   the first one outside any brackets whose items make the line too wide; a
   line too wide because of a long expression stays as it is (expressions
   are not broken).
+- **A long lambda breaks after its `=>`** (Niklas, 2026-12-14, "do what
+  you think"; SPEC §8.2). A too-wide line that ends with a call whose last
+  argument is a lambda keeps `... |> all(lambda question =>` on one line;
+  the body goes one level deeper, closing `)` at its end, so nested
+  lambdas step in one level each. Breaking before `=>` was weighed (he
+  noted Microsoft often breaks before operators); C# keeps `=>` at the
+  line end, so after it is. A chain of two or more `|>` is still cut by
+  step first.
 - Grouping related fields is done with a `value` (`shipping: ShippingInfo,`),
   not with a layout or `group` construct; the formatter keeps its fixed
   order (fields, states, invariants). Decided by Niklas 2026-12-03.
@@ -2398,7 +2406,7 @@ zero(): Item` wrong: "looks more like a constant".
 
 - **Constants belong to a type, always** (Niklas picked "only on a
   type" over free-standing constants and over both):
-  `constant Int.zero: Int := 0`, `constant Order.maxLines: Int := 50`.
+  `constant Int.zero := 0`, `constant Order.maxLines := 50`.
   Used as `Int.zero`. File `Int.zero.constant.entia`.
 - **Values are expressions, but only constant ones, proved at build**
   (Niklas: "Constants should support expressions but only constant
@@ -2417,6 +2425,16 @@ zero(): Item` wrong: "looks more like a constant".
   constants first, runs each in Wasmtime, replaces its body with the
   literal, and proves the rest. Not magic for particular names: `Int.zero`,
   `Decimal.zero` and `Addable` are plain Entia files of `standard`.
+- **The type is optional, like `let`** (Niklas, 2026-12-14, picked "Type
+  optional, like let" after writing `constant Questionnaire.audit:
+  Questionnaire := Questionnaire { ... }` and finding `Questionnaire`
+  repeated). `constant Type.name := value`; `: Type` only where the value
+  cannot tell it (`none`, `[]`, a number meant as `Decimal`, viewing a
+  refinement as its base). The owning type before the dot stays. He asked
+  whether constants should just be `let`; decided to keep the `constant`
+  word separate. Mechanics (mine): a constant without a type is checked
+  as a `let` without one, after the constants it uses; a bare `none`/`[]`
+  is `E0249` telling to write the type.
 
 ## Permissions and identity
 

@@ -2,6 +2,5 @@ aggregate Order {
     identity number: String
     quantity: Int
     tags: List<String>
-
     status: OrderStatus
 }

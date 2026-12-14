@@ -1,1 +1,1 @@
-constant Money.prices: List<Int> := [5, 10, 20]
+constant Money.prices := [5, 10, 20]

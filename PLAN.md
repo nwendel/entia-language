@@ -1081,7 +1081,7 @@ uniqueness, then shared state together with effect implementations.
 - [x] N1 Constants (SPEC §7.42, thread "Design and build constants";
       Niklas 2026-12-12: only on a type, values are constant expressions
       proved and worked out at build, "like comp time ... but without
-      the keyword"): `constant Int.zero: Int := 0` in
+      the keyword"): `constant Int.zero := 0` in
       `Int.zero.constant.entia`, used as `Int.zero`, imported as
       `constant Int.zero`; shapes ask for `constant Item.zero: Item`;
       `standard` has `Int.zero`, `Decimal.zero` and the shape `Addable`.
@@ -1091,6 +1091,14 @@ uniqueness, then shared state together with effect implementations.
       puts the value in the body is tested (conformance, both
       executors run the folded form), not proved in Lean; private
       constants; constants of `List<Int>`.
+- [x] N3 A constant's type is optional, like `let` (SPEC §7.42.1,
+      Niklas 2026-12-14, "Type optional, like let"): `constant
+      Questionnaire.audit := Questionnaire { ... }`; `: Type` only where
+      the value cannot tell it (`none`, `[]`, `0` meant as a `Decimal`).
+      The checker types a constant without its type as a `let` without
+      one, after the constants it uses. Nothing new in the run form, so
+      no new Lean obligation: the typed run form is what Types.lean
+      covers.
 - [ ] Uniqueness (`unique`, dropped from A1 2026-12-11): needs its own
       design discussion first.
 - [ ] Shared state (e.g. an effect's own data such as an id counter) and
