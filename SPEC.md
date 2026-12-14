@@ -5711,7 +5711,9 @@ a run, or the solver gave no answer, that the proofs found none), so that if no 
 be like the example, one more invariant should say why. `calls` is then
 absent. When the solver shows that a run gets there but none of up to
 fourteen calls does (§7.47.4), the message says so: a longer run gets
-there. When it shows that no run of any length gets there, the
+there; when that search was not complete (a call left out, a model that
+is not a run, no answer), it says instead that the proofs found none of
+up to fourteen calls to show. When it shows that no run of any length gets there, the
 invariant holds of every aggregate the program makes and is only not
 proved one action at a time: `E0311`, saying that no run gets there and
 that one more invariant should say why. The words "no run" are never
@@ -5732,7 +5734,8 @@ one of three:
 - *Some run gets there.* The search of §7.47.1 goes on with runs of up
   to fourteen calls (a constructor and up to twelve actions before the
   action), shortest first, and the first it finds is shown as there;
-  when none of those gets there, the message says that a longer run does
+  when none is shown, the message says that a longer run gets there, or,
+  when that search was not complete, that the proofs found none to show
   (§7.47.3).
 - *No run gets there.* The solver gives a set that holds every aggregate
   a run makes and none like the example. Its parts that Entia can write

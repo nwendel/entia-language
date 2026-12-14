@@ -456,8 +456,10 @@ pub(super) enum Aim<'r> {
 pub(super) enum Search {
     Run(Run),
     /// Some run gets there (SPEC.md §7.47.4), but none of up to `LONG + 2`
-    /// calls does.
-    Longer,
+    /// calls was shown. `complete`: none of those gets there.
+    Longer {
+        complete: bool,
+    },
     /// No run was shown. `complete`: there is none of up to `MIDDLE + 2`
     /// calls that keeps the invariants until its last call. `never`: there
     /// is none of any length; `lemmas` are what rules the example out, as
@@ -517,9 +519,11 @@ pub(super) fn search(
     }
     // Is there a longer one? (SPEC.md §7.47.4)
     match any::any_length(program, aggregate, target, goal) {
-        any::Any::Reached => match deepen(program, aggregate, target, aim, MIDDLE + 1, LONG).0 {
-            Some(run) => Search::Run(run),
-            None => Search::Longer,
+        any::Any::Reached => match deepen(program, aggregate, target, aim, MIDDLE + 1, LONG) {
+            (Some(run), _) => Search::Run(run),
+            (None, longer) => Search::Longer {
+                complete: complete && longer,
+            },
         },
         any::Any::Unreached { lemmas } => Search::None {
             complete: true,
@@ -812,6 +816,12 @@ fn run_script<'p>(
             };
             let after = read.after.fields[list].clone();
             let term = match unit.by_position(&after) {
+                // An empty list: no entity of it breaks anything.
+                None if matches!(&after, Sym::List(items) if items.is_empty()) => {
+                    "true".to_string()
+                }
+                // Its items are not known: the run is not read exactly.
+                None => "#unknown".to_string(),
                 Some(of) => {
                     let position = unit.constant("position", "Int", None);
                     let count = Unit::count(&after);
@@ -819,7 +829,6 @@ fn run_script<'p>(
                     let item = unit.item_at(of, &element, &position);
                     unit.entity_rule_on(rules, rule, &item)
                 }
-                None => "true".to_string(),
             };
             (term, name)
         }
@@ -1786,6 +1795,13 @@ pub(super) fn helper(
             }
         }
     }
+    // `a = b` reads better than `a >= b`: where both are kept, the one
+    // with `=` says all the other does, so only it is offered.
+    for k in 0..cands.len() {
+        if active[k] && (0..cands.len()).any(|j| active[j] && cands[k].equal_twin(&cands[j])) {
+            active[k] = false;
+        }
+    }
     // The action with them, and which it needs: the simple forms alone
     // first, so that what the solver found is named only when they do not
     // do.
@@ -1797,13 +1813,6 @@ pub(super) fn helper(
     let mut needed = needed_helpers(program, aggregate, target, goal, &forms, &cands, &simple)
         .or_else(|| needed_helpers(program, aggregate, target, goal, &forms, &cands, &active))?;
     needed.sort_unstable();
-    // `a = b` reads better than `a >= b` where both are kept.
-    for k in needed.iter_mut() {
-        if let Some(twin) = (0..cands.len()).find(|&j| active[j] && cands[*k].equal_twin(&cands[j]))
-        {
-            *k = twin;
-        }
-    }
     let mut texts: Vec<String> = Vec::new();
     for k in needed {
         let text = cands[k].text(aggregate, &forms);

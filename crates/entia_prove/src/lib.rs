@@ -3200,18 +3200,23 @@ fn prove_step(program: &Program, owner: &Owner<'_>, step: &ProofStep, out: &mut 
                 let mut never = false;
                 let complete = match reach::search(program, aggregate, step, goal) {
                     reach::Search::Run(run) => Some(run),
-                    reach::Search::Longer => {
-                        let mut diagnostic = Diagnostic::new(
-                            Code::RuleBroken,
-                            &step.path,
-                            step.site,
-                            format!(
+                    reach::Search::Longer { complete } => {
+                        let message = match complete {
+                            true => format!(
                                 "{what} does not hold after {of}{ahead}; a run that keeps the \
                                  invariants until its last call gets there, but it is longer than \
                                  {} calls",
                                 reach::LONG + 2
                             ),
-                        );
+                            false => format!(
+                                "{what} does not hold after {of}{ahead}; a run that keeps the \
+                                 invariants until its last call gets there, but the proofs found \
+                                 none of up to {} calls to show",
+                                reach::LONG + 2
+                            ),
+                        };
+                        let mut diagnostic =
+                            Diagnostic::new(Code::RuleBroken, &step.path, step.site, message);
                         if !example.is_empty() {
                             diagnostic = diagnostic.with_found(example);
                         }
