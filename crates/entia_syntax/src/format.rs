@@ -250,6 +250,10 @@ struct Tok {
     /// The `(` of a parameter or argument list: one item per line when the
     /// line is too wide (SPEC.md §8.2).
     list: bool,
+    /// A `(` that does not group an expression: no space before it after a
+    /// name. A grouping `(` after a name follows a marker word used as a
+    /// keyword (`if (a) = b`, `a else (b)`) and keeps its space.
+    call: bool,
 }
 
 impl Tok {
@@ -264,6 +268,7 @@ impl Tok {
             operator: false,
             negation: false,
             list: false,
+            call: false,
         }
     }
 }
@@ -330,6 +335,8 @@ fn tok(token: &SyntaxToken) -> Tok {
                         | SyntaxKind::Call
                 )
             ),
+        call: token.kind() == SyntaxKind::LeftParen
+            && !matches!(parent, Some(SyntaxKind::ParenExpr | SyntaxKind::GroupExpr)),
     }
 }
 
@@ -364,7 +371,7 @@ fn join(tokens: &[Tok]) -> String {
             Some(_) if after_operator || token.operator => true,
             Some(LeftParen | LeftAngle | LeftBracket | Dot) => false,
             Some(LeftBrace) if kind == RightBrace => false,
-            Some(LowerName | UpperName) if kind == LeftParen => false,
+            Some(LowerName | UpperName) if kind == LeftParen && token.call => false,
             // `operator "+"(a: Money, b: Money)` (SPEC.md §7.20.2).
             Some(SyntaxKind::String) if kind == LeftParen => false,
             // `function pick<Item: Type>(...)` (SPEC.md §7.22.1).
@@ -1840,6 +1847,21 @@ function f(orders: List<Order>): Bool {
         let middle = "function f(lines: List<Line>): Int {\n    return fold(lines, lambda total, line => total + line.price * line.quantity * line.someFactor, initialTotalAmount)\n}\n";
         assert!(fmt(middle).contains("(\n        lines,\n"));
         assert_eq!(fmt(&fmt(middle)), fmt(middle));
+    }
+
+    #[test]
+    fn if_keeps_its_space_before_a_paren() {
+        let text = "function f(xs: List<Int>, p: Int): Bool {\n    if (xs |> at(p)) = 3 {\n        return true\n    } else if (p) = 2 {\n        return true\n    }\n    return false\n}\n";
+        assert_eq!(fmt(text), text);
+        // So does every other marker word used as a keyword before `(`.
+        let words = "function g(a: Option<Int>, n: Int): Int {\n    for each i in (n - n) to (n) {\n        return i\n    }\n    return a else (n + 1)\n}\n";
+        assert_eq!(fmt(words), words);
+        assert_eq!(
+            fmt(
+                "function g(a: Option<Int>, n: Int): Int {\n    for each i in(n - n) to(n) {\n        return i\n    }\n    return a else(n + 1)\n}\n"
+            ),
+            words
+        );
     }
 
     #[test]

@@ -6125,8 +6125,10 @@ errors.
 - Spacing inside a line: one space between tokens, except none before `,`
   `:` `)` `<` `>` `.`, none after `(` `<` `.`, none before a `(` that follows
   a name or the quoted operator of a declaration (`Order.confirm(by: User)`,
-  `lines.append(line)`, `operator "+"(a: Money, b: Money)`; `not (a is B)`
-  keeps its space), and none inside `()`; `:=` has a space on both sides
+  `lines.append(line)`, `operator "+"(a: Money, b: Money)`), unless that `(`
+  groups an expression: then the name is a marker word used as a keyword
+  and keeps its space, as `not` does (`not (a is B)`, `if (xs |> at(p)) = 3 {`,
+  `a else (b + 1)`, `1 to (n)`), and none inside `()`; `:=` has a space on both sides
   (`note := note`), and so has every binary operator of
   §7.17.3; a `-` that negates has no space after it; a `[` has no space
   before it except after a `,`, `:=`, an operator or a keyword. The trailing comma of a parameter list, of an
