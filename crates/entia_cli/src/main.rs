@@ -1334,6 +1334,19 @@ fn write_standard(dir: &Path) -> Result<(), String> {
     let new = libraries.join(format!(".standard-new-{}-{n}", std::process::id()));
     let old = libraries.join(format!(".standard-old-{}-{n}", std::process::id()));
     let _ = std::fs::remove_dir_all(&new);
+    // Old copies an earlier run could not remove (on Windows, a file held
+    // open by an editor).
+    if let Ok(entries) = std::fs::read_dir(&libraries) {
+        for entry in entries.filter_map(|e| e.ok()) {
+            if entry
+                .file_name()
+                .to_string_lossy()
+                .starts_with(".standard-old-")
+            {
+                let _ = std::fs::remove_dir_all(entry.path());
+            }
+        }
+    }
     let written = (|| {
         std::fs::create_dir_all(&new)
             .map_err(|e| format!("cannot create {}: {e}", new.display()))?;
