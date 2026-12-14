@@ -1,0 +1,13 @@
+{
+  "milestone": "N2",
+  "spec": [
+    "2.4",
+    "9"
+  ],
+  "description": "`audit` is a name, not a reserved word: a field, a function, its parameter, a constant `Questionnaire.audit` and a `let` may all be called `audit`.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    { "command": "main", "trace": false, "output": { "function": "main", "result": "ok", "value": 11 } }
+  ]
+}

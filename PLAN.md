@@ -959,6 +959,12 @@ yet; one milestone each:
       in nested loops, in supplied state fields of an entity move, `if` on
       data inside `for each`; an entity's own invariant on a field changed
       this way is proved from the field's type only (`E0311`).
+- [x] N2 `audit` is a name (SPEC.md §2.4, §9, 2026-12-14): no longer a
+      reserved word, so the questionnaire app can write
+      `constant Questionnaire.audit`. A member `audit` without `:` (`audit
+      full`, the future audit clause of 5.6) is still `E0900`; the clause
+      makes it a word there when it is built. Cases `names/audit-is-a-name`,
+      `names/audit-field-in-aggregate`.
 
 After E7 (2026-12-12, order Niklas suggested): collections,
 uniqueness, then shared state together with effect implementations.

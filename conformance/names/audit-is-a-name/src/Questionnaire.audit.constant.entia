@@ -1,0 +1,5 @@
+/// The AUDIT questionnaire.
+constant Questionnaire.audit: Questionnaire := Questionnaire {
+    name := "AUDIT"
+    audit := 10
+}

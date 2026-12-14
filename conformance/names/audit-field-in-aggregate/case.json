@@ -1,0 +1,12 @@
+{
+  "milestone": "N2",
+  "spec": [
+    "2.4",
+    "9"
+  ],
+  "description": "In an aggregate, `audit: Int` is a field; `audit full`, the future audit clause, is still E0900.",
+  "verdict": "rejected",
+  "diagnostics": [
+    { "code": "E0900", "file": "Survey.aggregate.entia", "line": 4, "column": 5 }
+  ]
+}

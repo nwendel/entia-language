@@ -164,7 +164,14 @@ fn is_declaration_keyword(kind: TokenKind) -> bool {
 
 fn is_unsupported_member(kind: TokenKind) -> bool {
     use Keyword::*;
-    matches!(kind, TokenKind::Keyword(In | Rule | Scope | Audit))
+    matches!(kind, TokenKind::Keyword(In | Rule | Scope))
+}
+
+/// The future audit clause (`audit full`, SPEC.md §9): `audit` is not
+/// reserved (§2.4), so it is a clause only as a member that is not a field,
+/// a name and then no `:`.
+fn at_audit_clause(p: &Parser<'_>) -> bool {
+    p.at_marker("audit") && p.nth_kind(1) != Some(TokenKind::Colon)
 }
 
 fn keyword_text(kind: TokenKind, text: &str) -> String {
@@ -1750,6 +1757,7 @@ fn at_fill(p: &Parser<'_>) -> bool {
 /// point to `entity` (`E0239`, SPEC.md §7.14.1).
 fn value_member(p: &mut Parser<'_>) -> SyntaxKind {
     match p.peek_kind() {
+        _ if at_audit_clause(p) => unsupported_member(p),
         _ if at_state_dim(p) => state_dim(p),
         Some(TokenKind::Keyword(Keyword::Invariants)) => invariants(p, value_rule),
         Some(k) if is_name(k) => field(p),
@@ -1764,6 +1772,7 @@ fn value_member(p: &mut Parser<'_>) -> SyntaxKind {
 /// A shape's members: fields (SPEC.md §7.18.1) and operators (§7.23.1).
 fn shape_member(p: &mut Parser<'_>) -> SyntaxKind {
     match p.peek_kind() {
+        _ if at_audit_clause(p) => unsupported_member(p),
         _ if at_state_dim(p) => state_dim(p),
         Some(TokenKind::LowerName)
             if p.at_marker("operator") && p.nth_kind(1) == Some(TokenKind::String) =>
@@ -1867,6 +1876,7 @@ fn tag_rule(p: &mut Parser<'_>) -> SyntaxKind {
 /// (SPEC.md §7.14.1) and invariants (SPEC.md §7.14.8).
 fn entity_member(p: &mut Parser<'_>) -> SyntaxKind {
     match p.peek_kind() {
+        _ if at_audit_clause(p) => unsupported_member(p),
         _ if at_state_dim(p) => state_dim(p),
         Some(TokenKind::Keyword(Keyword::Invariants)) => invariants(p, tag_rule),
         Some(k) if is_name(k) => field(p),
@@ -1885,6 +1895,7 @@ fn at_state_dim(p: &Parser<'_>) -> bool {
 
 fn aggregate_member(p: &mut Parser<'_>) -> SyntaxKind {
     match p.peek_kind() {
+        _ if at_audit_clause(p) => unsupported_member(p),
         _ if at_state_dim(p) => state_dim(p),
         Some(TokenKind::LowerName) => field(p),
         _ if at_field(p) => field(p),
