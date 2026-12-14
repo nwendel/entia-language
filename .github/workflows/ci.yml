@@ -9,8 +9,11 @@ name: ci
 # jobs each build the Rust workspace; the test and conformance runners run a
 # few cases at a time, one per processor.
 
+# Runs on pull requests and on pushes to main only, so a pull request's branch
+# is not built twice (once for the push and once for the pull request).
 on:
   push:
+    branches: [main]
   pull_request:
 
 concurrency:
