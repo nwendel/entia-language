@@ -950,6 +950,12 @@ struct EntityBuild<'a> {
     tags: usize,
     /// Whether a member changes the entity.
     changed: bool,
+    /// The first parameter that is a field of the entity before the step.
+    fields: usize,
+    /// The parameter that is the entity before the step as a whole.
+    whole: usize,
+    /// The values of the loop the members are in, by let slot.
+    vals: HashMap<usize, Expr>,
 }
 
 impl EntityBuild<'_> {
@@ -963,6 +969,33 @@ impl EntityBuild<'_> {
 
     fn tag_slot(&self, dim: usize) -> usize {
         self.build.ok + 1 + self.shape().decl.fields.len() + dim
+    }
+
+    /// The value `value` of a loop (parameter 0 the entity, the step's
+    /// parameters after it) read on the entity of the step before the
+    /// step: the entity `whole` with every field the field's parameter
+    /// (`Entia.Verify.ECtx.eachValue`).
+    fn on_entity(&self, field: usize, value: &Expr) -> Expr {
+        let shape = self.shape();
+        let name = shape.decl.name.clone();
+        let entity = Expr::EntityWith {
+            of: Box::new(Expr::Param(self.whole)),
+            entity: name.clone(),
+            fields: (0..shape.decl.fields.len())
+                .map(|k| (k, Expr::Param(self.fields + k)))
+                .collect(),
+        };
+        Expr::ListAt {
+            element: shape.decl.fields[field].ty.clone(),
+            of: Box::new(Expr::ListMap {
+                of: Box::new(Expr::List {
+                    element: Ty::EntityRef(name),
+                    items: vec![entity],
+                }),
+                item: Box::new(value.clone()),
+            }),
+            position: Box::new(Expr::Int(1)),
+        }
     }
 
     fn unknown_field(&mut self, field: usize) -> FnStmt {
@@ -1061,8 +1094,16 @@ impl EntityBuild<'_> {
             Stmt::At { list, change, .. } if !here && *list == self.path[depth] => {
                 self.member(change, depth + 1, Reach::Key)
             }
-            Stmt::ForEach { list, body, .. } if !here && *list == self.path[depth] => {
-                self.block(body, depth + 1, Reach::Each)
+            Stmt::ForEach { list, body, values } if !here && *list == self.path[depth] => {
+                // The values a loop of the aggregate works out, each read
+                // on the entity before the step (SPEC.md §7.12.13).
+                if depth > 0 {
+                    return self.block(body, depth + 1, Reach::Each);
+                }
+                self.vals = values.iter().map(|v| (v.slot, v.value.clone())).collect();
+                let out = self.block(body, depth + 1, Reach::Each);
+                self.vals.clear();
+                out
             }
             Stmt::Move {
                 dim,
@@ -1103,14 +1144,20 @@ impl EntityBuild<'_> {
                 }
             }
             Stmt::Set { field, value } if here && depth > 0 => {
-                // A value worked out for each entity of a loop is not
-                // followed here: the field keeps its type only (SPEC.md
+                // A value worked out for each entity of a loop is its
+                // expression on the entity before the step (SPEC.md
                 // §7.12.13).
                 let value = match value {
                     Val::Param(p) => Some(Expr::Param(1 + p)),
                     Val::Let(slot) => Some(Expr::Let(*slot)),
                     Val::Some(p) => Some(Expr::Some(Box::new(Expr::Param(1 + p)))),
-                    Val::Appended(_) | Val::Removed(_) | Val::Each(_) => None,
+                    // Only for an entity of a top-level list, as the Lean
+                    // step (`ECtx.eachSet`).
+                    Val::Each(slot) if self.path.len() == 1 => {
+                        self.vals.get(slot).map(|e| self.on_entity(*field, e))
+                    }
+                    Val::Each(_) => None,
+                    Val::Appended(_) | Val::Removed(_) => None,
                 };
                 match value {
                     Some(value) => {
@@ -1299,6 +1346,15 @@ fn entity_action_step(
         refined.push(Ty::Int);
         shown.push(format!("{name}.{}", dim.name));
     }
+    // The entity before the step as a whole, its states those of the
+    // parameters above (SPEC.md §7.12.13): what a loop's value reads.
+    let whole = params.len();
+    params.push(Field {
+        name: format!("#{name} before"),
+        ty: Ty::EntityRef(shape.decl.name.clone()),
+    });
+    refined.push(Ty::EntityRef(shape.decl.name.clone()));
+    shown.push(String::new());
     let ok = lets.len();
     let mut build = EntityBuild {
         build: Build {
@@ -1317,6 +1373,9 @@ fn entity_action_step(
         entity,
         tags: entity_tags,
         changed: false,
+        fields,
+        whole,
+        vals: HashMap::new(),
     };
     let before_tag = |d: usize| Expr::Param(tags + d);
     let entity_tag = |d: usize| Expr::Param(entity_tags + d);
@@ -1338,6 +1397,17 @@ fn entity_action_step(
     }
     for (d, dim) in shape.decl.dims.iter().enumerate() {
         requires.push(range(entity_tag(d), dim.states.len()));
+    }
+    for d in 0..shape.decl.dims.len() {
+        requires.push(Expr::Equal {
+            ty: Ty::Int,
+            left: Box::new(Expr::EntityState {
+                of: Box::new(Expr::Param(whole)),
+                entity: shape.decl.name.clone(),
+                dim: d,
+            }),
+            right: Box::new(entity_tag(d)),
+        });
     }
     for (k, test) in action.tests.iter().enumerate() {
         if let Some(test) = test_expr(test, &before_tag) {

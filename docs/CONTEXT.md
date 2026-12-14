@@ -910,7 +910,8 @@ out for every entity before any change, in list order; `raisePrices` is
 proved with no hint. Claude's mechanics: run form `ForEach.values` + `Set
 (field, Each slot)`; proof steps state each slot as a `ListMap` of the
 list before the step; an entity's own invariant on such a field is proved
-from the field's type only for now (`E0311`). Next: V4, or those entity
+from the value's expression on the entity before the step (entity step
+gets the entity as a whole as a parameter; review fix 2026-12-14). Next: V4, or those entity
 changes. **V4 built 2026-12-13** (SPEC §7.47; Niklas: "do v4"): nothing
 new is written. When the proof of an action has an example, the prover
 first looks for a real run to it (a constructor and up to three actions

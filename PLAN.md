@@ -969,8 +969,10 @@ yet; one milestone each:
       the field), run by WASM and the Lean executor, `action_sound` and
       `entity_sound` keep holding (0 sorry). Left (`E0900`): expressions
       in nested loops, in supplied state fields of an entity move, `if` on
-      data inside `for each`; an entity's own invariant on a field changed
-      this way is proved from the field's type only (`E0311`).
+      data inside `for each`. An entity's own invariant on a field changed
+      this way is proved from the value's expression on the entity before
+      the step (review fix, entities of top-level lists; deeper ones read
+      the field's type only).
 - [x] N2 `audit` is a name (SPEC.md §2.4, §9, 2026-12-14): no longer a
       reserved word, so the questionnaire app can write
       `constant Questionnaire.audit`. A member `audit` without `:` (`audit

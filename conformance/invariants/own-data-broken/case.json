@@ -4,7 +4,7 @@
     "7.12.13",
     "12.3"
   ],
-  "description": "A change of an entity's field worked out from its own data is proved against the aggregate's invariants (E0310 with a run): `bump` adds `n` to every line's price but not to `total`. An entity's own invariant on a field changed this way is proved from the field's type only, so `heavier` (weight := weight + n, with n >= 0) cannot yet be proved to keep `weight > 0` (E0311). A refinement of the field is proved under the tests of states on the way to the value: in `grow`, `cell.level - 1` under `cell.status is Low` keeps `Small` (at most 100) and only `cell.level + 1` in the `else` branch is an error (E0310); `fill` (under `where cell.status is Low`) is proved.",
+  "description": "A change of an entity's field worked out from its own data is proved against the aggregate's invariants (E0310 with a run): `bump` adds `n` to every line's price but not to `total`. An entity's own invariant on a field changed this way is proved from the value's expression on the entity before the step: `heavier` (weight := weight + n, with n >= 0) and `scaleWeights` (weight := weight * factor, with factor >= 1) keep `weight > 0`, `lighter` (weight := weight - n) does not (E0310). A refinement of the field is proved under the tests of states on the way to the value: in `grow`, `cell.level - 1` under `cell.status is Low` keeps `Small` (at most 100) and only `cell.level + 1` in the `else` branch is an error (E0310); `fill` (under `where cell.status is Low`) is proved.",
   "verdict": "rejected",
   "diagnostics": [
     {
@@ -23,8 +23,8 @@
       "line": 1
     },
     {
-      "code": "E0311",
-      "file": "Order.heavier.action.entia",
+      "code": "E0310",
+      "file": "Order.lighter.action.entia",
       "line": 1
     }
   ]
