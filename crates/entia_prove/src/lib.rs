@@ -3004,8 +3004,12 @@ fn call_args(text: &str, name: &str, out: &mut Vec<String>) {
 /// What that proves follows from the rules for all texts, as each of these
 /// is one of them. And a model of it is one of the rules for all texts
 /// too, so it is an example: where a named text `x` is trimmed, the rules
-/// hold for `x` by its own instances; every other text is its own trim,
-/// for which both rules hold, and has the length the model gives it, or 0.
+/// hold for `x` by its own instances; a text written in the program keeps
+/// its stated trim and length, which are true of the real text, so the
+/// rules hold for it without instances; every other text is its own trim,
+/// for which both rules hold, and has the length the model gives it, or 0
+/// (`ground_model_extends` in `proofs/Entia/Text/Trim.lean`, with the texts
+/// written in the program among `trimmed` and `measured`).
 fn grounded(script: &str) -> Option<String> {
     let rules = [LENGTH_AT_LEAST_0, TRIM_TWICE, TRIM_SHORTER];
     let lines: Vec<&str> = script.lines().collect();

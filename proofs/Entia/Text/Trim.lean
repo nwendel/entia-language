@@ -112,9 +112,12 @@ theorem trim_eq_or_shorter (s : List Char) :
 length is at least 0, only for the texts a script trims (`trimmed`) or
 measures (`measured`, which holds each trimmed text and its trim), with
 `trim` and `length` as functions of the integers that stand for texts.
-Any model of those instances is one of the facts for every text: the
-named texts keep what the model gives them, every other text is its own
-trim, and its length is 0 unless it is named. -/
+Texts written in the program get no instances: their trim and length
+are stated, and true of the real texts, so they satisfy `h0`-`h2`. The
+theorem is applied with them in `trimmed` and `measured` too. Any model of
+the instances and the stated facts is then one of the facts for every
+text: the named texts and the texts written in the program keep what the
+model gives them, every other text is its own trim, and its length is 0. -/
 theorem ground_model_extends (trimmed measured : List Int) (tr len : Int → Int)
     (hm : ∀ x ∈ trimmed, x ∈ measured ∧ tr x ∈ measured)
     (h0 : ∀ x ∈ measured, 0 ≤ len x)

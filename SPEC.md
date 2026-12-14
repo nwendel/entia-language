@@ -2899,8 +2899,11 @@ The solver is first given these facts, and that every length is at least
 "for every" of its own (a text written in the program needs none: its trim
 and length are stated). What that proves follows from the facts for every
 text, and Lean re-checks that proof (§7.48). A model of it is an example:
-the named texts keep what the model gives them, and every other text is
-its own trim (`ground_model_extends` in `proofs/Entia/Text/Trim.lean`).
+the named texts keep what the model gives them, texts written in the
+program keep their stated trim and length (true of the real texts, so the
+facts hold for them), and every other text is its own trim, of length 0
+(`ground_model_extends` in `proofs/Entia/Text/Trim.lean`, applied with the
+texts written in the program among the trimmed and measured ones).
 Only when that gives no answer is the solver given the facts
 for every text. So a rule that texts written in the program break, such as
 the same refined key twice in a list of a constant, is reported as broken
