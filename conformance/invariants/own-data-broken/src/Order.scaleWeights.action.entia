@@ -1,0 +1,9 @@
+action Order.scaleWeights(factor: Int) {
+    requires {
+        atLeastOne: factor >= 1
+    }
+
+    for each line in lines {
+        line.weight := line.weight * factor
+    }
+}

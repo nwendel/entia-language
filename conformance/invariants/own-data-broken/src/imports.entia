@@ -6,6 +6,7 @@ import standard {
     operator "<="(Int, Int)
     operator "-"(Int, Int)
     operator "+"(Int, Int)
+    operator "*"(Int, Int)
     operator "="(Item, Item)
 }
 
