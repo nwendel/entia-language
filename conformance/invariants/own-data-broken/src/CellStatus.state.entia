@@ -1,0 +1,10 @@
+state CellStatus {
+    start Low {
+    }
+    High {
+    }
+
+    transitions {
+        Low to High
+    }
+}

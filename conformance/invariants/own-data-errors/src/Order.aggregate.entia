@@ -3,6 +3,8 @@ aggregate Order {
     total: Int
     lines: List<OrderLine>
 
+    phase: Phase
+
     invariants {
         totalMatch: total = lines |> sum(lambda line => line.price)
     }

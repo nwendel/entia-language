@@ -1,0 +1,8 @@
+action Order.maybeRaise(factor: Int) {
+    if factor > 1 {
+        for each line in lines {
+            line.price := line.price * factor
+        }
+        worth := worth * factor
+    }
+}

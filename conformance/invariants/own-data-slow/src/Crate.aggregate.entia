@@ -1,0 +1,9 @@
+aggregate Crate {
+    identity key: String
+    boxes: List<Box>
+
+    invariants {
+        fewHeavy: boxes |> count(lambda box => box.weight > 10) <= 3
+        light: boxes |> sum(lambda box => box.weight) <= 100
+    }
+}

@@ -1,0 +1,6 @@
+entity Cell {
+    identity cellId: String
+    level: Small
+
+    status: CellStatus
+}

@@ -1,11 +1,22 @@
 {
   "milestone": "E8",
   "spec": [
-    "7.12.13"
+    "7.12.13",
+    "12.3"
   ],
-  "description": "A change of an entity's field worked out from its own data is proved against the aggregate's invariants (E0310 with a run): `bump` adds `n` to every line's price but not to `total`. An entity's own invariant on a field changed this way is proved from the field's type only, so `heavier` (weight := weight + n, with n >= 0) cannot yet be proved to keep `weight > 0` (E0311).",
+  "description": "A change of an entity's field worked out from its own data is proved against the aggregate's invariants (E0310 with a run): `bump` adds `n` to every line's price but not to `total`. An entity's own invariant on a field changed this way is proved from the field's type only, so `heavier` (weight := weight + n, with n >= 0) cannot yet be proved to keep `weight > 0` (E0311). A refinement of the field is proved under the tests of states on the way to the value: in `grow`, `cell.level - 1` under `cell.status is Low` keeps `Small` (at most 100) and only `cell.level + 1` in the `else` branch is an error (E0310); `fill` (under `where cell.status is Low`) is proved.",
   "verdict": "rejected",
   "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "Bin.grow.action.entia",
+      "line": 6
+    },
+    {
+      "code": "W0301",
+      "file": "CellStatus.state.entia",
+      "line": 4
+    },
     {
       "code": "E0310",
       "file": "Order.bump.action.entia",

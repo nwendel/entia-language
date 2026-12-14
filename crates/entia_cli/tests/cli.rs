@@ -15,8 +15,12 @@ fn entia(args: &[&str]) -> (i32, String) {
 }
 
 /// An empty program with the standard library (SPEC.md §1.5.5).
+/// Each call has its own folder: tests run at the same time, and two of
+/// them may copy the same case.
 fn scratch(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("entia-cli-{name}-{}", std::process::id()));
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let k = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let dir = std::env::temp_dir().join(format!("entia-cli-{name}-{}-{k}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("scratch dir");
     let (code, out) = entia(&["library", "add", "standard", dir.to_str().unwrap()]);

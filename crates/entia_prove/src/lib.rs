@@ -2567,6 +2567,20 @@ enum Answer {
 /// The resource limit of one proof: the same on every machine.
 const BUDGET: u32 = 5_000_000;
 
+/// A backstop in milliseconds for the few procedures of Z3 that do not
+/// stop at `BUDGET` (its nonlinear arithmetic, `nlsat`): a proof that takes
+/// longer is not known (`E0311`). Far above what any proof within `BUDGET`
+/// takes, so a result does not depend on the machine.
+pub(crate) const TIMEOUT_MS: u32 = 20_000;
+
+/// The limits of one check: `BUDGET` and the backstop `TIMEOUT_MS`.
+pub(crate) fn limits() -> z3::Params {
+    let mut params = z3::Params::new();
+    params.set_u32("rlimit", BUDGET);
+    params.set_u32("timeout", TIMEOUT_MS);
+    params
+}
+
 fn solve(script: &str) -> Answer {
     solve_sums(script, &sums::Sums::default())
 }
@@ -2579,8 +2593,7 @@ fn solve(script: &str) -> Answer {
 fn solve_sums(script: &str, sums: &sums::Sums) -> Answer {
     let mut full = script.to_string();
     let solver = z3::Solver::new();
-    let mut params = z3::Params::new();
-    params.set_u32("rlimit", BUDGET);
+    let params = limits();
     if solver.set_params(&params).is_err() || solver.load_smtlib2(full.clone()).is_err() {
         return Answer::Unknown;
     }

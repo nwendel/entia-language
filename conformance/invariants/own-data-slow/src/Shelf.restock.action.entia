@@ -1,0 +1,7 @@
+action Shelf.restock(amount: Int) {
+    for each slot in slots {
+        if slot.status is Open {
+            slot.count := slot.count + amount
+        }
+    }
+}

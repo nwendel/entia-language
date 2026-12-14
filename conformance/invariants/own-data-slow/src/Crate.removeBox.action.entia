@@ -1,0 +1,3 @@
+action Crate.removeBox(box: Identity<Box>) {
+    boxes[box].drop()
+}

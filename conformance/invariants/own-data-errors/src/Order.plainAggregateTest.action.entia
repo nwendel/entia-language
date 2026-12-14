@@ -1,0 +1,11 @@
+action Order.plainAggregateTest(w: Int) {
+    requires {
+        positive: w > 0
+    }
+
+    for each line in lines {
+        if phase is Open {
+            line.weight := w
+        }
+    }
+}

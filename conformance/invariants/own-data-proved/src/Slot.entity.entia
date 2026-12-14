@@ -1,6 +1,7 @@
 entity Slot {
     identity slotId: String
     count: Int
+    spare: Int
 
     status: SlotStatus
 }

@@ -3244,14 +3244,16 @@ impl Gen<'_> {
                 let e = self.entity_index(entity);
                 self.program.entities[e].fields[*field].ty.clone()
             }
-            Expr::EntityState { .. }
-            | Expr::EntityWith { .. }
+            // A loop's value under tests of its entity's states (SPEC.md
+            // §7.12.13).
+            Expr::EntityState { .. } => Ty::Int,
+            Expr::Choose { then, .. } => self.expr_ty(function, then),
+            Expr::EntityWith { .. }
             | Expr::ListFind { .. }
             | Expr::ListUpdate { .. }
             | Expr::EntityMove { .. }
             | Expr::ListRemoveAt { .. }
-            | Expr::ListMap { .. }
-            | Expr::Choose { .. } => unreachable!("only proof steps have {e:?}"),
+            | Expr::ListMap { .. } => unreachable!("only proof steps have {e:?}"),
             Expr::Param(p) => function.params[*p].ty.clone(),
             Expr::Let(k) => function.let_types[*k].clone(),
             Expr::Call {
@@ -3370,14 +3372,47 @@ impl Gen<'_> {
                 self.expr(f, function, lets, of);
                 f.op(get(shape.ty, shape.field_slot(*field)));
             }
-            Expr::EntityState { .. }
-            | Expr::EntityWith { .. }
+            // The index of the state of the dimension, as an `Int`: the sum
+            // of `k` times whether it is in state `k` (SPEC.md §7.12.13).
+            Expr::EntityState { of, entity, dim } => {
+                let shape = self.entities[self.entity_index(entity)].clone();
+                let base = shape.dim_base[*dim];
+                let state = f.local(rf(base));
+                self.expr(f, function, lets, of);
+                f.op(get(shape.ty, shape.dim_slot(*dim)));
+                f.set(state);
+                f.op(I::I64Const(0));
+                for k in 1..shape.dims[*dim].states.len() {
+                    f.get(state);
+                    f.ops([
+                        I::RefTestNonNull(heap(base + 1 + k as u32)),
+                        I::I64ExtendI32U,
+                        I::I64Const(k as i64),
+                        I::I64Mul,
+                        I::I64Add,
+                    ]);
+                }
+            }
+            Expr::Choose {
+                cond,
+                then,
+                otherwise,
+            } => {
+                let ty = self.expr_ty(function, then);
+                let rep = self.rep(&ty);
+                self.expr(f, function, lets, cond);
+                f.op(I::If(BlockType::Result(rep)));
+                self.expr(f, function, lets, then);
+                f.op(I::Else);
+                self.expr(f, function, lets, otherwise);
+                f.op(I::End);
+            }
+            Expr::EntityWith { .. }
             | Expr::ListFind { .. }
             | Expr::ListUpdate { .. }
             | Expr::EntityMove { .. }
             | Expr::ListRemoveAt { .. }
-            | Expr::ListMap { .. }
-            | Expr::Choose { .. } => unreachable!("only proof steps have {e:?}"),
+            | Expr::ListMap { .. } => unreachable!("only proof steps have {e:?}"),
             Expr::Param(p) => f.get(*p as u32),
             Expr::Let(k) => f.get(lets[*k]),
             Expr::Call {

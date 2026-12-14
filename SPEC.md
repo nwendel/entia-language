@@ -1202,15 +1202,20 @@ action Order.raisePrices(factor: Int) {
   the step, like every name of §7.12.11: in `line.price := line.price *
   factor` the right side is the old price.
 - **When it is worked out** (§12.3). A value inside `for each` is worked
-  out for every entity of the list as it is before the step, in list
-  order, at the place of the loop among the action's values, before any
-  change is made. So an `Overflow` in the price of the third line comes
-  before any `NotFound` of the action. A loop inside an `if` that does not
-  run works nothing out.
+  out for every entity of the list as it is before the step that reaches
+  it: that the loop's `where` and the tests of the entity's states in the
+  `if`s around it let through (states are known before the step). This
+  happens in list order, at the place of the loop among the action's
+  values, before any change is made. So an `Overflow` in the price of the
+  third line comes before any `NotFound` of the action, and a line the
+  change does not reach can never make it fail. A loop inside an `if` that
+  does not run works nothing out. A test of the aggregate's own states
+  around such a value is not yet supported (`E0900`, `aggregate test in
+  for each`).
 - **Types and proofs.** The expression has the field's type (`E0226`); a
-  refinement of the field is proved for every entity the loop can be at,
-  which keeps its type's invariants (§7.45), with the rules on data
-  assumed (§7.12.11). An invariant of the aggregate that reads the list
+  refinement of the field is proved for every entity the loop can be at
+  that reaches the value (under its tests of states), which keeps its
+  type's invariants (§7.45), with the rules on data assumed (§7.12.11). An invariant of the aggregate that reads the list
   (`total = lines |> sum(lambda line => line.price * line.quantity)`) is
   proved with the changed entities (§7.45.9, §7.46): `raisePrices` above
   is proved with no hint, since the common factor comes out of the sum.
@@ -1226,8 +1231,11 @@ action Order.raisePrices(factor: Int) {
   `if` on data inside `for each` (`data condition in for each`).
 - **Run form** (§11.3). A loop's values are its `ForEach`'s `values`,
   each a let slot and an expression in which `Param 0` is the entity before
-  the step and `Param k+1` is the action data's parameter `k`. Inside the
-  loop the field is `Set (field, Each slot)`: the value worked out for
+  the step and `Param k+1` is the action data's parameter `k`. A value
+  under tests of states is `Choose (test, value, field)`: the test reads
+  the entity's states with `EntityState (Param 0, dim)`, and an entity the
+  test does not let through gets its field as it is (never read). Inside
+  the loop the field is `Set (field, Each slot)`: the value worked out for
   that entity. A proof step (§7.44) first states each slot as the list of
   the values worked out for the list's entities before the step
   (`ListMap`), then reads the entity's value from it.
@@ -6482,13 +6490,13 @@ Expr     ::= Bool b | Int n | Text s                    -- X1, §7.17; Text: Str
            | Case (choice : ChoiceIndex, case : CaseIndex, of : Expr)  -- C1, §7.29.4: the choice holding `of`
            | CaseOf (of : Expr, case : CaseIndex)       -- C1, §7.29.5: what the choice holds, inside `is Case`
            | EntityField (of : Expr, entity, field : FieldIndex)        -- V2b, §7.45.8: a field of an entity
-           | EntityState (of : Expr, entity, dim)       -- V2b, §7.45.9, steps only: the state the entity is in
+           | EntityState (of : Expr, entity, dim)       -- V2b, §7.45.9, steps and loop values (§7.12.13): the state the entity is in
            | EntityWith (of : Expr, entity, fields : [(FieldIndex, Expr)])   -- steps only; Param 0 inside is the entity before the step
            | EntityMove (of : Expr, entity, dim, target)   -- steps only: into a state without fields
            | ListFind (of : Expr, entity, field : FieldIndex, key : Expr)   -- steps only: position from 1, 0 when none
            | ListUpdate (of : Expr, position : Expr, item : Expr)   -- steps only; Param 0 in item is the old item, the others one further on
            | ListRemoveAt (of : Expr, position : Expr) | ListMap (of : Expr, item : Expr)   -- steps only; Param 0 in item is the item
-           | Choose (cond, then, otherwise : Expr)      -- steps only
+           | Choose (cond, then, otherwise : Expr)      -- steps and loop values (§7.12.13)
 Function ::= (name, params : [Field], result : Ty, requires : [(name, expr : Expr)], letTypes : [Ty], body : [FnStmt], commits : [Name])   -- commits: K1, §7.32.2, only for a command with effects, omitted when empty
 FnStmt   ::= Let (slot : LetIndex, value : Expr)            -- X4, §7.17.2; slots are numbered in the order the lets, vars and loops are written; an assignment is a Let on the var's slot
            | For (slot : LetIndex, from, to : Expr, invariants : [(name, expr : Expr)], body : [FnStmt])   -- X5; invariants omitted when empty, not run
@@ -6635,8 +6643,9 @@ followed in order, and the first thing that fails decides the failure:
    along the way the conditions choose, in the order written, each read on
    `a`; an `if` on data takes its branch by its condition's value. A
    `for each` with values (§7.12.13) works each of them out for every
-   entity of `a`'s list, in list order, where the loop is written. A
-   failure while working one out is the action's failure.
+   entity of `a`'s list that the loop's `where` and the tests of states
+   on the way to the value let through, in list order, where the loop is
+   written. A failure while working one out is the action's failure.
 3. Each member of the expanded body, in order:
    - `d: S to T { ... }`: when `a`'s state of `d` is not in `S`,
      `NotEnabled`. Otherwise `d` becomes `T`, its fields taken from the
