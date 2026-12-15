@@ -1,0 +1,6 @@
+function anyType<Item: Type>(item: Item): Counted<Item> {
+    return Counted {
+        key := item
+        count := 1
+    }
+}

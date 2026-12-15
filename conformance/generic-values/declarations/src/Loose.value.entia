@@ -1,0 +1,8 @@
+value Loose<Item: Type> {
+    first: Item
+    second: Item
+
+    invariants {
+        different: first <> second
+    }
+}

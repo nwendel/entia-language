@@ -1,0 +1,3 @@
+value Taken<Int: Type> {
+    item: Int
+}

@@ -1,0 +1,26 @@
+function main(): Int {
+    let a := Counted {
+        key := "a"
+        count := 2
+    }
+    let b: Counted<String> := tally("b", 3)
+    let numbers := Counted<Int> {
+        key := 7
+        count := 1
+    }
+    let nested := Counted {
+        key := [1, 2]
+        count := 4
+    }
+    let empty: Box<Int> := Box {
+        items := []
+        label := "none"
+    }
+    let more := a with {
+        count := 5
+    }
+    if firstKey(numbers) = 7 and firstKey(b) = "b" and a = tally("a", 2) and more.count = 5 and count(empty.items) = 0 {
+        return extra() + a.count + b.count + numbers.key + count(nested.key) + total([a, b, more])
+    }
+    return 0
+}

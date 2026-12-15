@@ -1,0 +1,4 @@
+value Box<Item: Type> {
+    items: List<Item>
+    label: String
+}

@@ -1,0 +1,3 @@
+function firstKey<Item: Value>(counted: Counted<Item>): Item {
+    return counted.key
+}

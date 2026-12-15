@@ -1,0 +1,18 @@
+function unknown(): Int {
+    let box := Box {
+        first := 1
+        rest := ["a"]
+    }
+    let empty := Counted {
+        count := 2
+    }
+    let wrong := Counted<String> {
+        key := 3
+        count := 1
+    }
+    let open := Box<Int> {
+        first := 1
+        rest := []
+    }
+    return open.first
+}

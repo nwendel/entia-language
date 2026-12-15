@@ -1,0 +1,5 @@
+value Holder {
+    plain: Counted
+    pair: Counted<Int, Int>
+    good: Counted<String>
+}

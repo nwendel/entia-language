@@ -1,0 +1,7 @@
+function grow(): Int {
+    let listed := Listed {
+        item := 1
+        more := []
+    }
+    return listed.item
+}

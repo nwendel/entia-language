@@ -1,0 +1,3 @@
+value Tree {
+    box: Box<Tree>
+}

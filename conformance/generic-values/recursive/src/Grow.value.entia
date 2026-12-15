@@ -1,0 +1,4 @@
+value Grow<Item: Type> {
+    item: Item
+    inner: Option<Grow<List<Item>>>
+}

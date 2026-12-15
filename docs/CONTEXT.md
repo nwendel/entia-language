@@ -1431,9 +1431,14 @@ settled.
 
 - Confirm angle brackets for type parameters.
 - `List` for both values and entities, or a second name.
-- Values with type parameters (`value Pair<Left: Value, Right: Value>`): follows
-  naturally, not asked for yet. A value can hold only values; to pair a
-  value with an entity, hold the entity's `Identity<...>`.
+- Values with type parameters (`value Pair<Left: Value, Right: Value>`):
+  DONE as X19 (2026-12-15, SPEC §7.49), asked for by Niklas as step 1 of
+  `countBy`. A value can hold only values; to pair a value with an entity,
+  hold the entity's `Identity<...>`. Mechanics (Claude's picks): each list
+  of types is its own value `Counted<String>`, made before checking, so
+  nothing below the checker changes; a literal takes its types from its
+  fields or its place, or `Counted<String> { ... }`; limits `Type` and
+  `Value` only for now.
 - The name `Plain`.
 
 **Identity as built (I1, 2026-12-11)** — Niklas: "yes Identity<T :

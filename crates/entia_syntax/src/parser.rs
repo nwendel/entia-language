@@ -1104,6 +1104,16 @@ impl Parser<'_> {
             }
             _ => self.error_unexpected("an UpperName"),
         }
+        // `value Counted<Key: Value>`: the type parameters of a value
+        // (SPEC.md §7.49.1).
+        if kind == SyntaxKind::ValueDecl {
+            self.type_parameters();
+            if self.failed() {
+                while self.peek_kind().is_some_and(|k| k != TokenKind::LeftBrace) {
+                    self.bump();
+                }
+            }
+        }
         // `refines` is a word with this meaning only here, after the name
         // of a value (SPEC.md §7.23).
         if kind == SyntaxKind::ValueDecl && self.at_marker("refines") {
@@ -3360,19 +3370,19 @@ fn primary(p: &mut Parser<'_>) {
         }
         // `Effect.name(args)` (SPEC.md §7.26.4).
         Some(TokenKind::UpperName) if p.nth_kind(1) == Some(TokenKind::Dot) => operation_call(p),
-        // `Identity<OrderLine> { value := code }` (SPEC.md §7.14.9): a
-        // value of a type with one type argument.
-        Some(TokenKind::UpperName)
-            if p.nth_kind(1) == Some(TokenKind::LeftAngle)
-                && p.nth_kind(2) == Some(TokenKind::UpperName)
-                && p.nth_kind(3) == Some(TokenKind::RightAngle)
-                && p.nth_kind(4) == Some(TokenKind::LeftBrace) =>
-        {
+        // `Identity<OrderLine> { value := code }` (SPEC.md §7.14.9),
+        // `Pair<String, List<Int>> { ... }` (§7.49.4): a value of a type
+        // with type arguments.
+        Some(TokenKind::UpperName) if typed_record_ahead(p) => {
             p.start_node(SyntaxKind::RecordExpr);
             p.bump();
             p.start_node(SyntaxKind::TypeArgs);
             p.bump();
             type_ref(p);
+            while p.at(TokenKind::Comma) {
+                p.bump();
+                type_ref(p);
+            }
             p.expect(TokenKind::RightAngle, "`>`");
             p.finish_node();
             p.bump();
@@ -3421,6 +3431,31 @@ fn primary(p: &mut Parser<'_>) {
             p.finish_node();
         }
         _ => p.error_unexpected("an expression"),
+    }
+}
+
+/// Whether `Name<...> {` follows: type arguments of names, `<`, `>` and
+/// `,` only, then `{`.
+fn typed_record_ahead(p: &Parser<'_>) -> bool {
+    if p.nth_kind(1) != Some(TokenKind::LeftAngle) {
+        return false;
+    }
+    let mut depth = 0usize;
+    let mut n = 1;
+    loop {
+        match p.nth_kind(n) {
+            Some(TokenKind::LeftAngle) => depth += 1,
+            Some(TokenKind::RightAngle) => {
+                depth -= 1;
+                if depth == 0 {
+                    return p.nth_kind(n + 1) == Some(TokenKind::LeftBrace);
+                }
+            }
+            Some(TokenKind::UpperName) => {}
+            Some(TokenKind::Comma) if depth > 0 => {}
+            _ => return false,
+        }
+        n += 1;
     }
 }
 

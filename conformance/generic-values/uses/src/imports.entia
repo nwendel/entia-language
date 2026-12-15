@@ -1,0 +1,8 @@
+import standard {
+    value Int
+    value String
+}
+
+import standard.collections {
+    type List
+}

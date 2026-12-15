@@ -1,0 +1,37 @@
+{
+  "milestone": "X19",
+  "spec": [
+    "7.49.3",
+    "7.49.4",
+    "7.49.6"
+  ],
+  "description": "An aggregate holds values made from a value with type parameters in fields and lists; a command writes them without types, an action appends and copies them.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "main",
+      "trace": false,
+      "output": {
+        "command": "main",
+        "result": "ok",
+        "aggregates": [
+          {
+            "aggregate": "Tally",
+            "code": "T-1",
+            "top": {
+              "key": "b",
+              "count": 2
+            },
+            "history": [
+              {
+                "key": 7,
+                "count": 1
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

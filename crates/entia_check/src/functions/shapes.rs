@@ -4,7 +4,7 @@
 //! writes once for every type that fits a shape, and the proof that an
 //! operator of the program agrees with them.
 
-use super::{Cx, Scope, Signature, Typed, flexible, natural, operator_text, stands_for, ty_text};
+use super::{Cx, Scope, Signature, Typed, flexible, natural, operator_text, ty_text};
 use crate::Checker;
 use crate::core::Ty;
 use crate::standard::Template;
@@ -81,7 +81,7 @@ fn is_stand_in(ty: &TypeRef, stand_in: Option<&str>) -> bool {
     stand_in.is_some_and(|s| ty.name.text == s) && ty.args.is_none()
 }
 
-fn mentions(ty: &TypeRef, stand_in: &str) -> bool {
+pub(super) fn mentions(ty: &TypeRef, stand_in: &str) -> bool {
     ty.name.text == stand_in || ty.args.iter().flatten().any(|t| mentions(t, stand_in))
 }
 
@@ -894,7 +894,12 @@ impl<'a> Checker<'a> {
             .type_parameters
             .iter()
             .all(|(n, _)| bound.contains_key(n))
-            .then(|| signature.result.as_ref().map(|r| stands_for(r, &bound)))?
+            .then(|| {
+                signature
+                    .result
+                    .as_ref()
+                    .map(|r| self.stands_for(r, &bound))
+            })?
     }
 
     /// The operators of the program that the standard library also writes

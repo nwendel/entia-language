@@ -338,6 +338,16 @@ pub fn elaborate(files: &[File<'_>]) -> Elaborated {
     // §7.31.6).
     let expanded = crate::combination::expand(files);
     let files = &expanded.files(files)[..];
+    // A value with type parameters is the values made from it (SPEC.md
+    // §7.49.6).
+    let instances = crate::expand(files, crate::standard::load(), false);
+    let files = &instances.files(files)[..];
+    elaborate_expanded(files)
+}
+
+/// `elaborate` of files whose combinations and values made from values
+/// with type parameters are there already.
+pub(crate) fn elaborate_expanded(files: &[File<'_>]) -> Elaborated {
     let declared: Declared<'_> = files
         .iter()
         .filter_map(|f| Some((f.path, f.syntax.decl.as_ref()?)))
@@ -349,8 +359,9 @@ pub fn elaborate(files: &[File<'_>]) -> Elaborated {
             continue;
         };
         let name = decl.name.as_ref().expect("accepted program").text.clone();
-        // A refinement is not part of Core (SPEC.md §7.23.6).
-        if decl.refines.is_some() {
+        // A refinement is not part of Core (SPEC.md §7.23.6), and neither
+        // is a value with type parameters (§7.49.6).
+        if decl.refines.is_some() || !decl.type_parameters.is_empty() {
             continue;
         }
         if !decl.cases.is_empty() {
@@ -458,6 +469,24 @@ pub(crate) fn ty(declared: &Declared<'_>, t: &TypeRef) -> Ty {
         name if library.is_type(name) => {
             let arg = t.args.as_ref().map(|args| ty(declared, &args[0]));
             library.ty(name, arg).expect("arity checked")
+        }
+        // `Counted<String>`: the value made for those types (SPEC.md
+        // §7.49.6).
+        name if t.args.is_some()
+            && declared
+                .get(name)
+                .is_some_and(|(_, d)| !d.type_parameters.is_empty()) =>
+        {
+            ty(
+                declared,
+                &TypeRef {
+                    name: entia_syntax::ast::Name {
+                        text: crate::generics::type_text(t),
+                        span: t.name.span,
+                    },
+                    args: None,
+                },
+            )
         }
         name => match declared.get(name).map(|(_, d)| (d.kind, d)) {
             // Core has no refinements: one is its base (SPEC.md §7.23.6).

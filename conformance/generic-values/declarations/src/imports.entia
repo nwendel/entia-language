@@ -1,0 +1,13 @@
+import standard {
+    value Int
+    value String
+    operator "<>"(Item, Item)
+}
+
+import standard.collections {
+    type List
+}
+
+import standard.entities {
+    shape Entity
+}

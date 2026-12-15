@@ -1,0 +1,3 @@
+value Outer<Item: Type> {
+    inner: Box<Item>
+}
