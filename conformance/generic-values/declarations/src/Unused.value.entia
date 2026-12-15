@@ -1,0 +1,3 @@
+value Unused<Item: Type> {
+    count: Int
+}

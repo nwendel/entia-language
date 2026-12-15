@@ -1,0 +1,3 @@
+value Bare<Item> {
+    item: Item
+}

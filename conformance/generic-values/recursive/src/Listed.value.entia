@@ -1,0 +1,4 @@
+value Listed<Item: Type> {
+    item: Item
+    more: List<Listed<Item>>
+}

@@ -1419,12 +1419,15 @@ pub struct Program {
 pub fn elaborate(files: &[File<'_>]) -> Program {
     let expanded = crate::combination::expand(files);
     let files = &expanded.files(files)[..];
+    // The values made from values with type parameters (SPEC.md §7.49.6).
+    let instances = crate::expand(files, crate::standard::load(), false);
+    let files = &instances.files(files)[..];
     let declared: Declared<'_> = files
         .iter()
         .filter_map(|f| Some((f.path, f.syntax.decl.as_ref()?)))
         .filter_map(|(path, d)| d.name.as_ref().map(|n| (n.text.as_str(), (path, d))))
         .collect();
-    let elaborated = core::elaborate(files);
+    let elaborated = core::elaborate_expanded(files);
     let core = elaborated.program;
     let mut values = core.values;
     values.extend(elaborated.shapes);
@@ -1448,7 +1451,7 @@ pub fn elaborate(files: &[File<'_>]) -> Program {
         entity_rules: Vec::new(),
         entity_uses: Vec::new(),
     };
-    let typed = crate::typed_functions(files);
+    let typed = crate::typed_functions(files, &instances.stand_ins);
     // The constructors and deletions of entities (SPEC.md §7.25).
     let entity_actions = |kind: ActionKind| {
         files

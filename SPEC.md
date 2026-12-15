@@ -35,7 +35,8 @@ functions: `function pick<Item: Type>(...)` (§7.22), **X11** the
 compiler reads its types, operators and functions from `standard`
 (§7.21.4), **X12** shapes that ask for operators and functions, shapes as
 limits of type parameters, `Ordered`, and functions that share a name
-(§7.24), **B1** deployables: what `entia build` produces and where it
+(§7.24), **X19** values with type parameters: `value Counted<Key:
+Value>` (§7.49), **B1** deployables: what `entia build` produces and where it
 starts (§13), **Y1** `ensures`: what a function promises of its result,
 with loops that search and the items of lists read exactly by the proofs
 (§7.43), **V3** sums and counts read exactly by the proofs (§7.46).
@@ -339,7 +340,8 @@ deployable_decl = "deployable" lowerName "{" { lowerName ":=" lowerName NL } "}"
    "intrinsic" "operation" UpperName "." lowerName [ type_parameters ] params
    [ ":" type ] "{" "}". *)
 
-value_decl    = "value" UpperName [ "refines" type { "and" type } ]  (* refines: X10, §7.23; and: §7.31 *)
+value_decl    = "value" UpperName [ type_parameters ]               (* type_parameters: X19, §7.49.1 *)
+                [ "refines" type { "and" type } ]  (* refines: X10, §7.23; and: §7.31 *)
                 "{" { value_member NL } "}" ;
 value_member  = field
               | "invariants" "{" value_rule NL { value_rule NL } "}" ;  (* X3, §7.19.1 *)
@@ -6025,6 +6027,96 @@ about them is needed. The conformance runs check that every proof the
 suite's accepted programs have is re-checked (`scripts/check.sh
 certify`).]**
 
+7.49 **Values with type parameters (decided 2026-12-15, X19).** Niklas,
+2026-12-15, picked three steps toward `countBy`; this is the first. A
+value can take type parameters as a function does (§7.22): each use
+says what they stand for.
+
+```entia
+value Counted<Key: Value> {
+    key: Key
+    count: Int
+}
+```
+
+`Counted<String>` is a value with the fields `key: String` and `count:
+Int`; `List<Counted<String>>` is a list of them, and `Counted<Int>` is
+another value.
+
+7.49.1 **Declaring them.** The type parameters stand between `<` and `>`
+after the name of the value, each as `Name: Limit`, as for a function
+(§7.22.1): the limit is always written (`E0100` without it), and a name
+is declared once and is not the name of a type, a limit or a declaration
+of the program (`E0200`). The limits are `Type` and `Value`. A value holds
+only values, so `Entity` and `Aggregate` are `E0900`, construct
+`type parameter limited to an entity`; a shape is `E0900`, construct
+`type parameter of a value limited by a shape`; any other limit is `E0257`.
+Each type parameter must be in the type of at least one field, so that a
+value of it says what the type parameter stands for: otherwise `E0258`, at
+the name. Only a value with fields has type parameters so far: on a
+refinement, a choice or a combination they are `E0900`, construct `type
+parameters on a refinement, a choice or a combination`, at the first one.
+All of these are reported at the declaration, and a declaration with any
+of them is not checked further.
+
+7.49.2 **Checked for every type.** The fields and rules of the value are
+checked once, with each type parameter known only by its limit, as the
+body of a generic function is (§7.22.3): a field of a type parameter
+limited to `Value` can be compared with `=` and `<>` in a rule, one
+limited to `Type` cannot (`E0226`). What is wrong is reported there,
+once, and nowhere else. The rules are proved where a value of each type
+is made, as for any value (§7.19.1).
+
+7.49.3 **A use.** Wherever a type is written, `Counted<String>` names the
+value for those types; the types may themselves be any type a field can
+have, `List<Int>`, `Option<Money>`, another `Counted<Int>`. `Counted`
+without types, or with another number of them, is `E0209`. A type given
+for a type parameter limited to `Value` must be compared with `=`, so a
+type parameter limited to `Type` of a generic function is `E0226` there.
+The import names the value as declared: `value Counted` (§1.5).
+
+7.49.4 **Making one.** `Counted { key := "a"  count := 1 }` is a
+`Counted<String>`: the field values say what each type parameter stands
+for, as the arguments of a generic function do (§7.22.4), first a value
+whose type is known without help, then a number, a text or a list read as
+on its own. Two field values that give a type parameter two types are
+`E0226`, at the later one; when nothing says what a type parameter stands
+for (`Box { items := [] }`) it is `E0249`, at the name, unless the place
+asks for one value made from it (`let box: Box<Int> := Box { items := [] }`).
+The types may also be written: `Counted<String> { key := "a"  count := 1 }`.
+Then the field values are checked against those types as for any value.
+A value made this way is an ordinary value: its fields are read, it is
+copied with `with { }`, compared with `=` and given to functions as any
+value is.
+
+7.49.5 **In generic functions.** A type in a generic function may name a
+value with the function's own type parameters: `function countOf<Key:
+Value>(items: List<Key>): List<Counted<Key>>`. The body is checked for
+every type with `Counted<Key>` a value whose field `key` is the type
+parameter, and each use with the value for its own types
+(`countOf<String>` returns a `List<Counted<String>>`, §7.22.5).
+
+7.49.6 **What is made.** For each list of types a program uses a value
+with type parameters with, it has one value, named with them
+(`Counted<String>`, `Counted<List<Int>>`), whose fields have those types,
+as if it had been declared with that name in the same file. Those values
+follow the value they are made from in the order of §7.17 (path order),
+in the order first needed; the value with type parameters itself is not a
+value of Core or of the run form. Core, the code generator, the proofs
+and the reference executor see only those values. **[Lean: nothing new
+reaches Core]** A program that makes more than 1000 values this way is
+`E0900`, construct `more than 1000 uses of a generic value`, at the
+first value with type parameters that would make another; a value that
+makes ever bigger types of itself (`value Grow<Item: Type> { inner:
+Option<Grow<List<Item>>> }`) is caught by this.
+
+7.49.7 **Values that contain themselves.** §5.3 holds for values with
+type parameters: one that contains a value made from itself directly,
+whatever the types (`value Wrap<Item: Type> { inner: Wrap<Item> }`), is
+`E0208` at its name; and so is a value that contains itself through a
+value made for it (`value Tree { box: Box<Tree> }` with `value
+Box<Item: Type> { item: Item }`).
+
 ## 8. Formatting
 
 8.1 `entia format [<path>...]` rewrites each `.entia` file (directories are
@@ -6238,7 +6330,10 @@ effects` and `command parameter of type T` (§7.26.4); `command parameters`
 now means parameters of a command without a `uses` block. U2 reserves
 `is none on a var` and `is none on an expression` (§7.27.3). C1 reserves
 `when on a var`, `when on an expression` (§7.29.5) and `choice in an
-aggregate` (§7.29.3).
+aggregate` (§7.29.3). X19 reserves `type parameter of a value limited by
+a shape`, `type parameters on a refinement, a choice or a combination`,
+`value with type parameters of an aggregate or a function` and `more than
+1000 uses of a generic value` (§7.49).
 Names
 declared by reserved concepts are not reported as unknown when used.
 

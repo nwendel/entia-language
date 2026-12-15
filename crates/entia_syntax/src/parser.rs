@@ -1104,6 +1104,16 @@ impl Parser<'_> {
             }
             _ => self.error_unexpected("an UpperName"),
         }
+        // `value Counted<Key: Value>`: the type parameters of a value
+        // (SPEC.md §7.49.1).
+        if kind == SyntaxKind::ValueDecl {
+            self.type_parameters();
+            if self.failed() {
+                while self.peek().is_some() && !self.at(TokenKind::LeftBrace) {
+                    self.bump();
+                }
+            }
+        }
         // `refines` is a word with this meaning only here, after the name
         // of a value (SPEC.md §7.23).
         if kind == SyntaxKind::ValueDecl && self.at_marker("refines") {

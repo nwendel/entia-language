@@ -9,6 +9,7 @@ mod commands;
 pub mod core;
 mod expansion;
 mod functions;
+mod generics;
 pub mod imports;
 pub mod levels;
 pub mod lower;
@@ -79,17 +80,21 @@ fn checker_with<'a>(library: &'static standard::Library) -> Checker<'a> {
         loop_slots: HashSet::new(),
         inserted_slots: HashSet::new(),
         loop_floor: 0,
+        requests: std::cell::RefCell::new(BTreeMap::new()),
+        stand_in_names: HashSet::new(),
         out: Vec::new(),
     }
 }
 
 /// The functions of an accepted program in their typed form
 /// (SPEC.md §11.3), in path order.
-pub(crate) fn typed_functions(files: &[File<'_>]) -> TypedProgram {
-    let expanded = combination::expand(files);
-    let files = &expanded.files(files)[..];
+/// The files have their combinations and the values made from values
+/// with type parameters already (`expand`); `stand_ins` are those made
+/// with a type parameter among their types.
+pub(crate) fn typed_functions(files: &[File<'_>], stand_ins: &[(String, Decl)]) -> TypedProgram {
     let mut checker = checker();
     checker.declare(files);
+    checker.declare_stand_ins(stand_ins);
     // What a command with effects calls (SPEC.md §7.28.2).
     checker.collect_siblings(files);
     let functions = checker.functions(files);
@@ -211,8 +216,11 @@ pub(crate) fn check_functions_with(
     files: &[File<'_>],
     library: &'static standard::Library,
 ) -> (Vec<Diagnostic>, Vec<run::Function>) {
+    let expanded = expand(files, library, false);
+    let files = &expanded.files(files)[..];
     let mut checker = checker_with(library);
     checker.declare(files);
+    checker.declare_stand_ins(&expanded.stand_ins);
     let functions = checker.functions(files);
     (checker.out, functions)
 }
@@ -225,10 +233,14 @@ pub(crate) fn check_standard(
 ) -> (Vec<Diagnostic>, Vec<run::Function>) {
     let expanded = combination::expand(files);
     let files = &expanded.files(files)[..];
+    let instances = expand(files, library, true);
+    let files = &instances.files(files)[..];
     let mut checker = checker_with(library);
     checker.standard = true;
     checker.out.extend(expanded.out.iter().cloned());
+    checker.out.extend(instances.out.iter().cloned());
     checker.declare(files);
+    checker.declare_stand_ins(&instances.stand_ins);
     let functions = checker.functions(files);
     (checker.out, functions)
 }
@@ -261,10 +273,14 @@ pub type Choices = BTreeMap<(String, Span), Vec<(String, String)>>;
 pub fn check_with_choices(files: &[File<'_>]) -> (Vec<Diagnostic>, Choices) {
     let expanded = combination::expand(files);
     let files = &expanded.files(files)[..];
+    let instances = expand(files, standard::load(), false);
+    let files = &instances.files(files)[..];
     let mut checker = checker_with(standard::load());
     checker.out.extend(expanded.out.iter().cloned());
+    checker.out.extend(instances.out.iter().cloned());
     checker.intrinsics(files);
     checker.declare(files);
+    checker.declare_stand_ins(&instances.stand_ins);
     for file in files {
         if let Some(decl) = &file.syntax.decl {
             checker.decl(file.path, decl);
@@ -274,7 +290,7 @@ pub fn check_with_choices(files: &[File<'_>]) -> (Vec<Diagnostic>, Choices) {
     checker.actions(files);
     checker.commands(files);
     checker.functions(files);
-    (checker.out, checker.choices)
+    (deduplicated(checker.out, &instances), checker.choices)
 }
 
 /// `check` with another standard library than the one built in.
@@ -284,10 +300,14 @@ pub(crate) fn check_with(
 ) -> Vec<Diagnostic> {
     let expanded = combination::expand(files);
     let files = &expanded.files(files)[..];
+    let instances = expand(files, library, false);
+    let files = &instances.files(files)[..];
     let mut checker = checker_with(library);
     checker.out.extend(expanded.out.iter().cloned());
+    checker.out.extend(instances.out.iter().cloned());
     checker.intrinsics(files);
     checker.declare(files);
+    checker.declare_stand_ins(&instances.stand_ins);
     for file in files {
         if let Some(decl) = &file.syntax.decl {
             checker.decl(file.path, decl);
@@ -297,7 +317,50 @@ pub(crate) fn check_with(
     checker.actions(files);
     checker.commands(files);
     checker.functions(files);
-    checker.out
+    deduplicated(checker.out, &instances)
+}
+
+/// The values a program makes from its values with type parameters
+/// (SPEC.md §7.49.6): the checker is run until it asks for none that is
+/// not made yet.
+pub(crate) fn expand(
+    files: &[File<'_>],
+    library: &'static standard::Library,
+    standard: bool,
+) -> generics::Expanded {
+    generics::expand(files, |files, stand_ins| {
+        let mut checker = checker_with(library);
+        checker.standard = standard;
+        checker.declare(files);
+        checker.declare_stand_ins(stand_ins);
+        for file in files {
+            if let Some(decl) = &file.syntax.decl {
+                checker.decl(file.path, decl);
+            }
+        }
+        if !standard {
+            checker.actions(files);
+            checker.commands(files);
+        }
+        checker.functions(files);
+        checker.requests.into_inner().into_values().collect()
+    })
+}
+
+/// The diagnostics without repeats: a value made from a value with type
+/// parameters is checked where that value is written (SPEC.md §7.49.6),
+/// so what is wrong with it is reported there once.
+fn deduplicated(diagnostics: Vec<Diagnostic>, instances: &generics::Expanded) -> Vec<Diagnostic> {
+    if !instances.made_any() {
+        return diagnostics;
+    }
+    let mut out: Vec<Diagnostic> = Vec::with_capacity(diagnostics.len());
+    for diagnostic in diagnostics {
+        if !out.contains(&diagnostic) {
+            out.push(diagnostic);
+        }
+    }
+    out
 }
 
 struct Checker<'a> {
@@ -408,6 +471,12 @@ struct Checker<'a> {
     /// The number of lets there were where the body of the innermost loop
     /// around this point began; 0 outside a loop.
     loop_floor: usize,
+    /// The values made from values with type parameters that the checker
+    /// asked for and did not find, by name (SPEC.md §7.49.6).
+    requests: std::cell::RefCell<BTreeMap<String, generics::Request>>,
+    /// The names of the values made with a type parameter among their
+    /// types (SPEC.md §7.49.5).
+    stand_in_names: HashSet<String>,
     out: Vec<Diagnostic>,
 }
 
@@ -701,6 +770,9 @@ impl<'a> Checker<'a> {
                     },
                 );
                 match decl.kind {
+                    // A value with type parameters is not a value of the
+                    // run form; those made from it are (SPEC.md §7.49.6).
+                    DeclKind::Value if !decl.type_parameters.is_empty() => {}
                     DeclKind::Value if decl.refines.is_some() => {
                         self.refinement_order.push(&name.text)
                     }
@@ -712,7 +784,7 @@ impl<'a> Checker<'a> {
             }
             let stem = file_stem(file.path);
             let required = format!("{}.{}", name.text, concept_word(decl.kind));
-            if required != stem {
+            if required != stem && decl.instance_of.is_none() {
                 let mut diagnostic =
                     file_name_mismatch(file.path, name.span, &name.text, stem, &required);
                 // `Money.value.entia` holding `value Mony`: the fix renames
@@ -724,6 +796,21 @@ impl<'a> Checker<'a> {
                 }
                 self.report(diagnostic);
             }
+        }
+    }
+
+    /// The values made from values with type parameters with a type
+    /// parameter among their types (`Counted<Key>`, SPEC.md §7.49.5):
+    /// known while a function or value is checked for every type.
+    fn declare_stand_ins(&mut self, stand_ins: &'a [(String, Decl)]) {
+        for (path, decl) in stand_ins {
+            let name = decl.name.as_ref().expect("a made value has a name");
+            self.stand_in_names.insert(name.text.clone());
+            self.declared.entry(&name.text).or_insert(Declared {
+                kind: DeclKind::Value,
+                path,
+                decl,
+            });
         }
     }
 
@@ -977,7 +1064,21 @@ impl<'a> Checker<'a> {
         }
     }
 
-    fn decl(&mut self, path: &str, decl: &Decl) {
+    fn decl(&mut self, path: &'a str, decl: &'a Decl) {
+        // A value with type parameters is checked once for every type
+        // (SPEC.md §7.49.2); those made from it are checked here.
+        if decl.kind == DeclKind::Value && !decl.type_parameters.is_empty() {
+            if self.value_type_parameters(path, decl, true) {
+                self.enter_value_type_parameters(path, decl);
+                self.decl_members(path, decl);
+                self.leave_value_type_parameters(decl);
+            }
+            return;
+        }
+        self.decl_members(path, decl);
+    }
+
+    fn decl_members(&mut self, path: &str, decl: &Decl) {
         let aggregate = decl.kind == DeclKind::Aggregate;
         self.keys(path, decl);
         if decl.kind == DeclKind::Shape {
@@ -1430,7 +1531,13 @@ impl<'a> Checker<'a> {
             .types()
             .find(|(b, _)| *b == name.text)
             .map(|(_, a)| a)
-            .or_else(|| self.declared.get(name.text.as_str()).map(|_| 0));
+            .or_else(|| {
+                self.declared.get(name.text.as_str()).map(|d| match d.kind {
+                    // `Counted<String>` (SPEC.md §7.49.3).
+                    DeclKind::Value => d.decl.type_parameters.len(),
+                    _ => 0,
+                })
+            });
         match arity {
             None if self.unknown_ok.contains(&name.text) => {}
             // In a use of a generic function: a type parameter, which
@@ -1512,7 +1619,8 @@ impl<'a> Checker<'a> {
                 if given != expected {
                     let message = match expected {
                         0 => format!("`{}` takes no type arguments", name.text),
-                        _ => format!("`{}` takes exactly one type argument", name.text),
+                        1 => format!("`{}` takes exactly one type argument", name.text),
+                        n => format!("`{}` takes exactly {n} type arguments", name.text),
                     };
                     self.report(
                         Diagnostic::new(Code::WrongTypeArity, path, name.span, message)
@@ -1525,6 +1633,47 @@ impl<'a> Checker<'a> {
         for arg in ty.args.iter().flatten() {
             self.type_ref(path, arg);
         }
+        if let Some(generic) = self.generic_value(&name.text)
+            && let Some(args) = &ty.args
+            && args.len() == generic.type_parameters.len()
+        {
+            self.instance_limits(path, generic, args);
+        }
+    }
+
+    /// Each type given to a value with type parameters fits the limit of
+    /// its type parameter (SPEC.md §7.49.3); then the value made for
+    /// them is asked for.
+    fn instance_limits(&mut self, path: &str, generic: &Decl, args: &[TypeRef]) {
+        for (arg, type_parameter) in args.iter().zip(&generic.type_parameters) {
+            let Some(found) = self.resolve(arg) else {
+                return;
+            };
+            if !self.fits_limit(&found, &type_parameter.limit.text) {
+                self.report(
+                    Diagnostic::new(
+                        Code::TypeMismatch,
+                        path,
+                        arg.name.span,
+                        format!(
+                            "`{}` stands for a `Value` in `{}`, and `{}` is not compared with \
+                             `=`",
+                            type_parameter.name.text,
+                            generic.name.as_ref().map_or("", |n| n.text.as_str()),
+                            functions::ty_text(&found)
+                        ),
+                    )
+                    .with_expected("Value")
+                    .with_found(functions::ty_text(&found)),
+                );
+                return;
+            }
+        }
+        let whole = TypeRef {
+            name: generic.name.clone().expect("a declared value has a name"),
+            args: Some(args.to_vec()),
+        };
+        let _ = self.resolve(&whole);
     }
 
     // ---- recursive values (SPEC.md §5.3) --------------------------------
@@ -1547,6 +1696,11 @@ impl<'a> Checker<'a> {
                 (declared.path == f.path && declared.kind == DeclKind::Value).then_some(declared)
             })
             .collect();
+        let generic_values: HashSet<&str> = values
+            .iter()
+            .filter(|v| !v.decl.type_parameters.is_empty())
+            .filter_map(|v| Some(v.decl.name.as_ref()?.text.as_str()))
+            .collect();
         let index: HashMap<&str, usize> = values
             .iter()
             .enumerate()
@@ -1563,17 +1717,35 @@ impl<'a> Checker<'a> {
                     .map(|f| &f.ty)
                     .chain(&v.decl.refines)
                     .chain(&v.decl.sides)
-                    .filter(|t| t.args.is_none())
-                    .filter_map(|t| index.get(t.name.text.as_str()).copied())
+                    .filter_map(|t| match &t.args {
+                        None => index.get(t.name.text.as_str()).copied(),
+                        // A value with type parameters contains what the
+                        // value made from it does (SPEC.md §7.49.7).
+                        Some(_) if generic_values.contains(t.name.text.as_str()) => index
+                            .get(generics::type_text(t).as_str())
+                            .or_else(|| index.get(t.name.text.as_str()))
+                            .copied(),
+                        Some(_) => None,
+                    })
                     .collect()
             })
             .collect();
         for component in strongly_connected(&edges) {
             let cyclic = component.len() > 1 || edges[component[0]].contains(&component[0]);
-            if !cyclic {
+            // Values made from one with type parameters contain each other
+            // as it does, which is reported there.
+            let made = component
+                .iter()
+                .all(|&i| values[i].decl.instance_of.is_some());
+            if !cyclic || made {
                 continue;
             }
-            let first = *component.iter().min().expect("nonempty");
+            // Reported at a value as written, not at one made from it.
+            let first = *component
+                .iter()
+                .filter(|&&i| values[i].decl.instance_of.is_none())
+                .min()
+                .expect("a value as written");
             let value = values[first];
             let name = value
                 .decl

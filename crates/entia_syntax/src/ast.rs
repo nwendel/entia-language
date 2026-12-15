@@ -246,6 +246,12 @@ pub struct Decl {
     /// The checker has given the combination the fields of its sides
     /// (SPEC.md §7.31.2); a declaration as written has none.
     pub expanded: bool,
+    /// The value with type parameters this declaration was made from, for
+    /// the types its name says (`Counted<String>`, SPEC.md §7.49.6); a
+    /// declaration as written has none.
+    pub instance_of: Option<String>,
+    /// The types it was made for, as written in its name.
+    pub instance_args: Vec<TypeRef>,
     /// The `{` of the body of a choice, when it has one (an error,
     /// SPEC.md §7.29.2); `None` for any other declaration.
     pub body: Option<Span>,
@@ -1726,6 +1732,8 @@ impl Lower<'_> {
             sides: Vec::new(),
             sides_refine: false,
             expanded: false,
+            instance_of: None,
+            instance_args: Vec::new(),
             body: tokens(node)
                 .find(|t| t.kind() == SyntaxKind::LeftBrace)
                 .map(|t| self.index.span(t.text_range())),
@@ -1736,7 +1744,13 @@ impl Lower<'_> {
         };
         match self.type_parameters(node) {
             Some(type_parameters) => decl.type_parameters = type_parameters,
-            None => decl.has_broken_members = true,
+            // A type parameter without its limit (`E0100`): the value
+            // keeps its names, with no limit, so that its fields are not
+            // reported as unknown types (SPEC.md §7.49.1).
+            None => {
+                decl.has_broken_members = true;
+                decl.type_parameters = self.type_parameters_without_limits(node);
+            }
         }
         // `refines Base`, or `refines A and B` (SPEC.md §7.23, §7.31).
         let bases: Vec<SyntaxNode> = node
@@ -2085,6 +2099,61 @@ impl Lower<'_> {
             .collect()
     }
 
+    /// What a function or value knows of a type parameter while it is
+    /// checked for every type: a shape named after it, without fields.
+    fn type_parameters_unknown(&self, name: &Name) -> Decl {
+        Decl {
+            kind: DeclKind::Shape,
+            intrinsic: None,
+            name: Some(name.clone()),
+            fields: Vec::new(),
+            dimensions: Vec::new(),
+            invariants: Vec::new(),
+            value_invariants: Vec::new(),
+            data_invariants: Vec::new(),
+            refines: None,
+            cases: Vec::new(),
+            sides: Vec::new(),
+            sides_refine: false,
+            expanded: false,
+            instance_of: None,
+            instance_args: Vec::new(),
+            body: None,
+            signatures: Vec::new(),
+            constants: Vec::new(),
+            type_parameters: Vec::new(),
+            has_broken_members: false,
+        }
+    }
+
+    /// The names of the type parameters, each with an empty limit.
+    fn type_parameters_without_limits(&self, node: &SyntaxNode) -> Vec<TypeParameter> {
+        let Some(list) = node
+            .children()
+            .find(|n| n.kind() == SyntaxKind::TypeParameters)
+        else {
+            return Vec::new();
+        };
+        list.children()
+            .filter(|n| n.kind() == SyntaxKind::TypeParameter)
+            .filter_map(|n| {
+                let name = tokens(&n)
+                    .find(|t| t.kind() == SyntaxKind::UpperName)
+                    .map(|t| self.token_name(&t))?;
+                let mut unknown = self.type_parameters_unknown(&name);
+                unknown.name = Some(name.clone());
+                Some(TypeParameter {
+                    unknown,
+                    limit: Name {
+                        text: String::new(),
+                        span: name.span,
+                    },
+                    name,
+                })
+            })
+            .collect()
+    }
+
     fn type_parameters(&self, node: &SyntaxNode) -> Option<Vec<TypeParameter>> {
         node.children()
             .find(|n| n.kind() == SyntaxKind::TypeParameters)
@@ -2098,26 +2167,7 @@ impl Lower<'_> {
                         let name = names.next()?;
                         let limit = names.next()?;
                         Some(TypeParameter {
-                            unknown: Decl {
-                                kind: DeclKind::Shape,
-                                intrinsic: None,
-                                name: Some(name.clone()),
-                                fields: Vec::new(),
-                                dimensions: Vec::new(),
-                                invariants: Vec::new(),
-                                value_invariants: Vec::new(),
-                                data_invariants: Vec::new(),
-                                refines: None,
-                                cases: Vec::new(),
-                                sides: Vec::new(),
-                                sides_refine: false,
-                                expanded: false,
-                                body: None,
-                                signatures: Vec::new(),
-                                constants: Vec::new(),
-                                type_parameters: Vec::new(),
-                                has_broken_members: false,
-                            },
+                            unknown: self.type_parameters_unknown(&name),
                             name,
                             limit,
                         })

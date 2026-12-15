@@ -1,0 +1,5 @@
+value Limited<Item: Line, Other: Entity, Third: Named> {
+    item: Item
+    other: Other
+    third: Third
+}

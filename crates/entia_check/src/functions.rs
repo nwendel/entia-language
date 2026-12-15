@@ -18,6 +18,7 @@ use std::collections::{HashMap, HashSet};
 mod action_data;
 pub(crate) use action_data::{EACH, each_values};
 mod constants;
+mod generic_values;
 pub(crate) mod rules;
 mod shapes;
 mod stores;
@@ -74,75 +75,112 @@ struct FunctionParameter<'s> {
     given: Option<(Given, Vec<usize>)>,
 }
 
-/// What the type parameters of `pattern` stand for when `found` is given
-/// where `pattern` is asked; a second type for the same type parameter is the
-/// error.
-fn bind(
-    pattern: &Ty,
-    found: &Ty,
-    type_parameters: &[(String, bool)],
-    bound: &mut HashMap<String, Ty>,
-) -> Result<(), (String, Ty)> {
-    match (pattern, found) {
-        (Ty::ValueRef(name), _) if type_parameters.iter().any(|(n, _)| n == name) => {
-            match bound.get(name) {
-                Some(first) if first != found => Err((name.clone(), first.clone())),
-                Some(_) => Ok(()),
-                None => {
-                    bound.insert(name.clone(), found.clone());
-                    Ok(())
+impl<'a> Checker<'a> {
+    /// What the type parameters of `pattern` stand for when `found` is
+    /// given where `pattern` is asked; a second type for the same type
+    /// parameter is the error. A value made from a value with type
+    /// parameters is matched by its types (SPEC.md §7.49.5).
+    fn bind(
+        &self,
+        pattern: &Ty,
+        found: &Ty,
+        type_parameters: &[(String, bool)],
+        bound: &mut HashMap<String, Ty>,
+    ) -> Result<(), (String, Ty)> {
+        match (pattern, found) {
+            (Ty::ValueRef(name), _) if type_parameters.iter().any(|(n, _)| n == name) => {
+                match bound.get(name) {
+                    Some(first) if first != found => Err((name.clone(), first.clone())),
+                    Some(_) => Ok(()),
+                    None => {
+                        bound.insert(name.clone(), found.clone());
+                        Ok(())
+                    }
                 }
             }
-        }
-        (Ty::List(pattern), Ty::List(found)) | (Ty::Option(pattern), Ty::Option(found)) => {
-            bind(pattern, found, type_parameters, bound)
-        }
-        (
-            Ty::Function { params, result },
-            Ty::Function {
-                params: found_params,
-                result: found_result,
-            },
-        ) => {
-            for (pattern, found) in params.iter().zip(found_params) {
-                bind(pattern, found, type_parameters, bound)?;
+            (Ty::ValueRef(pattern), Ty::ValueRef(found)) => {
+                match (self.made_parts(pattern), self.made_parts(found)) {
+                    (Some((generic, patterns)), Some((other, founds)))
+                        if generic == other && patterns.len() == founds.len() =>
+                    {
+                        for (pattern, found) in patterns.iter().zip(&founds) {
+                            self.bind(pattern, found, type_parameters, bound)?;
+                        }
+                        Ok(())
+                    }
+                    _ => Ok(()),
+                }
             }
-            bind(result, found_result, type_parameters, bound)
+            (Ty::List(pattern), Ty::List(found)) | (Ty::Option(pattern), Ty::Option(found)) => {
+                self.bind(pattern, found, type_parameters, bound)
+            }
+            (
+                Ty::Function { params, result },
+                Ty::Function {
+                    params: found_params,
+                    result: found_result,
+                },
+            ) => {
+                for (pattern, found) in params.iter().zip(found_params) {
+                    self.bind(pattern, found, type_parameters, bound)?;
+                }
+                self.bind(result, found_result, type_parameters, bound)
+            }
+            _ => Ok(()),
         }
-        _ => Ok(()),
     }
-}
 
-/// `ty` with what its type parameters stand for.
-fn stands_for(ty: &Ty, bound: &HashMap<String, Ty>) -> Ty {
-    match ty {
-        Ty::ValueRef(name) => bound.get(name).cloned().unwrap_or_else(|| ty.clone()),
-        Ty::List(inner) => Ty::List(Box::new(stands_for(inner, bound))),
-        Ty::Option(inner) => Ty::Option(Box::new(stands_for(inner, bound))),
-        Ty::Function { params, result } => Ty::Function {
-            params: params.iter().map(|p| stands_for(p, bound)).collect(),
-            result: Box::new(stands_for(result, bound)),
-        },
-        _ => ty.clone(),
+    /// `ty` with what its type parameters stand for; a value made with
+    /// them becomes the value made with those types (SPEC.md §7.49.5).
+    fn stands_for(&self, ty: &Ty, bound: &HashMap<String, Ty>) -> Ty {
+        match ty {
+            Ty::ValueRef(name) if bound.contains_key(name) => bound[name].clone(),
+            Ty::ValueRef(name) => match self.made_parts(name) {
+                Some((generic, args)) => {
+                    let types: Vec<Ty> = args.iter().map(|a| self.stands_for(a, bound)).collect();
+                    if types == args {
+                        return ty.clone();
+                    }
+                    self.made_name(&generic, &types)
+                        .map(Ty::ValueRef)
+                        .unwrap_or_else(|| ty.clone())
+                }
+                None => ty.clone(),
+            },
+            Ty::List(inner) => Ty::List(Box::new(self.stands_for(inner, bound))),
+            Ty::Option(inner) => Ty::Option(Box::new(self.stands_for(inner, bound))),
+            Ty::Function { params, result } => Ty::Function {
+                params: params.iter().map(|p| self.stands_for(p, bound)).collect(),
+                result: Box::new(self.stands_for(result, bound)),
+            },
+            _ => ty.clone(),
+        }
     }
-}
 
-/// Whether every type parameter in `pattern` has what it stands for.
-fn all_bound(
-    pattern: &Ty,
-    type_parameters: &[(String, bool)],
-    bound: &HashMap<String, Ty>,
-) -> bool {
-    match pattern {
-        Ty::ValueRef(name) => {
-            !type_parameters.iter().any(|(n, _)| n == name) || bound.contains_key(name)
+    /// Whether every type parameter in `pattern` has what it stands for.
+    fn all_bound(
+        &self,
+        pattern: &Ty,
+        type_parameters: &[(String, bool)],
+        bound: &HashMap<String, Ty>,
+    ) -> bool {
+        match pattern {
+            Ty::ValueRef(name) if type_parameters.iter().any(|(n, _)| n == name) => {
+                bound.contains_key(name)
+            }
+            Ty::ValueRef(name) => self.made_parts(name).is_none_or(|(_, args)| {
+                args.iter()
+                    .all(|a| self.all_bound(a, type_parameters, bound))
+            }),
+            Ty::List(inner) | Ty::Option(inner) => self.all_bound(inner, type_parameters, bound),
+            Ty::Function { params, result } => {
+                params
+                    .iter()
+                    .all(|p| self.all_bound(p, type_parameters, bound))
+                    && self.all_bound(result, type_parameters, bound)
+            }
+            _ => true,
         }
-        Ty::List(inner) | Ty::Option(inner) => all_bound(inner, type_parameters, bound),
-        Ty::Function { params, result } => {
-            params.iter().all(|p| all_bound(p, type_parameters, bound))
-                && all_bound(result, type_parameters, bound)
-        }
-        _ => true,
     }
 }
 
@@ -867,6 +905,11 @@ impl<'a> Checker<'a> {
             },
             name => {
                 let declared = self.declared.get(name)?;
+                // `Counted<String>`: the value made for those types
+                // (SPEC.md §7.49.3).
+                if declared.kind == DeclKind::Value && !declared.decl.type_parameters.is_empty() {
+                    return self.instance_type(t, declared.decl);
+                }
                 if declared.kind == DeclKind::Value && !declared.decl.cases.is_empty() {
                     return plain(Ty::Choice(name.to_string()));
                 }
@@ -1711,6 +1754,17 @@ impl<'a> Checker<'a> {
             if let Some(decl) = &file.syntax.decl
                 && decl.kind == DeclKind::Value
             {
+                // A value with type parameters: its rules are typed for
+                // every type, and proved for those made from it
+                // (SPEC.md §7.49.2).
+                if !decl.type_parameters.is_empty() {
+                    if self.value_type_parameters(file.path, decl, false) {
+                        self.enter_value_type_parameters(file.path, decl);
+                        self.value_invariants(file.path, decl, &cx);
+                        self.leave_value_type_parameters(decl);
+                    }
+                    continue;
+                }
                 self.value_invariants(file.path, decl, &cx);
             }
         }
@@ -2021,7 +2075,10 @@ impl<'a> Checker<'a> {
                 };
                 if let (Some(param), Some(found)) = (param, found) {
                     let mut tried = bound.clone();
-                    if bind(param, &found, &signature.type_parameters, &mut tried).is_ok() {
+                    if self
+                        .bind(param, &found, &signature.type_parameters, &mut tried)
+                        .is_ok()
+                    {
                         bound = tried;
                     }
                 }
@@ -2043,7 +2100,9 @@ impl<'a> Checker<'a> {
                     for ((_, written), pattern) in names.iter().zip(params) {
                         if let Some(found) = written.as_ref().and_then(|t| self.resolve(t)) {
                             let mut with = tried.clone();
-                            if bind(pattern, &found, &signature.type_parameters, &mut with).is_ok()
+                            if self
+                                .bind(pattern, &found, &signature.type_parameters, &mut with)
+                                .is_ok()
                             {
                                 tried = with;
                             }
@@ -2051,7 +2110,7 @@ impl<'a> Checker<'a> {
                     }
                     if !params
                         .iter()
-                        .all(|p| all_bound(p, &signature.type_parameters, &tried))
+                        .all(|p| self.all_bound(p, &signature.type_parameters, &tried))
                     {
                         bound = tried;
                         continue;
@@ -2060,7 +2119,7 @@ impl<'a> Checker<'a> {
                     for ((name, _), pattern) in names.iter().zip(params) {
                         inner
                             .lets
-                            .push((name.text.as_str(), Some(stands_for(pattern, &tried))));
+                            .push((name.text.as_str(), Some(self.stands_for(pattern, &tried))));
                     }
                     self.peek(cx, &inner, body)
                         .or_else(|| self.guess(cx, &inner, body))
@@ -2096,7 +2155,9 @@ impl<'a> Checker<'a> {
                 _ => None,
             };
             if let Some((pattern, found)) = found
-                && bind(&pattern, &found, &signature.type_parameters, &mut tried).is_ok()
+                && self
+                    .bind(&pattern, &found, &signature.type_parameters, &mut tried)
+                    .is_ok()
             {
                 bound = tried;
             }
@@ -2153,7 +2214,7 @@ impl<'a> Checker<'a> {
             };
             let mut again = bound.clone();
             if let Err((type_parameter, first)) =
-                bind(param, &found, &signature.type_parameters, &mut again)
+                self.bind(param, &found, &signature.type_parameters, &mut again)
             {
                 let expected = format!(
                     "`{}`, which `{type_parameter}` stands for in this call of `{}`",
@@ -2279,7 +2340,7 @@ impl<'a> Checker<'a> {
         let mut functions: Vec<Option<(Given, Vec<Expr>)>> = Vec::new();
         let mut typed: Vec<Typed> = Vec::new();
         for (arg, param) in args.iter().zip(&signature.params) {
-            let param = param.as_ref().map(|p| stands_for(p, &bound));
+            let param = param.as_ref().map(|p| self.stands_for(p, &bound));
             match &param {
                 Some(Ty::Function { params, result }) => {
                     // A function calls itself with the functions it was
@@ -2310,7 +2371,10 @@ impl<'a> Checker<'a> {
                 _ => typed.push(self.expr(cx, scope, arg, Self::expect_of(&param))),
             }
         }
-        let result = signature.result.as_ref().map(|r| stands_for(r, &bound));
+        let result = signature
+            .result
+            .as_ref()
+            .map(|r| self.stands_for(r, &bound));
         let types: Vec<Ty> = signature
             .type_parameters
             .iter()
@@ -4838,10 +4902,11 @@ impl<'a> Checker<'a> {
             self.refine_sites.clear();
             let before = self.out.len();
             let typed = self.expr(cx, &scope, &invariant.expr, Expect::Type(&Ty::Bool));
-            if let (Some(expr), true, false) = (
+            if let (Some(expr), true, false, true) = (
                 typed.expr,
                 self.out.len() == before,
                 decl.has_broken_members,
+                decl.type_parameters.is_empty(),
             ) {
                 self.invariants.push(crate::run::Invariant {
                     value: match refinement {
@@ -5067,6 +5132,25 @@ impl<'a> Checker<'a> {
         let done = |expr: Expr| Typed::of(expected.clone(), Some(expr));
         match (&e.kind, expected) {
             (ValueExprKind::Group(inner), _) => self.check(cx, scope, inner, expected),
+            // `Counted { ... }` where a `Counted<String>` is asked for: that
+            // value (SPEC.md §7.49.4).
+            (
+                ValueExprKind::Record {
+                    name,
+                    args: None,
+                    fields,
+                },
+                Ty::ValueRef(target),
+            ) if let Some(generic) = self.generic_value(&name.text)
+                && self
+                    .declared
+                    .get(target.as_str())
+                    .is_some_and(|d| d.decl.instance_of.as_deref() == Some(name.text.as_str())) =>
+            {
+                let typed =
+                    self.generic_record(cx, scope, name, None, fields, generic, Some(target));
+                self.coerce(scope, e, typed, expected)
+            }
             // A literal, or arithmetic, for a refinement: read as the base,
             // then proved to meet the refinement (SPEC.md §7.23.3).
             (_, Ty::Refined { .. })
@@ -5329,7 +5413,17 @@ impl<'a> Checker<'a> {
                     .type_parameters
                     .iter()
                     .all(|(n, _)| bound.contains_key(n))
-                    .then(|| signature.result.as_ref().map(|r| stands_for(r, &bound)))?
+                    .then(|| {
+                        signature
+                            .result
+                            .as_ref()
+                            .map(|r| self.stands_for(r, &bound))
+                    })?
+            }
+            ValueExprKind::Record { name, args, fields }
+                if let Some(generic) = self.generic_value(&name.text) =>
+            {
+                self.peek_generic_record(cx, scope, name, args.as_deref(), fields, generic)
             }
             ValueExprKind::Record {
                 name,
@@ -6510,7 +6604,14 @@ impl<'a> Checker<'a> {
                 name,
                 args: Some(args),
                 fields,
-            } => self.identity_record(cx, scope, name, args, fields),
+            } if self.generic_value(&name.text).is_none() => {
+                self.identity_record(cx, scope, name, args, fields)
+            }
+            ValueExprKind::Record { name, args, fields }
+                if let Some(generic) = self.generic_value(&name.text) =>
+            {
+                self.generic_record(cx, scope, name, args.as_deref(), fields, generic, None)
+            }
             ValueExprKind::Record { name, fields, .. } => {
                 let Some(declared) = self.declared.get(name.text.as_str()) else {
                     if !self.unknown_ok.contains(&name.text) {
@@ -6595,43 +6696,7 @@ impl<'a> Checker<'a> {
                     }
                     return Typed::failed();
                 }
-                let given = self.field_values(cx, scope, &name.text, decl, fields);
-                let missing: Vec<&str> = decl
-                    .fields
-                    .iter()
-                    .enumerate()
-                    .filter(|(i, _)| !given.iter().any(|(k, _)| k == i))
-                    .map(|(_, f)| f.name.text.as_str())
-                    .collect();
-                let ty = Ty::ValueRef(name.text.clone());
-                if !missing.is_empty() {
-                    if !decl.has_broken_members {
-                        self.report(
-                            Diagnostic::new(
-                                Code::MissingField,
-                                scope.path,
-                                name.span,
-                                format!(
-                                    "`{} {{ }}` must give every field; missing: {}",
-                                    name.text,
-                                    missing.join(", ")
-                                ),
-                            )
-                            .with_expected(missing.join(", ")),
-                        );
-                    }
-                    return Typed::of(ty, None);
-                }
-                let mut ordered: Vec<Option<Expr>> = vec![None; decl.fields.len()];
-                for (index, value) in given {
-                    ordered[index] = value;
-                }
-                let exprs: Option<Vec<Expr>> = ordered.into_iter().collect();
-                let value = self.value_index(&name.text);
-                Typed::of(
-                    ty,
-                    exprs.map(|fields| self.at(name.span, Expr::Record { value, fields })),
-                )
+                self.plain_record(cx, scope, name.span, &name.text, decl, fields)
             }
             ValueExprKind::With { base, fields } => {
                 let typed = self.infer(cx, scope, base, quiet);
@@ -7139,6 +7204,56 @@ impl<'a> Checker<'a> {
                 None
             }
         }
+    }
+
+    /// `Name { field := ... }` of a value with fields: `name` as the
+    /// literal says it, `value` the value it makes (SPEC.md §7.17.3).
+    fn plain_record(
+        &mut self,
+        cx: &Cx<'_, 'a>,
+        scope: &Scope<'_>,
+        span: Span,
+        value: &str,
+        decl: &'a entia_syntax::ast::Decl,
+        fields: &[(Name, ValueExpr)],
+    ) -> Typed {
+        let given = self.field_values(cx, scope, value, decl, fields);
+        let missing: Vec<&str> = decl
+            .fields
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| !given.iter().any(|(k, _)| k == i))
+            .map(|(_, f)| f.name.text.as_str())
+            .collect();
+        let ty = Ty::ValueRef(value.to_string());
+        if !missing.is_empty() {
+            if !decl.has_broken_members {
+                self.report(
+                    Diagnostic::new(
+                        Code::MissingField,
+                        scope.path,
+                        span,
+                        format!(
+                            "`{} {{ }}` must give every field; missing: {}",
+                            value,
+                            missing.join(", ")
+                        ),
+                    )
+                    .with_expected(missing.join(", ")),
+                );
+            }
+            return Typed::of(ty, None);
+        }
+        let mut ordered: Vec<Option<Expr>> = vec![None; decl.fields.len()];
+        for (index, expr) in given {
+            ordered[index] = expr;
+        }
+        let exprs: Option<Vec<Expr>> = ordered.into_iter().collect();
+        let value = self.value_index(value);
+        Typed::of(
+            ty,
+            exprs.map(|fields| self.at(span, Expr::Record { value, fields })),
+        )
     }
 
     /// The fields of a `Name { }` or a `with { }`: each a field of the

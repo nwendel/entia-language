@@ -1,0 +1,11 @@
+function good(): Int {
+    let numbers := Distinct {
+        first := 1
+        second := 2
+    }
+    let texts := Distinct {
+        first := "a"
+        second := "b"
+    }
+    return numbers.second
+}

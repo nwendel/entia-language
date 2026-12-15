@@ -1,0 +1,6 @@
+function same(): Distinct<String> {
+    return Distinct {
+        first := "a"
+        second := "a"
+    }
+}

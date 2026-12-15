@@ -1,0 +1,8 @@
+value Distinct<Item: Value> {
+    first: Item
+    second: Item
+
+    invariants {
+        different: first <> second
+    }
+}

@@ -1,0 +1,7 @@
+function nothing(): List<Int> {
+    let box := Box {
+        first := []
+        rest := []
+    }
+    return box.rest
+}

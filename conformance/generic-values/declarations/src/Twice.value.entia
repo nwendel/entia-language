@@ -1,0 +1,3 @@
+value Twice<Item: Type, Item: Value> {
+    item: Item
+}
