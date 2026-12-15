@@ -3434,6 +3434,31 @@ fn primary(p: &mut Parser<'_>) {
     }
 }
 
+/// Whether `Name<...> {` follows: type arguments of names, `<`, `>` and
+/// `,` only, then `{`.
+fn typed_record_ahead(p: &Parser<'_>) -> bool {
+    if p.nth_kind(1) != Some(TokenKind::LeftAngle) {
+        return false;
+    }
+    let mut depth = 0usize;
+    let mut n = 1;
+    loop {
+        match p.nth_kind(n) {
+            Some(TokenKind::LeftAngle) => depth += 1,
+            Some(TokenKind::RightAngle) => {
+                depth -= 1;
+                if depth == 0 {
+                    return p.nth_kind(n + 1) == Some(TokenKind::LeftBrace);
+                }
+            }
+            Some(TokenKind::UpperName) => {}
+            Some(TokenKind::Comma) if depth > 0 => {}
+            _ => return false,
+        }
+        n += 1;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -3817,30 +3842,5 @@ mod tests {
     #[test]
     fn eof_inside_declaration() {
         assert_eq!(codes("value T {\n    a: Int\n"), [("E0100", 3, 1)]);
-    }
-}
-
-/// Whether `Name<...> {` follows: type arguments of names, `<`, `>` and
-/// `,` only, then `{`.
-fn typed_record_ahead(p: &Parser<'_>) -> bool {
-    if p.nth_kind(1) != Some(TokenKind::LeftAngle) {
-        return false;
-    }
-    let mut depth = 0usize;
-    let mut n = 1;
-    loop {
-        match p.nth_kind(n) {
-            Some(TokenKind::LeftAngle) => depth += 1,
-            Some(TokenKind::RightAngle) => {
-                depth -= 1;
-                if depth == 0 {
-                    return p.nth_kind(n + 1) == Some(TokenKind::LeftBrace);
-                }
-            }
-            Some(TokenKind::UpperName) => {}
-            Some(TokenKind::Comma) if depth > 0 => {}
-            _ => return false,
-        }
-        n += 1;
     }
 }
