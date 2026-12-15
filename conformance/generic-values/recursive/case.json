@@ -1,0 +1,28 @@
+{
+  "milestone": "X19",
+  "spec": [
+    "7.49.7"
+  ],
+  "description": "A value with type parameters that contains itself, directly or through a value made for it, has infinite size; one that holds itself with other types would make ever bigger types.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0900",
+      "file": "Grow.value.entia",
+      "line": 3,
+      "column": 19
+    },
+    {
+      "code": "E0208",
+      "file": "Tree.value.entia",
+      "line": 1,
+      "column": 7
+    },
+    {
+      "code": "E0208",
+      "file": "Wrap.value.entia",
+      "line": 1,
+      "column": 7
+    }
+  ]
+}

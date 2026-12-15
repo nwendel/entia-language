@@ -1,0 +1,65 @@
+{
+  "milestone": "X19",
+  "spec": [
+    "7.49.1",
+    "7.49.2"
+  ],
+  "description": "A type parameter of a value states its limit, has a name of its own, is declared once and is in the type of a field; the limit is Type or Value; a refinement has none yet; rules are checked for every type.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0100",
+      "file": "Bare.value.entia",
+      "line": 1,
+      "column": 16
+    },
+    {
+      "code": "E0257",
+      "file": "Limited.value.entia",
+      "line": 1,
+      "column": 21
+    },
+    {
+      "code": "E0900",
+      "file": "Limited.value.entia",
+      "line": 1,
+      "column": 34
+    },
+    {
+      "code": "E0900",
+      "file": "Limited.value.entia",
+      "line": 1,
+      "column": 49
+    },
+    {
+      "code": "E0226",
+      "file": "Loose.value.entia",
+      "line": 6,
+      "column": 20
+    },
+    {
+      "code": "E0900",
+      "file": "Positive.value.entia",
+      "line": 1,
+      "column": 16
+    },
+    {
+      "code": "E0200",
+      "file": "Taken.value.entia",
+      "line": 1,
+      "column": 13
+    },
+    {
+      "code": "E0200",
+      "file": "Twice.value.entia",
+      "line": 1,
+      "column": 25
+    },
+    {
+      "code": "E0258",
+      "file": "Unused.value.entia",
+      "line": 1,
+      "column": 14
+    }
+  ]
+}

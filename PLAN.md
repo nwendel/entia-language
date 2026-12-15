@@ -1021,6 +1021,23 @@ uniqueness, then shared state together with effect implementations.
       `value.value`). Cases `names/value-is-a-name`,
       `names/value-field-in-aggregate`, `names/value-field-clash`,
       `names/value-lambda-in-refinement`.
+- [x] X19 Values with type parameters (SPEC.md §7.49, 2026-12-15, step
+      1 of 3 toward `countBy`, Niklas "Yes, three steps"): `value
+      Counted<Key: Value> { key: Key  count: Int }`, used as
+      `Counted<String>`, `List<Counted<Key>>` in generic functions, made
+      as `Counted { key := "a"  count := 1 }` (types from the fields, from
+      the place, or written `Counted<String> { ... }`). Each list of types
+      becomes an ordinary value named `Counted<String>` before anything is
+      checked (the checker is run until it asks for no new one), so Core,
+      the proofs, WASM and the Lean executor see nothing new; no new Lean
+      obligation. Limits `Type`/`Value`; `E0209` arity, `E0226` limit,
+      `E0249` types unknown, `E0208` containing itself, `E0900` for
+      refinements/choices/combinations with type parameters, shape limits,
+      and a value holding itself with other types. 6 cases
+      (conformance/generic-values). Left: shape limits on values; type
+      parameters on refinements and choices; `Counted<String> { }` in a
+      command (written there without types); a program that uses values
+      with type parameters is checked once more per round of new values.
 - [ ] Collections (thread "Design collections"; Niklas said go
       2026-12-12 for what is decided; docs/CONTEXT.md "Collections").
       Decided: chains with `|>` (the dot is for fields only), lambdas

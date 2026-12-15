@@ -19,6 +19,13 @@ use std::collections::BTreeMap;
 /// (SPEC.md §7.49.6).
 pub(crate) const MOST: usize = 1000;
 
+/// The most types inside one another in a type a value is made for.
+const DEEPEST: usize = 32;
+
+fn depth(t: &TypeRef) -> usize {
+    1 + t.args.iter().flatten().map(depth).max().unwrap_or(0)
+}
+
 /// `Counted<List<Int>>`: a written type as text, the name of the value
 /// made for it.
 pub(crate) fn type_text(t: &TypeRef) -> String {
@@ -160,6 +167,16 @@ pub(crate) fn expand(
         .enumerate()
         .filter_map(|(index, file)| {
             let decl = generic(file)?;
+            // One that would make ever bigger types of itself is reported
+            // where it is declared, and nothing is made from it.
+            let own = decl.name.as_ref()?.text.as_str();
+            if decl
+                .fields
+                .iter()
+                .any(|f| other_types_of(&f.ty, own, &decl.type_parameters).is_some())
+            {
+                return None;
+            }
             Some((decl.name.as_ref()?.text.as_str(), (index, decl)))
         })
         .collect();
@@ -185,7 +202,7 @@ pub(crate) fn expand(
             if made.contains_key(&name) {
                 continue;
             }
-            if made.len() >= MOST {
+            if made.len() >= MOST || request.args.iter().any(|a| depth(a) > DEEPEST) {
                 let span = generic.name.as_ref().expect("named").span;
                 expanded.out.push(
                     Diagnostic::new(
@@ -219,4 +236,29 @@ pub(crate) fn expand(
             return expanded;
         }
     }
+}
+
+/// Where `ty` names the value `own` with other types than its type
+/// parameters, in order.
+pub(crate) fn other_types_of(
+    ty: &TypeRef,
+    own: &str,
+    type_parameters: &[entia_syntax::ast::TypeParameter],
+) -> Option<entia_diagnostics::Span> {
+    if ty.name.text == own
+        && let Some(args) = &ty.args
+    {
+        let same = args.len() == type_parameters.len()
+            && args
+                .iter()
+                .zip(type_parameters)
+                .all(|(a, p)| a.args.is_none() && a.name.text == p.name.text);
+        if !same {
+            return Some(ty.name.span);
+        }
+    }
+    ty.args
+        .iter()
+        .flatten()
+        .find_map(|a| other_types_of(a, own, type_parameters))
 }

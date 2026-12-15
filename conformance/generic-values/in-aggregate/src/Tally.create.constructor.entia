@@ -1,0 +1,7 @@
+constructor Tally.create(code: Identity<Tally>, top: Counted<String>) {
+    return Tally {
+        code := code
+        top := top
+        history := []
+    }
+}

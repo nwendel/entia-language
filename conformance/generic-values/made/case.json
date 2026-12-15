@@ -1,0 +1,24 @@
+{
+  "milestone": "X19",
+  "spec": [
+    "7.49",
+    "7.49.3",
+    "7.49.4",
+    "7.49.5",
+    "7.49.6"
+  ],
+  "description": "A value with type parameters is made with the types its fields give or the types written, read, copied with `with`, compared, and given to and returned from generic functions; each list of types is a value of its own.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "main",
+      "trace": false,
+      "output": {
+        "function": "main",
+        "result": "ok",
+        "value": 17
+      }
+    }
+  ]
+}

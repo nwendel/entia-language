@@ -1,0 +1,3 @@
+action Tally.rename(key: String) {
+    top := renamed(top, key)
+}

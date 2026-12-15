@@ -153,6 +153,22 @@ impl<'a> Checker<'a> {
         if decl.type_parameters.iter().any(|t| t.limit.text.is_empty()) {
             return false;
         }
+        // `Grow<List<Item>>` in `Grow<Item>` would make ever bigger types
+        // of itself (SPEC.md §7.49.7).
+        let own = decl.name.as_ref().map_or("", |n| n.text.as_str());
+        for field in &decl.fields {
+            if let Some(other) = generics::other_types_of(&field.ty, own, &decl.type_parameters) {
+                problems.push((
+                    Code::NotYetSupported,
+                    other,
+                    format!(
+                        "`{own}` holds itself here with other types than its own type \
+                         parameters, which would make ever bigger types of it"
+                    ),
+                    "value that holds itself with other types".to_string(),
+                ));
+            }
+        }
         let mut seen: Vec<&str> = Vec::new();
         for type_parameter in &decl.type_parameters {
             let name = type_parameter.name.text.as_str();

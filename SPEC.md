@@ -6104,18 +6104,22 @@ follow the value they are made from in the order of §7.17 (path order),
 in the order first needed; the value with type parameters itself is not a
 value of Core or of the run form. Core, the code generator, the proofs
 and the reference executor see only those values. **[Lean: nothing new
-reaches Core]** A program that makes more than 1000 values this way is
-`E0900`, construct `more than 1000 uses of a generic value`, at the
-first value with type parameters that would make another; a value that
-makes ever bigger types of itself (`value Grow<Item: Type> { inner:
-Option<Grow<List<Item>>> }`) is caught by this.
+reaches Core]** A program that makes more than 1000 values this way, or one for a
+type with more than 32 types inside one another, is `E0900`, construct
+`more than 1000 uses of a generic value`, at the value with type
+parameters that would make another.
 
 7.49.7 **Values that contain themselves.** §5.3 holds for values with
 type parameters: one that contains a value made from itself directly,
 whatever the types (`value Wrap<Item: Type> { inner: Wrap<Item> }`), is
 `E0208` at its name; and so is a value that contains itself through a
 value made for it (`value Tree { box: Box<Tree> }` with `value
-Box<Item: Type> { item: Item }`).
+Box<Item: Type> { item: Item }`). A value that holds itself with other
+types than its own type parameters, in their order, would make ever
+bigger types of itself (`value Grow<Item: Type> { inner:
+Option<Grow<List<Item>>> }`): `E0900`, construct `value that holds
+itself with other types`, at that use of its name, and nothing is made
+from it.
 
 ## 8. Formatting
 
@@ -6332,8 +6336,9 @@ now means parameters of a command without a `uses` block. U2 reserves
 `when on a var`, `when on an expression` (§7.29.5) and `choice in an
 aggregate` (§7.29.3). X19 reserves `type parameter of a value limited by
 a shape`, `type parameters on a refinement, a choice or a combination`,
-`value with type parameters of an aggregate or a function` and `more than
-1000 uses of a generic value` (§7.49).
+`value with type parameters of an aggregate or a function`, `value that
+holds itself with other types` and `more than 1000 uses of a generic
+value` (§7.49).
 Names
 declared by reserved concepts are not reported as unknown when used.
 

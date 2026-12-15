@@ -1,2 +1,1 @@
-value Positive<Item: Value> refines Int {
-}
+value Positive<Item: Value> refines Int

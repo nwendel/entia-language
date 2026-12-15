@@ -1109,7 +1109,7 @@ impl Parser<'_> {
         if kind == SyntaxKind::ValueDecl {
             self.type_parameters();
             if self.failed() {
-                while self.peek().is_some() && !self.at(TokenKind::LeftBrace) {
+                while self.peek_kind().is_some_and(|k| k != TokenKind::LeftBrace) {
                     self.bump();
                 }
             }

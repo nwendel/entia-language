@@ -1,0 +1,3 @@
+action Tally.record(next: Counted<Int>) {
+    history.append(next)
+}
