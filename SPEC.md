@@ -6083,7 +6083,13 @@ on its own. Two field values that give a type parameter two types are
 `E0226`, at the later one; when nothing says what a type parameter stands
 for (`Box { items := [] }`) it is `E0249`, at the name, unless the place
 asks for one value made from it (`let box: Box<Int> := Box { items := [] }`).
-The types may also be written: `Counted<String> { key := "a"  count := 1 }`.
+A field whose type is another value with type parameters says them
+too: in `value Outer<Item: Type> { inner: Box<Item> }`, `Outer { inner :=
+box }` with a `Box<Int>` is an `Outer<Int>`. When a field that would say
+what a type parameter stands for is missing, that is reported (`E0223`)
+instead of `E0249`. The types may also be written, in an expression of a
+function: `Counted<String> { key := "a"  count := 1 }`, `Pair<String,
+List<Int>> { ... }`.
 Then the field values are checked against those types as for any value.
 A value made this way is an ordinary value: its fields are read, it is
 copied with `with { }`, compared with `=` and given to functions as any
@@ -6094,7 +6100,11 @@ value with the function's own type parameters: `function countOf<Key:
 Value>(items: List<Key>): List<Counted<Key>>`. The body is checked for
 every type with `Counted<Key>` a value whose field `key` is the type
 parameter, and each use with the value for its own types
-(`countOf<String>` returns a `List<Counted<String>>`, §7.22.5).
+(`countOf<String>` returns a `List<Counted<String>>`, §7.22.5). A
+proof of such a function is made with `String` for each type parameter
+(§7.22.6), so a diagnostic of a proof about a value made inside it names
+that value with `String` (`Counted<String>`), at the place in the
+function.
 
 7.49.6 **What is made.** For each list of types a program uses a value
 with type parameters with, it has one value, named with them

@@ -303,34 +303,46 @@ pub(super) enum Bound {
 }
 
 impl<'a> Checker<'a> {
-    /// The type of a field of `generic` as a pattern: each type
-    /// parameter as the value type of its name. `None` for a type that
-    /// says nothing about the type parameters but cannot be read on its
-    /// own (another value with type parameters around one).
-    fn field_pattern(&self, t: &TypeRef, generic: &Decl) -> Option<Ty> {
+    /// What the type parameters of `generic` stand for when a value of
+    /// type `found` is given for a field of the written type `t`: a type
+    /// parameter, inside `List` or `Option`, or inside another value with
+    /// type parameters (`inner: Box<Item>` given a `Box<Int>`). A second
+    /// type for a type parameter is the error: its name, the first type
+    /// and the second.
+    fn bind_written(
+        &self,
+        t: &TypeRef,
+        found: &Ty,
+        generic: &Decl,
+        params: &[(String, bool)],
+        bound: &mut std::collections::HashMap<String, Ty>,
+    ) -> Result<(), (String, Ty, Ty)> {
         if t.args.is_none()
             && generic
                 .type_parameters
                 .iter()
                 .any(|p| p.name.text == t.name.text)
         {
-            return Some(Ty::ValueRef(t.name.text.clone()));
+            let pattern = Ty::ValueRef(t.name.text.clone());
+            return self
+                .bind(&pattern, found, params, bound)
+                .map_err(|(name, first)| (name, first, found.clone()));
         }
-        match (t.name.text.as_str(), t.args.as_deref()) {
-            ("List", Some([inner])) => {
-                Some(Ty::List(Box::new(self.field_pattern(inner, generic)?)))
+        match (t.name.text.as_str(), t.args.as_deref(), found) {
+            ("List", Some([inner]), Ty::List(found))
+            | ("Option", Some([inner]), Ty::Option(found)) => {
+                self.bind_written(inner, found, generic, params, bound)
             }
-            ("Option", Some([inner])) => {
-                Some(Ty::Option(Box::new(self.field_pattern(inner, generic)?)))
-            }
-            _ if generic
-                .type_parameters
-                .iter()
-                .any(|p| super::shapes::mentions(t, &p.name.text)) =>
-            {
-                None
-            }
-            _ => self.resolve(t),
+            (name, Some(args), Ty::ValueRef(made)) => match self.made_parts(made) {
+                Some((other, founds)) if other == name && founds.len() == args.len() => {
+                    for (arg, found) in args.iter().zip(&founds) {
+                        self.bind_written(arg, found, generic, params, bound)?;
+                    }
+                    Ok(())
+                }
+                _ => Ok(()),
+            },
+            _ => Ok(()),
         }
     }
 
@@ -358,9 +370,6 @@ impl<'a> Checker<'a> {
                 else {
                     continue;
                 };
-                let Some(pattern) = self.field_pattern(&declared.ty, generic) else {
-                    continue;
-                };
                 let found = match literal {
                     false => self.peek(cx, scope, value),
                     true => match self.peek(cx, scope, value) {
@@ -371,8 +380,10 @@ impl<'a> Checker<'a> {
                 let Some(found) = found else {
                     continue;
                 };
-                if let Err((name, first)) = self.bind(&pattern, &found, &params, &mut bound) {
-                    return Bound::Twice(value.span, name, first, found);
+                if let Err((name, first, given)) =
+                    self.bind_written(&declared.ty, &found, generic, &params, &mut bound)
+                {
+                    return Bound::Twice(value.span, name, first, given);
                 }
             }
         }
@@ -480,6 +491,30 @@ impl<'a> Checker<'a> {
             (None, None) => match self.bound_types(cx, scope, generic, fields) {
                 Bound::Types(types) => types,
                 Bound::Unknown(parameter) => {
+                    // A field that would say it is missing: that is
+                    // reported instead (SPEC.md §7.49.4).
+                    let missing: Vec<&str> = generic
+                        .fields
+                        .iter()
+                        .filter(|f| super::shapes::mentions(&f.ty, &parameter))
+                        .filter(|f| !fields.iter().any(|(n, _)| n.text == f.name.text))
+                        .map(|f| f.name.text.as_str())
+                        .collect();
+                    if !missing.is_empty() {
+                        self.report(
+                            Diagnostic::new(
+                                Code::MissingField,
+                                scope.path,
+                                name.span,
+                                format!(
+                                    "`{generic_name} {{ }}` must give every field; missing: {}",
+                                    missing.join(", ")
+                                ),
+                            )
+                            .with_expected(missing.join(", ")),
+                        );
+                        return failed(self);
+                    }
                     self.report(
                         Diagnostic::new(
                             Code::TypeNotKnown,

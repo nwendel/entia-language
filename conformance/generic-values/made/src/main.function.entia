@@ -20,7 +20,7 @@ function main(): Int {
         count := 5
     }
     if firstKey(numbers) = 7 and firstKey(b) = "b" and a = tally("a", 2) and more.count = 5 and count(empty.items) = 0 {
-        return a.count + b.count + numbers.key + count(nested.key) + total([a, b, more])
+        return extra() + a.count + b.count + numbers.key + count(nested.key) + total([a, b, more])
     }
     return 0
 }

@@ -1,0 +1,4 @@
+value Ping<Item: Type> {
+    item: Item
+    pong: Option<Pong<List<Item>>>
+}

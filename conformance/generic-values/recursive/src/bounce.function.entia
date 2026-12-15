@@ -1,0 +1,7 @@
+function bounce(): Int {
+    let ping := Ping {
+        item := 1
+        pong := none
+    }
+    return ping.item
+}

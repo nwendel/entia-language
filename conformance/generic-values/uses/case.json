@@ -4,7 +4,7 @@
     "7.49.3",
     "7.49.4"
   ],
-  "description": "A use gives as many types as the value has type parameters, each fitting its limit; a value made without types gets them from its fields, once each, or says it cannot tell.",
+  "description": "A use gives as many types as the value has type parameters, each fitting its limit; a value made without types gets them from its fields, once each, or says it cannot tell. A missing field that would say the types is reported as missing.",
   "verdict": "rejected",
   "diagnostics": [
     {
@@ -38,7 +38,7 @@
       "column": 17
     },
     {
-      "code": "E0249",
+      "code": "E0223",
       "file": "unknown.function.entia",
       "line": 6,
       "column": 18

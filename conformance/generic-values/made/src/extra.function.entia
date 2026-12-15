@@ -1,0 +1,18 @@
+function extra(): Int {
+    let pair := Pair<String, List<Int>> {
+        left := "x"
+        right := [1, 2, 3]
+    }
+    let listed := Counted<List<Int>> {
+        key := [4]
+        count := 1
+    }
+    let box: Box<Int> := Box {
+        items := [5, 6]
+        label := "b"
+    }
+    let outer := Outer {
+        inner := box
+    }
+    return count(pair.right) + count(listed.key) + count(outer.inner.items)
+}

@@ -1,0 +1,4 @@
+value Pair<Left: Type, Right: Type> {
+    left: Left
+    right: Right
+}

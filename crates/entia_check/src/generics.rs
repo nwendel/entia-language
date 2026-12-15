@@ -202,19 +202,24 @@ pub(crate) fn expand(
             if made.contains_key(&name) {
                 continue;
             }
-            if made.len() >= MOST || request.args.iter().any(|a| depth(a) > DEEPEST) {
+            let deep = request.args.iter().any(|a| depth(a) > DEEPEST);
+            if made.len() >= MOST || deep {
                 let span = generic.name.as_ref().expect("named").span;
+                let message = match deep {
+                    true => format!(
+                        "`{}` would be made for a type with more than {DEEPEST} types inside one \
+                         another; values with type parameters that hold each other with ever \
+                         bigger types do this",
+                        request.generic
+                    ),
+                    false => format!(
+                        "the program uses values with type parameters with more than {MOST} \
+                         different lists of types"
+                    ),
+                };
                 expanded.out.push(
-                    Diagnostic::new(
-                        Code::NotYetSupported,
-                        files[index].path,
-                        span,
-                        format!(
-                            "the program uses values with type parameters with more than {MOST} \
-                             different lists of types"
-                        ),
-                    )
-                    .with_found("more than 1000 uses of a generic value"),
+                    Diagnostic::new(Code::NotYetSupported, files[index].path, span, message)
+                        .with_found("more than 1000 uses of a generic value"),
                 );
                 return expanded;
             }
