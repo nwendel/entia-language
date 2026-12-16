@@ -9,8 +9,7 @@ applications, designed to be written by AI: strict, provable, one way to do thin
 Where the ideas come from:
 
 - Domain-Driven Design: values, entities, aggregates
-- Eiffel, Dafny, SPARK: `requires`, `ensures`, invariants, proved at build time
-- Ada: `:=` and readable words over symbols
+- Eiffel, Dafny, SPARK (Ada): `requires`, `ensures`, invariants, proved at build time
 - Elm: the client model
 - F#: the pipeline `|>`
 - Z3: the prover that checks your rules at build time
