@@ -8,3 +8,6 @@ bin/
 .entia/
 # Except the conformance cases about a program's libraries.
 !/conformance/imports/libraries/src/.entia/
+# The AUDIT and SDQ questionnaire example is kept only on Niklas's own
+# machine, outside the repository.
+/examples/questionnaire/
