@@ -1,0 +1,15 @@
+{
+  "milestone": "N6",
+  "spec": [
+    "7.42.2",
+    "7.42.6.2"
+  ],
+  "description": "The run of each constant checks the rules a proof would read in it: `at` outside the list, `remainder` by 0, `toInt` of a text that is no number, a refinement view, each E0310 at its place. A constant that uses a broken one adds nothing; a place the run does not get to (after `false and`) checks nothing; places whose rules hold pass.",
+  "verdict": "rejected",
+  "diagnostics": [
+    { "code": "E0310", "file": "Int.blank.constant.entia", "line": 1, "column": 46 },
+    { "code": "E0310", "file": "Int.leftover.constant.entia", "line": 1, "column": 26 },
+    { "code": "E0310", "file": "Int.number.constant.entia", "line": 1, "column": 24 },
+    { "code": "E0310", "file": "Int.third.constant.entia", "line": 1, "column": 33 }
+  ]
+}

@@ -995,6 +995,28 @@ yet; one milestone each:
       every position" are read as before; a rule that mixes a constant
       with unknown values keeps named round values, which Lean re-checks
       slowly (10 keys about 2 minutes before the folding).
+- [x] N6 Rules on constants are checked by running them (SPEC.md
+      §7.42.6.2, 2026-12-19, approved by Niklas 2026-12-17 after the
+      proof-time investigation): the run that works out a constant also
+      tests, at each place a proof would read in its expression (a value
+      made, a call with `requires`, `at`, `remainder`, `toInt`, a
+      refinement view), the rule there; the first false one is `E0310`.
+      The constants' own expressions are no longer proved, and the rest of
+      the program is proved once (was twice with constants). No new syntax,
+      no intrinsic. Release build, keys counted inside `all`: 200 keys
+      0.1 s (was rejected, E0311), 1,000 keys 0.5 s, 3,000 keys 3 s (most of
+      it compiling the constant's code: long list literals are now filled
+      item by item, and constants are compiled once, quickly); the N4 budget now only applies where a function reads
+      a constant. Cases `constants/run-checks`, `known-counts-run-large`,
+      `known-counts-run-large-broken`; `known-past-budget` moved into a
+      function; `run-broken-inside` (a broken rule in a lambda or
+      called function: the run traps, the proofs report it).
+      OPEN (Lean, tracked like a failing test): with `--certify` the rules
+      on constants are not re-checked by Lean; the tests of the compiled
+      run are trusted. To close: the Lean reference executor runs each
+      constant with the same tests and `--certify` compares. Left: the N4
+      budget still applies where a function makes a value from a
+      constant's list.
 - [x] N5 Rules on refined text keys in constants (SPEC.md §7.23.8,
       2026-12-14, found by the questionnaire's `DefinitionKey`): the facts
       about `length` and `trim` are first given to the solver for the

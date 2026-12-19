@@ -3,8 +3,9 @@
 //! becomes the value it gave. The proofs and the code then see that value.
 
 use entia_check::core::Ty;
-use entia_check::run::{Expr, FnStmt, Program};
-use entia_diagnostics::{Code, Diagnostic, Span};
+use entia_check::run::{Expr, FnStmt, Program, declared_name, function_text};
+use entia_codegen::{Check, CheckedRule};
+use entia_diagnostics::{Code, Diagnostic, Rule, Span};
 use serde_json::Value;
 
 /// Whether a function of the run form is a constant: only a constant's
@@ -14,31 +15,66 @@ pub fn is_constant(name: &str) -> bool {
     name.starts_with(|c: char| c.is_ascii_uppercase()) && name.matches('.').count() == 1
 }
 
-/// The files of the program's constants.
-pub fn files(program: &Program) -> Vec<String> {
-    program
-        .functions
-        .iter()
-        .filter(|f| is_constant(&f.name))
-        .map(|f| f.path.clone())
+/// The program's constants, by their index among its functions.
+pub fn indices(program: &Program) -> Vec<usize> {
+    (0..program.functions.len())
+        .filter(|&k| is_constant(&program.functions[k].name))
         .collect()
 }
 
-/// Runs every constant with `run` (the JSON a run of a function without
-/// parameters leaves, SPEC.md §12.8) and puts the value it gave in its
-/// body. A constant whose run fails is reported at `span_of` its name.
+/// What `fold` found: diagnostics, and the constants whose run was too
+/// long to check their rules, which stay as written.
+pub struct Folded {
+    pub diagnostics: Vec<Diagnostic>,
+    pub too_long: Vec<usize>,
+    /// The constants whose run stopped with a trap, with what it said: a
+    /// function or lambda it calls breaks a rule (those are proved for
+    /// all their inputs, so the proofs find it).
+    pub trapped: Vec<(usize, String)>,
+}
+
+/// How a run of a constant went.
+pub enum Run {
+    /// The JSON it left.
+    Output(String),
+    /// It ran past its budget.
+    TooLong,
+    /// It stopped with a trap.
+    Trapped(String),
+}
+
+/// Runs the constants `only` names, or every constant, with `run` (the
+/// JSON a run of a function without parameters leaves, SPEC.md §12.8, or
+/// how it stopped) and puts the value it gave in its body.
+/// With `checks` the run checks the constant's rules (SPEC.md §7.42.6.2):
+/// a rule that is false is `E0310` at its place; a constant whose run
+/// fails otherwise is `E0296` at `span_of` its name.
 pub fn fold(
     program: &mut Program,
-    run: impl Fn(&str) -> Result<String, String>,
+    only: Option<&[usize]>,
+    checks: &[Check],
+    run: impl Fn(&str) -> Run,
     span_of: impl Fn(&str) -> Span,
-) -> Result<Vec<Diagnostic>, String> {
-    let mut out = Vec::new();
+) -> Result<Folded, String> {
+    let mut out: Vec<Diagnostic> = Vec::new();
+    let mut too_long = Vec::new();
+    let mut trapped = Vec::new();
     let mut values = Vec::new();
     for (index, function) in program.functions.iter().enumerate() {
-        if !is_constant(&function.name) {
+        if !is_constant(&function.name) || only.is_some_and(|only| !only.contains(&index)) {
             continue;
         }
-        let output = run(&function.name)?;
+        let output = match run(&function.name) {
+            Run::Output(output) => output,
+            Run::TooLong => {
+                too_long.push(index);
+                continue;
+            }
+            Run::Trapped(message) => {
+                trapped.push((index, message));
+                continue;
+            }
+        };
         let json: Value = serde_json::from_str(&output)
             .map_err(|e| format!("the run of `{}` gave no JSON: {e}", function.name))?;
         if json["result"] != "ok" {
@@ -46,8 +82,14 @@ pub fn fold(
                 .as_str()
                 .map(str::to_string)
                 .unwrap_or_else(|| json["failure"].to_string());
-            out.push(
-                Diagnostic::new(
+            let diagnostic = match (failure.as_str(), json["failure"]["check"].as_u64()) {
+                ("BrokenRule", Some(number)) => {
+                    let check = checks.get(number as usize).ok_or_else(|| {
+                        format!("the run of `{}` names no check {number}", function.name)
+                    })?;
+                    broken(program, check)
+                }
+                _ => Diagnostic::new(
                     Code::ConstantFails,
                     function.path.clone(),
                     span_of(&function.name),
@@ -58,7 +100,12 @@ pub fn fold(
                 )
                 .with_expected("a value")
                 .with_found(failure),
-            );
+            };
+            // A rule of a constant that another uses is found by the runs
+            // of both: it is reported once.
+            if !out.contains(&diagnostic) {
+                out.push(diagnostic);
+            }
             continue;
         }
         let Some(literal) = literal(program, &function.result, &json["value"]) else {
@@ -74,7 +121,43 @@ pub fn fold(
         function.let_types.clear();
         function.refined.lets.clear();
     }
-    Ok(out)
+    Ok(Folded {
+        diagnostics: out,
+        too_long,
+        trapped,
+    })
+}
+
+/// The `E0310` of a check whose rule the run found false: worded as the
+/// proofs word it (SPEC.md §7.19.3), without an example, since a constant
+/// has no inputs.
+fn broken(program: &Program, check: &Check) -> Diagnostic {
+    let function = &program.functions[check.function];
+    let (what, rule) = match &check.rule {
+        CheckedRule::Invariant { value, name } => (
+            format!("the invariant `{name}` of `{value}`"),
+            Rule {
+                kind: "invariant",
+                name: name.clone(),
+                of: value.clone(),
+            },
+        ),
+        CheckedRule::Requires { function, name } => (
+            format!("the rule `{name}` of {}", function_text(function)),
+            Rule {
+                kind: "requires",
+                name: name.clone(),
+                of: declared_name(function).to_string(),
+            },
+        ),
+    };
+    Diagnostic::new(
+        Code::RuleBroken,
+        function.path.clone(),
+        function.sites[check.site],
+        format!("{what} does not hold here"),
+    )
+    .with_rule(rule, Vec::new())
 }
 
 /// The literal of the run form for a value of type `ty` as a run wrote

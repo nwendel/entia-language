@@ -1,0 +1,11 @@
+{
+  "milestone": "N6",
+  "spec": [
+    "7.42.6.2"
+  ],
+  "description": "The run of a constant with 300 keys, the last a key twice, finds `keysOnce` false: E0310 at the value it makes, with no example.",
+  "verdict": "rejected",
+  "diagnostics": [
+    { "code": "E0310", "file": "Translation.english.constant.entia", "line": 1, "column": 33 }
+  ]
+}

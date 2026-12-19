@@ -6,4 +6,4 @@
 mod build;
 mod runtime;
 
-pub use build::compile;
+pub use build::{Check, CheckedRule, compile, compile_checked};

@@ -1,0 +1,13 @@
+{
+  "milestone": "N6",
+  "spec": [
+    "7.42.6.2"
+  ],
+  "description": "A rule broken inside a lambda of a constant or a function a constant calls (`at` outside the list, `remainder` by 0) stops the constant's run; the proofs of those, for all their inputs, report it as E0310 with its example (a review fix: the run used to stop with a trap).",
+  "verdict": "rejected",
+  "diagnostics": [
+    { "code": "E0310", "file": "Bool.inLambda.constant.entia", "line": 1, "column": 61 },
+    { "code": "E0310", "file": "pick.function.Int.entia", "line": 2, "column": 22 },
+    { "code": "E0310", "file": "rest.function.Int.entia", "line": 2, "column": 12 }
+  ]
+}

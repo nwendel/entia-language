@@ -1,11 +1,12 @@
 {
   "milestone": "N4",
   "spec": [
-    "7.42.6.1"
+    "7.42.6.1",
+    "7.42.6.2"
   ],
-  "description": "Past 20,000 rounds in one proof (142 keys counted inside `all` over them is 20,164) the loops are read as for any numbers, and `keysOnce` is not proved.",
+  "description": "Past 20,000 rounds in one proof (142 keys counted inside `all` over them is 20,164) the loops are read as for any numbers, and `keysOnce` is not proved where a function makes a value from a constant's list. The constant's own rule is checked by its run, which has no budget.",
   "verdict": "rejected",
   "diagnostics": [
-    { "code": "E0311", "file": "Translation.english.constant.entia", "line": 1, "column": 46 }
+    { "code": "E0311", "file": "copy.function.entia", "line": 2, "column": 12 }
   ]
 }

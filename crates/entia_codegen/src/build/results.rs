@@ -871,7 +871,7 @@ impl Gen<'_> {
 
     /// The function `(fields...) -> i32` that checks the invariant of a
     /// value with this index among the invariants: `Param k` is field `k`.
-    fn value_rule_fn(&mut self, rule: usize) -> u32 {
+    pub(super) fn value_rule_fn(&mut self, rule: usize) -> u32 {
         if let Some(index) = self.rules.get(&rule) {
             return *index;
         }

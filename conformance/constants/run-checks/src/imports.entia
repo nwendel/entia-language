@@ -1,0 +1,16 @@
+import standard {
+    value Int
+    function remainder(Int, Int)
+    operator "+"(Int, Int)
+    operator "="(Item, Item)
+    operator "and"(Bool, Bool)
+}
+
+import standard.collections {
+    function at(List, Int)
+}
+
+import standard.text {
+    value TrimmedNotEmptyString
+    function toInt(String)
+}

@@ -216,7 +216,7 @@ fn compile(
     // The steps as they were proved, for the reference's audit.
     entia_check::steps::with_reachable(&mut program, &reached);
     // The constants were worked out by the check; again, for the code.
-    let failed = fold_constants(&front, &mut program)?;
+    let failed = work_out_constants(&front, &mut program, None)?;
     if !failed.is_empty() {
         print_text(&Report::new(failed));
         return Ok(None);
@@ -407,23 +407,74 @@ fn run_run(
 /// Runs an exported command of a module in Wasmtime and returns the JSON
 /// it leaves in memory (SPEC.md §12.5).
 fn execute(module: &[u8], command: &str, trace: bool) -> wasmtime::Result<String> {
-    use wasmtime::{Config, Engine, Linker, Module, Store};
-    let mut config = Config::new();
-    config.wasm_gc(true).wasm_function_references(true);
-    let engine = Engine::new(&config)?;
-    let module = Module::new(&engine, module)?;
-    let mut store = Store::new(&engine, ());
-    // A program that also has commands with effects imports their host
-    // functions; a command without effects never calls them.
-    let mut linker = Linker::new(&engine);
-    linker.define_unknown_imports_as_traps(&module)?;
-    let instance = linker.instantiate(&mut store, &module)?;
-    let run = instance.get_typed_func::<i32, i32>(&mut store, command)?;
-    let length = run.call(&mut store, i32::from(trace))? as usize;
-    let memory = instance
-        .get_memory(&mut store, "memory")
-        .expect("the module exports its memory");
-    Ok(String::from_utf8_lossy(&memory.data(&store)[..length]).into_owned())
+    Runner::new(module)?.run_with(command, trace)
+}
+
+/// A module compiled once, to run several of its exports: each run gets a
+/// fresh instance.
+struct Runner {
+    engine: wasmtime::Engine,
+    module: wasmtime::Module,
+    /// How much each run may do; without, as much as it needs.
+    fuel: Option<u64>,
+}
+
+impl Runner {
+    fn new(module: &[u8]) -> wasmtime::Result<Runner> {
+        Runner::configured(module, None, false)
+    }
+
+    /// For working out constants while the program is built: compiled in
+    /// a time that grows only with the size of the code (a constant with
+    /// thousands of items is one big function), and with `fuel` when it
+    /// has a budget.
+    fn for_constants(module: &[u8], fuel: Option<u64>) -> wasmtime::Result<Runner> {
+        Runner::configured(module, fuel, true)
+    }
+
+    fn configured(module: &[u8], fuel: Option<u64>, quick: bool) -> wasmtime::Result<Runner> {
+        use wasmtime::{Config, Engine, Module, RegallocAlgorithm};
+        let mut config = Config::new();
+        config
+            .wasm_gc(true)
+            .wasm_function_references(true)
+            .consume_fuel(fuel.is_some());
+        if quick {
+            config
+                .cranelift_regalloc_algorithm(RegallocAlgorithm::SinglePass)
+                .cranelift_opt_level(wasmtime::OptLevel::None);
+        }
+        let engine = Engine::new(&config)?;
+        let module = Module::new(&engine, module)?;
+        Ok(Runner {
+            engine,
+            module,
+            fuel,
+        })
+    }
+
+    fn run(&self, command: &str) -> wasmtime::Result<String> {
+        self.run_with(command, false)
+    }
+
+    fn run_with(&self, command: &str, trace: bool) -> wasmtime::Result<String> {
+        use wasmtime::{Linker, Store};
+        let mut store = Store::new(&self.engine, ());
+        if let Some(fuel) = self.fuel {
+            store.set_fuel(fuel)?;
+        }
+        // A program that also has commands with effects imports their host
+        // functions; a command without effects never calls them.
+        let mut linker = Linker::new(&self.engine);
+        linker.define_unknown_imports_as_traps(&self.module)?;
+        let instance = linker.instantiate(&mut store, &self.module)?;
+        let run = instance.get_typed_func::<i32, i32>(&mut store, command)?;
+        let length = run.call(&mut store, i32::from(trace))? as usize;
+        let memory = instance
+            .get_memory(&mut store, "memory")
+            .expect("the module exports its memory");
+        Ok(String::from_utf8_lossy(&memory.data(&store)[..length]).into_owned())
+    }
 }
 
 /// What the console host keeps while a command with effects runs.
@@ -1026,39 +1077,53 @@ fn check_reaching(
         reached = results;
     }
     // Then, still without errors, the proofs of SPEC.md §7.19. The
-    // constants are proved first, as written; then worked out, and the
-    // rest is proved with their values (SPEC.md §7.42.6).
+    // constants are worked out first, and their runs check their rules;
+    // then the rest is proved once, with their values (SPEC.md §7.42.6,
+    // §7.42.6.2).
     if !front.has_errors() {
         let mut program = front.with_files(entia_check::run::elaborate);
         entia_check::steps::with_reachable(&mut program, &reached);
-        let files = constants::files(&program);
+        let constants = constants::indices(&program);
         // What the solver proved, for Lean to re-check (`--certify`).
         let mut proved = Vec::new();
-        if files.is_empty() {
-            let (found, all) = prove(&program, certify)?;
-            front.diagnostics.extend(found);
-            proved = all;
-        } else {
-            let (found, all) = prove(&program, certify)?;
-            let first: Vec<Diagnostic> = found
-                .into_iter()
-                .filter(|d| files.contains(&d.file))
-                .collect();
-            proved.extend(all.into_iter().filter(|p| files.contains(&p.path)));
-            if first.is_empty() {
-                let failed = fold_constants(&front, &mut program)?;
-                if failed.is_empty() {
-                    let (found, all) = prove(&program, certify)?;
-                    front
-                        .diagnostics
-                        .extend(found.into_iter().filter(|d| !files.contains(&d.file)));
-                    proved.extend(all.into_iter().filter(|p| !files.contains(&p.path)));
-                } else {
-                    front.diagnostics.extend(failed);
-                }
-            } else {
-                front.diagnostics.extend(first);
+        let folded = check_constants(&front, &mut program)?;
+        let mut failed = folded.diagnostics;
+        // A run that trapped met a rule broken inside a function or lambda
+        // it calls: those are proved for all their inputs, so the proofs
+        // of the rest (and else of the constant as written) say where.
+        if failed.is_empty()
+            && let Some((_, message)) = folded.trapped.first()
+        {
+            let (found, _) = prove(&program, Part::Except(&constants), false)?;
+            let mut errors = errors_of(&found);
+            if !errors {
+                let only: Vec<usize> = folded.trapped.iter().map(|(k, _)| *k).collect();
+                let (more, _) = prove(&program, Part::Only(&only), false)?;
+                errors = errors_of(&more);
+                front.diagnostics.extend(more);
             }
+            if !errors {
+                return Err(message.clone());
+            }
+            front.diagnostics.extend(found);
+        }
+        // A constant whose run is too long to check its rules is proved
+        // as written, as before, and then worked out (SPEC.md §7.42.6.2).
+        if failed.is_empty() && !front.has_errors() && !folded.too_long.is_empty() {
+            let (found, all) = prove(&program, Part::Only(&folded.too_long), certify)?;
+            proved.extend(all);
+            let errors = errors_of(&found);
+            front.diagnostics.extend(found);
+            if !errors {
+                failed = work_out_constants(&front, &mut program, Some(&folded.too_long))?;
+            }
+        }
+        if failed.is_empty() && !front.has_errors() {
+            let (found, all) = prove(&program, Part::Except(&constants), certify)?;
+            front.diagnostics.extend(found);
+            proved.extend(all);
+        } else {
+            front.diagnostics.extend(failed);
         }
         if certify && !front.has_errors() {
             front.diagnostics.extend(recheck(proved)?);
@@ -1067,17 +1132,88 @@ fn check_reaching(
     Ok((Report::new(front.diagnostics), reached))
 }
 
-/// Works out every constant of an accepted program and puts its value in
-/// its body (SPEC.md §7.42.6); what fails is reported.
-fn fold_constants(
+/// Whether any of these is an error.
+fn errors_of(diagnostics: &[Diagnostic]) -> bool {
+    diagnostics
+        .iter()
+        .any(|d| d.severity == entia_diagnostics::Severity::Error)
+}
+
+/// How much a run that checks the rules of a constant may do (wasm fuel,
+/// about one unit per instruction, the same on every machine): about a
+/// second. A run that needs more is too long to check the rules; the
+/// constant is then proved as written (SPEC.md §7.42.6.2).
+const CHECK_FUEL: u64 = 1_000_000_000;
+
+/// Works out every constant of an accepted program with a run that checks
+/// its rules, and puts its value in its body (SPEC.md §7.42.6,
+/// §7.42.6.2); what fails or breaks a rule is reported, and a constant
+/// whose run is too long stays as written.
+fn check_constants(
     front: &FrontEnd,
     program: &mut entia_check::run::Program,
+) -> Result<constants::Folded, String> {
+    let checked = constants::indices(program);
+    if checked.is_empty() {
+        return Ok(constants::Folded {
+            diagnostics: Vec::new(),
+            too_long: Vec::new(),
+            trapped: Vec::new(),
+        });
+    }
+    let (module, checks) = entia_codegen::compile_checked(program, &checked);
+    let runner = Runner::for_constants(&module, Some(CHECK_FUEL))
+        .map_err(|e| format!("cannot work out the constants: {e:?}"))?;
+    let spans = constant_spans(front);
+    constants::fold(
+        program,
+        None,
+        &checks,
+        |name| match runner.run(name) {
+            Ok(output) => constants::Run::Output(output),
+            Err(e) if e.downcast_ref::<wasmtime::Trap>() == Some(&wasmtime::Trap::OutOfFuel) => {
+                constants::Run::TooLong
+            }
+            Err(e) => constants::Run::Trapped(format!("cannot work out `{name}`: {e:?}")),
+        },
+        |name| span_of(&spans, name),
+    )
+}
+
+/// Works out the constants `only` names, or every constant, of an
+/// accepted program, and puts the value of each in its body (SPEC.md
+/// §7.42.6); what fails is reported.
+fn work_out_constants(
+    front: &FrontEnd,
+    program: &mut entia_check::run::Program,
+    only: Option<&[usize]>,
 ) -> Result<Vec<Diagnostic>, String> {
-    if constants::files(program).is_empty() {
+    if constants::indices(program).is_empty() {
         return Ok(Vec::new());
     }
     let module = entia_codegen::compile(program);
-    let spans: Vec<(String, entia_diagnostics::Span)> = front.with_files(|files| {
+    let runner =
+        Runner::new(&module).map_err(|e| format!("cannot work out the constants: {e:?}"))?;
+    let spans = constant_spans(front);
+    constants::fold(
+        program,
+        only,
+        &[],
+        |name| match runner.run(name) {
+            Ok(output) => constants::Run::Output(output),
+            Err(e) => constants::Run::Trapped(format!("cannot work out `{name}`: {e:?}")),
+        },
+        |name| span_of(&spans, name),
+    )
+    .and_then(|folded| match folded.trapped.into_iter().next() {
+        Some((_, message)) => Err(message),
+        None => Ok(folded.diagnostics),
+    })
+}
+
+/// The place of the name of each constant.
+fn constant_spans(front: &FrontEnd) -> Vec<(String, entia_diagnostics::Span)> {
+    front.with_files(|files| {
         files
             .iter()
             .filter_map(|f| {
@@ -1089,37 +1225,47 @@ fn fold_constants(
                 Some((constant.full_name(), span))
             })
             .collect()
-    });
-    constants::fold(
-        program,
-        |name| {
-            execute(&module, name, false).map_err(|e| format!("cannot work out `{name}`: {e:?}"))
-        },
-        |name| {
-            spans
-                .iter()
-                .find(|(n, _)| n == name)
-                .map(|(_, span)| *span)
-                .unwrap_or(entia_diagnostics::Span {
-                    start: entia_diagnostics::Position { line: 1, column: 1 },
-                    end: entia_diagnostics::Position { line: 1, column: 1 },
-                })
-        },
-    )
+    })
+}
+
+fn span_of(spans: &[(String, entia_diagnostics::Span)], name: &str) -> entia_diagnostics::Span {
+    spans
+        .iter()
+        .find(|(n, _)| n == name)
+        .map(|(_, span)| *span)
+        .unwrap_or(entia_diagnostics::Span {
+            start: entia_diagnostics::Position { line: 1, column: 1 },
+            end: entia_diagnostics::Position { line: 1, column: 1 },
+        })
 }
 
 #[cfg(feature = "prover")]
 type Proved = entia_prove::certify::Proved;
+#[cfg(feature = "prover")]
+use entia_prove::Part;
 
-/// The proofs, and with `certify` every obligation the solver proved.
+/// Which obligations to prove: a tool without the prover has none to
+/// tell apart.
+#[cfg(not(feature = "prover"))]
+#[derive(Clone, Copy)]
+enum Part<'a> {
+    #[allow(dead_code)]
+    Except(&'a [usize]),
+    #[allow(dead_code)]
+    Only(&'a [usize]),
+}
+
+/// The proofs of `part`, and with `certify` every obligation the solver
+/// proved.
 #[cfg(feature = "prover")]
 fn prove(
     program: &entia_check::run::Program,
+    part: Part<'_>,
     certify: bool,
 ) -> Result<(Vec<Diagnostic>, Vec<Proved>), String> {
     Ok(match certify {
-        true => entia_prove::prove_certified(program),
-        false => (entia_prove::prove(program), Vec::new()),
+        true => entia_prove::prove_part_certified(program, part),
+        false => (entia_prove::prove_part(program, part), Vec::new()),
     })
 }
 
@@ -1170,6 +1316,7 @@ fn recheck(_: Vec<Proved>) -> Result<Vec<Diagnostic>, String> {
 #[cfg(not(feature = "prover"))]
 fn prove(
     program: &entia_check::run::Program,
+    _part: Part<'_>,
     _certify: bool,
 ) -> Result<(Vec<Diagnostic>, Vec<Proved>), String> {
     if program.invariants.is_empty()
