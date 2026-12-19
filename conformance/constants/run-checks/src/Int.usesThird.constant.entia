@@ -1,0 +1,1 @@
+constant Int.usesThird := Int.third + 1

@@ -3924,3 +3924,39 @@ count), the prover reads it round by round, which is the run itself in
 formulas (SPEC §7.42.6.1). Bounded at 20,000 rounds per proof; Lean states
 the reading as `iterate_append` (`Unroll.lean`), and `--certify` re-checks
 every proof that uses it.
+
+### Rules on constants are checked by running them (2026-12-19, N6)
+
+Niklas approved (2026-12-17, after the proof-time investigation of
+2026-12-15) making rules on big constants fast: questionnaire definitions
+with hundreds of questions hit a cliff around 200 keys (the 20,000-round
+budget of N4, and Lean taking 33 s on what the solver proved). Two things,
+no proof cache (that belongs to a later incremental build):
+
+- **Run instead of prove.** A constant has no parameters, so its value is
+  fully known, and it was already run to work it out (N1). That run now
+  checks its rules at the places a proof would read in its body: a value it
+  makes (the value's invariants), a call with `requires`, `at`,
+  `remainder`, `toInt`, a refinement view. The first false rule is `E0310`
+  at its place, worded as the proof words it, without an example. The
+  module that works out constants is compiled with these tests
+  (`entia_codegen::compile_checked`); the code that `entia build` ships has
+  none. No new syntax, no intrinsic, nothing known by name.
+- **Prove once.** Before, `entia check` proved the whole program twice when
+  it had constants (once before, once after working them out). Now the
+  constants are worked out first and everything but the constants' own
+  bodies is proved once, after, with their values. Lambdas of constants and
+  the functions they call are still proved for all inputs.
+
+Budget: the checking run gets a fixed amount of wasm fuel (a billion units,
+the same on every machine, about a second). A run that needs more (a rule
+whose loop goes over every `Int`) falls back to the old route for that
+constant only: its expression is proved as written, then it is worked out
+without checks. So nothing that was accepted before is rejected now.
+
+Trust: the values of constants already came from the compiled run (N1), so
+every proof that reads a constant already trusted it; the run now also
+decides the constants' own rules. With `--certify` these are not re-checked
+by Lean (no solver proved them); SPEC §7.48.4 lists the run as trusted. A
+Lean counterpart (the reference executor checking the same places) is
+possible later and not built.

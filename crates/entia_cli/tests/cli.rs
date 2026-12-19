@@ -647,3 +647,41 @@ fn loops_too_long_to_read_round_by_round() {
     let (code, out) = entia(&["check", dir.to_str().unwrap()]);
     assert_eq!(code, 0, "{out}");
 }
+
+/// The run of a constant that checks its rules has a budget (SPEC.md
+/// §7.42.6.2): a rule whose loop would run over every `Int` is not run to
+/// the end, the constant is proved as written instead, and what the
+/// proof shows false or cannot show is reported as before.
+#[test]
+fn constants_too_long_to_run_are_proved() {
+    let dir = scratch("too-long-to-run");
+    let files = [
+        (
+            "imports.entia",
+            "import standard {\n    value Int\n    operator \"=\"(Item, Item)\n    operator \">=\"(Int, Int)\n}\n",
+        ),
+        (
+            "Box.value.entia",
+            "value Box {\n    size: Int\n\n    invariants {\n        found: inRange(size) >= 2\n    }\n}\n",
+        ),
+        (
+            "inRange.function.Int.entia",
+            "function inRange(size: Int): Int {\n    for each step in -9223372036854775807 to 9223372036854775807 {\n        if step = size {\n            return 1\n        }\n    }\n    return 0\n}\n",
+        ),
+        (
+            "Box.five.constant.entia",
+            "constant Box.five: Box := Box {\n    size := 5\n}\n",
+        ),
+    ];
+    for (name, text) in files {
+        std::fs::write(dir.join(name), text).unwrap();
+    }
+    let started = std::time::Instant::now();
+    let (code, out) = entia(&["check", dir.to_str().unwrap()]);
+    assert_eq!(code, 1, "{out}");
+    assert!(
+        out.contains("Box.five.constant.entia:1:27: error[E0310]"),
+        "{out}"
+    );
+    assert!(started.elapsed() < std::time::Duration::from_secs(60));
+}

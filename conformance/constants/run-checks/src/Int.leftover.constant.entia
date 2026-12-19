@@ -1,0 +1,1 @@
+constant Int.leftover := remainder(7, 0)

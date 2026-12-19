@@ -4003,15 +4003,48 @@ fn prove_entity_use(program: &Program, at: &EntityUse, out: &mut Vec<Diagnostic>
 /// every obligation the solver proved, for Lean to re-check (SPEC.md
 /// §7.48).
 pub fn prove_certified(program: &Program) -> (Vec<Diagnostic>, Vec<certify::Proved>) {
-    certify::collect(|| prove(program))
+    prove_part_certified(program, Part::All)
+}
+
+/// `prove_part`, with every obligation the solver proved.
+pub fn prove_part_certified(
+    program: &Program,
+    part: Part<'_>,
+) -> (Vec<Diagnostic>, Vec<certify::Proved>) {
+    certify::collect(|| prove_part(program, part))
+}
+
+/// Which obligations of a program to prove.
+#[derive(Debug, Clone, Copy)]
+pub enum Part<'a> {
+    All,
+    /// All but the bodies of these functions, by index: the constants,
+    /// whose run checks their rules (SPEC.md §7.42.6.2).
+    Except(&'a [usize]),
+    /// Only the bodies of these functions: constants whose run is too
+    /// long to check their rules.
+    Only(&'a [usize]),
 }
 
 /// Proves every obligation of an accepted program (SPEC.md §7.19.4). The
 /// diagnostics are `E0310` (it can be false, with an example) and `E0311`
 /// (not proved).
 pub fn prove(program: &Program) -> Vec<Diagnostic> {
+    prove_part(program, Part::All)
+}
+
+/// `prove`, of the obligations `part` names.
+pub fn prove_part(program: &Program, part: Part<'_>) -> Vec<Diagnostic> {
     let mut out = Vec::new();
     for (index, function) in program.functions.iter().enumerate() {
+        let wanted = match part {
+            Part::All => true,
+            Part::Except(skip) => !skip.contains(&index),
+            Part::Only(only) => only.contains(&index),
+        };
+        if !wanted {
+            continue;
+        }
         let subject = Subject {
             path: &function.path,
             sites: &function.sites,
@@ -4027,6 +4060,9 @@ pub fn prove(program: &Program) -> Vec<Diagnostic> {
             body: Body::Function(index),
         };
         prove_subject(program, &subject, &mut out);
+    }
+    if let Part::Only(_) = part {
+        return finished(out);
     }
     // The commands with effects: their parameters and answers are valid
     // (SPEC.md §7.26.4).
@@ -4204,6 +4240,11 @@ pub fn prove(program: &Program) -> Vec<Diagnostic> {
         };
         prove_subject(program, &subject, &mut out);
     }
+    finished(out)
+}
+
+/// The diagnostics in the order of their places, each once.
+fn finished(mut out: Vec<Diagnostic>) -> Vec<Diagnostic> {
     out.sort_by(|a, b| (&a.file, a.span.start).cmp(&(&b.file, b.span.start)));
     // A generic function is proved once for each list of
     // types it is used with (SPEC.md §7.22.6): what does not hold in

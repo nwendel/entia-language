@@ -995,6 +995,21 @@ yet; one milestone each:
       every position" are read as before; a rule that mixes a constant
       with unknown values keeps named round values, which Lean re-checks
       slowly (10 keys about 2 minutes before the folding).
+- [x] N6 Rules on constants are checked by running them (SPEC.md
+      §7.42.6.2, 2026-12-19, approved by Niklas 2026-12-17 after the
+      proof-time investigation): the run that works out a constant also
+      tests, at each place a proof would read in its expression (a value
+      made, a call with `requires`, `at`, `remainder`, `toInt`, a
+      refinement view), the rule there; the first false one is `E0310`.
+      The constants' own expressions are no longer proved, and the rest of
+      the program is proved once (was twice with constants). No new syntax,
+      no intrinsic. 500 keys counted inside `all` (250,000 rounds) check in
+      under a second; the N4 budget now only applies where a function reads
+      a constant. Cases `constants/run-checks`, `known-counts-run-large`,
+      `known-counts-run-large-broken`; `known-past-budget` moved into a
+      function. Left: with `--certify` the rules on constants are not
+      re-checked by Lean (the run is trusted, as it already was for their
+      values); the Lean reference executor does not check them yet.
 - [x] N5 Rules on refined text keys in constants (SPEC.md §7.23.8,
       2026-12-14, found by the questionnaire's `DefinitionKey`): the facts
       about `length` and `trim` are first given to the solver for the

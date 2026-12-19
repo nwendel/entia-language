@@ -32,6 +32,31 @@ pub const CALL_DEPTH: i32 = 1000;
 const FAILED_TOO_DEEP: i32 = 2;
 /// The failure global: no line was left to read (SPEC.md §7.26.5).
 const FAILED_END_OF_INPUT: i32 = 3;
+/// The failure global, from this number on: in a module that checks the
+/// rules of constants, the check with number `global - FAILED_BROKEN`
+/// found its rule false (SPEC.md §7.42.6.2).
+const FAILED_BROKEN: i32 = 16;
+
+/// A rule that the run of a constant checks where the constant's body
+/// gets to one of its places (SPEC.md §7.42.6.2): what the proofs would
+/// otherwise prove there.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Check {
+    /// The constant, by its index among the program's functions.
+    pub function: usize,
+    /// The place, among the function's sites.
+    pub site: usize,
+    pub rule: CheckedRule,
+}
+
+/// The rule a check is about.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CheckedRule {
+    /// The invariant `name` of the value or refinement `value`.
+    Invariant { value: String, name: String },
+    /// The rule `name` of what `function` requires.
+    Requires { function: String, name: String },
+}
 
 mod results;
 mod stores;
@@ -368,6 +393,14 @@ struct Gen<'p> {
     /// inside such a loop, the local of the entity's position.
     each: HashMap<usize, u32>,
     each_index: Option<u32>,
+    /// The constants whose run checks their rules (SPEC.md §7.42.6.2), by
+    /// name, with their index among the functions; empty in a module
+    /// that is built or run.
+    checked: HashMap<String, usize>,
+    /// The checks made so far, by their number.
+    checks: Vec<Check>,
+    /// Per function and rule it requires, the function that tests it.
+    requires_fns: HashMap<(usize, usize), u32>,
 }
 
 /// The let slots of the values of the loops of a body, at any depth
@@ -391,6 +424,19 @@ fn each_slots(body: &[Stmt], out: &mut Vec<usize>) {
 }
 
 pub fn compile(program: &Program) -> Vec<u8> {
+    compile_with(program, &[]).0
+}
+
+/// The module of `program` in which the run of each function of `checked`
+/// (constants, by index) checks, where its body gets to one of its places,
+/// the rule the proofs would prove there (SPEC.md §7.42.6.2). The first
+/// that is false ends the run: it fails with `BrokenRule` and the number
+/// of its check among those returned.
+pub fn compile_checked(program: &Program, checked: &[usize]) -> (Vec<u8>, Vec<Check>) {
+    compile_with(program, checked)
+}
+
+fn compile_with(program: &Program, checked: &[usize]) -> (Vec<u8>, Vec<Check>) {
     let mut g = Gen {
         program,
         types: Vec::new(),
@@ -421,6 +467,12 @@ pub fn compile(program: &Program) -> Vec<u8> {
         in_action: false,
         each: HashMap::new(),
         each_index: None,
+        checked: checked
+            .iter()
+            .map(|&k| (program.functions[k].name.clone(), k))
+            .collect(),
+        checks: Vec::new(),
+        requires_fns: HashMap::new(),
     };
     g.declare_types();
     for (name, params, results, body) in rt::functions() {
@@ -457,7 +509,8 @@ pub fn compile(program: &Program) -> Vec<u8> {
         let body = g.helper(&helper);
         g.funcs[index as usize].body = Some(body);
     }
-    g.finish(&exports)
+    let checks = std::mem::take(&mut g.checks);
+    (g.finish(&exports), checks)
 }
 
 impl Gen<'_> {
@@ -3269,6 +3322,46 @@ impl Gen<'_> {
         }
     }
 
+    /// Calls `callee` with its arguments on the stack.
+    fn call_tail(&mut self, f: &mut Fb, function: &RunFunction, lets: &[u32], callee: usize) {
+        // Calls nest at most `CALL_DEPTH` deep (SPEC.md §12.8). An
+        // action calls at depth 0, so only functions check.
+        if !self.in_action {
+            f.ops([
+                I::GlobalGet(self.depth()),
+                I::I32Const(CALL_DEPTH),
+                I::I32GeU,
+                I::If(BlockType::Empty),
+                I::GlobalGet(self.overflow()),
+                I::I32Eqz,
+                I::If(BlockType::Empty),
+                I::I32Const(FAILED_TOO_DEEP),
+                I::GlobalSet(self.overflow()),
+                I::End,
+            ]);
+            self.leave(f, function, lets);
+            f.op(I::End);
+        }
+        f.ops([
+            I::GlobalGet(self.depth()),
+            I::I32Const(1),
+            I::I32Add,
+            I::GlobalSet(self.depth()),
+            I::Call(self.functions[callee]),
+            I::GlobalGet(self.depth()),
+            I::I32Const(1),
+            I::I32Sub,
+            I::GlobalSet(self.depth()),
+        ]);
+        // After a failure nothing more is computed: the callers
+        // return at once.
+        if !self.in_action {
+            f.ops([I::GlobalGet(self.overflow()), I::If(BlockType::Empty)]);
+            self.leave(f, function, lets);
+            f.op(I::End);
+        }
+    }
+
     fn set_overflow(&self, f: &mut Fb) {
         f.ops([I::I32Const(1), I::GlobalSet(self.overflow())]);
     }
@@ -3338,7 +3431,10 @@ impl Gen<'_> {
                 }
                 f.op(I::StructNew(ty));
             }
-            Expr::At { of, .. } => self.expr(f, function, lets, of),
+            Expr::At { site, of } => match self.checked.get(&function.name) {
+                Some(&k) => self.checked_at(f, function, lets, k, *site, of),
+                None => self.expr(f, function, lets, of),
+            },
             Expr::Shape { of, shape, fields } => {
                 // A new struct of the shape with the fields it names.
                 let Ty::ValueRef(name) = self.expr_ty(function, of) else {
@@ -3422,42 +3518,7 @@ impl Gen<'_> {
                 for arg in args {
                     self.expr(f, function, lets, arg);
                 }
-                // Calls nest at most `CALL_DEPTH` deep (SPEC.md §12.8). An
-                // action calls at depth 0, so only functions check.
-                if !self.in_action {
-                    f.ops([
-                        I::GlobalGet(self.depth()),
-                        I::I32Const(CALL_DEPTH),
-                        I::I32GeU,
-                        I::If(BlockType::Empty),
-                        I::GlobalGet(self.overflow()),
-                        I::I32Eqz,
-                        I::If(BlockType::Empty),
-                        I::I32Const(FAILED_TOO_DEEP),
-                        I::GlobalSet(self.overflow()),
-                        I::End,
-                    ]);
-                    self.leave(f, function, lets);
-                    f.op(I::End);
-                }
-                f.ops([
-                    I::GlobalGet(self.depth()),
-                    I::I32Const(1),
-                    I::I32Add,
-                    I::GlobalSet(self.depth()),
-                    I::Call(self.functions[*callee]),
-                    I::GlobalGet(self.depth()),
-                    I::I32Const(1),
-                    I::I32Sub,
-                    I::GlobalSet(self.depth()),
-                ]);
-                // After a failure nothing more is computed: the callers
-                // return at once.
-                if !self.in_action {
-                    f.ops([I::GlobalGet(self.overflow()), I::If(BlockType::Empty)]);
-                    self.leave(f, function, lets);
-                    f.op(I::End);
-                }
+                self.call_tail(f, function, lets, *callee);
             }
             Expr::Neg { dec: true, of } => {
                 self.expr(f, function, lets, of);
@@ -3574,8 +3635,7 @@ impl Gen<'_> {
             } => {
                 self.expr(f, function, lets, of);
                 self.expr(f, function, lets, position);
-                f.ops([I::I64Const(1), I::I64Sub, I::I32WrapI64]);
-                self.element(f, element);
+                self.list_at(f, element);
             }
             // A new array one longer: the items copied, then the item.
             Expr::ListAppend { element, of, item } => {
@@ -3717,24 +3777,9 @@ impl Gen<'_> {
             // of `i64.rem_s`, moved up by it when below zero (SPEC.md
             // §7.26.7).
             Expr::Remainder(a, b) => {
-                let r = f.local(ValType::I64);
-                let d = f.local(ValType::I64);
                 self.expr(f, function, lets, a);
                 self.expr(f, function, lets, b);
-                f.ops([
-                    I::LocalTee(d),
-                    I::I64RemS,
-                    I::LocalTee(r),
-                    I::I64Const(0),
-                    I::I64LtS,
-                    I::If(BlockType::Result(ValType::I64)),
-                    I::LocalGet(r),
-                    I::LocalGet(d),
-                    I::I64Add,
-                    I::Else,
-                    I::LocalGet(r),
-                    I::End,
-                ]);
+                self.remainder(f);
             }
             // The right side is not evaluated when the left side decides.
             Expr::And(left, right) => {
@@ -3762,6 +3807,293 @@ impl Gen<'_> {
         }
     }
 
+    /// The item at a position from 1 of a list, both on the stack.
+    fn list_at(&mut self, f: &mut Fb, element: &Ty) {
+        f.ops([I::I64Const(1), I::I64Sub, I::I32WrapI64]);
+        self.element(f, element);
+    }
+
+    /// The remainder of two `Int`s on the stack, the divisor above zero.
+    fn remainder(&mut self, f: &mut Fb) {
+        let r = f.local(ValType::I64);
+        let d = f.local(ValType::I64);
+        f.ops([
+            I::LocalTee(d),
+            I::I64RemS,
+            I::LocalTee(r),
+            I::I64Const(0),
+            I::I64LtS,
+            I::If(BlockType::Result(ValType::I64)),
+            I::LocalGet(r),
+            I::LocalGet(d),
+            I::I64Add,
+            I::Else,
+            I::LocalGet(r),
+            I::End,
+        ]);
+    }
+
+    /// `of` at the place `site` of the constant `k`, in a module that
+    /// checks the rules of constants (SPEC.md §7.42.6.2): the rule the
+    /// proofs would prove there is tested on the value the run has, and
+    /// the first that is false ends the run. The places and their rules
+    /// are those the proofs read (`at` in `entia_prove`).
+    fn checked_at(
+        &mut self,
+        f: &mut Fb,
+        function: &RunFunction,
+        lets: &[u32],
+        k: usize,
+        site: usize,
+        of: &Expr,
+    ) {
+        let program = self.program;
+        // After a failure nothing more is computed or checked.
+        self.unless_failed(f, function, lets);
+        let check = |rule| Check {
+            function: k,
+            site,
+            rule,
+        };
+        let requires = |function: &str, name: &str| {
+            check(CheckedRule::Requires {
+                function: function.to_string(),
+                name: name.to_string(),
+            })
+        };
+        // Here `of` becomes a refinement: its own rules (SPEC.md §7.23.3).
+        if let Some(&(_, refinement)) = function.refined.sites.iter().find(|(s, _)| *s == site) {
+            let ty = self.expr_ty(function, of);
+            let rep = self.rep(&ty);
+            let value = f.local(rep);
+            self.expr(f, function, lets, of);
+            f.set(value);
+            self.unless_failed(f, function, lets);
+            let name = &program.refinements[refinement].name;
+            for (index, invariant) in program.invariants.iter().enumerate() {
+                if invariant.refinement && invariant.value == refinement {
+                    f.get(value);
+                    f.op(I::Call(self.rule_fn(index)));
+                    self.test(
+                        f,
+                        function,
+                        lets,
+                        check(CheckedRule::Invariant {
+                            value: name.clone(),
+                            name: invariant.name.clone(),
+                        }),
+                    );
+                }
+            }
+            f.get(value);
+            return;
+        }
+        match of {
+            // `isInt` is true of the text (SPEC.md §7.27.2).
+            Expr::ToInt(text) => {
+                let ok = f.local(ValType::I32);
+                let number = f.local(ValType::I64);
+                self.expr(f, function, lets, text);
+                f.op(I::Call(rt::TEXT_TRIM));
+                f.op(I::Call(self.parse_int_fn()));
+                f.ops([I::LocalSet(ok), I::LocalSet(number)]);
+                self.unless_failed(f, function, lets);
+                f.get(ok);
+                self.test(
+                    f,
+                    function,
+                    lets,
+                    requires("toInt", entia_check::standard::IS_NUMBER),
+                );
+                f.get(number);
+            }
+            // The position is from 1 to the count of the list (SPEC.md
+            // §7.40.2).
+            Expr::ListAt {
+                element,
+                of: list,
+                position,
+            } => {
+                let rep = self.rep(&Ty::List(Box::new(element.clone())));
+                let items = f.local(rep);
+                let at = f.local(ValType::I64);
+                self.expr(f, function, lets, list);
+                f.set(items);
+                self.expr(f, function, lets, position);
+                f.set(at);
+                self.unless_failed(f, function, lets);
+                f.ops([I::LocalGet(at), I::I64Const(1), I::I64GeS, I::LocalGet(at)]);
+                f.get(items);
+                f.ops([I::ArrayLen, I::I64ExtendI32U, I::I64LeS, I::I32And]);
+                self.test(
+                    f,
+                    function,
+                    lets,
+                    requires("at", entia_check::standard::IN_RANGE),
+                );
+                f.get(items);
+                f.get(at);
+                self.list_at(f, element);
+            }
+            // The divisor is above zero (SPEC.md §7.26.7).
+            Expr::Remainder(a, b) => {
+                let left = f.local(ValType::I64);
+                let divisor = f.local(ValType::I64);
+                self.expr(f, function, lets, a);
+                f.set(left);
+                self.expr(f, function, lets, b);
+                f.set(divisor);
+                self.unless_failed(f, function, lets);
+                f.ops([I::LocalGet(divisor), I::I64Const(0), I::I64GtS]);
+                self.test(
+                    f,
+                    function,
+                    lets,
+                    requires("remainder", entia_check::standard::POSITIVE_DIVISOR),
+                );
+                f.get(left);
+                f.get(divisor);
+                self.remainder(f);
+            }
+            // What the function called requires, of its arguments (SPEC.md
+            // §7.19.2).
+            Expr::Call {
+                function: callee,
+                args,
+            } if !program.functions[*callee].requires.is_empty() => {
+                let called = &program.functions[*callee];
+                let locals: Vec<u32> = called
+                    .params
+                    .iter()
+                    .map(|p| {
+                        let rep = self.rep(&p.ty);
+                        f.local(rep)
+                    })
+                    .collect();
+                for (arg, local) in args.iter().zip(&locals) {
+                    self.expr(f, function, lets, arg);
+                    f.set(*local);
+                }
+                self.unless_failed(f, function, lets);
+                for (r, rule) in called.requires.iter().enumerate() {
+                    for local in &locals {
+                        f.get(*local);
+                    }
+                    f.op(I::Call(self.requires_fn(*callee, r)));
+                    self.test(f, function, lets, requires(&called.name, &rule.name));
+                }
+                for local in &locals {
+                    f.get(*local);
+                }
+                self.call_tail(f, function, lets, *callee);
+            }
+            Expr::Call { .. } => self.expr(f, function, lets, of),
+            // A value that is made: its invariants (SPEC.md §7.19.4).
+            _ => {
+                let ty = self.expr_ty(function, of);
+                self.expr(f, function, lets, of);
+                let Ty::ValueRef(name) = &ty else {
+                    return;
+                };
+                let v = self.value_index(name);
+                let rules: Vec<usize> = (0..program.invariants.len())
+                    .filter(|&i| {
+                        !program.invariants[i].refinement && program.invariants[i].value == v
+                    })
+                    .collect();
+                if rules.is_empty() {
+                    return;
+                }
+                let rep = self.rep(&ty);
+                let value = f.local(rep);
+                f.set(value);
+                self.unless_failed(f, function, lets);
+                for index in rules {
+                    for field in 0..program.values[v].fields.len() {
+                        f.get(value);
+                        f.op(get(self.values[v], field as u32));
+                    }
+                    f.op(I::Call(self.value_rule_fn(index)));
+                    self.test(
+                        f,
+                        function,
+                        lets,
+                        check(CheckedRule::Invariant {
+                            value: name.clone(),
+                            name: program.invariants[index].name.clone(),
+                        }),
+                    );
+                }
+                f.get(value);
+            }
+        }
+    }
+
+    /// Tests the `Bool` on the stack: when it is false, the run ends with
+    /// the failure of `check` (unless another came first).
+    fn test(&mut self, f: &mut Fb, function: &RunFunction, lets: &[u32], check: Check) {
+        let number = FAILED_BROKEN + self.checks.len() as i32;
+        self.checks.push(check);
+        f.ops([
+            I::I32Eqz,
+            I::If(BlockType::Empty),
+            I::GlobalGet(self.overflow()),
+            I::I32Eqz,
+            I::If(BlockType::Empty),
+            I::I32Const(number),
+            I::GlobalSet(self.overflow()),
+            I::End,
+        ]);
+        self.leave(f, function, lets);
+        f.op(I::End);
+    }
+
+    /// The function `(params...) -> i32` that tests the rule `r` a
+    /// function requires.
+    fn requires_fn(&mut self, function: usize, r: usize) -> u32 {
+        if let Some(index) = self.requires_fns.get(&(function, r)) {
+            return *index;
+        }
+        let program = self.program;
+        let called = &program.functions[function];
+        let index = self.tester(
+            format!("requires {}.{}", called.name, called.requires[r].name),
+            called.params.clone(),
+            &called.requires[r].expr,
+        );
+        self.requires_fns.insert((function, r), index);
+        index
+    }
+
+    /// A function of `params` that gives the `Bool` of `expr`.
+    fn tester(&mut self, name: String, params: Vec<Field>, expr: &Expr) -> u32 {
+        let function = RunFunction {
+            name: name.clone(),
+            params,
+            result: Ty::Bool,
+            requires: Vec::new(),
+            path: String::new(),
+            sites: Vec::new(),
+            let_types: Vec::new(),
+            body: vec![FnStmt::Return(expr.clone())],
+            commits: Vec::new(),
+            refined: Default::default(),
+        };
+        let reps: Vec<ValType> = function.params.iter().map(|p| self.rep(&p.ty)).collect();
+        let index = self.funcs.len() as u32;
+        self.funcs.push(Func {
+            name,
+            params: reps.clone(),
+            results: vec![ValType::I32],
+            body: None,
+        });
+        let mut f = Fb::new(reps.len() as u32);
+        self.statements(&mut f, &function, &[], &function.body);
+        f.op(I::Unreachable);
+        self.funcs[index as usize].body = Some(f);
+        index
+    }
+
     /// The exported function of a function without parameters:
     /// `(trace: i32) -> length` (SPEC.md §12.8).
     fn function_entry(&mut self, k: usize) -> u32 {
@@ -3782,6 +4114,25 @@ impl Gen<'_> {
         );
         f.ops([I::GlobalGet(self.overflow()), I::If(BlockType::Empty)]);
         self.put(&mut f, out, "\"failed\",\"failure\":{\"name\":\"");
+        // A rule a constant's run checks (SPEC.md §7.42.6.2): the number
+        // of its check.
+        f.ops([
+            I::GlobalGet(self.overflow()),
+            I::I32Const(FAILED_BROKEN),
+            I::I32GeS,
+            I::If(BlockType::Empty),
+        ]);
+        self.put(&mut f, out, "BrokenRule\",\"check\":");
+        f.get(out);
+        f.ops([
+            I::GlobalGet(self.overflow()),
+            I::I32Const(FAILED_BROKEN),
+            I::I32Sub,
+            I::I64ExtendI32S,
+            I::Call(rt::PUT_I64),
+        ]);
+        self.put(&mut f, out, "}}");
+        f.op(I::Else);
         f.ops([
             I::GlobalGet(self.overflow()),
             I::I32Const(FAILED_TOO_DEEP),
@@ -3793,6 +4144,7 @@ impl Gen<'_> {
         self.put(&mut f, out, "Overflow");
         f.op(I::End);
         self.put(&mut f, out, "\"}}");
+        f.op(I::End);
         f.op(I::Else);
         self.put(&mut f, out, "\"ok\",\"value\":");
         f.get(out);

@@ -5085,8 +5085,9 @@ names: a constant has no parameters and no lets (a name is `E0240`).
 It may use literals, values, other constants, operators, functions and
 lambdas; there are no effects in an expression (§7.26). Its type must be
 the declared type, when one is written (`E0226`). Like the body of a
-function, it is proved: the invariants of the values it makes and the
-`requires` of what it calls (`E0310`, `E0311`). A constant that uses itself, directly or
+function, its rules must hold: the invariants of the values it makes and
+the `requires` of what it calls; since its value is known, they are
+checked by running it (§7.42.6.2), and one that is false is `E0310`. A constant that uses itself, directly or
 through other constants or functions, is `E0248`, at the first in the
 cycle.
 
@@ -5138,10 +5139,11 @@ function total<Item: Addable>(items: List<Item>): Item {
 7.42.6 **Worked out when the program is built.** A constant is checked
 and compiled as a function without parameters whose name is
 `Type.name`; a use is a call of it. When the program has no other error:
-first the constants' own rules are proved (§7.42.2); then every constant
-is run once, as `entia run` runs a function without parameters (§12.8);
-then the body of each becomes the value it gave, and the rest of the
-program is proved and built with those values. So the proofs know each
+first every constant is run once, as `entia run` runs a function without
+parameters (§12.8), and the run checks the constant's own rules
+(§7.42.2, §7.42.6.2); then the body of each becomes the value it gave,
+and the rest of the program is proved, once, and built with those
+values. So the proofs know each
 constant exactly: with the value above, a rule `discount <= 35` holds
 for `Order.maxDiscount`. A run that fails (an `Int` that overflows,
 §7.17.3) is `E0296 constant-fails`, at the constant, naming the
@@ -5194,6 +5196,62 @@ apart for an `Int`, and inside a reading "for every position" (§7.43.5),
 a loop is read as before, which may be `E0311`. A position outside 1 to
 the count of a written-out list reads its last item, however it is
 read (`at` requires a position inside).
+
+7.42.6.2 **Rules on constants are checked by running them (N6,
+2026-12-19).** Niklas, 2026-12-17, approved making rules on big constants
+fast (a questionnaire's definition with hundreds of questions), with
+"run the rules instead of proving them" and "prove once per build". A
+constant has no parameters, so its value is fully known when the program
+is built, and it is already run to work it out (§7.42.6). That same run
+checks its rules: wherever the constant's own expression makes a value,
+calls a function with `requires`, reads `at`, `remainder` or `toInt`, or
+views a value as a refinement (§7.23.3), the rule that a proof would
+prove there (§7.19.3) is worked out on the value the run has. These are
+exactly the places and rules the proofs read in a function's body, met in
+the order the run meets them, and only where the run gets to (a branch
+not taken checks nothing, as a proof under its condition proves
+nothing). The first rule that is false ends the run and is `E0310` at its
+place, worded as a proof would word it, without an example (a constant
+has no inputs):
+
+```
+/// Translation.broken.constant.entia (with `keysOnce` of §7.42.6.1)
+constant Translation.broken := Translation {
+    texts := [Entry {
+        key := "title"
+        text := "AUDIT"
+    }, Entry {
+        key := "title"
+        text := "Again"
+    }]
+}
+```
+
+```
+error[E0310] the invariant `keysOnce` of `Translation` does not hold here
+```
+
+A run that fails otherwise (an `Int` that overflows) is `E0296`, as
+before. Where a constant uses another, a rule of the other that is false
+is reported once, at the other. Nothing of a constant's own expression
+is then proved by the solver, so how big a constant is no longer meets
+the budget of §7.42.6.1: the run counts 1,000 keys inside `all` over them
+in a moment. The run that checks has a budget of its own, the same on
+every machine (a billion steps of the compiled code, about a second): a
+rule whose loops would run far longer (over every `Int`) is not run to
+the end; that constant's expression is proved as written instead, as
+any function's body (§7.19, §7.42.6.1), and then worked out without the
+checks. The functions a constant calls,
+and its lambdas, are still proved for all their inputs (their bodies'
+rules, `ensures`, loop invariants), once; the rest of the program is
+proved once, after the constants are worked out, with their values. A
+rule on a constant that is read inside a function, together with values
+the function does not know, is proved as before (§7.42.6.1).
+Nothing is new in the language. The run is the code that `entia run`
+runs, with a test at each of those places; the values of constants
+already came from it, so it was already trusted by every proof that
+reads a constant. With `--certify` (§7.48) the rules on constants are
+not re-checked by Lean: no solver proved them (§7.48.4).
 
 7.42.7 **In the standard library.** `Int.zero` (`0`), `Decimal.zero`
 (`0`) and the shape `Addable` are files of the standard library written
@@ -6021,7 +6079,9 @@ go to Lean on standard input, one file per processor, in parallel.
 7.48.4 **What stays trusted.** With `--certify`: the translation of the
 program into formulas (§7.19.4, `crates/entia_prove`), the reading of a
 formula as a Lean theorem (§7.48.2, `statement` in
-`crates/entia_prove/src/certify.rs`, with a test), and Lean's kernel. The
+`crates/entia_prove/src/certify.rs`, with a test), Lean's kernel, and the
+run that works out the constants and checks their rules (§7.42.6.2,
+the compiled code, as for `entia run`). The
 solver is no longer trusted. **[Lean: the theorems are Lean; no theorem
 about them is needed. The conformance runs check that every proof the
 suite's accepted programs have is re-checked (`scripts/check.sh

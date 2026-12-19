@@ -1,0 +1,10 @@
+{
+  "milestone": "N6",
+  "spec": [
+    "7.42.6",
+    "7.42.6.2"
+  ],
+  "description": "A rule on a constant is checked by running it: 500 different keys counted inside `all` over them (250,000 rounds, far past the 20,000 a proof reads) hold, quickly.",
+  "verdict": "accepted",
+  "diagnostics": []
+}
