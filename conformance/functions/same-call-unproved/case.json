@@ -3,10 +3,13 @@
   "spec": [
     "7.43.5"
   ],
-  "description": "Only the same arguments give the same result: `kept(left)` is not the `kept(right)` an invariant speaks of, and `kept` of two lists may have other counts.",
+  "description": "Only the same arguments give the same result: `kept(left)` is not the `kept(right)` an invariant speaks of, `kept` of two lists may have other counts, and the same lambda reading another number (`atLeast(items, 1)` and `atLeast(items, 5)`) counts other items. A list inside an item of a list is known by its count only, so calls on it are not compared: two rows hold other lists, and the same row twice is not proved yet either.",
   "verdict": "rejected",
   "diagnostics": [
     { "code": "E0311", "file": "differ.function.List.List.entia", "line": 4, "column": 9 },
-    { "code": "E0311", "file": "otherSide.function.Pair.entia", "line": 5, "column": 29 }
+    { "code": "E0311", "file": "limits.function.List.entia", "line": 4, "column": 9 },
+    { "code": "E0311", "file": "otherRows.function.List.entia", "line": 4, "column": 9 },
+    { "code": "E0311", "file": "otherSide.function.Pair.entia", "line": 5, "column": 29 },
+    { "code": "E0311", "file": "rows.function.List.entia", "line": 6, "column": 9 }
   ]
 }

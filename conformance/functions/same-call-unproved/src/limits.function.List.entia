@@ -1,0 +1,8 @@
+/// Other limits, other counts.
+function limits(items: List<Int>): Bool {
+    ensures {
+        same: result
+    }
+
+    return atLeast(items, 1) = atLeast(items, 5)
+}

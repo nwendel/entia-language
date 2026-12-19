@@ -5590,10 +5590,13 @@ by its name.
   reads `kept(pair.right) |> at(1)` where `count(pair.left) >= 1` is
   proved, though `kept` builds its list with `append` in a loop. Calls
   read inside a reading "for every position" are not compared (a fact
-  there would be one fact for every position); of a list inside an
-  item of a list only the counts are compared (its items are not known
-  by position). Arguments count as the same where the proofs read them
-  as the same terms (the same parameter, field or `let`).
+  there would be one fact for every position), nor calls given a list
+  inside an item of a list (it is known by its count only, so two such
+  lists cannot be told apart); of such a list in a result only the
+  counts are compared. Calls whose bodies the proofs read exactly need
+  nothing more, and at most 64 calls are compared in one proof, so the
+  proofs stay fast. Arguments count as the same where the proofs read
+  them as the same terms (the same parameter, field or `let`).
 
 So `any` (§7.41), written in Entia as a loop that returns `true` at the
 first item that passes, means to the proofs "there is a position from 1

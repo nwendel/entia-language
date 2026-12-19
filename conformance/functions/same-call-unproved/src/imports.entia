@@ -11,4 +11,5 @@ import standard.collections {
     function append(List, Item)
     function at(List, Int)
     function count(List)
+    function where(List, function)
 }

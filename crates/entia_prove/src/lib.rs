@@ -212,6 +212,10 @@ struct Unit<'p> {
 /// past that, a loop is read as for any numbers.
 const UNROLLED: usize = 100_000;
 
+/// The most calls one proof remembers to say that the same call gives the
+/// same result (SPEC.md §7.43.5): each new call is compared with them.
+const REMEMBERED: usize = 64;
+
 /// The number an `Int` term is when it is a literal: `3`, `(- 3)`, or
 /// `+`, `-` and `*` of such.
 fn literal(term: &str) -> Option<i64> {
@@ -1887,7 +1891,18 @@ impl<'p> Unit<'p> {
         // Outside a reading "for every position" a call is kept with its
         // arguments: an earlier call of the same function on the same
         // arguments gave the same result.
-        let remembered = (self.bound == 0 && self.position.is_none()).then(|| args.clone());
+        // Only arguments the proofs tell apart are kept: a list whose items
+        // are not known by position (inside an item of a list) may be
+        // another list with the same count.
+        let remembered = (self.bound == 0
+            && self.position.is_none()
+            && self.calls.len() < REMEMBERED
+            && args.iter().all(Self::numbered))
+        .then(|| args.clone());
+        // Whether reading the body needs a value about which nothing is
+        // known: only then can two readings tell less than that the
+        // results are one.
+        let approximate = std::mem::replace(&mut self.approximate, false);
         let mut env = Env {
             params: args,
             lets: vec![None; callee.let_types.len()],
@@ -1898,10 +1913,64 @@ impl<'p> Unit<'p> {
         self.stack.pop();
         let result = result.expect("a function returns").value;
         self.promised(callee, env.params, &result);
-        if let Some(args) = remembered {
+        let unknown = self.approximate;
+        self.approximate |= approximate;
+        if let Some(args) = remembered.filter(|_| unknown) {
             self.same_call(function, args, &result);
         }
         result
+    }
+
+    fn all_identical(a: &[Sym], b: &[Sym]) -> bool {
+        a.len() == b.len() && a.iter().zip(b).all(|(a, b)| Self::identical(a, b))
+    }
+
+    /// Whether every list in `sym` is one whose items are known by
+    /// position, or known one by one.
+    fn numbered(sym: &Sym) -> bool {
+        match sym {
+            Sym::Items(_, None) => false,
+            Sym::Items(_, Some(_)) | Sym::Bool(_) | Sym::Int(_) | Sym::Dec(_) | Sym::Text(_) => {
+                true
+            }
+            Sym::Record(_, parts) | Sym::Aggregate(parts) => parts.iter().all(Self::numbered),
+            Sym::Entity { fields, .. } => fields.iter().all(Self::numbered),
+            Sym::Option { value, .. } => Self::numbered(value),
+            Sym::Choice { cases, .. } => cases.iter().all(Self::numbered),
+            Sym::List(items) => items.iter().all(Self::numbered),
+        }
+    }
+
+    /// Whether `a` and `b` are the same value as the proofs read it: a
+    /// known list shared by both is the same without reading its items.
+    fn identical(a: &Sym, b: &Sym) -> bool {
+        let all = |x: &[Sym], y: &[Sym]| {
+            x.len() == y.len() && x.iter().zip(y).all(|(x, y)| Self::identical(x, y))
+        };
+        match (a, b) {
+            (Sym::List(x), Sym::List(y)) => Rc::ptr_eq(x, y) || all(x, y),
+            (Sym::Record(v, x), Sym::Record(w, y)) => v == w && all(x, y),
+            (Sym::Aggregate(x), Sym::Aggregate(y)) => all(x, y),
+            (Sym::Option { some: s, value: x }, Sym::Option { some: t, value: y }) => {
+                s == t && Self::identical(x, y)
+            }
+            (Sym::Choice { tag: s, cases: x }, Sym::Choice { tag: t, cases: y }) => {
+                s == t && all(x, y)
+            }
+            (
+                Sym::Entity {
+                    entity: e,
+                    fields: x,
+                    tags: s,
+                },
+                Sym::Entity {
+                    entity: f,
+                    fields: y,
+                    tags: t,
+                },
+            ) => e == f && s == t && all(x, y),
+            _ => a == b,
+        }
     }
 
     /// Functions are total and have no effects (SPEC.md §7.43.5): the
@@ -1922,7 +1991,7 @@ impl<'p> Unit<'p> {
         let earlier: Vec<Sym> = self
             .calls
             .iter()
-            .filter(|(f, a, r)| *f == function && *a == args && r != result)
+            .filter(|(f, a, _)| *f == function && Self::all_identical(a, &args))
             .map(|(_, _, r)| r.clone())
             .collect();
         for before in earlier {
@@ -1932,7 +2001,7 @@ impl<'p> Unit<'p> {
         if !self
             .calls
             .iter()
-            .any(|(f, a, _)| *f == function && *a == args)
+            .any(|(f, a, _)| *f == function && Self::all_identical(a, &args))
         {
             self.calls.push((function, args, result.clone()));
         }

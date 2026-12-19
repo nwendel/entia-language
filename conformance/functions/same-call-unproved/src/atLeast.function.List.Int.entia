@@ -1,0 +1,5 @@
+/// How many items are at least `limit`: the same lambda, but it reads
+/// another number each time.
+function atLeast(items: List<Int>, limit: Int): Int {
+    return count(items |> where(lambda item => item >= limit))
+}
