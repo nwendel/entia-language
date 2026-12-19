@@ -1,5 +1,7 @@
 import standard {
     value String
+    operator "<="(Int, Int)
+    operator "<>"(Item, Item)
     operator "="(Item, Item)
 }
 

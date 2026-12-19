@@ -1,16 +1,71 @@
 {
   "milestone": "L5",
   "spec": [
-    "7.41.5"
+    "7.41.5",
+    "7.42.6.1"
   ],
-  "description": "`countBy` gives one `Counted` for each key, in the order the keys first come; a rule that every count is 1 is proved on a constant of 30 keys and on a function whose two keys must differ, and Lean re-checks every proof.",
+  "description": "`countBy` gives one `Counted` for each key, in the order the keys first come. A rule that every count is 1 is proved where a function makes a value from a constant of 30 keys, and on lists written out of two and three entries a function is given whose keys must differ; a rule that every count is at most 2 on `[a, a, b]`. Lean re-checks every proof.",
   "verdict": "accepted",
   "certify": true,
   "diagnostics": [],
   "run": [
-    { "command": "words", "trace": false, "output": { "function": "words", "result": "ok", "value": [{ "key": "plum", "count": 3 }, { "key": "pear", "count": 1 }, { "key": "fig", "count": 1 }] } },
-    { "command": "lengths", "trace": false, "output": { "function": "lengths", "result": "ok", "value": [{ "key": 4, "count": 2 }, { "key": 3, "count": 1 }] } },
-    { "command": "nothing", "trace": false, "output": { "function": "nothing", "result": "ok", "value": 0 } },
-    { "command": "english", "trace": false, "output": { "function": "english", "result": "ok", "value": 30 } }
+    {
+      "command": "words",
+      "trace": false,
+      "output": {
+        "function": "words",
+        "result": "ok",
+        "value": [
+          {
+            "key": "plum",
+            "count": 3
+          },
+          {
+            "key": "pear",
+            "count": 1
+          },
+          {
+            "key": "fig",
+            "count": 1
+          }
+        ]
+      }
+    },
+    {
+      "command": "lengths",
+      "trace": false,
+      "output": {
+        "function": "lengths",
+        "result": "ok",
+        "value": [
+          {
+            "key": 4,
+            "count": 2
+          },
+          {
+            "key": 3,
+            "count": 1
+          }
+        ]
+      }
+    },
+    {
+      "command": "nothing",
+      "trace": false,
+      "output": {
+        "function": "nothing",
+        "result": "ok",
+        "value": 0
+      }
+    },
+    {
+      "command": "english",
+      "trace": false,
+      "output": {
+        "function": "english",
+        "result": "ok",
+        "value": 30
+      }
+    }
   ]
 }

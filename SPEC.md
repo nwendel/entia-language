@@ -5074,7 +5074,11 @@ it round by round (§7.42.6.1), so the rule above holds or is `E0310` at
 the constant or the function; it reads about n²/2 rounds for n items,
 which keeps it within the budget of one proof up to about 440 items. A
 constant's own rules are run, not proved (§7.42.6), so no budget applies
-there. Not yet: over a list nobody knows when the program is built (an
+there. On a list written out of values a function is given, the keys are
+not known, so the count `countBy` has built is one of a few numbers; the
+proofs still read it round by round (§7.42.6.1), so `[a, b, c]` with
+keys that must differ holds `keysOnce` and `[a, a, a]` breaks a rule
+`counted.count <= 2`. Not yet: over a list nobody knows when the program is built (an
 aggregate's field after `append`), a count inside `all` is not read
 exactly, so such a rule is `E0311`, as it was written with `count`
 (§7.46.1).
@@ -5260,6 +5264,20 @@ about n²/2 rounds for n keys, so it stays inside the budget up to about
 447 keys. Nothing is new in the language; the names are
 definitions (`name = term`), which Lean re-checks as any other
 (§7.48).
+
+*A last number of a few values (L5, 2026-12-19).* Where values that are
+not known decide whether a round appends (the keys of entries a function
+is given, in a list it writes out), the count the round leaves is not a
+literal but one of a few: after `[a, b]`, `1` where `a.key = b.key` and
+`2` where not. A loop over such a list, `for each other in 1 to
+count(counted)`, is still read round by round when its last number is
+made only of literals, `if`s between them and `+` (through the names
+above): up to the greatest number it can be, each round past the least
+read only where the last number reaches it, as if the round were inside
+`if other <= count(counted)`. So `countBy` on `[a, b, c]` of entries
+whose keys must differ is proved to count each key once (before L5 only
+two entries were; ten take about 0.3 s), and `[a, b, a]` is `E0310`. The
+rounds up to the greatest count are counted against the budget.
 
 7.42.6.2 **Rules on constants are checked by running them (N6,
 2026-12-19).** Niklas, 2026-12-17, approved making rules on big constants

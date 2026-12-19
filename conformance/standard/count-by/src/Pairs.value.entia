@@ -1,0 +1,9 @@
+value Pairs {
+    texts: List<Entry>
+
+    invariants {
+        atMostTwice: texts
+            |> countBy(lambda entry => entry.key)
+            |> all(lambda counted => counted.count <= 2)
+    }
+}

@@ -4019,6 +4019,12 @@ Claude's picks (mechanics):
 - `Counted` is a standard value, so programs can't declare their own
   (E0200, the existing rule). Four conformance cases that had a
   `Counted` of their own now call it `KeyCount` or `Numbered`.
+- Prover (review round 1): over a list written out of entries a function
+  is given, the count `countBy` builds is one of a few numbers, so the
+  inner loop's last number is not a literal; such a loop is now read round
+  by round up to the greatest number it can be, each round past the least
+  only where it is reached. Before, `[a, b, c]` with different keys was
+  `E0311` (the old `all`/`count` form proved it).
 - Not a grouping step returning groups of items: that would need a group
   or dictionary type (parked); `countBy` covers the asked rule and stays
   general (any key, any count rule, e.g. `counted.count <= 2`).

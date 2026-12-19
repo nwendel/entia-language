@@ -1128,8 +1128,11 @@ uniqueness, then shared state together with effect implementations.
         `countBy(items, of): List<Counted<Key>>` in `standard/collections`,
         plain Entia, so "each key once" is `countBy(...) |> all(lambda
         counted => counted.count = 1)`. Proved on constants and written-out
-        lists; over an unknown list it is `E0311` (Y2a's leftover). Cases
-        `standard/count-by*` (3). Programs' own `Counted` in four cases
+        lists, also of entries a function is given (a loop whose last
+        number is one of a few literals is read round by round, each
+        round past the least only where it is reached; review round 1
+        found `[a, b, c]` was `E0311`); over an unknown list it is `E0311`
+        (Y2a's leftover). Cases `standard/count-by*` (4). Programs' own `Counted` in four cases
         renamed (`KeyCount`, `Numbered`): the name is the library's now.
   - [ ] Y2 What Y1 left (SPEC §7.43.8): a body that may end where the
         proofs show it is not reached (removes the dead `return` of
