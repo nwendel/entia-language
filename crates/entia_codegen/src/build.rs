@@ -25,6 +25,8 @@ const FIXED_TYPES: u32 = 4;
 
 /// The global that holds the failure of the action that just failed.
 const FAIL: u32 = 0;
+/// The most items a list literal puts on the stack at once.
+const LIST_ON_STACK: usize = 16;
 /// How deep the calls of a function run may nest (SPEC.md §12.8).
 pub const CALL_DEPTH: i32 = 1000;
 /// The failure global: a number went out of range, or the calls nested
@@ -3394,6 +3396,25 @@ impl Gen<'_> {
                 self.expr(f, function, lets, inner);
                 let ty = self.expr_ty(function, inner);
                 self.wrap(f, &ty);
+            }
+            // A long list is filled item by item: with every item on the
+            // stack at once, each allocation would list them all as live,
+            // and compiling grows with the square of the count.
+            Expr::List { element, items } if items.len() > LIST_ON_STACK => {
+                let rep = self.rep(element);
+                let array = self.array_of(rep);
+                let list = f.local(rf(array));
+                f.ops([
+                    I::I32Const(items.len() as i32),
+                    I::ArrayNewDefault(array),
+                    I::LocalSet(list),
+                ]);
+                for (k, item) in items.iter().enumerate() {
+                    f.ops([I::LocalGet(list), I::I32Const(k as i32)]);
+                    self.expr(f, function, lets, item);
+                    f.op(I::ArraySet(array));
+                }
+                f.get(list);
             }
             Expr::List { element, items } => {
                 for item in items {

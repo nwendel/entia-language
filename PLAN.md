@@ -1003,8 +1003,10 @@ yet; one milestone each:
       refinement view), the rule there; the first false one is `E0310`.
       The constants' own expressions are no longer proved, and the rest of
       the program is proved once (was twice with constants). No new syntax,
-      no intrinsic. 500 keys counted inside `all` (250,000 rounds) check in
-      under a second; the N4 budget now only applies where a function reads
+      no intrinsic. Release build, keys counted inside `all`: 200 keys
+      0.1 s (was rejected, E0311), 1,000 keys 0.5 s, 3,000 keys 3 s (most of
+      it compiling the constant's code: long list literals are now filled
+      item by item, and constants are compiled once, quickly); the N4 budget now only applies where a function reads
       a constant. Cases `constants/run-checks`, `known-counts-run-large`,
       `known-counts-run-large-broken`; `known-past-budget` moved into a
       function. Left: with `--certify` the rules on constants are not

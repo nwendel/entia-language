@@ -421,16 +421,29 @@ struct Runner {
 
 impl Runner {
     fn new(module: &[u8]) -> wasmtime::Result<Runner> {
-        Runner::with_fuel(module, None)
+        Runner::configured(module, None, false)
     }
 
-    fn with_fuel(module: &[u8], fuel: Option<u64>) -> wasmtime::Result<Runner> {
-        use wasmtime::{Config, Engine, Module};
+    /// For working out constants while the program is built: compiled in
+    /// a time that grows only with the size of the code (a constant with
+    /// thousands of items is one big function), and with `fuel` when it
+    /// has a budget.
+    fn for_constants(module: &[u8], fuel: Option<u64>) -> wasmtime::Result<Runner> {
+        Runner::configured(module, fuel, true)
+    }
+
+    fn configured(module: &[u8], fuel: Option<u64>, quick: bool) -> wasmtime::Result<Runner> {
+        use wasmtime::{Config, Engine, Module, RegallocAlgorithm};
         let mut config = Config::new();
         config
             .wasm_gc(true)
             .wasm_function_references(true)
             .consume_fuel(fuel.is_some());
+        if quick {
+            config
+                .cranelift_regalloc_algorithm(RegallocAlgorithm::SinglePass)
+                .cranelift_opt_level(wasmtime::OptLevel::None);
+        }
         let engine = Engine::new(&config)?;
         let module = Module::new(&engine, module)?;
         Ok(Runner {
@@ -1124,7 +1137,7 @@ fn check_constants(
         });
     }
     let (module, checks) = entia_codegen::compile_checked(program, &checked);
-    let runner = Runner::with_fuel(&module, Some(CHECK_FUEL))
+    let runner = Runner::for_constants(&module, Some(CHECK_FUEL))
         .map_err(|e| format!("cannot work out the constants: {e:?}"))?;
     let spans = constant_spans(front);
     constants::fold(
