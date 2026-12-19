@@ -1011,7 +1011,11 @@ impl<'p> Unit<'p> {
             // Its index is one of its cases', and that case is valid.
             (Ty::Choice(choice), Sym::Choice { tag, cases }) => {
                 let types = self.choice(choice).cases.clone();
-                out.push(format!("(and (<= 0 {tag}) (< {tag} {}))", types.len()));
+                // A function kept in a field may be one not yet written
+                // (SPEC.md §7.50.6): its index is not bounded by those known.
+                if !choice.starts_with("function(") {
+                    out.push(format!("(and (<= 0 {tag}) (< {tag} {}))", types.len()));
+                }
                 for (k, (ty, case)) in types.iter().zip(cases).enumerate() {
                     let mut inner = Vec::new();
                     self.valid(ty, case, &mut inner);

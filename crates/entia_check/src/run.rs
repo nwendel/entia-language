@@ -1675,6 +1675,26 @@ pub fn elaborate(files: &[File<'_>]) -> Program {
             cases: cases.into_iter().map(Ty::ValueRef).collect(),
         });
     }
+    // A field's function type that no function is kept as yet is a choice
+    // with no case: the engine is written before any definition.
+    let mut unkept: Vec<String> = Vec::new();
+    for types in &program.value_fields {
+        for ty in types {
+            if let Ty::Choice(name) = ty
+                && name.starts_with("function(")
+                && !program.choices.iter().any(|c| c.name == *name)
+                && !unkept.contains(name)
+            {
+                unkept.push(name.clone());
+            }
+        }
+    }
+    for name in unkept {
+        program.choices.push(core::ChoiceDecl {
+            name,
+            cases: Vec::new(),
+        });
+    }
     program.aggregate_fields = program
         .aggregates
         .iter()

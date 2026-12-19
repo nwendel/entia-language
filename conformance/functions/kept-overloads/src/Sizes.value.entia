@@ -1,0 +1,4 @@
+value Sizes {
+    ofNumber: function(Int): Int
+    ofText: function(String): Int
+}

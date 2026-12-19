@@ -1,0 +1,4 @@
+value Rule {
+    name: String
+    limit: function(Int): Int
+}

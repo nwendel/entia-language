@@ -217,6 +217,15 @@ impl<'a> Checker<'a> {
         {
             Some(global) => global,
             None => {
+                let mut given = given;
+                // Overloads kept as functions of other types are told
+                // apart by their parameter types.
+                if self.kept_cases.iter().any(|c| c.given.name == given.name)
+                    && let Ty::Function { params, .. } = &self.kept_types[kind].ty
+                {
+                    let types: Vec<String> = params.iter().map(Ty::text).collect();
+                    given.name = format!("{}({})", given.name, types.join(", "));
+                }
                 self.kept_cases.push(KeptCase { kind, given });
                 self.kept_cases.len() - 1
             }
@@ -496,10 +505,19 @@ impl<'a> Checker<'a> {
             }
             let name = kept.ty.text();
             if let Some(function) = out.iter_mut().find(|f| f.name == name) {
-                function.body = vec![FnStmt::Match {
-                    of: Expr::Param(held),
-                    arms,
-                }];
+                function.body = match arms.is_empty() {
+                    // No function is kept as this type yet, so no value of
+                    // it exists and the call is never made; its body only
+                    // has to be of the type (SPEC.md §7.50.5).
+                    true => vec![FnStmt::Return(Expr::Call {
+                        function: kept.call,
+                        args: (0..=held).map(Expr::Param).collect(),
+                    })],
+                    false => vec![FnStmt::Match {
+                        of: Expr::Param(held),
+                        arms,
+                    }],
+                };
             }
         }
     }

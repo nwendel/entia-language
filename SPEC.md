@@ -6697,7 +6697,10 @@ item of a list), the call gives some valid value of the field type's
 result, with its refinements, and nothing else is known of it: what a
 proof of the engine knows does not depend on which functions the
 program keeps elsewhere, so adding a questionnaire definition cannot
-break it, and its size does not grow with them. A field type states what
+break it, and its size does not grow with them. This holds also before
+any function is kept in a field: an engine may read and call the fields
+of a value no definition has made yet, and its proofs know just as
+little. A field type states what
 every function kept in it promises (`next: function(Positive):
 Positive`), and each function is proved to keep that promise where it is
 written: the expression of a lambda is proved as the body of its
