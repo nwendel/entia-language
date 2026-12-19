@@ -6699,7 +6699,9 @@ read through that function, exactly. Where it is not (a parameter, an
 item of a list), the call gives some valid value of the field type's
 result, with its refinements, and nothing else is known of it but that
 the same function kept, called with the same arguments, gives the same
-result (so `checks |> where(lambda check => check.keep(n))` keeps its
+result, and each part of that result is its own (an argument that is a
+list counts as the same where it is the same list, or a known list of the
+same items) (so `checks |> where(lambda check => check.keep(n))` keeps its
 promise that every item it gives passes `keep`): what a
 proof of the engine knows does not depend on which functions the
 program keeps elsewhere, so adding a questionnaire definition cannot

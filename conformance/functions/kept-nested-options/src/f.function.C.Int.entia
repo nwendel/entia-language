@@ -1,0 +1,15 @@
+function f(c: C, n: Int): Bool {
+    ensures {
+        t: result = true
+    }
+
+    let r := c.get(n)
+    if r is none {
+        return true
+    }
+    let inner: Option<Int> := r
+    if inner is none {
+        return false
+    }
+    return true
+}

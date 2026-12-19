@@ -172,6 +172,13 @@ struct Unit<'p> {
     /// Whether a function kept in a field that is not known was called: a
     /// model is then no example, since no function written may give it.
     kept_called: bool,
+    /// What stands for a list given to an unknown kept function, by its
+    /// number among `lists`: the same list, the same term.
+    kept_lists: Vec<(usize, String)>,
+    /// How many lists there were when each reading "for every position"
+    /// that is going on began: a list made inside one may differ at each
+    /// position.
+    bound_lists: Vec<usize>,
     /// A position: what `constant` makes is then a function of it, a part
     /// of the item at that position.
     position: Option<String>,
@@ -546,6 +553,8 @@ impl<'p> Unit<'p> {
             funs: Vec::new(),
             kept_funs: Vec::new(),
             kept_called: false,
+            kept_lists: Vec::new(),
+            bound_lists: Vec::new(),
             position: None,
             bound: 0,
             found: HashMap::new(),
@@ -558,6 +567,7 @@ impl<'p> Unit<'p> {
 
     fn mark(&mut self) -> Mark {
         self.bound += 1;
+        self.bound_lists.push(self.lists.len());
         Mark {
             consts: self.consts.len(),
             sums: self.sums.facts.len(),
@@ -574,6 +584,7 @@ impl<'p> Unit<'p> {
     /// one fact, for all positions. Then it is taken back.
     fn kept(&mut self, mark: &Mark) -> bool {
         self.bound -= 1;
+        self.bound_lists.pop();
         let kept = self.consts.len() == mark.consts
             && self.extra.len() == mark.extra
             && self.approximate == mark.approximate;
@@ -1729,10 +1740,13 @@ impl<'p> Unit<'p> {
             .unwrap_or(&callee.result)
             .clone();
         let mut parts = Vec::new();
-        let flat = args.iter().all(|a| flatten(a, &mut parts));
+        let flat = args.iter().all(|a| self.flatten(a, &mut parts));
         let applied = match flat {
             true => {
-                let name = format!("kept {}", callee.name);
+                // One function for each list of sorts the arguments have:
+                // known lists of other lengths have other sorts.
+                let sorts: Vec<&str> = parts.iter().map(|(s, _)| *s).collect();
+                let name = format!("kept {} of {}", callee.name, sorts.join(" "));
                 self.applied(&result, &name, &parts)
             }
             false => None,
@@ -1757,6 +1771,50 @@ impl<'p> Unit<'p> {
         value
     }
 
+    /// The parts of a value given to an unknown kept function, as terms
+    /// with their sorts, in order; false where a part cannot be told by
+    /// terms (a list inside an item of a list or made in a reading "for
+    /// every position", an aggregate, an entity). A known list gives its
+    /// count and its items, a list of the unit its count and a term of its
+    /// own (SPEC.md §7.50.6).
+    fn flatten(&mut self, value: &Sym, out: &mut Vec<(&'static str, String)>) -> bool {
+        match value {
+            Sym::Bool(t) => out.push(("Bool", t.clone())),
+            Sym::Int(t) | Sym::Text(t) => out.push(("Int", t.clone())),
+            Sym::Dec(t) => out.push(("Real", t.clone())),
+            Sym::Record(_, parts) => return parts.iter().all(|p| self.flatten(p, out)),
+            Sym::Option { some, value } => {
+                out.push(("Bool", some.clone()));
+                return self.flatten(value, out);
+            }
+            Sym::Choice { tag, cases } => {
+                out.push(("Int", tag.clone()));
+                return cases.iter().all(|c| self.flatten(c, out));
+            }
+            Sym::List(items) => {
+                out.push(("Int", items.len().to_string()));
+                return items.iter().all(|i| self.flatten(i, out));
+            }
+            Sym::Items(count, Some(list)) => {
+                if self.bound_lists.first().is_some_and(|first| list >= first) {
+                    return false;
+                }
+                let term = match self.kept_lists.iter().find(|(l, _)| l == list) {
+                    Some((_, term)) => term.clone(),
+                    None => {
+                        let term = quoted(&format!("kept list {list}"));
+                        self.kept_lists.push((*list, term.clone()));
+                        term
+                    }
+                };
+                out.push(("Int", count.clone()));
+                out.push(("Int", term));
+            }
+            Sym::Items(_, None) | Sym::Aggregate(_) | Sym::Entity { .. } => return false,
+        }
+        true
+    }
+
     /// A value of type `ty` whose parts are the functions named after
     /// `name` applied to `args`; none for a type with a part that is not
     /// a term (a list, a choice).
@@ -1779,10 +1837,11 @@ impl<'p> Unit<'p> {
                 return self.applied(base, name, args);
             }
             Ty::Option(inner) => {
+                // Each part its own function: `?` is in no field's name.
                 let some = leaf(self, "Bool", &format!("{name} is set"));
                 Sym::Option {
                     some,
-                    value: Box::new(self.applied(inner, name, args)?),
+                    value: Box::new(self.applied(inner, &format!("{name}?"), args)?),
                 }
             }
             Ty::ValueRef(value) => {
@@ -3058,6 +3117,9 @@ impl<'p> Unit<'p> {
         for (name, sort) in &self.funs {
             let _ = writeln!(out, "(declare-fun {name} (Int) {sort})");
         }
+        for (_, name) in &self.kept_lists {
+            let _ = writeln!(out, "(declare-const {name} Int)");
+        }
         for (name, sorts, sort) in &self.kept_funs {
             let _ = writeln!(out, "(declare-fun {name} ({}) {sort})", sorts.join(" "));
         }
@@ -4305,7 +4367,7 @@ fn prove_entity_use(program: &Program, at: &EntityUse, out: &mut Vec<Diagnostic>
                     out.push(fragile_warning(&at.path, at.site, used, found));
                 }
             }
-            Answer::Broken(_) if !obligation.approximate => out.push(
+            Answer::Broken(_) if !obligation.approximate && !unit.kept_called => out.push(
                 Diagnostic::new(
                     Code::RuleBroken,
                     &at.path,
@@ -4588,27 +4650,6 @@ fn finished(mut out: Vec<Diagnostic>) -> Vec<Diagnostic> {
                 == b.rule.as_ref().map(|r| (&r.name, &r.of))
     });
     out
-}
-
-/// The parts of a value that are terms, with their sorts, in order: false
-/// where a part is not (a list, an aggregate, an entity).
-fn flatten(value: &Sym, out: &mut Vec<(&'static str, String)>) -> bool {
-    match value {
-        Sym::Bool(t) => out.push(("Bool", t.clone())),
-        Sym::Int(t) | Sym::Text(t) => out.push(("Int", t.clone())),
-        Sym::Dec(t) => out.push(("Real", t.clone())),
-        Sym::Record(_, parts) => return parts.iter().all(|p| flatten(p, out)),
-        Sym::Option { some, value } => {
-            out.push(("Bool", some.clone()));
-            return flatten(value, out);
-        }
-        Sym::Choice { tag, cases } => {
-            out.push(("Int", tag.clone()));
-            return cases.iter().all(|c| flatten(c, out));
-        }
-        Sym::List(_) | Sym::Items(..) | Sym::Aggregate(_) | Sym::Entity { .. } => return false,
-    }
-    true
 }
 
 #[cfg(test)]

@@ -200,6 +200,9 @@ pub(in crate::reach) fn any_length(
         let consts = unit.consts.len();
         let extra = unit.extra.len();
         let outer = unit.approximate;
+        // A call of an unknown kept function (SPEC.md §7.50.6) is not read
+        // exactly either.
+        let outer_kept = std::mem::replace(&mut unit.kept_called, false);
         unit.approximate = false;
         let prefix = format!("#{k} ");
         let mut facts = Vec::new();
@@ -256,8 +259,9 @@ pub(in crate::reach) fn any_length(
                 format!("({MADE} {})", args.join(" "))
             }
         };
-        real &= !unit.approximate;
+        real &= !unit.approximate && !unit.kept_called;
         unit.approximate = outer;
+        unit.kept_called |= outer_kept;
         if !real {
             if query {
                 return Any::Unknown;
@@ -281,6 +285,7 @@ pub(in crate::reach) fn any_length(
     }
     // What the clauses cannot read.
     if !unit.funs.is_empty()
+        || !unit.kept_funs.is_empty()
         || !unit.sums.facts.is_empty()
         || !unit.sums.prefixes.is_empty()
         || unit.uses_length

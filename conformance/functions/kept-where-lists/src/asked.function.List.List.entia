@@ -1,0 +1,3 @@
+function asked(questions: List<Question>, answers: List<Int>): List<Question> {
+    return questions |> where(lambda question => question.askedWhen(answers))
+}

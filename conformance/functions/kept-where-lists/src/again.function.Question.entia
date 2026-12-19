@@ -1,0 +1,7 @@
+function again(question: Question): Bool {
+    ensures {
+        same: result = true
+    }
+
+    return question.askedWhen([1, 2]) = question.askedWhen([1, 2])
+}

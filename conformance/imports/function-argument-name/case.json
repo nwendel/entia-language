@@ -1,0 +1,12 @@
+{
+  "milestone": "L7",
+  "spec": [
+    "1.5.4",
+    "7.39.3"
+  ],
+  "description": "A function of another folder given by its name as an argument is a use like a call: without importing it, E0262.",
+  "verdict": "rejected",
+  "diagnostics": [
+    { "code": "E0262", "file": "main.function.entia", "line": 2, "column": 18 }
+  ]
+}

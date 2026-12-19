@@ -1,0 +1,11 @@
+function main(): Int {
+    let first := Question {
+        id := 1
+        askedWhen := lambda answers => true
+    }
+    let second := Question {
+        id := 2
+        askedWhen := lambda answers => count(answers) > 1
+    }
+    return count(asked([first, second], [4]))
+}

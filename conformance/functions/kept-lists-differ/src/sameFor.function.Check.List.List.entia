@@ -1,0 +1,7 @@
+function sameFor(check: Check, a: List<Int>, b: List<Int>): Bool {
+    ensures {
+        same: result = true
+    }
+
+    return check.keep(a) = check.keep(b)
+}

@@ -1,0 +1,12 @@
+{
+  "milestone": "L7",
+  "spec": [
+    "7.50.6"
+  ],
+  "description": "The questionnaire shape: `where` keeps the questions whose `askedWhen` gives true for a list of answers, and proves its promises; the same kept function on the same known list gives the same result.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    { "command": "main", "trace": false, "output": { "function": "main", "result": "ok", "value": 1 } }
+  ]
+}

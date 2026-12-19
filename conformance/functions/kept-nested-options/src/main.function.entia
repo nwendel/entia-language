@@ -1,0 +1,3 @@
+function main(): Bool {
+    return f(C.bad, 1)
+}
