@@ -1,0 +1,354 @@
+//! `--certify` for the rules of constants (SPEC.md §7.42.6.2, §7.48): the
+//! run that works out each constant checks its own rules in the compiled
+//! code; with `--certify` the Lean reference evaluator runs each such
+//! constant again, with the same checks, and must reach the same value.
+//!
+//! Lean gets the reference's own files (the same ones `entia-ref` and the
+//! proofs of `proofs/` are built from), without their imports, then the
+//! program as JSON and `#eval Entia.Certify.report`, on standard input. It
+//! needs nothing but the Lean release of §7.48.3.
+
+use crate::certify::error_lines;
+use entia_check::run::{Expr, Program};
+use entia_diagnostics::{Code, Diagnostic, Rule, Span};
+use serde_json::{Value, json};
+
+/// The files of the reference, in the order they import each other
+/// (`proofs/`): each only imports files before it, and `Lean.Data.Json`.
+const REFERENCE: [(&str, &str); 8] = [
+    (
+        "Entia/Core/Name.lean",
+        include_str!("../../../proofs/Entia/Core/Name.lean"),
+    ),
+    (
+        "Entia/Text/Trim.lean",
+        include_str!("../../../proofs/Entia/Text/Trim.lean"),
+    ),
+    (
+        "Entia/Text/Int.lean",
+        include_str!("../../../proofs/Entia/Text/Int.lean"),
+    ),
+    (
+        "Entia/Core/Value.lean",
+        include_str!("../../../proofs/Entia/Core/Value.lean"),
+    ),
+    (
+        "Entia/Core/Eval.lean",
+        include_str!("../../../proofs/Entia/Core/Eval.lean"),
+    ),
+    (
+        "Entia/Core/ConstantRules.lean",
+        include_str!("../../../proofs/Entia/Core/ConstantRules.lean"),
+    ),
+    (
+        "Entia/RunForm.lean",
+        include_str!("../../../proofs/Entia/RunForm.lean"),
+    ),
+    (
+        "Entia/Certify/Constants.lean",
+        include_str!("../../../proofs/Entia/Certify/Constants.lean"),
+    ),
+];
+
+/// What the reference made of one constant.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Outcome {
+    /// Its rules hold and it gives the value the compiled run gave.
+    Agrees,
+    /// A rule is false: of `kind` (`invariant` or `requires`), of the
+    /// value, refinement or function `of`, named `rule`.
+    Broken {
+        kind: String,
+        of: String,
+        rule: String,
+    },
+    /// It gives `value`, where the compiled run gave `given` (both as
+    /// JSON).
+    Differs { value: String, given: String },
+    /// It fails otherwise, with this failure.
+    Fails(String),
+}
+
+/// The JSON the reference reads: the program as the run form has it
+/// before its constants are worked out (`program`), and per constant
+/// that the compiled run checked, its function, the places of its
+/// expression that view a value as a refinement, and the value it gave
+/// (`None`: a value the run form cannot write as a literal).
+pub fn input(program: &Program, constants: &[(usize, Option<Expr>)]) -> Value {
+    json!({
+        "values": program.values,
+        "choices": program.choices,
+        "refinements": program.refinements.iter().map(|r| &r.name).collect::<Vec<_>>(),
+        "invariants": program.invariants.iter().map(|i| json!({
+            "value": i.value,
+            "refinement": i.refinement,
+            "name": i.name,
+            "expr": i.expr,
+        })).collect::<Vec<_>>(),
+        "functions": program.functions,
+        "constants": constants.iter().map(|(k, value)| json!({
+            "function": k,
+            "views": program.functions[*k].refined.sites,
+            "value": value,
+        })).collect::<Vec<_>>(),
+    })
+}
+
+/// The Lean file: the reference's files, then `report` of `input`.
+pub fn file(input: &str) -> String {
+    let mut out = String::from("import Lean.Data.Json\n");
+    for (path, text) in REFERENCE {
+        out.push_str(&format!("\n-- {path}\n"));
+        for line in text.lines().filter(|l| !l.starts_with("import ")) {
+            out.push_str(line);
+            out.push('\n');
+        }
+    }
+    out.push_str("\ndef entiaConstants : String := \"");
+    for c in input.chars() {
+        match c {
+            '\\' => out.push_str("\\\\"),
+            '"' => out.push_str("\\\""),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c => out.push(c),
+        }
+    }
+    out.push_str("\"\n\n#eval Entia.Certify.report entiaConstants\n");
+    out
+}
+
+/// Runs the reference on the constants with `lean` (SPEC.md §7.48.3) and
+/// gives each constant's outcome, in the order given. Lean that does not
+/// end normally, an error anywhere in the file, or an answer that is not
+/// one line per constant and then the count, fails the whole command.
+pub fn recheck(
+    lean: &[String],
+    program: &Program,
+    constants: &[(usize, Option<Expr>)],
+) -> Result<Vec<Outcome>, String> {
+    run(
+        lean,
+        &input(program, constants).to_string(),
+        constants.len(),
+    )
+}
+
+/// Runs the reference on `input` (as [`input`] makes it) with `lean`.
+fn run(lean: &[String], input: &str, count: usize) -> Result<Vec<Outcome>, String> {
+    use std::io::Write as _;
+    let text = file(input);
+    let mut child = std::process::Command::new(&lean[0])
+        .args(&lean[1..])
+        .arg("--stdin")
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("cannot start Lean ({}): {e}", lean.join(" ")))?;
+    let mut stdin = child.stdin.take().expect("piped");
+    let writer = std::thread::spawn(move || stdin.write_all(text.as_bytes()));
+    let output = child
+        .wait_with_output()
+        .map_err(|e| format!("Lean did not finish: {e}"))?;
+    let _ = writer.join();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let all = format!("{stdout}{}", String::from_utf8_lossy(&output.stderr));
+    if !output.status.success() || !error_lines(&all).is_empty() {
+        return Err(format!(
+            "Lean could not run the constants again ({}):\n{all}",
+            output.status
+        ));
+    }
+    outcomes(&stdout, count).map_err(|why| format!("{why}:\n{all}"))
+}
+
+/// The outcomes of `count` constants from what `report` printed.
+pub fn outcomes(stdout: &str, count: usize) -> Result<Vec<Outcome>, String> {
+    let lines: Vec<Value> = stdout
+        .lines()
+        .filter(|l| l.starts_with('{'))
+        .map(|l| serde_json::from_str(l).map_err(|e| format!("Lean wrote `{l}`: {e}")))
+        .collect::<Result<_, _>>()?;
+    let text = |v: &Value, k: &str| v[k].as_str().unwrap_or_default().to_string();
+    let Some((last, each)) = lines.split_last() else {
+        return Err("Lean ran none of the constants".into());
+    };
+    if let Some(why) = last["unreadable"].as_str() {
+        return Err(format!("Lean could not read the constants: {why}"));
+    }
+    if last["constants"].as_u64() != Some(count as u64) || each.len() != count {
+        return Err(format!("Lean ran {} of the {count} constants", each.len()));
+    }
+    each.iter()
+        .map(|v| {
+            Ok(match v["result"].as_str() {
+                Some("ok") => Outcome::Agrees,
+                Some("broken") => Outcome::Broken {
+                    kind: text(v, "kind"),
+                    of: text(v, "of"),
+                    rule: text(v, "rule"),
+                },
+                Some("differs") => Outcome::Differs {
+                    value: v["value"].to_string(),
+                    given: v["given"].to_string(),
+                },
+                Some("fails") => Outcome::Fails(text(v, "failure")),
+                _ => return Err(format!("Lean answered `{v}`")),
+            })
+        })
+        .collect()
+}
+
+/// The `E0314` of a constant where the reference does not agree with the
+/// compiled run (SPEC.md §7.42.6.2): at the constant's name.
+pub fn disagreement(name: &str, path: &str, span: Span, outcome: &Outcome) -> Option<Diagnostic> {
+    let (what, rule) = match outcome {
+        Outcome::Agrees => return None,
+        Outcome::Broken { kind, of, rule } => (
+            match kind.as_str() {
+                "invariant" => format!("the invariant `{rule}` of `{of}` does not hold"),
+                _ => format!("the rule `{rule}` of `{of}` does not hold"),
+            },
+            Some(Rule {
+                kind: if kind == "invariant" {
+                    "invariant"
+                } else {
+                    "requires"
+                },
+                name: rule.clone(),
+                of: of.clone(),
+            }),
+        ),
+        Outcome::Differs { value, given } => (format!("it is {value}, not {given}"), None),
+        Outcome::Fails(failure) => (format!("it fails: {failure}"), None),
+    };
+    let d = Diagnostic::new(
+        Code::NotRechecked,
+        path,
+        span,
+        format!(
+            "the run of `{name}` checked its rules, but Lean's reference run of it does not agree: {what}"
+        ),
+    );
+    Some(match rule {
+        Some(rule) => d.with_rule(rule, Vec::new()),
+        None => d,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_what_report_prints() {
+        let printed = "{\"constant\":3,\"result\":\"ok\"}\n\
+            {\"constant\":4,\"result\":\"broken\",\"kind\":\"invariant\",\"of\":\"Money\",\"rule\":\"positive\"}\n\
+            {\"constants\":2}\n";
+        assert_eq!(
+            outcomes(printed, 2).unwrap(),
+            vec![
+                Outcome::Agrees,
+                Outcome::Broken {
+                    kind: "invariant".into(),
+                    of: "Money".into(),
+                    rule: "positive".into()
+                }
+            ]
+        );
+    }
+
+    #[test]
+    fn a_missing_constant_fails_the_command() {
+        let printed = "{\"constant\":3,\"result\":\"ok\"}\n{\"constants\":2}\n";
+        assert!(outcomes(printed, 2).is_err());
+        assert!(outcomes("", 0).is_err());
+        assert!(outcomes("{\"unreadable\":\"x\"}\n", 0).is_err());
+    }
+
+    #[test]
+    fn the_file_has_every_reference_file_without_imports() {
+        let text = file("{\"a\":\"b\\\\c\"}");
+        assert!(text.starts_with("import Lean.Data.Json\n"));
+        assert_eq!(text.matches("\nimport ").count(), 0);
+        assert!(text.contains("def entiaConstants : String := \"{\\\"a\\\":\\\"b\\\\\\\\c\\\"}\""));
+    }
+
+    /// The reference finds each kind of broken rule at its place, a value
+    /// other than the one given, and checks nothing where the run does not
+    /// get to. Needs Lean; skipped without it unless `ENTIA_REQUIRE_LEAN`
+    /// is set (the `certify` step of scripts/check.sh sets it).
+    #[test]
+    fn certify_constants_reference_finds_what_does_not_hold() {
+        let lean = match crate::certify::lean_command() {
+            Ok(lean) => lean,
+            Err(why) if std::env::var_os("ENTIA_REQUIRE_LEAN").is_none() => {
+                eprintln!("skipped: {why}");
+                return;
+            }
+            Err(why) => panic!("{why}"),
+        };
+        let at = |of: Value| json!({ "at": { "site": 0, "of": of } });
+        let int = |n: i64| json!({ "int": n });
+        let call = |n: i64| json!({ "call": { "function": 0, "args": [int(n)] } });
+        let constant =
+            |name: &str, expr: Value| json!({ "name": name, "body": [{ "return": expr }] });
+        let order = |op: &str, left: Value, right: Value| json!({ "order": { "op": op, "dec": false, "left": left, "right": right } });
+        let input = json!({
+            "values": [{ "name": "Money", "fields": [{ "name": "cents", "type": "int" }] }],
+            "refinements": ["Positive"],
+            "invariants": [
+                { "value": 0, "refinement": false, "name": "notNegative",
+                  "expr": order("ge", json!({ "param": 0 }), int(0)) },
+                { "value": 0, "refinement": true, "name": "positive",
+                  "expr": order("gt", json!({ "param": 0 }), int(0)) },
+            ],
+            "functions": [
+                { "name": "half",
+                  "requires": [{ "name": "even", "expr": { "equal": { "ty": "int",
+                      "left": { "remainder": [{ "param": 0 }, int(2)] }, "right": int(0) } } }],
+                  "body": [{ "return": { "param": 0 } }] },
+                constant("Money.broke", at(json!({ "record": { "value": 0, "fields": [int(-5)] } }))),
+                constant("Int.odd", at(call(3))),
+                constant("Int.outside", at(json!({ "listAt": { "element": "int",
+                    "of": { "list": { "element": "int", "items": [int(1), int(2)] } },
+                    "position": int(3) } }))),
+                constant("Int.zero", at(int(0))),
+                constant("Int.fine", at(call(4))),
+                constant("Int.wrong", at(call(4))),
+                constant("Bool.skipped", json!({ "and": [{ "bool": false }, at(call(3))] })),
+            ],
+            "constants": [
+                { "function": 1, "views": [], "value": null },
+                { "function": 2, "views": [], "value": null },
+                { "function": 3, "views": [], "value": null },
+                { "function": 4, "views": [[0, 0]], "value": null },
+                { "function": 5, "views": [], "value": int(4) },
+                { "function": 6, "views": [], "value": int(5) },
+                { "function": 7, "views": [], "value": { "bool": false } },
+            ],
+        });
+        let broken = |kind: &str, of: &str, rule: &str| Outcome::Broken {
+            kind: kind.into(),
+            of: of.into(),
+            rule: rule.into(),
+        };
+        assert_eq!(
+            run(&lean, &input.to_string(), 7).expect("Lean ran"),
+            vec![
+                broken("invariant", "Money", "notNegative"),
+                broken("requires", "half", "even"),
+                broken("requires", "at", "inRange"),
+                broken("invariant", "Positive", "positive"),
+                Outcome::Agrees,
+                Outcome::Differs {
+                    value: "4".into(),
+                    given: "5".into()
+                },
+                Outcome::Agrees,
+            ]
+        );
+    }
+}

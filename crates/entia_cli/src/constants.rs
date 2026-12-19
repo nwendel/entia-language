@@ -31,6 +31,10 @@ pub struct Folded {
     /// function or lambda it calls breaks a rule (those are proved for
     /// all their inputs, so the proofs find it).
     pub trapped: Vec<(usize, String)>,
+    /// The constants whose run ended well, each with the value it gave as
+    /// a literal (`None`: a value the run form cannot write so, whose body
+    /// stays).
+    pub worked_out: Vec<(usize, Option<Expr>)>,
 }
 
 /// How a run of a constant went.
@@ -60,6 +64,7 @@ pub fn fold(
     let mut too_long = Vec::new();
     let mut trapped = Vec::new();
     let mut values = Vec::new();
+    let mut worked_out = Vec::new();
     for (index, function) in program.functions.iter().enumerate() {
         if !is_constant(&function.name) || only.is_some_and(|only| !only.contains(&index)) {
             continue;
@@ -111,8 +116,10 @@ pub fn fold(
         let Some(literal) = literal(program, &function.result, &json["value"]) else {
             // A value the run form cannot write as a literal: the body
             // stays, and every use runs it.
+            worked_out.push((index, None));
             continue;
         };
+        worked_out.push((index, Some(literal.clone())));
         values.push((index, literal));
     }
     for (index, literal) in values {
@@ -125,6 +132,7 @@ pub fn fold(
         diagnostics: out,
         too_long,
         trapped,
+        worked_out,
     })
 }
 

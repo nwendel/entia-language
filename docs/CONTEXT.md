@@ -3968,6 +3968,30 @@ with the same tests).
 A rule broken inside a lambda of a constant or a function it calls traps
 the run; the proofs of the rest then report it (review round 1).
 
+### `--certify` runs the constants again in Lean (2026-12-19, N6b)
+
+Closes the open Lean item of N6 (queued by Niklas, 2026-12-19). With
+`--certify`, every constant whose run checked its rules is run a second
+time by the Lean reference evaluator, with the same tests at the same
+places, and must give the same value the compiled run gave; any
+disagreement (a rule Lean finds false, another value, a failure) is
+`E0314` at the constant. Nothing in the language changes.
+
+Mechanics (mine): `--certify` only has `lean` (no build of `proofs/`), so
+the reference's own source files are handed to `lean` without their
+imports, followed by the program as JSON and `#eval`. For that the
+evaluator was split into files that import only each other:
+`Entia.Core.Name` (from `Syntax`), `Entia.Core.Value` (from `Run`),
+`Entia.Core.Eval` (the definitions of `Expr`; its theorems stay in
+`Expr`), the tests in `Entia.Core.ConstantRules` (guards: function indices
+past the program's, each testing its rules and then giving the place's
+value), and the JSON reading in `Entia.RunForm` (moved out of `Main.lean`,
+shared with `entia-ref`). About five seconds to read the files, then the
+run. It is a second implementation agreeing, run by Lean's compiler, not a
+kernel proof: `decide` on runs with hundreds of entries is far too slow.
+Constants too long to check (the N6 fuel budget) are not run again; their
+values stay the compiled run's.
+
 ### Every constant of a type: `constantsOf()` (2026-12-19, N7)
 
 Niklas, 2026-12-18: getting all constants of a type (every questionnaire

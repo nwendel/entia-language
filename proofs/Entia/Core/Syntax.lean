@@ -1,3 +1,5 @@
+import Entia.Core.Name
+
 /-!
 # Entia Core IR v1 — syntax (aggregates fragment)
 
@@ -6,8 +8,6 @@ fresh-eyes review (PLAN.md working rule 7).
 -/
 
 namespace Entia.Core
-
-abbrev Name := String
 
 inductive Ty where
   | bool | int | decimal | string | date | instant

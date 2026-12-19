@@ -1,3 +1,4 @@
+import Entia.Core.Name
 import Entia.Core.Syntax
 import Entia.Core.StateGraph
 import Entia.Core.Check
@@ -5,8 +6,13 @@ import Entia.Core.Private
 import Entia.Examples
 import Entia.Core.OwnedLines
 import Entia.Core.Lines
+import Entia.Core.Value
 import Entia.Core.Run
+import Entia.Core.Eval
 import Entia.Core.Expr
+import Entia.Core.ConstantRules
+import Entia.RunForm
+import Entia.Certify.Constants
 import Entia.Core.ExprMono
 import Entia.Core.Tags
 import Entia.Core.Lowering

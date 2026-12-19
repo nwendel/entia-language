@@ -1,5 +1,6 @@
 import Lean.Data.Json
 import Entia
+import Entia.RunForm
 
 /-!
 # `entia-ref`: the Lean reference model checker as a program
@@ -19,14 +20,6 @@ JSON decoding and encoding here are not verified; the checker is.
 open Lean Entia.Core
 
 namespace Entia.Ref
-
-def field (j : Json) (k : String) : Except String Json := j.getObjVal? k
-
-def arr (j : Json) : Except String (List Json) := (·.toList) <$> j.getArr?
-
-def nat (j : Json) : Except String Nat := j.getNat?
-
-def str (j : Json) : Except String String := j.getStr?
 
 partial def ty (j : Json) : Except String Ty :=
   match j with
@@ -241,8 +234,6 @@ def payload (j : Json) : Except String (List (Core.Name × Payload)) := do
         throw s!"not a payload: {p.compress}"
       return (← str name, p)
     | _ => throw "a payload entry is [name, value]"
-
-def nats (j : Json) : Except String (List Nat) := do (← arr j).mapM nat
 
 /-- The array under `k`, none when the key is missing. -/
 def optArr (j : Json) (k : String) : Except String (List Json) :=
@@ -544,180 +535,14 @@ def command (inp : Input) (j : Json) : Except String Run.Command := do
 
 /-! ### Functions (SPEC.md §11.3, §12.8) -/
 
-def arithOp (j : Json) : Except String ArithOp := do
-  match ← str j with
-  | "add" => pure .add
-  | "sub" => pure .sub
-  | "mul" => pure .mul
-  | other => throw s!"not an arithmetic operator: {other}"
+def Input.names (inp : Input) : Names :=
+  { values := inp.values.map (·.name), choices := inp.choices }
 
-def orderOp (j : Json) : Except String OrderOp := do
-  match ← str j with
-  | "lt" => pure .lt
-  | "le" => pure .le
-  | "gt" => pure .gt
-  | "ge" => pure .ge
-  | other => throw s!"not an ordering operator: {other}"
+def expr (inp : Input) (j : Json) : Except String Expr := exprIn inp.names noHook j
 
-partial def expr (inp : Input) (j : Json) : Except String Expr :=
-  let pair (k : String) (make : Expr → Expr → Expr) : Except String Expr := do
-    match ← arr (← field j k) with
-    | [l, r] => return make (← expr inp l) (← expr inp r)
-    | _ => throw s!"`{k}` takes two expressions"
-  (do return .bool (← (← field j "bool").getBool?)) <|>
-  (do return .int (← (← field j "int").getInt?)) <|>
-  (do return .text (← str (← field j "text"))) <|>
-  (do return .dec (← str (← field j "dec"))) <|>
-  (do let _ ← field j "none"; return .none) <|>
-  (do return .some (← expr inp (← field j "some"))) <|>
-  (do return .list (← (← arr (← field (← field j "list") "items")).mapM (expr inp))) <|>
-  (do
-    let r ← field j "record"
-    let name := (inp.values.getD (← nat (← field r "value")) ⟨"", [], [], 0, []⟩).name
-    return .record name (← (← arr (← field r "fields")).mapM (expr inp))) <|>
-  (do
-    let w ← field j "with"
-    let changes ← (← arr (← field w "fields")).mapM fun entry => do
-      match ← arr entry with
-      | [i, e] => return (← nat i, ← expr inp e)
-      | _ => throw "a `with` entry is [field, expression]"
-    return .withFields (← expr inp (← field w "base")) changes) <|>
-  (do expr inp (← field (← field j "at") "of")) <|>
-  (do
-    let s ← field j "shape"
-    let name := (inp.values.getD (← nat (← field s "shape")) ⟨"", [], [], 0, []⟩).name
-    return .shape (← expr inp (← field s "of")) name (← nats (← field s "fields"))) <|>
-  (do
-    let f ← field j "field"
-    return .field (← expr inp (← field f "of")) (← nat (← field f "field"))) <|>
-  (do
-    -- The aggregate before the step is a record of its fields
-    -- (`Entia.Run.before`).
-    let f ← field j "aggregateField"
-    return .field (← expr inp (← field f "of")) (← nat (← field f "field"))) <|>
-  (do return .param (← nat (← field j "param"))) <|>
-  (do return .letVal (← nat (← field j "let"))) <|>
-  (do
-    let c ← field j "call"
-    return .call (← nat (← field c "function")) (← (← arr (← field c "args")).mapM (expr inp))) <|>
-  (do
-    let n ← field j "neg"
-    return .neg (← (← field n "dec").getBool?) (← expr inp (← field n "of"))) <|>
-  (do
-    let a ← field j "arith"
-    return .arith (← arithOp (← field a "op")) (← (← field a "dec").getBool?)
-      (← expr inp (← field a "left")) (← expr inp (← field a "right"))) <|>
-  (do
-    let o ← field j "order"
-    return .order (← orderOp (← field o "op")) (← (← field o "dec").getBool?)
-      (← expr inp (← field o "left")) (← expr inp (← field o "right"))) <|>
-  (do
-    let e ← field j "equal"
-    return .equal (← expr inp (← field e "left")) (← expr inp (← field e "right"))) <|>
-  (do return .not (← expr inp (← field j "not"))) <|>
-  (do return .length (← expr inp (← field j "length"))) <|>
-  (do return .trim (← expr inp (← field j "trim"))) <|>
-  (do return .count (← expr inp (← field j "listCount"))) <|>
-  (do
-    let a ← field j "listAt"
-    return .itemAt (← expr inp (← field a "of")) (← expr inp (← field a "position"))) <|>
-  (do
-    let a ← field j "listAppend"
-    return .append (← expr inp (← field a "of")) (← expr inp (← field a "item"))) <|>
-  (do
-    let f ← field j "entityField"
-    return .field (← expr inp (← field f "of")) (← nat (← field f "field"))) <|>
-  (do
-    let f ← field j "entityState"
-    return .entityState (← expr inp (← field f "of")) (← nat (← field f "dim"))) <|>
-  (do
-    let w ← field j "entityWith"
-    let changes ← (← arr (← field w "fields")).mapM fun entry => do
-      match ← arr entry with
-      | [i, e] => return (← nat i, ← expr inp e)
-      | _ => throw "an `entityWith` entry is [field, expression]"
-    return .entityWith (← expr inp (← field w "of")) changes) <|>
-  (do
-    let m ← field j "entityMove"
-    return .entityMove (← expr inp (← field m "of")) (← nat (← field m "dim"))
-      (← nat (← field m "target"))) <|>
-  (do
-    let f ← field j "listFind"
-    return .listFind (← expr inp (← field f "of")) (← nat (← field f "field"))
-      (← expr inp (← field f "key"))) <|>
-  (do
-    let u ← field j "listUpdate"
-    return .listUpdate (← expr inp (← field u "of")) (← expr inp (← field u "position"))
-      (← expr inp (← field u "item"))) <|>
-  (do
-    let r ← field j "listRemoveAt"
-    return .listRemoveAt (← expr inp (← field r "of")) (← expr inp (← field r "position"))) <|>
-  (do
-    let m ← field j "listMap"
-    return .listMap (← expr inp (← field m "of")) (← expr inp (← field m "item"))) <|>
-  (do
-    let c ← field j "choose"
-    return .choose (← expr inp (← field c "cond")) (← expr inp (← field c "then"))
-      (← expr inp (← field c "otherwise"))) <|>
-  (do return .isInt (← expr inp (← field j "isInt"))) <|>
-  (do return .toInt (← expr inp (← field j "toInt"))) <|>
-  (do return .isNone (← expr inp (← field j "isNone"))) <|>
-  (do return .held (← expr inp (← field j "held"))) <|>
-  (do return .join (← (← arr (← field j "join")).mapM (expr inp))) <|>
-  (do
-    let c ← field j "case"
-    let choice ← nat (← field c "choice")
-    let index ← nat (← field c "case")
-    let name := ((inp.choices.getD choice []).getD index "")
-    return .inCase index name (← expr inp (← field c "of"))) <|>
-  (do
-    let c ← field j "else"
-    return .orElse (← (← field c "keep").getBool?) (← expr inp (← field c "of"))
-      (← expr inp (← field c "otherwise"))) <|>
-  (do
-    let c ← field j "caseOf"
-    return .caseOf (← nat (← field c "case")) (← expr inp (← field c "of"))) <|>
-  pair "remainder" .remainder <|>
-  pair "and" .and <|> pair "or" .or <|> pair "implies" .implies <|>
-  throw s!"not an expression: {j.compress}"
+def block (inp : Input) (js : List Json) : Except String Block := blockIn inp.names noHook js
 
-/-- The statements of a block of a function (SPEC.md §11.3). -/
-partial def block (inp : Input) : List Json → Except String Block
-  | [] => return .done
-  | j :: rest =>
-    (do return .ret (← expr inp (← field j "return"))) <|>
-    (if j == .str "stop" then return .stop else throw "not `stop`") <|>
-    (do return .write (← expr inp (← field j "write")) (← block inp rest)) <|>
-    (do
-      let d ← field j "defer"
-      return .deferWrite (← expr inp (← field d "write")) (← block inp rest)) <|>
-    (do
-      let a ← field j "ask"
-      return .ask (← nat (← field a "slot")) (← expr inp (← field a "question"))
-        (← block inp rest)) <|>
-    (do
-      let l ← field j "let"
-      return .letS (← nat (← field l "slot")) (← expr inp (← field l "value"))
-        (← block inp rest)) <|>
-    (do
-      let i ← field j "if"
-      return .ifS (← expr inp (← field i "cond")) (← block inp (← arr (← field i "then")))
-        (← block inp (← arr (← field i "otherwise"))) (← block inp rest)) <|>
-    (do
-      let m ← field j "match"
-      let arms ← (← arr (← field m "arms")).mapM fun a => do block inp (← arr a)
-      return matchS (← expr inp (← field m "of")) arms (← block inp rest)) <|>
-    (do
-      let f ← field j "for"
-      return .loop (← nat (← field f "slot")) (← expr inp (← field f "from"))
-        (← expr inp (← field f "to")) (← block inp (← arr (← field f "body")))
-        (← block inp rest)) <|>
-    throw s!"not a statement: {j.compress}"
-
-def function (inp : Input) (j : Json) : Except String RFunction := do
-  return {
-    name := ← str (← field j "name")
-    body := ← block inp (← arr (← field j "body")) }
+def function (inp : Input) (j : Json) : Except String RFunction := functionIn inp.names noHook j
 
 /-- The functions of the run form; none in a run form from before X1. -/
 def functions (inp : Input) (j : Json) : Except String (List RFunction) :=

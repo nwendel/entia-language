@@ -1005,6 +1005,21 @@ yet; one milestone each:
       `constants/all-of-a-type`, `all-of-a-type-proved`,
       `all-of-a-type-folders`, `all-of-a-type-errors`,
       `all-of-a-type-cycle`.
+- [x] N6b `--certify` runs the constants again in Lean (SPEC.md §7.42.6.3,
+      2026-12-19, the open Lean item of N6): every constant whose run
+      checked its rules is run again by the Lean reference evaluator, with
+      the same tests at the same places (`Entia.Core.ConstantRules`), and
+      must give the same value; otherwise `E0314` at the constant. The
+      reference's own files (`Entia.Core.Name`, `Entia.Text.*`,
+      `Entia.Core.Value`, `Entia.Core.Eval`, split out of `Run`/`Expr`
+      for this, `Entia.Core.ConstantRules`, `Entia.RunForm`, shared with
+      `entia-ref`, and `Entia.Certify.Constants`) go to `lean` without
+      their imports, so it needs only the Lean release. Test
+      `certify_constants_reference_finds_what_does_not_hold` (each kind
+      of broken rule, a wrong value, a place not reached); every accepted
+      conformance case with constants runs it under `--certify`. Left
+      trusted: the reference's definitions (spec text) and Lean's
+      compiler; the values of constants too long to check.
 - [x] N6 Rules on constants are checked by running them (SPEC.md
       §7.42.6.2, 2026-12-19, approved by Niklas 2026-12-17 after the
       proof-time investigation): the run that works out a constant also
@@ -1021,10 +1036,8 @@ yet; one milestone each:
       `known-counts-run-large-broken`; `known-past-budget` moved into a
       function; `run-broken-inside` (a broken rule in a lambda or
       called function: the run traps, the proofs report it).
-      OPEN (Lean, tracked like a failing test): with `--certify` the rules
-      on constants are not re-checked by Lean; the tests of the compiled
-      run are trusted. To close: the Lean reference executor runs each
-      constant with the same tests and `--certify` compares. Left: the N4
+      CLOSED by N6b: with `--certify` the Lean reference runs each
+      constant again with the same tests. Left: the N4
       budget still applies where a function makes a value from a
       constant's list.
 - [x] N5 Rules on refined text keys in constants (SPEC.md §7.23.8,
