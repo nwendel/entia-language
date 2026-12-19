@@ -1,0 +1,12 @@
+{
+  "milestone": "L7",
+  "spec": [
+    "1.5.4",
+    "7.50.2"
+  ],
+  "description": "A function of another folder given by its name to a field that keeps a function is a use like a call: without importing it, E0262.",
+  "verdict": "rejected",
+  "diagnostics": [
+    { "code": "E0262", "file": "sub/Check.one.constant.entia", "line": 3, "column": 13 }
+  ]
+}

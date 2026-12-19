@@ -1,0 +1,13 @@
+{
+  "milestone": "L7",
+  "spec": [
+    "1.5.4",
+    "7.50.2"
+  ],
+  "description": "A function of another folder given by its name to a field that keeps a function, imported where it is given: the import is used.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    { "command": "show", "trace": false, "output": { "function": "show", "result": "ok", "value": { "limit": 1, "keep": { "yes": {} } } } }
+  ]
+}

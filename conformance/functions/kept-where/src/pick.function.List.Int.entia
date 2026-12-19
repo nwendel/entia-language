@@ -1,0 +1,3 @@
+function pick(checks: List<Check>, n: Int): List<Check> {
+    return checks |> where(lambda check => check.keep(n))
+}

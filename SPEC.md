@@ -4857,7 +4857,9 @@ meant first (`E0226`: it is a value). A function that states `requires`
 is given through a lambda, `lambda n => half(n)`, so that its rules are
 proved in the program's own text (`E0900`, construct `function with
 requires as an argument`); so is a function of the standard library
-(`E0900`, construct `standard function as an argument`).
+(`E0900`, construct `standard function as an argument`). The name is a
+use of that function as a call is: a function of another folder is
+imported (§1.5.4; `E0262` without it, and the import is not unused).
 
 7.39.4 **Type parameters.** In a call of a generic function (§7.22.4),
 the arguments that are not functions say first what the type parameters
@@ -6622,7 +6624,8 @@ copied (`with { }`), a field that keeps a function is given one of:
   §7.39.2 says, **as they are when the value is made**;
 - the name of a function of the program, as §7.39.3 says for an
   argument (no type parameters, no `requires`, not of the standard
-  library);
+  library); like a call, it is a use of that function, imported as
+  §1.5.4 says;
 - a parameter of the function it is written in that takes a function
   (§7.39.1);
 - an expression whose type is that function type: a field of another
@@ -6694,7 +6697,10 @@ call of the function of §7.50.5. Where the function kept is known (on a
 constant, §7.42.6, or a value made where the proof sees it), the call is
 read through that function, exactly. Where it is not (a parameter, an
 item of a list), the call gives some valid value of the field type's
-result, with its refinements, and nothing else is known of it: what a
+result, with its refinements, and nothing else is known of it but that
+the same function kept, called with the same arguments, gives the same
+result (so `checks |> where(lambda check => check.keep(n))` keeps its
+promise that every item it gives passes `keep`): what a
 proof of the engine knows does not depend on which functions the
 program keeps elsewhere, so adding a questionnaire definition cannot
 break it, and its size does not grow with them. This holds also before

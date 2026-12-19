@@ -1,0 +1,4 @@
+constant Check.atMost := Check {
+    limit := 3
+    keep := lambda n => n <= 3
+}

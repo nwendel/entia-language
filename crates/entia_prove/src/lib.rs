@@ -164,6 +164,14 @@ struct Unit<'p> {
     /// What stands for the parts of the items of those lists: functions
     /// of a position, with the sort of what they give.
     funs: Vec<(String, &'static str)>,
+    /// What stands for the functions kept in fields that are not known
+    /// (SPEC.md §7.50.6): for a part of the result of each kept type, a
+    /// function of the arguments and of the function kept, with the sorts
+    /// it takes and the sort it gives.
+    kept_funs: Vec<(String, Vec<&'static str>, &'static str)>,
+    /// Whether a function kept in a field that is not known was called: a
+    /// model is then no example, since no function written may give it.
+    kept_called: bool,
     /// A position: what `constant` makes is then a function of it, a part
     /// of the item at that position.
     position: Option<String>,
@@ -536,6 +544,8 @@ impl<'p> Unit<'p> {
             uses_to_int: false,
             lists: Vec::new(),
             funs: Vec::new(),
+            kept_funs: Vec::new(),
+            kept_called: false,
             position: None,
             bound: 0,
             found: HashMap::new(),
@@ -1707,12 +1717,102 @@ impl<'p> Unit<'p> {
         value
     }
 
+    /// The result of the call of a kept function that is not known: each
+    /// part of it a function of the arguments, where they are made of
+    /// parts that are terms; otherwise a value about which nothing is
+    /// known. It is valid where the call is reached.
+    fn kept_call(&mut self, callee: &'p Function, args: &[Sym]) -> Sym {
+        let result = callee
+            .refined
+            .result
+            .as_ref()
+            .unwrap_or(&callee.result)
+            .clone();
+        let mut parts = Vec::new();
+        let flat = args.iter().all(|a| flatten(a, &mut parts));
+        let applied = match flat {
+            true => {
+                let name = format!("kept {}", callee.name);
+                self.applied(&result, &name, &parts)
+            }
+            false => None,
+        };
+        let Some(value) = applied else {
+            return self.opaque(&result, "result");
+        };
+        self.kept_called = true;
+        // Inside a reading "for every position" its rules are not
+        // assumed: they would be one fact for every position.
+        if self.bound == 0 {
+            let mut facts = Vec::new();
+            self.valid(&result, &value, &mut facts);
+            let reached = match self.guards.len() {
+                0 => "true".to_string(),
+                _ => format!("(and true {})", self.guards.join(" ")),
+            };
+            for fact in facts {
+                self.extra.push(format!("(=> {reached} {fact})"));
+            }
+        }
+        value
+    }
+
+    /// A value of type `ty` whose parts are the functions named after
+    /// `name` applied to `args`; none for a type with a part that is not
+    /// a term (a list, a choice).
+    fn applied(&mut self, ty: &Ty, name: &str, args: &[(&'static str, String)]) -> Option<Sym> {
+        let leaf = |this: &mut Self, sort: &'static str, part: &str| {
+            let function = quoted(part);
+            if !this.kept_funs.iter().any(|(f, _, _)| *f == function) {
+                let sorts = args.iter().map(|(s, _)| *s).collect();
+                this.kept_funs.push((function.clone(), sorts, sort));
+            }
+            let terms: Vec<&str> = args.iter().map(|(_, t)| t.as_str()).collect();
+            format!("({function} {})", terms.join(" "))
+        };
+        Some(match ty {
+            Ty::Bool => Sym::Bool(leaf(self, "Bool", name)),
+            Ty::Int => Sym::Int(leaf(self, "Int", name)),
+            Ty::Decimal => Sym::Dec(leaf(self, "Real", name)),
+            Ty::String | Ty::Date | Ty::Instant => Sym::Text(leaf(self, "Int", name)),
+            Ty::Refined { base, .. } | Ty::Identity { base, .. } => {
+                return self.applied(base, name, args);
+            }
+            Ty::Option(inner) => {
+                let some = leaf(self, "Bool", &format!("{name} is set"));
+                Sym::Option {
+                    some,
+                    value: Box::new(self.applied(inner, name, args)?),
+                }
+            }
+            Ty::ValueRef(value) => {
+                let index = self.value_index(value);
+                let fields = self.program.values[index].fields.clone();
+                let mut parts = Vec::new();
+                for f in &fields {
+                    parts.push(self.applied(&f.ty, &format!("{name}.{}", f.name), args)?);
+                }
+                Sym::Record(index, parts)
+            }
+            _ => return None,
+        })
+    }
+
     /// The result of a call: the callee's body on the arguments. A call
     /// to a function that is being read already (a function that calls
     /// itself, SPEC.md §7.17.4) is not read through: its result is a
     /// valid value of the result type about which nothing else is known.
     fn call(&mut self, function: usize, args: Vec<Sym>) -> Sym {
         let callee = self.function(function);
+        // The call of a function kept in a field that is not known
+        // (SPEC.md §7.50.6): the same function on the same arguments gives
+        // the same result, and nothing else is known of it.
+        if callee.name.starts_with("function(")
+            && let Some(Sym::Choice { tag, .. }) = args.last()
+            && tag.parse::<usize>().is_err()
+        {
+            return self.kept_call(callee, &args);
+        }
         if self.stack.contains(&function) {
             let result = callee.refined.result.as_ref().unwrap_or(&callee.result);
             let result = self.opaque(result, "result");
@@ -2958,6 +3058,9 @@ impl<'p> Unit<'p> {
         for (name, sort) in &self.funs {
             let _ = writeln!(out, "(declare-fun {name} (Int) {sort})");
         }
+        for (name, sorts, sort) in &self.kept_funs {
+            let _ = writeln!(out, "(declare-fun {name} ({}) {sort})", sorts.join(" "));
+        }
         if self.uses_length {
             let _ = writeln!(out, "(declare-fun |length| (Int) Int)");
             let _ = writeln!(out, "{LENGTH_AT_LEAST_0}");
@@ -3644,7 +3747,7 @@ fn prove_subject(program: &Program, subject: &Subject<'_>, out: &mut Vec<Diagnos
                     out.push(fragile_warning(subject.path, span, used, rule));
                 }
             }
-            Answer::Broken(model) if !obligation.approximate => {
+            Answer::Broken(model) if !obligation.approximate && !unit.kept_called => {
                 let values = unit.example(&model);
                 let example = values
                     .iter()
@@ -3847,7 +3950,7 @@ fn prove_step(program: &Program, owner: &Owner<'_>, step: &ProofStep, out: &mut 
                     out.push(fragile_warning(&step.path, step.site, used, rule));
                 }
             }
-            Answer::Broken(model) if !approximate => {
+            Answer::Broken(model) if !approximate && !unit.kept_called => {
                 let (values, example) = described(step, unit.example(&model));
                 let ahead = match example.is_empty() {
                     true => String::new(),
@@ -4485,6 +4588,27 @@ fn finished(mut out: Vec<Diagnostic>) -> Vec<Diagnostic> {
                 == b.rule.as_ref().map(|r| (&r.name, &r.of))
     });
     out
+}
+
+/// The parts of a value that are terms, with their sorts, in order: false
+/// where a part is not (a list, an aggregate, an entity).
+fn flatten(value: &Sym, out: &mut Vec<(&'static str, String)>) -> bool {
+    match value {
+        Sym::Bool(t) => out.push(("Bool", t.clone())),
+        Sym::Int(t) | Sym::Text(t) => out.push(("Int", t.clone())),
+        Sym::Dec(t) => out.push(("Real", t.clone())),
+        Sym::Record(_, parts) => return parts.iter().all(|p| flatten(p, out)),
+        Sym::Option { some, value } => {
+            out.push(("Bool", some.clone()));
+            return flatten(value, out);
+        }
+        Sym::Choice { tag, cases } => {
+            out.push(("Int", tag.clone()));
+            return cases.iter().all(|c| flatten(c, out));
+        }
+        Sym::List(_) | Sym::Items(..) | Sym::Aggregate(_) | Sym::Entity { .. } => return false,
+    }
+    true
 }
 
 #[cfg(test)]

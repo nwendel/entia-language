@@ -1,0 +1,12 @@
+{
+  "milestone": "L7",
+  "spec": [
+    "7.50.6"
+  ],
+  "description": "A kept function that is not known gives the same result for the same arguments: `where` with a lambda calling a field proves its promises, and a function promising the call's result is proved.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    { "command": "main", "trace": false, "output": { "function": "main", "result": "ok", "value": 2 } }
+  ]
+}

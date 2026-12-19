@@ -1,0 +1,4 @@
+constant Check.one := Check {
+    limit := 1
+    keep := yes
+}

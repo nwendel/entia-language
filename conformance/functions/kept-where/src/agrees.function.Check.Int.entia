@@ -1,0 +1,8 @@
+function agrees(check: Check, n: Int): Bool {
+    ensures {
+        same: result = check.keep(n)
+    }
+
+    let first := check.keep(n)
+    return first
+}
