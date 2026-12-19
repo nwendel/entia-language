@@ -1,0 +1,1 @@
+constant Int.wide := wide(300)

@@ -1017,9 +1017,12 @@ yet; one milestone each:
       their imports, so it needs only the Lean release. Test
       `certify_constants_reference_finds_what_does_not_hold` (each kind
       of broken rule, a wrong value, a place not reached); every accepted
-      conformance case with constants runs it under `--certify`. Left
+      conformance case with constants runs it under `--certify`; case
+      `constants/run-checks-deep` (calls 999 deep, large frames; review
+      round 1). About 100x slower than the compiled run: 3,400 keys at the
+      edge of the fuel budget take about two minutes. Left
       trusted: the reference's definitions (spec text) and Lean's
-      compiler; the values of constants too long to check.
+      interpreter; the values of constants too long to check.
 - [x] N6 Rules on constants are checked by running them (SPEC.md
       §7.42.6.2, 2026-12-19, approved by Niklas 2026-12-17 after the
       proof-time investigation): the run that works out a constant also

@@ -15,14 +15,15 @@ of `Entia.Core.Eval`, and the two must agree (`Entia.Certify.Constants`).
 A place that checks is a call of a *guard*: a function index past the
 program's functions. Its arguments are what the place works on (the value
 made, the arguments of the call, the list and the position); the guard
-tests each of its rules on them, each a function of the same arguments,
-and then gives the place's value with its `result` function. The rule
+tests each of its rules on them (a value's invariant on the value's
+fields), each a function, and then gives the place's value with its
+`result` function. The rule
 tests and results are functions too (`Rules.extras`), after the program's
 own; the guards come after them (`Rules.guards`).
 
-TRUSTED DEFINITIONS: `Check`, `Guard`, `brokenRule`, `testAll`,
+TRUSTED DEFINITIONS: `Check`, `Guard`, `brokenRule`, `testArgs`, `testAll`,
 `checkedFn`, `runChecked`, `Invariant`, `Rules`, the tests and results
-(`itself` to `toIntResult`), `fieldsOf`, `returning`, `Rules.extras`, `Rules.requiresStart`, `Rules.guards`,
+(`itself` to `toIntResult`), `returning`, `Rules.extras`, `Rules.requiresStart`, `Rules.guards`,
 the guard indices (`Rules.guardIndex` to `Rules.functionGuard`) and
 `Rules.runConstant`. They are the meaning of §7.42.6.2; review them like
 spec text. Which places of a constant's expression call which guard is
@@ -45,6 +46,9 @@ structure Check where
   kind : Name
   of : Name
   name : Name
+  /-- The test reads the fields of the value in the place's one argument
+  (a value's invariant), not the arguments themselves. -/
+  onFields : Bool := false
   deriving Repr, Inhabited
 
 /-- A place that checks: its rules, in order, and the function that gives
@@ -59,31 +63,48 @@ def brokenRule (c : Check) : Failure :=
   { name := "BrokenRule",
     fields := [("kind", .text c.kind), ("of", .text c.of), ("rule", .text c.name)] }
 
-/-- Tests the rules in order on `args`: the first that is false ends the
-run. -/
-def testAll (call : Nat → List Value → Except Failure Value) (args : List Value) :
+/-- What a test of `c` reads: the place's arguments, or the fields of the
+value that is its one argument. -/
+def testArgs (c : Check) (args : List Value) : Except Failure (List Value) :=
+  if c.onFields then
+    match args with
+    | [.record _ fields] => .ok fields
+    | _ => .error stuck
+  else .ok args
+
+/-- Tests the rules in order on `args`, each by `run` of its test: the
+first that is false ends the run. -/
+def testAll (run : Nat → List Value → Except Failure Value) (args : List Value) :
     List Check → Except Failure Unit
   | [] => .ok ()
   | c :: cs => do
-    match ← call c.test args with
-    | .bool true => testAll call args cs
+    match ← run c.test (← testArgs c args) with
+    | .bool true => testAll run args cs
     | .bool false => .error (brokenRule c)
     | _ => .error stuck
 
 /-- `callFn` with guards: function `i` of `fns` on its arguments, or, past
 them, guard `i - fns.length`, which tests its rules on the arguments and
-then gives its result. Calls nest at most `depth` deep, as in `callFn`. -/
+then gives its result. Calls nest at most `depth` deep, as in `callFn`; a
+guard is no call of its own: its tests and its result run where the
+function the place calls would (the code generator's tests call nothing
+either, SPEC.md §12.8), so a constant may call as deep as the compiled
+run lets it. Tests and results are functions of `fns`, never guards. -/
 def checkedFn (fns : List RFunction) (guards : List Guard) :
     Nat → Nat → List Value → Except Failure Value
   | 0, _, _ => .error tooDeep
   | depth + 1, i, args =>
+    let run (j : Nat) (vs : List Value) : Except Failure Value :=
+      match fns[j]? with
+      | .some f => runBody (checkedFn fns guards depth) f vs
+      | .none => .error stuck
     match fns[i]? with
     | .some f => runBody (checkedFn fns guards depth) f args
     | .none =>
       match guards[i - fns.length]? with
       | .some g => do
-        testAll (checkedFn fns guards depth) args g.checks
-        checkedFn fns guards depth g.result args
+        testAll run args g.checks
+        run g.result args
       | .none => .error stuck
 
 /-- Running function `i`, without parameters, with guards (as
@@ -135,37 +156,31 @@ def isNumberTest : Expr := .isInt (.param 0)
 
 def toIntResult : Expr := .toInt (.param 0)
 
-/-- The `k` fields of the value in parameter 0. -/
-def fieldsOf (k : Nat) : List Expr := (List.range k).map (Expr.field (.param 0))
-
 /-- A function that gives `e` of its parameters. -/
 def returning (e : Expr) : RFunction := { name := "", body := .ret e }
 
 /-- The tests and results, put after the `n` functions of the program: the
-seven fixed ones; per invariant its `expr` and the test of it on a value
-(on the fields of a value, on the value itself for a refinement); then
-every rule a function requires, function by function. -/
+seven fixed ones; per invariant its `expr` (of the fields of a value, of
+the value itself for a refinement); then every rule a function requires,
+function by function. -/
 def Rules.extras (r : Rules) (n : Nat) : List RFunction :=
   [returning itself, returning inRangeTest, returning itemAtResult, returning divisorTest,
     returning remainderResult,
     returning isNumberTest, returning toIntResult] ++
-  (r.invariants.zipIdx.flatMap fun (inv, i) =>
-    let own := n + 7 + 2 * i
-    [returning inv.expr,
-     returning (.call own (if inv.refinement then [.param 0]
-       else fieldsOf ((r.values.getD inv.of ("", 0)).2)))]) ++
+  r.invariants.map (returning ·.expr) ++
   r.requires.flatMap fun (_, rules) => rules.map fun (_, e) => returning e
 
 /-- Where the tests of the rules function `f` requires start. -/
 def Rules.requiresStart (r : Rules) (n f : Nat) : Nat :=
-  n + 7 + 2 * r.invariants.length + ((r.requires.take f).map (·.2.length)).sum
+  n + 7 + r.invariants.length + ((r.requires.take f).map (·.2.length)).sum
 
 /-- The guards: of `at`, `remainder` and `toInt`; per value, its
 invariants; per refinement, its invariants; per function, what it
 requires. -/
 def Rules.guards (r : Rules) (n : Nat) : List Guard :=
   let invariant (inv : Invariant) (i : Nat) (of : Name) : Check :=
-    { test := n + 7 + 2 * i + 1, kind := "invariant", of, name := inv.name }
+    { test := n + 7 + i, kind := "invariant", of, name := inv.name,
+      onFields := !inv.refinement }
   [{ checks := [{ test := n + 1, kind := "requires", of := "at", name := "inRange" }],
      result := n + 2 },
    { checks := [{ test := n + 3, kind := "requires", of := "remainder",

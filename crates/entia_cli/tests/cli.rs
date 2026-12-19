@@ -624,7 +624,25 @@ fn certify_rechecks_every_constant() {
     let lean = fake_lean("silent-constants", "exit 0");
     let (code, out, err) = certify_with(&lean, &case_program("constants/run-checks-proved"));
     assert_eq!(code, 1, "{out}{err}");
-    for name in ["Int.fine", "Int.usesFine"] {
+    // The case's six, and the two of the standard library it has.
+    let names = [
+        "Int.fine",
+        "Int.usesFine",
+        "Int.never",
+        "Int.title",
+        "Score.top",
+        "Score.more",
+        "Int.zero",
+        "Decimal.zero",
+    ];
+    assert_eq!(
+        out.lines()
+            .filter(|l| l.contains("error[E0314] the run of `"))
+            .count(),
+        names.len(),
+        "{out}"
+    );
+    for name in names {
         assert!(
             out.contains(&format!(
                 "the run of `{name}` checked its rules, but Lean's reference run of it does not agree: Lean gave no answer"

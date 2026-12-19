@@ -1,0 +1,11 @@
+/// Each call holds a large expression while the next runs.
+function wide(n: Int): Int {
+    requires {
+        notNegative: n >= 0
+    }
+
+    if n <= 0 {
+        return 0
+    }
+    return 1 + (0 + (0 + (0 + (0 + (0 + (0 + (0 + (0 + (0 + (0 + (0 + (0 + (0 + (0 + (0 + (0 + (0 + (0 + (0 + (0 + (0 + (0 + (0 + (0 + (0 + (0 + (0 + (0 + (0 + (0 + wide(n - 1)))))))))))))))))))))))))))))))
+}

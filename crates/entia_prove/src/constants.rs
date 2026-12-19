@@ -50,6 +50,15 @@ const REFERENCE: [(&str, &str); 8] = [
     ),
 ];
 
+/// The stack of Lean's threads, in KiB: the reference's interpreter needs
+/// far more stack per call than the compiled run, which may nest calls
+/// 1,000 deep (SPEC.md §12.8); Lean's default (8 MiB) runs out at about
+/// 250 calls of a function with large expressions, 64 MiB is enough for
+/// the deepest the compiled run allows of those (its own stack runs out
+/// first), and this is eight times that. Only reserved, not used, unless
+/// a run goes that deep.
+const STACK_KB: u32 = 512 * 1024;
+
 /// What the reference made of one constant.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Outcome {
@@ -143,6 +152,7 @@ fn run(lean: &[String], input: &str, count: usize) -> Result<Vec<Outcome>, Strin
     let text = file(input);
     let mut child = std::process::Command::new(&lean[0])
         .args(&lean[1..])
+        .arg(format!("--tstack={STACK_KB}"))
         .arg("--stdin")
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())

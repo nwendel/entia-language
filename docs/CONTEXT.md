@@ -3986,9 +3986,15 @@ evaluator was split into files that import only each other:
 `Expr`), the tests in `Entia.Core.ConstantRules` (guards: function indices
 past the program's, each testing its rules and then giving the place's
 value), and the JSON reading in `Entia.RunForm` (moved out of `Main.lean`,
-shared with `entia-ref`). About five seconds to read the files, then the
-run. It is a second implementation agreeing, run by Lean's compiler, not a
-kernel proof: `decide` on runs with hundreds of entries is far too slow.
+shared with `entia-ref`). About eight seconds to read the files, then the
+run. It is a second implementation agreeing, run by Lean's interpreter
+(`#eval`), not a kernel proof: `decide` on runs with hundreds of entries is
+far too slow. Review round 1: a test at a place is no call level of its own
+(a constant may nest calls as deep as the compiled run, 999), and `lean`
+gets `--tstack` (512 MiB reserved) so its interpreter reaches that depth;
+the interpreter is about 100x slower than wasm, so a constant at the edge of
+the fuel budget takes about two minutes (3,400 keys: 131 s), stated, not
+cut off.
 Constants too long to check (the N6 fuel budget) are not run again; their
 values stay the compiled run's.
 
