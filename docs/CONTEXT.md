@@ -4021,7 +4021,7 @@ function `allPaired(items, others, test)`. Claude's picks (mechanics):
   text a broken rule); `test` gets the two items, not their position.
 - Not a `zip` returning pairs: that needs a pair type; `allPaired`
   covers the asked rules and reads as one test.
-- Consequence (put to Niklas 2026-12-19): texts must list
+- Consequence Niklas accepted (2026-12-19, "Yes, same order, allPaired"): texts must list
   questions and options in the definition's order.
 
 ### Counting by a key (2026-12-19, L5)
