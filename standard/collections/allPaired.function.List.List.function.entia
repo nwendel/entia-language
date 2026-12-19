@@ -1,0 +1,17 @@
+/// Whether two lists have as many items and `test` gives true for every pair of items
+/// at the same position: the first with the first, the second with the second, and so on.
+function allPaired<Item: Type, Other: Type>(
+    items: List<Item>,
+    others: List<Other>,
+    test: function(Item, Other): Bool
+): Bool {
+    if not (count(items) = count(others)) {
+        return false
+    }
+    for each position in 1 to count(items) {
+        if not test(items |> at(position), others |> at(position)) {
+            return false
+        }
+    }
+    return true
+}

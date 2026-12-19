@@ -1,0 +1,18 @@
+{
+  "milestone": "L6",
+  "spec": [
+    "7.41.6",
+    "7.42.6.1"
+  ],
+  "description": "`allPaired` inside the lambda of `allPaired`: texts that follow a survey's questions and each question's options in order are proved on a constant of two questions (two and three options) and where a function writes out a question with the keys of the two choices it is given. Lean re-checks every proof.",
+  "verdict": "accepted",
+  "certify": true,
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "english",
+      "trace": false,
+      "output": { "function": "english", "result": "ok", "value": 2 }
+    }
+  ]
+}

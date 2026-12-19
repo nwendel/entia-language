@@ -1,0 +1,8 @@
+function pair(a: Entry, b: Entry): Texts {
+    return Texts {
+        definition := Definition {
+            keys := [a.key, b.key]
+        }
+        entries := [a, b]
+    }
+}

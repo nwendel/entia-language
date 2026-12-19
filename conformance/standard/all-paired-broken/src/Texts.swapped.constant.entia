@@ -1,0 +1,17 @@
+constant Texts.swapped := Texts {
+    definition := Definition.colors
+    entries := [
+        Entry {
+            key := "red"
+            text := "Red"
+        },
+        Entry {
+            key := "blue"
+            text := "Blue"
+        },
+        Entry {
+            key := "green"
+            text := "Green"
+        }
+    ]
+}

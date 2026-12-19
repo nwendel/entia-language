@@ -60,6 +60,9 @@ What is here:
 - `countBy(items, of)` and the value `Counted<Key>` (`key`, `count`) it
   gives one of for each key (SPEC.md §7.41.5), written in Entia: "each
   key once" is `countBy(...) |> all(lambda counted => counted.count = 1)`;
+- `allPaired(items, others, test)`: whether two lists have as many items
+  and `test` holds for the items at each position (SPEC.md §7.41.6),
+  written in Entia;
 - the value `TrimmedNotEmptyString`, a `String` with at least one
   character and nothing to trim, the first value written in Entia: a
   program has it as if it were one of its own files (SPEC.md §7.21.5);

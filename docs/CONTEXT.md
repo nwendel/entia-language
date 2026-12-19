@@ -4002,6 +4002,28 @@ let languages: List<Language> := constantsOf()
 - Flagged compiler magic (the compiler fills in the list per type),
   provisional, for the intrinsic review.
 
+### Pairing two lists (2026-12-19, L6)
+
+Niklas, 2026-12-15: the general questionnaire rules are hard to read,
+e.g. `noOtherOptions` (all/all/implies/all/any matching texts to the
+definition by key), "there are more which are bad". Texts already follow
+the definition's structure (his decision 2026-12-14), so the five rules
+checking texts against the definition (keys once, every question and
+option has a text, no other questions or options) become two, by
+position: `sameQuestions` and `sameOptions` with a new standard
+function `allPaired(items, others, test)`. Claude's picks (mechanics):
+
+- Plain Entia in `standard/collections`, no intrinsic, no prover change
+  (the prover already reads its loop round by round on constants and on
+  written-out lists). Two stand-ins `<Item: Type, Other: Type>`, since
+  texts and definition items are different types.
+- Different lengths give false (that is what makes a missing or extra
+  text a broken rule); `test` gets the two items, not their position.
+- Not a `zip` returning pairs: that needs a pair type; `allPaired`
+  covers the asked rules and reads as one test.
+- Consequence Niklas accepted (2026-12-19, "Yes, same order, allPaired"): texts must list
+  questions and options in the definition's order.
+
 ### Counting by a key (2026-12-19, L5)
 
 Step 3 of the three toward `countBy`. Niklas, 2026-12-14: "each key

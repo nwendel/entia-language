@@ -1,0 +1,12 @@
+value SurveyTexts {
+    survey: Survey
+    questions: List<QuestionText>
+
+    invariants {
+        sameQuestions: questions |> allPaired(survey.questions, lambda text, question =>
+            text.key = question.key)
+        sameOptions: questions |> allPaired(survey.questions, lambda text, question =>
+            text.options |> allPaired(question.options, lambda optionText, option =>
+                optionText.key = option))
+    }
+}

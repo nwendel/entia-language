@@ -1,0 +1,3 @@
+value Definition {
+    keys: List<String>
+}

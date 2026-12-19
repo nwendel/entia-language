@@ -1,0 +1,38 @@
+{
+  "milestone": "L6",
+  "spec": [
+    "7.41.6",
+    "7.42.6.1"
+  ],
+  "description": "`allPaired` is true when two lists have as many items and the test holds for the items at each position. A rule that texts follow a definition's keys in order is proved on a constant of three texts and where a function pairs two entries with their own keys; run: pairs that pass, swapped items, lists of different lengths, two empty lists. Lean re-checks every proof.",
+  "verdict": "accepted",
+  "certify": true,
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "samePlaces",
+      "trace": false,
+      "output": { "function": "samePlaces", "result": "ok", "value": true }
+    },
+    {
+      "command": "swapped",
+      "trace": false,
+      "output": { "function": "swapped", "result": "ok", "value": false }
+    },
+    {
+      "command": "shorter",
+      "trace": false,
+      "output": { "function": "shorter", "result": "ok", "value": false }
+    },
+    {
+      "command": "empty",
+      "trace": false,
+      "output": { "function": "empty", "result": "ok", "value": true }
+    },
+    {
+      "command": "english",
+      "trace": false,
+      "output": { "function": "english", "result": "ok", "value": 3 }
+    }
+  ]
+}

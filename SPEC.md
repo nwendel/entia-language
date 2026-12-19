@@ -36,7 +36,7 @@ compiler reads its types, operators and functions from `standard`
 (§7.21.4), **X12** shapes that ask for operators and functions, shapes as
 limits of type parameters, `Ordered`, and functions that share a name
 (§7.24), **X19** values with type parameters: `value Counted<Key:
-Value>` (§7.49), **L5** `countBy` and the standard value `Counted` (§7.41.5), **B1** deployables: what `entia build` produces and where it
+Value>` (§7.49), **L5** `countBy` and the standard value `Counted` (§7.41.5), **L6** `allPaired`: two lists tested item by item (§7.41.6), **B1** deployables: what `entia build` produces and where it
 starts (§13), **Y1** `ensures`: what a function promises of its result,
 with loops that search and the items of lists read exactly by the proofs
 (§7.43), **V3** sums and counts read exactly by the proofs (§7.46).
@@ -5082,6 +5082,39 @@ keys that must differ holds `keysOnce` and `[a, a, a]` breaks a rule
 aggregate's field after `append`), a count inside `all` is not read
 exactly, so such a rule is `E0311`, as it was written with `count`
 (§7.46.1).
+
+7.41.6 **Pairing two lists (L6).** Niklas, 2026-12-15: the rules that
+check a questionnaire's texts against its definition (every question
+has a text, no text for another question, the same for options) are
+hard to read, "there are more which are bad"; 2026-12-14 he decided the
+texts follow the definition's structure. The standard library declares,
+in Entia, in `standard/collections`:
+
+```
+function allPaired<Item: Type, Other: Type>(items: List<Item>, others: List<Other>, test: function(Item, Other): Bool): Bool
+```
+
+`allPaired` is true when the two lists have as many items and `test`
+gives true for the items at each position: the first with the first,
+the second with the second, and so on. Two empty lists give true; lists
+of different lengths give false without calling `test`. Texts that
+follow a definition in order are then:
+
+```
+invariants {
+    sameQuestions: questions |> allPaired(definition.questions, lambda text, question =>
+        text.key = question.key)
+}
+```
+
+It is imported as `function allPaired(List, List, function)`. Nothing
+about it is built into the compiler: the proofs read its loop as they
+read any function's, round by round on a constant and on a list a
+function writes out (§7.42.6.1), so such a rule holds or is `E0310` at
+the constant or the function, with an example (`[b, a]` paired with
+`[a.key, b.key]` where the keys differ). It reads n rounds for n items;
+an `allPaired` inside the test of another (each question's options
+against the question's) reads the inner rounds for each pair.
 
 7.42 **Constants (decided 2026-12-12, N1).** Niklas, 2026-12-12: a
 zero for a generic `sum` "looks more like a constant" than a function

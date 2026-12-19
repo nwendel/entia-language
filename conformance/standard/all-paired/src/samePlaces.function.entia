@@ -1,0 +1,3 @@
+function samePlaces(): Bool {
+    return [1, 2, 3] |> allPaired([2, 4, 6], lambda small, large => small + small = large)
+}
