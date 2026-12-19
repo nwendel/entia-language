@@ -23,6 +23,7 @@ use std::fmt::Write as _;
 use std::rc::Rc;
 
 pub mod certify;
+pub mod constants;
 mod reach;
 mod sums;
 

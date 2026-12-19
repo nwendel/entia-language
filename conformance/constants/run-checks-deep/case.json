@@ -1,0 +1,10 @@
+{
+  "milestone": "N6b",
+  "spec": [
+    "7.42.6.3",
+    "12.8"
+  ],
+  "description": "A constant that calls a function with `requires` as deep as the compiled run allows (999 calls nested), and one whose calls each hold a large expression (300 nested): accepted, and with `--certify` the Lean reference agrees. Regression of review round 1: a checked call cost Lean one more level (TooDeep), and Lean's interpreter ran out of stack.",
+  "verdict": "accepted",
+  "diagnostics": []
+}

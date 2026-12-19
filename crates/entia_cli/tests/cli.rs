@@ -615,6 +615,48 @@ fn certify_rechecks_every_kind_of_proof() {
     );
 }
 
+/// Lean that ends well but says nothing of the constants re-checks none of
+/// them: each constant whose run checked its rules is `E0314` (SPEC.md
+/// §7.42.6.3).
+#[cfg(unix)]
+#[test]
+fn certify_rechecks_every_constant() {
+    let lean = fake_lean("silent-constants", "exit 0");
+    let (code, out, err) = certify_with(&lean, &case_program("constants/run-checks-proved"));
+    assert_eq!(code, 1, "{out}{err}");
+    // The case's six, and the two of the standard library it has.
+    let names = [
+        "Int.fine",
+        "Int.usesFine",
+        "Int.never",
+        "Int.title",
+        "Score.top",
+        "Score.more",
+        "Int.zero",
+        "Decimal.zero",
+    ];
+    assert_eq!(
+        out.lines()
+            .filter(|l| l.contains("error[E0314] the run of `"))
+            .count(),
+        names.len(),
+        "{out}"
+    );
+    for name in names {
+        assert!(
+            out.contains(&format!(
+                "the run of `{name}` checked its rules, but Lean's reference run of it does not agree: Lean gave no answer"
+            )),
+            "no E0314 for {name}:\n{out}"
+        );
+    }
+    assert!(
+        !out.lines()
+            .any(|l| l.contains("error[") && !l.contains("E0314")),
+        "{out}"
+    );
+}
+
 /// A loop whose literal numbers are too far apart to read round by round
 /// (their difference does not fit in an `Int`) is read as for any numbers
 /// (SPEC.md §7.42.6.1), not run round by round: a regression of N4, where

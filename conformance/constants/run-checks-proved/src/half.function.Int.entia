@@ -1,0 +1,7 @@
+function half(n: Int): Int {
+    requires {
+        even: remainder(n, 2) = 0
+    }
+
+    return n - remainder(n, 2)
+}

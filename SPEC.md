@@ -5367,11 +5367,44 @@ calls stops the run there; those are proved for all their inputs, and
 that proof reports it (`E0310` with its example). Nothing is new in the
 language. The run is the code that `entia run` runs, with a test at each
 of those places; the values of constants already came from it, so it was
-already trusted by every proof that reads a constant. With `--certify`
-(§7.48) the rules on constants are not re-checked by Lean: no solver
-proved them, and the tests of the run are trusted (§7.48.4). **[Lean:
-open. Re-checking by evaluation in the Lean reference executor, which
-would run each constant with the same tests, is not built (PLAN N6).]**
+already trusted by every proof that reads a constant.
+
+7.42.6.3 **`--certify` runs the constants again in Lean (N6b,
+2026-12-19).** No solver proved the rules on a constant, so with
+`--certify` (§7.48) Lean has no proof to re-check; it runs the constant
+again instead. Every constant whose run above checked its rules and ended
+with a value is run a second time by the Lean reference evaluator: the
+same definitions that `entia-ref` runs and that the theorems of `proofs/`
+are about (`Entia.Core.Eval`, the meaning of §12.8), with the same tests
+at the same places (`Entia.Core.ConstantRules`). It must end with the same
+value the compiled run gave (a value the run form cannot write as a
+literal, an entity, is not compared: only its rules are checked);
+otherwise the program is rejected with `E0314 not-rechecked` at the
+constant's name, saying what Lean found (a rule that does not hold,
+another value, a failure, or no answer at all):
+
+```
+error[E0314] the run of `Translation.audit` checked its rules, but Lean's reference run of it does not agree: the invariant `keysOnce` of `Translation` does not hold
+```
+
+Lean that stops before it has answered (a crash, an exit code other than
+0) fails the whole command with exit code 2, as for proofs (§7.48.1).
+Calls nest as deep in Lean as in the compiled run (§12.8: a test at a
+place is no call of its own), and Lean's threads get a large stack (512
+MiB, only reserved) so that its interpreter reaches that depth.
+
+Nothing a program says changes. The reference is handed to `lean` as its
+own source files, which import nothing outside the Lean release
+(§7.48.3), so it needs no build of `proofs/`; `#eval` runs them in Lean's
+interpreter. That takes about eight seconds to read the files, then the
+runs, one constant after the other. The interpreter is about a hundred
+times slower than the compiled run: 500 keys counted inside `all` take 3
+seconds, 1,000 keys 10 seconds, and 3,400 keys, 94% of the compiled run's
+budget (§7.42.6.2), 2 minutes. That budget bounds every constant's run,
+so a constant takes at most about two to three minutes in Lean. A
+constant whose run was too long to check its rules is not run again: its
+expression was proved as written, and Lean re-checks that proof as any
+other (§7.48.1), but its value is still the compiled run's (§7.48.4).
 
 7.42.7 **In the standard library.** `Int.zero` (`0`), `Decimal.zero`
 (`0`) and the shape `Addable` are files of the standard library written
@@ -6287,13 +6320,19 @@ go to Lean on standard input, one file per processor, in parallel.
 7.48.4 **What stays trusted.** With `--certify`: the translation of the
 program into formulas (§7.19.4, `crates/entia_prove`), the reading of a
 formula as a Lean theorem (§7.48.2, `statement` in
-`crates/entia_prove/src/certify.rs`, with a test), Lean's kernel, and the
-run that works out the constants and checks their rules (§7.42.6,
-§7.42.6.2, the compiled code, as for `entia run`, with its tests). The
-solver is no longer trusted. **[Lean: the theorems are Lean; no theorem
+`crates/entia_prove/src/certify.rs`, with a test) and Lean's kernel. The
+rules on a constant hold when two runs agree that they do (§7.42.6.3):
+the compiled code with its tests, and the Lean reference evaluator, whose
+definitions are reviewed as spec text and which Lean's interpreter runs
+(not its kernel); trusted there are those definitions, the reading of the
+run form into them (`Entia.RunForm`, `Entia.Certify.Constants`) and Lean's
+interpreter, and no longer the compiled code alone. The value of a constant
+whose run was too long to check its rules is still the compiled code's
+alone (§7.42.6.2). The solver is no longer trusted. **[Lean: the theorems are Lean; no theorem
 about them is needed. The conformance runs check that every proof the
 suite's accepted programs have is re-checked (`scripts/check.sh
-certify`).]**
+certify`); every constant of an accepted program in the suite whose
+run checks its rules is run again by Lean in the same runs.]**
 
 7.49 **Values with type parameters (decided 2026-12-15, X19).** Niklas,
 2026-12-15, picked three steps toward `countBy`; this is the first. A

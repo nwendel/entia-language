@@ -1086,7 +1086,12 @@ fn check_reaching(
         let constants = constants::indices(&program);
         // What the solver proved, for Lean to re-check (`--certify`).
         let mut proved = Vec::new();
+        // With `--certify`, the program as it is before the constants are
+        // worked out: the Lean reference runs them again (SPEC.md
+        // §7.42.6.2).
+        let unfolded = certify.then(|| program.clone());
         let folded = check_constants(&front, &mut program)?;
+        let checked_by_run = folded.worked_out.clone();
         let mut failed = folded.diagnostics;
         // A run that trapped met a rule broken inside a function or lambda
         // it calls: those are proved for all their inputs, so the proofs
@@ -1126,7 +1131,23 @@ fn check_reaching(
             front.diagnostics.extend(failed);
         }
         if certify && !front.has_errors() {
-            front.diagnostics.extend(recheck(proved)?);
+            let unfolded = unfolded.expect("kept with --certify");
+            let spans = constant_spans(&front);
+            let (constants, proofs) = std::thread::scope(|scope| {
+                let constants =
+                    scope.spawn(|| recheck_constants(&unfolded, &checked_by_run, &spans));
+                let proofs = recheck(proved);
+                (
+                    constants
+                        .join()
+                        .unwrap_or_else(|_| Err("the re-check of the constants panicked".into())),
+                    proofs,
+                )
+            });
+            // Lean that stops says so for the proofs first, as before.
+            let proofs = proofs?;
+            front.diagnostics.extend(constants?);
+            front.diagnostics.extend(proofs);
         }
     }
     Ok((Report::new(front.diagnostics), reached))
@@ -1159,6 +1180,7 @@ fn check_constants(
             diagnostics: Vec::new(),
             too_long: Vec::new(),
             trapped: Vec::new(),
+            worked_out: Vec::new(),
         });
     }
     let (module, checks) = entia_codegen::compile_checked(program, &checked);
@@ -1301,6 +1323,44 @@ fn recheck(proved: Vec<Proved>) -> Result<Vec<Diagnostic>, String> {
             Outcome::CannotState(why) => Some(certify::not_rechecked(p, Some(why))),
         })
         .collect())
+}
+
+/// Has the Lean reference run again every constant whose compiled run
+/// checked its rules, with the same checks (SPEC.md §7.42.6.2): one that
+/// it does not run to the value the compiled run gave is `E0314`.
+#[cfg(feature = "prover")]
+fn recheck_constants(
+    program: &entia_check::run::Program,
+    constants: &[(usize, Option<entia_check::run::Expr>)],
+    spans: &[(String, entia_diagnostics::Span)],
+) -> Result<Vec<Diagnostic>, String> {
+    use entia_prove::{certify, constants as reference};
+    if constants.is_empty() {
+        return Ok(Vec::new());
+    }
+    let outcomes = reference::recheck(&certify::lean_command()?, program, constants)?;
+    Ok(constants
+        .iter()
+        .zip(&outcomes)
+        .filter_map(|((k, _), outcome)| {
+            let function = &program.functions[*k];
+            reference::disagreement(
+                &function.name,
+                &function.path,
+                span_of(spans, &function.name),
+                outcome,
+            )
+        })
+        .collect())
+}
+
+#[cfg(not(feature = "prover"))]
+fn recheck_constants(
+    _: &entia_check::run::Program,
+    _: &[(usize, Option<entia_check::run::Expr>)],
+    _: &[(String, entia_diagnostics::Span)],
+) -> Result<Vec<Diagnostic>, String> {
+    Err("--certify needs the prover, and this `entia` was built without it".into())
 }
 
 /// A tool built without the prover accepts only programs with nothing to

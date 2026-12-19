@@ -1,0 +1,7 @@
+value Score {
+    points: Int
+
+    invariants {
+        notNegative: points >= 0
+    }
+}

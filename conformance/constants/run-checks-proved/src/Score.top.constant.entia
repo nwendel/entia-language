@@ -1,0 +1,3 @@
+constant Score.top := Score {
+    points := 10
+}

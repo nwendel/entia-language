@@ -474,6 +474,19 @@ programs. This design keeps that division and closes the gap between them:
    ships a second solver and needs Lean-SMT and Mathlib, and Lean
    re-proving gives the same guarantee. A proof Lean does not find is
    `E0314`, so `--certify` is for release builds.
+7. **Rules on constants: two runs agree (N6b, 2026-12-19, SPEC.md
+   §7.42.6.3).** Since N6 a constant's own rules are checked by the run
+   that works it out (compiled code with tests), not proved. With
+   `--certify` the Lean reference evaluator (`Entia.Core.Eval`, with the
+   tests of `Entia.Core.ConstantRules`) runs each such constant again and
+   must reach the same value; its source files are handed to `lean` as
+   they are, so no build of `proofs/` is needed. This is a second,
+   independent run, not a kernel proof: Lean's interpreter (`#eval`) runs
+   it, and the definitions are trusted as spec text. A kernel-checked run
+   (`decide`) was not chosen: far too slow for constants with hundreds of
+   entries. The interpreter is about a hundred times slower than the
+   compiled run, whose fuel budget bounds every constant: at the edge of
+   it (3,400 keys counted inside `all`) Lean takes about two minutes.
 
 ## 8. Steps
 

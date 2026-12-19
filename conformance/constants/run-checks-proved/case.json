@@ -1,0 +1,10 @@
+{
+  "milestone": "N6b",
+  "spec": [
+    "7.42.6.2",
+    "7.42.6.3"
+  ],
+  "description": "Every kind of place a constant's run checks, each rule holding: `at`, `remainder`, `toInt`, a refinement view, a value made and a copy made with `with`, a call of a function with `requires`, a constant that uses another, and a place the run does not get to. Accepted; with `--certify` the Lean reference runs each constant again with the same checks and agrees.",
+  "verdict": "accepted",
+  "diagnostics": []
+}
