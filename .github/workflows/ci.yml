@@ -26,6 +26,11 @@ env:
   # Rust cache and the target directory are a fraction of the size. Debug
   # assertions and overflow checks stay on (they are separate settings).
   CARGO_PROFILE_DEV_DEBUG: "0"
+  # The workspace's own crates optimized a little (dependencies already are,
+  # Cargo.toml): the conformance runs and the tests spend minutes in the
+  # prover and checker, which run many times faster than unoptimized.
+  # Debug assertions and overflow checks stay on.
+  CARGO_PROFILE_DEV_OPT_LEVEL: "1"
 
 jobs:
   format:
