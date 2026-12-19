@@ -1,0 +1,6 @@
+function notLambda(): Rule {
+    return Rule {
+        name := "three"
+        limit := 3
+    }
+}

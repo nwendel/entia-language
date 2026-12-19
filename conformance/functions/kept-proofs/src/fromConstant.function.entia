@@ -1,0 +1,4 @@
+function fromConstant(): Big {
+    let next: Int := Step.up.next(4)
+    return next
+}

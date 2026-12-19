@@ -1,0 +1,4 @@
+function kept(policy: Rule): Int {
+    let limit := policy.limit
+    return 1
+}

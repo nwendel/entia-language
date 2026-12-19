@@ -1,0 +1,5 @@
+value Question {
+    key: String
+    askedWhen: function(List<Int>): Bool
+    score: function(Int): Int
+}

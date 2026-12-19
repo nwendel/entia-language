@@ -1,0 +1,5 @@
+function passes(): Int {
+    let question := above(2)
+    let scores := [1, 3, 9] |> select(question.score)
+    return scores |> at(3)
+}

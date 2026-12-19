@@ -1,0 +1,3 @@
+function limitOf(policy: Rule): Int {
+    return policy.limit(5) + 1
+}

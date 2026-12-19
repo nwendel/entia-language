@@ -1,0 +1,5 @@
+constant Question.first := Question {
+    key := "1"
+    askedWhen := lambda answers => true
+    score := lambda answer => answer * 2
+}

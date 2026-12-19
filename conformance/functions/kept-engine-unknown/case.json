@@ -1,0 +1,11 @@
+{
+  "milestone": "L7",
+  "spec": [
+    "7.50.6"
+  ],
+  "description": "Before any function is kept in a field, a call of it still gives an unknown valid result: a proof after it is not taken for granted.",
+  "verdict": "rejected",
+  "diagnostics": [
+    { "code": "E0311", "file": "bogus.function.Rule.entia", "line": 4, "column": 12 }
+  ]
+}

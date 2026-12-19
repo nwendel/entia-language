@@ -1,0 +1,6 @@
+function shows(): Sizes {
+    return Sizes {
+        ofNumber := size
+        ofText := size
+    }
+}

@@ -1,0 +1,11 @@
+command ask(answer: Int) {
+    uses {
+        Console
+    }
+
+    let question := above(answer)
+    if question.askedWhen([answer + 1]) {
+        let score := question.score(10)
+        Console.write("Score: {score}")
+    }
+}

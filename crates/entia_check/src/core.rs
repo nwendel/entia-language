@@ -69,6 +69,45 @@ impl Ty {
             Ty::Unidentified(name) => Ty::Aggregate(name.clone()),
             Ty::List(inner) => Ty::List(Box::new(inner.erased())),
             Ty::Option(inner) => Ty::Option(Box::new(inner.erased())),
+            // A function kept in a field is, when the program runs, the
+            // choice of the functions kept so (SPEC.md §7.50.5).
+            Ty::Function { .. } => Ty::Choice(self.text()),
+            other => other.clone(),
+        }
+    }
+
+    /// The type as it is written: `List<Int>`, `function(Int): Bool`.
+    pub fn text(&self) -> String {
+        match self {
+            Ty::Bool => "Bool".to_string(),
+            Ty::Int => "Int".to_string(),
+            Ty::Decimal => "Decimal".to_string(),
+            Ty::String => "String".to_string(),
+            Ty::Date => "Date".to_string(),
+            Ty::Instant => "Instant".to_string(),
+            Ty::List(element) => format!("List<{}>", element.text()),
+            Ty::Option(inner) => format!("Option<{}>", inner.text()),
+            Ty::ValueRef(name) | Ty::EntityRef(name) | Ty::Aggregate(name) => name.clone(),
+            Ty::Refined { name, .. } => name.clone(),
+            Ty::Choice(name) => name.clone(),
+            Ty::Identity { entity, .. } => format!("Identity<{entity}>"),
+            Ty::Unidentified(name) => format!("Unidentified<{name}>"),
+            Ty::Function { params, result } => format!(
+                "function({}): {}",
+                params.iter().map(Ty::text).collect::<Vec<_>>().join(", "),
+                result.text()
+            ),
+        }
+    }
+
+    /// The type with each function type in it as the choice it is when
+    /// the program runs (SPEC.md §7.50.5), its refinements kept: what the
+    /// proofs read of a field.
+    pub fn kept(&self) -> Ty {
+        match self {
+            Ty::Function { .. } => self.erased(),
+            Ty::List(inner) => Ty::List(Box::new(inner.kept())),
+            Ty::Option(inner) => Ty::Option(Box::new(inner.kept())),
             other => other.clone(),
         }
     }
@@ -465,6 +504,18 @@ pub(crate) fn ty(declared: &Declared<'_>, t: &TypeRef) -> Ty {
                 && let Some(field) = entity.fields.iter().find(|f| f.identity.is_some()) =>
         {
             ty(declared, &field.ty)
+        }
+        // A function kept in a field of a value (SPEC.md §7.50.5); the
+        // run form names its choice with the refinements the checker
+        // sees (`run::elaborate`).
+        "function" => {
+            let mut types: Vec<Ty> = t.args.iter().flatten().map(|a| ty(declared, a)).collect();
+            let result = Box::new(types.pop().expect("a function type has a result"));
+            Ty::Function {
+                params: types,
+                result,
+            }
+            .erased()
         }
         name if library.is_type(name) => {
             let arg = t.args.as_ref().map(|args| ty(declared, &args[0]));

@@ -1,0 +1,14 @@
+function copies(): Int {
+    let copy := Question.second with {
+        key := "copy"
+    }
+    let mixed := Question {
+        key := "mixed"
+        askedWhen := Question.first.askedWhen
+        score := copy.score
+    }
+    if mixed.askedWhen([]) and mixed.key = "mixed" {
+        return mixed.score(21)
+    }
+    return 0
+}

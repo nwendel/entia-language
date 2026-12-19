@@ -1,0 +1,11 @@
+{
+  "milestone": "L7",
+  "spec": [
+    "7.50.6"
+  ],
+  "description": "A constant whose kept function breaks a rule of its value that calls it is E0310.",
+  "verdict": "rejected",
+  "diagnostics": [
+    { "code": "E0310", "file": "Step.flat.constant.entia", "line": 1, "column": 23 }
+  ]
+}

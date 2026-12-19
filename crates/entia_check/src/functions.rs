@@ -19,6 +19,8 @@ mod action_data;
 pub(crate) use action_data::{EACH, each_values};
 mod constants;
 mod generic_values;
+mod kept;
+pub(crate) use kept::{KeptCase, KeptRun, KeptType};
 pub(crate) mod rules;
 mod shapes;
 mod stores;
@@ -211,6 +213,10 @@ fn names_read<'e>(e: &'e ValueExpr, out: &mut Vec<&'e str>) {
         ValueExprKind::Constant { .. } => {}
         ValueExprKind::ActionCall { target, args, .. } => {
             out.push(&target.text);
+            args.iter().for_each(|a| names_read(a, out));
+        }
+        ValueExprKind::FieldCall { of, args, .. } => {
+            names_read(of, out);
             args.iter().for_each(|a| names_read(a, out));
         }
         ValueExprKind::Record { fields, .. } => fields.iter().for_each(|(_, v)| names_read(v, out)),
@@ -573,26 +579,7 @@ fn returns(block: &[Statement]) -> bool {
 }
 
 pub(crate) fn ty_text(ty: &Ty) -> String {
-    match ty {
-        Ty::Bool => "Bool".to_string(),
-        Ty::Int => "Int".to_string(),
-        Ty::Decimal => "Decimal".to_string(),
-        Ty::String => "String".to_string(),
-        Ty::Date => "Date".to_string(),
-        Ty::Instant => "Instant".to_string(),
-        Ty::List(element) => format!("List<{}>", ty_text(element)),
-        Ty::Option(inner) => format!("Option<{}>", ty_text(inner)),
-        Ty::ValueRef(name) | Ty::EntityRef(name) | Ty::Aggregate(name) => name.clone(),
-        Ty::Refined { name, .. } => name.clone(),
-        Ty::Choice(name) => name.clone(),
-        Ty::Identity { entity, .. } => format!("Identity<{entity}>"),
-        Ty::Unidentified(name) => format!("Unidentified<{name}>"),
-        Ty::Function { params, result } => format!(
-            "function({}): {}",
-            params.iter().map(ty_text).collect::<Vec<_>>().join(", "),
-            ty_text(result)
-        ),
-    }
+    ty.text()
 }
 
 /// A literal, `none`, a `[ ]` list, or arithmetic on only such: its type
@@ -771,6 +758,8 @@ struct Saved {
     out: usize,
     instances: usize,
     lambdas: usize,
+    kept_types: usize,
+    kept_cases: usize,
     agreements: usize,
     invariants: usize,
     unusable: HashSet<String>,
@@ -832,6 +821,12 @@ fn calls(e: &ValueExpr, out: &mut Vec<String>) {
         }
         ValueExprKind::Template(parts) => parts.iter().for_each(|p| calls(p, out)),
         ValueExprKind::IsNone(of) | ValueExprKind::IsStates { of, .. } => calls(of, out),
+        // What the field holds is called through the function of its type
+        // (SPEC.md §7.50.6); its own calls are counted where it is made.
+        ValueExprKind::FieldCall { of, args, .. } => {
+            calls(of, out);
+            args.iter().for_each(|a| calls(a, out));
+        }
         ValueExprKind::Record { fields, .. } => fields.iter().for_each(|(_, v)| calls(v, out)),
         ValueExprKind::With { base, fields } => {
             calls(base, out);
@@ -1257,17 +1252,32 @@ impl<'a> Checker<'a> {
                 Some(false) => Some(format!(
                     "`{name}` stands for any type; give it the limit `Value` to compare it"
                 )),
-                None => self
-                    .is_shape(name)
-                    .then(|| "a shape is not compared, compare its fields".to_string()),
+                None if self.is_shape(name) => {
+                    Some("a shape is not compared, compare its fields".to_string())
+                }
+                None => self.keeps_function(ty),
             },
+            Ty::Choice(_) | Ty::Refined { .. } => self.keeps_function(ty),
             Ty::List(inner) | Ty::Option(inner) => self.not_compared(inner),
+            // A function is not compared (SPEC.md §7.50.4).
+            Ty::Function { .. } => Some("a function is not compared".to_string()),
             // Compare their ids or fields (SPEC.md §7.28.2).
             Ty::Aggregate(_) | Ty::Unidentified(_) => {
                 Some("an aggregate is not compared, compare its fields".to_string())
             }
             _ => None,
         }
+    }
+
+    /// Why a value that keeps a function is not compared (SPEC.md §7.50.4).
+    fn keeps_function(&self, ty: &Ty) -> Option<String> {
+        self.holds_function(ty).then(|| {
+            format!(
+                "`{}` keeps a function in a field, and a function is not compared; compare its \
+                 other fields",
+                ty_text(ty)
+            )
+        })
     }
 
     /// An argument for a parameter whose type is the shape `shape`: a
@@ -1426,6 +1436,8 @@ impl<'a> Checker<'a> {
         self.instance_base = plain;
         self.instances.clear();
         self.lambdas.clear();
+        self.kept_types.clear();
+        self.kept_cases.clear();
         self.unusable.clear();
         let mut signatures: HashMap<&'a str, Signature> = HashMap::new();
         let mut operators: Vec<Operator<'a>> = Vec::new();
@@ -1870,6 +1882,9 @@ impl<'a> Checker<'a> {
                 out.push(typed);
             }
         }
+        // What a call of a field that keeps a function calls (SPEC.md
+        // §7.50.5), now that every function kept so is known.
+        self.kept_bodies(&mut out);
         self.operator_cycles(&declared, &signatures, &cyclic, &out);
         self.agreements(&cx, &declared[..plain]);
         out
@@ -2305,7 +2320,19 @@ impl<'a> Checker<'a> {
                 names(ty, &mut out);
                 out
             };
-            let problem = any(ty).into_iter().find_map(|n| match self.limits.get(&n) {
+            // A value that keeps a function is not compared, so it does not
+            // stand for a value (SPEC.md §7.50.4).
+            let kept = (*value)
+                .then(|| self.keeps_function(ty))
+                .flatten()
+                .map(|why| {
+                    format!(
+                        "`{type_parameter}` of `{}` stands for a value; {why}",
+                        name.text
+                    )
+                });
+            let problem = kept.or_else(|| {
+                any(ty).into_iter().find_map(|n| match self.limits.get(&n) {
                 Some(false) if *value => Some(format!(
                     "`{n}` stands for any type, and `{type_parameter}` of `{}` stands for a value; \
                      give `{n}` the limit `Value`",
@@ -2316,6 +2343,7 @@ impl<'a> Checker<'a> {
                     "`{n}` is a shape; a type parameter does not stand for a shape"
                 )),
                 None => None,
+            })
             });
             if let Some(problem) = problem {
                 self.report(
@@ -2815,7 +2843,14 @@ impl<'a> Checker<'a> {
                 })
             }
             _ => {
-                let found = match self.infer(cx, scope, arg, true).ty {
+                let typed = self.infer(cx, scope, arg, false);
+                // What a field keeps (SPEC.md §7.50.3): the function that
+                // calls it is given, with what the field holds.
+                if typed.ty.as_ref() == Some(&asked) {
+                    let held = typed.expr?;
+                    return make.then(|| self.kept_argument(&asked, held));
+                }
+                let found = match typed.ty {
                     Some(ty) => format!("`{}`", ty_text(&ty)),
                     None => "an expression".to_string(),
                 };
@@ -3079,6 +3114,13 @@ impl<'a> Checker<'a> {
                             instance.made.is_some() || !instance.given.is_empty()
                         })
                 });
+            // A cycle through the call of a function kept in a field (SPEC.md
+            // §7.50.6).
+            let through_kept = component.len() > 1
+                && component
+                    .iter()
+                    .any(|&i| self.kept_types.iter().any(|k| k.call == i));
+            let through_given = through_given || through_kept;
             if !is_cycle
                 || members.iter().any(|i| cyclic.contains(i))
                 || (!through_given
@@ -3094,7 +3136,20 @@ impl<'a> Checker<'a> {
                 .map(|&i| declared_text(declared[i].1))
                 .collect();
             let constants = members.iter().any(|&i| is_constant(declared[i].1));
-            let message = if constants && members.len() == 1 {
+            let message = if through_kept {
+                let names: Vec<String> = members
+                    .iter()
+                    .map(|&i| match is_constant(declared[i].1) {
+                        true => format!("the constant `{}`", declared[i].1.name.text),
+                        false => declared_text(declared[i].1),
+                    })
+                    .collect();
+                format!(
+                    "{} may be called again through a function kept in a field; a function kept \
+                     in a field must not call one of its own type, also not through others",
+                    names.join(", ")
+                )
+            } else if constants && members.len() == 1 {
                 format!(
                     "the constant `{}` uses itself; its value must be worked out without it",
                     declared[members[0]].1.name.text
@@ -3446,6 +3501,8 @@ impl<'a> Checker<'a> {
             out: self.out.len(),
             instances: self.instances.len(),
             lambdas: self.lambdas.len(),
+            kept_types: self.kept_types.len(),
+            kept_cases: self.kept_cases.len(),
             agreements: self.agreements.len(),
             invariants: self.invariants.len(),
             unusable: self.unusable.clone(),
@@ -3457,6 +3514,8 @@ impl<'a> Checker<'a> {
         self.out.truncate(saved.out);
         self.instances.truncate(saved.instances);
         self.lambdas.truncate(saved.lambdas);
+        self.kept_types.truncate(saved.kept_types);
+        self.kept_cases.truncate(saved.kept_cases);
         self.agreements.truncate(saved.agreements);
         self.invariants.truncate(saved.invariants);
         self.unusable = saved.unusable;
@@ -4565,6 +4624,21 @@ impl<'a> Checker<'a> {
                     // (SPEC.md §7.28.2).
                     let typed = match &typed.ty {
                         Some(ty) if self.copies_aggregate(scope, value, ty) => Typed::failed(),
+                        // A function is kept only in a field of a value
+                        // (SPEC.md §7.50.4).
+                        Some(ty) if kept::bare_function(ty) => {
+                            self.report(
+                                Diagnostic::new(
+                                    Code::NotYetSupported,
+                                    scope.path,
+                                    value.span,
+                                    "a function is kept only in a field of a value; call it \
+                                     here, or keep the value that holds it",
+                                )
+                                .with_found("function kept in a let"),
+                            );
+                            Typed::failed()
+                        }
                         _ => typed,
                     };
                     self.fresh_name(scope, first, name);
@@ -5477,6 +5551,20 @@ impl<'a> Checker<'a> {
                 }
             }
             ValueExprKind::With { base, .. } => self.peek(cx, scope, base),
+            // What the function kept in the field gives (SPEC.md §7.50.3).
+            ValueExprKind::FieldCall { of, field, .. } => {
+                let kept = ValueExpr {
+                    kind: ValueExprKind::Field {
+                        of: of.clone(),
+                        field: field.clone(),
+                    },
+                    span: e.span,
+                };
+                match self.peek(cx, scope, &kept)? {
+                    Ty::Function { result, .. } => Some(*result),
+                    _ => None,
+                }
+            }
             ValueExprKind::Field { of, field } => {
                 let of = self.peek(cx, scope, of)?;
                 // `id.value` (SPEC.md §7.14.9).
@@ -6247,6 +6335,29 @@ impl<'a> Checker<'a> {
             }
             // An action gives no value: it is a statement of its own
             // (SPEC.md §7.28.2).
+            ValueExprKind::FieldCall {
+                of,
+                field,
+                args,
+                close,
+            } => self.field_call(cx, scope, e, of, field, args, *close, quiet),
+            // A field that keeps a function, named alone in the rules of its
+            // value (SPEC.md §7.50.3).
+            ValueExprKind::Call { name, args, close }
+                if matches!(
+                    scope.named(&name.text),
+                    Some((_, Some(Ty::Function { .. })))
+                ) =>
+            {
+                let Some((place, ty)) = scope.named(&name.text) else {
+                    return Typed::failed();
+                };
+                let held = Typed {
+                    ty,
+                    expr: Some(place.expr()),
+                };
+                self.call_kept(cx, scope, held, name, args, *close)
+            }
             ValueExprKind::ActionCall { target, args, .. } => {
                 for arg in args {
                     self.infer(cx, scope, arg, true);
@@ -7323,6 +7434,12 @@ impl<'a> Checker<'a> {
             match decl.fields.iter().position(|f| f.name.text == field.text) {
                 Some(index) => {
                     let expected = self.resolve(&decl.fields[index].ty);
+                    // A field that keeps a function (SPEC.md §7.50.2).
+                    if let Some(kept @ Ty::Function { .. }) = &expected {
+                        let typed = self.kept_value(cx, scope, field, value, kept);
+                        out.push((index, typed.expr));
+                        continue;
+                    }
                     let typed = self.expr(cx, scope, value, Self::expect_of(&expected));
                     out.push((index, typed.expr));
                 }

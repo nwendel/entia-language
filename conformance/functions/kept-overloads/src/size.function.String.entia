@@ -1,0 +1,3 @@
+function size(text: String): Int {
+    return length(text)
+}

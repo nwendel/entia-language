@@ -1,0 +1,17 @@
+{
+  "milestone": "L7",
+  "spec": [
+    "7.50"
+  ],
+  "description": "A value keeps functions in its fields: a lambda (also one that reads a parameter), the name of a function, or what another such field keeps. `value.field(args)` calls it, also on a constant and in a command with effects; a field that keeps a function is given where a parameter takes one. `entia run` writes a kept function by its name in the run form.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    { "command": "main", "trace": false, "output": { "function": "main", "result": "ok", "value": 14 } },
+    { "command": "onConstant", "trace": false, "output": { "function": "onConstant", "result": "ok", "value": 14 } },
+    { "command": "copies", "trace": false, "output": { "function": "copies", "result": "ok", "value": 42 } },
+    { "command": "passes", "trace": false, "output": { "function": "passes", "result": "ok", "value": 11 } },
+    { "command": "shows", "trace": false, "output": { "function": "shows", "result": "ok", "value": { "key": "above", "askedWhen": { "above.lambda2": { "limit": 3 } }, "score": { "above.lambda3": { "limit": 3 } } } } },
+    { "command": "ask", "arguments": ["4"], "stdout": "Score: 14\n" }
+  ]
+}

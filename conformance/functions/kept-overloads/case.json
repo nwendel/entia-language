@@ -1,0 +1,14 @@
+{
+  "milestone": "L7",
+  "spec": [
+    "7.50.2",
+    "7.50.5"
+  ],
+  "description": "Two functions sharing a name are kept in fields of different function types; each keeps its own name in the run.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    { "command": "shows", "trace": false, "output": { "function": "shows", "result": "ok", "value": { "ofNumber": { "size.function.Int": {} }, "ofText": { "size.function.String": {} } } } },
+    { "command": "main", "trace": false, "output": { "function": "main", "result": "ok", "value": 8 } }
+  ]
+}

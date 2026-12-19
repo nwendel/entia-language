@@ -1,0 +1,3 @@
+function shows(): Question {
+    return above(3)
+}

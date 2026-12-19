@@ -1,0 +1,13 @@
+{
+  "milestone": "L7",
+  "spec": [
+    "7.50.1",
+    "7.50.6"
+  ],
+  "description": "An engine reads and calls the fields of a value that keeps functions before any function is kept in them: one field is called, one never is.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    { "command": "main", "trace": false, "output": { "function": "main", "result": "ok", "value": 7 } }
+  ]
+}

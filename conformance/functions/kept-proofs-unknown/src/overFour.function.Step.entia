@@ -1,0 +1,4 @@
+function overFour(step: Step): Big {
+    let next: Int := step.next(5)
+    return next
+}

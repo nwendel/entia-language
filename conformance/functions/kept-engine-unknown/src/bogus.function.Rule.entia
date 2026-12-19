@@ -1,0 +1,5 @@
+function bogus(r: Rule): Positive {
+    let y := r.limit(1)
+    let x: Int := 0
+    return x
+}

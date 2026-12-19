@@ -1,0 +1,4 @@
+function main(): Int {
+    let sizes := shows()
+    return sizes.ofNumber(4) + sizes.ofText("abc")
+}

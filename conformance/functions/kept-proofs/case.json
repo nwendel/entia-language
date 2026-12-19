@@ -1,0 +1,14 @@
+{
+  "milestone": "L7",
+  "spec": [
+    "7.50.3",
+    "7.50.6"
+  ],
+  "description": "Where the function a field keeps is known (a constant, a value made in sight) the proofs read the call through it; for a value they do not know, the call gives a valid value of the field type's result. A value's own rules call its field by name.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    { "command": "main", "trace": false, "output": { "function": "main", "result": "ok", "value": 15 } },
+    { "command": "inSight", "trace": false, "output": { "function": "inSight", "result": "ok", "value": 11 } }
+  ]
+}

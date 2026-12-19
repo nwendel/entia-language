@@ -1,0 +1,13 @@
+{
+  "milestone": "L7",
+  "spec": [
+    "7.50.1",
+    "7.50.2"
+  ],
+  "description": "A value with type parameters keeps a function in a field; the field is given a parameter that takes a function, and a copy `with { }` is given a lambda that reads a let.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    { "command": "main", "trace": false, "output": { "function": "main", "result": "ok", "value": 34 } }
+  ]
+}
