@@ -6690,19 +6690,24 @@ run` writes a kept function as the choice it is:
 `{"above.lambda2":{"limit":3}}`. **[Lean: nothing new reaches Core]**
 
 7.50.6 **Proofs and ending.** The proofs read a call of a field as the
-call of the function of §7.50.5. On a constant (§7.42.6) or a value made
-where they can see it, the case is known and the call is read through
-the function kept. For a value they do not know, every function kept in
-a field of that type anywhere in the program is a possibility: a rule
-that holds for each of them is proved, and the example of a broken rule
-names the function (`when step.next = the function
-`Step.twice.lambda1``). The expression of a lambda is proved as the body
-of its function, for every value of its names and of what it reads
-(§7.39.6). Evaluation still always ends (§7.17.6): a cycle of calls
-through the function of a kept type (a kept function that may call,
-through others, a function kept in a field of its own type, as `lambda
-other => other.go(other)` in a field `go: function(Loop): Int` does) is
-`E0248`, at the function or constant the kept function is written in.
+call of the function of §7.50.5. Where the function kept is known (on a
+constant, §7.42.6, or a value made where the proof sees it), the call is
+read through that function, exactly. Where it is not (a parameter, an
+item of a list), the call gives some valid value of the field type's
+result, with its refinements, and nothing else is known of it: what a
+proof of the engine knows does not depend on which functions the
+program keeps elsewhere, so adding a questionnaire definition cannot
+break it, and its size does not grow with them. A field type states what
+every function kept in it promises (`next: function(Positive):
+Positive`), and each function is proved to keep that promise where it is
+written: the expression of a lambda is proved as the body of its
+function, for every value of its names and of what it reads (§7.39.6). A
+rule that needs more of an unknown kept function is `E0311`. Evaluation
+still always ends (§7.17.6): a cycle of calls through the function of a
+kept type (a kept function that may call, through others, a function
+kept in a field of its own type, as `lambda other => other.go(other)` in
+a field `go: function(Loop): Int` does) is `E0248`, at the function or
+constant the kept function is written in.
 
 7.50.7 **Not yet.** A function type inside a function type; a function in
 a field of an aggregate, an entity, a shape or a state; a kept function

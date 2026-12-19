@@ -4196,11 +4196,16 @@ nothing he writes differs from the example above:
   (its captures as the case's fields), and one generated function per
   type that branches on the case (defunctionalization). Core, codegen,
   the prover and Lean see only choices, values and calls. No intrinsic.
-- The proofs read a call through that function: exactly on constants;
-  for a value they do not know, every function kept in a field of that
-  type is a possibility (examples name the function). A cycle of calls
-  through it is `E0248` (`lambda other => other.go(other)`), so
-  evaluation still ends.
+- The proofs read a call through that function exactly where the kept
+  function is known (constants, a value made in sight). For an unknown
+  value (a parameter, a list item) the call gives some valid value of
+  the field type's result and nothing more: open world, so an engine
+  proof never depends on, or grows with, which definitions exist
+  (Niklas: hundreds of definitions, deployable separately from the
+  engine). A field type states the promise (`function(Positive):
+  Positive`); each kept lambda is proved to keep it. A cycle of calls
+  through a kept function is `E0248` (`lambda other =>
+  other.go(other)`), so evaluation still ends.
 - A value that keeps a function is never compared with `=` (also not as
   `Item: Value`, so not with `contains` or `countBy` keys), is not a
   field of an aggregate or entity, not an action parameter, and never

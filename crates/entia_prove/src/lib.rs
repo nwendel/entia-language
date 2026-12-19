@@ -2221,6 +2221,34 @@ impl<'p> Unit<'p> {
                     last = Some(self.opaque(&result, "result"));
                     break;
                 }
+                // The call of a function kept in a field (SPEC.md §7.50.6):
+                // where the function is known (a constant, a value made in
+                // sight), the call is read through it; otherwise it gives
+                // some valid value of its result, whatever functions the
+                // program keeps elsewhere, so a proof neither grows with
+                // them nor depends on them.
+                FnStmt::Match { of, arms }
+                    if env
+                        .function
+                        .is_some_and(|f| f.name.starts_with("function(")) =>
+                {
+                    let Sym::Choice { tag, .. } = self.eval(env, of, facts.as_deref()) else {
+                        unreachable!("a kept function is a choice");
+                    };
+                    match tag.parse::<usize>() {
+                        Ok(k) if k < arms.len() => self.block(env, &arms[k], facts.as_deref()),
+                        _ => {
+                            let function = env.function.expect("in a function");
+                            let result = function
+                                .refined
+                                .result
+                                .clone()
+                                .unwrap_or_else(|| function.result.clone());
+                            last = Some(self.opaque(&result, "result"));
+                            break;
+                        }
+                    }
+                }
                 FnStmt::Match { of, arms } => match self.eval(env, of, facts.as_deref()) {
                     Sym::Choice { tag, .. } => self.branch(
                         env,

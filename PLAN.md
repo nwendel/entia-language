@@ -1216,8 +1216,10 @@ uniqueness, then shared state together with effect implementations.
         function kept (captures as fields) and one generated function
         that branches on it, so Core, the code generator, the proofs and
         Lean see nothing new; no intrinsic. Proofs read the call exactly
-        on constants and try every kept function otherwise (examples
-        name it); a cycle through a kept function is `E0248`. A value
+        where the kept function is known (constants, values made in
+        sight); otherwise it gives a valid value of the result type, so
+        engine proofs do not depend on or grow with the definitions; a
+        cycle through a kept function is `E0248`. A value
         keeping a function is never compared (`=`, `Item: Value`), never
         in an aggregate, entity or action parameter. Cases
         `functions/kept*` (6). Left: function type inside a function

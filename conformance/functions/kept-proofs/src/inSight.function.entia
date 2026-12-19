@@ -1,0 +1,7 @@
+function inSight(): Big {
+    let step := Step {
+        next := lambda n => n + 10
+    }
+    let next: Int := step.next(1)
+    return next
+}

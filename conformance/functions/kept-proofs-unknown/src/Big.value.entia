@@ -1,0 +1,5 @@
+value Big refines Int {
+    invariants {
+        big: value > 4
+    }
+}

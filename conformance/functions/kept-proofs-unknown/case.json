@@ -1,0 +1,11 @@
+{
+  "milestone": "L7",
+  "spec": [
+    "7.50.6"
+  ],
+  "description": "For a value the proofs do not know, a call of its kept function gives some valid value of the result type, whatever functions the program keeps in such fields: a rule that needs more is E0311.",
+  "verdict": "rejected",
+  "diagnostics": [
+    { "code": "E0311", "file": "overFour.function.Step.entia", "line": 3, "column": 12 }
+  ]
+}

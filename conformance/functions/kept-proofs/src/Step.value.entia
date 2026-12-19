@@ -1,5 +1,5 @@
 value Step {
-    next: function(Int): Int
+    next: function(Positive): Positive
 
     invariants {
         grows: next(1) > 1
