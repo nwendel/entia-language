@@ -6321,36 +6321,6 @@ the first time); otherwise `lean`. It must be that release. Without one
 the command stops with exit code 2 and says how to get it. The theorems
 go to Lean on standard input, one file per processor, in parallel.
 
-7.48.5 **What is kept between runs (2026-12-19).** `--certify` keeps two
-things in a cache folder, to save time, and neither changes what is
-re-checked: `ENTIA_CACHE` when it is set, otherwise `%LOCALAPPDATA%\entia`
-on Windows, `~/Library/Caches/entia` on macOS and `$XDG_CACHE_HOME/entia`
-or `~/.cache/entia` elsewhere. Without one (it cannot be created) nothing
-is kept and everything is done as the first time.
-
-- The Lean reference of §7.42.6.3, compiled (`lean-reference-<release>-<hash>`,
-  the hash of its sources, so a new release or a changed reference is
-  compiled again).
-- For each obligation Lean proved with a tactic other than the first one
-  of the list it tries (§7.48.1), which one proved it
-  (`lean-tactics-<release>/<hash of the release, the budget and the
-  formula>`). The next time, that obligation is tried with that tactic
-  first. Every try has a budget of its own, so the order of the tries does
-  not change which obligations are proved; it only saves the tries that
-  fail before the one that works, which are most of the time of a slow
-  proof. The theorem is proved and checked by Lean every time, as without
-  the folder: a tactic kept there that does not prove it (or a file that
-  names none of the list) costs one try, and the obligation is then tried
-  with the whole list as without it.
-
-What is kept is no proof: nothing in the folder can make an obligation
-re-checked or a constant agree. The compiled reference is trusted as the
-Lean release is (it is Lean's own form of the same files, §7.48.4): a
-folder someone else may write to is no more a place for it than for the
-release itself. Measured on the conformance suite (4 processors, release
-build): a run with an empty folder took 5 minutes, and a run after it 2
-minutes 14 seconds (11 minutes before the reference was kept compiled).
-
 7.48.4 **What stays trusted.** With `--certify`: the translation of the
 program into formulas (§7.19.4, `crates/entia_prove`), the reading of a
 formula as a Lean theorem (§7.48.2, `statement` in
@@ -6369,6 +6339,42 @@ about them is needed. The conformance runs check that every proof the
 suite's accepted programs have is re-checked (`scripts/check.sh
 certify`); every constant of an accepted program in the suite whose
 run checks its rules is run again by Lean in the same runs.]**
+
+7.48.5 **What is kept between runs (2026-12-19).** `--certify` keeps two
+things in a cache folder, to save time, and neither changes what is
+re-checked: `ENTIA_CACHE` when it is set, otherwise `%LOCALAPPDATA%\entia`
+on Windows, `~/Library/Caches/entia` on macOS and `$XDG_CACHE_HOME/entia`
+or `~/.cache/entia` elsewhere. Without one (it cannot be created) nothing
+is kept and everything is done as the first time.
+
+- The Lean reference of §7.42.6.3, compiled (`lean-reference-<release>-<hash>`,
+  the hash of its sources, so a new release or a changed reference is
+  compiled again).
+- For each obligation Lean proved with a tactic other than the first one
+  of the list it tries (§7.48.1), which one proved it
+  (`lean-tactics-<release>/<hash of the release, the tool's version, the
+  budget, the file's preamble and the formula>`). The next time, that obligation is tried with that tactic
+  first. Every try has a budget of its own, so the order of the tries does
+  not change which obligations are proved; it only saves the tries that
+  fail before the one that works, which are most of the time of a slow
+  proof. The theorem is proved and checked by Lean every time, as without
+  the folder: a tactic kept there that does not prove it (or a file that
+  names none of the list) costs one try, and the obligation is then tried
+  with the whole list as without it; so does a remembered try that cannot
+  be stated or that stops Lean.
+
+The tactic files carry no trust: nothing in them can make an obligation
+re-checked. The compiled reference does: it is what runs the constants
+again, so it is trusted as the Lean release is (it is Lean's own form of
+the same files, §7.48.4), and a folder someone else may write to is no
+more a place for it than for the release itself. A compiled reference
+Lean cannot load (another build of the release, a damaged file) is not
+used: the sources are read instead, and the compiled one is removed and
+compiled again next time. Nothing in the folder is ever removed
+otherwise; it can be deleted at any time, and the next run then works as
+the first. Measured on the conformance suite (4 processors, release
+build): a run with an empty folder took 5 minutes, and a run after it 2
+minutes 14 seconds (11 minutes before the reference was kept compiled).
 
 7.49 **Values with type parameters (decided 2026-12-15, X19).** Niklas,
 2026-12-15, picked three steps toward `countBy`; this is the first. A

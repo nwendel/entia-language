@@ -1258,12 +1258,17 @@ fn recheck_remembering(
     let known: Vec<(usize, &str)> = (0..scripts.len())
         .filter_map(|i| Some((i, remembered?.tactic(scripts[i])?)))
         .collect();
-    if !known.is_empty() {
-        for (i, o) in run(lean, scripts, &known)? {
+    // Only a proof counts from the remembered tries: anything else (not
+    // proved, cannot be stated with that tactic, Lean that stops) leaves
+    // the script to every try in order, as without the folder.
+    if !known.is_empty()
+        && let Ok(ran) = run(lean, scripts, &known)
+    {
+        for (i, o) in ran {
             if o == Outcome::Rechecked {
                 proved_by[i] = known.iter().find(|(k, _)| *k == i).map(|(_, t)| *t);
+                outcome[i] = o;
             }
-            outcome[i] = o;
         }
     }
     for tactic in TRIES {
@@ -1323,7 +1328,9 @@ impl Remembered {
     fn path(&self, script: &str) -> std::path::PathBuf {
         let mut hash = Fnv::default();
         hash.add(LEAN_VERSION);
+        hash.add(env!("CARGO_PKG_VERSION"));
         hash.add(&HEARTBEATS.to_string());
+        hash.add(PREAMBLE);
         hash.add(script);
         self.0.join(format!("{:016x}", hash.0))
     }
@@ -1477,7 +1484,7 @@ fn run(
 }
 
 /// The folder where `--certify` keeps what Lean compiled, between runs
-/// (SPEC.md §7.48.3): `ENTIA_CACHE` when it is set; else on Windows
+/// (SPEC.md §7.48.5): `ENTIA_CACHE` when it is set; else on Windows
 /// `%LOCALAPPDATA%\entia`, on macOS `~/Library/Caches/entia`, elsewhere
 /// `$XDG_CACHE_HOME/entia` or `~/.cache/entia`. Created when missing;
 /// `None` when there is none or it cannot be created.
@@ -1675,6 +1682,48 @@ mod tests {
         // Remembered, `square` is proved by its tactic at the first try.
         let outcome = recheck_remembering(&lean, &[square], Some(&remembered)).expect("ran");
         assert_eq!(outcome, vec![Outcome::Rechecked]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A remembered try that fails in any way (here Lean stops, as it
+    /// would for a tactic that crashes it; one that cannot be stated takes
+    /// the same way) leaves the script to every try in order: it is
+    /// re-checked as without the folder, and the remembered tactic is
+    /// replaced. Needs Lean and a shell.
+    #[cfg(unix)]
+    #[test]
+    fn a_failing_remembered_try_is_not_final() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let lean = match lean_command() {
+            Ok(lean) => lean,
+            Err(why) if std::env::var_os("ENTIA_REQUIRE_LEAN").is_none() => {
+                eprintln!("skipped: {why}");
+                return;
+            }
+            Err(why) => panic!("{why}"),
+        };
+        let dir = std::env::temp_dir().join(format!("entia-failing-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let remembered = Remembered::in_folder(dir.join("tactics")).expect("a folder");
+        // A Lean that stops (exit 134) on any file with a `{witnesses}` try.
+        let stops = dir.join("lean.sh");
+        std::fs::write(
+            &stops,
+            format!(
+                "#!/bin/sh\ninput=$(cat)\ncase \"$input\" in *all_goals*) exit 134;; esac\n\
+                 printf '%s\\n' \"$input\" | exec {} \"$@\"\n",
+                lean.join(" ")
+            ),
+        )
+        .expect("written");
+        std::fs::set_permissions(&stops, std::fs::Permissions::from_mode(0o755)).expect("mode");
+        let stops = vec![stops.to_string_lossy().into_owned()];
+        let linear = "(declare-const x Int)(assert (> x 0))(assert (< x 1))";
+        remembered.keep(linear, TRIES[8]);
+        let outcome = recheck_remembering(&stops, &[linear], Some(&remembered)).expect("ran");
+        assert_eq!(outcome, vec![Outcome::Rechecked]);
+        // Proved by the first try, so nothing is remembered any more.
+        assert!(!remembered.path(linear).exists());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

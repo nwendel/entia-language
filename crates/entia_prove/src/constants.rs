@@ -157,7 +157,7 @@ pub fn short_file(input: &str) -> String {
 }
 
 /// The reference's files compiled by `lean` into Lean's own form
-/// (`.olean`), kept between runs in the cache folder (SPEC.md §7.48.3):
+/// (`.olean`), kept between runs in the cache folder (SPEC.md §7.48.5):
 /// Lean then loads them instead of reading the sources again, which takes
 /// it about eight seconds. Gives the folder to put on `LEAN_PATH`, or
 /// `None` when they cannot be compiled or kept (the sources are then
@@ -167,7 +167,11 @@ pub fn short_file(input: &str) -> String {
 /// and then renamed into place, so runs at the same time do not see one
 /// half written.
 pub fn compiled(lean: &[String]) -> Option<std::path::PathBuf> {
-    let root = crate::certify::cache_folder()?;
+    compiled_in(lean, &crate::certify::cache_folder()?)
+}
+
+/// [`compiled`], in the cache folder `root`.
+fn compiled_in(lean: &[String], root: &std::path::Path) -> Option<std::path::PathBuf> {
     let mut hash = crate::certify::Fnv::default();
     hash.add(crate::certify::LEAN_VERSION);
     for (path, text) in REFERENCE {
@@ -219,9 +223,22 @@ pub fn compiled(lean: &[String]) -> Option<std::path::PathBuf> {
 }
 
 /// Runs the reference on `input` (as [`input`] makes it) with `lean`,
-/// compiled when it can be.
+/// compiled when it can be. When Lean fails with the compiled reference
+/// (it cannot load it: another build of the release, a damaged file),
+/// the reference is read from its sources instead; when that works, the
+/// compiled one is removed, to be compiled again next time.
 fn run(lean: &[String], input: &str, count: usize) -> Result<Vec<Outcome>, String> {
-    run_with(lean, input, count, compiled(lean))
+    let Some(dir) = compiled(lean) else {
+        return run_with(lean, input, count, None);
+    };
+    match run_with(lean, input, count, Some(dir.clone())) {
+        Ok(outcomes) => Ok(outcomes),
+        Err(_) => {
+            let outcomes = run_with(lean, input, count, None)?;
+            let _ = std::fs::remove_dir_all(&dir);
+            Ok(outcomes)
+        }
+    }
 }
 
 /// Runs the reference on `input` with `lean`: compiled in `compiled`, or
@@ -462,17 +479,24 @@ mod tests {
         ];
         // Compiled, and from the sources (where there is no cache folder),
         // the reference finds the same.
-        let dir = compiled(&lean).expect("compiled into the cache folder");
+        let root = std::env::temp_dir().join(format!("entia-reference-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).expect("a folder");
+        let dir = compiled_in(&lean, &root).expect("compiled into the folder");
         assert!(dir.join("Entia/Certify/Constants.olean").is_file());
         let input = input.to_string();
         assert_eq!(
-            run_with(&lean, &input, 7, Some(dir)).expect("Lean ran"),
+            run_with(&lean, &input, 7, Some(dir.clone())).expect("Lean ran"),
             expected
         );
         assert_eq!(
             run_with(&lean, &input, 7, None).expect("Lean ran"),
             expected
         );
+        // A damaged compiled reference fails; it is not read as a reference.
+        std::fs::write(dir.join("Entia/Certify/Constants.olean"), "damaged").expect("written");
+        assert!(run_with(&lean, &input, 7, Some(dir)).is_err());
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
