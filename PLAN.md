@@ -1009,9 +1009,14 @@ yet; one milestone each:
       item by item, and constants are compiled once, quickly); the N4 budget now only applies where a function reads
       a constant. Cases `constants/run-checks`, `known-counts-run-large`,
       `known-counts-run-large-broken`; `known-past-budget` moved into a
-      function. Left: with `--certify` the rules on constants are not
-      re-checked by Lean (the run is trusted, as it already was for their
-      values); the Lean reference executor does not check them yet.
+      function; `run-broken-inside` (a broken rule in a lambda or
+      called function: the run traps, the proofs report it).
+      OPEN (Lean, tracked like a failing test): with `--certify` the rules
+      on constants are not re-checked by Lean; the tests of the compiled
+      run are trusted. To close: the Lean reference executor runs each
+      constant with the same tests and `--certify` compares. Left: the N4
+      budget still applies where a function makes a value from a
+      constant's list.
 - [x] N5 Rules on refined text keys in constants (SPEC.md §7.23.8,
       2026-12-14, found by the questionnaire's `DefinitionKey`): the facts
       about `length` and `trim` are first given to the solver for the

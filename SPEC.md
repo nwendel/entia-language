@@ -5247,11 +5247,16 @@ rules, `ensures`, loop invariants), once; the rest of the program is
 proved once, after the constants are worked out, with their values. A
 rule on a constant that is read inside a function, together with values
 the function does not know, is proved as before (§7.42.6.1).
-Nothing is new in the language. The run is the code that `entia run`
-runs, with a test at each of those places; the values of constants
-already came from it, so it was already trusted by every proof that
-reads a constant. With `--certify` (§7.48) the rules on constants are
-not re-checked by Lean: no solver proved them (§7.48.4).
+A rule broken inside a lambda of the constant or inside a function it
+calls stops the run there; those are proved for all their inputs, and
+that proof reports it (`E0310` with its example). Nothing is new in the
+language. The run is the code that `entia run` runs, with a test at each
+of those places; the values of constants already came from it, so it was
+already trusted by every proof that reads a constant. With `--certify`
+(§7.48) the rules on constants are not re-checked by Lean: no solver
+proved them, and the tests of the run are trusted (§7.48.4). **[Lean:
+open. Re-checking by evaluation in the Lean reference executor, which
+would run each constant with the same tests, is not built (PLAN N6).]**
 
 7.42.7 **In the standard library.** `Int.zero` (`0`), `Decimal.zero`
 (`0`) and the shape `Addable` are files of the standard library written
@@ -6080,8 +6085,8 @@ go to Lean on standard input, one file per processor, in parallel.
 program into formulas (§7.19.4, `crates/entia_prove`), the reading of a
 formula as a Lean theorem (§7.48.2, `statement` in
 `crates/entia_prove/src/certify.rs`, with a test), Lean's kernel, and the
-run that works out the constants and checks their rules (§7.42.6.2,
-the compiled code, as for `entia run`). The
+run that works out the constants and checks their rules (§7.42.6,
+§7.42.6.2, the compiled code, as for `entia run`, with its tests). The
 solver is no longer trusted. **[Lean: the theorems are Lean; no theorem
 about them is needed. The conformance runs check that every proof the
 suite's accepted programs have is re-checked (`scripts/check.sh

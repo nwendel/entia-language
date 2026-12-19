@@ -1,0 +1,3 @@
+function rest(n: Int): Int {
+    return remainder(7, n)
+}

@@ -1088,14 +1088,31 @@ fn check_reaching(
         let mut proved = Vec::new();
         let folded = check_constants(&front, &mut program)?;
         let mut failed = folded.diagnostics;
+        // A run that trapped met a rule broken inside a function or lambda
+        // it calls: those are proved for all their inputs, so the proofs
+        // of the rest (and else of the constant as written) say where.
+        if failed.is_empty()
+            && let Some((_, message)) = folded.trapped.first()
+        {
+            let (found, _) = prove(&program, Part::Except(&constants), false)?;
+            let mut errors = errors_of(&found);
+            if !errors {
+                let only: Vec<usize> = folded.trapped.iter().map(|(k, _)| *k).collect();
+                let (more, _) = prove(&program, Part::Only(&only), false)?;
+                errors = errors_of(&more);
+                front.diagnostics.extend(more);
+            }
+            if !errors {
+                return Err(message.clone());
+            }
+            front.diagnostics.extend(found);
+        }
         // A constant whose run is too long to check its rules is proved
         // as written, as before, and then worked out (SPEC.md §7.42.6.2).
-        if failed.is_empty() && !folded.too_long.is_empty() {
+        if failed.is_empty() && !front.has_errors() && !folded.too_long.is_empty() {
             let (found, all) = prove(&program, Part::Only(&folded.too_long), certify)?;
             proved.extend(all);
-            let errors = found
-                .iter()
-                .any(|d| d.severity == entia_diagnostics::Severity::Error);
+            let errors = errors_of(&found);
             front.diagnostics.extend(found);
             if !errors {
                 failed = work_out_constants(&front, &mut program, Some(&folded.too_long))?;
@@ -1113,6 +1130,13 @@ fn check_reaching(
         }
     }
     Ok((Report::new(front.diagnostics), reached))
+}
+
+/// Whether any of these is an error.
+fn errors_of(diagnostics: &[Diagnostic]) -> bool {
+    diagnostics
+        .iter()
+        .any(|d| d.severity == entia_diagnostics::Severity::Error)
 }
 
 /// How much a run that checks the rules of a constant may do (wasm fuel,
@@ -1134,6 +1158,7 @@ fn check_constants(
         return Ok(constants::Folded {
             diagnostics: Vec::new(),
             too_long: Vec::new(),
+            trapped: Vec::new(),
         });
     }
     let (module, checks) = entia_codegen::compile_checked(program, &checked);
@@ -1145,11 +1170,11 @@ fn check_constants(
         None,
         &checks,
         |name| match runner.run(name) {
-            Ok(output) => Ok(Some(output)),
+            Ok(output) => constants::Run::Output(output),
             Err(e) if e.downcast_ref::<wasmtime::Trap>() == Some(&wasmtime::Trap::OutOfFuel) => {
-                Ok(None)
+                constants::Run::TooLong
             }
-            Err(e) => Err(format!("cannot work out `{name}`: {e:?}")),
+            Err(e) => constants::Run::Trapped(format!("cannot work out `{name}`: {e:?}")),
         },
         |name| span_of(&spans, name),
     )
@@ -1170,19 +1195,20 @@ fn work_out_constants(
     let runner =
         Runner::new(&module).map_err(|e| format!("cannot work out the constants: {e:?}"))?;
     let spans = constant_spans(front);
-    Ok(constants::fold(
+    constants::fold(
         program,
         only,
         &[],
-        |name| {
-            runner
-                .run(name)
-                .map(Some)
-                .map_err(|e| format!("cannot work out `{name}`: {e:?}"))
+        |name| match runner.run(name) {
+            Ok(output) => constants::Run::Output(output),
+            Err(e) => constants::Run::Trapped(format!("cannot work out `{name}`: {e:?}")),
         },
         |name| span_of(&spans, name),
-    )?
-    .diagnostics)
+    )
+    .and_then(|folded| match folded.trapped.into_iter().next() {
+        Some((_, message)) => Err(message),
+        None => Ok(folded.diagnostics),
+    })
 }
 
 /// The place of the name of each constant.

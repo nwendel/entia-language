@@ -3956,7 +3956,14 @@ without checks. So nothing that was accepted before is rejected now.
 
 Trust: the values of constants already came from the compiled run (N1), so
 every proof that reads a constant already trusted it; the run now also
-decides the constants' own rules. With `--certify` these are not re-checked
-by Lean (no solver proved them); SPEC §7.48.4 lists the run as trusted. A
-Lean counterpart (the reference executor checking the same places) is
-possible later and not built.
+decides the constants' own rules. With `--certify` these are not
+re-checked by Lean (no solver proved them): the tests in the compiled run
+are new trusted code, flagged as an open Lean item (SPEC §7.42.6.2, PLAN
+N6). Proving constants as written under `--certify` was tried in review
+round 1 and dropped: it makes certified builds reject the big constants
+that `entia check` accepts (the old cliff). The way to close it is Lean
+re-checking by evaluation (the reference executor running each constant
+with the same tests).
+
+A rule broken inside a lambda of a constant or a function it calls traps
+the run; the proofs of the rest then report it (review round 1).

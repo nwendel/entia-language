@@ -27,11 +27,25 @@ pub fn indices(program: &Program) -> Vec<usize> {
 pub struct Folded {
     pub diagnostics: Vec<Diagnostic>,
     pub too_long: Vec<usize>,
+    /// The constants whose run stopped with a trap, with what it said: a
+    /// function or lambda it calls breaks a rule (those are proved for
+    /// all their inputs, so the proofs find it).
+    pub trapped: Vec<(usize, String)>,
+}
+
+/// How a run of a constant went.
+pub enum Run {
+    /// The JSON it left.
+    Output(String),
+    /// It ran past its budget.
+    TooLong,
+    /// It stopped with a trap.
+    Trapped(String),
 }
 
 /// Runs the constants `only` names, or every constant, with `run` (the
 /// JSON a run of a function without parameters leaves, SPEC.md §12.8, or
-/// nothing when it ran too long) and puts the value it gave in its body.
+/// how it stopped) and puts the value it gave in its body.
 /// With `checks` the run checks the constant's rules (SPEC.md §7.42.6.2):
 /// a rule that is false is `E0310` at its place; a constant whose run
 /// fails otherwise is `E0296` at `span_of` its name.
@@ -39,19 +53,27 @@ pub fn fold(
     program: &mut Program,
     only: Option<&[usize]>,
     checks: &[Check],
-    run: impl Fn(&str) -> Result<Option<String>, String>,
+    run: impl Fn(&str) -> Run,
     span_of: impl Fn(&str) -> Span,
 ) -> Result<Folded, String> {
     let mut out: Vec<Diagnostic> = Vec::new();
     let mut too_long = Vec::new();
+    let mut trapped = Vec::new();
     let mut values = Vec::new();
     for (index, function) in program.functions.iter().enumerate() {
         if !is_constant(&function.name) || only.is_some_and(|only| !only.contains(&index)) {
             continue;
         }
-        let Some(output) = run(&function.name)? else {
-            too_long.push(index);
-            continue;
+        let output = match run(&function.name) {
+            Run::Output(output) => output,
+            Run::TooLong => {
+                too_long.push(index);
+                continue;
+            }
+            Run::Trapped(message) => {
+                trapped.push((index, message));
+                continue;
+            }
         };
         let json: Value = serde_json::from_str(&output)
             .map_err(|e| format!("the run of `{}` gave no JSON: {e}", function.name))?;
@@ -102,6 +124,7 @@ pub fn fold(
     Ok(Folded {
         diagnostics: out,
         too_long,
+        trapped,
     })
 }
 
