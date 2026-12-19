@@ -1,0 +1,3 @@
+value Loop {
+    go: function(Loop): Int
+}

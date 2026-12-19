@@ -3235,7 +3235,15 @@ fn postfix(p: &mut Parser<'_>) {
         if p.at(TokenKind::Dot) {
             p.bump();
             p.expect_name(NameClass::Lower);
-            p.wrap(checkpoint, SyntaxKind::FieldExpr);
+            // `a.field(args)`: a call of the function the value keeps in
+            // that field (SPEC.md §7.50.3).
+            if p.at(TokenKind::LeftParen) && !p.on_new_line() {
+                p.bump(); // (
+                expressions(p, TokenKind::RightParen, "`,` or `)`");
+                p.wrap(checkpoint, SyntaxKind::FieldCallExpr);
+            } else {
+                p.wrap(checkpoint, SyntaxKind::FieldExpr);
+            }
         } else if p.at_marker("with") && p.nth_kind(1) == Some(TokenKind::LeftBrace) {
             p.bump(); // with
             p.bump(); // {

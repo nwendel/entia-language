@@ -359,7 +359,7 @@ aggregate_member = field | invariants ;
 
 field         = [ "identity" ] lowerName ":" type ;  (* A1: marker in front; `identity`: §7.14.1 *)
 type          = UpperName [ "<" type { "," type } ">" ]
-              | "function" "(" [ type { "," type } ] ")" ":" type ;   (* L1, §7.39.1: of a function's parameter *)
+              | "function" "(" [ type { "," type } ] ")" ":" type ;   (* L1, §7.39.1: of a function's parameter; L7, §7.50: of a value's field *)
 lambda_name   = lowerName [ ":" type ] ;
 
 state_decl    = "state" UpperName "{" { state_case NL } transitions NL "}" ;   (* own file: A2, §7.1 *)
@@ -452,7 +452,7 @@ comparison    = sum [ ( "=" | "<>" | "<" | "<=" | ">" | ">=" ) sum ]
 sum           = product { ( "+" | "-" ) product } ;
 product       = negation { "*" negation } ;
 negation      = "-" negation | postfix ;
-postfix       = primary { "." lowerName
+postfix       = primary { "." lowerName [ "(" [ expression { "," expression } [ "," ] ] ")" ]  (* call: L7, §7.50.3 *)
                         | "with" "{" { lowerName ":=" expression NL } "}"
                         | "|>" lowerName "(" [ expression { "," expression } [ "," ] ] ")" } ; (* P1, §7.38 *)
 primary       = Integer | Decimal | String | "true" | "false"
@@ -4807,7 +4807,8 @@ function demo(by: Int): Int {
 Type` is written with the word `function`, the types of the parameters
 between `(` and `)` with `,` between them (none: `function(): Int`), `:`
 and the type of the result. It is the type of a parameter of a function
-(§7.17.1) and nothing else: as the type of a field, a `let`, a result, a
+(§7.17.1), and of a field of a value (§7.50), and nothing else: as the
+type of another field, a `let`, a result, a
 parameter of an operator, a command, an action or a constructor, or
 inside `List< >`, `Option< >` or another function type, it is `E0900`,
 construct `function type`, at the word `function`. Its types follow
@@ -4904,8 +4905,8 @@ parameters on unchanged (`E0900`, construct `call of itself with
 another function`), so that its uses are finitely many and §7.19.6
 proves that it ends.
 
-7.39.8 **Not yet.** A function kept in a `let`, a field or a list, or
-returned; a lambda with statements; a generic function, or one that
+7.39.8 **Not yet.** A function kept in a `let` or a list, or returned
+(a field of a value keeps one since L7, §7.50); a lambda with statements; a generic function, or one that
 itself takes a function, given by its name; a lambda in an action that
 reads a field of the aggregate by its name alone (§7.12.11).
 
@@ -6581,6 +6582,134 @@ Option<Grow<List<Item>>> }`): `E0900`, construct `value that holds
 itself with other types`, at that use of its name, and nothing is made
 from it.
 
+7.50 **Functions kept in fields of values (decided 2026-12-19, L7).**
+Niklas, 2026-12-19 (the questionnaire app): scoring is always a function
+kept in the definition, and the rule for when a question is asked is a
+lambda on the question. A field of a value may have a function type
+(§7.39.1); it keeps a lambda or a function, and `value.field(args)` calls
+what it keeps. The rest of this section is Claude's choices (mechanics):
+nothing new for Core, the code generator or Lean, and no intrinsic.
+
+```
+/// OptionsQuestion.value.entia
+value OptionsQuestion {
+    key: DefinitionKey
+    options: List<QuestionOption>
+    askedWhen: function(List<QuestionAnswer>): Bool
+}
+
+/// in a constant
+score := lambda answers => answers |> sum(lambda answer => answer.value)
+
+/// in a function
+if question.askedWhen(answers) {
+    ...
+}
+```
+
+7.50.1 **The field.** A field of a value (also one made from a value
+with type parameters, §7.49) may have the type `function(Types): Type`,
+written as for a parameter (§7.39.1). Its types are checked as there; a
+function type inside it is `E0900`, construct `function type`. A field
+of an aggregate, an entity, a state or a shape still may not (`E0900`,
+construct `function type`, §7.39.1).
+
+7.50.2 **What a field is given.** Where a value is made (`Name { }`) or
+copied (`with { }`), a field that keeps a function is given one of:
+
+- a lambda (§7.39.2), with as many names as the type has parameters
+  (`E0230`, at `=>`); it reads the parameters and lets around it as
+  §7.39.2 says, **as they are when the value is made**;
+- the name of a function of the program, as §7.39.3 says for an
+  argument (no type parameters, no `requires`, not of the standard
+  library);
+- a parameter of the function it is written in that takes a function
+  (§7.39.1);
+- an expression whose type is that function type: a field of another
+  value that keeps one (`askedWhen := other.askedWhen`).
+
+Anything else is `E0226` at it. A lambda that reads a value which keeps
+a function itself is `E0900`, construct `kept function that reads a
+value keeping a function`, at the lambda.
+
+7.50.3 **Calling it.** `value.field(arguments)`, where `value.field` is a
+field read (§7.17.3: of a name, a constant, a field, a call, ...), calls
+the function that field keeps: an expression whose type is the function
+type's result. It has as many arguments as the type has parameters
+(`E0230`, at the `)`), each of its parameter's type (§7.17.5). A field of
+another type before `(` is `E0226`, at the field's name. In a value's own
+`invariants`, where its fields are named alone (§7.19.1), the call is
+written `field(arguments)`. A field that keeps a function may also be
+given, as it is, where a parameter takes a function of the same type
+(§7.39.1): `lines |> select(rule.score)`.
+
+7.50.4 **Only in values inside the program.** A function is kept only in
+a field: a `let` or `var` whose value is a function type (or a list or
+option of one) is `E0900`, construct `function kept in a let`, at the
+value; a result, a list item and an argument other than one for a
+parameter that takes a function never have a function type (`E0226`). A
+value that keeps a function somewhere in it (in a field, a field of a
+field, the items of a list field, a case of a choice) is never compared:
+`=` and `<>` on it are `E0226` (§7.17.5), and it does not stand for a
+type parameter limited to `Value` (`contains`, `Counted<...>`; §7.22.3,
+§7.49): `E0226`, saying which value keeps a function. It does not cross
+the edge of the program: it is not a field of an aggregate or an entity,
+nor a parameter of an action or a constructor (`E0900`, construct `value
+keeping a function as ...`, at the type), and a command with effects
+takes only the parameters of §7.26.6. Data from outside (a command's
+arguments, a store, `Console.ask`) so never holds a function: every
+function a value keeps is one written in the program.
+
+7.50.5 **In the run form.** There are no functions as values (§7.39.5).
+Each function type that a field keeps, as the checker has it (with its
+refinements), is a **choice** of the run form (§7.29.8), named by the
+type as written (`function(List<QuestionAnswer>): Bool`), listed after
+the program's own choices. Each function kept in such a field somewhere
+in the program (a lambda of the run form, a function of the program, or
+what a use of a generic function was given, §7.39.5) is one **case** of
+it, in the order the checker meets them: a value of the run form, named
+as that function is (`Step.twice.lambda1`, `double`), listed after the
+shapes, whose fields are what the function reads of where it was
+written (its captures, §7.39.5, by name and type). A field given a
+function holds that case with the values its captures had (`Case
+(choice, case, Record (...))`); a field given another field holds what
+that one holds. For each such type the run form has one function, named
+by the type, whose parameters are the type's parameters (`argument1`,
+...) and then the value of the choice (`function`); its body is a `when`
+(§7.29.5) with one block per case, which returns the call of that case's
+function with the arguments and then the captures read from the case.
+`value.field(args)` is a call of that function with the arguments and
+then `value.field`; a field given where a parameter takes a function
+gives that function, with the field's value as what its calls get after
+their own arguments (§7.39.5). A type that no function is ever kept in
+has no cases, so no value of it is ever made: its function's `when` has
+no blocks, which the code generator compiles as a trap and the proofs
+read as some value of the result. Core, the code generator, the proofs
+and the reference executor see only choices, values and calls. `entia
+run` writes a kept function as the choice it is:
+`{"above.lambda2":{"limit":3}}`. **[Lean: nothing new reaches Core]**
+
+7.50.6 **Proofs and ending.** The proofs read a call of a field as the
+call of the function of §7.50.5. On a constant (§7.42.6) or a value made
+where they can see it, the case is known and the call is read through
+the function kept. For a value they do not know, every function kept in
+a field of that type anywhere in the program is a possibility: a rule
+that holds for each of them is proved, and the example of a broken rule
+names the function (`when step.next = the function
+`Step.twice.lambda1``). The expression of a lambda is proved as the body
+of its function, for every value of its names and of what it reads
+(§7.39.6). Evaluation still always ends (§7.17.6): a cycle of calls
+through the function of a kept type (a kept function that may call,
+through others, a function kept in a field of its own type, as `lambda
+other => other.go(other)` in a field `go: function(Loop): Int` does) is
+`E0248`, at the function or constant the kept function is written in.
+
+7.50.7 **Not yet.** A function type inside a function type; a function in
+a field of an aggregate, an entity, a shape or a state; a kept function
+that reads a value keeping a function; chaining into a kept function
+(`value |> rule.score()`); returning a function or keeping one in a
+`let` or a list.
+
 ## 8. Formatting
 
 8.1 `entia format [<path>...]` rewrites each `.entia` file (directories are
@@ -6811,7 +6940,10 @@ aggregate` (§7.29.3). X19 reserves `type parameter of a value limited by
 a shape`, `type parameters on a refinement, a choice or a combination`,
 `value with type parameters of an aggregate or a function`, `value that
 holds itself with other types` and `more than 1000 uses of a generic
-value` (§7.49).
+value` (§7.49). L7 reserves `function type` inside a function type of a
+field, `function kept in a let`, `kept function that reads a value keeping
+a function` and `value keeping a function as` a field of an aggregate or
+an entity, or a parameter of an action or a constructor (§7.50).
 Names
 declared by reserved concepts are not reported as unknown when used.
 

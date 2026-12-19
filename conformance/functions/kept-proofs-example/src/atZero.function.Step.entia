@@ -1,0 +1,3 @@
+function atZero(step: Step): Positive {
+    return step.next(0)
+}

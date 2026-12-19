@@ -1,0 +1,6 @@
+function readsRule(other: Rule): Rule {
+    return Rule {
+        name := "again"
+        limit := lambda n => other.limit(n)
+    }
+}

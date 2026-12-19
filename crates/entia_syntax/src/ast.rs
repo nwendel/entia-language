@@ -981,6 +981,15 @@ pub enum ValueExprKind {
         of: Box<ValueExpr>,
         field: Name,
     },
+    /// `a.field(args)`: a call of the function the value `a` keeps in its
+    /// field (SPEC.md §7.50.3).
+    FieldCall {
+        of: Box<ValueExpr>,
+        field: Name,
+        args: Vec<ValueExpr>,
+        /// The closing `)`.
+        close: Span,
+    },
     List(Vec<ValueExpr>),
     Unary {
         op: UnaryOp,
@@ -2555,6 +2564,18 @@ impl Lower<'_> {
                 of: Box::new(exprs()?.into_iter().next()?),
                 field: self.field_name(node)?,
             },
+            SyntaxKind::FieldCallExpr => {
+                let mut parts = exprs()?.into_iter();
+                ValueExprKind::FieldCall {
+                    of: Box::new(parts.next()?),
+                    field: self.field_name(node)?,
+                    args: parts.collect(),
+                    close: tokens(node)
+                        .filter(|t| t.kind() == SyntaxKind::RightParen)
+                        .last()
+                        .map(|t| self.index.span(t.text_range()))?,
+                }
+            }
             SyntaxKind::ListExpr => ValueExprKind::List(exprs()?),
             SyntaxKind::GroupExpr => ValueExprKind::Group(Box::new(exprs()?.into_iter().next()?)),
             SyntaxKind::LambdaExpr => ValueExprKind::Lambda {
@@ -3605,6 +3626,7 @@ pub fn tests_states(v: &ValueExpr) -> bool {
         ValueExprKind::Call { args, .. }
         | ValueExprKind::Operation { args, .. }
         | ValueExprKind::ActionCall { args, .. } => any(args),
+        ValueExprKind::FieldCall { of, args, .. } => tests_states(of) || any(args),
         ValueExprKind::Record { fields, .. } => fields.iter().any(|(_, e)| tests_states(e)),
         ValueExprKind::With { base, fields } => {
             tests_states(base) || fields.iter().any(|(_, e)| tests_states(e))

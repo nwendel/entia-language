@@ -269,11 +269,14 @@ pub enum SyntaxKind {
     LambdaExpr,
     /// One name of a lambda, with its type when written.
     LambdaParam,
+    /// `a.field(args)`: a call of the function a value keeps in its field
+    /// (SPEC.md §7.50.3).
+    FieldCallExpr,
     /// A member or construct that holds a syntax error; dropped from checks.
     Error,
 }
 
-const ALL: [SyntaxKind; 151] = {
+const ALL: [SyntaxKind; 152] = {
     use SyntaxKind::*;
     [
         Whitespace,
@@ -426,6 +429,7 @@ const ALL: [SyntaxKind; 151] = {
         PipeExpr,
         LambdaExpr,
         LambdaParam,
+        FieldCallExpr,
         Error,
     ]
 };

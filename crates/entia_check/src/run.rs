@@ -1652,6 +1652,29 @@ pub fn elaborate(files: &[File<'_>]) -> Program {
     program.agreements = typed.agreements;
     program.refinements = typed.refinements;
     program.value_fields = typed.value_fields;
+    // A function type kept in a field is a choice, with a case for each
+    // function kept so, whose value holds what that function reads of
+    // where it was written (SPEC.md §7.50.5). The choices follow the
+    // declared ones, the values the shapes.
+    for (value, types) in program.values.iter_mut().zip(&program.value_fields) {
+        for (field, ty) in value.fields.iter_mut().zip(types) {
+            if let Ty::Choice(name) = ty
+                && name.starts_with("function(")
+            {
+                field.ty = ty.clone();
+            }
+        }
+    }
+    for (name, fields, refined) in typed.kept.values {
+        program.values.push(ValueDecl { name, fields });
+        program.value_fields.push(refined);
+    }
+    for (name, cases) in typed.kept.choices {
+        program.choices.push(core::ChoiceDecl {
+            name,
+            cases: cases.into_iter().map(Ty::ValueRef).collect(),
+        });
+    }
     program.aggregate_fields = program
         .aggregates
         .iter()

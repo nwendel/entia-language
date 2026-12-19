@@ -1,0 +1,4 @@
+aggregate Order {
+    identity key: String
+    policy: Rule
+}

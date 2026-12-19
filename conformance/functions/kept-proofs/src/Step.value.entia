@@ -1,0 +1,7 @@
+value Step {
+    next: function(Int): Int
+
+    invariants {
+        grows: next(1) > 1
+    }
+}

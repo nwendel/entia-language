@@ -1,0 +1,6 @@
+function twiceBox(start: Int, step: function(Int): Int): Box<Int> {
+    return Box {
+        item := start
+        change := step
+    }
+}

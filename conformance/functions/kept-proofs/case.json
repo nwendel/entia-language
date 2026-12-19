@@ -1,0 +1,13 @@
+{
+  "milestone": "L7",
+  "spec": [
+    "7.50.3",
+    "7.50.6"
+  ],
+  "description": "The proofs read a call of a kept function as a call of the function kept: exactly on a constant, and for a value they do not know, for each function kept in a field of that type. A value's own rules call its field by name.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    { "command": "main", "trace": false, "output": { "function": "main", "result": "ok", "value": 15 } }
+  ]
+}

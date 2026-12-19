@@ -1,0 +1,3 @@
+function compared(a: Rule, b: Rule): Bool {
+    return a = b
+}

@@ -682,6 +682,11 @@ impl Gen<'_> {
     /// case `case` (SPEC.md §7.29.6).
     fn make_case(&mut self, f: &mut Fb, choice: usize, case: usize) {
         let cases = self.program.choices[choice].cases.clone();
+        // A choice without cases (a placeholder, SPEC.md §7.50.5).
+        if cases.is_empty() {
+            f.ops([I::Drop, I::I32Const(0), I::StructNew(self.choices[choice])]);
+            return;
+        }
         let value = f.local(self.rep(&cases[case]));
         f.set(value);
         f.op(I::I32Const(case as i32));
@@ -3055,9 +3060,18 @@ impl Gen<'_> {
                         .collect(),
                 }
             }
-            // The choice holding its first case.
+            // The choice holding its first case. A function type kept in
+            // fields that no function is kept in has no case (SPEC.md
+            // §7.50.5): `make_case` makes it without one.
             Ty::Choice(name) => {
                 let choice = self.choice_index(name);
+                if self.program.choices[choice].cases.is_empty() {
+                    return Expr::Case {
+                        choice,
+                        case: 0,
+                        of: Box::new(Expr::Bool(false)),
+                    };
+                }
                 Expr::Case {
                     choice,
                     case: 0,
@@ -3110,6 +3124,13 @@ impl Gen<'_> {
                         unreachable!("`when` on a choice");
                     };
                     let choice = self.choice_index(&name);
+                    // A function type kept in fields that no function is
+                    // kept in has no values (SPEC.md §7.50.5): its call is
+                    // never reached.
+                    if arms.is_empty() {
+                        f.op(I::Unreachable);
+                        continue;
+                    }
                     let tag = f.local(ValType::I32);
                     self.expr(f, function, lets, of);
                     f.op(get(self.choices[choice], 0));

@@ -360,6 +360,7 @@ impl<'a> Checker<'a> {
             }
             self.type_ref(path, &param.ty);
             self.line_type_use(path, &param.ty, true, true, false);
+            self.kept_outside(path, &param.ty, "a parameter of an action or a constructor");
             // An action reads and changes the fields and dimensions of its
             // aggregate by their bare names, so a parameter may not have
             // one of those names (SPEC.md §7.12.1).

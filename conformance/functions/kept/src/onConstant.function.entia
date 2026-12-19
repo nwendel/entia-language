@@ -1,0 +1,3 @@
+function onConstant(): Int {
+    return Question.first.score(3) + Question.second.score(4)
+}

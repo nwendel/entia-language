@@ -1205,9 +1205,27 @@ uniqueness, then shared state together with effect implementations.
         (SPEC §7.21.6; no hidden kinds, Niklas 2026-12-13).
   - [ ] L5 What is left: operators with `requires` fitting a shape
         (Money's `+`), so that they get `sum`, `min` and the rest.
+  - [x] L7 Functions kept in fields of values (SPEC §7.50; 2026-12-19,
+        Niklas: questionnaire scoring and `askedWhen` are functions kept
+        in the definition): `askedWhen: function(List<QuestionAnswer>):
+        Bool` on a value, given a lambda, a function's name, a function
+        parameter or another such field; `question.askedWhen(answers)`
+        calls it (by name alone in the value's own invariants); a kept
+        field may be given to a parameter that takes a function. In the
+        run form each kept function type is a choice with a case per
+        function kept (captures as fields) and one generated function
+        that branches on it, so Core, the code generator, the proofs and
+        Lean see nothing new; no intrinsic. Proofs read the call exactly
+        on constants and try every kept function otherwise (examples
+        name it); a cycle through a kept function is `E0248`. A value
+        keeping a function is never compared (`=`, `Item: Value`), never
+        in an aggregate, entity or action parameter. Cases
+        `functions/kept*` (6). Left: function type inside a function
+        type, a kept lambda reading a value that keeps a function,
+        `value |> rule.score()`.
   - [ ] Later for lambdas (§7.39.8): a generic function, one with
         `requires` or one of `standard` given by its name; lambdas with
-        statements; functions kept in a `let` or a field.
+        statements; functions kept in a `let` or a list.
   - [ ] Not decided: `Collection<Item>` as the shared shape, `Set`,
         `Dictionary`, a lazy, finite, walk-once `Sequence`.
 - [ ] State rules as ordinary expressions (thread "Make state rules

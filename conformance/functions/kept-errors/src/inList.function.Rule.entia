@@ -1,0 +1,3 @@
+function inList(policy: Rule): Bool {
+    return [policy] |> contains(policy)
+}

@@ -1,0 +1,4 @@
+value Box<Item: Type> {
+    item: Item
+    change: function(Item): Item
+}

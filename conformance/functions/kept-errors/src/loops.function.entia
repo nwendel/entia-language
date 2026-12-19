@@ -1,0 +1,5 @@
+function loops(): Loop {
+    return Loop {
+        go := lambda other => other.go(other)
+    }
+}

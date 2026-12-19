@@ -4173,3 +4173,40 @@ every theorem every run; the order of tries cannot change which are proved
 (start-up is not the cost), proof caching (that is the incremental build
 phase, Niklas 2026-12-17). CI keeps the folder with actions/cache.
 
+
+### Functions kept in fields of values (2026-12-19, L7)
+
+Niklas, 2026-12-19 (questionnaire app, step 2): scoring is always a
+function kept in the definition, and a question's skip rule is an
+`askedWhen` lambda on the question:
+`value OptionsQuestion { key: DefinitionKey  options: List<QuestionOption>
+askedWhen: function(List<QuestionAnswer>): Bool }`, `score := lambda
+answers => answers |> sum(lambda a => a.value)`, called as
+`question.askedWhen(answers)`. SPEC §7.50. Claude's picks (mechanics),
+nothing he writes differs from the example above:
+
+- A field of a value may have a function type, written as for a
+  parameter. It is given a lambda, a function's name, a parameter that
+  takes a function, or another such field. `value.field(args)` calls it;
+  inside the value's own invariants the field is called by its name
+  alone. A kept field may be given where a parameter takes a function.
+- When the program runs, functions are still not values (no closures in
+  Core, codegen or Lean): each kept function type is a choice of the run
+  form, with one case per function kept in such a field in the program
+  (its captures as the case's fields), and one generated function per
+  type that branches on the case (defunctionalization). Core, codegen,
+  the prover and Lean see only choices, values and calls. No intrinsic.
+- The proofs read a call through that function: exactly on constants;
+  for a value they do not know, every function kept in a field of that
+  type is a possibility (examples name the function). A cycle of calls
+  through it is `E0248` (`lambda other => other.go(other)`), so
+  evaluation still ends.
+- A value that keeps a function is never compared with `=` (also not as
+  `Item: Value`, so not with `contains` or `countBy` keys), is not a
+  field of an aggregate or entity, not an action parameter, and never
+  comes from outside: every kept function is one written in the program.
+  (Earlier note in the questionnaire design: translations refer to the
+  definition's name, not the whole value, for this reason.)
+- Not yet: a function type inside a function type; a kept lambda that
+  reads a value keeping a function; `value |> rule.score()`; functions in
+  lets, lists or results.

@@ -70,6 +70,8 @@ fn checker_with<'a>(library: &'static standard::Library) -> Checker<'a> {
         run_name: None,
         checking: None,
         lambdas: Vec::new(),
+        kept_types: Vec::new(),
+        kept_cases: Vec::new(),
         hidden: Vec::new(),
         standard: false,
         choices: Choices::new(),
@@ -118,9 +120,12 @@ pub(crate) fn typed_functions(files: &[File<'_>], stand_ins: &[(String, Decl)]) 
                 .fields
                 .iter()
                 .map(|f| {
+                    // A field that keeps a function is the choice of the
+                    // run form (SPEC.md §7.50.5).
                     checker
                         .resolve(&f.ty)
                         .expect("an accepted program's types resolve")
+                        .kept()
                 })
                 .collect()
         })
@@ -186,6 +191,7 @@ pub(crate) fn typed_functions(files: &[File<'_>], stand_ins: &[(String, Decl)]) 
         agreements: std::mem::take(&mut checker.agreements),
         refinements,
         value_fields,
+        kept: checker.kept_run(),
     }
 }
 
@@ -203,6 +209,8 @@ pub(crate) struct TypedProgram {
     pub(crate) agreements: Vec<run::Agreement>,
     pub(crate) refinements: Vec<core::Refinement>,
     pub(crate) value_fields: Vec<Vec<core::Ty>>,
+    /// The functions kept in fields of values (SPEC.md §7.50.5).
+    pub(crate) kept: functions::KeptRun,
     /// The field types of the aggregates, by name, with their refinements.
     pub(crate) aggregate_fields: HashMap<String, Vec<core::Ty>>,
     /// The aggregates and entities, by name, with their refinements.
@@ -446,6 +454,10 @@ struct Checker<'a> {
     /// what each is written in, its file and place, and its index in the
     /// run form.
     lambdas: Vec<(String, String, Span, usize)>,
+    /// The function types kept in fields of values, and the functions
+    /// kept so (SPEC.md §7.50.5).
+    kept_types: Vec<functions::KeptType>,
+    kept_cases: Vec<functions::KeptCase>,
     /// The types of the program that the type parameters of a function
     /// of the standard library hide while it is checked.
     hidden: Vec<(&'a str, Declared<'a>)>,
@@ -1156,6 +1168,11 @@ impl<'a> Checker<'a> {
         }
 
         for field in own_fields {
+            // A value keeps a function in a field (SPEC.md §7.50.1).
+            if decl.kind == DeclKind::Value && field.ty.name.text == "function" {
+                self.kept_field_type(path, &field.ty);
+                continue;
+            }
             // An entity owns lists as an aggregate does (SPEC.md §7.14.10).
             self.field(
                 path,
@@ -1370,6 +1387,11 @@ impl<'a> Checker<'a> {
     fn field(&mut self, path: &str, field: &Field, aggregate: bool, top_level: bool) {
         self.type_ref(path, &field.ty);
         self.line_type_use(path, &field.ty, false, aggregate && top_level, false);
+        // A function is kept only in values, which stay inside the program
+        // (SPEC.md §7.50.4).
+        if aggregate {
+            self.kept_outside(path, &field.ty, "a field of an aggregate or an entity");
+        }
     }
 
     /// A refinement (SPEC.md §7.23.1): no fields of its own, and a base

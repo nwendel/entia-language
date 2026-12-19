@@ -128,6 +128,10 @@ struct Unit<'p> {
     /// The constants that stand for the parameters, with what they are
     /// called in a counterexample.
     shown: Vec<(String, String)>,
+    /// The constants among `shown` that are the case of a function kept in
+    /// a field (SPEC.md §7.50.6), with the name of each function: an
+    /// example names the function.
+    kept_tags: Vec<(String, Vec<String>)>,
     /// The constants that stand for a text.
     text_names: Vec<String>,
     /// Text literals and the integers that stand for them.
@@ -516,6 +520,7 @@ impl<'p> Unit<'p> {
             program,
             consts: Vec::new(),
             shown: Vec::new(),
+            kept_tags: Vec::new(),
             text_names: Vec::new(),
             texts: BTreeMap::new(),
             approximate: false,
@@ -841,8 +846,24 @@ impl<'p> Unit<'p> {
             Ty::Choice(choice) => {
                 let cases = self.choice(choice).cases.clone();
                 let tag = format!("{name} case");
+                let kept = choice.starts_with("function(");
+                let shown = match kept {
+                    true => name.to_string(),
+                    false => tag.clone(),
+                };
+                let tag = self.constant(&tag, "Int", show.then_some(shown.as_str()));
+                if kept && show {
+                    let names = cases
+                        .iter()
+                        .map(|case| match case {
+                            Ty::ValueRef(name) => name.clone(),
+                            other => format!("{other:?}"),
+                        })
+                        .collect();
+                    self.kept_tags.push((tag.clone(), names));
+                }
                 Sym::Choice {
-                    tag: self.constant(&tag, "Int", show.then_some(tag.as_str())),
+                    tag,
                     cases: cases
                         .iter()
                         .enumerate()
@@ -2189,6 +2210,17 @@ impl<'p> Unit<'p> {
                     )
                 }
                 // A chain of tests of the index (SPEC.md §7.29.7).
+                // A function type kept in fields that no function is kept
+                // in has no values (SPEC.md §7.50.5): its call gives some
+                // value of its result, about which nothing is known.
+                FnStmt::Match { arms, .. } if arms.is_empty() => {
+                    let result = env
+                        .function
+                        .map(|f| f.refined.result.clone().unwrap_or_else(|| f.result.clone()));
+                    let result = result.expect("a `when` without cases is in a function");
+                    last = Some(self.opaque(&result, "result"));
+                    break;
+                }
                 FnStmt::Match { of, arms } => match self.eval(env, of, facts.as_deref()) {
                     Sym::Choice { tag, .. } => self.branch(
                         env,
@@ -3335,6 +3367,22 @@ impl Unit<'_> {
                 .find(|(c, _)| c == constant)
                 .map_or("Int", |(_, s)| s);
             let text = self.texts.iter().find(|(_, id)| id.to_string() == value);
+            // A function kept in a field is named (SPEC.md §7.50.6).
+            let kept = self
+                .kept_tags
+                .iter()
+                .find(|(tag, _)| tag == constant)
+                .and_then(|(_, names)| names.get(value.trim().parse::<usize>().ok()?));
+            if let Some(function) = kept {
+                parts.push(ExampleValue {
+                    name: name.clone(),
+                    value: format!("the function `{function}`"),
+                });
+                if parts.len() == limit {
+                    break;
+                }
+                continue;
+            }
             let value = match (sort, name.ends_with(" is set")) {
                 (_, true) => value.to_string(),
                 ("Int", false) if self.is_text(constant) => match text {

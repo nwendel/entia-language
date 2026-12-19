@@ -1,0 +1,8 @@
+function main(): Int {
+    let box := twiceBox(3, lambda n => n * 10)
+    let base := box.item
+    let other := box with {
+        change := lambda n => n + base
+    }
+    return box.change(box.item) + other.change(1)
+}

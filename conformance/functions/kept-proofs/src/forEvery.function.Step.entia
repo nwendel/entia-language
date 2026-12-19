@@ -1,0 +1,3 @@
+function forEvery(step: Step): Positive {
+    return step.next(5)
+}
