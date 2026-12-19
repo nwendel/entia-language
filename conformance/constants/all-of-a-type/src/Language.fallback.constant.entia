@@ -1,0 +1,2 @@
+/// Not of type `Language`, so not in the list.
+constant Language.fallback := "en"

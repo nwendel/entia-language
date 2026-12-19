@@ -1,0 +1,5 @@
+/// Every constant of a type that has that type, as `Language.english` is a `Language`, in the
+/// order of their names. The type comes from the place the list goes:
+/// `let languages: List<Language> := constantsOf()` (§7.42.9).
+intrinsic function constantsOf<Item: Type>(): List<Item> {
+}

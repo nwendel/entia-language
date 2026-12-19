@@ -1,0 +1,3 @@
+function main(): Int {
+    return count(Language.all)
+}

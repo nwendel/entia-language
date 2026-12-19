@@ -1,0 +1,9 @@
+/// The language at a position of the menu; the menu has three, so 1 to 3 is proved to be in it.
+function pick(choice: Int): Language {
+    requires {
+        onMenu: choice >= 1 and choice <= 3
+    }
+
+    let languages: List<Language> := constantsOf()
+    return languages |> at(choice)
+}

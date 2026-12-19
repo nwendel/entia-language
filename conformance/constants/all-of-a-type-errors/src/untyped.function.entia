@@ -1,0 +1,4 @@
+function untyped(): Int {
+    let languages := constantsOf()
+    return 0
+}

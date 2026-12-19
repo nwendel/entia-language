@@ -1,0 +1,10 @@
+{
+  "milestone": "N7",
+  "spec": ["7.42.9", "7.42.4"],
+  "description": "`constantsOf()` finds the constants of a type in every folder, with no import entry for each: a new constant is in the list by being declared.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    { "command": "menu", "trace": false, "output": { "function": "menu", "result": "ok", "value": ["en", "sv"] } }
+  ]
+}

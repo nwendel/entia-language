@@ -1,0 +1,4 @@
+function names(): List<String> {
+    let languages: List<Language> := constantsOf()
+    return languages |> select(lambda language => language.name)
+}

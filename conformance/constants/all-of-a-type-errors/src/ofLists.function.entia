@@ -1,0 +1,3 @@
+function ofLists(): List<List<Int>> {
+    return constantsOf()
+}

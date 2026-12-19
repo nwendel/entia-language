@@ -1,0 +1,3 @@
+function withArgument(): List<Language> {
+    return constantsOf(Language.english)
+}

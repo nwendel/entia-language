@@ -261,3 +261,161 @@ impl<'a> Checker<'a> {
         self.infer(cx, scope, &call, quiet)
     }
 }
+
+impl<'a> Checker<'a> {
+    /// `constantsOf()` (SPEC.md §7.42.9): where a `List<Language>` is
+    /// expected, the list of every constant of `Language` that is a
+    /// `Language`, by name: `[Language.english, Language.swedish]`, checked
+    /// as if it were written so. `expected` is `None` where nothing says
+    /// the type.
+    /// Whether a call is of the standard library's `constantsOf`.
+    pub(super) fn is_constants_of(
+        &self,
+        cx: &Cx<'_, 'a>,
+        scope: &Scope<'_>,
+        name: &Name,
+        args: &[ValueExpr],
+    ) -> bool {
+        name.text == crate::standard::CONSTANTS_OF
+            && self.library.constants_of()
+            && !self.own(cx, scope, &name.text, args)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn constants_of(
+        &mut self,
+        cx: &Cx<'_, 'a>,
+        scope: &Scope<'_>,
+        e: &ValueExpr,
+        name: &Name,
+        args: &[ValueExpr],
+        close: Span,
+        expected: Option<&Ty>,
+        quiet: bool,
+    ) -> Typed {
+        self.chose_provided(scope.path, name);
+        if !args.is_empty() {
+            self.report(
+                Diagnostic::new(
+                    Code::ArgumentCount,
+                    scope.path,
+                    close,
+                    format!("`{}` takes 0 argument(s), found {}", name.text, args.len()),
+                )
+                .with_expected("0")
+                .with_found(args.len().to_string()),
+            );
+            for arg in args {
+                self.infer(cx, scope, arg, true);
+            }
+            return Typed::failed();
+        }
+        let element = match expected {
+            Some(Ty::List(element)) => (**element).clone(),
+            Some(other) => {
+                let found = format!("a `List` of constants from `{}()`", name.text);
+                self.type_mismatch(scope, e, &format!("`{}`", ty_text(other)), &found);
+                return Typed::failed();
+            }
+            None => {
+                if !quiet {
+                    self.report(
+                        Diagnostic::new(
+                            Code::TypeNotKnown,
+                            scope.path,
+                            name.span,
+                            format!(
+                                "nothing here says the constants of which type `{}` gives; \
+                                 write the type where the list goes: `let languages: \
+                                 List<Language> := {}()`",
+                                name.text, name.text
+                            ),
+                        )
+                        .with_found(format!("{}()", name.text)),
+                    );
+                }
+                return Typed::failed();
+            }
+        };
+        let owner = ty_text(&element);
+        let stand_in = match &element {
+            Ty::ValueRef(n) => {
+                self.limits.contains_key(n.as_str())
+                    || self.type_parameters.contains_key(n.as_str())
+            }
+            _ => false,
+        };
+        if stand_in {
+            self.report(
+                Diagnostic::new(
+                    Code::NotYetSupported,
+                    scope.path,
+                    name.span,
+                    format!(
+                        "`{owner}` stands for a type that each use gives, so its constants are \
+                         not known here; call `{}()` where the type is named",
+                        name.text
+                    ),
+                )
+                .with_found("constants of a type parameter"),
+            );
+            return Typed::failed();
+        }
+        if owner.contains(['<', '(', ' ']) {
+            self.report(
+                Diagnostic::new(
+                    Code::TypeMismatch,
+                    scope.path,
+                    e.span,
+                    format!(
+                        "`{owner}` has no constants: a constant belongs to a type that takes no \
+                         type (§7.42.1)"
+                    ),
+                )
+                .with_expected("a `List` of a type that has constants")
+                .with_found(format!("List<{owner}>")),
+            );
+            return Typed::failed();
+        }
+        // Every constant of the type whose own type is the type, wherever in
+        // the program it is declared: no import is needed for them.
+        let mut names: Vec<&str> = cx
+            .signatures
+            .iter()
+            .filter(|(key, signature)| {
+                key.split_once('.').is_some_and(|(of, constant)| {
+                    of == owner && !constant.contains('.') && !constant.is_empty()
+                }) && signature.params.is_empty()
+                    && signature.type_parameters.is_empty()
+                    && signature.result.as_ref() == Some(&element)
+            })
+            .map(|(key, _)| *key)
+            .collect();
+        names.sort_unstable();
+        let items = names
+            .into_iter()
+            .map(|full| {
+                let (of, constant) = full.split_once('.').expect("a constant's name has a dot");
+                ValueExpr {
+                    kind: ValueExprKind::Constant {
+                        owner: Name {
+                            text: of.to_string(),
+                            span: name.span,
+                        },
+                        name: Name {
+                            text: constant.to_string(),
+                            span: name.span,
+                        },
+                    },
+                    span: e.span,
+                }
+            })
+            .collect();
+        let list = ValueExpr {
+            kind: ValueExprKind::List(items),
+            span: e.span,
+        };
+        let expected = Ty::List(Box::new(element));
+        self.check(cx, scope, &list, &expected)
+    }
+}

@@ -1,0 +1,10 @@
+import standard {
+    shape Type
+    value Int
+    value String
+    function constantsOf()
+}
+
+import standard.collections {
+    type List
+}

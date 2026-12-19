@@ -1,0 +1,13 @@
+import languages {
+    value Language
+}
+
+import standard {
+    value String
+    function constantsOf()
+}
+
+import standard.collections {
+    type List
+    function select(List, function)
+}
