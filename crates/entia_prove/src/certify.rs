@@ -767,10 +767,29 @@ pub fn theorem(index: usize, script: &str, tactic: &str) -> Result<String, Strin
     } else {
         String::new()
     };
+    // `{core}`: only the assertions the solver needed are kept (proof
+    // side only: the statement keeps every one).
+    let core = match tactic.contains("{core}") {
+        true => match core(script) {
+            Some(core) => {
+                let cleared: Vec<String> = (0..r.hypotheses.len())
+                    .filter(|i| !core.contains(i))
+                    .map(|i| format!("h{i}"))
+                    .collect();
+                match cleared.is_empty() {
+                    true => String::new(),
+                    false => format!("clear {}\n  ", cleared.join(" ")),
+                }
+            }
+            None => String::new(),
+        },
+        false => String::new(),
+    };
     let _ = writeln!(
         helper,
         "  {}",
         tactic
+            .replace("{core}", &core)
             .replace("{subst}", &subst)
             .replace("{witnesses}", &witnesses)
             .replace("{products}", &products)
@@ -791,6 +810,59 @@ pub fn theorem(index: usize, script: &str, tactic: &str) -> Result<String, Strin
     Ok(format!(
         "{lemmas}{helper}\n{main} :=\n  {proof}\n\n#print axioms obligation{index}\n"
     ))
+}
+
+/// The assertions of `script` (by their place among its assertions) that
+/// the solver needs to find it has no model: an unsat core, made small.
+/// `None` when the solver does not find one. It only chooses what a proof
+/// starts from; Lean still proves the theorem.
+fn core(script: &str) -> Option<Vec<usize>> {
+    fn text(s: &S) -> String {
+        match s {
+            S::Atom(a) => a.clone(),
+            S::List(items) => {
+                let inner: Vec<String> = items.iter().map(text).collect();
+                format!("({})", inner.join(" "))
+            }
+        }
+    }
+    let mut out = String::new();
+    let mut count = 0;
+    for command in parse(script).ok()? {
+        match &command {
+            S::List(items) if matches!(items.first(), Some(S::Atom(h)) if h == "assert") => {
+                let [_, e] = items.as_slice() else {
+                    return None;
+                };
+                let _ = writeln!(out, "(declare-const |core {count}| Bool)");
+                let _ = writeln!(out, "(assert (=> |core {count}| {}))", text(e));
+                count += 1;
+            }
+            other => {
+                let _ = writeln!(out, "{}", text(other));
+            }
+        }
+    }
+    z3::with_z3_config(&z3::Config::new(), || {
+        let solver = z3::Solver::new();
+        let mut params = crate::limits();
+        params.set_bool("core.minimize", true);
+        solver.set_params(&params).ok()?;
+        solver.load_smtlib2(out).ok()?;
+        let assumptions: Vec<z3::ast::Bool> = (0..count)
+            .map(|k| z3::ast::Bool::new_const(format!("core {k}")))
+            .collect();
+        match solver.check_assumptions(&assumptions) {
+            z3::SatResult::Unsat => {}
+            _ => return None,
+        }
+        let core = solver.get_unsat_core();
+        let mut used: Vec<usize> = (0..count)
+            .filter(|&k| core.iter().any(|c| *c == assumptions[k]))
+            .collect();
+        used.sort();
+        Some(used)
+    })
 }
 
 /// The most comparisons whose products are given to Lean.
@@ -1132,7 +1204,7 @@ pub type Lines = Result<(usize, usize), String>;
 
 /// How Lean is asked to prove a theorem, tried in order, each with a budget
 /// of its own: an obligation not proved by one is tried with the next.
-pub const TRIES: [&str; 10] = [
+pub const TRIES: [&str; 11] = [
     "grind",
     "{products}grind",
     "{products}grind +splitImp (splits := 100)",
@@ -1143,6 +1215,7 @@ pub const TRIES: [&str; 10] = [
     "{subst}grind +splitImp (splits := 100) (gen := 3)",
     "{witnesses}all_goals grind (splits := 100)",
     "{witnesses}all_goals grind +splitImp (splits := 100) (gen := 3)",
+    "{core}grind +splitImp (splits := 100) (gen := 3)",
 ];
 
 /// One Lean file: the preamble, then a theorem per script, each proved by
@@ -1256,7 +1329,10 @@ fn recheck_remembering(
     let mut outcome = vec![Outcome::NotProved; scripts.len()];
     let mut proved_by: Vec<Option<&str>> = vec![None; scripts.len()];
     let known: Vec<(usize, &str)> = (0..scripts.len())
-        .filter_map(|i| Some((i, remembered?.tactic(scripts[i])?)))
+        .filter_map(|i| {
+            let tactic = remembered.and_then(|r| r.tactic(scripts[i]));
+            Some((i, tactic.or_else(|| suggested(scripts[i]))?))
+        })
         .collect();
     // Only a proof counts from the remembered tries: anything else (not
     // proved, cannot be stated with that tactic, Lean that stops) leaves
@@ -1305,6 +1381,15 @@ fn recheck_remembering(
         }
     }
     Ok(outcome)
+}
+
+/// The try of [`TRIES`] to start with for a script nothing is remembered
+/// of, when its kind is known to need it: a count or sum read for every
+/// position of an outer reading (SPEC.md §7.46.6) is stated for all those
+/// positions, and is found by E-matching only a few generations deep.
+/// Like a remembered tactic, it only orders the tries.
+fn suggested(script: &str) -> Option<&'static str> {
+    script.contains("|sum all ").then_some(TRIES[10])
 }
 
 /// Which tactic of [`TRIES`] proved a script, kept between runs: a file

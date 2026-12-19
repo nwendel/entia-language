@@ -1,0 +1,6 @@
+constructor Tags.create(code: Identity<Tags>) {
+    return Tags {
+        code := code
+        tags := []
+    }
+}

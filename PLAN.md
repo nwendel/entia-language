@@ -1149,7 +1149,8 @@ uniqueness, then shared state together with effect implementations.
         Lean: nothing new to state (names are definitions, re-checked by
         `--certify`). Cases `functions/built-lists-*` (6), CLI test for
         the time of `distinct` on 80 keys. Left: a count inside `all`
-        over a list nobody knows (a sum inside "for every position").
+        over a list nobody knows (a sum inside "for every position"):
+        CLOSED by Y2b.
   - [x] L5 `countBy` (SPEC §7.41.5; 2026-12-19, step 3 of 3; Niklas
         2026-12-15: "maybe a countBy?"): `value Counted<Key: Value>` and
         `countBy(items, of): List<Counted<Key>>` in `standard/collections`,
@@ -1168,6 +1169,28 @@ uniqueness, then shared state together with effect implementations.
         position, so texts that follow a definition are one rule per
         level instead of four nested ones. No prover change. Cases
         `standard/all-paired*` (5, one with `allPaired` inside `allPaired`).
+  - [x] Y2b Counts inside rules "for every item" (SPEC §7.46.6;
+        2026-12-19; Niklas: "it is important that it is fast!"): a count
+        or sum inside `all`/`any` over a list nobody knows is read
+        exactly, as anywhere else; its function `P` takes what the term
+        reads besides the round (an outer position, a parameter) as
+        arguments, stated for every outer position, so counts of the same
+        value are one count. An appended last item is counted on its own,
+        a range that ends one of two ways is split, and a count is 0
+        unless some item counts (Lean: `prefix_step_every`,
+        `sumRange_last`, `steps_stay` in `Entia.Core.Sums`). So "each key
+        once" is proved for an aggregate's list through `append` (with a
+        `requires` that the key is new), for a plain-Entia `distinct`
+        (loop invariant) and "at most twice" for a function's input; 0.1
+        s each, release; examples of broken rules are real (first with
+        lists of at most 4). Only the facts a proof reads go into its
+        formula (fewer facts, same proofs). `--certify`: a last try
+        starts Lean from the solver's unsat core with deeper matching;
+        tried first for these formulas (1-3 s each). No new syntax, no
+        intrinsic. Cases `invariants/counts-for-every-item-*`,
+        `functions/counts-for-every-item-*`. Left: `countBy` over an
+        unknown list (loop in a loop building a list; no promises), a
+        count reading an outer position known to be 0 or at least 1.
   - [ ] Y2 What Y1 left (SPEC §7.43.8): a body that may end where the
         proofs show it is not reached (removes the dead `return` of
         `first`; run form and Lean); promises on actions, constructors and commands; counterexamples

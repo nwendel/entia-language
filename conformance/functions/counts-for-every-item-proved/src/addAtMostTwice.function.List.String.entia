@@ -1,0 +1,11 @@
+function addAtMostTwice(items: List<String>, item: String): List<String> {
+    requires {
+        atMostTwice: items |> all(lambda x => items |> count(lambda y => y = x) <= 2)
+        room: items |> count(lambda y => y = item) < 2
+    }
+    ensures {
+        atMostTwice: result |> all(lambda x => result |> count(lambda y => y = x) <= 2)
+    }
+
+    return items |> append(item)
+}

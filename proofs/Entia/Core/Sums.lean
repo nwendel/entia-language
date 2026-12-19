@@ -28,6 +28,12 @@ the integers and for the numbers the prover reads decimals as):
 - `ite_split`, `ind_not`, `ind_and`, `ind_sq`: an `if` is `b + [c] * (a -
   b)`, and how indicators of conditions combine; that is all the normal
   form of the prover uses besides the ring laws.
+- `sumRange_last`: the last number of a range on its own (an item an
+  `append` put at the end of a list);
+- `prefix_step_every`: a `P x t` with those steps for every `x` exists
+  (a count read for every position of an outer reading, SPEC.md §7.46.6);
+- `steps_stay`: a count is 0 up to a number unless some term up to it is
+  1 (for the integers).
 
 TRUSTED (SPEC.md §7.19.4, unchanged): that the prover's text says these
 facts, and the solver.
@@ -297,6 +303,55 @@ theorem sumRange_indicator (f : Int → Int) (h : ∀ i, f i = 0 ∨ f i = 1) (l
     | succ n ih => simp only [sumN]; have := h (lo + n); omega
   have := this (hi - lo + 1).toNat
   split <;> omega
+
+/-! ## Sums read for every position of an outer reading (SPEC.md §7.46.6)
+
+A count inside another reading "for every position" depends on that
+position `x` too: the prover declares one function `P x t` for it and
+states its steps for every `x`. Such a `P` exists for every `f`, one
+`prefixSum` for each `x` (`prefix_step_every`). -/
+
+theorem prefix_step_every {β : Type} (f : β → Int → α) (x : β) (t : Int) :
+    (fun x t => prefixSum (f x) t) x t - (fun x t => prefixSum (f x) t) x (t - 1) = f x t :=
+  prefix_step (f x) t
+
+/-- The last number of a range on its own: how the prover reads the item an
+`append` put at the end of a list. -/
+theorem sumRange_last (f : Int → α) (lo hi : Int) :
+    sumRange f lo hi = sumRange f lo (hi - 1) + (if lo ≤ hi then f hi else 0) := by
+  unfold sumRange
+  split
+  · have e : (hi - lo + 1).toNat = (hi - 1 - lo + 1).toNat + 1 := by omega
+    rw [e, sumN]
+    have : lo + ((hi - 1 - lo + 1).toNat : Int) = hi := by omega
+    rw [this]
+  · have e1 : (hi - lo + 1).toNat = 0 := by omega
+    have e2 : (hi - 1 - lo + 1).toNat = 0 := by omega
+    rw [e1, e2]; simp only [sumN]; grind
+
+/-- A sum of 0s and 1s whose steps are `P`'s: from `lo - 1` on, `P` stays
+where it was until a number whose term is 1. So a count is 0 when no
+item counts. -/
+theorem steps_stay (f : Int → Int) (P : Int → Int) (hP : ∀ t, P t - P (t - 1) = f t)
+    (h : ∀ i, f i = 0 ∨ f i = 1) (lo u : Int) (hu : lo - 1 ≤ u) :
+    P u = P (lo - 1) ∨ ∃ w, lo ≤ w ∧ w ≤ u ∧ f w = 1 := by
+  have key : ∀ n : Nat, P (lo - 1 + n) = P (lo - 1) ∨ ∃ w, lo ≤ w ∧ w ≤ lo - 1 + n ∧ f w = 1 := by
+    intro n
+    induction n with
+    | zero => left; simp
+    | succ n ih =>
+      have hs := hP (lo - 1 + ((n + 1 : Nat) : Int))
+      have e : lo - 1 + ((n + 1 : Nat) : Int) - 1 = lo - 1 + n := by omega
+      rw [e] at hs
+      rcases h (lo - 1 + ((n + 1 : Nat) : Int)) with h0 | h1
+      · rcases ih with q | ⟨w, a, b, c⟩
+        · left; omega
+        · right; exact ⟨w, a, by omega, c⟩
+      · right; exact ⟨lo - 1 + ((n + 1 : Nat) : Int), by omega, Int.le_refl _, h1⟩
+  have := key (u - (lo - 1)).toNat
+  have e : lo - 1 + ((u - (lo - 1)).toNat : Int) = u := by omega
+  rw [e] at this
+  exact this
 
 end Entia.Sums
 

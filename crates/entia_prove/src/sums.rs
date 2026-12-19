@@ -500,15 +500,142 @@ pub struct Prefix {
     /// The function's name, quoted.
     pub name: String,
     pub sort: Sort,
-    /// The monomial with `PLACE` where the position goes.
+    /// The monomial with `PLACE` where the position goes, and `|sum arg
+    /// i|` where the `i`th position of an outer reading "for every
+    /// position" goes (SPEC.md §7.46.6).
     template: String,
+    /// How many such outer positions it reads: `P` takes them first.
+    pub arity: usize,
 }
 
 const PLACE: &str = "|sum position|";
 
+/// The names the prover gives positions that a formula binds (`each_name`
+/// in `lib.rs`): one that is free in a term is the position of an outer
+/// reading "for every position".
+const EACH: &str = "|each ";
+
+/// The positions bound outside `text` that it reads, in the order they
+/// first come: every `|each k|` in it that no quantifier in it binds.
+pub(super) fn outer(text: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut rest = text;
+    while let Some(i) = rest.find(EACH) {
+        let tail = &rest[i..];
+        let end = tail[1..].find('|').map(|j| j + 2).unwrap_or(tail.len());
+        let name = &tail[..end];
+        if !out.iter().any(|o| o == name) && !text.contains(&format!("({name} Int)")) {
+            out.push(name.to_string());
+        }
+        rest = &tail[end..];
+    }
+    out
+}
+
+/// `fact` for every value of the outer positions it reads (it holds for
+/// each, as it holds by how the functions `P` are chosen).
+fn for_every(mut fact: String) -> String {
+    let free = outer(&fact);
+    if free.is_empty() {
+        return fact;
+    }
+    // Named the same way wherever it is stated, so that it is stated once.
+    let mut binders = Vec::new();
+    for (i, v) in free.iter().enumerate() {
+        let name = format!("|sum all {}|", i + 1);
+        fact = fact.replace(v.as_str(), &name);
+        binders.push(format!("({name} Int)"));
+    }
+    format!("(forall ({}) {fact})", binders.join(" "))
+}
+
+/// `t - 1`, written as simply as `t` allows (`n` for `n + 1`, a number
+/// for a number), so that the same position is the same term.
+fn before(t: &str) -> String {
+    if let Some(S::Atom(a)) = parse(t)
+        && let Ok(n) = a.parse::<i64>()
+    {
+        return match n - 1 < 0 {
+            true => format!("(- {})", (n - 1).unsigned_abs()),
+            false => (n - 1).to_string(),
+        };
+    }
+    if let Some(S::List(items)) = parse(t)
+        && let [S::Atom(plus), x, S::Atom(one)] = items.as_slice()
+        && plus == "+"
+        && one == "1"
+    {
+        return print(x);
+    }
+    format!("(- {t} 1)")
+}
+
+/// `s` with each largest part that does not read `round` (and is not a
+/// number or a truth value, and reads no name a quantifier inside `s`
+/// binds) put as an argument: `|sum arg i|` for the `i`th of `args`. So
+/// a monomial is the same `P` whatever it is read for: `[f(t) = x]` and
+/// `[f(t) = f(p)]` are `P(x, t)` and `P(f(p), t)`, equal where `x =
+/// f(p)` (SPEC.md §7.46.6).
+fn abstracted(s: &S, round: &str, bound: &mut Vec<String>, args: &mut Vec<String>) -> S {
+    let text = print(s);
+    let reads_bound = |t: &str| bound.iter().any(|b| t.contains(b.as_str()));
+    let fixed = match s {
+        S::Atom(a) => numeral(a).is_some() || a == "true" || a == "false" || a == PLACE,
+        S::List(_) => false,
+    };
+    if !text.contains(round) && !fixed && !reads_bound(&text) {
+        let i = match args.iter().position(|a| *a == text) {
+            Some(i) => i,
+            None => {
+                args.push(text);
+                args.len() - 1
+            }
+        };
+        return S::Atom(arg(i + 1));
+    }
+    let S::List(items) = s else {
+        return s.clone();
+    };
+    // The head of an application is a name, not a part.
+    let head = match items.first() {
+        Some(S::Atom(h)) => h.clone(),
+        _ => return s.clone(),
+    };
+    if matches!(head.as_str(), "forall" | "exists" | "let") {
+        let [_, S::List(vars), body] = items.as_slice() else {
+            return s.clone();
+        };
+        let names: Vec<String> = vars
+            .iter()
+            .filter_map(|v| match v {
+                S::List(pair) => match pair.first() {
+                    Some(S::Atom(n)) => Some(n.clone()),
+                    _ => None,
+                },
+                _ => None,
+            })
+            .collect();
+        let depth = bound.len();
+        bound.extend(names);
+        // A `let` binds its values outside it: they are read as they are.
+        let body = abstracted(body, round, bound, args);
+        bound.truncate(depth);
+        return S::List(vec![items[0].clone(), S::List(vars.clone()), body]);
+    }
+    let mut out = vec![items[0].clone()];
+    out.extend(items[1..].iter().map(|i| abstracted(i, round, bound, args)));
+    S::List(out)
+}
+
+/// The name standing for the `i`th argument of a template.
+fn arg(i: usize) -> String {
+    format!("|sum arg {i}|")
+}
+
 /// How far from 0 the numbers of a model are kept when its sums are to be
-/// written out (`Sums::small`).
-const SMALL: i128 = 16;
+/// written out (`Sums::small`): first a few, which is quick and gives
+/// short lists, then more.
+pub const SMALL: [i128; 2] = [4, 16];
 
 /// The sums of a unit: the functions declared and the facts about them.
 #[derive(Debug, Default, Clone)]
@@ -518,12 +645,13 @@ pub struct Sums {
     /// assume nothing about the program).
     pub facts: Vec<String>,
     /// Every number a function `P` is applied to: the function and the
-    /// term. A constant `|sum at k|` is that term (`Sums::small`).
+    /// term. A constant `|sum at k|` is that term (`Sums::small`); a term
+    /// that reads outer positions is kept small for all of them.
     pub points: Vec<(usize, String)>,
 }
 
 impl Sums {
-    fn prefix(&mut self, template: String, sort: Sort) -> usize {
+    fn prefix(&mut self, template: String, sort: Sort, arity: usize) -> usize {
         if let Some(k) = self
             .prefixes
             .iter()
@@ -536,20 +664,26 @@ impl Sums {
             name,
             sort,
             template,
+            arity,
         });
         self.prefixes.len() - 1
     }
 
-    /// `P(t)`, with the fact `P(t) - P(t - 1) = m(t)`.
-    fn at(&mut self, k: usize, t: &str) -> String {
+    /// `P(args, t)`, with the fact `P(args, t) - P(args, t - 1) =
+    /// m(args, t)`, for every value of the outer positions it reads.
+    fn at(&mut self, k: usize, args: &[String], t: &str) -> String {
         let p = &self.prefixes[k];
-        let here = format!("({} {t})", p.name);
-        let below = format!("(- {t} 1)");
-        let fact = format!(
-            "(= (- {here} ({} {below})) {})",
-            p.name,
-            p.template.replace(PLACE, t)
-        );
+        let applied = |t: &str| match args.is_empty() {
+            true => format!("({} {t})", p.name),
+            false => format!("({} {} {t})", p.name, args.join(" ")),
+        };
+        let here = applied(t);
+        let below = before(t);
+        let mut term = p.template.replace(PLACE, t);
+        for (i, a) in args.iter().enumerate() {
+            term = term.replace(&arg(i + 1), a);
+        }
+        let fact = for_every(format!("(= (- {here} {}) {term})", applied(&below)));
         if !self.facts.contains(&fact) {
             self.facts.push(fact);
             self.points.push((k, t.to_string()));
@@ -558,53 +692,132 @@ impl Sums {
         here
     }
 
-    /// The declarations and facts of a script: the functions `P`, what
+    /// The declarations and facts of a script about `text`: the functions
+    /// `P` that `text` reads (or a fact about one of those does), what
     /// holds of them, and a constant for every number one is applied to.
-    pub fn script(&self, out: &mut String) {
+    /// The others are left out: they are functions nothing else reads, so
+    /// leaving out what holds of them assumes less.
+    pub fn script(&self, text: &str, out: &mut String) {
         use std::fmt::Write as _;
-        for p in &self.prefixes {
+        let names = |t: &str| -> Vec<usize> {
+            (0..self.prefixes.len())
+                .filter(|&k| t.contains(self.prefixes[k].name.as_str()))
+                .collect()
+        };
+        let mut used = vec![false; self.prefixes.len()];
+        let mut todo = names(text);
+        while let Some(k) = todo.pop() {
+            if std::mem::replace(&mut used[k], true) {
+                continue;
+            }
+            for fact in &self.facts {
+                let read = names(fact);
+                if read.contains(&k) {
+                    todo.extend(read.into_iter().filter(|&j| !used[j]));
+                }
+            }
+        }
+        for (_, p) in self.prefixes.iter().enumerate().filter(|(k, _)| used[*k]) {
             let sort = match p.sort {
                 Sort::Int => "Int",
                 Sort::Real => "Real",
             };
-            let _ = writeln!(out, "(declare-fun {} (Int) {sort})", p.name);
+            let ints = vec!["Int"; p.arity + 1].join(" ");
+            let _ = writeln!(out, "(declare-fun {} ({ints}) {sort})", p.name);
         }
         for fact in &self.facts {
-            let _ = writeln!(out, "(assert {fact})");
+            if names(fact).iter().any(|&k| used[k]) {
+                let _ = writeln!(out, "(assert {fact})");
+            }
         }
-        for (i, (_, t)) in self.points.iter().enumerate() {
-            let _ = writeln!(out, "(declare-const |sum at {i}| Int)");
-            let _ = writeln!(out, "(assert (= |sum at {i}| {t}))");
+        for (i, (k, t)) in self.points.iter().enumerate() {
+            if used[*k] && outer(t).is_empty() {
+                let _ = writeln!(out, "(declare-const |sum at {i}| Int)");
+                let _ = writeln!(out, "(assert (= |sum at {i}| {t}))");
+            }
         }
     }
 
-    /// Assertions that keep every number a function `P` is applied to
-    /// small, so that a model's sums can be written out.
-    /// With them, every step of every `P` between those numbers is
-    /// stated (true of every `P`), so every such model has the sums of the
-    /// program.
-    pub fn small(&self) -> String {
-        let mut out = String::new();
-        for i in 0..self.points.len() {
-            out.push_str(&format!(
-                "(assert (and (<= (- {SMALL}) |sum at {i}|) (<= |sum at {i}| {SMALL})))\n"
-            ));
-        }
+    /// `script` (which has these sums in it, as `script` writes them)
+    /// with every number a function `P` is applied to kept small, so that
+    /// a model's sums can be written out: each `P` is then defined, as the
+    /// sum of its monomial from `-limit` up to its position (at most
+    /// `limit`), in place of the facts about it, which hold of that sum
+    /// at small numbers. So every model of it has the sums of the program
+    /// (SPEC.md §7.46.4).
+    pub fn small(&self, script: &str, limit: i128) -> String {
+        let mut dropped: Vec<String> = Vec::new();
+        let mut defined = String::new();
         let num = |n: i128| match n < 0 {
             true => format!("(- {})", n.unsigned_abs()),
             false => n.to_string(),
         };
-        for p in &self.prefixes {
-            for t in -SMALL..=SMALL {
-                out.push_str(&format!(
-                    "(assert (= (- ({} {}) ({} {})) {}))\n",
-                    p.name,
-                    num(t),
-                    p.name,
-                    num(t - 1),
-                    p.template.replace(PLACE, &num(t))
-                ));
+        let mut present = vec![false; self.prefixes.len()];
+        for (k, p) in self.prefixes.iter().enumerate() {
+            let sort = match p.sort {
+                Sort::Int => "Int",
+                Sort::Real => "Real",
+            };
+            let ints = vec!["Int"; p.arity + 1].join(" ");
+            let declared = format!("(declare-fun {} ({ints}) {sort})", p.name);
+            if !script.lines().any(|l| l == declared) {
+                continue;
             }
+            present[k] = true;
+            dropped.push(declared);
+            let zero = rat_text(Rat::int(0), p.sort).expect("0");
+            let mut params: Vec<String> =
+                (1..=p.arity).map(|i| format!("({} Int)", arg(i))).collect();
+            params.push(format!("({PLACE} Int)"));
+            // `|sum to k|` is the sum from -limit to k.
+            let to = |k: i128| format!("|sum to {k}|");
+            let mut body = to(limit);
+            for k in (-limit..limit).rev() {
+                body = format!("(ite (<= {PLACE} {}) {} {body})", num(k), to(k));
+            }
+            body = format!("(ite (< {PLACE} {}) {zero} {body})", num(-limit));
+            for k in (-limit..=limit).rev() {
+                let step = p.template.replace(PLACE, &num(k));
+                let value = match k == -limit {
+                    true => step,
+                    false => format!("(+ {} {step})", to(k - 1)),
+                };
+                body = format!("(let (({} {value})) {body})", to(k));
+            }
+            defined.push_str(&format!(
+                "(define-fun {} ({}) {sort} {body})\n",
+                p.name,
+                params.join(" ")
+            ));
+        }
+        dropped.extend(self.facts.iter().map(|f| format!("(assert {f})")));
+        let mut out = String::new();
+        let mut placed = false;
+        for line in script.lines() {
+            if dropped.iter().any(|d| d == line) {
+                if !placed {
+                    out.push_str(&defined);
+                    placed = true;
+                }
+                continue;
+            }
+            out.push_str(line);
+            out.push('\n');
+        }
+        for (i, (k, t)) in self.points.iter().enumerate() {
+            if !present[*k] {
+                continue;
+            }
+            let point = match outer(t).is_empty() {
+                true => format!("|sum at {i}|"),
+                false => t.clone(),
+            };
+            out.push_str(&format!(
+                "(assert {})\n",
+                for_every(format!(
+                    "(and (<= (- {limit}) {point}) (<= {point} {limit}))"
+                ))
+            ));
         }
         out
     }
@@ -619,6 +832,50 @@ impl Sums {
         term: &str,
         sort: Sort,
     ) -> Option<String> {
+        // A range that ends (or starts) one way or another, as a list that
+        // an `if` may have appended to: the sum of each, so that each is
+        // a range of its own (with its own steps).
+        for (end, at_hi) in [(hi, true), (lo, false)] {
+            if let Some(S::List(items)) = parse(end)
+                && let [S::Atom(ite), c, a, b] = items.as_slice()
+                && ite == "ite"
+            {
+                let (c, a, b) = (print(c), print(a), print(b));
+                // In each, the term with what the condition is there.
+                let known = |value: bool| {
+                    let mut t = term.replace(&c, &value.to_string());
+                    if let Some(inner) = c.strip_prefix("(not ").and_then(|r| r.strip_suffix(')')) {
+                        t = t.replace(inner, &(!value).to_string());
+                    }
+                    t
+                };
+                let (yes, no) = (known(true), known(false));
+                let (one, other) = match at_hi {
+                    true => (
+                        self.sum(lo, &a, round, &yes, sort)?,
+                        self.sum(lo, &b, round, &no, sort)?,
+                    ),
+                    false => (
+                        self.sum(&a, hi, round, &yes, sort)?,
+                        self.sum(&b, hi, round, &no, sort)?,
+                    ),
+                };
+                return Some(format!("(ite {c} {one} {other})"));
+            }
+        }
+        // A term that reads whether the round is the last (the item an
+        // `append` put at the end): the rounds before it, where it is not,
+        // and the last round on its own.
+        let last = format!("(= {round} {hi})");
+        if term.contains(&last) {
+            let zero = rat_text(Rat::int(0), sort).expect("0");
+            let before_last =
+                self.sum(lo, &before(hi), round, &term.replace(&last, "false"), sort)?;
+            let at_last = term.replace(&last, "true").replace(round, hi);
+            return Some(format!(
+                "(+ {before_last} (ite (<= {lo} {hi}) {at_last} {zero}))"
+            ));
+        }
         let poly = norm(&parse(term)?, round)?;
         let mut parts = Vec::new();
         for (mono, coef) in &poly.0 {
@@ -633,11 +890,29 @@ impl Sums {
             if *coef != Rat::int(1) {
                 factors.push(rat_text(*coef, sort)?);
             }
+            // A condition on the position of an outer reading "for every
+            // position" is an `if` around the sum, not a product: so what
+            // is linear for each position stays so.
+            let (conds, free): (Vec<Atom>, Vec<Atom>) = free
+                .into_iter()
+                .partition(|a| matches!(a, Atom::Ind(c) if !outer(c).is_empty()));
             factors.extend(free.iter().map(|a| atom_text(a, sort)));
             factors.push(summed);
-            parts.push(match factors.len() {
+            let product = match factors.len() {
                 1 => factors.pop().expect("one"),
                 _ => format!("(* {})", factors.join(" ")),
+            };
+            let conds: Vec<&str> = conds
+                .iter()
+                .map(|a| match a {
+                    Atom::Ind(c) | Atom::Term(c) => c.as_str(),
+                })
+                .collect();
+            let zero = rat_text(Rat::int(0), sort).expect("0");
+            parts.push(match conds.as_slice() {
+                [] => product,
+                [c] => format!("(ite {c} {product} {zero})"),
+                _ => format!("(ite (and {}) {product} {zero})", conds.join(" ")),
             });
         }
         Some(sum_text(parts, sort))
@@ -713,21 +988,55 @@ impl Sums {
             return Some(format!("(ite (<= {lo} {hi}) {count} {zero})"));
         }
         let indicators = atoms.iter().all(|a| matches!(a, Atom::Ind(_)));
-        let template = text.replace(round, PLACE);
-        let k = self.prefix(template, sort);
-        let top = self.at(k, &hi);
-        let bottom = self.at(k, &format!("(- {lo} 1)"));
+        // What the monomial reads apart from the round (a position of an
+        // outer reading "for every position", a parameter) is an argument
+        // of its `P` (SPEC.md §7.46.6): so the same monomial read for
+        // another position or value is the same `P`.
+        let mut args: Vec<String> = Vec::new();
+        let abstracted = abstracted(&parse(&text)?, round, &mut Vec::new(), &mut args);
+        let template = print(&abstracted).replace(round, PLACE);
+        let k = self.prefix(template, sort, args.len());
+        let top = self.at(k, &args, &hi);
+        let bottom = self.at(k, &args, &before(&lo));
         let sum = format!("(ite (<= {lo} {hi}) (- {top} {bottom}) {zero})");
-        // Of 0s and 1s (proved for the integers).
+        // Of 0s and 1s (proved for the integers): between 0 and the
+        // number of rounds; and 0 unless some round's is 1. The second
+        // only where it reads no outer position: its round would be a
+        // function of that position, which matching instantiates again
+        // with itself.
         if indicators && sort == Sort::Int {
-            let rounds = match sort {
-                Sort::Int => rounds,
-                Sort::Real => format!("(to_real {rounds})"),
-            };
-            let fact =
-                format!("(and (<= {zero} {sum}) (<= {sum} (ite (<= {lo} {hi}) {rounds} {zero})))");
+            let fact = for_every(format!(
+                "(and (<= {zero} {sum}) (<= {sum} (ite (<= {lo} {hi}) {rounds} {zero})))"
+            ));
             if !self.facts.contains(&fact) {
                 self.facts.push(fact);
+            }
+            if outer(&format!("{} {lo} {hi}", args.join(" "))).is_empty() {
+                let w = "|sum round|";
+                let conds: Vec<String> = atoms
+                    .iter()
+                    .map(|a| match a {
+                        Atom::Ind(c) => c.replace(round, w),
+                        Atom::Term(_) => unreachable!("only indicators"),
+                    })
+                    .collect();
+                // For every end `u` from `lo - 1` to `hi`: `P(u) = P(lo -
+                // 1)`, or some round from `lo` to `u` is 1.
+                let u = "|sum end|";
+                let p = match args.is_empty() {
+                    true => self.prefixes[k].name.clone(),
+                    false => format!("{} {}", self.prefixes[k].name, args.join(" ")),
+                };
+                let below = before(&lo);
+                let fact = format!(
+                    "(forall (({u} Int)) (! (=> (and (<= {below} {u}) (<= {u} {hi})) (or (= ({p} \
+                     {u}) ({p} {below})) (exists (({w} Int)) (and (<= {lo} {w}) (<= {w} \
+                     {u}) {})))) :pattern (({p} {u}))))",
+                    conds.join(" ")
+                );
+                if !self.facts.contains(&fact) {
+                    self.facts.push(fact);
+                }
             }
         }
         Some(sum)
@@ -853,8 +1162,9 @@ mod tests {
     /// Proves `left = right` with the sums' facts.
     fn proved(sums: &Sums, decls: &str, left: &str, right: &str) -> bool {
         let mut script = decls.to_string();
-        sums.script(&mut script);
-        script.push_str(&format!("(assert (not (= {left} {right})))\n"));
+        let goal = format!("(assert (not (= {left} {right})))\n");
+        sums.script(&goal, &mut script);
+        script.push_str(&goal);
         matches!(crate::solve_sums(&script, sums), crate::Answer::Proved(..))
     }
 
@@ -900,6 +1210,98 @@ mod tests {
             &after,
             &format!("(- {before} (|f| n))")
         ));
+    }
+
+    #[test]
+    fn a_count_of_one_value_is_one_function_whatever_it_is_read_for() {
+        let mut sums = Sums::default();
+        let r = "|each 1|";
+        let of_x = sums
+            .sum("1", "n", r, "(ite (= (|f| |each 1|) x) 1 0)", Sort::Int)
+            .unwrap();
+        let of_q = sums
+            .sum(
+                "1",
+                "n",
+                r,
+                "(ite (= (|f| |each 1|) (|f| q)) 1 0)",
+                Sort::Int,
+            )
+            .unwrap();
+        assert_eq!(sums.prefixes.len(), 1, "{:?}", sums.prefixes);
+        let decls = format!("{DECLS}(assert (= x (|f| q)))\n");
+        assert!(proved(&sums, &decls, &of_x, &of_q));
+        assert!(!proved(&sums, DECLS, &of_x, &of_q));
+    }
+
+    #[test]
+    fn a_count_read_for_every_position_is_stated_for_every_position() {
+        let mut sums = Sums::default();
+        // `|each 2|` is bound outside: the position of an outer `all`.
+        let count = sums
+            .sum(
+                "1",
+                "n",
+                "|each 1|",
+                "(ite (= (|f| |each 1|) (|f| |each 2|)) 1 0)",
+                Sort::Int,
+            )
+            .unwrap();
+        assert!(count.contains("|each 2|"), "{count}");
+        assert!(
+            sums.facts.iter().all(|f| !f.contains("|each 2|")),
+            "{:?}",
+            sums.facts
+        );
+        assert!(
+            sums.facts
+                .iter()
+                .any(|f| f.starts_with("(forall ((|sum all 1| Int))"))
+        );
+        // Read again for another position: the same function.
+        sums.sum(
+            "1",
+            "n",
+            "|each 3|",
+            "(ite (= (|f| |each 3|) (|f| |each 4|)) 1 0)",
+            Sort::Int,
+        )
+        .unwrap();
+        assert_eq!(sums.prefixes.len(), 1);
+    }
+
+    #[test]
+    fn a_count_is_0_when_nothing_counts() {
+        let mut sums = Sums::default();
+        let count = sums
+            .sum(
+                "1",
+                "n",
+                "|each 1|",
+                "(ite (= (|f| |each 1|) x) 1 0)",
+                Sort::Int,
+            )
+            .unwrap();
+        let none = "(assert (forall ((i Int)) (=> (and (<= 1 i) (<= i n)) (not (= (|f| i) x)))))\n";
+        assert!(proved(&sums, &format!("{DECLS}{none}"), &count, "0"));
+        assert!(!proved(&sums, DECLS, &count, "0"));
+    }
+
+    #[test]
+    fn the_last_round_of_an_append_is_read_on_its_own() {
+        let mut sums = Sums::default();
+        let r = "|each 1|";
+        let after = sums
+            .sum(
+                "1",
+                "(+ n 1)",
+                r,
+                "(ite (= |each 1| (+ n 1)) x (|f| |each 1|))",
+                Sort::Int,
+            )
+            .unwrap();
+        // The rounds before the last are the sum up to `n` itself.
+        assert!(after.contains("(|sum 1| n)"), "{after}");
     }
 
     #[test]

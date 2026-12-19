@@ -1,0 +1,3 @@
+action Tags.add(tag: String) {
+    tags := tags |> append(tag)
+}

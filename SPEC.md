@@ -6010,8 +6010,8 @@ the loop each such `var` is what it was plus the sum, over the numbers
 from `first` to `last`, of what one round adds; when `first > last` that
 sum is 0. It is general and knows no function by its name; it reads `Int`
 and `Decimal` `var`s. Where a round needs a value about which nothing is
-known, or it is inside another reading "for every position" (§7.43.5),
-the loop is read as in §7.19.7.
+known, the loop is read as in §7.19.7. Inside another reading "for every
+position" (§7.43.5) it is read the same way, for each position (§7.46.6).
 
 7.46.2 **What the proofs know of a sum.** A sum is worked out over what
 one round adds, as a term in the round's number, by the facts of
@@ -6054,9 +6054,10 @@ after a `drop`, since every box keeps `positive: weight > 0`.
 7.46.4 **Examples.** An obligation about a sum that can be false is
 `E0310`, with an example, only when the example's sums are those of a
 real list: the proofs ask once more, for an example in which every number
-a sum is taken to is between -16 and 16 and every step of every sum
-between them is stated, so that the sums in it are the real ones. When
-there is none, the obligation is `E0311`. A list in an example is shown
+a sum is taken to is between -4 and 4 (then, when there is none, between
+-16 and 16) and every function `P` is the sum of its steps from there
+(§7.46.2), so that the sums in it are the real ones. When there is none,
+the obligation is `E0311`. A list in an example is shown
 by its count (§7.43.8).
 
 ```
@@ -6069,10 +6070,102 @@ E8, 2026-12-14; the worked example of docs/VERIFICATION.md §3.3 is
 proved with no hint.) The
 list functions with a lambda in an action's `requires` (`E0249` there);
 sums of `var`s of other types (`Money` with its own `+`); sums inside
-another reading "for every position"; a sum that is not at least 0
-because its terms are (only counts are bounded). The hints of
+`countBy` over a list nobody knows (§7.46.6); a sum that is not at least
+0 because its terms are (only counts are bounded). The hints of
 docs/VERIFICATION.md §4 (`fact`, `lemma`, `using`) are not built: no case
 needs one yet.
+
+7.46.6 **Counts inside rules "for every item" (2026-12-19).** Niklas,
+2026-12-19, on "each key once" for lists nobody knows when the program is
+built: "yes i want that too ... it is important that it is fast!". Nothing
+new is written. A count (or a sum) inside `all`, `any` or another reading
+"for every position" of §7.43.5 is read exactly, as §7.46.1 reads it
+anywhere else: it is a sum that depends on the outer position too. So a
+rule that says every item comes once is proved for a list a function is
+given, a list a function builds, and an aggregate's list through its
+actions:
+
+```entia
+aggregate Tags {
+    identity code: String
+    tags: List<String>
+
+    invariants {
+        once: tags |> all(lambda tag => tags |> count(lambda other => other = tag) = 1)
+    }
+}
+
+action Tags.add(tag: String) {
+    requires {
+        fresh: not (tags |> contains(tag))
+    }
+
+    tags := tags |> append(tag)
+}
+```
+
+`Tags.add` is proved: an old tag is counted once as before (the new one
+is another), and the new tag once (no old one is it). Without `fresh`:
+
+```
+error[E0310] the invariant `once` of `Tags` does not hold after `Tags.add` when count(tags) = 1, tag = "text 0"; this run gets there: `let tags := Tags.create("text 0")`, `tags.add("text 0")`, `tags.add("text 0")`
+```
+
+A function that keeps each item once, written in Entia, promises it with
+an invariant of its loop:
+
+```entia
+function distinct(items: List<String>): List<String> {
+    ensures {
+        once: result |> all(lambda x => result |> count(lambda y => y = x) = 1)
+    }
+
+    var kept: List<String> := []
+    for each position in 1 to count(items) {
+        invariants {
+            once: kept |> all(lambda x => kept |> count(lambda y => y = x) = 1)
+        }
+
+        let item := items |> at(position)
+        if not (kept |> contains(item)) {
+            kept := kept |> append(item)
+        }
+    }
+    return kept
+}
+```
+
+How the proofs read it (`crates/entia_prove/src/sums.rs`), each fact
+proved in `proofs/Entia/Core/Sums.lean`:
+
+- The function `P` of a sum (§7.46.2) takes the outer positions its term
+  reads before its own number, `P(x, t)`, and its steps are stated for
+  every `x`: such a `P` exists, one prefix sum for each `x`
+  (`prefix_step_every`). The same term read for another position is the
+  same `P`.
+- A term that reads whether the round is the last one (the item an
+  `append` put at the end) is the sum of the rounds before it plus the
+  last round on its own (`sumRange_last`): so the count after an `append`
+  is the count before it plus the new item.
+- A range whose end is one of two (a list an `if` may have appended to)
+  is a sum of its own for each, with the term as that `if` decides it.
+- A count that reads no outer position is, up to any number of its
+  range, what it was before the range unless some round up to there
+  counts (`steps_stay`): so a count of items equal to one that no item is
+  is 0.
+
+Rules read this way are proved in about a tenth of a second (release
+build): the `Tags` program above 0.1 s, `distinct` 0.12 s, the same as
+or quicker than the `E0311` they gave before. With `--certify` Lean
+re-checks them (§7.48.1), from the assertions the solver needed: 1 s and
+4 s.
+
+Not yet: `countBy` (§7.41.5) over a list nobody knows: it builds a new
+list in a loop inside a loop, and its counts are not promised (`E0311`,
+case `standard/count-by-unknown-list`); the rule written with `count` as
+above is the one that is proved. A count that reads an outer position is
+not known to be 0 when nothing counts (only the sum of its steps is
+known), and no count is known to be at least 1 when an item counts.
 
 7.47 **Is the example reachable? (V4, 2026-12-13).** Niklas, 2026-12-13:
 "do v4". The proof of a change action (§7.44.3) is about one action: it
@@ -6273,7 +6366,12 @@ of the formula's constants and functions, its assertions together give
 helped by facts that it proves itself in the same file: each closed
 `exists` of the formula is given a name, each product of two terms its
 signs, and an `exists` over a few whole numbers written in the formula
-its cases. When the formula multiplies two unknowns (it is not linear),
+its cases. A last try starts the proof from only the assertions the
+solver needed (an unsat core of the formula, made small; the theorem
+still states them all, so this chooses where the proof starts and is not
+trusted), with Lean's matching of `forall`s a few steps deeper; a formula
+with a count read for every position of an outer reading (§7.46.6) is
+tried that way first. When the formula multiplies two unknowns (it is not linear),
 Lean is also given, for every two of its comparisons outside any
 `forall` or `exists` (each read as it is and as its negation), that the
 product of how far each holds is at least 0 (above 0 when both are

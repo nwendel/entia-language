@@ -425,6 +425,7 @@ enum ListDef {
 struct Mark {
     consts: usize,
     sums: usize,
+    points: usize,
     shown: usize,
     extra: usize,
     approximate: bool,
@@ -545,6 +546,7 @@ impl<'p> Unit<'p> {
         Mark {
             consts: self.consts.len(),
             sums: self.sums.facts.len(),
+            points: self.sums.points.len(),
             shown: self.shown.len(),
             extra: self.extra.len(),
             approximate: self.approximate,
@@ -565,6 +567,7 @@ impl<'p> Unit<'p> {
             self.shown.truncate(mark.shown);
             self.extra.truncate(mark.extra);
             self.sums.facts.truncate(mark.sums);
+            self.sums.points.truncate(mark.points);
             self.approximate = mark.approximate;
         }
         kept
@@ -1834,9 +1837,10 @@ impl<'p> Unit<'p> {
         body: &[FnStmt],
         slots: &[usize],
     ) -> Option<Vec<(usize, Sym)>> {
-        // Inside another reading "for every position" a sum would depend
-        // on that position too.
-        if self.bound > 0 || self.position.is_some() {
+        // Inside another reading "for every position" a sum depends on
+        // that position too: its functions `P` take it (SPEC.md §7.46.6).
+        // Where the parts of an item are being made, it is not read.
+        if self.position.is_some() {
             return None;
         }
         let mut markers = Vec::new();
@@ -2890,7 +2894,6 @@ impl<'p> Unit<'p> {
         for (name, sort) in &self.funs {
             let _ = writeln!(out, "(declare-fun {name} (Int) {sort})");
         }
-        self.sums.script(&mut out);
         if self.uses_length {
             let _ = writeln!(out, "(declare-fun |length| (Int) Int)");
             let _ = writeln!(out, "{LENGTH_AT_LEAST_0}");
@@ -2936,10 +2939,15 @@ impl<'p> Unit<'p> {
                 }
             }
         }
+        // After every declaration: a sum's monomial may read `length`,
+        // `trim` or `toInt` (and `Sums::small` defines its `P` here).
+        let mut rest = String::new();
         for fact in assumed.iter().chain(&self.extra).chain(&obligation.path) {
-            let _ = writeln!(out, "(assert {fact})");
+            let _ = writeln!(rest, "(assert {fact})");
         }
-        let _ = writeln!(out, "(assert (not {}))", obligation.term);
+        let _ = writeln!(rest, "(assert (not {}))", obligation.term);
+        self.sums.script(&rest, &mut out);
+        out.push_str(&rest);
         out
     }
 }
@@ -3215,7 +3223,7 @@ fn grounded(script: &str) -> Option<String> {
 }
 
 fn solve_script(script: &str, sums: &sums::Sums) -> Answer {
-    let mut full = script.to_string();
+    let full = script.to_string();
     let solver = z3::Solver::new();
     let params = limits();
     if solver.set_params(&params).is_err() || solver.load_smtlib2(full.clone()).is_err() {
@@ -3235,18 +3243,20 @@ fn solve_script(script: &str, sums: &sums::Sums) -> Answer {
         }
         z3::SatResult::Sat => {}
     }
-    full.push_str(&sums.small());
-    let solver = z3::Solver::new();
-    if solver.set_params(&params).is_err() || solver.load_smtlib2(full).is_err() {
-        return Answer::Unknown;
+    for limit in sums::SMALL {
+        let small = sums.small(&full, limit);
+        let solver = z3::Solver::new();
+        if solver.set_params(&params).is_err() || solver.load_smtlib2(small).is_err() {
+            return Answer::Unknown;
+        }
+        if let z3::SatResult::Sat = solver.check() {
+            return match solver.get_model() {
+                Some(model) => Answer::Broken(model.to_string()),
+                None => Answer::Unknown,
+            };
+        }
     }
-    match solver.check() {
-        z3::SatResult::Sat => match solver.get_model() {
-            Some(model) => Answer::Broken(model.to_string()),
-            None => Answer::Unknown,
-        },
-        z3::SatResult::Unsat | z3::SatResult::Unknown => Answer::Unknown,
-    }
+    Answer::Unknown
 }
 
 /// Z3's count of the steps it has taken (its `rlimit count`).

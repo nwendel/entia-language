@@ -1,0 +1,12 @@
+{
+  "milestone": "Y2b",
+  "spec": [
+    "7.46.4",
+    "7.46.6"
+  ],
+  "description": "The program of `counts-for-every-item-proved` without the `requires` that the new tag is new: `E0310`, with an example whose counts are those of a real list and the run that gets there (the same tag added twice).",
+  "verdict": "rejected",
+  "diagnostics": [
+    { "code": "E0310", "file": "Tags.add.action.entia", "line": 1, "column": 13 }
+  ]
+}
