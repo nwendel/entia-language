@@ -1,0 +1,7 @@
+import sub {
+    constant Check.one
+}
+
+import types {
+    value Check
+}

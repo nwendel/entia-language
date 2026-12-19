@@ -1,0 +1,4 @@
+value Check {
+    limit: Int
+    keep: function(Int): Bool
+}

@@ -1,0 +1,8 @@
+import standard {
+    value Bool
+    value Int
+}
+
+import types {
+    function yes(Int)
+}

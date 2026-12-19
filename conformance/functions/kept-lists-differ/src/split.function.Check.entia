@@ -1,0 +1,7 @@
+function split(check: Check): Bool {
+    ensures {
+        same: result = true
+    }
+
+    return both(check, [1, 2], [3]) = both(check, [1], [2, 3])
+}

@@ -1,0 +1,3 @@
+value C {
+    get: function(Int): Option<Option<Int>>
+}

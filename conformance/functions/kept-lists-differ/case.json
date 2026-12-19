@@ -1,0 +1,12 @@
+{
+  "milestone": "L7",
+  "spec": [
+    "7.50.6"
+  ],
+  "description": "An unknown kept function may give other results for other lists: two list parameters, and known lists split differently ([1, 2] and [3] against [1] and [2, 3]), are not taken as the same.",
+  "verdict": "rejected",
+  "diagnostics": [
+    { "code": "E0311", "file": "sameFor.function.Check.List.List.entia", "line": 3, "column": 9 },
+    { "code": "E0311", "file": "split.function.Check.entia", "line": 3, "column": 9 }
+  ]
+}

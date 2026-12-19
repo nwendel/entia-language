@@ -1,0 +1,3 @@
+function main(): Int {
+    return count(pick([Check.atMost, Check.atMost], 2)) + count(pick([Check.atMost], 4))
+}

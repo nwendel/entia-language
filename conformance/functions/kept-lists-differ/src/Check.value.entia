@@ -1,0 +1,3 @@
+value Check {
+    keep: function(List<Int>): Bool
+}

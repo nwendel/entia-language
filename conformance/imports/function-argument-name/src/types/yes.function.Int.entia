@@ -1,0 +1,3 @@
+function yes(n: Int): Bool {
+    return true
+}

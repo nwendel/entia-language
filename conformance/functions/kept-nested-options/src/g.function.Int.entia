@@ -1,0 +1,4 @@
+function g(n: Int): Option<Option<Int>> {
+    let x: Option<Int> := none
+    return x
+}

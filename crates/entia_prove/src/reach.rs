@@ -687,6 +687,9 @@ fn run_script<'p>(
                 None => "true".to_string(),
             };
             let outer = unit.approximate;
+            // A call of an unknown kept function (SPEC.md §7.50.6) is not read
+            // exactly either.
+            let outer_kept = std::mem::replace(&mut unit.kept_called, false);
             unit.approximate = false;
             unit.guards.push(chosen.clone());
             let prefix = format!("#{}.{j} ", k + 1);
@@ -713,8 +716,9 @@ fn run_script<'p>(
                 real &= !unmade;
             }
             unit.guards.pop();
-            real &= !unit.approximate;
+            real &= !unit.approximate && !unit.kept_called;
             unit.approximate = outer;
+            unit.kept_called |= outer_kept;
             assumed.push(format!("(=> {chosen} (and true {}))", facts.join(" ")));
             // A call that is not read exactly is not picked: the runs
             // looked at are then only some of them.
@@ -781,6 +785,9 @@ fn run_script<'p>(
         unit.probe(&Sym::Int(state.tags[d].clone()), &shown, &mut assumed);
     }
     let outer = unit.approximate;
+    // A call of an unknown kept function (SPEC.md §7.50.6) is not read
+    // exactly either.
+    let outer_kept = std::mem::replace(&mut unit.kept_called, false);
     unit.approximate = false;
     let read = unit.read_step(
         aggregate,
@@ -833,8 +840,9 @@ fn run_script<'p>(
             (term, name)
         }
     };
-    real &= !unit.approximate && !term.contains("#unknown");
+    real &= !unit.approximate && !unit.kept_called && !term.contains("#unknown");
     unit.approximate = outer;
+    unit.kept_called |= outer_kept;
     places.push(Place {
         pick: None,
         steps: vec![target],

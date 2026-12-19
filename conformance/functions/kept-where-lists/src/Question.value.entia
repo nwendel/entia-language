@@ -1,0 +1,4 @@
+value Question {
+    id: Int
+    askedWhen: function(List<Int>): Bool
+}

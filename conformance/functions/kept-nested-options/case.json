@@ -1,0 +1,11 @@
+{
+  "milestone": "L7",
+  "spec": [
+    "7.50.6"
+  ],
+  "description": "Each part of the result of an unknown kept function is known on its own: an option inside an option is not taken as set because the outer one is (the kept `g` gives some(none)).",
+  "verdict": "rejected",
+  "diagnostics": [
+    { "code": "E0311", "file": "f.function.C.Int.entia", "line": 3, "column": 9 }
+  ]
+}

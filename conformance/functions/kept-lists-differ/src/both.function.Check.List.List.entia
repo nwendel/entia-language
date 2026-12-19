@@ -1,0 +1,3 @@
+function both(check: Check, a: List<Int>, b: List<Int>): Bool {
+    return check.keep(a) and check.keep(b)
+}

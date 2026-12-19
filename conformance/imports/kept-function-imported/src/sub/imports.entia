@@ -1,0 +1,4 @@
+import types {
+    value Check
+    function yes(Int)
+}

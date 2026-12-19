@@ -1,0 +1,3 @@
+function main(): Bool {
+    return apply(yes, 3)
+}

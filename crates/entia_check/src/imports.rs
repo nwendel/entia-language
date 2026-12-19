@@ -534,6 +534,18 @@ fn references(source: &Source<'_>, declared: &Declared, choices: &Choices) -> Ve
                     out.push(Reference { span, target });
                 }
             }
+            // A function given by its name (SPEC.md §7.39.3, §7.50.2):
+            // only where the checker picked one, since a name is mostly a
+            // parameter or a let.
+            SyntaxKind::NameExpr => {
+                let Some(token) = first_token(&node, SyntaxKind::LowerName) else {
+                    continue;
+                };
+                let span = span_of(&index, &token);
+                if let Some(Some(target)) = declared.picked(choices, path, span, token.text()) {
+                    out.push(Reference { span, target });
+                }
+            }
             SyntaxKind::BinaryExpr => {
                 if let Some(token) = operator_token(&node) {
                     operator(&token, 2, &mut out);
