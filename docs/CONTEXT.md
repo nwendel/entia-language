@@ -3985,7 +3985,7 @@ let languages: List<Language> := constantsOf()
 - Which constants: those that **belong to** the type and **are** of it
   (`Language.english`, not `Language.all: List<Language>` nor a `String`
   constant on `Language`), from the whole program and the standard
-  library, without import entries (being declared is enough: this is the
+  library and any other library, without import entries (being declared is enough: this is the
   "catalogue by convention" Niklas asked for on 2026-12-14). Order: by name.
 - The type comes from the place, as `FileDb.all()` does; nowhere else is a
   type parameter allowed in the result only (E0258 stays for programs).

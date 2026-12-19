@@ -5300,10 +5300,12 @@ constant Language.all: List<Language> := constantsOf()
 `Language.all` is `[Language.english, Language.swedish]`; a constant of
 `Language` of another type (`Language.all` itself, a `constant
 Language.fallback := "en"`) is not in it. The constants are taken from the
-whole program and the standard library (`constantsOf()` for `Int` has
-`Int.zero`), whichever folder declares them and with no import entry for
-them (§7.42.4): a constant is in the list by being declared. They are in
-the order of their names (`Language.english` before `Language.swedish`).
+whole program and every library it has, the standard library included
+(`constantsOf()` for `Int` has `Int.zero`), whichever folder declares them
+and with no import entry for them (§7.42.4): a constant is in the list by
+being declared. They are in the order of their names (`Language.english`
+before `Language.swedish`). A type with no constants gives the empty list
+(`List<String>`: `[]`).
 
 - **The type comes from the place** the list goes, as the type of
   `FileDb.all()` does (§7.26): a typed `let` or `var`, a constant with
@@ -5313,7 +5315,8 @@ the order of their names (`Language.english` before `Language.swedish`).
   (`let languages := constantsOf()`, an argument of a generic function),
   it is `E0249 type-not-known` at the name, saying to write the type. A
   place that is no `List` is `E0226`, and so is a `List` of a type that
-  has no constants (`List<List<Int>>`, §7.42.1). An argument is `E0230`.
+  takes types, which never has constants (`List<List<Int>>`,
+  `List<Option<Int>>`, §7.42.1). An argument is `E0230`.
   In a generic function, a `List<Item>` of its type parameter is `E0900`,
   construct `constants of a type parameter`: which constants a use gives
   is not known in the check for every type (§7.22.3).

@@ -1,13 +1,83 @@
 {
   "milestone": "N7",
-  "spec": ["7.42.9"],
-  "description": "`constantsOf()` gives every constant of the type its place asks for whose own type is that type, in the order of their names, from the whole program and the standard library, without imports: `Language.english` and `Language.swedish`, not `Language.fallback` (a `String`) nor `Language.all` (a `List<Language>`); for `Int`, the program's `Int.dozen` and the standard library's `Int.zero`.",
+  "spec": [
+    "7.42.9"
+  ],
+  "description": "`constantsOf()` gives every constant of the type its place asks for whose own type is that type, in the order of their names, from the whole program and the standard library, without imports: `Language.english` and `Language.swedish`, not `Language.fallback` (a `String`) nor `Language.all` (a `List<Language>`); for `Int`, the program's `Int.dozen` and the standard library's `Int.zero`. A field is a place too, and a type with no constants (`String`) gives `[]`.",
   "verdict": "accepted",
   "diagnostics": [],
   "run": [
-    { "command": "main", "trace": false, "output": { "function": "main", "result": "ok", "value": 2 } },
-    { "command": "names", "trace": false, "output": { "function": "names", "result": "ok", "value": ["English", "Svenska"] } },
-    { "command": "numbers", "trace": false, "output": { "function": "numbers", "result": "ok", "value": [12, 0] } },
-    { "command": "Language.all", "trace": false, "output": { "function": "Language.all", "result": "ok", "value": [{ "code": "en", "name": "English" }, { "code": "sv", "name": "Svenska" }] } }
+    {
+      "command": "main",
+      "trace": false,
+      "output": {
+        "function": "main",
+        "result": "ok",
+        "value": 2
+      }
+    },
+    {
+      "command": "names",
+      "trace": false,
+      "output": {
+        "function": "names",
+        "result": "ok",
+        "value": [
+          "English",
+          "Svenska"
+        ]
+      }
+    },
+    {
+      "command": "numbers",
+      "trace": false,
+      "output": {
+        "function": "numbers",
+        "result": "ok",
+        "value": [
+          12,
+          0
+        ]
+      }
+    },
+    {
+      "command": "Language.all",
+      "trace": false,
+      "output": {
+        "function": "Language.all",
+        "result": "ok",
+        "value": [
+          {
+            "code": "en",
+            "name": "English"
+          },
+          {
+            "code": "sv",
+            "name": "Svenska"
+          }
+        ]
+      }
+    },
+    {
+      "command": "menu",
+      "trace": false,
+      "output": {
+        "function": "menu",
+        "result": "ok",
+        "value": {
+          "languages": [
+            {
+              "code": "en",
+              "name": "English"
+            },
+            {
+              "code": "sv",
+              "name": "Svenska"
+            }
+          ],
+          "titles": []
+        }
+      }
+    }
   ]
 }
