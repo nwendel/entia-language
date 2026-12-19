@@ -6569,6 +6569,9 @@ errors.
   ```
   (An item never shares a line with the end of the item before it, so
   adding, removing or moving an item only touches its own lines.)
+  A `[ ]` list that holds a comment between its items is written one
+  item per line in the same way, so that the comment stays where it is
+  (§8.3; a comment after an item's `,` stays at the end of its line).
 - A chain (§7.38) of at most 100 characters stays on its line. In a wider
   line that has `|>` outside brackets, every such `|>` starts a line of
   its own, one level deeper than the line the chain starts on; each of

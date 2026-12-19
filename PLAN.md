@@ -481,7 +481,8 @@ yet; one milestone each:
       not parse again; now written open as in a function, and a list
       after a marker word keeps its space (`if [`). Comments between the
       lines of an open literal or list (a constant, a member) stay where
-      they are instead of moving above the construct. `if (xs |> at(p))
+      they are instead of moving above the construct; a `[ ]` list that
+      holds a comment is written one item per line for this. `if (xs |> at(p))
       = 3 {` keeps its space (already right; now tested). Regression
       tests in `format.rs`.
 - [x] X14 Imports name one declaration (2026-12-09; SPEC §1.5, CONTEXT

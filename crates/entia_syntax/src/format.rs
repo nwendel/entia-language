@@ -49,7 +49,7 @@ pub fn format(root: &SyntaxNode) -> String {
                     // A constant is one line, its `Name { }` and `with { }`
                     // written open as in a function (SPEC.md §7.42.1).
                     let tokens = significant_with_comments(&node);
-                    for (depth, line) in literal_lines(&tokens, 0) {
+                    for (depth, line) in literal_lines(&tokens, 0, 0) {
                         out.line(depth, line);
                     }
                 } else if node
@@ -1226,7 +1226,7 @@ fn member(out: &mut Writer, item: Item, indent: usize) {
         while ends_with_comma(&tokens) {
             tokens.pop();
         }
-        let mut lines = literal_lines(&tokens, indent);
+        let mut lines = literal_lines(&tokens, indent, 0);
         if let (Some(comment), Some((_, last))) = (item.trailing, lines.last_mut()) {
             last.push(' ');
             last.push_str(&comment);
@@ -1246,7 +1246,8 @@ fn member(out: &mut Writer, item: Item, indent: usize) {
 /// depth of the line after it, or at the end of the line before it when it
 /// followed code on its line; any other comment moves before the first line
 /// (SPEC.md §8.3).
-fn literal_lines(tokens: &[Tok], indent: usize) -> Vec<(usize, String)> {
+/// `lead` is the width of text the caller writes before the first line.
+fn literal_lines(tokens: &[Tok], indent: usize, lead: usize) -> Vec<(usize, String)> {
     use SyntaxKind::{
         Comma, Comment, LeftBrace, LeftBracket, LeftParen, RightBrace, RightBracket, RightParen,
     };
@@ -1261,8 +1262,9 @@ fn literal_lines(tokens: &[Tok], indent: usize) -> Vec<(usize, String)> {
     let mut depth = 0;
     let level = |open: &[(SyntaxKind, bool)]| open.iter().filter(|(_, o)| *o).count();
     let piece = |lines: &mut Vec<(usize, String)>, depth: usize, tokens: &[Tok]| {
+        let lead = if lines.is_empty() { lead } else { 0 };
         lines.extend(
-            wrap(tokens, indent + depth, 0)
+            wrap(tokens, indent + depth, lead)
                 .into_iter()
                 .map(|(inner, text)| (depth + inner, text)),
         );
@@ -1350,7 +1352,7 @@ fn literal_lines(tokens: &[Tok], indent: usize) -> Vec<(usize, String)> {
 /// written open as in a member (SPEC.md §8.2).
 fn line_lines(tokens: &[Tok], indent: usize, lead: usize, suffix: &str) -> Vec<(usize, String)> {
     let mut lines = if tokens.iter().any(|t| t.kind == SyntaxKind::LeftBrace) {
-        literal_lines(tokens, indent)
+        literal_lines(tokens, indent, lead)
     } else {
         wrap(tokens, indent, lead)
     };
@@ -1360,11 +1362,13 @@ fn line_lines(tokens: &[Tok], indent: usize, lead: usize, suffix: &str) -> Vec<(
     lines
 }
 
-/// Whether the bracket that opens `tokens` holds a `{` before it closes.
+/// Whether the bracket that opens `tokens` holds a `{`, or a comment, before
+/// it closes: such a list is written one item per line, so that the comment
+/// stays where it is (SPEC.md §8.2, §8.3).
 fn holds_brace(tokens: &[Tok]) -> bool {
     let mut depth = 0usize;
     for token in tokens {
-        if token.kind == SyntaxKind::LeftBrace {
+        if matches!(token.kind, SyntaxKind::LeftBrace | SyntaxKind::Comment) {
             return true;
         }
         if opens(token) {
@@ -2184,5 +2188,35 @@ action Account.move(city: String) {
             fmt(value),
             "value V {\n    m: Money\n\n    invariants {\n        notOne: m <> Money {\n            amount := 1\n        }\n    }\n}\n"
         );
+    }
+
+    /// Regression (review of PR 25): a comment between the items of a list
+    /// of plain values moved above the whole constant; the list is now
+    /// written one item per line so the comment stays.
+    #[test]
+    fn comment_in_plain_list_stays() {
+        let input = "constant Numbers.small := Numbers {\n    small := [\n        1, // one\n        // two\n        2\n    ]\n}\n";
+        assert_eq!(fmt(input), input);
+        // Without comments the list is still laid out by width.
+        assert_eq!(
+            fmt(
+                "constant Numbers.small := Numbers {\n    small := [\n        1,\n        2\n    ]\n}\n"
+            ),
+            "constant Numbers.small := Numbers {\n    small := [1, 2]\n}\n"
+        );
+    }
+
+    /// Regression (review of PR 25): the `} else ` before an `else if`
+    /// header holding a literal was not counted in its width.
+    #[test]
+    fn else_if_header_with_literal_counts_prefix() {
+        let input = "function f(x: Money): Bool {\n    if x = Money { amount := 1 } {\n        return true\n    } else if someLongFunctionName(argumentNumberOne, argumentNumberTwo, argumentThree, ab) = Money { amount := 1 } {\n        return false\n    }\n    return false\n}\n";
+        let out = fmt(input);
+        assert!(out.lines().all(|l| l.chars().count() <= WIDTH), "{out}");
+        assert!(
+            out.contains("    } else if someLongFunctionName(\n"),
+            "{out}"
+        );
+        assert_eq!(fmt(&out), out);
     }
 }
