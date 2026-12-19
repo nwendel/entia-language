@@ -1,0 +1,13 @@
+{
+  "milestone": "Y2a",
+  "spec": [
+    "7.42.6.1",
+    "7.43.5",
+    "7.49"
+  ],
+  "description": "The same counting function on a constant with a key twice: a count is 2, `E0310` at the call.",
+  "verdict": "rejected",
+  "diagnostics": [
+    { "code": "E0310", "file": "main.function.entia", "line": 2, "column": 12 }
+  ]
+}

@@ -1,0 +1,7 @@
+function positive(numbers: List<Int>): List<Int> {
+    ensures {
+        allPositive: result |> all(lambda n => n > 1)
+    }
+
+    return numbers |> where(lambda n => n > 0)
+}

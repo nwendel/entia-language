@@ -1,0 +1,12 @@
+{
+  "milestone": "Y2a",
+  "spec": [
+    "7.43.5",
+    "7.43.6"
+  ],
+  "description": "Keeping the numbers above 0 does not make them above 1: the promise is not proved.",
+  "verdict": "rejected",
+  "diagnostics": [
+    { "code": "E0311", "file": "positive.function.List.entia", "line": 3, "column": 9 }
+  ]
+}

@@ -1,0 +1,3 @@
+value Translation {
+    texts: List<Entry>
+}

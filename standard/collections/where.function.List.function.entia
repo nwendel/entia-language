@@ -2,12 +2,14 @@
 function where<Item: Type>(items: List<Item>, keep: function(Item): Bool): List<Item> {
     ensures {
         notLonger: count(result) <= count(items)
+        allKept: result |> all(keep)
     }
 
     var kept: List<Item> := []
     for each position in 1 to count(items) {
         invariants {
             notLonger: count(kept) <= position
+            allKept: kept |> all(keep)
         }
 
         let item := items |> at(position)

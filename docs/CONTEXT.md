@@ -4001,3 +4001,35 @@ let languages: List<Language> := constantsOf()
   constant's call of itself.
 - Flagged compiler magic (the compiler fills in the list per type),
   provisional, for the intrinsic review.
+
+### What lists built in functions hold (2026-12-19, Y2a)
+
+Step 2 of the three toward `countBy` (Niklas, 2026-12-15, "Yes, three
+steps"; go 2026-12-19). The prover got smarter; nothing is new in the
+language. Claude's picks (mechanics):
+
+- **Lists built round by round get names.** Where a loop is read round by
+  round (N4, a call on a constant), the list a round leaves gets a name of
+  its own each round, as an `Int` already did: its count is named (a
+  literal when literals decide it), and each item is named the first time it
+  is read at a position. A condition that literals decide picks one side.
+  Before, a list that might have been appended to doubled each round: a
+  plain-Entia `distinct` on 12 keys took 26 s, 14 ran out of memory; now 150
+  keys take under a second, and a counting function that rebuilds a
+  `List<Counted<Key>>` each round (the shape `countBy` will have) is proved
+  on 150 keys in about a second. Known lists are shared, not copied, in
+  every round, which makes long round-by-round reads about 3 times faster;
+  with that the round budget went from 20,000 to 100,000 per proof (a rule
+  counting inside `all` over 316 keys, where a function makes a value from
+  a constant's list).
+- **Unknown input.** The proofs already knew each item of a list built with
+  `append` (the new item after the old ones), so a loop invariant can say
+  what every item holds; SPEC §7.43.5 said otherwise and is corrected.
+  `where` in `standard` now promises `allKept: result |> all(keep)`.
+- **Left.** A count inside `all` over a list nobody knows (the "each key
+  once" form over input, e.g. what `distinct` or `countBy` promise of their
+  result) is not read exactly: a sum inside a reading "for every position"
+  would depend on that position (SPEC §7.46.1). That is the next prover
+  step if `countBy` is to promise "each key once" for input, not only for
+  constants. Past the round budget, the fallback reading can take long (a
+  minute at 440 keys) before it gives `E0311`, as before.

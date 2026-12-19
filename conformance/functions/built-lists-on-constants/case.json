@@ -1,0 +1,11 @@
+{
+  "milestone": "Y2a",
+  "spec": [
+    "7.42.6.1",
+    "7.43.5"
+  ],
+  "description": "A list a function builds with `append` when an item is not in it yet (a plain-Entia `distinct`) is read round by round on a constant of 40 keys: each round's list gets names of its own, so the rounds do not double, and the rule is proved quickly and re-checked by Lean.",
+  "verdict": "accepted",
+  "certify": true,
+  "diagnostics": []
+}

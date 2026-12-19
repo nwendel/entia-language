@@ -5191,12 +5191,30 @@ a `Translation` constant whose keys differ and is `E0310` for one with a
 key twice, and a rule `positionOf(questions, skip.after) <
 positionOf(questions, skip.to)` holds or is `E0310` for each skip.
 Nothing is new in the language, and no function is known by its name.
-One proof reads at most 20,000 rounds this way (a list of 140 items
-counted inside `all` over it); past that, when the numbers are too far
+One proof reads at most 100,000 rounds this way (a list of 316 items
+counted inside `all` over it; 20,000 before Y2a); past that, when the numbers are too far
 apart for an `Int`, and inside a reading "for every position" (§7.43.5),
 a loop is read as before, which may be `E0311`. A position outside 1 to
 the count of a written-out list reads its last item, however it is
 read (`at` requires a position inside).
+
+*Lists built round by round (Y2a, 2026-12-19).* A loop read this way
+may build a list: `seen := seen |> append(item)` inside `if not (seen
+|> contains(item))` (a plain-Entia `distinct`), or a new list each
+round with one item replaced (counting how often each key comes). After
+each round, the list the round left gets a name of its own, as an
+`Int` does: its count is a named number (a literal, when literals
+decide it), and an item read at a position is named the first time it
+is read there, from what the round made of the list. So the next round
+reads names, not the whole history again; before Y2a a list that might
+have been appended to doubled in size each round (12 keys took 26 s,
+14 ran out of memory). Where literals decide a condition, only the side
+it picks is read. With the same rule as above, `count(texts |>
+select(lambda entry => entry.key) |> distinct()) = count(texts)` on a
+constant of 150 keys is proved in under a second, and is `E0310` when
+a key comes twice. Nothing is new in the language; the names are
+definitions (`name = term`), which Lean re-checks as any other
+(§7.48).
 
 7.42.6.2 **Rules on constants are checked by running them (N6,
 2026-12-19).** Niklas, 2026-12-17, approved making rules on big constants
@@ -5408,8 +5426,12 @@ by its name.
 - *The items of a list.* Of a list of which only the count is known (a
   parameter, an answer of a store), the item at a position is a value of
   its own for each position, the same each time it is read, and valid
-  for the positions from 1 to the count. (A list that `append` gave is
-  as before: its count only.)
+  for the positions from 1 to the count. A list that `append` gave has
+  the appended item after the items of the list before, which keep
+  their positions; so a loop invariant can say what every item of a
+  list the loop builds holds (`kept |> all(keep)` in `where`, §7.43.6).
+  A list a loop assigns is, after the loop and at the start of a round,
+  a list about which only its invariants are known (§7.19.7).
 - *A loop that searches.* A `for each name in first to last` loop whose
   body assigns no `var` declared before the loop does the same in a
   round whatever the rounds before did. It is read as: the loop returns
@@ -5441,6 +5463,21 @@ if lines |> any(lambda line => line.price > 4) {
 promises `sameCount: count(result) = count(items)`, each kept by an
 invariant of its loop; so `lines |> select(lambda line => line.price) |>
 min()` is proved for a list with an item.
+Since Y2a `where` also promises `allKept: result |> all(keep)`, kept by
+the loop invariant `allKept: kept |> all(keep)`: every item it keeps
+passes the test, for a list nobody knows:
+
+```entia
+function positive(numbers: List<Int>): List<Int> {
+    ensures {
+        allPositive: result |> all(lambda n => n > 0)
+    }
+
+    return numbers |> where(lambda n => n > 0)
+}
+```
+
+is proved, and the same promise with `n > 1` is `E0311`.
 
 7.43.7 **Run form, Lean.** `ensures` is not in the run form (§11.3) and
 nothing is evaluated for it. **[Lean: nothing to state; that the proofs

@@ -1,0 +1,11 @@
+{
+  "milestone": "Y2a",
+  "spec": [
+    "7.43.5",
+    "7.43.6"
+  ],
+  "description": "`where` promises that every item it keeps passes the test (`allKept`), proved by an invariant of its loop over the list it builds with `append`; so a function over a list it does not know promises that every number it keeps is above 0.",
+  "verdict": "accepted",
+  "certify": true,
+  "diagnostics": []
+}
