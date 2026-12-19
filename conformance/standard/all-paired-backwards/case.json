@@ -1,0 +1,11 @@
+{
+  "milestone": "L6",
+  "spec": [
+    "7.41.6"
+  ],
+  "description": "A function that pairs two entries whose keys differ with those keys in the other order breaks a rule written with `allPaired`, with an example.",
+  "verdict": "rejected",
+  "diagnostics": [
+    { "code": "E0310", "file": "backwards.function.Entry.Entry.entia", "line": 6, "column": 12 }
+  ]
+}

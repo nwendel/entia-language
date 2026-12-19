@@ -1,0 +1,12 @@
+function backwards(a: Entry, b: Entry): Texts {
+    requires {
+        differ: a.key <> b.key
+    }
+
+    return Texts {
+        definition := Definition {
+            keys := [a.key, b.key]
+        }
+        entries := [b, a]
+    }
+}

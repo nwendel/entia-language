@@ -1,0 +1,5 @@
+function empty(): Bool {
+    let words: List<String> := []
+    let lengths: List<Int> := []
+    return words |> allPaired(lengths, lambda word, size => length(word) = size)
+}

@@ -1,0 +1,8 @@
+value Texts {
+    definition: Definition
+    entries: List<Entry>
+
+    invariants {
+        sameKeys: entries |> allPaired(definition.keys, lambda entry, key => entry.key = key)
+    }
+}

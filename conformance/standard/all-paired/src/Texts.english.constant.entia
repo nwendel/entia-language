@@ -1,0 +1,17 @@
+constant Texts.english := Texts {
+    definition := Definition.colors
+    entries := [
+        Entry {
+            key := "red"
+            text := "Red"
+        },
+        Entry {
+            key := "green"
+            text := "Green"
+        },
+        Entry {
+            key := "blue"
+            text := "Blue"
+        }
+    ]
+}

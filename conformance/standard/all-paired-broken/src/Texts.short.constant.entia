@@ -1,0 +1,13 @@
+constant Texts.short := Texts {
+    definition := Definition.colors
+    entries := [
+        Entry {
+            key := "red"
+            text := "Red"
+        },
+        Entry {
+            key := "green"
+            text := "Green"
+        }
+    ]
+}
