@@ -4118,3 +4118,23 @@ language. Claude's picks (mechanics):
   step if `countBy` is to promise "each key once" for input, not only for
   constants. Past the round budget, the fallback reading can take long (a
   minute at 440 keys) before it gives `E0311`, as before.
+
+### `--certify` keeps work between runs (2026-12-19)
+
+Queued by Niklas ("faster certify is interesting", 2026-12-19): the
+`--certify` CI step had grown from 6-9 to 21 minutes. Measured: most Lean
+time was not start-up (about 0.2 s a process, a few hundred processes) but
+(1) reading the reference's sources again for every program with
+constants (about 8 s each, ~1,900 s of Lean time over the suite) and (2)
+tactic tries that fail before a later one of the list proves the
+obligation (about 1,000 of ~2,100 s of proof time; a failing try runs to
+its budget). Mechanics (mine), nothing in the language changes, SPEC
+§7.48.5: the reference is compiled by `lean` into `.olean` files once and
+kept in a cache folder (`ENTIA_CACHE`, else the platform's cache folder);
+and for each obligation proved by a tactic other than the first, that
+tactic is kept and tried first next time. Lean still proves and checks
+every theorem every run; the order of tries cannot change which are proved
+(each try has its own budget). Not done: one Lean process for all tries
+(start-up is not the cost), proof caching (that is the incremental build
+phase, Niklas 2026-12-17). CI keeps the folder with actions/cache.
+

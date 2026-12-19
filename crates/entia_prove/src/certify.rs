@@ -1145,14 +1145,14 @@ pub const TRIES: [&str; 10] = [
     "{witnesses}all_goals grind +splitImp (splits := 100) (gen := 3)",
 ];
 
-/// One Lean file: the preamble, then a theorem per script, proved by
-/// `tactic` (one of [`TRIES`]). Gives the file and, for each script, the
+/// One Lean file: the preamble, then a theorem per script, each proved by
+/// its tactic (one of [`TRIES`]). Gives the file and, for each script, the
 /// lines its theorems take (`Err`: it cannot be stated, with why).
-pub fn file(scripts: &[&str], tactic: &str) -> (String, Vec<Lines>) {
+pub fn file(scripts: &[(&str, &str)]) -> (String, Vec<Lines>) {
     let mut out = String::from(PREAMBLE);
     let _ = writeln!(out, "set_option maxHeartbeats {HEARTBEATS}\n");
     let mut lines = Vec::new();
-    for (i, script) in scripts.iter().enumerate() {
+    for (i, (script, tactic)) in scripts.iter().enumerate() {
         match theorem(i, script, tactic) {
             Ok(text) => {
                 let start = out.lines().count() + 1;
@@ -1234,8 +1234,43 @@ pub fn axioms(output: &str) -> BTreeMap<String, Vec<String>> {
 
 /// Has Lean prove every script, trying each of [`TRIES`] on what is left;
 /// gives each script's outcome.
+///
+/// A script Lean proved before, on this machine, is first tried with the
+/// tactic that proved it then (kept in the cache folder, see
+/// [`Remembered`]): only the order of the tries changes, each is still
+/// proved and checked by Lean, and one that is not proved that way is
+/// tried with every one of [`TRIES`] as without it. Each try has its own
+/// budget, so the order does not change which scripts are proved; it
+/// only saves the time of tries that fail before the one that does not.
 pub fn recheck(lean: &[String], scripts: &[&str]) -> Result<Vec<Outcome>, String> {
+    recheck_remembering(lean, scripts, Remembered::open().as_ref())
+}
+
+/// [`recheck`], with the tactics kept in `remembered` (none: every script
+/// is tried with [`TRIES`] in order, and nothing is kept).
+fn recheck_remembering(
+    lean: &[String],
+    scripts: &[&str],
+    remembered: Option<&Remembered>,
+) -> Result<Vec<Outcome>, String> {
     let mut outcome = vec![Outcome::NotProved; scripts.len()];
+    let mut proved_by: Vec<Option<&str>> = vec![None; scripts.len()];
+    let known: Vec<(usize, &str)> = (0..scripts.len())
+        .filter_map(|i| Some((i, remembered?.tactic(scripts[i])?)))
+        .collect();
+    // Only a proof counts from the remembered tries: anything else (not
+    // proved, cannot be stated with that tactic, Lean that stops) leaves
+    // the script to every try in order, as without the folder.
+    if !known.is_empty()
+        && let Ok(ran) = run(lean, scripts, &known)
+    {
+        for (i, o) in ran {
+            if o == Outcome::Rechecked {
+                proved_by[i] = known.iter().find(|(k, _)| *k == i).map(|(_, t)| *t);
+                outcome[i] = o;
+            }
+        }
+    }
     for tactic in TRIES {
         let left: Vec<usize> = (0..scripts.len())
             .filter(|&i| outcome[i] == Outcome::NotProved)
@@ -1244,18 +1279,88 @@ pub fn recheck(lean: &[String], scripts: &[&str]) -> Result<Vec<Outcome>, String
             break;
         }
         // With no product of two unknowns, `{products}` adds nothing.
-        let left: Vec<usize> = left
+        let left: Vec<(usize, &str)> = left
             .into_iter()
             .filter(|&i| !tactic.contains("{products}") || nonlinear(scripts[i]))
+            .map(|i| (i, tactic))
             .collect();
         if left.is_empty() {
             continue;
         }
-        for (i, o) in run(lean, scripts, &left, tactic)? {
+        for (i, o) in run(lean, scripts, &left)? {
+            if o == Outcome::Rechecked {
+                proved_by[i] = Some(tactic);
+            }
             outcome[i] = o;
         }
     }
+    if let Some(remembered) = remembered {
+        for (script, tactic) in scripts.iter().zip(&proved_by) {
+            // The first try needs no remembering: it comes first anyway.
+            match tactic {
+                Some(tactic) if *tactic != TRIES[0] => remembered.keep(script, tactic),
+                Some(_) => remembered.forget(script),
+                None => {}
+            }
+        }
+    }
     Ok(outcome)
+}
+
+/// Which tactic of [`TRIES`] proved a script, kept between runs: a file
+/// per script in the cache folder ([`cache_folder`]), named by a hash of
+/// the Lean release, the budget and the script, holding the tactic. It
+/// only orders the tries of [`recheck`]; whatever a file says, the
+/// tactic must be one of [`TRIES`] and Lean must prove the theorem with
+/// it, so a wrong or old file costs one failed try and nothing else.
+struct Remembered(std::path::PathBuf);
+
+impl Remembered {
+    fn open() -> Option<Self> {
+        Self::in_folder(cache_folder()?.join(format!("lean-tactics-{LEAN_VERSION}")))
+    }
+
+    fn in_folder(dir: std::path::PathBuf) -> Option<Self> {
+        std::fs::create_dir_all(&dir).ok()?;
+        Some(Remembered(dir))
+    }
+
+    fn path(&self, script: &str) -> std::path::PathBuf {
+        let mut hash = Fnv::default();
+        hash.add(LEAN_VERSION);
+        hash.add(env!("CARGO_PKG_VERSION"));
+        hash.add(&HEARTBEATS.to_string());
+        hash.add(PREAMBLE);
+        hash.add(script);
+        self.0.join(format!("{:016x}", hash.0))
+    }
+
+    /// The tactic that proved `script` before, if one of [`TRIES`] did.
+    fn tactic(&self, script: &str) -> Option<&'static str> {
+        let text = std::fs::read_to_string(self.path(script)).ok()?;
+        TRIES.into_iter().find(|t| *t == text)
+    }
+
+    /// Forgets what was kept for `script`, if anything.
+    fn forget(&self, script: &str) {
+        let path = self.path(script);
+        if path.is_file() {
+            let _ = std::fs::remove_file(path);
+        }
+    }
+
+    /// Keeps `tactic` for `script`, written to a file of its own and then
+    /// renamed, so that a run at the same time reads all or nothing.
+    fn keep(&self, script: &str, tactic: &str) {
+        let path = self.path(script);
+        if std::fs::read_to_string(&path).is_ok_and(|t| t == tactic) {
+            return;
+        }
+        let part = path.with_extension(format!("{}.part", std::process::id()));
+        if std::fs::write(&part, tactic).is_err() || std::fs::rename(&part, &path).is_err() {
+            let _ = std::fs::remove_file(&part);
+        }
+    }
 }
 
 /// What Lean made of one script.
@@ -1267,30 +1372,38 @@ pub enum Outcome {
     CannotState(String),
 }
 
-/// Runs Lean on the scripts `which` with one tactic, one file per
+/// Runs Lean on the scripts `which`, each with its tactic, one file per
 /// processor in parallel; gives each script's outcome.
 fn run(
     lean: &[String],
     scripts: &[&str],
-    which: &[usize],
-    tactic: &str,
+    which: &[(usize, &str)],
 ) -> Result<Vec<(usize, Outcome)>, String> {
     use std::io::Write as _;
     let parts = std::thread::available_parallelism()
         .map_or(1, |n| n.get())
         .min(which.len())
         .max(1);
-    let chunks: Vec<Vec<usize>> = (0..parts)
+    let chunks: Vec<Vec<(usize, &str)>> = (0..parts)
         .map(|k| which.iter().copied().skip(k).step_by(parts).collect())
         .collect();
-    type Ran = Result<(Vec<usize>, Vec<Lines>, String, std::process::ExitStatus), String>;
+    type Ran<'a> = Result<
+        (
+            Vec<(usize, &'a str)>,
+            Vec<Lines>,
+            String,
+            std::process::ExitStatus,
+        ),
+        String,
+    >;
     let results: Vec<Ran> = std::thread::scope(|scope| {
         let handles: Vec<_> = chunks
             .iter()
             .map(|chunk| {
-                let texts: Vec<&str> = chunk.iter().map(|&i| scripts[i]).collect();
+                let texts: Vec<(&str, &str)> =
+                    chunk.iter().map(|&(i, t)| (scripts[i], t)).collect();
                 scope.spawn(move || {
-                    let (file, lines) = file(&texts, tactic);
+                    let (file, lines) = file(&texts);
                     let mut child = std::process::Command::new(&lean[0])
                         .args(&lean[1..])
                         .arg("--stdin")
@@ -1347,7 +1460,7 @@ fn run(
         if errors.is_empty() && output.contains("error") {
             return Err(format!("Lean could not check the proofs:\n{output}"));
         }
-        for (k, (&i, at)) in chunk.iter().zip(&lines).enumerate() {
+        for (k, (&(i, _), at)) in chunk.iter().zip(&lines).enumerate() {
             out.push((
                 i,
                 match at {
@@ -1368,6 +1481,55 @@ fn run(
         }
     }
     Ok(out)
+}
+
+/// The folder where `--certify` keeps what Lean compiled, between runs
+/// (SPEC.md §7.48.5): `ENTIA_CACHE` when it is set; else on Windows
+/// `%LOCALAPPDATA%\entia`, on macOS `~/Library/Caches/entia`, elsewhere
+/// `$XDG_CACHE_HOME/entia` or `~/.cache/entia`. Created when missing;
+/// `None` when there is none or it cannot be created.
+pub fn cache_folder() -> Option<std::path::PathBuf> {
+    use std::path::PathBuf;
+    let var = |name: &str| {
+        std::env::var_os(name)
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+    };
+    let dir = if let Some(dir) = var("ENTIA_CACHE") {
+        dir
+    } else if cfg!(windows) {
+        var("LOCALAPPDATA")?.join("entia")
+    } else if cfg!(target_os = "macos") {
+        var("HOME")?.join("Library").join("Caches").join("entia")
+    } else {
+        var("XDG_CACHE_HOME")
+            .or_else(|| var("HOME").map(|h| h.join(".cache")))?
+            .join("entia")
+    };
+    std::fs::create_dir_all(&dir).ok()?;
+    Some(dir)
+}
+
+/// A 64-bit FNV-1a hash: the same in every build, unlike the standard
+/// library's, so a cache folder named by it stays found.
+#[derive(Debug, Clone, Copy)]
+pub struct Fnv(pub u64);
+
+impl Default for Fnv {
+    fn default() -> Self {
+        Fnv(0xcbf2_9ce4_8422_2325)
+    }
+}
+
+impl Fnv {
+    /// Adds `text`, and a separator so that `("ab", "c")` and `("a", "bc")`
+    /// differ.
+    pub fn add(&mut self, text: &str) {
+        for b in text.bytes().chain([0xff]) {
+            self.0 ^= u64::from(b);
+            self.0 = self.0.wrapping_mul(0x0100_0000_01b3);
+        }
+    }
 }
 
 /// How to run Lean: `ENTIA_LEAN` when it is set, else the release
@@ -1477,6 +1639,92 @@ mod tests {
         let right = "(declare-const x Int)(assert (> x 0))(assert (< x 1))";
         let outcome = recheck(&lean, &[wrong, right]).expect("Lean ran");
         assert_eq!(outcome, vec![Outcome::NotProved, Outcome::Rechecked]);
+    }
+
+    /// A remembered tactic only orders the tries: one that does not prove
+    /// the script costs a try, and the script is then tried with every
+    /// tactic as without it; a false script stays not re-checked whatever
+    /// is remembered; what is kept is what proved it; and a file that
+    /// names no tactic of [`TRIES`] is not read. Needs Lean, as the test
+    /// above.
+    #[test]
+    fn a_remembered_tactic_only_orders_the_tries() {
+        let dir = std::env::temp_dir().join(format!("entia-remembered-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let remembered = Remembered::in_folder(dir.clone()).expect("a folder");
+        let square =
+            "(declare-const side Int)(assert (> side 2))(assert (not (> (* side side) 4)))";
+        let wrong = "(declare-const x Int)(assert (> x 0))(assert (< x 10))";
+        let linear = "(declare-const x Int)(assert (> x 0))(assert (< x 1))";
+        std::fs::write(remembered.path(linear), "sorry").expect("written");
+        assert_eq!(remembered.tactic(linear), None);
+        let lean = match lean_command() {
+            Ok(lean) => lean,
+            Err(why) if std::env::var_os("ENTIA_REQUIRE_LEAN").is_none() => {
+                eprintln!("skipped: {why}");
+                let _ = std::fs::remove_dir_all(&dir);
+                return;
+            }
+            Err(why) => panic!("{why}"),
+        };
+        // `grind` alone does not prove `square` (it needs the products).
+        remembered.keep(square, TRIES[0]);
+        remembered.keep(wrong, TRIES[9]);
+        let outcome =
+            recheck_remembering(&lean, &[square, wrong, linear], Some(&remembered)).expect("ran");
+        assert_eq!(
+            outcome,
+            vec![Outcome::Rechecked, Outcome::NotProved, Outcome::Rechecked]
+        );
+        assert_eq!(remembered.tactic(square), Some(TRIES[1]));
+        assert_eq!(remembered.tactic(wrong), Some(TRIES[9]));
+        assert!(!remembered.path(linear).exists());
+        // Remembered, `square` is proved by its tactic at the first try.
+        let outcome = recheck_remembering(&lean, &[square], Some(&remembered)).expect("ran");
+        assert_eq!(outcome, vec![Outcome::Rechecked]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A remembered try that fails in any way (here Lean stops, as it
+    /// would for a tactic that crashes it; one that cannot be stated takes
+    /// the same way) leaves the script to every try in order: it is
+    /// re-checked as without the folder, and the remembered tactic is
+    /// replaced. Needs Lean and a shell.
+    #[cfg(unix)]
+    #[test]
+    fn a_failing_remembered_try_is_not_final() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let lean = match lean_command() {
+            Ok(lean) => lean,
+            Err(why) if std::env::var_os("ENTIA_REQUIRE_LEAN").is_none() => {
+                eprintln!("skipped: {why}");
+                return;
+            }
+            Err(why) => panic!("{why}"),
+        };
+        let dir = std::env::temp_dir().join(format!("entia-failing-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let remembered = Remembered::in_folder(dir.join("tactics")).expect("a folder");
+        // A Lean that stops (exit 134) on any file with a `{witnesses}` try.
+        let stops = dir.join("lean.sh");
+        std::fs::write(
+            &stops,
+            format!(
+                "#!/bin/sh\ninput=$(cat)\ncase \"$input\" in *all_goals*) exit 134;; esac\n\
+                 printf '%s\\n' \"$input\" | exec {} \"$@\"\n",
+                lean.join(" ")
+            ),
+        )
+        .expect("written");
+        std::fs::set_permissions(&stops, std::fs::Permissions::from_mode(0o755)).expect("mode");
+        let stops = vec![stops.to_string_lossy().into_owned()];
+        let linear = "(declare-const x Int)(assert (> x 0))(assert (< x 1))";
+        remembered.keep(linear, TRIES[8]);
+        let outcome = recheck_remembering(&stops, &[linear], Some(&remembered)).expect("ran");
+        assert_eq!(outcome, vec![Outcome::Rechecked]);
+        // Proved by the first try, so nothing is remembered any more.
+        assert!(!remembered.path(linear).exists());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// A product of two unknowns: Lean is given the products of the
