@@ -5393,11 +5393,15 @@ Calls nest as deep in Lean as in the compiled run (§12.8: a test at a
 place is no call of its own), and Lean's threads get a large stack (512
 MiB, only reserved) so that its interpreter reaches that depth.
 
-Nothing a program says changes. The reference is handed to `lean` as its
-own source files, which import nothing outside the Lean release
+Nothing a program says changes. The reference is built into the tool as
+its own source files, which import nothing outside the Lean release
 (§7.48.3), so it needs no build of `proofs/`; `#eval` runs them in Lean's
-interpreter. That takes about eight seconds to read the files, then the
-runs, one constant after the other. The interpreter is about a hundred
+interpreter, one constant after the other. The first time, `lean`
+compiles those files into its own form (`.olean`, about eight seconds)
+and the tool keeps them in its cache folder (§7.48.5); every later run
+loads them in a fraction of a second. Where they cannot be compiled or
+kept, the files are read again each time, which takes those eight
+seconds. The interpreter is about a hundred
 times slower than the compiled run: 500 keys counted inside `all` take 3
 seconds, 1,000 keys 10 seconds, and 3,400 keys, 94% of the compiled run's
 budget (§7.42.6.2), 2 minutes. That budget bounds every constant's run,
@@ -6317,6 +6321,36 @@ the first time); otherwise `lean`. It must be that release. Without one
 the command stops with exit code 2 and says how to get it. The theorems
 go to Lean on standard input, one file per processor, in parallel.
 
+7.48.5 **What is kept between runs (2026-12-19).** `--certify` keeps two
+things in a cache folder, to save time, and neither changes what is
+re-checked: `ENTIA_CACHE` when it is set, otherwise `%LOCALAPPDATA%\entia`
+on Windows, `~/Library/Caches/entia` on macOS and `$XDG_CACHE_HOME/entia`
+or `~/.cache/entia` elsewhere. Without one (it cannot be created) nothing
+is kept and everything is done as the first time.
+
+- The Lean reference of §7.42.6.3, compiled (`lean-reference-<release>-<hash>`,
+  the hash of its sources, so a new release or a changed reference is
+  compiled again).
+- For each obligation Lean proved with a tactic other than the first one
+  of the list it tries (§7.48.1), which one proved it
+  (`lean-tactics-<release>/<hash of the release, the budget and the
+  formula>`). The next time, that obligation is tried with that tactic
+  first. Every try has a budget of its own, so the order of the tries does
+  not change which obligations are proved; it only saves the tries that
+  fail before the one that works, which are most of the time of a slow
+  proof. The theorem is proved and checked by Lean every time, as without
+  the folder: a tactic kept there that does not prove it (or a file that
+  names none of the list) costs one try, and the obligation is then tried
+  with the whole list as without it.
+
+What is kept is no proof: nothing in the folder can make an obligation
+re-checked or a constant agree. The compiled reference is trusted as the
+Lean release is (it is Lean's own form of the same files, §7.48.4): a
+folder someone else may write to is no more a place for it than for the
+release itself. Measured on the conformance suite (4 processors, release
+build): a run with an empty folder took 5 minutes, and a run after it 2
+minutes 14 seconds (11 minutes before the reference was kept compiled).
+
 7.48.4 **What stays trusted.** With `--certify`: the translation of the
 program into formulas (§7.19.4, `crates/entia_prove`), the reading of a
 formula as a Lean theorem (§7.48.2, `statement` in
@@ -6328,7 +6362,9 @@ definitions are reviewed as spec text and which Lean's interpreter runs
 run form into them (`Entia.RunForm`, `Entia.Certify.Constants`) and Lean's
 interpreter, and no longer the compiled code alone. The value of a constant
 whose run was too long to check its rules is still the compiled code's
-alone (§7.42.6.2). The solver is no longer trusted. **[Lean: the theorems are Lean; no theorem
+alone (§7.42.6.2). The reference that runs them may be its compiled form,
+kept in the cache folder (§7.48.5), which is trusted as the Lean release
+is. The solver is no longer trusted. **[Lean: the theorems are Lean; no theorem
 about them is needed. The conformance runs check that every proof the
 suite's accepted programs have is re-checked (`scripts/check.sh
 certify`); every constant of an accepted program in the suite whose

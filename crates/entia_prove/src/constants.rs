@@ -146,11 +146,102 @@ pub fn recheck(
     )
 }
 
-/// Runs the reference on `input` (as [`input`] makes it) with `lean`.
+/// The Lean file when the reference is compiled (see [`compiled`]): it
+/// imports the reference, then `report` of `input`.
+pub fn short_file(input: &str) -> String {
+    let full = file(input);
+    let at = full
+        .find("\ndef entiaConstants")
+        .expect("file ends with the input");
+    format!("import Entia.Certify.Constants\n{}", &full[at..])
+}
+
+/// The reference's files compiled by `lean` into Lean's own form
+/// (`.olean`), kept between runs in the cache folder (SPEC.md §7.48.3):
+/// Lean then loads them instead of reading the sources again, which takes
+/// it about eight seconds. Gives the folder to put on `LEAN_PATH`, or
+/// `None` when they cannot be compiled or kept (the sources are then
+/// given on standard input, as without the cache). The folder's name
+/// holds the Lean release and a hash of the sources, so a change of
+/// either compiles them again; each is compiled into a folder of its own
+/// and then renamed into place, so runs at the same time do not see one
+/// half written.
+pub fn compiled(lean: &[String]) -> Option<std::path::PathBuf> {
+    let root = crate::certify::cache_folder()?;
+    let mut hash = crate::certify::Fnv::default();
+    hash.add(crate::certify::LEAN_VERSION);
+    for (path, text) in REFERENCE {
+        hash.add(path);
+        hash.add(text);
+    }
+    let name = format!(
+        "lean-reference-{}-{:016x}",
+        crate::certify::LEAN_VERSION,
+        hash.0
+    );
+    let dir = root.join(&name);
+    let done = |d: &std::path::Path| d.join("complete").is_file();
+    if done(&dir) {
+        return Some(dir);
+    }
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.subsec_nanos());
+    let tmp = root.join(format!("{name}.{}-{nanos}.part", std::process::id()));
+    let build = || -> Option<()> {
+        for (path, text) in REFERENCE {
+            let source = tmp.join("src").join(path);
+            std::fs::create_dir_all(source.parent()?).ok()?;
+            std::fs::write(&source, text).ok()?;
+        }
+        for (path, _) in REFERENCE {
+            let olean = tmp.join(path).with_extension("olean");
+            std::fs::create_dir_all(olean.parent()?).ok()?;
+            let output = std::process::Command::new(&lean[0])
+                .args(&lean[1..])
+                .arg("-R")
+                .arg(tmp.join("src"))
+                .arg("-o")
+                .arg(&olean)
+                .arg(tmp.join("src").join(path))
+                .env("LEAN_PATH", &tmp)
+                .output()
+                .ok()?;
+            if !output.status.success() || !olean.is_file() {
+                return None;
+            }
+        }
+        std::fs::write(tmp.join("complete"), "").ok()
+    };
+    let built = build().is_some() && (std::fs::rename(&tmp, &dir).is_ok() || done(&dir));
+    let _ = std::fs::remove_dir_all(&tmp);
+    (built && done(&dir)).then_some(dir)
+}
+
+/// Runs the reference on `input` (as [`input`] makes it) with `lean`,
+/// compiled when it can be.
 fn run(lean: &[String], input: &str, count: usize) -> Result<Vec<Outcome>, String> {
+    run_with(lean, input, count, compiled(lean))
+}
+
+/// Runs the reference on `input` with `lean`: compiled in `compiled`, or
+/// from its sources when that is `None`.
+fn run_with(
+    lean: &[String],
+    input: &str,
+    count: usize,
+    compiled: Option<std::path::PathBuf>,
+) -> Result<Vec<Outcome>, String> {
     use std::io::Write as _;
-    let text = file(input);
-    let mut child = std::process::Command::new(&lean[0])
+    let mut command = std::process::Command::new(&lean[0]);
+    let text = match compiled {
+        Some(dir) => {
+            command.env("LEAN_PATH", dir);
+            short_file(input)
+        }
+        None => file(input),
+    };
+    let mut child = command
         .args(&lean[1..])
         .arg(format!("--tstack={STACK_KB}"))
         .arg("--stdin")
@@ -357,20 +448,37 @@ mod tests {
             of: of.into(),
             rule: rule.into(),
         };
+        let expected = vec![
+            broken("invariant", "Money", "notNegative"),
+            broken("requires", "half", "even"),
+            broken("requires", "at", "inRange"),
+            broken("invariant", "Positive", "positive"),
+            Outcome::Agrees,
+            Outcome::Differs {
+                value: "4".into(),
+                given: "5".into(),
+            },
+            Outcome::Agrees,
+        ];
+        // Compiled, and from the sources (where there is no cache folder),
+        // the reference finds the same.
+        let dir = compiled(&lean).expect("compiled into the cache folder");
+        assert!(dir.join("Entia/Certify/Constants.olean").is_file());
+        let input = input.to_string();
         assert_eq!(
-            run(&lean, &input.to_string(), 7).expect("Lean ran"),
-            vec![
-                broken("invariant", "Money", "notNegative"),
-                broken("requires", "half", "even"),
-                broken("requires", "at", "inRange"),
-                broken("invariant", "Positive", "positive"),
-                Outcome::Agrees,
-                Outcome::Differs {
-                    value: "4".into(),
-                    given: "5".into()
-                },
-                Outcome::Agrees,
-            ]
+            run_with(&lean, &input, 7, Some(dir)).expect("Lean ran"),
+            expected
         );
+        assert_eq!(
+            run_with(&lean, &input, 7, None).expect("Lean ran"),
+            expected
+        );
+    }
+
+    #[test]
+    fn the_short_file_imports_the_reference() {
+        let text = short_file("{}");
+        assert!(text.starts_with("import Entia.Certify.Constants\n\ndef entiaConstants"));
+        assert!(text.ends_with("#eval Entia.Certify.report entiaConstants\n"));
     }
 }
