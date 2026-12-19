@@ -6493,8 +6493,11 @@ errors.
   `invariants` block of a value comes after the fields, with one blank
   line between, as in an aggregate. A body has one `invariants` block:
   the formatter joins several, in source order.
-- A `Name { }` literal and a `with { }`, in a command member or in a
-  function, are written open: `{` ends the line, each field is on its own
+- A `Name { }` literal and a `with { }`, in a command member, an action
+  member, a function, a constant, an `if` or `else if` header and a rule
+  of an `invariants`, `requires` or `ensures` block, are written open
+  (2026-12-19: before, an action member and a
+  header kept them on one line, which did not parse again): `{` ends the line, each field is on its own
   line, one level deeper than the line the `{` is on, and
   `}` starts the next line at the level of the line the `{` is on; what
   follows the `}` continues on that line:
@@ -6508,6 +6511,8 @@ errors.
       quantity := 2
   })
   ```
+  In a header, the block's `{` follows the literal's `}`
+  (`if owner = Person {`, `name := "y"`, `} {`).
 - Parameter and argument lists are laid out by width (Niklas, 2026-12-10).
   A line, indentation included and a trailing comment not, of at most
   100 characters stays on one line, also when the source spread it over
@@ -6564,6 +6569,9 @@ errors.
   ```
   (An item never shares a line with the end of the item before it, so
   adding, removing or moving an item only touches its own lines.)
+  A `[ ]` list that holds a comment between its items is written one
+  item per line in the same way, so that the comment stays where it is
+  (§8.3; a comment after an item's `,` stays at the end of its line).
 - A chain (§7.38) of at most 100 characters stays on its line. In a wider
   line that has `|>` outside brackets, every such `|>` starts a line of
   its own, one level deeper than the line the chain starts on; each of
@@ -6612,8 +6620,13 @@ errors.
 8.3 Comments are kept. A comment on its own line stays before the member that
 follows it and moves with it; at the end of a body it stays at the end. A
 comment after a member's `,`, or after a header's `{`, on the same line stays
-there. A comment anywhere inside a one-line construct, or inside a header
-before its `{`, is moved to its own line before that construct.
+there. Inside a member or a constant that is written over several lines
+(§8.2: an open `Name { }`, `with { }` or `[ ]` list), a comment on its
+own line stays there, before the line that follows it (a field, a list
+item, the closing `}`), and a comment after the end of a line stays at the
+end of that line. A comment anywhere else inside a one-line construct (in
+the middle of a line), or inside a header before its `{`, is moved to its
+own line before that construct.
 
 8.4 Formatting is idempotent, and the formatted file parses to the same
 declaration, members (up to the reordering of §8.2), and comments. These are

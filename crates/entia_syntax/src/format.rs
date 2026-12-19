@@ -48,11 +48,8 @@ pub fn format(root: &SyntaxNode) -> String {
                 if node.kind() == SyntaxKind::ConstantDecl {
                     // A constant is one line, its `Name { }` and `with { }`
                     // written open as in a function (SPEC.md §7.42.1).
-                    for comment in comments_in(&node) {
-                        out.line(0, comment);
-                    }
-                    let tokens = significant(&SyntaxElement::Node(node.clone()));
-                    for (depth, line) in literal_lines(&tokens, 0) {
+                    let tokens = significant_with_comments(&node);
+                    for (depth, line) in literal_lines(&tokens, 0, 0) {
                         out.line(depth, line);
                     }
                 } else if node
@@ -254,6 +251,8 @@ struct Tok {
     /// name. A grouping `(` after a name follows a marker word used as a
     /// keyword (`if (a) = b`, `a else (b)`) and keeps its space.
     call: bool,
+    /// A comment that starts its own line (not after code on its line).
+    own_line: bool,
 }
 
 impl Tok {
@@ -269,6 +268,7 @@ impl Tok {
             negation: false,
             list: false,
             call: false,
+            own_line: false,
         }
     }
 }
@@ -339,7 +339,68 @@ fn tok(token: &SyntaxToken) -> Tok {
                 ),
         call: token.kind() == SyntaxKind::LeftParen
             && !matches!(parent, Some(SyntaxKind::ParenExpr | SyntaxKind::GroupExpr)),
+        own_line: false,
     }
+}
+
+/// Significant tokens of a node, as [`significant`], with its comments in
+/// their places: [`literal_lines`] keeps a comment where it is when it
+/// stands between lines, and moves it before the construct otherwise
+/// (SPEC.md §8.3).
+fn significant_with_comments(node: &SyntaxNode) -> Vec<Tok> {
+    let mut out = Vec::new();
+    push_with_comments(&SyntaxElement::Node(node.clone()), &mut out);
+    out
+}
+
+fn push_with_comments(element: &SyntaxElement, out: &mut Vec<Tok>) {
+    match element {
+        SyntaxElement::Node(node) => {
+            let children: Vec<SyntaxElement> = node.children_with_tokens().collect();
+            let mut inside = false;
+            for (i, child) in children.iter().enumerate() {
+                match child.kind() {
+                    SyntaxKind::LeftBrace => inside = true,
+                    SyntaxKind::RightBrace => inside = false,
+                    _ => {}
+                }
+                push_with_comments(child, out);
+                if inside && child.as_node().is_some() && !ends_with_comma(out) {
+                    let next = children[i + 1..]
+                        .iter()
+                        .find(|e| !e.kind().is_trivia())
+                        .map(|e| e.kind());
+                    if next != Some(SyntaxKind::Comma) {
+                        out.push(Tok::comma());
+                    }
+                }
+            }
+        }
+        SyntaxElement::Token(token) if token.kind().is_comment() => {
+            let mut comment = Tok::plain(SyntaxKind::Comment, &comment_text(token));
+            comment.own_line = starts_line(token);
+            out.push(comment);
+        }
+        SyntaxElement::Token(token) if !token.kind().is_trivia() => out.push(tok(token)),
+        SyntaxElement::Token(_) => {}
+    }
+}
+
+/// Whether only whitespace stands between the start of `token`'s line and
+/// `token`.
+fn starts_line(token: &SyntaxToken) -> bool {
+    let mut previous = token.prev_token();
+    while let Some(t) = previous {
+        if t.kind() == SyntaxKind::Whitespace {
+            if t.text().contains('\n') {
+                return true;
+            }
+        } else {
+            return false;
+        }
+        previous = t.prev_token();
+    }
+    true
 }
 
 fn ends_with_comma(tokens: &[Tok]) -> bool {
@@ -379,6 +440,9 @@ fn join(tokens: &[Tok]) -> String {
             // `function pick<Item: Type>(...)` (SPEC.md §7.22.1).
             Some(RightAngle) if kind == LeftParen => false,
             Some(Comma | ColonEquals | SyntaxKind::Keyword) if kind == LeftBracket => true,
+            // A list after a marker word used as a keyword (`if [a] = b`);
+            // the `[` of `lines[key]` is no list (SPEC.md §8.2).
+            Some(LowerName | UpperName) if kind == LeftBracket && token.list => true,
             Some(_) => !matches!(
                 kind,
                 Comma
@@ -636,6 +700,28 @@ fn write_wrapped(out: &mut Writer, tokens: &[Tok], indent: usize, suffix: &str) 
     }
 }
 
+/// Writes a block header that ends with its `{`, after `prefix` (`} else `)
+/// on its first line and with `suffix` after the `{`. A `Name { }` or
+/// `with { }` in the header is written open (SPEC.md §8.2), and the
+/// block's `{` follows its last line.
+fn write_header(out: &mut Writer, header: &[Tok], indent: usize, prefix: &str, suffix: &str) {
+    let inner = &header[..header.len() - 1];
+    let mut lines = if inner.iter().any(|t| t.kind == SyntaxKind::LeftBrace) {
+        line_lines(inner, indent, prefix.len(), " {")
+    } else {
+        wrap(header, indent, prefix.len())
+    };
+    if let Some((_, first)) = lines.first_mut() {
+        first.insert_str(0, prefix);
+    }
+    if let Some((_, last)) = lines.last_mut() {
+        last.push_str(suffix);
+    }
+    for (depth, line) in lines {
+        out.line(indent + depth, line);
+    }
+}
+
 /// One member of a braced body with the comments that travel with it.
 struct Item {
     node: SyntaxNode,
@@ -854,7 +940,9 @@ fn invariants_block(out: &mut Writer, rules: Vec<Item>, indent: usize) {
             tokens.pop();
         }
         let comment = rule.trailing.map(|c| format!(" {c}")).unwrap_or_default();
-        write_wrapped(out, &tokens, indent + 1, &comment);
+        for (depth, line) in line_lines(&tokens, indent + 1, 0, &comment) {
+            out.line(indent + 1 + depth, line);
+        }
     }
     out.line(indent, "}");
 }
@@ -940,7 +1028,7 @@ fn block(
         }
         return;
     }
-    write_wrapped(out, &header, indent, &open_suffix);
+    write_header(out, &header, indent, "", &open_suffix);
     if items.is_empty() && pending.is_empty() && open_suffix.is_empty() {
         // An empty body is open, ready to be filled in (SPEC.md §8.2).
         out.line(indent, format!("}}{suffix}"));
@@ -1008,23 +1096,14 @@ fn if_chain(
             && open_suffix.is_empty()
         {
             // An empty body is open, ready to be filled in (SPEC.md §8.2).
-            write_wrapped(out, &header, indent, "");
+            write_header(out, &header, indent, "", "");
             out.line(indent, format!("}}{suffix}"));
             if let Some(comment) = trailing {
                 out.append_to_last(&comment);
             }
             return;
         }
-        let mut lines = wrap(&header, indent, prefix.len());
-        if let Some((_, first)) = lines.first_mut() {
-            first.insert_str(0, prefix);
-        }
-        if let Some((_, last)) = lines.last_mut() {
-            last.push_str(&open_suffix);
-        }
-        for (depth, line) in lines {
-            out.line(indent + depth, line);
-        }
+        write_header(out, &header, indent, prefix, &open_suffix);
         members(out, items, pending, indent + 1, false);
         let Some(clause) = clause else {
             break;
@@ -1118,7 +1197,7 @@ fn supplies_block(
     } = body(&children[open + 1..close]);
     let open_suffix = open_comment.map(|c| format!(" {c}")).unwrap_or_default();
     header.push(Tok::plain(SyntaxKind::LeftBrace, "{"));
-    write_wrapped(out, &header, indent, &open_suffix);
+    write_header(out, &header, indent, "", &open_suffix);
     members(out, items, pending, indent + 1, false);
     out.line(indent, "}");
     if let Some(comment) = trailing {
@@ -1139,30 +1218,15 @@ fn member(out: &mut Writer, item: Item, indent: usize) {
     {
         supplies_block(out, &item.node, &supplies, indent, item.trailing);
     } else {
-        for comment in comments_in(&item.node) {
-            out.line(indent, comment);
-        }
         // A member ends at the end of its line: the `,` that closes each
         // member inside the formatter's token stream is not written (§3).
-        let mut tokens = significant(&SyntaxElement::Node(item.node.clone()));
+        // Its `Name { }` and `with { }` are written open, in a function,
+        // a command and an action alike (SPEC.md §8.2).
+        let mut tokens = significant_with_comments(&item.node);
         while ends_with_comma(&tokens) {
             tokens.pop();
         }
-        let open_literals = matches!(
-            item.node.kind(),
-            SyntaxKind::FunctionLet
-                | SyntaxKind::FunctionVar
-                | SyntaxKind::FunctionAssign
-                | SyntaxKind::FunctionResult
-                | SyntaxKind::FunctionDo
-                | SyntaxKind::LetMember
-                | SyntaxKind::CallMember
-        );
-        let mut lines = if open_literals {
-            literal_lines(&tokens, indent)
-        } else {
-            wrap(&tokens, indent, 0)
-        };
+        let mut lines = literal_lines(&tokens, indent, 0);
         if let (Some(comment), Some((_, last))) = (item.trailing, lines.last_mut()) {
             last.push(' ');
             last.push_str(&comment);
@@ -1177,12 +1241,18 @@ fn member(out: &mut Writer, item: Item, indent: usize) {
 /// `with { }` in it is written open, each field on its own line (SPEC.md
 /// §8.2). Each line comes with its depth inside those braces.
 /// Each piece between the braces is laid out by width (see [`wrap`]); the
-/// `,` that ends a field is not written.
-fn literal_lines(tokens: &[Tok], indent: usize) -> Vec<(usize, String)> {
+/// `,` that ends a field is not written. A comment (from
+/// [`significant_with_comments`]) between two lines stays there, at the
+/// depth of the line after it, or at the end of the line before it when it
+/// followed code on its line; any other comment moves before the first line
+/// (SPEC.md §8.3).
+/// `lead` is the width of text the caller writes before the first line.
+fn literal_lines(tokens: &[Tok], indent: usize, lead: usize) -> Vec<(usize, String)> {
     use SyntaxKind::{
-        Comma, LeftBrace, LeftBracket, LeftParen, RightBrace, RightBracket, RightParen,
+        Comma, Comment, LeftBrace, LeftBracket, LeftParen, RightBrace, RightBracket, RightParen,
     };
-    let mut lines = Vec::new();
+    let mut hoisted = Vec::new();
+    let mut lines: Vec<(usize, String)> = Vec::new();
     let mut current: Vec<Tok> = Vec::new();
     // The open brackets around the current token, each with whether it is
     // written open: a `{`, and a `[ ]` list whose items hold a `{` (one
@@ -1192,14 +1262,25 @@ fn literal_lines(tokens: &[Tok], indent: usize) -> Vec<(usize, String)> {
     let mut depth = 0;
     let level = |open: &[(SyntaxKind, bool)]| open.iter().filter(|(_, o)| *o).count();
     let piece = |lines: &mut Vec<(usize, String)>, depth: usize, tokens: &[Tok]| {
+        let lead = if lines.is_empty() { lead } else { 0 };
         lines.extend(
-            wrap(tokens, indent + depth, 0)
+            wrap(tokens, indent + depth, lead)
                 .into_iter()
                 .map(|(inner, text)| (depth + inner, text)),
         );
     };
     for (i, token) in tokens.iter().enumerate() {
         match token.kind {
+            Comment => match lines.last_mut() {
+                Some((_, last)) if current.is_empty() && !token.own_line => {
+                    last.push(' ');
+                    last.push_str(&token.text);
+                }
+                _ if current.is_empty() && token.own_line => {
+                    lines.push((depth, token.text.clone()));
+                }
+                _ => hoisted.push((0, token.text.clone())),
+            },
             LeftBrace => {
                 current.push(token.clone());
                 piece(&mut lines, depth, &current);
@@ -1262,14 +1343,32 @@ fn literal_lines(tokens: &[Tok], indent: usize) -> Vec<(usize, String)> {
     if !current.is_empty() {
         piece(&mut lines, depth, &current);
     }
+    hoisted.extend(lines);
+    hoisted
+}
+
+/// Lays out a line that is part of a header or a rule (with `suffix` after
+/// it): by width, or, when it holds a `Name { }` or `with { }`, with those
+/// written open as in a member (SPEC.md §8.2).
+fn line_lines(tokens: &[Tok], indent: usize, lead: usize, suffix: &str) -> Vec<(usize, String)> {
+    let mut lines = if tokens.iter().any(|t| t.kind == SyntaxKind::LeftBrace) {
+        literal_lines(tokens, indent, lead)
+    } else {
+        wrap(tokens, indent, lead)
+    };
+    if let Some((_, last)) = lines.last_mut() {
+        last.push_str(suffix);
+    }
     lines
 }
 
-/// Whether the bracket that opens `tokens` holds a `{` before it closes.
+/// Whether the bracket that opens `tokens` holds a `{`, or a comment, before
+/// it closes: such a list is written one item per line, so that the comment
+/// stays where it is (SPEC.md §8.2, §8.3).
 fn holds_brace(tokens: &[Tok]) -> bool {
     let mut depth = 0usize;
     for token in tokens {
-        if token.kind == SyntaxKind::LeftBrace {
+        if matches!(token.kind, SyntaxKind::LeftBrace | SyntaxKind::Comment) {
             return true;
         }
         if opens(token) {
@@ -1992,5 +2091,132 @@ function f(orders: List<Order>): Bool {
             fmt("value A {\r\n    a: Int\r\n}\r\n"),
             "value A {\n    a: Int\n}\n"
         );
+    }
+
+    /// Regression (2026-12-19): a list holding a literal in an `if` header
+    /// was written `if[O { key := "1", }]`, which does not parse.
+    #[test]
+    fn literal_in_if_header_is_open() {
+        let input = "function f(): Bool {\n    if [O { key := \"1\" }] |> isEmpty() {\n        return true\n    } else if x = Money { amount := 2 } {\n        return false\n    }\n    return false\n}\n";
+        let expected = "\
+function f(): Bool {
+    if [
+        O {
+            key := \"1\"
+        }
+    ] |> isEmpty() {
+        return true
+    } else if x = Money {
+        amount := 2
+    } {
+        return false
+    }
+    return false
+}
+";
+        assert_eq!(fmt(input), expected);
+        assert_eq!(fmt(expected), expected);
+        // A list without a literal keeps its space after `if`.
+        let list = "function f(): Bool {\n    if [1, 2] = [] {\n        return true\n    }\n    return false\n}\n";
+        assert_eq!(fmt(list), list);
+    }
+
+    /// Regression (PR 6 / 2026-12-19): a grouping `(` after `if` keeps its
+    /// space.
+    #[test]
+    fn grouped_if_condition_keeps_space() {
+        let text = "function f(xs: List<Int>, p: Int): Bool {\n    if (xs |> at(p)) = 3 {\n        return true\n    }\n    return false\n}\n";
+        assert_eq!(fmt(text), text);
+        assert_eq!(fmt(text.replace("if (", "if(").as_str()), text);
+    }
+
+    /// Regression (2026-12-19): comments between the items of a list in a
+    /// constant moved above the whole constant.
+    #[test]
+    fn comments_in_constant_stay() {
+        let text = "\
+// before
+constant Questionnaire.audit := Questionnaire { // opening
+    questions := [
+        // first
+        OptionQuestion {
+            key := \"1\" // one
+        },
+        // second
+        OptionQuestion {
+            key := \"2\"
+        }
+    ]
+    // last
+}
+";
+        assert_eq!(fmt(text), text);
+        // A comment in the middle of a line still moves before the construct.
+        assert_eq!(
+            fmt("function f(): Int {\n    return g(1, // why\n        2)\n}\n"),
+            "function f(): Int {\n    // why\n    return g(1, 2)\n}\n"
+        );
+        assert_eq!(
+            fmt(
+                "function f(): Money {\n    let z := Money {\n        // the amount\n        amount := 1 // one\n    }\n    return z\n}\n"
+            ),
+            "function f(): Money {\n    let z := Money {\n        // the amount\n        amount := 1 // one\n    }\n    return z\n}\n"
+        );
+    }
+
+    /// Regression (2026-12-19): `with { }` and `Name { }` in an action
+    /// member and an invariant rule stayed on one line with the
+    /// formatter's `,` before `}`, which does not parse.
+    #[test]
+    fn literals_in_actions_and_rules_are_open() {
+        let input = "action Account.move(city: String) {\n    address := address with { city := city }\n    owner := Person { name := \"x\", age := 3 }\n}\n";
+        let expected = "\
+action Account.move(city: String) {
+    address := address with {
+        city := city
+    }
+    owner := Person {
+        name := \"x\"
+        age := 3
+    }
+}
+";
+        assert_eq!(fmt(input), expected);
+        assert_eq!(fmt(expected), expected);
+        let value = "value V {\n    m: Money\n\n    invariants {\n        notOne: m <> Money { amount := 1 }\n    }\n}\n";
+        assert_eq!(
+            fmt(value),
+            "value V {\n    m: Money\n\n    invariants {\n        notOne: m <> Money {\n            amount := 1\n        }\n    }\n}\n"
+        );
+    }
+
+    /// Regression (review of PR 25): a comment between the items of a list
+    /// of plain values moved above the whole constant; the list is now
+    /// written one item per line so the comment stays.
+    #[test]
+    fn comment_in_plain_list_stays() {
+        let input = "constant Numbers.small := Numbers {\n    small := [\n        1, // one\n        // two\n        2\n    ]\n}\n";
+        assert_eq!(fmt(input), input);
+        // Without comments the list is still laid out by width.
+        assert_eq!(
+            fmt(
+                "constant Numbers.small := Numbers {\n    small := [\n        1,\n        2\n    ]\n}\n"
+            ),
+            "constant Numbers.small := Numbers {\n    small := [1, 2]\n}\n"
+        );
+    }
+
+    /// Regression (review of PR 25): the `} else ` before an `else if`
+    /// header holding a literal was not counted in its width.
+    #[test]
+    fn else_if_header_with_literal_counts_prefix() {
+        let input = "function f(x: Money): Bool {\n    if x = Money { amount := 1 } {\n        return true\n    } else if someLongFunctionName(argumentNumberOne, argumentNumberTwo, argumentThree, ab) = Money { amount := 1 } {\n        return false\n    }\n    return false\n}\n";
+        let out = fmt(input);
+        assert!(out.lines().all(|l| l.chars().count() <= WIDTH), "{out}");
+        assert!(
+            out.contains("    } else if someLongFunctionName(\n"),
+            "{out}"
+        );
+        assert_eq!(fmt(&out), out);
     }
 }

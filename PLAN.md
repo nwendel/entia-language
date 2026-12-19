@@ -474,6 +474,17 @@ yet; one milestone each:
       one line otherwise. Unit tests in `format.rs`; the formatter
       properties now also ignore positions. Examples and conformance
       sources reformatted. Open idea (Niklas): always one per line.
+- [x] Formatter layout fixes, not a milestone (2026-12-19; SPEC §8.2,
+      §8.3): a `Name { }` or `with { }` in an `if`/`else if` header, an
+      action member or a rule was written on one line with the
+      formatter's own `,` before `}` (`if[O { key := "1", }]`), which did
+      not parse again; now written open as in a function, and a list
+      after a marker word keeps its space (`if [`). Comments between the
+      lines of an open literal or list (a constant, a member) stay where
+      they are instead of moving above the construct; a `[ ]` list that
+      holds a comment is written one item per line for this. `if (xs |> at(p))
+      = 3 {` keeps its space (already right; now tested). Regression
+      tests in `format.rs`.
 - [x] X14 Imports name one declaration (2026-12-09; SPEC §1.5, CONTEXT
       "Imports"): an entry is the concept, the name and for functions and
       operators the parameter types (`operator "+"(Int, Int)`), mapping
