@@ -1,0 +1,2 @@
+/// A `List<Language>`, so not in the list itself.
+constant Language.all: List<Language> := constantsOf()

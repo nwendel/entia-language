@@ -3967,3 +3967,37 @@ with the same tests).
 
 A rule broken inside a lambda of a constant or a function it calls traps
 the run; the proofs of the rest then report it (review round 1).
+
+### Every constant of a type: `constantsOf()` (2026-12-19, N7)
+
+Niklas, 2026-12-18: getting all constants of a type (every questionnaire
+definition, every language for a menu; questionnaire gap M8) needs no new
+language feature, "it could be a generic intrinsic function"; he dropped
+his own brainstormed `Constant` shape. Built as a standard-library function:
+
+```
+intrinsic function constantsOf<Item: Type>(): List<Item> {
+}
+
+let languages: List<Language> := constantsOf()
+```
+
+- Which constants: those that **belong to** the type and **are** of it
+  (`Language.english`, not `Language.all: List<Language>` nor a `String`
+  constant on `Language`), from the whole program and the standard
+  library and any other library, without import entries (being declared is enough: this is the
+  "catalogue by convention" Niklas asked for on 2026-12-14). Order: by name.
+- The type comes from the place, as `FileDb.all()` does; nowhere else is a
+  type parameter allowed in the result only (E0258 stays for programs).
+  Spelling put to Niklas on a card (2026-12-19): from the place
+  (recommended, no new syntax) or `constantsOf<Language>()` (type
+  arguments at calls, new syntax).
+- The checker replaces the call with the list literal of the constants,
+  `[Language.english, Language.swedish]`, and checks that. So nothing new
+  reaches the run form, Core, codegen or Lean, and the proofs know the list
+  exactly (constants are folded before the program is proved, N1/N6).
+- A constant of the type that reads the list (directly or through
+  functions) is a cycle, E0248: the typed-call cycle check now keeps a
+  constant's call of itself.
+- Flagged compiler magic (the compiler fills in the list per type),
+  provisional, for the intrinsic review.

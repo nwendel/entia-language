@@ -14,7 +14,7 @@ A declaration without `intrinsic` is plain Entia built on the others:
 
 Folders (SPEC.md §7.21.0): the basics stand here at the top, imported as
 `import standard { ... }`: `Bool`, `Int`, `Decimal`, `String`, `Option`,
-`Primitive`, `Ordered`, `Addable`, the shapes `Type` and `Value`
+`Primitive`, `Ordered`, `Addable`, `constantsOf`, the shapes `Type` and `Value`
 (SPEC.md §7.21.6), their operators and constants, and the
 operators written once for any type. The rest is in a folder by topic,
 imported by its path (`import standard.text { ... }`):
@@ -38,6 +38,10 @@ What is here:
 - the constants `Int.zero` and `Decimal.zero` and the shape `Addable`
   (anything with `+` and a constant `zero`), written in Entia (SPEC.md
   §7.42.7);
+- the function `constantsOf()`, every constant of the type its place
+  asks for (`let languages: List<Language> := constantsOf()`, SPEC.md
+  §7.42.9): intrinsic, since the compiler fills in the list for each
+  type (flagged as compiler magic, provisional);
 - the shape `Ordered` (anything with `<`), and `>`, `<=`, `>=` written
   once for it (SPEC.md §7.24.4). `Int` and `Decimal` keep their own
   intrinsic ones, which the compiler's tests prove equal to these;

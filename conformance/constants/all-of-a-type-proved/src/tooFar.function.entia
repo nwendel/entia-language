@@ -1,0 +1,5 @@
+/// There is no fourth language.
+function tooFar(): Language {
+    let languages: List<Language> := constantsOf()
+    return languages |> at(4)
+}

@@ -3054,8 +3054,11 @@ impl<'a> Checker<'a> {
             let mut targets = Vec::new();
             typed_block_calls(&function.body, &mut targets);
             // A function or an operator may use itself in its body
-            // (SPEC.md §7.19.6), not in its `requires`.
-            targets.retain(|t| *t != index);
+            // (SPEC.md §7.19.6), not in its `requires`; a constant never
+            // uses itself, also not through `constantsOf()` (§7.42.9).
+            if index >= plain || !is_constant(declared[node[index]].1) {
+                targets.retain(|t| *t != index);
+            }
             targets.extend(in_requires);
             targets.retain(|t| *t < node.len());
             targets.sort();
@@ -3090,7 +3093,27 @@ impl<'a> Checker<'a> {
                 .iter()
                 .map(|&i| declared_text(declared[i].1))
                 .collect();
-            let message = if through_given {
+            let constants = members.iter().any(|&i| is_constant(declared[i].1));
+            let message = if constants && members.len() == 1 {
+                format!(
+                    "the constant `{}` uses itself; its value must be worked out without it",
+                    declared[members[0]].1.name.text
+                )
+            } else if constants {
+                let names: Vec<String> = members
+                    .iter()
+                    .map(|&i| match is_constant(declared[i].1) {
+                        true => format!("the constant `{}`", declared[i].1.name.text),
+                        false => declared_text(declared[i].1),
+                    })
+                    .collect();
+                let (last, rest) = names.split_last().expect("a cycle has members");
+                format!(
+                    "{} and {last} use each other; a constant's value must be worked out \
+                     without itself",
+                    rest.join(", ")
+                )
+            } else if through_given {
                 format!(
                     "{} {} called again through a function that is given as an argument; a \
                      function may call itself, but not through others",
@@ -5132,6 +5155,12 @@ impl<'a> Checker<'a> {
         let done = |expr: Expr| Typed::of(expected.clone(), Some(expr));
         match (&e.kind, expected) {
             (ValueExprKind::Group(inner), _) => self.check(cx, scope, inner, expected),
+            // Every constant of the type the place gives (SPEC.md §7.42.9).
+            (ValueExprKind::Call { name, args, close }, _)
+                if self.is_constants_of(cx, scope, name, args) =>
+            {
+                self.constants_of(cx, scope, e, name, args, *close, Some(expected), false)
+            }
             // `Counted { ... }` where a `Counted<String>` is asked for: that
             // value (SPEC.md §7.49.4).
             (
@@ -5836,6 +5865,12 @@ impl<'a> Checker<'a> {
         match &e.kind {
             ValueExprKind::Constant { owner, name } => {
                 self.constant_use(cx, scope, e, owner, name, quiet)
+            }
+            // Nothing says the type of `constantsOf()` (SPEC.md §7.42.9).
+            ValueExprKind::Call { name, args, close }
+                if self.is_constants_of(cx, scope, name, args) =>
+            {
+                self.constants_of(cx, scope, e, name, args, *close, None, quiet)
             }
             ValueExprKind::Group(inner) => self.infer(cx, scope, inner, quiet),
             ValueExprKind::Integer(_) => self.check(cx, scope, e, &Ty::Int),

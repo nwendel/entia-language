@@ -1,0 +1,3 @@
+constant Language.finnish := Language {
+    code := "fi"
+}

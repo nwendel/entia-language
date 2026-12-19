@@ -2711,7 +2711,8 @@ the body. Its name must not be that of a built-in type, of a limit, or of
 a declaration of the program, and is declared once in its function:
 otherwise `E0200`, at the name. Each type parameter must be in the type of
 at least one parameter, so that a use says what it stands for: otherwise
-`E0258 type-parameter-not-in-parameters`, at the name. An operator of a program
+`E0258 type-parameter-not-in-parameters`, at the name (the standard library's
+`constantsOf`, whose type comes from the place, is the one exception, §7.42.9). An operator of a program
 has no type parameters yet: `E0900`, construct `generic operator`, at the first one.
 
 7.22.3 **The body is checked for every type.** In the body nothing is
@@ -5266,6 +5267,75 @@ in Entia; a program has the constants as if its own files declared them
 7.42.8 **Not yet.** Private constants; constants of a type with type
 parameters (`List<Int>.empty`); constants on a type of a type parameter's
 shape other than the one it limits.
+
+7.42.9 **Every constant of a type (decided 2026-12-18, N7).** Niklas,
+2026-12-18: a list of all the constants of a type (every questionnaire,
+every language) needs no new language feature, "it could be a generic
+intrinsic function". The standard library has
+
+```
+/// constantsOf.function.entia
+intrinsic function constantsOf<Item: Type>(): List<Item> {
+}
+```
+
+imported as `function constantsOf()`. It gives every constant that
+**belongs to** the type (§7.42.1) and **is** of that type: for
+
+```
+/// Language.english.constant.entia
+constant Language.english := Language {
+    code := "en"
+}
+
+/// Language.swedish.constant.entia
+constant Language.swedish := Language {
+    code := "sv"
+}
+
+/// Language.all.constant.entia
+constant Language.all: List<Language> := constantsOf()
+```
+
+`Language.all` is `[Language.english, Language.swedish]`; a constant of
+`Language` of another type (`Language.all` itself, a `constant
+Language.fallback := "en"`) is not in it. The constants are taken from the
+whole program and every library it has, the standard library included
+(`constantsOf()` for `Int` has `Int.zero`), whichever folder declares them
+and with no import entry for them (§7.42.4): a constant is in the list by
+being declared. They are in the order of their names (`Language.english`
+before `Language.swedish`). A type with no constants gives the empty list
+(`List<String>`: `[]`).
+
+- **The type comes from the place** the list goes, as the type of
+  `FileDb.all()` does (§7.26): a typed `let` or `var`, a constant with
+  its type written, a `return`, an argument whose parameter has a type,
+  a field. Its type parameter is in no parameter (§7.22.2 asks that of a
+  function of a program, not of this one). Where nothing says the type
+  (`let languages := constantsOf()`, an argument of a generic function),
+  it is `E0249 type-not-known` at the name, saying to write the type. A
+  place that is no `List` is `E0226`, and so is a `List` of a type that
+  takes types, which never has constants (`List<List<Int>>`,
+  `List<Option<Int>>`, §7.42.1). An argument is `E0230`.
+  In a generic function, a `List<Item>` of its type parameter is `E0900`,
+  construct `constants of a type parameter`: which constants a use gives
+  is not known in the check for every type (§7.22.3).
+- **What it is:** the list of the constants written out, `[Language.english,
+  Language.swedish]`, checked as if the program had written it there. So
+  it is run (§12.8) and proved as that list: the proofs know each
+  constant's value (§7.42.6), and with it how many there are and each
+  item (a rule `at(choice)` with `choice` from 1 to 3 holds for three
+  languages, `at(4)` is `E0310`).
+- **Cycles:** a constant of the type that reads the list, itself or
+  through functions and other constants, uses itself: `E0248`, at the
+  first in the cycle (§7.42.2).
+
+This is **compiler magic**, and is flagged as such (Niklas's rule of
+2026-12-11): the compiler fills in the list for each type, which no
+function written in Entia can do. It is provisional, a candidate for the
+intrinsic review. Nothing new reaches the run form, Core or the code
+generator. **[Lean: nothing new reaches Core: a list literal of calls of
+constants.]**
 
 7.43 **`ensures`: what a function promises of its result (decided
 2026-12-13, Y1).** Niklas, 2026-12-13: "lets do ensures then", over the

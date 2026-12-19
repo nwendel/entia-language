@@ -1,0 +1,5 @@
+/// The constants of `languages` are not imported one by one: `constantsOf()` finds them all.
+function menu(): List<String> {
+    let languages: List<Language> := constantsOf()
+    return languages |> select(lambda language => language.code)
+}

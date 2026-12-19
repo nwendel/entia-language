@@ -1,0 +1,7 @@
+/// A field is a place that says the type; `String` has no constants, so its list is empty.
+function menu(): Menu {
+    return Menu {
+        languages := constantsOf()
+        titles := constantsOf()
+    }
+}

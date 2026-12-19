@@ -1,0 +1,4 @@
+function firstOf(): Language {
+    let languages: List<Language> := constantsOf()
+    return languages |> at(1)
+}

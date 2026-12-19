@@ -1,0 +1,2 @@
+/// A `Language` itself, so it is in the list it reads.
+constant Language.first := firstOf()

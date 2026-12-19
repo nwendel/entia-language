@@ -26,7 +26,7 @@ macro_rules! file {
 
 /// Every file of the standard library, in path order: its path and its
 /// text.
-pub const FILES: [(&str, &str); 86] = [
+pub const FILES: [(&str, &str); 87] = [
     file!("Addable.shape.entia"),
     file!("Bool.value.entia"),
     file!("Decimal.value.entia"),
@@ -67,6 +67,7 @@ pub const FILES: [(&str, &str); 86] = [
     file!("console/Console.ask.operation.entia"),
     file!("console/Console.effect.entia"),
     file!("console/Console.write.operation.entia"),
+    file!("constantsOf.function.entia"),
     file!("entities/Aggregate.shape.entia"),
     file!("entities/Entity.shape.entia"),
     file!("entities/Identity.type.entia"),
@@ -165,6 +166,9 @@ pub enum Kind {
     /// `count`, `at` or `append`: what the compiler provides for every
     /// `List<Item>` (SPEC.md §7.40).
     OfList,
+    /// `constantsOf<Item: Type>(): List<Item>`: the constants of the type
+    /// the place gives (SPEC.md §7.42.9).
+    ConstantsOf,
     /// A function written in Entia: `function where<Item: Type>(...) { ... }`.
     /// A program has it as if one of its own files declared it
     /// ([`program_files`], SPEC.md §7.41).
@@ -472,6 +476,13 @@ impl Library {
             .is_some_and(|d| matches!(d.kind, Kind::Identify))
     }
 
+    /// Whether the standard library declares `constantsOf` (SPEC.md
+    /// §7.42.9).
+    pub fn constants_of(&self) -> bool {
+        self.get(CONSTANTS_OF)
+            .is_some_and(|d| matches!(d.kind, Kind::ConstantsOf))
+    }
+
     /// Whether the standard library declares this function of lists
     /// (SPEC.md §7.40): `count`, `at` or `append`.
     pub fn of_list(&self, name: &str) -> bool {
@@ -486,7 +497,11 @@ impl Library {
             d.name == name
                 && matches!(
                     d.kind,
-                    Kind::Function { .. } | Kind::OfList | Kind::Written | Kind::Identify
+                    Kind::Function { .. }
+                        | Kind::OfList
+                        | Kind::Written
+                        | Kind::Identify
+                        | Kind::ConstantsOf
                 )
                 && d.path
                     .rsplit('/')
@@ -505,7 +520,7 @@ impl Library {
                 d.name == name
                     && matches!(
                         d.kind,
-                        Kind::Function { .. } | Kind::OfList | Kind::Identify
+                        Kind::Function { .. } | Kind::OfList | Kind::Identify | Kind::ConstantsOf
                     )
             })
             .and_then(|d| d.path.rsplit('/').next())
@@ -736,6 +751,9 @@ fn provided_operators() -> Vec<(String, &'static str, Vec<Ty>, Ty, Intrinsic)> {
 /// The function that gives an `Unidentified<...>` its identity (SPEC.md
 /// §7.34.7).
 pub const IDENTIFY: &str = "withIdentity";
+
+/// The function that gives every constant of a type (SPEC.md §7.42.9).
+pub const CONSTANTS_OF: &str = "constantsOf";
 
 /// The functions the compiler provides for an `intrinsic function`
 /// (SPEC.md §7.23.7), with their parameter and result types.
@@ -1343,6 +1361,34 @@ pub fn read(files: &[(&'static str, &'static str)]) -> Library {
             }
         } else if let Some(function) = &file.function
             && function.operator.is_none()
+            && function.name.text == CONSTANTS_OF
+        {
+            // `constantsOf<Item: Type>(): List<Item>` (SPEC.md §7.42.9): its
+            // type parameter comes from the place the list goes, as the
+            // type of `FileDb.all()` does.
+            let fits = matches!(
+                function.type_parameters.as_slice(),
+                [s] if s.name.text == "Item" && s.limit.text == "Type"
+            ) && function.params.is_empty()
+                && function.result.name.text == "List"
+                && matches!(function.result.args.as_deref(), Some([arg])
+                    if arg.args.is_none() && arg.name.text == "Item");
+            if function.intrinsic.is_none() {
+                problem("only intrinsic functions are read so far");
+            } else if function_file_name(&function.name.text, &function.params) != stem {
+                problem("the file is not named after its declaration");
+            } else if !function.requires.is_empty()
+                || !function.body.is_empty()
+                || function.has_broken_members
+            {
+                problem("an intrinsic function has nothing between its braces");
+            } else if !fits {
+                problem("the compiler provides no function with these types");
+            } else {
+                declare(function.name.text.clone(), Kind::ConstantsOf);
+            }
+        } else if let Some(function) = &file.function
+            && function.operator.is_none()
             && function.name.text == IDENTIFY
         {
             // `withIdentity<Item: Entity>(unidentified: Unidentified<Item>,
@@ -1561,7 +1607,7 @@ pub fn problems() -> Vec<String> {
         }))
         .chain(provided_operators().into_iter().map(|(name, ..)| name))
         .chain(provided_functions().into_iter().map(|(name, ..)| name))
-        .chain([IDENTIFY.to_string()])
+        .chain([IDENTIFY.to_string(), CONSTANTS_OF.to_string()])
         .chain(KINDS.iter().map(|name| name.to_string()))
         .chain(OF_LIST.iter().map(|name| name.to_string()))
         .chain(

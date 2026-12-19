@@ -1,0 +1,8 @@
+function hasSwedish(): Bool {
+    ensures {
+        yes: result
+    }
+
+    let languages: List<Language> := constantsOf()
+    return languages |> any(lambda language => language.code = "sv")
+}

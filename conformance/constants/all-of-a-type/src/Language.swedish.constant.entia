@@ -1,0 +1,4 @@
+constant Language.swedish := Language {
+    code := "sv"
+    name := "Svenska"
+}

@@ -1,0 +1,4 @@
+value Menu {
+    languages: List<Language>
+    titles: List<String>
+}

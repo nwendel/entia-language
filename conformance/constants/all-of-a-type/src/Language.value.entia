@@ -1,0 +1,4 @@
+value Language {
+    code: String
+    name: String
+}

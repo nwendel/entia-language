@@ -1,0 +1,13 @@
+{
+  "milestone": "N7",
+  "spec": ["7.42.9"],
+  "description": "`constantsOf()` needs its place to say a `List` of a type that has constants: without a type it is `E0249`, for something not a list or a list of lists `E0226`, with an argument `E0230`, and for a type parameter `E0900`.",
+  "verdict": "rejected",
+  "diagnostics": [
+    { "code": "E0249", "file": "untyped.function.entia", "line": 2, "column": 22 },
+    { "code": "E0226", "file": "notList.function.entia", "line": 2, "column": 12 },
+    { "code": "E0230", "file": "withArgument.function.entia", "line": 2, "column": 40 },
+    { "code": "E0226", "file": "ofLists.function.entia", "line": 2, "column": 12 },
+    { "code": "E0900", "file": "generic.function.Item.entia", "line": 2, "column": 12 }
+  ]
+}

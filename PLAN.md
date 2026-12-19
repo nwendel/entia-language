@@ -995,6 +995,16 @@ yet; one milestone each:
       every position" are read as before; a rule that mixes a constant
       with unknown values keeps named round values, which Lean re-checks
       slowly (10 keys about 2 minutes before the folding).
+- [x] N7 Every constant of a type (SPEC.md §7.42.9, 2026-12-19, asked by
+      Niklas 2026-12-18 as "a generic intrinsic function", questionnaire
+      gap M8): `constantsOf()` in the standard library gives the constants
+      that belong to and are of the type its place asks for, from the
+      whole program, by name; the checker writes it as the list literal of
+      those constants, so the proofs know it and nothing new reaches Core.
+      Flagged compiler magic (provisional intrinsic). Cases
+      `constants/all-of-a-type`, `all-of-a-type-proved`,
+      `all-of-a-type-folders`, `all-of-a-type-errors`,
+      `all-of-a-type-cycle`.
 - [x] N6 Rules on constants are checked by running them (SPEC.md
       §7.42.6.2, 2026-12-19, approved by Niklas 2026-12-17 after the
       proof-time investigation): the run that works out a constant also

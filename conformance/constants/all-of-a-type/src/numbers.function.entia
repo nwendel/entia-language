@@ -1,0 +1,4 @@
+/// `Int.zero` of the standard library is a constant of `Int` too.
+function numbers(): List<Int> {
+    return constantsOf()
+}
