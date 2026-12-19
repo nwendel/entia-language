@@ -1,0 +1,11 @@
+/// The same items too, not only as many.
+function sameFirst(pair: Pair): Bool {
+    ensures {
+        same: result
+    }
+
+    if count(pair.left) >= 1 {
+        return pair.left |> at(1) = (kept(pair.right) |> at(1))
+    }
+    return true
+}

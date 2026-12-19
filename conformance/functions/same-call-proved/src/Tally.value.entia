@@ -1,0 +1,4 @@
+value Tally {
+    items: List<Int>
+    size: Int
+}

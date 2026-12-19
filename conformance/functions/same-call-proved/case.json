@@ -1,0 +1,9 @@
+{
+  "milestone": "Y3",
+  "spec": [
+    "7.43.5"
+  ],
+  "description": "Functions are total and have no effects, so the same function on the same arguments gives the same result, also where the proofs know little of that result (a list or a value a loop builds): `kept(right)` in a value's invariant and in a function on that value are one list (its count and its items), and so are two calls in one body, one under an `if`.",
+  "verdict": "accepted",
+  "diagnostics": []
+}

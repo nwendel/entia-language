@@ -1,0 +1,14 @@
+import standard {
+    value Bool
+    value Int
+    operator "="(Item, Item)
+    operator ">="(Int, Int)
+}
+
+import standard.collections {
+    type List
+    function allPaired(List, List, function)
+    function append(List, Item)
+    function at(List, Int)
+    function count(List)
+}

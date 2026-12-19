@@ -1,0 +1,12 @@
+/// Calls in one body, one of them under an `if`: the same list each time.
+function twice(items: List<Int>): Bool {
+    ensures {
+        same: result
+    }
+
+    let first := kept(items)
+    if count(items) >= 2 {
+        return count(kept(items)) = count(first)
+    }
+    return kept(items) |> allPaired(first, lambda a, b => a = b)
+}

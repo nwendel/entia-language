@@ -1,0 +1,17 @@
+/// A value a loop builds, with a list in it.
+function tally(items: List<Int>): Tally {
+    var result := Tally {
+        items := []
+        size := 0
+    }
+    for each position in 1 to count(items) {
+        let item := items |> at(position)
+        if item >= 1 {
+            result := Tally {
+                items := result.items |> append(item)
+                size := result.size + 1
+            }
+        }
+    }
+    return result
+}

@@ -1,0 +1,12 @@
+{
+  "milestone": "Y3",
+  "spec": [
+    "7.43.5"
+  ],
+  "description": "Only the same arguments give the same result: `kept(left)` is not the `kept(right)` an invariant speaks of, and `kept` of two lists may have other counts.",
+  "verdict": "rejected",
+  "diagnostics": [
+    { "code": "E0311", "file": "differ.function.List.List.entia", "line": 4, "column": 9 },
+    { "code": "E0311", "file": "otherSide.function.Pair.entia", "line": 5, "column": 29 }
+  ]
+}

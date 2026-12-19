@@ -175,6 +175,11 @@ struct Unit<'p> {
     /// What stands for a list given to an unknown kept function, by its
     /// number among `lists`: the same list, the same term.
     kept_lists: Vec<(usize, String)>,
+    /// The calls of functions read through so far, outside any reading
+    /// "for every position", with their arguments and results: the same
+    /// function on the same arguments gives the same result (SPEC.md
+    /// §7.43.5).
+    calls: Vec<(usize, Vec<Sym>, Sym)>,
     /// How many lists there were when each reading "for every position"
     /// that is going on began: a list made inside one may differ at each
     /// position.
@@ -554,6 +559,7 @@ impl<'p> Unit<'p> {
             kept_funs: Vec::new(),
             kept_called: false,
             kept_lists: Vec::new(),
+            calls: Vec::new(),
             bound_lists: Vec::new(),
             position: None,
             bound: 0,
@@ -1878,6 +1884,10 @@ impl<'p> Unit<'p> {
             self.promised(callee, args, &result);
             return result;
         }
+        // Outside a reading "for every position" a call is kept with its
+        // arguments: an earlier call of the same function on the same
+        // arguments gave the same result.
+        let remembered = (self.bound == 0 && self.position.is_none()).then(|| args.clone());
         let mut env = Env {
             params: args,
             lets: vec![None; callee.let_types.len()],
@@ -1888,7 +1898,141 @@ impl<'p> Unit<'p> {
         self.stack.pop();
         let result = result.expect("a function returns").value;
         self.promised(callee, env.params, &result);
+        if let Some(args) = remembered {
+            self.same_call(function, args, &result);
+        }
         result
+    }
+
+    /// Functions are total and have no effects (SPEC.md §7.43.5): the
+    /// result of a call is the same as that of every earlier call of
+    /// `function` on the same arguments. Reading the body again keeps
+    /// what that reading knows; where it knows less than all (a list a
+    /// loop builds), this says the two results are one.
+    fn same_call(&mut self, function: usize, args: Vec<Sym>, result: &Sym) {
+        let ty = {
+            let callee = self.function(function);
+            callee
+                .refined
+                .result
+                .as_ref()
+                .unwrap_or(&callee.result)
+                .clone()
+        };
+        let earlier: Vec<Sym> = self
+            .calls
+            .iter()
+            .filter(|(f, a, r)| *f == function && *a == args && r != result)
+            .map(|(_, _, r)| r.clone())
+            .collect();
+        for before in earlier {
+            let fact = self.same(&ty, &before, result);
+            self.extra.push(fact);
+        }
+        if !self
+            .calls
+            .iter()
+            .any(|(f, a, _)| *f == function && *a == args)
+        {
+            self.calls.push((function, args, result.clone()));
+        }
+    }
+
+    /// What is known when `a` and `b`, two values of type `ty`, are
+    /// equal, part by part: two lists have as many items, and where their
+    /// items are known by position, the same item at every position.
+    /// Where a part cannot be read without a value about which nothing is
+    /// known (the items of a list inside an item), less is said of it, so
+    /// what is said always follows from the two being equal.
+    fn same(&mut self, ty: &Ty, a: &Sym, b: &Sym) -> String {
+        let all = |this: &mut Self, parts: Vec<(Ty, Sym, Sym)>| -> String {
+            let mut terms = vec!["true".to_string()];
+            for (ty, a, b) in &parts {
+                terms.push(this.same(ty, a, b));
+            }
+            format!("(and {})", terms.join(" "))
+        };
+        match (ty, a, b) {
+            (Ty::Refined { base, .. } | Ty::Identity { base, .. }, _, _) => self.same(base, a, b),
+            (_, Sym::Bool(x), Sym::Bool(y))
+            | (_, Sym::Int(x), Sym::Int(y))
+            | (_, Sym::Dec(x), Sym::Dec(y))
+            | (_, Sym::Text(x), Sym::Text(y)) => format!("(= {x} {y})"),
+            (Ty::ValueRef(_), Sym::Record(value, x), Sym::Record(_, y)) => {
+                let fields = self.program.values[*value].fields.clone();
+                let parts = fields
+                    .iter()
+                    .zip(x.iter().zip(y))
+                    .map(|(f, (x, y))| (f.ty.clone(), x.clone(), y.clone()))
+                    .collect();
+                all(self, parts)
+            }
+            (
+                Ty::Option(inner),
+                Sym::Option { some: s, value: x },
+                Sym::Option { some: t, value: y },
+            ) => {
+                let inner = self.same(inner, x, y);
+                format!("(and (= {s} {t}) (=> {s} {inner}))")
+            }
+            (
+                Ty::Choice(choice),
+                Sym::Choice { tag: s, cases: x },
+                Sym::Choice { tag: t, cases: y },
+            ) => {
+                let cases = self.choice(choice).cases.clone();
+                let mut terms = vec![format!("(= {s} {t})")];
+                for (k, (case, (x, y))) in cases.iter().zip(x.iter().zip(y)).enumerate() {
+                    let part = self.same(case, x, y);
+                    terms.push(format!("(=> (= {s} {k}) {part})"));
+                }
+                format!("(and {})", terms.join(" "))
+            }
+            (
+                Ty::EntityRef(_),
+                Sym::Entity {
+                    entity,
+                    fields: x,
+                    tags: s,
+                },
+                Sym::Entity {
+                    fields: y, tags: t, ..
+                },
+            ) => {
+                let decl = &self.program.entities[*entity];
+                let parts = decl
+                    .fields
+                    .iter()
+                    .zip(x.iter().zip(y))
+                    .map(|(f, (x, y))| (f.ty.clone(), x.clone(), y.clone()))
+                    .collect();
+                let mut terms = vec![all(self, parts)];
+                terms.extend(s.iter().zip(t).map(|(s, t)| format!("(= {s} {t})")));
+                format!("(and {})", terms.join(" "))
+            }
+            (Ty::List(element), Sym::List(_) | Sym::Items(..), Sym::List(_) | Sym::Items(..)) => {
+                let (m, n) = (Self::count(a), Self::count(b));
+                let counts = format!("(= {m} {n})");
+                let (Some(x), Some(y)) = (self.by_position(a), self.by_position(b)) else {
+                    return counts;
+                };
+                // The items, read for every position at once; where that
+                // needs a value about which nothing is known, the counts.
+                let position = self.each_name();
+                let mark = self.mark();
+                let p = self.item_at(x, element, &position);
+                let q = self.item_at(y, element, &position);
+                let items = self.same(element, &p, &q);
+                if !self.kept(&mark) {
+                    return counts;
+                }
+                format!(
+                    "(and {counts} (forall (({position} Int)) (=> (and (<= 1 {position}) \
+                     (<= {position} {m})) {items})))"
+                )
+            }
+            _ => "true".to_string(),
+        }
     }
 
     /// What `callee` promises of its result (SPEC.md §7.43.4) holds of

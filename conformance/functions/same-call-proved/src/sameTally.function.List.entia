@@ -1,0 +1,11 @@
+/// Two calls of `tally` on the same list: the same value, part by part.
+function sameTally(items: List<Int>): Bool {
+    ensures {
+        same: result
+    }
+
+    let first := tally(items)
+    let second := tally(items)
+    return first.size = second.size
+        and first.items |> allPaired(second.items, lambda a, b => a = b)
+}
