@@ -1,0 +1,1 @@
+constant Int.usesFine := Int.fine + 1

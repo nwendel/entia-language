@@ -67,6 +67,8 @@ pub enum Outcome {
     Differs { value: String, given: String },
     /// It fails otherwise, with this failure.
     Fails(String),
+    /// Lean said nothing of it.
+    Unanswered,
 }
 
 /// The JSON the reference reads: the program as the run form has it
@@ -121,8 +123,8 @@ pub fn file(input: &str) -> String {
 
 /// Runs the reference on the constants with `lean` (SPEC.md §7.48.3) and
 /// gives each constant's outcome, in the order given. Lean that does not
-/// end normally, an error anywhere in the file, or an answer that is not
-/// one line per constant and then the count, fails the whole command.
+/// end normally, an error anywhere in the file, or a line that is not an
+/// answer fails the whole command (as for proofs, SPEC.md §7.48.1).
 pub fn recheck(
     lean: &[String],
     program: &Program,
@@ -157,48 +159,50 @@ fn run(lean: &[String], input: &str, count: usize) -> Result<Vec<Outcome>, Strin
     let all = format!("{stdout}{}", String::from_utf8_lossy(&output.stderr));
     if !output.status.success() || !error_lines(&all).is_empty() {
         return Err(format!(
-            "Lean could not run the constants again ({}):\n{all}",
+            "Lean stopped before running every constant again ({}):\n{all}",
             output.status
         ));
     }
     outcomes(&stdout, count).map_err(|why| format!("{why}:\n{all}"))
 }
 
-/// The outcomes of `count` constants from what `report` printed.
+/// The outcomes of `count` constants from what `report` printed, in
+/// order. A constant Lean said nothing of (Lean that ended without
+/// running them all) is [`Outcome::Unanswered`], so it is not re-checked;
+/// a line that is not an answer fails the whole command.
 pub fn outcomes(stdout: &str, count: usize) -> Result<Vec<Outcome>, String> {
-    let lines: Vec<Value> = stdout
-        .lines()
-        .filter(|l| l.starts_with('{'))
-        .map(|l| serde_json::from_str(l).map_err(|e| format!("Lean wrote `{l}`: {e}")))
-        .collect::<Result<_, _>>()?;
+    let mut out = vec![Outcome::Unanswered; count];
     let text = |v: &Value, k: &str| v[k].as_str().unwrap_or_default().to_string();
-    let Some((last, each)) = lines.split_last() else {
-        return Err("Lean ran none of the constants".into());
-    };
-    if let Some(why) = last["unreadable"].as_str() {
-        return Err(format!("Lean could not read the constants: {why}"));
+    for line in stdout.lines().filter(|l| l.starts_with('{')) {
+        let v: Value =
+            serde_json::from_str(line).map_err(|e| format!("Lean wrote `{line}`: {e}"))?;
+        if let Some(why) = v["unreadable"].as_str() {
+            return Err(format!("Lean could not read the constants: {why}"));
+        }
+        if v["constants"].is_u64() {
+            continue;
+        }
+        let at = v["constant"]
+            .as_u64()
+            .and_then(|k| usize::try_from(k).ok())
+            .filter(|&k| k < count)
+            .ok_or_else(|| format!("Lean answered `{line}`"))?;
+        out[at] = match v["result"].as_str() {
+            Some("ok") => Outcome::Agrees,
+            Some("broken") => Outcome::Broken {
+                kind: text(&v, "kind"),
+                of: text(&v, "of"),
+                rule: text(&v, "rule"),
+            },
+            Some("differs") => Outcome::Differs {
+                value: v["value"].to_string(),
+                given: v["given"].to_string(),
+            },
+            Some("fails") => Outcome::Fails(text(&v, "failure")),
+            _ => return Err(format!("Lean answered `{line}`")),
+        };
     }
-    if last["constants"].as_u64() != Some(count as u64) || each.len() != count {
-        return Err(format!("Lean ran {} of the {count} constants", each.len()));
-    }
-    each.iter()
-        .map(|v| {
-            Ok(match v["result"].as_str() {
-                Some("ok") => Outcome::Agrees,
-                Some("broken") => Outcome::Broken {
-                    kind: text(v, "kind"),
-                    of: text(v, "of"),
-                    rule: text(v, "rule"),
-                },
-                Some("differs") => Outcome::Differs {
-                    value: v["value"].to_string(),
-                    given: v["given"].to_string(),
-                },
-                Some("fails") => Outcome::Fails(text(v, "failure")),
-                _ => return Err(format!("Lean answered `{v}`")),
-            })
-        })
-        .collect()
+    Ok(out)
 }
 
 /// The `E0314` of a constant where the reference does not agree with the
@@ -223,6 +227,7 @@ pub fn disagreement(name: &str, path: &str, span: Span, outcome: &Outcome) -> Op
         ),
         Outcome::Differs { value, given } => (format!("it is {value}, not {given}"), None),
         Outcome::Fails(failure) => (format!("it fails: {failure}"), None),
+        Outcome::Unanswered => ("Lean gave no answer".to_string(), None),
     };
     let d = Diagnostic::new(
         Code::NotRechecked,
@@ -244,8 +249,8 @@ mod tests {
 
     #[test]
     fn reads_what_report_prints() {
-        let printed = "{\"constant\":3,\"result\":\"ok\"}\n\
-            {\"constant\":4,\"result\":\"broken\",\"kind\":\"invariant\",\"of\":\"Money\",\"rule\":\"positive\"}\n\
+        let printed = "{\"constant\":0,\"result\":\"ok\"}\n\
+            {\"constant\":1,\"result\":\"broken\",\"kind\":\"invariant\",\"of\":\"Money\",\"rule\":\"positive\"}\n\
             {\"constants\":2}\n";
         assert_eq!(
             outcomes(printed, 2).unwrap(),
@@ -260,12 +265,19 @@ mod tests {
         );
     }
 
+    /// A constant Lean said nothing of is not re-checked; an answer that
+    /// is none fails the whole command.
     #[test]
-    fn a_missing_constant_fails_the_command() {
-        let printed = "{\"constant\":3,\"result\":\"ok\"}\n{\"constants\":2}\n";
-        assert!(outcomes(printed, 2).is_err());
-        assert!(outcomes("", 0).is_err());
-        assert!(outcomes("{\"unreadable\":\"x\"}\n", 0).is_err());
+    fn what_lean_does_not_answer_is_not_rechecked() {
+        let printed = "{\"constant\":1,\"result\":\"ok\"}\n{\"constants\":2}\n";
+        assert_eq!(
+            outcomes(printed, 2).unwrap(),
+            vec![Outcome::Unanswered, Outcome::Agrees]
+        );
+        assert_eq!(outcomes("", 1).unwrap(), vec![Outcome::Unanswered]);
+        assert!(outcomes("{\"unreadable\":\"x\"}\n", 1).is_err());
+        assert!(outcomes("{\"constant\":5,\"result\":\"ok\"}\n", 1).is_err());
+        assert!(outcomes("{\"constant\":0,\"result\":\"maybe\"}\n", 1).is_err());
     }
 
     #[test]

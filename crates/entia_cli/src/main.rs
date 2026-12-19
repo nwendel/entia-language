@@ -1144,8 +1144,10 @@ fn check_reaching(
                     proofs,
                 )
             });
+            // Lean that stops says so for the proofs first, as before.
+            let proofs = proofs?;
             front.diagnostics.extend(constants?);
-            front.diagnostics.extend(proofs?);
+            front.diagnostics.extend(proofs);
         }
     }
     Ok((Report::new(front.diagnostics), reached))

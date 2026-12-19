@@ -23,8 +23,8 @@ function with `requires` checks them, `at`, `remainder` and `toInt` check
 their rules, and a value made (`Name { }`, `with { }`) checks its
 invariants. Every other function is read as `entia-ref` reads it.
 
-`report` prints one JSON line per constant, `{"constant": <its function>,
-"result": "ok"}` when the run ends with the value the compiled run gave,
+`report` prints one JSON line per constant, `{"constant": <its place in the
+list>, "result": "ok"}` when the run ends with the value the compiled run gave,
 and otherwise `"broken"` with the rule, `"differs"` with both values, or
 `"fails"` with the failure; then `{"constants": <how many>}`.
 -/
@@ -146,9 +146,9 @@ partial def valueJson : Value → Json
   | .case name _ v => Json.mkObj [(name, valueJson v)]
 
 /-- What the reference makes of one constant. -/
-def outcome (fns : List RFunction) (r : Rules) (c : Constant) : String :=
+def outcome (fns : List RFunction) (r : Rules) (c : Constant) (place : Nat) : String :=
   let said (result : String) (more : List (String × Json) := []) : String :=
-    line ([("constant", (c.function : Json)), ("result", Json.str result)] ++ more)
+    line ([("constant", (place : Json)), ("result", Json.str result)] ++ more)
   match r.runConstant fns c.function with
   | .ok v =>
     match c.value with
@@ -167,8 +167,8 @@ def report (text : String) : IO Unit := do
   match Json.parse text >>= input with
   | .error e => IO.println (line [("unreadable", Json.str e)])
   | .ok (fns, r, constants) =>
-    for c in constants do
-      IO.println (outcome fns r c)
+    for (c, place) in constants.zipIdx do
+      IO.println (outcome fns r c place)
     IO.println (line [("constants", (constants.length : Json))])
 
 end Entia.Certify

@@ -1,0 +1,3 @@
+constant Score.more := Score.top with {
+    points := half(Score.top.points) + 12
+}
