@@ -1125,9 +1125,7 @@ uniqueness, then shared state together with effect implementations.
         over a list nobody knows (a sum inside "for every position").
   - [ ] Y2 What Y1 left (SPEC §7.43.8): a body that may end where the
         proofs show it is not reached (removes the dead `return` of
-        `first`; run form and Lean); the items of a list that `append`
-        gave, so that `where` can promise that every item passes;
-        promises on actions, constructors and commands; counterexamples
+        `first`; run form and Lean); promises on actions, constructors and commands; counterexamples
         that show the items of a list; the Lean statement that the
         proofs are sound now also covers quantifiers (§7.19.4).
   - [x] F1 `standard` in folders by topic (SPEC §7.21.0, Niklas

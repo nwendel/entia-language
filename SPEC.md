@@ -5212,7 +5212,9 @@ have been appended to doubled in size each round (12 keys took 26 s,
 it picks is read. With the same rule as above, `count(texts |>
 select(lambda entry => entry.key) |> distinct()) = count(texts)` on a
 constant of 150 keys is proved in under a second, and is `E0310` when
-a key comes twice. Nothing is new in the language; the names are
+a key comes twice. A function that counts each key this way reads
+about n²/2 rounds for n keys, so it stays inside the budget up to about
+447 keys. Nothing is new in the language; the names are
 definitions (`name = term`), which Lean re-checks as any other
 (§7.48).
 
@@ -5485,9 +5487,9 @@ are sound is the open obligation of §7.19.4, which now covers the two
 readings of §7.43.5.]**
 
 7.43.8 **Not yet.** Promises on actions, constructors and commands;
-`ensures` on an intrinsic; a promise about each item of the result of
-`where` or `select` (the items of a list that `append` gave are not
-known); `orderBy` promises nothing yet; a body may not end without a
+`ensures` on an intrinsic; a promise of `select` about each item of
+its result (`where` promises `allKept` since Y2a); `orderBy` promises
+nothing yet; a body may not end without a
 `return`, so a place that is never reached still returns something
 (`first`). A counterexample shows the count of a list, not its items.
 7.44 **Invariants of an aggregate that read data (V1).** An invariant

@@ -4021,7 +4021,9 @@ language. Claude's picks (mechanics):
   every round, which makes long round-by-round reads about 3 times faster;
   with that the round budget went from 20,000 to 100,000 per proof (a rule
   counting inside `all` over 316 keys, where a function makes a value from
-  a constant's list).
+  a constant's list). A counting function like `countBy` reads about n²/2
+  rounds, so it stays inside the budget up to about 447 keys (460 keys:
+  `E0311`, after about 20 s).
 - **Unknown input.** The proofs already knew each item of a list built with
   `append` (the new item after the old ones), so a loop invariant can say
   what every item holds; SPEC §7.43.5 said otherwise and is corrected.

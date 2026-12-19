@@ -175,8 +175,9 @@ struct Unit<'p> {
     /// most `UNROLLED`.
     unrolled: usize,
     /// The items of `ListDef::Rounded` lists named so far, by list and
-    /// position.
-    rounded: HashMap<(usize, String), Sym>,
+    /// position, with whether reading them needed a value about which
+    /// nothing is known.
+    rounded: HashMap<(usize, String), (Sym, bool)>,
 }
 
 /// The most rounds of loops one proof reads one by one (SPEC.md §7.42.6):
@@ -664,12 +665,18 @@ impl<'p> Unit<'p> {
                     return self.item_at(of, element, position);
                 }
                 let key = (list, position.to_string());
-                if let Some(item) = self.rounded.get(&key) {
+                // Whether reading it needed a value about which nothing is
+                // known goes with the item, so a later read says so too.
+                if let Some((item, approximate)) = self.rounded.get(&key) {
+                    self.approximate |= *approximate;
                     return item.clone();
                 }
+                let before = std::mem::replace(&mut self.approximate, false);
                 let item = self.item_at(of, element, position);
                 let item = self.defined(item);
-                self.rounded.insert(key, item.clone());
+                let approximate = self.approximate;
+                self.approximate |= before;
+                self.rounded.insert(key, (item.clone(), approximate));
                 item
             }
         }
