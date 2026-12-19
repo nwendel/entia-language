@@ -5112,7 +5112,9 @@ about it is built into the compiler: the proofs read its loop as they
 read any function's, round by round on a constant and on a list a
 function writes out (§7.42.6.1), so such a rule holds or is `E0310` at
 the constant or the function, with an example (`[b, a]` paired with
-`[a.key, b.key]` where the keys differ). It reads n rounds for n items.
+`[a.key, b.key]` where the keys differ). It reads n rounds for n items;
+an `allPaired` inside the test of another (each question's options
+against the question's) reads the inner rounds for each pair.
 
 7.42 **Constants (decided 2026-12-12, N1).** Niklas, 2026-12-12: a
 zero for a generic `sum` "looks more like a constant" than a function

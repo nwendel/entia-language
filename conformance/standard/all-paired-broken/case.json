@@ -3,10 +3,26 @@
   "spec": [
     "7.41.6"
   ],
-  "description": "Texts in another order than the definition's keys, and texts with one key missing, break a rule written with `allPaired`, shown at each constant.",
+  "description": "Texts in another order than the definition's keys, texts with one key missing and texts with one key too many break a rule written with `allPaired`, shown at each constant.",
   "verdict": "rejected",
   "diagnostics": [
-    { "code": "E0310", "file": "Texts.short.constant.entia", "line": 1, "column": 25 },
-    { "code": "E0310", "file": "Texts.swapped.constant.entia", "line": 1, "column": 27 }
+    {
+      "code": "E0310",
+      "file": "Texts.longer.constant.entia",
+      "line": 1,
+      "column": 26
+    },
+    {
+      "code": "E0310",
+      "file": "Texts.short.constant.entia",
+      "line": 1,
+      "column": 25
+    },
+    {
+      "code": "E0310",
+      "file": "Texts.swapped.constant.entia",
+      "line": 1,
+      "column": 27
+    }
   ]
 }

@@ -1140,7 +1140,7 @@ uniqueness, then shared state together with effect implementations.
         both lists have as many items and `test` holds position by
         position, so texts that follow a definition are one rule per
         level instead of four nested ones. No prover change. Cases
-        `standard/all-paired*` (3).
+        `standard/all-paired*` (5, one with `allPaired` inside `allPaired`).
   - [ ] Y2 What Y1 left (SPEC §7.43.8): a body that may end where the
         proofs show it is not reached (removes the dead `return` of
         `first`; run form and Lean); promises on actions, constructors and commands; counterexamples

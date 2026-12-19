@@ -1,0 +1,3 @@
+value Survey {
+    questions: List<Question>
+}

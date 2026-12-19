@@ -1,0 +1,11 @@
+{
+  "milestone": "L6",
+  "spec": [
+    "7.41.6"
+  ],
+  "description": "Texts whose questions all match but one option key is misspelled break the rule written with `allPaired` inside `allPaired` (`sameOptions`) and only that rule, shown at the constant.",
+  "verdict": "rejected",
+  "diagnostics": [
+    { "code": "E0310", "file": "SurveyTexts.misspelled.constant.entia", "line": 1, "column": 36 }
+  ]
+}

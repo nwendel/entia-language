@@ -1,0 +1,12 @@
+constant Survey.mood := Survey {
+    questions := [
+        Question {
+            key := "sleep"
+            options := ["well", "badly"]
+        },
+        Question {
+            key := "eat"
+            options := ["never", "sometimes", "often"]
+        }
+    ]
+}

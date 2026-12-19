@@ -1,0 +1,4 @@
+value Question {
+    key: String
+    options: List<String>
+}

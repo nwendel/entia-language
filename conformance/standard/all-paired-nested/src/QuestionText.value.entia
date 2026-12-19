@@ -1,0 +1,5 @@
+value QuestionText {
+    key: String
+    text: String
+    options: List<Choice>
+}

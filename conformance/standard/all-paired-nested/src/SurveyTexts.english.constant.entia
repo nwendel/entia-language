@@ -1,0 +1,37 @@
+constant SurveyTexts.english := SurveyTexts {
+    survey := Survey.mood
+    questions := [
+        QuestionText {
+            key := "sleep"
+            text := "How do you sleep?"
+            options := [
+                Choice {
+                    key := "well"
+                    text := "Well"
+                },
+                Choice {
+                    key := "badly"
+                    text := "Badly"
+                }
+            ]
+        },
+        QuestionText {
+            key := "eat"
+            text := "Do you skip meals?"
+            options := [
+                Choice {
+                    key := "never"
+                    text := "Never"
+                },
+                Choice {
+                    key := "sometimes"
+                    text := "Sometimes"
+                },
+                Choice {
+                    key := "often"
+                    text := "Often"
+                }
+            ]
+        }
+    ]
+}

@@ -1,0 +1,19 @@
+function written(yes: Choice, no: Choice): SurveyTexts {
+    return SurveyTexts {
+        survey := Survey {
+            questions := [
+                Question {
+                    key := "agree"
+                    options := [yes.key, no.key]
+                }
+            ]
+        }
+        questions := [
+            QuestionText {
+                key := "agree"
+                text := "Do you agree?"
+                options := [yes, no]
+            }
+        ]
+    }
+}

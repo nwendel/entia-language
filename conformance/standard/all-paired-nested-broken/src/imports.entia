@@ -1,0 +1,9 @@
+import standard {
+    value String
+    operator "="(Item, Item)
+}
+
+import standard.collections {
+    type List
+    function allPaired(List, List, function)
+}
