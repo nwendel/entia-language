@@ -1,0 +1,8 @@
+value Pair {
+    left: List<Int>
+    right: List<Int>
+
+    invariants {
+        sameItems: left |> allPaired(kept(right), lambda a, b => a = b)
+    }
+}

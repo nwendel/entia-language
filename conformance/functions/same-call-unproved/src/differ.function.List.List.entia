@@ -1,0 +1,8 @@
+/// Other lists, other results.
+function differ(a: List<Int>, b: List<Int>): Bool {
+    ensures {
+        same: result
+    }
+
+    return count(kept(a)) = count(kept(b))
+}

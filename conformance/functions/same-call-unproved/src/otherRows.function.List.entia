@@ -1,0 +1,11 @@
+/// Two rows hold other lists.
+function otherRows(table: List<Row>): Bool {
+    ensures {
+        sameRows: result
+    }
+
+    if count(table) >= 2 {
+        return count(kept((table |> at(1)).items)) = count(kept((table |> at(2)).items))
+    }
+    return true
+}

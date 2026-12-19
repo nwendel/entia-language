@@ -4215,3 +4215,22 @@ nothing he writes differs from the example above:
 - Not yet: a function type inside a function type; a kept lambda that
   reads a value keeping a function; `value |> rule.score()`; functions in
   lets, lists or results.
+
+### The same call gives the same result (2026-12-19, Y3)
+
+The questionnaire's scoring calls `askedQuestions(definition, answers)`
+(a list built in a loop) and needs what the answers' invariant says of
+the same call. Niklas's standing rule: make the prover smarter, no new
+syntax or intrinsic.
+
+- Functions are total and pure, so where a proof reads one function
+  twice on the same arguments, the two results are one: values part by
+  part, lists with as many items and the same item at every position
+  where items are known by position. Each body is still read as before;
+  this adds the fact that the results are equal. It is general: no
+  function is known by name.
+- Not compared inside a reading "for every position" (a fact there would
+  hold for every position). The items of a list inside an item of a list
+  are not known by position at all yet: only counts are compared. That
+  limit is the next piece of work for the questionnaire (`first`'s
+  `found` over `question.options`).

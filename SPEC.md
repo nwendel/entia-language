@@ -5576,6 +5576,27 @@ by its name.
   number; after the loop, the body returned for no number from `first`
   to `last`. Where the body needs a value about which nothing is known,
   the loop is read as in §7.19.7.
+- *The same call (Y3).* Functions are total and have no effects, so a
+  function called with the same arguments gives the same result. Where
+  a proof reads two calls of one function on the same arguments (a
+  parameter's invariant and the body, or two places in one body, under
+  an `if` too), each call's body is read as before, and in addition the
+  two results are one: values part by part, lists with as many items
+  and, where their items are known by position, the same item at every
+  position. That matters where the body tells little of its result (a
+  list or a value a loop builds, §7.19.7): with
+  `value Pair { left, right: List<Int>; invariants { sameItems: left |>
+  allPaired(kept(right), lambda a, b => a = b) } }`, a function that
+  reads `kept(pair.right) |> at(1)` where `count(pair.left) >= 1` is
+  proved, though `kept` builds its list with `append` in a loop. Calls
+  read inside a reading "for every position" are not compared (a fact
+  there would be one fact for every position), nor calls given a list
+  inside an item of a list (it is known by its count only, so two such
+  lists cannot be told apart); of such a list in a result only the
+  counts are compared. Calls whose bodies the proofs read exactly need
+  nothing more, and at most 64 calls are compared in one proof, so the
+  proofs stay fast. Arguments count as the same where the proofs read
+  them as the same terms (the same parameter, field or `let`).
 
 So `any` (§7.41), written in Entia as a loop that returns `true` at the
 first item that passes, means to the proofs "there is a position from 1
@@ -5617,8 +5638,11 @@ is proved, and the same promise with `n > 1` is `E0311`.
 
 7.43.7 **Run form, Lean.** `ensures` is not in the run form (§11.3) and
 nothing is evaluated for it. **[Lean: nothing to state; that the proofs
-are sound is the open obligation of §7.19.4, which now covers the two
-readings of §7.43.5.]**
+are sound is the open obligation of §7.19.4, which now covers the
+readings of §7.43.5. The same call adds no axiom of its own: that a
+function gives one result for its arguments is what its run form, a
+function in Lean, already is; every formula that uses it is re-proved
+by Lean with `--certify` (§7.48).]**
 
 7.43.8 **Not yet.** Promises on actions, constructors and commands;
 `ensures` on an intrinsic; a promise of `select` about each item of

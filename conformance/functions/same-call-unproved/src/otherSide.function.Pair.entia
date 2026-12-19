@@ -1,0 +1,8 @@
+/// The invariant says nothing of `kept(left)`: it may be empty.
+function otherSide(pair: Pair): Int {
+    let positives := kept(pair.left)
+    if count(pair.left) >= 1 {
+        return positives |> at(1)
+    }
+    return 0
+}

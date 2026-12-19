@@ -1191,6 +1191,18 @@ uniqueness, then shared state together with effect implementations.
         `functions/counts-for-every-item-*`. Left: `countBy` over an
         unknown list (loop in a loop building a list; no promises), a
         count reading an outer position known to be 0 or at least 1.
+  - [x] Y3 The same call gives the same result (SPEC §7.43.5;
+        2026-12-19, for the questionnaire's scoring): where a proof reads
+        a function twice on the same arguments (a value's invariant and
+        a function on that value, two places in one body), the two
+        results are one, part by part, lists item by item. So a list a
+        loop builds (`askedQuestions`) is the same list in the
+        invariant that pairs answers with it and in the scoring that
+        calls it again. Lean: nothing new to state (re-checked by
+        `--certify`). Cases `functions/same-call-*` (2). Left: inside a
+        reading "for every position" calls are not compared; items of a
+        list inside an item of a list are not known by position (its own
+        piece of work).
   - [ ] Y2 What Y1 left (SPEC §7.43.8): a body that may end where the
         proofs show it is not reached (removes the dead `return` of
         `first`; run form and Lean); promises on actions, constructors and commands; counterexamples
