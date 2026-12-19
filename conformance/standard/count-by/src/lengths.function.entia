@@ -1,0 +1,3 @@
+function lengths(): List<Counted<Int>> {
+    return ["plum", "pear", "fig"] |> countBy(lambda word => length(word))
+}

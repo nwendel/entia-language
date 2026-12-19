@@ -1,5 +1,5 @@
-function tally<Item: Value>(key: Item, times: Int): Counted<Item> {
-    return Counted {
+function tally<Item: Value>(key: Item, times: Int): KeyCount<Item> {
+    return KeyCount {
         key := key
         count := times
     }

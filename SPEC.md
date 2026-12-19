@@ -36,7 +36,7 @@ compiler reads its types, operators and functions from `standard`
 (§7.21.4), **X12** shapes that ask for operators and functions, shapes as
 limits of type parameters, `Ordered`, and functions that share a name
 (§7.24), **X19** values with type parameters: `value Counted<Key:
-Value>` (§7.49), **B1** deployables: what `entia build` produces and where it
+Value>` (§7.49), **L5** `countBy` and the standard value `Counted` (§7.41.5), **B1** deployables: what `entia build` produces and where it
 starts (§13), **Y1** `ensures`: what a function promises of its result,
 with loops that search and the items of lists read exactly by the proofs
 (§7.43), **V3** sums and counts read exactly by the proofs (§7.46).
@@ -5036,6 +5036,53 @@ function contains<Item: Value>(items: List<Item>, item: Item): Bool
 A type that does not fit the shape is `E0226`, saying what it lacks
 (§7.24.3).
 
+7.41.5 **Counting by a key (L5).** Niklas, 2026-12-14: "each key once"
+written as `all` over `count` is hard to read, "maybe we need a new
+grouping thing"; 2026-12-15: `allDifferent` is "a bit too specific and
+not general enough", "maybe a countBy?". The standard library declares,
+in Entia, in `standard/collections`:
+
+```
+value Counted<Key: Value> {
+    key: Key
+    count: Int
+}
+
+function countBy<Item: Type, Key: Value>(items: List<Item>, of: function(Item): Key): List<Counted<Key>>
+```
+
+`countBy` gives one `Counted` for each key that `of` gives for the
+items, with how many items give it, in the order the keys first come;
+`[]` for an empty list. Keys are compared with `=`, so `Key` is a value
+(§7.24.1). "Each key once" is then a rule on what it gives:
+
+```
+invariants {
+    keysOnce: questions
+        |> countBy(lambda question => question.key)
+        |> all(lambda counted => counted.count = 1)
+}
+```
+
+It is imported as `function countBy(List, function)`; a program that
+writes the type `Counted` imports `value Counted` too. `Counted` is a
+value with type parameters (§7.49) of the standard library, so a program
+cannot declare its own `Counted` (`E0200`, §7.41.1). Nothing about it is
+built into the compiler: the proofs read its loops as they read any
+function's. On a constant, and on a list a function writes out, they read
+it round by round (§7.42.6.1), so the rule above holds or is `E0310` at
+the constant or the function; it reads about n²/2 rounds for n items,
+which keeps it within the budget of one proof up to about 440 items. A
+constant's own rules are run, not proved (§7.42.6), so no budget applies
+there. On a list written out of values a function is given, the keys are
+not known, so the count `countBy` has built is one of a few numbers; the
+proofs still read it round by round (§7.42.6.1), so `[a, b, c]` with
+keys that must differ holds `keysOnce` and `[a, a, a]` breaks a rule
+`counted.count <= 2`. Not yet: over a list nobody knows when the program is built (an
+aggregate's field after `append`), a count inside `all` is not read
+exactly, so such a rule is `E0311`, as it was written with `count`
+(§7.46.1).
+
 7.42 **Constants (decided 2026-12-12, N1).** Niklas, 2026-12-12: a
 zero for a generic `sum` "looks more like a constant" than a function
 `zero()`. He picked constants **only on a type** (no free-standing
@@ -5217,6 +5264,20 @@ about n²/2 rounds for n keys, so it stays inside the budget up to about
 447 keys. Nothing is new in the language; the names are
 definitions (`name = term`), which Lean re-checks as any other
 (§7.48).
+
+*A last number of a few values (L5, 2026-12-19).* Where values that are
+not known decide whether a round appends (the keys of entries a function
+is given, in a list it writes out), the count the round leaves is not a
+literal but one of a few: after `[a, b]`, `1` where `a.key = b.key` and
+`2` where not. A loop over such a list, `for each other in 1 to
+count(counted)`, is still read round by round when its last number is
+made only of literals, `if`s between them and `+` (through the names
+above): up to the greatest number it can be, each round past the least
+read only where the last number reaches it, as if the round were inside
+`if other <= count(counted)`. So `countBy` on `[a, b, c]` of entries
+whose keys must differ is proved to count each key once (before L5 only
+two entries were; ten take about 0.3 s), and `[a, b, a]` is `E0310`. The
+rounds up to the greatest count are counted against the budget.
 
 7.42.6.2 **Rules on constants are checked by running them (N6,
 2026-12-19).** Niklas, 2026-12-17, approved making rules on big constants
@@ -6216,6 +6277,9 @@ value Counted<Key: Value> {
 `Counted<String>` is a value with the fields `key: String` and `count:
 Int`; `List<Counted<String>>` is a list of them, and `Counted<Int>` is
 another value.
+Since L5 this `Counted` is a value of the standard library, the one
+`countBy` gives (§7.41.5); a program's own value with type parameters
+takes another name.
 
 7.49.1 **Declaring them.** The type parameters stand between `<` and `>`
 after the name of the value, each as `Name: Limit`, as for a function

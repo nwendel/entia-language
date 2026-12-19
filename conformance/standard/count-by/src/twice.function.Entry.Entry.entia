@@ -1,0 +1,9 @@
+function twice(a: Entry, b: Entry): Pairs {
+    requires {
+        differ: a.key <> b.key
+    }
+
+    return Pairs {
+        texts := [a, a, b]
+    }
+}

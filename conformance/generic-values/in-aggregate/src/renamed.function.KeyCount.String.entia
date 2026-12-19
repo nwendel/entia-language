@@ -1,0 +1,5 @@
+function renamed(counted: KeyCount<String>, key: String): KeyCount<String> {
+    return counted with {
+        key := key
+    }
+}

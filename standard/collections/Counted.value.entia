@@ -1,0 +1,5 @@
+/// A key and how many times it comes, as `countBy` gives them.
+value Counted<Key: Value> {
+    key: Key
+    count: Int
+}

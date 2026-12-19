@@ -1,5 +1,0 @@
-function renamed(counted: Counted<String>, key: String): Counted<String> {
-    return counted with {
-        key := key
-    }
-}

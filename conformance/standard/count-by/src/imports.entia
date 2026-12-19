@@ -1,0 +1,19 @@
+import standard {
+    value Int
+    value String
+    operator "<="(Int, Int)
+    operator "<>"(Item, Item)
+    operator "="(Item, Item)
+}
+
+import standard.collections {
+    type List
+    value Counted
+    function all(List, function)
+    function count(List)
+    function countBy(List, function)
+}
+
+import standard.text {
+    function length(String)
+}

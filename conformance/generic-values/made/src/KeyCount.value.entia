@@ -1,4 +1,4 @@
-value Counted<Key: Value> {
+value KeyCount<Key: Value> {
     key: Key
     count: Int
 }

@@ -1,0 +1,14 @@
+{
+  "milestone": "L5",
+  "spec": [
+    "7.41.5",
+    "7.42.6.1"
+  ],
+  "description": "Lists written out of entries a function is given break a rule on what `countBy` gives, for every entry it may be given: one entry twice (`keysOnce`), an entry again after another (`keysOnce`, though the two differ), and one entry three times (`atMostTwice`).",
+  "verdict": "rejected",
+  "diagnostics": [
+    { "code": "E0310", "file": "again.function.Entry.Entry.entia", "line": 6, "column": 12 },
+    { "code": "E0310", "file": "same.function.Entry.entia", "line": 2, "column": 12 },
+    { "code": "E0310", "file": "thrice.function.Entry.entia", "line": 2, "column": 12 }
+  ]
+}

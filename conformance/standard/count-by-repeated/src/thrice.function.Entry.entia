@@ -1,0 +1,5 @@
+function thrice(a: Entry): Pairs {
+    return Pairs {
+        texts := [a, a, a]
+    }
+}

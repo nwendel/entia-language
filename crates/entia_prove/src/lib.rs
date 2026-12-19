@@ -178,6 +178,9 @@ struct Unit<'p> {
     /// position, with whether reading them needed a value about which
     /// nothing is known.
     rounded: HashMap<(usize, String), (Sym, bool)>,
+    /// The `Int` terms that `defined` gave a name of its own, by name, so
+    /// that the numbers a name can be are known (`bounds`).
+    named_ints: HashMap<String, String>,
 }
 
 /// The most rounds of loops one proof reads one by one (SPEC.md §7.42.6):
@@ -532,6 +535,7 @@ impl<'p> Unit<'p> {
             sums: sums::Sums::default(),
             unrolled: 0,
             rounded: HashMap::new(),
+            named_ints: HashMap::new(),
         }
     }
 
@@ -2507,7 +2511,16 @@ impl<'p> Unit<'p> {
         if self.bound > 0 || self.position.is_some() {
             return None;
         }
-        let (from, to) = (literal(from)?, literal(to)?);
+        let last_term = to;
+        let from = literal(from)?;
+        // `to` a literal, or one of a few literals (the count of a list a
+        // round before built where unknown values decided whether to
+        // append): the rounds past the least of them run only where `to`
+        // reaches them (SPEC.md §7.42.6.1).
+        let (least, to) = match literal(to) {
+            Some(to) => (to, to),
+            None => self.bounds(to, 0)?,
+        };
         // No round when `to` is below `from`; too many rounds (however
         // far apart the numbers are) read as for any numbers.
         let rounds = (i128::from(to) - i128::from(from) + 1).max(0);
@@ -2522,7 +2535,14 @@ impl<'p> Unit<'p> {
         let mut last = None;
         for number in from..=to {
             env.lets[slot] = Some(Sym::Int(number.to_string()));
-            let Some(ret) = self.block(env, body, None) else {
+            let read = match number > least {
+                true => {
+                    let runs = format!("(<= {number} {last_term})");
+                    self.fork(env, &runs, Branch::Block(body), Branch::Block(&[]), None)
+                }
+                false => self.block(env, body, None),
+            };
+            let Some(ret) = read else {
                 self.named(env);
                 continue;
             };
@@ -2572,6 +2592,32 @@ impl<'p> Unit<'p> {
         Some(Some(Ret { cond, value }))
     }
 
+    /// The least and the greatest number an `Int` term can be, when it is
+    /// made of literals, `ite`s of such and names `defined` gave them
+    /// (`None` otherwise, or past a depth of 64).
+    fn bounds(&self, term: &str, depth: usize) -> Option<(i64, i64)> {
+        if let Some(n) = literal(term) {
+            return Some((n, n));
+        }
+        if depth > 64 {
+            return None;
+        }
+        if let Some(defined) = self.named_ints.get(term) {
+            return self.bounds(defined, depth + 1);
+        }
+        match parts(term)?.as_slice() {
+            ["ite", _, a, b] => {
+                let (a, b) = (self.bounds(a, depth + 1)?, self.bounds(b, depth + 1)?);
+                Some((a.0.min(b.0), a.1.max(b.1)))
+            }
+            ["+", a, b] => {
+                let (a, b) = (self.bounds(a, depth + 1)?, self.bounds(b, depth + 1)?);
+                Some((a.0.checked_add(b.0)?, a.1.checked_add(b.1)?))
+            }
+            _ => None,
+        }
+    }
+
     /// Gives every slot that has a value a name of its own, so that the
     /// next round reads the name and not the whole term again.
     fn named(&mut self, env: &mut Env<'p>) {
@@ -2599,6 +2645,9 @@ impl<'p> Unit<'p> {
             this.fresh += 1;
             let name = this.constant(&format!("round value {}", this.fresh), sort, None);
             this.extra.push(format!("(= {name} {term})"));
+            if sort == "Int" {
+                this.named_ints.insert(name.clone(), term);
+            }
             name
         };
         match sym {

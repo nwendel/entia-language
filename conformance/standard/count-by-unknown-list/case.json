@@ -1,0 +1,11 @@
+{
+  "milestone": "L5",
+  "spec": [
+    "7.41.5"
+  ],
+  "description": "Over a list nobody knows when the program is built (an aggregate's field after `append`), a rule that every count `countBy` gives is 1 is not proved, even when the action requires the new tag to be new: `E0311`, as the same rule written with `count`.",
+  "verdict": "rejected",
+  "diagnostics": [
+    { "code": "E0311", "file": "Tags.add.action.entia", "line": 1, "column": 13 }
+  ]
+}

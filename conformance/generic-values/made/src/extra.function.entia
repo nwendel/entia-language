@@ -3,7 +3,7 @@ function extra(): Int {
         left := "x"
         right := [1, 2, 3]
     }
-    let listed := Counted<List<Int>> {
+    let listed := KeyCount<List<Int>> {
         key := [4]
         count := 1
     }

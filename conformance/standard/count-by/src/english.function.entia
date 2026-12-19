@@ -1,0 +1,3 @@
+function english(): Int {
+    return count(Translation.english.texts)
+}

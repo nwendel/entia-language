@@ -1,4 +1,4 @@
-constructor Tally.create(code: Identity<Tally>, top: Counted<String>) {
+constructor Tally.create(code: Identity<Tally>, top: KeyCount<String>) {
     return Tally {
         code := code
         top := top

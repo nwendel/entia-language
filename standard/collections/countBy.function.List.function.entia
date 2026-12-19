@@ -1,0 +1,33 @@
+/// How many items of a list give each key: one `Counted` for each key that `of` gives,
+/// in the order the keys first come.
+function countBy<Item: Type, Key: Value>(
+    items: List<Item>,
+    of: function(Item): Key
+): List<Counted<Key>> {
+    var counted: List<Counted<Key>> := []
+    for each position in 1 to count(items) {
+        let key := of(items |> at(position))
+        var next: List<Counted<Key>> := []
+        var found := false
+        for each other in 1 to count(counted) {
+            let earlier := counted |> at(other)
+            if earlier.key = key {
+                next := next |> append(Counted {
+                    key := key
+                    count := earlier.count + 1
+                })
+                found := true
+            } else {
+                next := next |> append(earlier)
+            }
+        }
+        if not found {
+            next := next |> append(Counted {
+                key := key
+                count := 1
+            })
+        }
+        counted := next
+    }
+    return counted
+}

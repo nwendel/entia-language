@@ -57,6 +57,9 @@ What is here:
   test, `firstOrNone` and `first` (SPEC.md §7.41, §7.43.6), written in Entia with those three and a
   parameter that takes a function: a program has them as if they were
   its own files;
+- `countBy(items, of)` and the value `Counted<Key>` (`key`, `count`) it
+  gives one of for each key (SPEC.md §7.41.5), written in Entia: "each
+  key once" is `countBy(...) |> all(lambda counted => counted.count = 1)`;
 - the value `TrimmedNotEmptyString`, a `String` with at least one
   character and nothing to trim, the first value written in Entia: a
   program has it as if it were one of its own files (SPEC.md §7.21.5);
