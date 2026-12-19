@@ -1,4 +1,4 @@
-function total(counts: List<Counted<String>>): Int {
+function total(counts: List<KeyCount<String>>): Int {
     var sum := 0
     for each step in 0 to count(counts) - 1 {
         sum := sum + 1

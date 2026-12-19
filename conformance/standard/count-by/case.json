@@ -1,0 +1,16 @@
+{
+  "milestone": "L5",
+  "spec": [
+    "7.41.5"
+  ],
+  "description": "`countBy` gives one `Counted` for each key, in the order the keys first come; a rule that every count is 1 is proved on a constant of 30 keys and on a function whose two keys must differ, and Lean re-checks every proof.",
+  "verdict": "accepted",
+  "certify": true,
+  "diagnostics": [],
+  "run": [
+    { "command": "words", "trace": false, "output": { "function": "words", "result": "ok", "value": [{ "key": "plum", "count": 3 }, { "key": "pear", "count": 1 }, { "key": "fig", "count": 1 }] } },
+    { "command": "lengths", "trace": false, "output": { "function": "lengths", "result": "ok", "value": [{ "key": 4, "count": 2 }, { "key": 3, "count": 1 }] } },
+    { "command": "nothing", "trace": false, "output": { "function": "nothing", "result": "ok", "value": 0 } },
+    { "command": "english", "trace": false, "output": { "function": "english", "result": "ok", "value": 30 } }
+  ]
+}

@@ -1,5 +1,5 @@
-function anyType<Item: Type>(item: Item): Counted<Item> {
-    return Counted {
+function anyType<Item: Type>(item: Item): KeyCount<Item> {
+    return KeyCount {
         key := item
         count := 1
     }

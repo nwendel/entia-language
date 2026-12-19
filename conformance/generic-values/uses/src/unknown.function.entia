@@ -3,10 +3,10 @@ function unknown(): Int {
         first := 1
         rest := ["a"]
     }
-    let empty := Counted {
+    let empty := KeyCount {
         count := 2
     }
-    let wrong := Counted<String> {
+    let wrong := KeyCount<String> {
         key := 3
         count := 1
     }

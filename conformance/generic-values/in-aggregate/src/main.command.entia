@@ -1,9 +1,9 @@
 command main() {
-    let tally := Tally.create("T-1", Counted {
+    let tally := Tally.create("T-1", KeyCount {
         key := "a"
         count := 2
     })
-    tally.record(Counted {
+    tally.record(KeyCount {
         key := 7
         count := 1
     })

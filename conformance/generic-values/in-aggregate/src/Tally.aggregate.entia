@@ -1,5 +1,5 @@
 aggregate Tally {
     identity code: String
-    top: Counted<String>
-    history: List<Counted<Int>>
+    top: KeyCount<String>
+    history: List<KeyCount<Int>>
 }

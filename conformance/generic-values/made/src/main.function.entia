@@ -1,14 +1,14 @@
 function main(): Int {
-    let a := Counted {
+    let a := KeyCount {
         key := "a"
         count := 2
     }
-    let b: Counted<String> := tally("b", 3)
-    let numbers := Counted<Int> {
+    let b: KeyCount<String> := tally("b", 3)
+    let numbers := KeyCount<Int> {
         key := 7
         count := 1
     }
-    let nested := Counted {
+    let nested := KeyCount {
         key := [1, 2]
         count := 4
     }

@@ -1,0 +1,4 @@
+function nothing(): Int {
+    let empty: List<String> := []
+    return count(empty |> countBy(lambda word => word))
+}

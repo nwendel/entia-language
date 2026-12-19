@@ -4002,6 +4002,31 @@ let languages: List<Language> := constantsOf()
 - Flagged compiler magic (the compiler fills in the list per type),
   provisional, for the intrinsic review.
 
+### Counting by a key (2026-12-19, L5)
+
+Step 3 of the three toward `countBy`. Niklas, 2026-12-14: "each key
+once" as `all` over `count` needs a nicer form ("maybe we need a new
+grouping thing ... not sure what to call it"); 2026-12-15 he turned down
+`allDifferent` ("a bit too specific and not general enough") and asked
+for `countBy`, then picked "Yes, three steps" (values with type
+parameters X19, the prover reading built lists Y2a, then `countBy`).
+Claude's picks (mechanics):
+
+- `countBy<Item: Type, Key: Value>(items, of): List<Counted<Key>>` and
+  `value Counted<Key: Value> { key, count }` in `standard/collections`,
+  plain Entia; keys in the order they first come. The parameter is `of`,
+  as in `sum` and `orderBy`. `Key: Value` because keys are compared with `=`.
+- `Counted` is a standard value, so programs can't declare their own
+  (E0200, the existing rule). Four conformance cases that had a
+  `Counted` of their own now call it `KeyCount` or `Numbered`.
+- Not a grouping step returning groups of items: that would need a group
+  or dictionary type (parked); `countBy` covers the asked rule and stays
+  general (any key, any count rule, e.g. `counted.count <= 2`).
+- Note for later (Niklas 2026-12-14): the same rule may be wanted for
+  values in lists on an entity; `tags |> countBy(lambda tag => tag) |>
+  all(...)` already reads that way. The parked store-wide `unique` can
+  use the same words.
+
 ### What lists built in functions hold (2026-12-19, Y2a)
 
 Step 2 of the three toward `countBy` (Niklas, 2026-12-15, "Yes, three
