@@ -1,0 +1,16 @@
+import standard {
+    value String
+    operator "="(Item, Item)
+    operator "<"(Int, Int)
+    operator "<="(Int, Int)
+    operator "not"(Bool)
+}
+
+import standard.collections {
+    type List
+    function all(List, function)
+    function append(List, Item)
+    function at(List, Int)
+    function contains(List, Item)
+    function count(List)
+}

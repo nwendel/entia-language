@@ -1,0 +1,16 @@
+function appendAll(items: List<String>): List<String> {
+    ensures {
+        once: result |> all(lambda x => result |> count(lambda y => y = x) = 1)
+    }
+
+    var kept: List<String> := []
+    for each position in 1 to count(items) {
+        invariants {
+            once: kept |> all(lambda x => kept |> count(lambda y => y = x) = 1)
+        }
+
+        let item := items |> at(position)
+        kept := kept |> append(item)
+    }
+    return kept
+}

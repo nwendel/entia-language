@@ -1,0 +1,11 @@
+{
+  "milestone": "Y2b",
+  "spec": [
+    "7.43.5",
+    "7.46.6"
+  ],
+  "description": "Over lists a function is given: a plain-Entia `distinct` promises that every item of what it returns comes once, by the same rule as an invariant of its loop (an item is appended only when the list does not contain it); `addAtMostTwice` promises that no item comes more than twice after appending one that came less than twice. Counts of the same value are one count whatever item they are read for. Re-checked by Lean.",
+  "verdict": "accepted",
+  "certify": true,
+  "diagnostics": []
+}

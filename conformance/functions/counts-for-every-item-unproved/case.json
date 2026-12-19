@@ -1,0 +1,13 @@
+{
+  "milestone": "Y2b",
+  "spec": [
+    "7.46.4",
+    "7.46.6"
+  ],
+  "description": "Wrong versions of `counts-for-every-item-proved`: appending every item keeps no item once (the loop invariant after a round is `E0311`, as every loop step that is not proved), and appending an item that came less than three times can make one come three times (`E0310`, with an example).",
+  "verdict": "rejected",
+  "diagnostics": [
+    { "code": "E0310", "file": "addAtMostThrice.function.List.String.entia", "line": 7, "column": 9 },
+    { "code": "E0311", "file": "appendAll.function.List.entia", "line": 9, "column": 13 }
+  ]
+}

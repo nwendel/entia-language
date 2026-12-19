@@ -1,0 +1,8 @@
+aggregate Tags {
+    identity code: String
+    tags: List<String>
+
+    invariants {
+        once: tags |> all(lambda tag => tags |> count(lambda other => other = tag) = 1)
+    }
+}

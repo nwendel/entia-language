@@ -4119,6 +4119,41 @@ language. Claude's picks (mechanics):
   constants. Past the round budget, the fallback reading can take long (a
   minute at 440 keys) before it gives `E0311`, as before.
 
+### Counts inside rules "for every item" (2026-12-19, Y2b)
+
+Niklas, 2026-12-19, on Y2a's leftover: "yes i want that too, queue it, it
+is important that it is fast!". The prover got smarter; nothing is new in
+the language (no syntax, no intrinsic). Claude's picks (mechanics):
+
+- **A count inside `all` is a sum for each position.** The loop of `count`
+  (or `sum`) inside a reading "for every position" is read exactly, as
+  §7.46.1 reads it anywhere: its prefix function takes what its term reads
+  besides the round as arguments (`P(x, t)`), stated for every outer
+  position. The same term with the same value is the same function, so
+  "the count of `item`" and "the count of the item at `p`" are equal where
+  `item` is that item (what "at most twice" needs).
+- **Shorter formulas.** The item `append` put last is counted on its own
+  (count after = count before + the new one); a list an `if` may have
+  appended to is split by that `if`; a count is 0 unless some item counts
+  (the fact "contains" needs). Only the sums a formula reads go into it.
+  All three facts proved in `proofs/Entia/Core/Sums.lean`.
+- **Examples stay real**, first with lists of at most 4 items (quick, short
+  lists), then 16: the prefix functions are defined by their sums there.
+- **Speed.** Release build: an aggregate's "each tag once" through `add`
+  0.1 s, plain-Entia `distinct` with the promise 0.12 s, broken versions
+  0.1-0.2 s with a run; every conformance case and example together 31 s
+  (main: 34 s), no case slower by more than 0.06 s.
+- **`--certify`.** Lean struggled with these formulas (minutes, or not at
+  all). A last try now starts the proof from the solver's unsat core (only
+  the assertions it needed; the statement still has all) with deeper
+  matching, and formulas with such counts try it first: 1-3 s each. Not
+  trusted: it only picks where the proof starts.
+- **Left.** `countBy` over a list nobody knows is still `E0311` (a list
+  built in a loop inside a loop; it would need promises); the `count` form
+  is what is proved. A count that reads an outer position is not known to
+  be 0 when nothing counts, nor at least 1 when something does (the facts
+  would make the solver's matching loop).
+
 ### `--certify` keeps work between runs (2026-12-19)
 
 Queued by Niklas ("faster certify is interesting", 2026-12-19): the

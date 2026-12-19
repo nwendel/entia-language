@@ -1,0 +1,11 @@
+{
+  "milestone": "Y2b",
+  "spec": [
+    "7.46.1",
+    "7.46.6"
+  ],
+  "description": "\"Each tag once\", written as a count inside `all` over an aggregate's list (`tags |> all(lambda tag => tags |> count(lambda other => other = tag) = 1)`), is proved through `add`, which requires the new tag to be new: the count of every old tag stays 1 (the new one is another) and the new tag's is 1 (no old one is it). The count is read for every position of the outer `all` (§7.46.6). Re-checked by Lean.",
+  "verdict": "accepted",
+  "certify": true,
+  "diagnostics": []
+}
