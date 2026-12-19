@@ -1,0 +1,12 @@
+{
+  "milestone": "Y2a",
+  "spec": [
+    "7.42.6.1",
+    "7.43.5",
+    "7.49"
+  ],
+  "description": "A function that counts how often each key comes, building a new `List<Counted<Key>>` each round (the item with the key replaced, or one appended), is read round by round on a constant of 60 keys; `all` of its counts being 1 is proved and re-checked by Lean.",
+  "verdict": "accepted",
+  "certify": true,
+  "diagnostics": []
+}

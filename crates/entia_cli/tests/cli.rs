@@ -685,3 +685,58 @@ fn constants_too_long_to_run_are_proved() {
     );
     assert!(started.elapsed() < std::time::Duration::from_secs(60));
 }
+
+/// A list built round by round is named each round (SPEC.md §7.42.6.1,
+/// Y2a): a plain-Entia `distinct` (append when not contained) read on a
+/// constant of 80 keys is proved in moments. Before, a list that might
+/// have been appended to doubled each round, and 14 keys ran out of
+/// memory.
+#[test]
+fn lists_built_round_by_round_stay_small() {
+    let dir = scratch("built-lists");
+    let entries: Vec<String> = (1..=80)
+        .map(|k| format!("        Entry {{\n            key := \"k{k}\"\n            text := \"t{k}\"\n        }}"))
+        .collect();
+    let constant = format!(
+        "constant Translation.english := Translation {{\n    texts := [\n{}\n    ]\n}}\n",
+        entries.join(",\n")
+    );
+    let files = [
+        (
+            "imports.entia",
+            "import standard {\n    value Int\n    value String\n    operator \"=\"(Item, Item)\n    operator \"not\"(Bool)\n}\n\nimport standard.collections {\n    type List\n    function append(List, Item)\n    function at(List, Int)\n    function contains(List, Item)\n    function count(List)\n    function select(List, function)\n}\n",
+        ),
+        (
+            "Entry.value.entia",
+            "value Entry {\n    key: String\n    text: String\n}\n",
+        ),
+        (
+            "Translation.value.entia",
+            "value Translation {\n    texts: List<Entry>\n}\n",
+        ),
+        ("Translation.english.constant.entia", constant.as_str()),
+        (
+            "distinct.function.List.entia",
+            "function distinct(items: List<String>): List<String> {\n    var seen: List<String> := []\n    for each position in 1 to count(items) {\n        let item := items |> at(position)\n        if not (seen |> contains(item)) {\n            seen := seen |> append(item)\n        }\n    }\n    return seen\n}\n",
+        ),
+        (
+            "keysOnce.function.Int.entia",
+            "function keysOnce(n: Int): Int {\n    requires {\n        once: count(Translation.english.texts |> select(lambda entry => entry.key) |> distinct()) = count(Translation.english.texts)\n    }\n\n    return n\n}\n",
+        ),
+        (
+            "main.function.entia",
+            "function main(): Int {\n    return keysOnce(1)\n}\n",
+        ),
+    ];
+    for (name, text) in files {
+        std::fs::write(dir.join(name), text).unwrap();
+    }
+    let started = std::time::Instant::now();
+    let (code, out) = entia(&["check", dir.to_str().unwrap()]);
+    assert_eq!(code, 0, "{out}");
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(30),
+        "{:?}",
+        started.elapsed()
+    );
+}

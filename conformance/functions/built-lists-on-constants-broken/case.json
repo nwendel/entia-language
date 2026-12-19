@@ -1,0 +1,12 @@
+{
+  "milestone": "Y2a",
+  "spec": [
+    "7.42.6.1",
+    "7.43.5"
+  ],
+  "description": "The same `distinct` on a constant whose last key repeats an earlier one: the rule is false, `E0310` at the call.",
+  "verdict": "rejected",
+  "diagnostics": [
+    { "code": "E0310", "file": "main.function.entia", "line": 2, "column": 12 }
+  ]
+}

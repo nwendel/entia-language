@@ -20,6 +20,7 @@ use entia_check::standard::StoreOp;
 use entia_diagnostics::{Code, Diagnostic, ExampleValue, Rule, Span};
 use std::collections::{BTreeMap, HashMap};
 use std::fmt::Write as _;
+use std::rc::Rc;
 
 pub mod certify;
 mod reach;
@@ -44,8 +45,9 @@ enum Sym {
         some: String,
         value: Box<Sym>,
     },
-    /// A list whose items are known.
-    List(Vec<Sym>),
+    /// A list whose items are known (shared: a constant's list is read
+    /// in every round of a loop over it).
+    List(Rc<Vec<Sym>>),
     /// A list whose count is known as an `Int` term that is at least 0
     /// (SPEC.md §7.40.4). With a number, its items are known by their
     /// positions: the list of `Unit::lists` with that number (§7.43.5).
@@ -172,11 +174,15 @@ struct Unit<'p> {
     /// The rounds of loops read one by one so far (SPEC.md §7.42.6), at
     /// most `UNROLLED`.
     unrolled: usize,
+    /// The items of `ListDef::Rounded` lists named so far, by list and
+    /// position, with whether reading them needed a value about which
+    /// nothing is known.
+    rounded: HashMap<(usize, String), (Sym, bool)>,
 }
 
 /// The most rounds of loops one proof reads one by one (SPEC.md §7.42.6):
 /// past that, a loop is read as for any numbers.
-const UNROLLED: usize = 20_000;
+const UNROLLED: usize = 100_000;
 
 /// The number an `Int` term is when it is a literal: `3`, `(- 3)`, or
 /// `+`, `-` and `*` of such.
@@ -346,6 +352,21 @@ fn simplified(term: &str) -> Folded {
     Folded::Term(format!("({op} {})", args.join(" ")))
 }
 
+/// Whether every part of `sym` is a name or a literal, so that `defined`
+/// leaves it as it is.
+fn settled(sym: &Sym) -> bool {
+    let leaf = |t: &String| !t.starts_with('(') || literal(t).is_some();
+    match sym {
+        Sym::Bool(t) | Sym::Int(t) | Sym::Dec(t) | Sym::Text(t) => leaf(t),
+        Sym::Record(_, parts) | Sym::Aggregate(parts) => parts.iter().all(settled),
+        Sym::Option { some, value } => leaf(some) && settled(value),
+        Sym::List(items) => items.iter().all(settled),
+        Sym::Items(count, of) => leaf(count) && of.is_none(),
+        Sym::Choice { tag, cases } => leaf(tag) && cases.iter().all(settled),
+        Sym::Entity { fields, tags, .. } => fields.iter().all(settled) && tags.iter().all(leaf),
+    }
+}
+
 /// A list whose items are known by their positions (SPEC.md §7.43.5,
 /// §7.45.9): one of its own, whose items are functions of the position,
 /// or one made from others by a change.
@@ -354,7 +375,7 @@ enum ListDef {
     Named(String),
     /// A list whose items are known one by one (`Sym::List`), read by
     /// position: past its end, its last item.
-    Known(Vec<Sym>),
+    Known(Rc<Vec<Sym>>),
     /// `of` (none: its items are not known) with `item` after its `count`
     /// items.
     Append {
@@ -388,6 +409,11 @@ enum ListDef {
         then: usize,
         otherwise: usize,
     },
+    /// `of`, as a round of a loop read round by round left it (SPEC.md
+    /// §7.42.6.1): an item read at a position is given a name of its own
+    /// the first time, so that the next round reads the name and not the
+    /// whole list again.
+    Rounded(usize),
 }
 
 /// Where a reading "for every position" began: what was declared and
@@ -505,6 +531,7 @@ impl<'p> Unit<'p> {
             found: HashMap::new(),
             sums: sums::Sums::default(),
             unrolled: 0,
+            rounded: HashMap::new(),
         }
     }
 
@@ -621,10 +648,36 @@ impl<'p> Unit<'p> {
                 cond,
                 then,
                 otherwise,
-            } => {
-                let a = self.item_at(then, element, position);
-                let b = self.item_at(otherwise, element, position);
-                self.choose(&cond, a, b)
+            } => match simplified(&cond) {
+                // What literals decide reads one side only.
+                Folded::Bool(true) => self.item_at(then, element, position),
+                Folded::Bool(false) => self.item_at(otherwise, element, position),
+                _ => {
+                    let a = self.item_at(then, element, position);
+                    let b = self.item_at(otherwise, element, position);
+                    self.choose(&cond, a, b)
+                }
+            },
+            ListDef::Rounded(of) => {
+                // Named only where a constant is one value (as in
+                // `defined`); otherwise read through.
+                if self.bound > 0 || self.position.is_some() {
+                    return self.item_at(of, element, position);
+                }
+                let key = (list, position.to_string());
+                // Whether reading it needed a value about which nothing is
+                // known goes with the item, so a later read says so too.
+                if let Some((item, approximate)) = self.rounded.get(&key) {
+                    self.approximate |= *approximate;
+                    return item.clone();
+                }
+                let before = std::mem::replace(&mut self.approximate, false);
+                let item = self.item_at(of, element, position);
+                let item = self.defined(item);
+                let approximate = self.approximate;
+                self.approximate |= before;
+                self.rounded.insert(key, (item.clone(), approximate));
+                item
             }
         }
     }
@@ -1098,9 +1151,9 @@ impl<'p> Unit<'p> {
                 some: "true".to_string(),
                 value: Box::new(self.eval(env, inner, path)),
             },
-            Expr::List { items, .. } => {
-                Sym::List(items.iter().map(|i| self.eval(env, i, path)).collect())
-            }
+            Expr::List { items, .. } => Sym::List(Rc::new(
+                items.iter().map(|i| self.eval(env, i, path)).collect(),
+            )),
             Expr::ListCount(of) => {
                 let list = self.eval(env, of, path);
                 Sym::Int(Self::count(&list))
@@ -1120,15 +1173,15 @@ impl<'p> Unit<'p> {
                 match list {
                     // At a known position, the item itself; outside 1 to
                     // the count, the last one, as below.
-                    Sym::List(mut items) if !items.is_empty() && literal(&position).is_some() => {
+                    Sym::List(items) if !items.is_empty() && literal(&position).is_some() => {
                         let n = items.len();
                         let k = literal(&position)
                             .and_then(|k| usize::try_from(k).ok())
                             .filter(|k| (1..=n).contains(k));
-                        items.swap_remove(k.unwrap_or(n) - 1)
+                        items[k.unwrap_or(n) - 1].clone()
                     }
                     Sym::List(items) if !items.is_empty() => {
-                        let mut items = items.into_iter().enumerate().rev();
+                        let mut items = items.iter().cloned().enumerate().rev();
                         let (_, mut item) = items.next().expect("an item");
                         for (k, earlier) in items {
                             item = self.choose(&format!("(= {position} {})", k + 1), earlier, item);
@@ -1149,7 +1202,7 @@ impl<'p> Unit<'p> {
                 let item = self.eval(env, item, path);
                 match list {
                     Sym::List(mut items) => {
-                        items.push(item);
+                        Rc::make_mut(&mut items).push(item);
                         Sym::List(items)
                     }
                     Sym::Items(count, of) => self.derived(
@@ -1245,12 +1298,12 @@ impl<'p> Unit<'p> {
                 match list {
                     Sym::List(items) => {
                         let mut out = Vec::new();
-                        for (k, old) in items.into_iter().enumerate() {
+                        for (k, old) in items.iter().cloned().enumerate() {
                             let new = changed(self, old.clone());
                             let at = format!("(= {position} {})", k + 1);
                             out.push(self.choose(&at, new, old));
                         }
-                        Sym::List(out)
+                        Sym::List(Rc::new(out))
                     }
                     Sym::Items(count, Some(of)) => {
                         let element = match item.as_ref() {
@@ -1313,9 +1366,10 @@ impl<'p> Unit<'p> {
             Expr::ListMap { of, item } => {
                 let list = self.eval(env, of, path);
                 match list {
-                    Sym::List(items) => Sym::List(
+                    Sym::List(items) => Sym::List(Rc::new(
                         items
-                            .into_iter()
+                            .iter()
+                            .cloned()
                             .map(|old| {
                                 let mut params = vec![old];
                                 params.extend(env.params.iter().cloned());
@@ -1327,7 +1381,7 @@ impl<'p> Unit<'p> {
                                 self.eval(&inner, item, path)
                             })
                             .collect(),
-                    ),
+                    )),
                     Sym::Items(count, Some(of)) => self.derived(
                         count,
                         ListDef::Map {
@@ -1692,7 +1746,7 @@ impl<'p> Unit<'p> {
                 some: r(some),
                 value: Box::new(Self::renamed(*value, from, to)),
             },
-            Sym::List(items) => Sym::List(all(items)),
+            Sym::List(items) => Sym::List(Rc::new(all(Rc::unwrap_or_clone(items)))),
             Sym::Items(count, list) => Sym::Items(r(count), list),
             Sym::Choice { tag, cases } => Sym::Choice {
                 tag: r(tag),
@@ -1845,7 +1899,7 @@ impl<'p> Unit<'p> {
         match list {
             Sym::List(items) => {
                 let mut found = "0".to_string();
-                for (k, item) in items.into_iter().enumerate().rev() {
+                for (k, item) in items.iter().cloned().enumerate().rev() {
                     let same = key_of(self, item);
                     found = format!("(ite {same} {} {found})", k + 1);
                 }
@@ -1888,6 +1942,17 @@ impl<'p> Unit<'p> {
 
     /// `a` where `cond` holds and `b` where it does not.
     fn choose(&mut self, cond: &str, a: Sym, b: Sym) -> Sym {
+        // What literals decide is one side (SPEC.md §7.42.6.1).
+        match simplified(cond) {
+            Folded::Bool(true) => return a,
+            Folded::Bool(false) => return b,
+            _ => {}
+        }
+        self.choose_on(cond, a, b)
+    }
+
+    /// `choose` once literals have not decided `cond`.
+    fn choose_on(&mut self, cond: &str, a: Sym, b: Sym) -> Sym {
         let ite = |a: &str, b: &str| format!("(ite {cond} {a} {b})");
         match (a, b) {
             (Sym::Bool(a), Sym::Bool(b)) => Sym::Bool(ite(&a, &b)),
@@ -1898,19 +1963,20 @@ impl<'p> Unit<'p> {
                 value,
                 a.into_iter()
                     .zip(b)
-                    .map(|(a, b)| self.choose(cond, a, b))
+                    .map(|(a, b)| self.choose_on(cond, a, b))
                     .collect(),
             ),
             (Sym::Option { some: a, value: x }, Sym::Option { some: b, value: y }) => Sym::Option {
                 some: ite(&a, &b),
-                value: Box::new(self.choose(cond, *x, *y)),
+                value: Box::new(self.choose_on(cond, *x, *y)),
             },
-            (Sym::List(a), Sym::List(b)) if a.len() == b.len() => Sym::List(
-                a.into_iter()
-                    .zip(b)
-                    .map(|(a, b)| self.choose(cond, a, b))
+            (Sym::List(a), Sym::List(b)) if a.len() == b.len() => Sym::List(Rc::new(
+                Rc::unwrap_or_clone(a)
+                    .into_iter()
+                    .zip(Rc::unwrap_or_clone(b))
+                    .map(|(a, b)| self.choose_on(cond, a, b))
                     .collect(),
-            ),
+            )),
             (Sym::Items(a, Some(then)), Sym::Items(b, Some(otherwise))) => self.derived(
                 ite(&a, &b),
                 ListDef::Choose {
@@ -1957,7 +2023,7 @@ impl<'p> Unit<'p> {
             (Sym::Aggregate(a), Sym::Aggregate(b)) => Sym::Aggregate(
                 a.into_iter()
                     .zip(b)
-                    .map(|(a, b)| self.choose(cond, a, b))
+                    .map(|(a, b)| self.choose_on(cond, a, b))
                     .collect(),
             ),
             (
@@ -1974,7 +2040,7 @@ impl<'p> Unit<'p> {
                 fields: a
                     .into_iter()
                     .zip(b)
-                    .map(|(a, b)| self.choose(cond, a, b))
+                    .map(|(a, b)| self.choose_on(cond, a, b))
                     .collect(),
                 tags: x.iter().zip(&y).map(|(x, y)| ite(x, y)).collect(),
             },
@@ -1983,7 +2049,7 @@ impl<'p> Unit<'p> {
                 cases: x
                     .into_iter()
                     .zip(y)
-                    .map(|(x, y)| self.choose(cond, x, y))
+                    .map(|(x, y)| self.choose_on(cond, x, y))
                     .collect(),
             },
             (a, b) => unreachable!("chose between {a:?} and {b:?}"),
@@ -2557,6 +2623,28 @@ impl<'p> Unit<'p> {
                 tag: leaf(self, tag, "Int"),
                 cases: cases.into_iter().map(|c| self.defined(c)).collect(),
             },
+            // Items that are names or literals already are kept as they
+            // are: a constant's list is read in every round.
+            Sym::List(items) if items.iter().all(settled) => Sym::List(items),
+            Sym::List(items) => Sym::List(Rc::new(
+                Rc::unwrap_or_clone(items)
+                    .into_iter()
+                    .map(|i| self.defined(i))
+                    .collect(),
+            )),
+            // A list made from others: its count named, and its items named
+            // where they are read (`ListDef::Rounded`).
+            Sym::Items(count, of) => {
+                let count = leaf(self, count, "Int");
+                let of = of.map(|of| match self.lists[of] {
+                    ListDef::Named(_) | ListDef::Known(_) | ListDef::Rounded(_) => of,
+                    _ => {
+                        self.lists.push(ListDef::Rounded(of));
+                        self.lists.len() - 1
+                    }
+                });
+                Sym::Items(count, of)
+            }
             other => other,
         }
     }

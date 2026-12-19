@@ -1,0 +1,9 @@
+function keysOnce(n: Int): Int {
+    requires {
+        once: count(
+            Translation.english.texts |> select(lambda entry => entry.key) |> distinct()
+        ) = count(Translation.english.texts)
+    }
+
+    return n
+}

@@ -1,0 +1,31 @@
+function tally<Item: Type, Key: Value>(
+    items: List<Item>,
+    keyOf: function(Item): Key
+): List<Counted<Key>> {
+    var counted: List<Counted<Key>> := []
+    for each position in 1 to count(items) {
+        let key := keyOf(items |> at(position))
+        var next: List<Counted<Key>> := []
+        var found := false
+        for each other in 1 to count(counted) {
+            let earlier := counted |> at(other)
+            if earlier.key = key {
+                next := next |> append(Counted {
+                    key := key
+                    count := earlier.count + 1
+                })
+                found := true
+            } else {
+                next := next |> append(earlier)
+            }
+        }
+        if not found {
+            next := next |> append(Counted {
+                key := key
+                count := 1
+            })
+        }
+        counted := next
+    }
+    return counted
+}

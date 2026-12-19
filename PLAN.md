@@ -1109,11 +1109,23 @@ uniqueness, then shared state together with effect implementations.
         list by position, so `any` stays plain Entia and
         `first(items, test)` is proved; `where` and `select` promise
         their counts.
+  - [x] Y2a What lists built in functions hold (SPEC §7.42.6.1,
+        §7.43.5, §7.43.6; 2026-12-19, step 2 of 3 toward `countBy`):
+        where a loop is read round by round, the list each round leaves
+        is named (count, and each item where it is read), and conditions
+        literals decide pick one side, so a plain-Entia `distinct` or a
+        counting function on a constant is proved in about a second at
+        150 keys (was: 12 keys 26 s, 14 out of memory). Known lists are
+        shared between rounds; the round budget is 100,000 (was 20,000).
+        The items of a list `append` gave were already known (SPEC
+        corrected); `where` promises `allKept: result |> all(keep)`.
+        Lean: nothing new to state (names are definitions, re-checked by
+        `--certify`). Cases `functions/built-lists-*` (6), CLI test for
+        the time of `distinct` on 80 keys. Left: a count inside `all`
+        over a list nobody knows (a sum inside "for every position").
   - [ ] Y2 What Y1 left (SPEC §7.43.8): a body that may end where the
         proofs show it is not reached (removes the dead `return` of
-        `first`; run form and Lean); the items of a list that `append`
-        gave, so that `where` can promise that every item passes;
-        promises on actions, constructors and commands; counterexamples
+        `first`; run form and Lean); promises on actions, constructors and commands; counterexamples
         that show the items of a list; the Lean statement that the
         proofs are sound now also covers quantifiers (§7.19.4).
   - [x] F1 `standard` in folders by topic (SPEC §7.21.0, Niklas
