@@ -501,6 +501,71 @@ theorem first_rounds {β : Type} (f : β → Int → Int) (P : β → Int → In
   simp only [dif_pos hc]
   exact Classical.choose_spec (first_round (f x) (P x) (hP x) (h x) (lo x) (hi x) hc)
 
+/-! ## Loops that pick by what came before (SPEC.md §7.46.9)
+
+Two rounds that count give a count of at least 2 (`steps_two_points`).
+A loop whose test reads its own list as it was before the round has, for
+each round, the number of items `before` it: 0 at the first round, one
+more after each round that appends (`picked_before`); the place of the
+item a round appends is that number plus 1. Two loops over the same rounds
+that append in the same rounds append the same number of items, and their
+`rank`s agree (`picked_same_rounds`), since a round's place fixes it. -/
+
+/-- Two rounds of the range that count give a count of at least 2. -/
+theorem steps_two_points (f : Int → Int) (P : Int → Int) (hP : ∀ t, P t - P (t - 1) = f t)
+    (h : ∀ i, f i = 0 ∨ f i = 1) (lo hi v w : Int) (hv1 : lo ≤ v) (hv2 : v ≤ hi)
+    (hw1 : lo ≤ w) (hw2 : w ≤ hi) (hne : v ≠ w) (hv : f v = 1) (hw : f w = 1) :
+    2 ≤ P hi - P (lo - 1) := by
+  rcases Int.lt_or_gt_of_ne hne with l | l
+  · have a := steps_up f P hP h (lo - 1) (v - 1) (by omega)
+    have b := steps_up f P hP h v (w - 1) (by omega)
+    have c := steps_up f P hP h w hi hw2
+    have d := hP v
+    have e := hP w
+    omega
+  · have a := steps_up f P hP h (lo - 1) (w - 1) (by omega)
+    have b := steps_up f P hP h w (v - 1) (by omega)
+    have c := steps_up f P hP h v hi hv2
+    have d := hP v
+    have e := hP w
+    omega
+
+/-- The number of items before each round: what the prover states of
+`before` (0 at the first round, one more after each round that appends,
+the count after the last round). -/
+theorem picked_before (f : Int → Int) (P : Int → Int) (hP : ∀ t, P t - P (t - 1) = f t)
+    (lo hi : Int) :
+    ∃ before : Int → Int, before lo = 0 ∧
+      (∀ p, lo ≤ p → p ≤ hi → before (p + 1) = before p + f p) ∧
+      before (hi + 1) = P hi - P (lo - 1) := by
+  refine ⟨fun p => P (p - 1) - P (lo - 1), by simp, ?_, by simp⟩
+  intro p _ _
+  have := hP p
+  simp only [Int.add_sub_cancel]
+  omega
+
+/-- Two `rank`s of the same rounds, each giving the round whose place
+(the number before it, plus 1) is `j`, agree: two loops over the same
+rounds that append in the same rounds append in the same order. -/
+theorem picked_same_rounds (f : Int → Int) (P : Int → Int) (hP : ∀ t, P t - P (t - 1) = f t)
+    (h : ∀ i, f i = 0 ∨ f i = 1) (lo hi : Int) (r1 r2 : Int → Int)
+    (h1 : ∀ j, 1 ≤ j → j ≤ P hi - P (lo - 1) →
+      lo ≤ r1 j ∧ r1 j ≤ hi ∧ f (r1 j) = 1 ∧ P (r1 j - 1) - P (lo - 1) + 1 = j)
+    (h2 : ∀ j, 1 ≤ j → j ≤ P hi - P (lo - 1) →
+      lo ≤ r2 j ∧ r2 j ≤ hi ∧ f (r2 j) = 1 ∧ P (r2 j - 1) - P (lo - 1) + 1 = j) :
+    ∀ j, 1 ≤ j → j ≤ P hi - P (lo - 1) → r1 j = r2 j := by
+  intro j a b
+  obtain ⟨p1, p2, p3, p4⟩ := h1 j a b
+  obtain ⟨q1, q2, q3, q4⟩ := h2 j a b
+  rcases Int.lt_trichotomy (r1 j) (r2 j) with l | l | l
+  · have u := steps_up f P hP h (r1 j) (r2 j - 1) (by omega)
+    have s := hP (r1 j)
+    omega
+  · exact l
+  · have u := steps_up f P hP h (r2 j) (r1 j - 1) (by omega)
+    have s := hP (r2 j)
+    omega
+
 end Entia.Sums
 
 /-! ## The loop that adds (SPEC.md §7.46.1) -/

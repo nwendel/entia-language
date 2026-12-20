@@ -1,0 +1,19 @@
+command askScore(): Int {
+    uses {
+        Console
+    }
+
+    ensures {
+        small: result >= 0 and result <= 9
+    }
+
+    repeat {
+        let text := Console.ask("Score (0-9)?")
+        if isInt(text) {
+            let number := toInt(text)
+            if number >= 0 and number <= 9 {
+                return number
+            }
+        }
+    }
+}

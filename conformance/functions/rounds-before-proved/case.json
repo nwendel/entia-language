@@ -1,0 +1,10 @@
+{
+  "milestone": "Y5",
+  "spec": [
+    "7.46.9"
+  ],
+  "description": "A loop whose test reads the list it appends to, as it was before the round: every item kept is a position of the list, and there are no more of them than positions (SPEC.md §7.46.9). Re-checked by Lean.",
+  "verdict": "accepted",
+  "certify": true,
+  "diagnostics": []
+}

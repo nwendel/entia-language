@@ -1,0 +1,8 @@
+value Scores {
+    scores: List<Int>
+
+    invariants {
+        small: scores |> all(lambda score => score >= 0 and score <= 9)
+        fewer: count(scores) <= 3
+    }
+}

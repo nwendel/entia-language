@@ -1,0 +1,10 @@
+{
+  "milestone": "Y5",
+  "spec": [
+    "7.46.9"
+  ],
+  "description": "A command asks the questions of a form that its own `askedWhen` picks, given the answers so far, and builds a value whose invariants pair the answers with a function's questions asked (`allPaired(askedQuestions(form, answers), ...)`): the command's loop and the function's loop append in the same rounds, so the answers follow the questions asked and pick an option (SPEC.md §7.46.9). Re-checked by Lean.",
+  "verdict": "accepted",
+  "certify": true,
+  "diagnostics": []
+}

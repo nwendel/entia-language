@@ -4,9 +4,9 @@
     "7.43.5",
     "7.43.6"
   ],
-  "description": "Keeping the numbers above 0 does not make them above 1: the promise is not proved.",
+  "description": "Keeping the numbers above 0 does not make them above 1: the promise is not proved. Since Y5 (SPEC.md §7.46.9) the list `where` keeps is read with its items before each round, so the example is shown (`E0310`, one number that is 1).",
   "verdict": "rejected",
   "diagnostics": [
-    { "code": "E0311", "file": "positive.function.List.entia", "line": 3, "column": 9 }
+    { "code": "E0310", "file": "positive.function.List.entia", "line": 3, "column": 9 }
   ]
 }

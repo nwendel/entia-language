@@ -1,0 +1,7 @@
+/// A question: its key, its options, and when it is asked, given the
+/// answers to the questions before it.
+value Question {
+    key: String
+    options: List<String>
+    askedWhen: function(List<Answer>): Bool
+}

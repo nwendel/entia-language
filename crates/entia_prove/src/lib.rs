@@ -214,6 +214,102 @@ struct Unit<'p> {
     /// The `Int` terms that `defined` gave a name of its own, by name, so
     /// that the numbers a name can be are known (`bounds`).
     named_ints: HashMap<String, String>,
+    /// The rounds of the loops read exactly that are going on (§7.46.7),
+    /// outermost first: what a command answers in one of them is a
+    /// function of them (SPEC.md §7.46.9).
+    rounds: Vec<String>,
+    /// Facts stated for every such round: they hold in each.
+    round_facts: Vec<String>,
+    /// The lists loops read exactly appended to, outside other rounds.
+    picked_lists: Vec<PickedList>,
+    /// The names each list a loop read exactly has (`rank`, `place`,
+    /// `appended`, `before`, `kept prefix`).
+    families: Vec<Vec<String>>,
+    /// The reading of a loop each of `families` is made by: lists of one
+    /// loop read one another, so they go together (`Unit::focused`).
+    family_loops: Vec<usize>,
+    /// Facts that two things are the same (the same call, `same_call`):
+    /// they tell of a list what is known of another, so they do not make
+    /// a goal read the other (`Unit::focused`).
+    links: Vec<String>,
+    /// What lists loops over the same rounds may have in common, to be
+    /// proved (`settle_merges`).
+    merges: Vec<Merge>,
+    /// What was proved of them: facts of every obligation.
+    merged: Vec<String>,
+}
+
+/// A lemma about two lists loops over the same rounds appended to: where
+/// `premise` holds, `conclusion` does, proved from the facts that name
+/// only `want`.
+struct Merge {
+    premise: String,
+    conclusion: String,
+    want: Vec<String>,
+}
+
+/// The names of lists loops read exactly made (`rank`, `place`,
+/// The parts of `goal` that must each hold: of `and`, and of `if c then
+/// false else x` (`(not c)` and `x`) and `if c then x else false`, as the
+/// formulas are written (SPEC.md §7.46.9). One part when it is not several.
+fn conjuncts(goal: &str) -> Vec<String> {
+    use sums::S;
+    fn walk(s: &S, out: &mut Vec<String>) {
+        if let S::List(items) = s
+            && let Some(S::Atom(head)) = items.first()
+        {
+            match (head.as_str(), items.len()) {
+                ("and", _) => {
+                    items[1..].iter().for_each(|i| walk(i, out));
+                    return;
+                }
+                ("ite", 4) => match (&items[2], &items[3]) {
+                    (S::Atom(f), x) if f == "false" => {
+                        out.push(format!("(not {})", sums::print(&items[1])));
+                        walk(x, out);
+                        return;
+                    }
+                    (x, S::Atom(f)) if f == "false" => {
+                        walk(&items[1], out);
+                        walk(x, out);
+                        return;
+                    }
+                    _ => {}
+                },
+                _ => {}
+            }
+        }
+        out.push(sums::print(s));
+    }
+    let Some(parsed) = sums::parse(goal) else {
+        return vec![goal.to_string()];
+    };
+    let mut out = Vec::new();
+    walk(&parsed, &mut out);
+    out
+}
+
+/// `appended`, `before`, `kept prefix`) that `text` reads.
+fn machinery(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut rest = text;
+    while let Some(i) = rest.find('|') {
+        let after = &rest[i + 1..];
+        let Some(j) = after.find('|') else { break };
+        let name = &after[..j];
+        let kinds = ["rank ", "place ", "appended ", "before ", "kept prefix "];
+        if kinds.iter().any(|k| {
+            name.strip_prefix(k)
+                .is_some_and(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()))
+        }) {
+            let quoted = format!("|{name}|");
+            if !out.contains(&quoted) {
+                out.push(quoted);
+            }
+        }
+        rest = &after[j + 1..];
+    }
+    out
 }
 
 /// The most rounds of loops one proof reads one by one (SPEC.md §7.42.6):
@@ -471,6 +567,32 @@ enum ListDef {
     },
 }
 
+/// A list a loop read exactly appended to (SPEC.md §7.46.7, §7.46.9):
+/// what another loop over the same rounds is compared with.
+#[derive(Debug, Clone)]
+struct PickedList {
+    from: String,
+    to: String,
+    count: String,
+    round: String,
+    cond: String,
+    item: Sym,
+    element: Ty,
+    rank: String,
+    place: String,
+    added: String,
+    before: String,
+    prefix: String,
+    /// Whether `before` is stated.
+    ordered: bool,
+    /// Whether `prefix` is declared.
+    with_prefix: bool,
+    /// The list before a round, by its number.
+    since: usize,
+    /// The loop's body, by where it is: the same loop read again.
+    body: usize,
+}
+
 /// Where a reading "for every position" began: what was declared and
 /// assumed then.
 struct Mark {
@@ -599,6 +721,14 @@ impl<'p> Unit<'p> {
             unrolled: 0,
             rounded: HashMap::new(),
             named_ints: HashMap::new(),
+            rounds: Vec::new(),
+            round_facts: Vec::new(),
+            picked_lists: Vec::new(),
+            families: Vec::new(),
+            family_loops: Vec::new(),
+            links: Vec::new(),
+            merges: Vec::new(),
+            merged: Vec::new(),
         }
     }
 
@@ -1749,6 +1879,40 @@ impl<'p> Unit<'p> {
 
     /// An answer read from outside (SPEC.md §7.27.1): a value of its type,
     /// a text, about which nothing else is known.
+    /// What a command answers in a round of a loop read exactly (SPEC.md
+    /// §7.46.9): a value for each round, a function of the rounds going
+    /// on; it is valid, and keeps the command's promises, in every round
+    /// that reaches the call.
+    fn round_answer(&mut self, callee: &'p Function, ty: &Ty, args: Vec<Sym>) -> Sym {
+        self.fresh += 1;
+        let name = format!("answer {}", self.fresh);
+        let rounds = self.rounds.clone();
+        let outer = std::mem::replace(&mut self.position, rounds.clone());
+        let value = self.any(ty, &name, false);
+        self.position = outer;
+        let extra = self.extra.len();
+        let bound = std::mem::replace(&mut self.bound, 0);
+        let mut facts = Vec::new();
+        self.valid(ty, &value, &mut facts);
+        let guards = match self.guards.len() {
+            0 => "true".to_string(),
+            _ => format!("(and true {})", self.guards.join(" ")),
+        };
+        for fact in facts {
+            self.extra.push(format!("(=> {guards} {fact})"));
+        }
+        self.promised(callee, args, &value);
+        self.bound = bound;
+        let binders: Vec<String> = rounds.iter().map(|r| format!("({r} Int)")).collect();
+        let binders = binders.join(" ");
+        let stated: Vec<String> = self.extra.drain(extra..).collect();
+        for fact in stated {
+            self.round_facts
+                .push(format!("(forall ({binders}) {fact})"));
+        }
+        value
+    }
+
     fn answer(&mut self, ty: &Ty) -> Sym {
         self.fresh += 1;
         let name = format!("answer {}", self.fresh);
@@ -2072,6 +2236,7 @@ impl<'p> Unit<'p> {
             .collect();
         for before in earlier {
             let fact = self.same(&ty, &before, result);
+            self.links.push(fact.clone());
             self.extra.push(fact);
         }
         if !self
@@ -2517,99 +2682,934 @@ impl<'p> Unit<'p> {
         body: &[FnStmt],
         slots: &[usize],
     ) -> Option<Vec<(usize, Sym)>> {
-        let [s] = slots else { return None };
-        let s = *s;
-        if !self.position.is_empty() || self.bound > 0 {
+        // This reading of the loop (one body may be read for many calls).
+        let reading = self.fresh;
+        // Outside any reading "for every position", or inside rounds of
+        // such loops only (SPEC.md §7.46.9): then what is named here is a
+        // function of those rounds, and what holds of it is stated for
+        // every one of them.
+        if !self.position.is_empty() || self.bound != self.rounds.len() {
             return None;
         }
-        let (count, of) = match env.lets[s].clone()? {
-            Sym::Items(count, of) => (count, of),
-            list @ Sym::List(_) => {
-                let of = self.by_position(&list);
-                (Self::count(&list), of)
-            }
-            _ => return None,
-        };
-        self.fresh += 1;
-        // The list before the round: its count and items are names that
-        // the round must not read.
-        let name = format!("picked {}", self.fresh);
-        let marker = quoted(&name);
-        let since = self.lists.len();
-        self.lists.push(ListDef::Named(name.clone(), Vec::new()));
+        let outer = self.rounds.clone();
+        let function = env.function.expect("a loop is in a function");
+        // The lists before the round: names for their counts and items.
+        struct Slot {
+            s: usize,
+            count: String,
+            of: Option<usize>,
+            name: String,
+            marker: String,
+            since: usize,
+            element: Ty,
+        }
+        let mut lists = Vec::new();
+        for &s in slots {
+            let (count, of) = match env.lets[s].clone()? {
+                Sym::Items(count, of) => (count, of),
+                list @ Sym::List(_) => {
+                    let of = self.by_position(&list);
+                    (Self::count(&list), of)
+                }
+                _ => return None,
+            };
+            let Ty::List(element) = function.refined.lets[s].clone() else {
+                return None;
+            };
+            self.fresh += 1;
+            let name = format!("picked {}", self.fresh);
+            let since = self.lists.len();
+            self.lists.push(ListDef::Named(name.clone(), Vec::new()));
+            lists.push(Slot {
+                s,
+                count,
+                of,
+                marker: quoted(&name),
+                name,
+                since,
+                element: *element,
+            });
+        }
         let round = self.each_name();
         let range = format!("(and (<= {from} {round}) (<= {round} {to}))");
         let before = env.lets.clone();
         let guards = self.guards.len();
         let mark = self.mark();
         env.lets[slot] = Some(Sym::Int(round.clone()));
-        env.lets[s] = Some(Sym::Items(marker.clone(), Some(since)));
+        for l in &lists {
+            env.lets[l.s] = Some(Sym::Items(l.marker.clone(), Some(l.since)));
+        }
         self.guards.push(range);
+        self.rounds.push(round.clone());
+        let stated = self.round_facts.len();
         let returned = self.block(env, body, None);
+        self.rounds.pop();
         self.guards.truncate(guards);
         let after = std::mem::replace(&mut env.lets, before);
         if !self.kept(&mark) || returned.is_some() {
+            self.round_facts.truncate(stated);
             return None;
         }
-        let Some(Sym::Items(_, Some(list))) = after[s].clone() else {
+        // What each round did to each list: when it appended, and what.
+        let mut made = Vec::new();
+        for l in &lists {
+            let Some(Sym::Items(_, Some(list))) = after[l.s].clone() else {
+                self.round_facts.truncate(stated);
+                return None;
+            };
+            let Some((cond, Some(item))) = self.appended(list, l.since) else {
+                self.round_facts.truncate(stated);
+                return None;
+            };
+            made.push((cond, item));
+        }
+        // No item reads a list before the round.
+        if made.iter().any(|(_, item)| {
+            lists
+                .iter()
+                .any(|l| self.reads_marker(item, &l.name, l.since))
+        }) {
+            self.round_facts.truncate(stated);
             return None;
+        }
+        // A function of the outer rounds, applied to `args`.
+        let head = |name: &str| match outer.is_empty() {
+            true => name.to_string(),
+            false => format!("{name} {}", outer.join(" ")),
         };
-        let (cond, item) = self.appended(list, since)?;
-        let item = item?;
-        if cond.contains(&name) || Self::reads(&item, &name, since) {
-            return None;
-        }
-        self.fresh += 1;
-        let rank = quoted(&format!("rank {}", self.fresh));
-        let place = quoted(&format!("place {}", self.fresh));
-        self.funs.push((rank.clone(), 1, "Int"));
-        self.funs.push((place.clone(), 1, "Int"));
-        // How many: at least 0 and at most the rounds; every round when
-        // each appends. (Not as a sum of the rounds that append: no proof
-        // needs it yet, and its facts slow every proof that reads the list.)
-        self.fresh += 1;
-        let added = self.constant(&format!("appended {}", self.fresh), "Int", None);
-        let rounds = format!("(ite (<= {from} {to}) (+ (- {to} {from}) 1) 0)");
-        self.extra
-            .push(format!("(and (<= 0 {added}) (<= {added} {rounds}))"));
-        if cond == "true" {
-            self.extra.push(format!("(= {added} {rounds})"));
-        }
-        // The rounds that append and the places 1 to that count are one
-        // to one: `rank` gives the round of a place, `place` the place of
-        // a round (which of them is not said).
-        let j = self.each_name();
-        let at = format!("({rank} {j})");
-        self.extra.push(format!(
-            "(forall (({j} Int)) (! (=> (and (<= 1 {j}) (<= {j} {added})) (and (<= {from} {at}) \
-             (<= {at} {to}) {} (= ({place} {at}) {j}))) :pattern ({at})))",
-            cond.replace(&round, &at)
-        ));
-        let p = self.each_name();
-        let when = cond.replace(&round, &p);
-        let of_p = format!("({place} {p})");
-        let pattern = sums::handle(&when, &p).unwrap_or_else(|| of_p.clone());
-        self.extra.push(format!(
-            "(forall (({p} Int)) (! (=> (and (<= {from} {p}) (<= {p} {to}) {when}) (and (<= 1 \
-             {of_p}) (<= {of_p} {added}) (= ({rank} {of_p}) {p}))) :pattern ({pattern})))"
-        ));
-        let total = match count.as_str() {
-            "0" => added,
-            _ => format!("(+ {count} {added})"),
+        let applied = |name: &str, args: &str| match (outer.is_empty(), args.is_empty()) {
+            (true, true) => name.to_string(),
+            (true, false) => format!("({name} {args})"),
+            (false, true) => format!("({name} {})", outer.join(" ")),
+            (false, false) => format!("({name} {} {args})", outer.join(" ")),
         };
-        self.loose = true;
-        let list = self.derived(
-            total,
-            ListDef::Picked {
+        // The names each list gets: `before(round)`, its count before a
+        // round, and a term for it before a round where an unknown kept
+        // function is given it.
+        struct Names {
+            before: String,
+            prefix: String,
+            kept: Option<String>,
+            reads: bool,
+        }
+        let mut names = Vec::new();
+        for l in &lists {
+            // Numbered as the list (`picked N`): no number of its own, so
+            // the names of a proof that reads no `before` are as they were.
+            let id = l.name.trim_start_matches("picked ");
+            let kept = self
+                .kept_lists
+                .iter()
+                .find(|(k, _)| *k == l.since)
+                .map(|(_, t)| t.clone());
+            names.push(Names {
+                before: quoted(&format!("before {id}")),
+                prefix: quoted(&format!("kept prefix {id}")),
+                kept,
+                reads: false,
+            });
+        }
+        // Whether a round appends may read the lists as the rounds before
+        // left them (SPEC.md §7.46.9): a count is then `before(round)`, and
+        // the items those of the list after the loop at the same positions.
+        let rename = |t: &str, names: &mut Vec<Names>| -> String {
+            let mut t = t.to_string();
+            for (l, n) in lists.iter().zip(names.iter_mut()) {
+                let read =
+                    t.contains(&l.name) || n.kept.as_ref().is_some_and(|k| t.contains(k.as_str()));
+                if !read {
+                    continue;
+                }
+                n.reads = true;
+                let at = format!("({} {round})", head(&n.before));
+                t = t.replace(&l.marker, &at);
+                if let Some(k) = &n.kept {
+                    t = t.replace(k.as_str(), &format!("({} {at})", head(&n.prefix)));
+                }
+            }
+            t
+        };
+        let mut conds = Vec::new();
+        for (cond, _) in &made {
+            conds.push(rename(cond, &mut names));
+        }
+        let mut facts: Vec<String> = self.round_facts.drain(stated..).collect();
+        for f in &mut facts {
+            *f = rename(f, &mut names);
+        }
+        self.round_facts.extend(facts);
+        // A list before the round read other than by its count and items.
+        for (l, cond) in lists.iter().zip(&conds) {
+            if cond.contains(&l.marker) {
+                return None;
+            }
+        }
+        // What holds of the new names: stated as it is outside other
+        // rounds, else for every one of them.
+        let binders: Vec<String> = outer.iter().map(|r| format!("({r} Int)")).collect();
+        let binders = binders.join(" ");
+        let mut out: Vec<(usize, Sym)> = Vec::new();
+        let mut pending: Vec<(usize, usize, usize)> = Vec::new();
+        for (k, (l, (cond, (_, item)))) in lists.iter().zip(conds.iter().zip(made)).enumerate() {
+            self.fresh += 1;
+            let rank = quoted(&format!("rank {}", self.fresh));
+            let place = quoted(&format!("place {}", self.fresh));
+            self.funs.push((rank.clone(), outer.len() + 1, "Int"));
+            self.funs.push((place.clone(), outer.len() + 1, "Int"));
+            self.fresh += 1;
+            let added_name = quoted(&format!("appended {}", self.fresh));
+            let added = match outer.is_empty() {
+                true => self.constant(&format!("appended {}", self.fresh), "Int", None),
+                false => {
+                    self.funs.push((added_name.clone(), outer.len(), "Int"));
+                    applied(&added_name, "")
+                }
+            };
+            // Inside other rounds, a fact for every one of them: its
+            // quantifier, if any, takes them too, and its pattern the
+            // count of this list in them (a term wherever the list is
+            // read), so that every variable is in it.
+            let state = |unit: &mut Self, fact: String| {
+                if outer.is_empty() {
+                    unit.extra.push(fact);
+                    return;
+                }
+                let flat = match (fact.strip_prefix("(forall ("), fact.find(" :pattern (")) {
+                    (Some(rest), Some(at)) => {
+                        let at = at - "(forall (".len();
+                        let (body, pattern) = rest.split_at(at);
+                        let pattern = &pattern[" :pattern (".len()..];
+                        format!("(forall ({binders} {body} :pattern ({added} {pattern}")
+                    }
+                    _ => format!("(forall ({binders}) {fact})"),
+                };
+                unit.round_facts.push(flat);
+            };
+            let (rank_h, place_h) = (head(&rank), head(&place));
+            // How many: at least 0 and at most the rounds; every round
+            // when each appends.
+            let rounds = format!("(ite (<= {from} {to}) (+ (- {to} {from}) 1) 0)");
+            state(self, format!("(and (<= 0 {added}) (<= {added} {rounds}))"));
+            if cond == "true" {
+                state(self, format!("(= {added} {rounds})"));
+            }
+            // The rounds that append and the places 1 to that count are
+            // one to one: `rank` gives the round of a place, `place` the
+            // place of a round.
+            let j = self.each_name();
+            let at = format!("({rank_h} {j})");
+            state(
+                self,
+                format!(
+                    "(forall (({j} Int)) (! (=> (and (<= 1 {j}) (<= {j} {added})) (and (<= \
+                     {from} {at}) (<= {at} {to}) {} (= ({place_h} {at}) {j}))) :pattern ({at})))",
+                    cond.replace(&round, &at)
+                ),
+            );
+            let p = self.each_name();
+            let when = cond.replace(&round, &p);
+            let of_p = format!("({place_h} {p})");
+            let pattern = sums::handle(&when, &p).unwrap_or_else(|| of_p.clone());
+            state(
+                self,
+                format!(
+                    "(forall (({p} Int)) (! (=> (and (<= {from} {p}) (<= {p} {to}) {when}) (and \
+                     (<= 1 {of_p}) (<= {of_p} {added}) (= ({rank_h} {of_p}) {p}))) :pattern \
+                     ({pattern})))"
+                ),
+            );
+            // The round that appended the last item, named: so a list
+            // known to have items has a round that appended one. For a
+            // list of one reading, only once its rounds are read in order
+            // ([`Unit::ordered`]): other proofs need not read it.
+            if !outer.is_empty() {
+                let last = format!("(=> (<= 1 {added}) (<= {from} ({rank_h} {added})))");
+                self.round_facts.push(format!(
+                    "(forall ({binders}) (! {last} :pattern ({added})))"
+                ));
+            }
+            let total = match l.count.as_str() {
+                "0" => added.clone(),
+                _ => format!("(+ {} {added})", l.count),
+            };
+            let n = &names[k];
+            let info = PickedList {
+                from: from.to_string(),
+                to: to.to_string(),
+                count: l.count.clone(),
+                round: round.clone(),
+                cond: cond.clone(),
+                item: item.clone(),
+                element: l.element.clone(),
+                rank: rank_h.clone(),
+                place: place_h.clone(),
+                added: added.clone(),
+                before: n.before.clone(),
+                prefix: n.prefix.clone(),
+                ordered: false,
+                with_prefix: false,
+                since: l.since,
+                body: body.as_ptr() as usize,
+            };
+            self.family_loops.push(reading);
+            self.families.push(vec![
+                rank.clone(),
+                place.clone(),
+                match outer.is_empty() {
+                    true => added.clone(),
+                    false => added_name.clone(),
+                },
+                n.before.clone(),
+                n.prefix.clone(),
+            ]);
+            self.loose = true;
+            let list = self.derived(
+                total.clone(),
+                ListDef::Picked {
+                    of: l.of,
+                    count: l.count.clone(),
+                    round: round.clone(),
+                    item,
+                    rank: rank_h,
+                    since: l.since,
+                },
+            );
+            let Sym::Items(_, Some(index)) = list else {
+                unreachable!("a derived list")
+            };
+            // Only lists outside other rounds are compared: one inside is
+            // a list for every outer round.
+            if outer.is_empty() {
+                self.picked_lists.push(info);
+                let me = self.picked_lists.len() - 1;
+                pending.push((k, me, index));
+            } else if names[k].reads {
+                return None;
+            }
+            out.push((l.s, list));
+        }
+        // The counts before each round, where a round reads them; and the
+        // items before a round, where it reads them.
+        for &(k, me, index) in &pending {
+            let l = &lists[k];
+            if !names[k].reads {
+                continue;
+            }
+            self.ordered(me, names[k].kept.is_some());
+            let reads_items = conds.iter().any(|c| c.contains(&format!("|{}[", l.name)));
+            if reads_items {
+                let x = self.each_name();
+                let total = self.picked_total(me);
+                let mark = self.mark();
+                let a = self.item_at(l.since, &l.element, &x);
+                let b = self.item_at(index, &l.element, &x);
+                let same = self.same(&l.element, &a, &b);
+                if !self.kept(&mark) {
+                    return None;
+                }
+                self.extra.push(format!(
+                    "(forall (({x} Int)) (=> (and (<= 1 {x}) (<= {x} {total})) {same}))"
+                ));
+            }
+        }
+        // Lists other loops over the same rounds appended to: the same
+        // rounds append, the same lists (SPEC.md §7.46.9).
+        if outer.is_empty() {
+            for &(_, me, _) in &pending {
+                self.merge(me);
+            }
+        }
+        Some(out)
+    }
+
+    /// Whether `sym` reads the list before a round, named `name`, whose
+    /// number is `marker`: by its name, or by a list made from it.
+    fn reads_marker(&self, sym: &Sym, name: &str, marker: usize) -> bool {
+        let all = |syms: &[Sym]| syms.iter().any(|s| self.reads_marker(s, name, marker));
+        match sym {
+            Sym::Bool(t) | Sym::Int(t) | Sym::Dec(t) | Sym::Text(t) => t.contains(name),
+            Sym::Record(_, fields) | Sym::Aggregate(fields) => all(fields),
+            Sym::Option { some, value } => {
+                some.contains(name) || self.reads_marker(value, name, marker)
+            }
+            Sym::List(items) => all(items),
+            Sym::Items(count, list) => {
+                count.contains(name) || list.is_some_and(|l| self.list_reads(l, name, marker, 0))
+            }
+            Sym::Choice { tag, cases } => tag.contains(name) || all(cases),
+            Sym::Entity { fields, tags, .. } => {
+                all(fields) || tags.iter().any(|t| t.contains(name))
+            }
+        }
+    }
+
+    /// Whether the list `list` is the list `marker` or made from it (or
+    /// past a depth, to be safe).
+    fn list_reads(&self, list: usize, name: &str, marker: usize, depth: usize) -> bool {
+        if list == marker {
+            return true;
+        }
+        if depth > 32 {
+            return true;
+        }
+        let go = |l: usize| self.list_reads(l, name, marker, depth + 1);
+        match &self.lists[list] {
+            ListDef::Named(n, outer) => n.contains(name) || outer.iter().any(|o| o.contains(name)),
+            ListDef::Known(items) => items.iter().any(|i| self.reads_marker(i, name, marker)),
+            ListDef::Append { of, count, item } => {
+                of.is_some_and(go) || count.contains(name) || self.reads_marker(item, name, marker)
+            }
+            ListDef::Set { of, position, item } => {
+                go(*of) || position.contains(name) || self.reads_marker(item, name, marker)
+            }
+            ListDef::RemoveAt {
                 of,
+                position,
                 count,
-                round,
-                item,
-                rank,
-                since,
+            } => go(*of) || position.contains(name) || count.contains(name),
+            ListDef::Map {
+                of, params, lets, ..
+            } => {
+                go(*of)
+                    || params.iter().any(|p| self.reads_marker(p, name, marker))
+                    || lets
+                        .iter()
+                        .flatten()
+                        .any(|l| self.reads_marker(l, name, marker))
+            }
+            ListDef::Choose {
+                cond,
+                then,
+                otherwise,
+            } => cond.contains(name) || go(*then) || go(*otherwise),
+            ListDef::Rounded(of) => go(*of),
+            ListDef::Picked {
+                of, count, item, ..
+            } => {
+                of.is_some_and(go) || count.contains(name) || self.reads_marker(item, name, marker)
+            }
+        }
+    }
+
+    /// How many items the list `picked_lists[k]` has after its loop.
+    fn picked_total(&self, k: usize) -> String {
+        let l = &self.picked_lists[k];
+        match l.count.as_str() {
+            "0" => l.added.clone(),
+            _ => format!("(+ {} {})", l.count, l.added),
+        }
+    }
+
+    /// States `before` of the list `picked_lists[k]` (and `prefix`, the
+    /// term for it before a round, with `prefix`), once: the count before
+    /// each round, from the old count up by one at each round that
+    /// appends; a round that appends puts its item right after them, so
+    /// the places follow the rounds in order. [Lean:
+    /// `Entia.Sums.picked_before`.]
+    fn ordered(&mut self, k: usize, prefix: bool) {
+        if prefix && !self.picked_lists[k].with_prefix {
+            self.picked_lists[k].with_prefix = true;
+            let f = self.picked_lists[k].prefix.clone();
+            self.funs.push((f, 1, "Int"));
+        }
+        if std::mem::replace(&mut self.picked_lists[k].ordered, true) {
+            return;
+        }
+        let l = self.picked_lists[k].clone();
+        let (before, from, to, count) = (&l.before, &l.from, &l.to, &l.count);
+        if !l.added.starts_with('(') {
+            let (rank, added) = (&l.rank, &l.added);
+            self.extra
+                .push(format!("(=> (<= 1 {added}) (<= {from} ({rank} {added})))"));
+        }
+        self.funs.push((before.clone(), 1, "Int"));
+        let q = self.each_name();
+        let next = format!("({before} (+ {q} 1))");
+        let step = l.cond.replace(&l.round, &q);
+        self.extra.push(format!("(= ({before} {from}) {count})"));
+        // Only at rounds the formula names otherwise (a term of the
+        // condition at that round): a count before a round is a number
+        // `before` is also read at, and from `before(x + 1)` alone the
+        // solver would go on to `before(x)` for ever.
+        let at_q = format!("({before} {q})");
+        let anchor = sums::handle(&step.replace(&at_q, "|before here|"), &q)
+            .filter(|h| !h.contains("|before here|"));
+        let pattern = match anchor {
+            Some(h) => format!("{next} {h}"),
+            None => next.clone(),
+        };
+        self.extra.push(format!(
+            "(forall (({q} Int)) (! (=> (and (<= {from} {q}) (<= {q} {to})) (= {next} (+ \
+             ({before} {q}) (ite {step} 1 0)))) :pattern ({pattern})))"
+        ));
+        let q = self.each_name();
+        let step = l.cond.replace(&l.round, &q);
+        let of_q = format!("({} {q})", l.place);
+        self.extra.push(format!(
+            "(forall (({q} Int)) (! (=> (and (<= {from} {q}) (<= {q} {to}) {step}) (= {of_q} (+ \
+             (- ({before} {q}) {count}) 1))) :pattern ({of_q})))"
+        ));
+        self.extra.push(format!(
+            "(=> (<= {from} {to}) (= {} (- ({before} (+ {to} 1)) {count})))",
+            l.added
+        ));
+    }
+
+    /// Two loops over the same rounds that append to lists that start with
+    /// as many items: where the same rounds append, they have as many
+    /// items before every round, and the same round appends each item;
+    /// where also the same items, they are the same list before every
+    /// round. Stated for the list `picked_lists[k]` and every one before it,
+    /// as facts that hold where what they ask holds: the solver finds
+    /// whether it does. [Lean: `Entia.Sums.picked_same_rounds`.]
+    fn merge(&mut self, k: usize) {
+        let me = self.picked_lists[k].clone();
+        for other in 0..k {
+            let them = self.picked_lists[other].clone();
+            if them.from != me.from || them.to != me.to || them.count != me.count {
+                continue;
+            }
+            // Lists the same loop made (the same function read twice)
+            // are the same by the same call (§7.43.5).
+            if them.body == me.body {
+                continue;
+            }
+            // Only lists that may well be the same: of one type, or each
+            // appended where a list before the round says so.
+            let reads_before = |cond: &str| {
+                machinery(cond)
+                    .iter()
+                    .any(|n| n.starts_with("|before ") || n.starts_with("|kept prefix "))
+            };
+            if me.element != them.element && !(reads_before(&me.cond) && reads_before(&them.cond)) {
+                continue;
+            }
+            self.ordered(k, false);
+            self.ordered(other, false);
+            let (from, to) = (&me.from, &me.to);
+            let p = self.each_name();
+            let mine = me.cond.replace(&me.round, &p);
+            let theirs = them.cond.replace(&them.round, &p);
+            let rounds = format!(
+                "(forall (({p} Int)) (=> (and (<= {from} {p}) (<= {p} {to})) (= {mine} {theirs})))"
+            );
+            let q = self.each_name();
+            // So the same rounds append the items at each place.
+            let j = self.each_name();
+            let same_counts = format!(
+                "(and (= {} {}) (forall (({q} Int)) (! (=> (and (<= {from} {q}) (<= {q} (+ {to} \
+                 1))) (= ({b1} {q}) ({b2} {q}))) :pattern (({b1} {q})) :pattern (({b2} {q})))) \
+                 (forall (({j} Int)) (! (=> (and (<= 1 {j}) (<= {j} {})) (= ({r1} {j}) ({r2} \
+                 {j}))) :pattern (({r1} {j})) :pattern (({r2} {j})))))",
+                me.added,
+                them.added,
+                me.added,
+                b1 = me.before,
+                b2 = them.before,
+                r1 = me.rank,
+                r2 = them.rank
+            );
+            // What the lemma may read: what is said of these lists, and of
+            // the lists their conditions and items read.
+            let mut want: Vec<String> = Vec::new();
+            let mut seen = format!("{} {} {:?} {:?}", me.cond, them.cond, me.item, them.item);
+            seen.push_str(&format!(
+                " {} {} {} {}",
+                me.added, them.added, me.before, them.before
+            ));
+            loop {
+                let before = want.len();
+                for family in &self.families {
+                    if family.iter().any(|f| seen.contains(f.as_str()))
+                        && !family.iter().all(|f| want.contains(f))
+                    {
+                        for f in family {
+                            if !want.contains(f) {
+                                want.push(f.clone());
+                                seen.push(' ');
+                                seen.push_str(f);
+                            }
+                        }
+                    }
+                }
+                if want.len() == before {
+                    break;
+                }
+            }
+            self.merges.push(Merge {
+                premise: rounds.clone(),
+                conclusion: same_counts,
+                want: want.clone(),
+            });
+            // The same items too.
+            if me.element != them.element || !(me.with_prefix && them.with_prefix) {
+                continue;
+            }
+            let mark = self.mark();
+            let x = self.renamed(me.item.clone(), &me.round, &p, me.since);
+            let y = self.renamed(them.item.clone(), &them.round, &p, them.since);
+            let items = self.same(&me.element, &x, &y);
+            if !self.kept(&mark) {
+                continue;
+            }
+            let r = self.each_name();
+            self.merges.push(Merge {
+                premise: format!(
+                    "(and {rounds} (forall (({p} Int)) (=> (and (<= {from} {p}) (<= {p} {to}) \
+                     {mine}) {items})))"
+                ),
+                conclusion: format!(
+                    "(forall (({r} Int)) (! (= ({a} {r}) ({b} {r})) :pattern (({a} {r})) :pattern \
+                     (({b} {r}))))",
+                    a = me.prefix,
+                    b = them.prefix
+                ),
+                want,
+            });
+        }
+    }
+
+    /// Proves, one by one, what the lists loops over the same rounds have
+    /// in common (`merge`), each from what is said of those lists alone
+    /// (and of the lists they read): where it is proved, it is a fact of
+    /// every obligation. Each proof is a script of its own, recorded for
+    /// Lean as every other (SPEC.md §7.46.9).
+    fn settle_merges(&mut self, assumed: &[String], path: &str, span: Span) {
+        // What holds of the parameters is kept whole, with what is said of
+        // the lists it reads (a parameter's rule that reads a list a loop
+        // builds, such as one each key once).
+        let mut given: Vec<String> = Vec::new();
+        for a in assumed {
+            for n in machinery(a) {
+                if let Some(family) = self.families.iter().find(|f| f.contains(&n)) {
+                    for f in family {
+                        if !given.contains(f) {
+                            given.push(f.clone());
+                        }
+                    }
+                }
+            }
+        }
+        let mut merges = std::mem::take(&mut self.merges);
+        // Until no more is proved: one may need what another proves.
+        loop {
+            let mut left = Vec::new();
+            let before = self.merged.len();
+            for m in merges {
+                let proved = self.settle_merge(&m, assumed, &given, path, span);
+                if !proved {
+                    left.push(m);
+                }
+            }
+            merges = left;
+            if self.merged.len() == before || merges.is_empty() {
+                break;
+            }
+        }
+    }
+
+    /// `script` with only the facts about the lists its goal reads, and
+    /// what those lists are made from: the facts about other lists loops
+    /// read exactly give a solver much to try that a proof does not need.
+    /// A list's facts are those whose newest loop is the list's (lists of
+    /// one loop go together; a loop is read after the loops it reads).
+    /// Lists are followed to what they are made from `depth` times.
+    /// `None` when that leaves every fact.
+    fn focused(&self, script: &str, depth: usize) -> Option<String> {
+        if self.families.is_empty() {
+            return None;
+        }
+        // The loop of each name, by the order the loops were read.
+        let mut order: Vec<usize> = Vec::new();
+        let mut loop_of: HashMap<&str, usize> = HashMap::new();
+        for (family, at) in self.families.iter().zip(&self.family_loops) {
+            let i = match order.iter().position(|o| o == at) {
+                Some(i) => i,
+                None => {
+                    order.push(*at);
+                    order.len() - 1
+                }
+            };
+            for name in family {
+                loop_of.insert(name.as_str(), i);
+            }
+        }
+        // Other names a fact may be about: sums, answers, kept lists.
+        fn others(line: &str) -> Vec<String> {
+            let mut out = Vec::new();
+            let mut rest = line;
+            while let Some(i) = rest.find('|') {
+                let after = &rest[i + 1..];
+                let Some(j) = after.find('|') else { break };
+                let name = &after[..j];
+                let kinds = ["sum ", "first ", "answer ", "kept list "];
+                if kinds.iter().any(|k| {
+                    name.strip_prefix(k)
+                        .is_some_and(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()))
+                }) {
+                    let quoted = format!("|{name}|");
+                    if !out.contains(&quoted) {
+                        out.push(quoted);
+                    }
+                }
+                rest = &after[j + 1..];
+            }
+            out
+        }
+        let body = script.trim_end();
+        let start = body.rfind("\n(assert (not ").map(|i| i + 1)?;
+        let (facts, goal) = (&body[..start], &body[start..]);
+        let lines: Vec<&str> = facts.lines().collect();
+        // Each fact's loop (the newest it names) and the names it reads.
+        let link = |line: &str| {
+            self.links.iter().chain(&self.merged).any(|l| {
+                line.strip_prefix("(assert ")
+                    .and_then(|r| r.strip_suffix(')'))
+                    == Some(l.as_str())
+            })
+        };
+        let read: Vec<(Option<usize>, Vec<String>, Vec<String>)> = lines
+            .iter()
+            .map(|line| {
+                let names = machinery(line);
+                let owner = names
+                    .iter()
+                    .filter_map(|n| loop_of.get(n.as_str()).copied())
+                    .max();
+                (owner, names, others(line))
+            })
+            .collect();
+        let mut loops: Vec<bool> = vec![false; order.len()];
+        let mut wanted: Vec<String> = others(goal);
+        let mut unowned: Vec<String> = Vec::new();
+        for n in machinery(goal) {
+            match loop_of.get(n.as_str()) {
+                Some(&i) => loops[i] = true,
+                None => unowned.push(n),
+            }
+        }
+        for _ in 0..depth {
+            let mut more = false;
+            for (line, (owner, names, other)) in lines.iter().zip(&read) {
+                if !line.starts_with("(assert ") || link(line) {
+                    continue;
+                }
+                let follow = match owner {
+                    Some(i) => loops[*i],
+                    None => {
+                        other.iter().any(|n| wanted.contains(n))
+                            || names.iter().any(|n| unowned.contains(n))
+                    }
+                };
+                if !follow {
+                    continue;
+                }
+                for n in names {
+                    match loop_of.get(n.as_str()) {
+                        Some(&i) if !loops[i] => {
+                            loops[i] = true;
+                            more = true;
+                        }
+                        Some(_) => {}
+                        None if !unowned.contains(n) => {
+                            unowned.push(n.clone());
+                            more = true;
+                        }
+                        None => {}
+                    }
+                }
+                for n in other {
+                    if !wanted.contains(n) {
+                        wanted.push(n.clone());
+                        more = true;
+                    }
+                }
+            }
+            if !more {
+                break;
+            }
+        }
+        let mut out = String::new();
+        let mut dropped = false;
+        for (line, (owner, names, other)) in lines.iter().zip(&read) {
+            let all_wanted = || {
+                names
+                    .iter()
+                    .all(|n| loop_of.get(n.as_str()).is_none_or(|&i| loops[i]))
+            };
+            let keep = !line.starts_with("(assert ")
+                || (link(line) && all_wanted())
+                || !link(line)
+                    && match owner {
+                        Some(i) => loops[*i],
+                        None => {
+                            (names.is_empty() && other.is_empty())
+                                || other.iter().any(|n| wanted.contains(n))
+                                || names.iter().any(|n| unowned.contains(n))
+                        }
+                    };
+            match keep {
+                true => {
+                    out.push_str(line);
+                    out.push('\n');
+                }
+                false => dropped = true,
+            }
+        }
+        out.push_str(goal);
+        out.push('\n');
+        dropped.then_some(out)
+    }
+
+    /// A proof of `script` (its goal last, asserted not to hold) the
+    /// solver did not find with every fact: with the facts about what the
+    /// goal reads alone, then with all those are made from, and, failing
+    /// that, each part of a goal that is several (`and`) on its own, `split`
+    /// times deep. Gives the steps the hardest part took and the scripts
+    /// proved (each a theorem for Lean).
+    fn prove_parts(&self, script: &str, split: usize) -> Option<(u32, Vec<String>)> {
+        let mut tried: Vec<String> = Vec::new();
+        // A proof near the budget is kept only if no other way is found
+        // with room to spare.
+        let mut fallback: Option<(u32, Vec<String>)> = None;
+        let mut found = |used: u32, scripts: Vec<String>| match fragile(used) {
+            false => Some((used, scripts)),
+            true => {
+                if fallback.as_ref().is_none_or(|(u, _)| used < *u) {
+                    fallback = Some((used, scripts));
+                }
+                None
+            }
+        };
+        if split < 2 {
+            match solve_sums(script, &self.sums) {
+                Answer::Proved(used, proved) => {
+                    if let Some(done) =
+                        found(used, vec![proved.unwrap_or_else(|| script.to_string())])
+                    {
+                        return Some(done);
+                    }
+                }
+                _ => tried.push(script.to_string()),
+            }
+        } else {
+            tried.push(script.to_string());
+        }
+        for depth in [0, usize::MAX] {
+            let Some(focused) = self.focused(script, depth) else {
+                continue;
+            };
+            if tried.contains(&focused) {
+                continue;
+            }
+            if let Answer::Proved(used, proved) = solve_sums(&focused, &self.sums)
+                && let Some(done) = found(used, vec![proved.unwrap_or_else(|| focused.clone())])
+            {
+                return Some(done);
+            }
+            tried.push(focused);
+        }
+        let split_up = || -> Option<(u32, Vec<String>)> {
+            if split == 0 {
+                return None;
+            }
+            let body = script.trim_end();
+            let start = body.rfind("\n(assert (not ").map(|i| i + 1)?;
+            let goal = body[start..]
+                .strip_prefix("(assert (not ")?
+                .strip_suffix("))")?;
+            let parts = conjuncts(goal);
+            if parts.len() < 2 {
+                return None;
+            }
+            let mut most = 0;
+            let mut scripts = Vec::new();
+            for part in parts {
+                let one = format!("{}(assert (not {part}))\n", &body[..start]);
+                let (used, proved) = self.prove_parts(&one, split - 1)?;
+                most = most.max(used);
+                scripts.extend(proved);
+            }
+            Some((most, scripts))
+        };
+        match split_up() {
+            Some(done) if !fragile(done.0) => Some(done),
+            other => match (other, fallback) {
+                (Some(a), Some(b)) => Some(if a.0 <= b.0 { a } else { b }),
+                (a, b) => a.or(b),
             },
-        );
-        Some(vec![(s, list)])
+        }
+    }
+
+    /// `settle_merges` for one lemma: whether it was proved.
+    fn settle_merge(
+        &mut self,
+        m: &Merge,
+        assumed: &[String],
+        given: &[String],
+        path: &str,
+        span: Span,
+    ) -> bool {
+        {
+            let mut out = String::new();
+            let mut header = self.script(
+                assumed,
+                &Obligation {
+                    site: 0,
+                    goal: Goal::Invariant {
+                        value: String::new(),
+                        name: String::new(),
+                    },
+                    path: Vec::new(),
+                    term: "true".to_string(),
+                    approximate: false,
+                },
+            );
+            // Only declarations and facts about the lists named.
+            header.truncate(
+                header
+                    .rfind("\n(assert (not ")
+                    .map_or(header.len(), |i| i + 1),
+            );
+            for line in header.lines() {
+                let keep = match line.starts_with("(assert ") {
+                    false => true,
+                    true => {
+                        let names = machinery(line);
+                        let wanted = |n: &String| m.want.contains(n) || given.contains(n);
+                        let mine = names.iter().any(|n| m.want.contains(n));
+                        (mine && names.iter().all(wanted))
+                            || assumed.iter().any(|a| line == format!("(assert {a})"))
+                            || (!names.is_empty() && names.iter().all(|n| given.contains(n)))
+                    }
+                };
+                if keep {
+                    out.push_str(line);
+                    out.push('\n');
+                }
+            }
+            // Each part of the premise on its own: smaller proofs, and a
+            // goal Lean can take apart (`¬∀` gives a named position).
+            let mut proved = Vec::new();
+            for part in conjuncts(&m.premise) {
+                let script = format!("{out}(assert (not {part}))\n");
+                match solve_lemma(&script, &self.sums) {
+                    Answer::Proved(_, done) => proved.push(done.unwrap_or(script)),
+                    _ => return false,
+                }
+            }
+            for script in &proved {
+                certify::record(
+                    path,
+                    span,
+                    "that loops over the same rounds append in the same rounds",
+                    None,
+                    script,
+                );
+            }
+            self.merged.push(m.conclusion.clone());
+            true
+        }
     }
 
     /// What the round made of the list `list`, which was the list `marker`
@@ -2947,8 +3947,14 @@ impl<'p> Unit<'p> {
                             .find(|c| c.name == *command)
                             .expect("the checker found the command");
                         let ty = callee.refined.result.as_ref().unwrap_or(&callee.result);
-                        let value = self.answer(ty);
-                        self.promised(callee, args, &value);
+                        let value = match self.rounds.len() == self.bound && self.bound > 0 {
+                            true => self.round_answer(callee, ty, args),
+                            false => {
+                                let value = self.answer(ty);
+                                self.promised(callee, args, &value);
+                                value
+                            }
+                        };
                         env.lets[*slot] = Some(value);
                     }
                     None
@@ -3203,8 +4209,9 @@ impl<'p> Unit<'p> {
             true => None,
             false => self
                 .added(env, slot, &from, &to, body, &slots)
-                // A loop with invariants keeps what they say of it.
-                .or_else(|| match invariants.is_empty() {
+                // A loop with invariants keeps what they say of it, where
+                // they are proved; read in a call, it is read exactly.
+                .or_else(|| match invariants.is_empty() || path.is_none() {
                     true => self.picked(env, slot, &from, &to, body, &slots),
                     false => None,
                 }),
@@ -3813,7 +4820,13 @@ impl<'p> Unit<'p> {
         // After every declaration: a sum's monomial may read `length`,
         // `trim` or `toInt` (and `Sums::small` defines its `P` here).
         let mut rest = String::new();
-        for fact in assumed.iter().chain(&self.extra).chain(&obligation.path) {
+        for fact in assumed
+            .iter()
+            .chain(&self.extra)
+            .chain(&self.round_facts)
+            .chain(&self.merged)
+            .chain(&obligation.path)
+        {
             let _ = writeln!(rest, "(assert {fact})");
         }
         let _ = writeln!(rest, "(assert (not {}))", obligation.term);
@@ -3953,6 +4966,28 @@ fn solve_sums(script: &str, sums: &sums::Sums) -> Answer {
     z3::with_z3_config(&z3::Config::new(), || solve_sums_alone(script, sums))
 }
 
+/// Looks for a proof of a lemma only, with a tenth of the budget: first
+/// without the first rounds of the sums (SPEC.md §7.46.8), then with them.
+fn solve_lemma(script: &str, sums: &sums::Sums) -> Answer {
+    z3::with_z3_config(&z3::Config::new(), || {
+        if let answer @ Answer::Proved(..) = solve_sums_once(script, sums, false) {
+            return answer;
+        }
+        if let Some(more) = sums.with_firsts_only(script)
+            && let Answer::Proved(used, proved) = solve_sums_once(&more, sums, false)
+        {
+            return Answer::Proved(used, Some(proved.unwrap_or(more)));
+        }
+        match sums.with_firsts(script) {
+            Some(more) => match solve_sums_once(&more, sums, false) {
+                Answer::Proved(used, proved) => Answer::Proved(used, Some(proved.unwrap_or(more))),
+                answer => answer,
+            },
+            None => Answer::Unknown,
+        }
+    })
+}
+
 fn solve_sums_alone(script: &str, sums: &sums::Sums) -> Answer {
     // With the first round of each sum for the positions the goal's rules
     // read (SPEC.md §7.46.8) only when it is not proved without them: a
@@ -3963,6 +4998,14 @@ fn solve_sums_alone(script: &str, sums: &sums::Sums) -> Answer {
     };
     if let answer @ Answer::Proved(..) = solve_sums_once(script, sums, false) {
         return answer;
+    }
+    // The first rounds alone, then also two rounds that count (SPEC.md
+    // §7.46.9), each only when the proof needs it.
+    if let Some(only) = sums.with_firsts_only(script)
+        && only != more
+        && let Answer::Proved(used, proved) = solve_sums_once(&only, sums, false)
+    {
+        return Answer::Proved(used, Some(proved.unwrap_or(only)));
     }
     match solve_sums_once(&more, sums, true) {
         Answer::Proved(used, proved) => Answer::Proved(used, Some(proved.unwrap_or(more))),
@@ -4435,6 +5478,11 @@ fn prove_subject(program: &Program, subject: &Subject<'_>, out: &mut Vec<Diagnos
         }
     }
 
+    // What lists loops over the same rounds have in common, from what
+    // holds of the parameters (SPEC.md §7.46.9).
+    if let (false, Some(span)) = (unit.merges.is_empty(), subject.sites.first()) {
+        unit.settle_merges(&assumed[..about_parameters], subject.path, *span);
+    }
     for (index, obligation) in unit.obligations.iter().enumerate() {
         let assumed = match index < in_requires {
             true => &assumed[..about_parameters],
@@ -4502,10 +5550,39 @@ fn prove_subject(program: &Program, subject: &Subject<'_>, out: &mut Vec<Diagnos
         let agrees = matches!(obligation.goal, Goal::Agrees { .. });
         let ensures = matches!(obligation.goal, Goal::Ensures { .. });
         let span = subject.sites[obligation.site];
-        match solve_sums(&script, &unit.sums) {
-            Answer::Proved(used, proved) => {
-                let script = proved.unwrap_or(script);
-                certify::record(subject.path, span, &what, Some(&rule), &script);
+        let answer = match solve_sums(&script, &unit.sums) {
+            // Not known with every fact: each part of the goal on its own,
+            // with the facts about what it reads (SPEC.md §7.46.9).
+            Answer::Unknown => match unit.prove_parts(&script, 2) {
+                Some((used, scripts)) => {
+                    for script in &scripts {
+                        certify::record(subject.path, span, &what, Some(&rule), script);
+                    }
+                    Answer::Proved(used, Some(String::new()))
+                }
+                None => Answer::Unknown,
+            },
+            Answer::Proved(used, proved) => match fragile(used) {
+                // Near the budget: the parts may be proved with room to
+                // spare, so a small change elsewhere does not break it.
+                true if let Some((parts, scripts)) = unit.prove_parts(&script, 2)
+                    && !fragile(parts) =>
+                {
+                    for script in &scripts {
+                        certify::record(subject.path, span, &what, Some(&rule), script);
+                    }
+                    Answer::Proved(parts, None)
+                }
+                _ => {
+                    let script = proved.unwrap_or_else(|| script.clone());
+                    certify::record(subject.path, span, &what, Some(&rule), &script);
+                    Answer::Proved(used, None)
+                }
+            },
+            answer => answer,
+        };
+        match answer {
+            Answer::Proved(used, _) => {
                 if fragile(used) {
                     out.push(fragile_warning(subject.path, span, used, rule));
                 }
@@ -5365,6 +6442,16 @@ fn finished(mut out: Vec<Diagnostic>) -> Vec<Diagnostic> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A goal is split at `and` and at `if` with a `false` branch
+    /// (SPEC.md §7.46.9); anything else is one part.
+    #[test]
+    fn goals_split_into_their_parts() {
+        assert_eq!(conjuncts("(and a (and b c))"), ["a", "b", "c"]);
+        assert_eq!(conjuncts("(ite c false x)"), ["(not c)", "x"]);
+        assert_eq!(conjuncts("(ite c (and x y) false)"), ["c", "x", "y"]);
+        assert_eq!(conjuncts("(or a b)"), ["(or a b)"]);
+    }
 
     /// `>`, `<=` and `>=` on `Int` and on `Decimal` are the compiler's,
     /// and give what the standard library writes once for every

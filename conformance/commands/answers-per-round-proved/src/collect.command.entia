@@ -1,0 +1,17 @@
+command collect(rounds: Int) {
+    uses {
+        Console
+    }
+
+    var scores: List<Int> := []
+    for each position in 1 to rounds {
+        if count(scores) < 3 {
+            let score := askScore()
+            scores := scores |> append(score)
+        }
+    }
+    let made := Scores {
+        scores := scores
+    }
+    Console.write("done")
+}

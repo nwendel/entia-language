@@ -1,0 +1,15 @@
+import standard {
+    value Int
+    operator "<"(Int, Int)
+    operator "<="(Int, Int)
+    operator ">="(Int, Int)
+    operator "and"(Bool, Bool)
+}
+
+import standard.collections {
+    type List
+    function all(List, function)
+    function count(List)
+    function at(List, Int)
+    function append(List, Item)
+}

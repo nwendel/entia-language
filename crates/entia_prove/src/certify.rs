@@ -17,6 +17,9 @@
 //! annotations. Anything else cannot be stated, and the obligation is then
 //! not re-checked (`E0314`).
 
+#[path = "instances.rs"]
+mod instances;
+
 use entia_diagnostics::{Code, Diagnostic, Rule, Span};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
@@ -770,6 +773,10 @@ pub fn theorem(index: usize, script: &str, tactic: &str) -> Result<String, Strin
     } else {
         String::new()
     };
+    let instances = match tactic.contains("{instances}") {
+        true => solver_steps(&mut plain, &reader, &r, script),
+        false => String::new(),
+    };
     let ranks = if tactic.contains("{ranks}") {
         ranks(&mut plain, &reader.named, &r, &commands)?
     } else {
@@ -801,6 +808,7 @@ pub fn theorem(index: usize, script: &str, tactic: &str) -> Result<String, Strin
             .replace("{subst}", &subst)
             .replace("{witnesses}", &witnesses)
             .replace("{ranks}", &ranks)
+            .replace("{instances}", &instances)
             .replace("{products}", &products)
     );
     let mut proof = format!("obligation{index}Named");
@@ -819,6 +827,114 @@ pub fn theorem(index: usize, script: &str, tactic: &str) -> Result<String, Strin
     Ok(format!(
         "{lemmas}{helper}\n{main} :=\n  {proof}\n\n#print axioms obligation{index}\n"
     ))
+}
+
+/// `{instances}`: the hypotheses taken apart and the instances of their
+/// rules the solver's own proof takes (`instances`), as Lean steps, then
+/// the hypotheses with rules cleared, so that what is left is about those
+/// instances. A step that fails when the solver gives none.
+fn solver_steps(plain: &mut Reader, reader: &Reader, r: &Rendered, script: &str) -> String {
+    let none = "fail \"no instances\"\n  ".to_string();
+    let Some(taken) = instances::take_apart(script, &reader.named) else {
+        return none;
+    };
+    let Some(found) = instances::solver_instances(&taken.script) else {
+        return none;
+    };
+    for (symbol, sort) in &taken.constants {
+        plain.symbols.insert(symbol.clone(), (Vec::new(), *sort));
+    }
+    let mut out = String::new();
+    for step in &taken.steps {
+        let _ = write!(out, "{step}\n  ");
+    }
+    for instance in &found {
+        let values = |vars: &[String]| -> Option<Vec<(String, S)>> {
+            vars.iter()
+                .map(|v| {
+                    instance
+                        .values
+                        .iter()
+                        .find(|(n, _)| n == v)
+                        .map(|(n, e)| (n.clone(), e.clone()))
+                })
+                .collect()
+        };
+        if let Some((proof, vars)) = taken.rule(&instance.rule) {
+            let Some(values) = values(vars) else { continue };
+            let rendered: Result<Vec<String>, String> = values
+                .iter()
+                .map(|(_, e)| plain.term(e, &mut Vec::new()))
+                .collect();
+            if let Ok(rendered) = rendered {
+                let _ = write!(out, "have := {proof} {}\n  ", rendered.join(" "));
+            }
+        } else if let Some(existential) = taken.existential(&instance.rule) {
+            let key = normalized(existential);
+            let Some(i) = reader.named.iter().position(|(k, _, _)| *k == key) else {
+                continue;
+            };
+            let n = &reader.named[i].1;
+            let S::List(items) = existential else {
+                continue;
+            };
+            let [_, S::List(vars), body] = items.as_slice() else {
+                continue;
+            };
+            let mut names = Vec::new();
+            let mut sorts = Vec::new();
+            for v in vars {
+                if let S::List(pair) = v
+                    && let [S::Atom(x), sort] = pair.as_slice()
+                    && let Ok(sort) = Sort::read(sort)
+                {
+                    names.push(x.clone());
+                    sorts.push(sort);
+                }
+            }
+            let Some(values) = values(&names) else {
+                continue;
+            };
+            let rendered: Result<Vec<String>, String> = values
+                .iter()
+                .map(|(_, e)| plain.term(e, &mut Vec::new()))
+                .collect();
+            let Ok(rendered) = rendered else { continue };
+            let mut env: Vec<Bound> = names
+                .iter()
+                .zip(&sorts)
+                .zip(&rendered)
+                .map(|((x, sort), value)| Bound {
+                    symbol: x.clone(),
+                    sort: *sort,
+                    value: Some(value.clone()),
+                })
+                .collect();
+            let Ok(body) = plain.term(body, &mut env) else {
+                continue;
+            };
+            let _ = write!(
+                out,
+                "have : {body} → {n} := fun h => by rw [e{i}]; exact ⟨{}, h⟩\n  ",
+                rendered.join(", ")
+            );
+        }
+    }
+    let mut cleared: Vec<String> = taken
+        .quantified
+        .iter()
+        .filter(|&&i| {
+            r.hypotheses
+                .get(i)
+                .is_some_and(|h| h.contains("(∀ ") || h.contains("(∃ "))
+        })
+        .map(|i| format!("h{i}"))
+        .collect();
+    cleared.extend(taken.cleared.iter().cloned());
+    if !cleared.is_empty() {
+        let _ = write!(out, "clear {}\n  ", cleared.join(" "));
+    }
+    out
 }
 
 /// The assertions of `script` (by their place among its assertions) that
@@ -1438,6 +1554,18 @@ set_option autoImplicit false
 set_option linter.unusedVariables false
 open Classical
 
+theorem entiaIteFT {c : Prop} [Decidable c] (h : if c then False else True) : ¬c :=
+  fun hc => by simp [hc] at h
+
+theorem entiaNotIteFT {c : Prop} [Decidable c] (h : ¬(if c then False else True)) : c :=
+  Classical.byContradiction fun hc => h (by simp [hc])
+
+theorem entiaIteTF {c : Prop} [Decidable c] (h : if c then True else False) : c :=
+  Classical.byContradiction fun hc => by simp [hc] at h
+
+theorem entiaNotIteTF {c : Prop} [Decidable c] (h : ¬(if c then True else False)) : ¬c :=
+  fun hc => h (by simp [hc])
+
 theorem entiaIntSigns (a b : Int) :
     (0 ≤ a → 0 ≤ b → 0 ≤ a * b) ∧ (a ≤ 0 → b ≤ 0 → 0 ≤ a * b) ∧
     (0 ≤ a → b ≤ 0 → a * b ≤ 0) ∧ (a ≤ 0 → 0 ≤ b → a * b ≤ 0) :=
@@ -1467,7 +1595,7 @@ pub type Lines = Result<(usize, usize), String>;
 
 /// How Lean is asked to prove a theorem, tried in order, each with a budget
 /// of its own: an obligation not proved by one is tried with the next.
-pub const TRIES: [&str; 13] = [
+pub const TRIES: [&str; 14] = [
     "grind",
     "{products}grind",
     "{products}grind +splitImp (splits := 100)",
@@ -1481,6 +1609,7 @@ pub const TRIES: [&str; 13] = [
     "{core}grind +splitImp (splits := 100) (gen := 3)",
     "{core}grind (splits := 100) (gen := 6)",
     "{core}{ranks}all_goals grind (splits := 100)",
+    "{instances}grind +splitImp -ring (splits := 200)",
 ];
 
 /// One Lean file: the preamble, then a theorem per script, each proved by
@@ -1663,7 +1792,7 @@ fn suggested(script: &str) -> Option<&'static str> {
     // Lists a loop appended to (SPEC.md §7.46.7): the rounds at the places
     // a formula names.
     if script.contains("|rank ") {
-        return Some(TRIES[12]);
+        return Some(TRIES[13]);
     }
     if script.contains("|sum all ") {
         return Some(TRIES[10]);

@@ -1,0 +1,23 @@
+import standard {
+    value Int
+    operator "<"(Int, Int)
+    operator ">="(Int, Int)
+    operator "<="(Int, Int)
+    operator "and"(Bool, Bool)
+}
+
+import standard.text {
+    function isInt(String)
+    function toInt(String)
+}
+
+import standard.collections {
+    type List
+    function all(List, function)
+    function count(List)
+    function append(List, Item)
+}
+
+import standard.console {
+    effect Console
+}
