@@ -758,6 +758,7 @@ fn is_multi_line(kind: SyntaxKind) -> bool {
             | SyntaxKind::Requires
             | SyntaxKind::Ensures
             | SyntaxKind::FunctionFor
+            | SyntaxKind::FunctionRepeat
             | SyntaxKind::ForEach
             | SyntaxKind::IfMember
             | SyntaxKind::EffectDecl
@@ -1597,6 +1598,16 @@ value Money {
             fmt("function f(a:Int):Int{requires{low:a>0,high:a<9},return a}"),
             function
         );
+        // A command's `ensures` follows its `uses` block as a function's
+        // follows `requires`: a blank line after each block (SPEC.md §7.52.2).
+        let command = "command ask(q: String): String {\n    uses {\n        Console\n    }\n\n    ensures {\n        some: result = result\n    }\n\n    let text := Console.ask(q)\n    return text\n}\n";
+        assert_eq!(
+            fmt(
+                "command ask(q:String):String{uses{Console}\nensures{some:result=result}\nlet text:=Console.ask(q)\nreturn text}"
+            ),
+            command
+        );
+        assert_eq!(fmt(command), command);
         assert_eq!(
             fmt("function f(a:Int):Int{requires{low:a>0\nhigh:a<9\n}\nreturn a}"),
             function

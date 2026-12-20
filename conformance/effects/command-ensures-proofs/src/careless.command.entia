@@ -1,0 +1,12 @@
+command careless(question: String): String {
+    uses {
+        Console
+    }
+
+    ensures {
+        number: isInt(result)
+    }
+
+    let text := Console.ask(question)
+    return text
+}

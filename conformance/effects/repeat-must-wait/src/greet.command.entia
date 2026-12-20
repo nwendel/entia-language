@@ -1,0 +1,9 @@
+command greet() {
+    uses {
+        Console
+    }
+
+    repeat {
+        Console.write("Hello.")
+    }
+}

@@ -624,6 +624,10 @@ pub struct Command {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EffectBody {
     pub params: Vec<Param>,
+    /// The type of the value the command gives (SPEC.md §7.52.1).
+    pub result: Option<TypeRef>,
+    /// The `name: expression` lines of `ensures` (SPEC.md §7.52.2).
+    pub ensures: Vec<(Name, ValueExpr)>,
     /// `None` when the body does not begin with `uses`.
     pub uses: Option<Uses>,
     /// The statements after the `uses` block.
@@ -1111,6 +1115,12 @@ pub enum Statement {
         list: ValueExpr,
         body: Vec<Statement>,
     },
+    /// `repeat { body }` in a command with effects (SPEC.md §7.51): `span`
+    /// is the word `repeat`. Its rounds end only with a `return`.
+    Repeat {
+        span: Span,
+        body: Vec<Statement>,
+    },
     /// `else if` is an `otherwise` that holds one `If`.
     If {
         cond: ValueExpr,
@@ -1176,6 +1186,7 @@ impl Statement {
                     out.push(list);
                     Statement::exprs(body, out);
                 }
+                Statement::Repeat { body, .. } => Statement::exprs(body, out),
                 Statement::When { subject, arms, .. } => {
                     out.push(subject);
                     for arm in arms {
@@ -1200,7 +1211,8 @@ impl Statement {
     /// The statement returns on every path (SPEC.md §7.17.2).
     fn returns(&self) -> bool {
         match self {
-            Statement::Return(_) | Statement::Stop(_) => true,
+            // Only a `return` ends the rounds of a `repeat` (SPEC.md §7.51).
+            Statement::Return(_) | Statement::Stop(_) | Statement::Repeat { .. } => true,
             Statement::If {
                 then,
                 otherwise: Some(otherwise),
@@ -1227,7 +1239,9 @@ impl Statement {
                 Statement::well_formed(then)
                     && otherwise.as_deref().is_none_or(Statement::well_formed)
             }
-            Statement::For { body, .. } => Statement::well_formed(body),
+            Statement::For { body, .. } | Statement::Repeat { body, .. } => {
+                Statement::well_formed(body)
+            }
             Statement::When { arms, .. } => arms.iter().all(|a| Statement::well_formed(&a.body)),
             _ => true,
         });
@@ -1860,13 +1874,34 @@ impl Lower<'_> {
             let open = tokens(node)
                 .find(|t| t.kind() == SyntaxKind::LeftBrace)
                 .map(|t| self.index.span(t.text_range()))?;
-            command.has_broken_members = params.is_none()
+            let result = match node.children().find(|n| n.kind() == SyntaxKind::Type) {
+                Some(n) => Some(self.type_ref(&n)?),
+                None => None,
+            };
+            let mut ensures = Vec::new();
+            let mut broken_rule = false;
+            for block in node.children().filter(|n| n.kind() == SyntaxKind::Ensures) {
+                for rule in block.children() {
+                    let name = self.name(&rule, SyntaxKind::LowerName);
+                    let value = rule.children().next().and_then(|n| self.value_expr(&n));
+                    match (rule.kind(), name, value) {
+                        (SyntaxKind::RequiresRule, Some(name), Some(value)) => {
+                            ensures.push((name, value))
+                        }
+                        _ => broken_rule = true,
+                    }
+                }
+            }
+            command.has_broken_members = broken_rule
+                || params.is_none()
                 || body.is_none()
                 || body.as_deref().is_some_and(|b| !Statement::well_formed(b))
                 || uses.as_ref().is_some_and(|u| u.names.is_empty())
                 || node.children().any(|n| n.kind() == SyntaxKind::Error);
             command.effects = Some(EffectBody {
                 params: params.unwrap_or_default(),
+                result,
+                ensures,
                 uses,
                 body: body.unwrap_or_default(),
                 open,
@@ -2348,6 +2383,15 @@ impl Lower<'_> {
                     });
                 }
                 SyntaxKind::IfMember => out.push(self.function_if(&child)?),
+                SyntaxKind::FunctionRepeat => {
+                    let span = tokens(&child)
+                        .find(|t| t.kind() == SyntaxKind::LowerName && t.text() == "repeat")
+                        .map(|t| self.index.span(t.text_range()))?;
+                    out.push(Statement::Repeat {
+                        span,
+                        body: self.statements(&child)?,
+                    });
+                }
                 SyntaxKind::WhenStmt => {
                     let subject = child.children().find(|n| n.kind() == SyntaxKind::IfCond)?;
                     let arms = child

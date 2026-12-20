@@ -52,10 +52,12 @@ pub fn parse(file: &str, tokens: &[Token], truncated: bool) -> Parse {
         nesting: 0,
         member_failed: false,
         statement_returns: false,
+        statement_repeats: false,
         block_broken: false,
         member_start: 0,
         intrinsic: false,
         in_command: false,
+        command_result: false,
     };
     p.source_file();
     let mut diagnostics = p.out;
@@ -196,6 +198,8 @@ struct Parser<'a> {
     member_failed: bool,
     /// The statement of a function just parsed returns on every path.
     statement_returns: bool,
+    /// The statement just parsed is a `repeat` (SPEC.md §7.51).
+    statement_repeats: bool,
     /// A statement of the function being parsed had a syntax error.
     block_broken: bool,
     /// The index of the first token of the member being parsed.
@@ -205,6 +209,8 @@ struct Parser<'a> {
     /// The statements being parsed are the body of a command with effects
     /// (SPEC.md §7.26.4).
     in_command: bool,
+    /// The command being parsed gives a value (SPEC.md §7.52.1).
+    command_result: bool,
 }
 
 type Item = fn(&mut Parser<'_>) -> SyntaxKind;
@@ -1560,6 +1566,13 @@ impl Parser<'_> {
         self.bump(); // command
         self.bump(); // name
         self.params();
+        // A command used from other commands may give a value (SPEC.md
+        // §7.52.1).
+        let gives = !self.failed() && self.at(TokenKind::Colon);
+        if gives {
+            self.bump();
+            type_ref(self);
+        }
         if !self.failed() && !self.at(TokenKind::LeftBrace) {
             self.error_unexpected("`{`");
         }
@@ -1584,9 +1597,31 @@ impl Parser<'_> {
                 self.member(uses_block);
                 self.block_broken |= self.member_failed;
             }
+            // What the value it gives is promised to be (SPEC.md §7.52.2).
+            if gives && self.peek_kind() == Some(TokenKind::Keyword(Keyword::Ensures)) {
+                self.member(function_ensures);
+                self.block_broken |= self.member_failed;
+            }
             self.in_command = true;
-            function_block(self);
+            self.command_result = gives;
+            let returned = function_block(self);
             self.in_command = false;
+            self.command_result = false;
+            if gives && !returned && !self.block_broken {
+                let found = self.found();
+                let diagnostic = Diagnostic::new(
+                    Code::UnexpectedToken,
+                    self.file,
+                    self.current_span(),
+                    format!(
+                        "expected `return expression` at the end of a command that gives a \
+                         value, found {found}"
+                    ),
+                )
+                .with_expected("`return`")
+                .with_found(found);
+                self.push(diagnostic);
+            }
             if self.peek_kind() == Some(TokenKind::RightBrace) {
                 self.bump();
             } else {
@@ -2773,13 +2808,16 @@ fn function_ensures(p: &mut Parser<'_>) -> SyntaxKind {
 /// (SPEC.md §7.17.2). Whether the block returns: its last statement does.
 fn function_block(p: &mut Parser<'_>) -> bool {
     let mut returned = false;
+    let mut repeated = false;
     let mut reported = false;
     while p.peek_kind().is_some_and(|k| k != TokenKind::RightBrace) {
         let span = p.current_span();
         if p.peek_kind() == Some(TokenKind::Keyword(Keyword::Ensures)) {
-            let message = if p.in_command {
-                "a command has no `ensures` block: only a function gives a result to promise \
-                 something about"
+            let message = if p.in_command && !p.command_result {
+                "a command has no `ensures` block unless it gives a value: `command \
+                 name(...): Type`"
+            } else if p.in_command {
+                "a command has at most one `ensures` block, and it comes right after `uses`"
             } else {
                 "a function has at most one `ensures` block, and it comes before the \
                  statements of the body, after `requires`"
@@ -2830,15 +2868,22 @@ fn function_block(p: &mut Parser<'_>) -> bool {
                     Code::UnexpectedToken,
                     p.file,
                     span,
-                    "nothing can follow here: the block has already returned",
+                    match repeated {
+                        true => "nothing can follow a `repeat`: only a `return` ends its rounds",
+                        false => "nothing can follow here: the block has already returned",
+                    },
                 )
                 .with_expected("`}`")
                 .with_found(found),
             );
         }
         p.statement_returns = false;
+        p.statement_repeats = false;
         p.member(function_member);
         p.block_broken |= p.member_failed;
+        if p.statement_returns && !returned {
+            repeated = p.statement_repeats;
+        }
         returned |= p.statement_returns;
     }
     returned
@@ -2897,6 +2942,10 @@ fn function_member(p: &mut Parser<'_>) -> SyntaxKind {
     if p.at_marker("for") && p.nth_token(1).is_some_and(|t| t.text == "each") {
         return function_for(p);
     }
+    // `repeat { ... }` (SPEC.md §7.51); `repeat` is a word only before `{`.
+    if p.at_marker("repeat") && p.nth_kind(1) == Some(TokenKind::LeftBrace) {
+        return function_repeat(p);
+    }
     // `var name := expression`: a name that can be assigned again.
     if p.at_marker("var") && p.nth_kind(1) == Some(TokenKind::LowerName) {
         p.bump();
@@ -2952,11 +3001,20 @@ fn function_member(p: &mut Parser<'_>) -> SyntaxKind {
         p.finish_node();
         return SyntaxKind::FunctionDo;
     }
+    // `name(args)` as a statement of its own in a command: a call of a
+    // command that gives no value (SPEC.md §7.52.3).
+    if p.in_command
+        && p.peek_kind() == Some(TokenKind::LowerName)
+        && p.nth_kind(1) == Some(TokenKind::LeftParen)
+    {
+        value_expr(p);
+        return SyntaxKind::FunctionDo;
+    }
     // `return expression` (SPEC.md §7.17.2); in a command with effects
     // `return` alone, which ends the command (SPEC.md §7.26.4).
     if p.at_keyword(Keyword::Return) {
         p.bump();
-        if p.in_command {
+        if p.in_command && !p.command_result {
             let ends = p.peek_kind().is_none_or(|k| k == TokenKind::RightBrace) || p.on_new_line();
             if !ends {
                 p.error_unexpected(
@@ -2975,7 +3033,7 @@ fn function_member(p: &mut Parser<'_>) -> SyntaxKind {
             "the result of a function is written `return expression`; name other values \
              with `let`",
         )
-        .with_expected("a statement: `let`, `var`, `if`, `for each` or `return`")
+        .with_expected("a statement: `let`, `var`, `if`, `for each`, `repeat` or `return`")
         .with_found(found);
         p.push(diagnostic);
     }
@@ -3020,6 +3078,19 @@ fn function_for(p: &mut Parser<'_>) -> SyntaxKind {
     SyntaxKind::FunctionFor
 }
 
+/// `repeat { statements }` (SPEC.md §7.51): rounds until a `return`; in
+/// a function the checker reports it (`E0312`). Nothing runs after it, so
+/// it returns.
+fn function_repeat(p: &mut Parser<'_>) -> SyntaxKind {
+    p.bump(); // repeat
+    p.bump(); // {
+    function_block(p);
+    p.close_brace();
+    p.statement_returns = true;
+    p.statement_repeats = true;
+    SyntaxKind::FunctionRepeat
+}
+
 /// `if condition { statements } else { statements }` in a function; `else
 /// if` chains (SPEC.md §7.17.2). The statement returns when it has an
 /// `else` and all its blocks return.
@@ -3049,6 +3120,7 @@ fn function_if(p: &mut Parser<'_>) -> SyntaxKind {
         p.finish_node();
     }
     p.statement_returns = returns;
+    p.statement_repeats = false;
     SyntaxKind::IfMember
 }
 
@@ -3080,6 +3152,7 @@ fn function_when(p: &mut Parser<'_>) -> SyntaxKind {
         p.close_brace();
     }
     p.statement_returns = returns && arms > 0;
+    p.statement_repeats = false;
     SyntaxKind::WhenStmt
 }
 

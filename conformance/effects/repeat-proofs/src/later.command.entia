@@ -1,0 +1,15 @@
+command later() {
+    uses {
+        Console
+    }
+
+    var known := 1
+    repeat {
+        let small: Small := known
+        let text := Console.ask("Number?")
+        known := 2
+        if isInt(text) {
+            return
+        }
+    }
+}

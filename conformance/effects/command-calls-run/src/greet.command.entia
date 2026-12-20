@@ -1,0 +1,8 @@
+command greet(name: String) {
+    uses {
+        Console
+    }
+
+    Console.write("Hello {name}.")
+    defer Console.write("Goodbye {name}.")
+}

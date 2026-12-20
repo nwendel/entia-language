@@ -4289,3 +4289,41 @@ fast.
   cold, most of it other proofs.
 - An `ite` with the same term on both sides is now that term (a list
   chosen between itself and an empty list read its items twice).
+
+### Asking until an answer is valid: `repeat` (2026-12-20, M1)
+
+Niklas, 2026-12-20, thread "Ask until valid in commands" (questionnaire gap
+M1). A loop without a bound is allowed **in commands only**, never in
+functions: functions still always end. The form is `repeat { }`, a loop
+with no condition that only `return` ends; the question, the check and the
+message for a wrong answer are each written once. Rejected on the way: a
+one-line `let text := Console.ask(...) until valid(text)` ("an implicit one
+line loop"), a `while` that writes the ask before and inside the loop ("i
+hate it"), `until valid { } else { }` ("unusual"), and a word that leaves
+the loop and carries on (`leave`: "more syntax, confusing compared to
+return"; `break` with a value, in all loops: parked, "revisit later").
+The rule is said by kind words, not names ("Console.ask is too narrow"):
+every round calls an `immediate` operation that gives a value (or ends the
+command), so a `repeat` can only wait for the outside, never spin. `read`
+operations see data that does not change while the command runs, `atomic`
+ones only the command's own changes. SPEC §7.51.
+
+### Commands used from other commands (2026-12-20, M2)
+
+Same thread, Niklas: "can we make 'ask until valid answer' a command which
+is used from the other command?" A command may give a value
+(`command askOption(question: Question): String`), promise what holds of
+it in an `ensures` block after `uses` (proved at each `return`, known to
+the caller), and is called from another command as a statement of its own
+(`greet("Ann")`) or as the whole value of a `let`/`var`/assignment
+(`let text := askOption(question)`). This is how a command asks until
+valid and then carries on. Claude's choices: the caller's `uses` must name
+every effect of the callee (E0276); no calls inside larger expressions
+(E0247 with a pointer to the two places), none from functions (E0277);
+no recursion between commands (E0248); a called command may take values
+of any type but aggregates, entities and functions, and a command with a
+parameter that outside input cannot give is not exported and runs only
+when called (E0900 if nothing calls it); a callee's deferred calls wait
+for the end of the whole run. Lean: `Block.command`, `cmdAt`, effect
+soundness with calls (`cmdAt_effects`, `run_effects` under `WellUsed`).
+SPEC §7.52.

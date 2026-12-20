@@ -1,0 +1,20 @@
+command survey() {
+    uses {
+        Console
+    }
+
+    greet("Ann")
+    let often := Question {
+        text := "How often (1-5)?"
+        options := 5
+    }
+    let first := askOption(often)
+    var total := toInt(first)
+    let much := Question {
+        text := "How much (1-3)?"
+        options := 3
+    }
+    let second := askOption(much)
+    total := total + toInt(second)
+    Console.write("Your score is {total}.")
+}

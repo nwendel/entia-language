@@ -1,0 +1,5 @@
+value Small refines Int {
+    invariants {
+        atMostOne: value <= 1
+    }
+}

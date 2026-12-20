@@ -1,0 +1,7 @@
+command dropped() {
+    uses {
+        Console
+    }
+
+    ask("Name?")
+}

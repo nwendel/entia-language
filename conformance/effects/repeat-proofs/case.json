@@ -1,0 +1,11 @@
+{
+  "milestone": "M1",
+  "spec": ["7.51", "7.51.3"],
+  "description": "The proofs read the body of a `repeat` once, for some round: a value set before the loop and never changed in it is known (`kept`); a `var` the body changes is some valid value of its type at the start of a round, so a rule it met only in the first round is `E0311` (`later`); an answer is a text nothing is known of, so `toInt` needs the `isInt` test of the same round (`unchecked`, `E0311`).",
+  "verdict": "rejected",
+  "certify": true,
+  "diagnostics": [
+    { "code": "E0311", "file": "later.command.entia", "line": 8, "column": 29 },
+    { "code": "E0311", "file": "unchecked.command.entia", "line": 8, "column": 23 }
+  ]
+}

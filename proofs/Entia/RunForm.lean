@@ -48,6 +48,9 @@ index, and of each choice's cases, as JSON writes them (SPEC.md §7.29.6). -/
 structure Names where
   values : List Core.Name := []
   choices : List (List Core.Name) := []
+  /-- The names of the commands with effects, in the run form's order: a
+  call of a command names it, and `Block.command` keeps its place. -/
+  commands : List String := []
 
 /-- What to make of a place where something is proved (`at`, SPEC.md
 §7.19.3), given the reader of an expression, the place and its expression;
@@ -213,6 +216,19 @@ partial def blockIn (names : Names) (hook : AtHook) : List Json → Except Strin
       let m ← field j "match"
       let arms ← (← arr (← field m "arms")).mapM fun a => do blockIn names hook (← arr a)
       return matchS (← exprIn names hook (← field m "of")) arms (← blockIn names hook rest)) <|>
+    (do
+      let r ← field j "repeat"
+      return .repeatS (← blockIn names hook (← arr (← field r "body"))) (← blockIn names hook rest)) <|>
+    (do
+      let c ← field j "command"
+      let name ← str (← field c "command")
+      let some i := names.commands.idxOf? name
+        | throw s!"no command `{name}` in the run form"
+      let k ← match field c "slot" with
+        | .ok v => some <$> nat v
+        | .error _ => pure none
+      return .command k i (← (← arr (← field c "args")).mapM (exprIn names hook))
+        (← blockIn names hook rest)) <|>
     (do
       let f ← field j "for"
       return .loop (← nat (← field f "slot")) (← exprIn names hook (← field f "from"))

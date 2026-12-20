@@ -1,0 +1,16 @@
+command askNumber(question: String): String {
+    uses {
+        Console
+    }
+
+    ensures {
+        number: isInt(result)
+    }
+
+    repeat {
+        let text := Console.ask(question)
+        if isInt(text) {
+            return text
+        }
+    }
+}

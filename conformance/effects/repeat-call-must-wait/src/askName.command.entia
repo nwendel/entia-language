@@ -1,0 +1,8 @@
+command askName(): String {
+    uses {
+        Console
+    }
+
+    let text := Console.ask("Name?")
+    return text
+}

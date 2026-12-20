@@ -1,0 +1,9 @@
+command viaSkip() {
+    uses {
+        Console
+    }
+
+    repeat {
+        let name := maybeAsk(true)
+    }
+}

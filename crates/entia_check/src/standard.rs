@@ -433,6 +433,20 @@ impl Library {
             .is_some_and(|d| matches!(d.kind, Kind::StoreOperation { .. }))
     }
 
+    /// Whether the operation `name` of `effect` gives a value (SPEC.md
+    /// §7.26.4, §7.28.3).
+    pub fn operation_gives_value(&self, effect: &str, name: &str) -> bool {
+        match self.get(&format!("{effect}.{name}")).map(|d| &d.kind) {
+            Some(Kind::Operation {
+                effect: of, result, ..
+            }) => of == effect && result.is_some(),
+            Some(Kind::StoreOperation { effect: of, op, .. }) => {
+                of == effect && *op != StoreOp::Insert
+            }
+            _ => false,
+        }
+    }
+
     /// What the operation `name` of `effect` does: the word in front of
     /// `operation` in its file (SPEC.md §7.32.1).
     pub fn operation_kind(&self, effect: &str, name: &str) -> Option<OperationKind> {

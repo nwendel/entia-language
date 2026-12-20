@@ -1,0 +1,13 @@
+command maybe() {
+    uses {
+        Console
+    }
+
+    var asked := false
+    repeat {
+        if not asked {
+            let text := Console.ask("Name?")
+            asked := isInt(text)
+        }
+    }
+}

@@ -1,0 +1,7 @@
+command noValue() {
+    uses {
+        Console
+    }
+
+    let shown := inline()
+}

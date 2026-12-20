@@ -1,0 +1,8 @@
+command ask(question: String): String {
+    uses {
+        Console
+    }
+
+    let text := Console.ask(question)
+    return text
+}

@@ -370,6 +370,9 @@ struct Gen<'p> {
     stored_flags: Vec<Option<(u32, u32)>>,
     /// The stores that command calls.
     command_stores: Vec<String>,
+    /// The inner function of each command with effects, by its index
+    /// (SPEC.md §7.52.6).
+    command_inner: Vec<u32>,
     /// The function that copies text in from memory, once made.
     mem_in: Option<u32>,
     /// The array type of the texts of deferred `Console.write` calls,
@@ -460,6 +463,7 @@ fn compile_with(program: &Program, checked: &[usize]) -> (Vec<u8>, Vec<Check>) {
         imports: [false; IMPORTS.len()],
         stored_flags: Vec::new(),
         command_stores: Vec::new(),
+        command_inner: Vec::new(),
         mem_in: None,
         deferred: None,
         parse_int: None,
@@ -503,9 +507,26 @@ fn compile_with(program: &Program, checked: &[usize]) -> (Vec<u8>, Vec<Check>) {
             exports.push((function.name.clone(), index));
         }
     }
+    // The inner functions first: commands call each other (SPEC.md
+    // §7.52.6).
+    for command in &program.effect_commands {
+        let params: Vec<ValType> = command.params.iter().map(|p| g.rep(&p.ty)).collect();
+        let index = g.funcs.len() as u32;
+        let results = vec![g.rep(&command.result)];
+        g.funcs.push(Func {
+            name: format!("command {}", command.name),
+            params,
+            results,
+            body: None,
+        });
+        g.command_inner.push(index);
+    }
     for k in 0..program.effect_commands.len() {
-        let index = g.effect_command(k);
-        exports.push((program.effect_commands[k].name.clone(), index));
+        // Only a command whose arguments can be read from outside runs
+        // from outside (SPEC.md §7.52.1).
+        if let Some(index) = g.effect_command(k) {
+            exports.push((program.effect_commands[k].name.clone(), index));
+        }
     }
     while let Some((helper, index)) = g.pending.pop() {
         let body = g.helper(&helper);
@@ -3156,6 +3177,53 @@ impl Gen<'_> {
                 }
                 // A command with effects (SPEC.md §7.26.4, §7.26.5).
                 FnStmt::Stop => f.ops([I::I32Const(0), I::Return]),
+                // A call of a command (SPEC.md §7.52.6): a failure in it
+                // fails this one.
+                FnStmt::Command {
+                    slot,
+                    command,
+                    args,
+                } => {
+                    let k = self
+                        .program
+                        .effect_commands
+                        .iter()
+                        .position(|c| c.name == *command)
+                        .expect("the checker found the command");
+                    let callee = &self.program.effect_commands[k];
+                    let held: Vec<u32> = callee
+                        .params
+                        .iter()
+                        .map(|p| {
+                            let rep = self.rep(&p.ty);
+                            f.local(rep)
+                        })
+                        .collect();
+                    for (arg, local) in args.iter().zip(&held) {
+                        self.expr(f, function, lets, arg);
+                        f.set(*local);
+                        self.unless_failed(f, function, lets);
+                    }
+                    for local in &held {
+                        f.get(*local);
+                    }
+                    f.op(I::Call(self.command_inner[k]));
+                    match slot {
+                        Some(slot) => f.set(lets[*slot]),
+                        None => f.op(I::Drop),
+                    }
+                    self.unless_failed(f, function, lets);
+                }
+                // Rounds until a `return` (SPEC.md §7.51): nothing follows.
+                FnStmt::Repeat { body } => {
+                    f.op(I::Loop(BlockType::Empty));
+                    // After a failure nothing more is computed.
+                    f.ops([I::GlobalGet(self.overflow()), I::If(BlockType::Empty)]);
+                    self.leave(f, function, lets);
+                    f.op(I::End);
+                    self.statements(f, function, lets, body);
+                    f.ops([I::Br(0), I::End, I::Unreachable]);
+                }
                 FnStmt::Write(text) => {
                     let t = f.local(rf(BYTES));
                     self.expr(f, function, lets, text);
@@ -4534,17 +4602,11 @@ impl Gen<'_> {
     /// A command with effects: its body as a function, and the exported
     /// `() -> i32` that reads its arguments, runs it and reports a failure
     /// (SPEC.md §7.26.6).
-    fn effect_command(&mut self, k: usize) -> u32 {
+    fn effect_command(&mut self, k: usize) -> Option<u32> {
         let program = self.program;
         let command = &program.effect_commands[k];
         let params: Vec<ValType> = command.params.iter().map(|p| self.rep(&p.ty)).collect();
-        let inner = self.funcs.len() as u32;
-        self.funcs.push(Func {
-            name: format!("command {}", command.name),
-            params: params.clone(),
-            results: vec![ValType::I32],
-            body: None,
-        });
+        let inner = self.command_inner[k];
         let mut f = Fb::new(params.len() as u32);
         let lets: Vec<u32> = command
             .let_types
@@ -4566,9 +4628,21 @@ impl Gen<'_> {
             .collect();
         self.command_stores = stores::stores_in(&command.body);
         self.statements(&mut f, command, &lets, &command.body);
-        // The end of the body ends the command.
-        f.op(I::I32Const(0));
+        // The end of the body ends the command; one that gives a value
+        // has returned on every path (SPEC.md §7.52.1).
+        match command.refined.result {
+            Some(_) => f.op(I::Unreachable),
+            None => f.op(I::I32Const(0)),
+        }
         self.funcs[inner as usize].body = Some(f);
+        if !command
+            .refined
+            .params
+            .iter()
+            .all(entia_check::run::readable)
+        {
+            return None;
+        }
 
         // The exported function: the arguments are read and checked at
         // the boundary, every broken one listed.
@@ -4582,8 +4656,9 @@ impl Gen<'_> {
         f.ops([I::RefNull(heap(BUF)), I::GlobalSet(FAIL)]);
         f.ops([I::I32Const(0), I::GlobalSet(self.overflow())]);
         f.ops([I::I32Const(1), I::GlobalSet(self.depth())]);
-        // Nothing is deferred yet (SPEC.md §7.32.3).
-        let defers = defers(&command.body);
+        // Nothing is deferred yet (SPEC.md §7.32.3), here or in the
+        // commands it calls.
+        let defers = self.defers_deep(&command.body);
         if defers {
             let array = self.deferred_array();
             f.ops([
@@ -4752,7 +4827,43 @@ impl Gen<'_> {
             results: vec![ValType::I32],
             body: Some(f),
         });
-        index
+        Some(index)
+    }
+
+    /// Whether a body defers a call, or calls a command that does
+    /// (SPEC.md §7.32.3, §7.52.6).
+    fn defers_deep(&self, body: &[FnStmt]) -> bool {
+        fn called<'b>(body: &'b [FnStmt], out: &mut Vec<&'b str>) {
+            for statement in body {
+                match statement {
+                    FnStmt::Command { command, .. } => out.push(command),
+                    FnStmt::If {
+                        then, otherwise, ..
+                    } => {
+                        called(then, out);
+                        called(otherwise, out);
+                    }
+                    FnStmt::For { body, .. }
+                    | FnStmt::ForList { body, .. }
+                    | FnStmt::Repeat { body } => called(body, out),
+                    FnStmt::Match { arms, .. } => arms.iter().for_each(|arm| called(arm, out)),
+                    _ => {}
+                }
+            }
+        }
+        if defers(body) {
+            return true;
+        }
+        let mut names = Vec::new();
+        called(body, &mut names);
+        // The checker refuses commands that call themselves (§7.52.4).
+        names.iter().any(|name| {
+            self.program
+                .effect_commands
+                .iter()
+                .find(|c| c.name == *name)
+                .is_some_and(|c| self.defers_deep(&c.body))
+        })
     }
 
     // ---- the module -------------------------------------------------------
@@ -4919,7 +5030,9 @@ fn defers(body: &[FnStmt]) -> bool {
         FnStmt::If {
             then, otherwise, ..
         } => defers(then) || defers(otherwise),
-        FnStmt::For { body, .. } | FnStmt::ForList { body, .. } => defers(body),
+        FnStmt::For { body, .. } | FnStmt::ForList { body, .. } | FnStmt::Repeat { body } => {
+            defers(body)
+        }
         FnStmt::Match { arms, .. } => arms.iter().any(|arm| defers(arm)),
         _ => false,
     })

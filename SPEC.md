@@ -271,7 +271,8 @@ refines B` and `value H is A or B`) and as the concept of an import entry
 (`value Int`, §1.5.1). Everywhere else it is a name: a field, a parameter,
 a `let`, a `var`, a lambda's name. In the rules of a refinement `value` is
 the refined value itself (§7.23.2), so a field `value` of its base is read
-`value.value` there.
+`value.value` there. `repeat` is not reserved either (M1): it is a word
+only at the start of a statement, before `{` (§7.51).
 
 2.5 **Literals** (lexed in v0, used in later milestones):
 - Integer: `0` or `[1-9][0-9]*`, with optional `_` digit separators between
@@ -2169,7 +2170,8 @@ Any other mismatch is `E0226 type-mismatch`, at the expression, with the
 type expected and the type found. An expression whose own parts were
 reported is not reported again (§10.1).
 
-7.17.6 **What an expression means** is §12.8. Evaluation always ends, and
+7.17.6 **What an expression means** is §12.8. Evaluation always ends (a
+command may wait for ever, §7.51, a function never), and
 it can fail in one way only: a number outside the range of §12.8 is the
 failure `Overflow`.
 
@@ -3241,7 +3243,8 @@ with guess-the-number example": the word `effect`; the `uses` block as the
 first member of a command's body (a block "for now", over a one-line list);
 calls by the effect's name (`Console.write(...)`); one file per effect and
 one per operation (`Console.effect.entia`, `Console.write.operation.entia`);
-randomness is not an effect yet; loops stay bounded (no `repeat until`).
+randomness is not an effect yet; loops stay bounded (no `repeat until`; on
+2026-12-20 Niklas allowed `repeat` in commands, §7.51).
 The rest are Claude's choices.
 
 ```entia
@@ -3377,7 +3380,8 @@ play(seed: Int)`); a command without a `uses` block still may not
 (§7.16.1). Each parameter's type is `Int`, `String`, `Bool`, a
 refinement of one of them (§7.23), the identity of an entity (§7.14.9) or
 of an aggregate (§7.28.2); another type is reserved (`E0900`,
-construct `command parameter of type T`, at the type). Their values come
+construct `command parameter of type T`, at the type), unless another
+command calls the command (§7.52.1). Their values come
 from outside the program (§7.26.6) and are checked there.
 
 **Answers.** The result of `Console.ask` is a `String` (§7.27.1, U2; in U1
@@ -3479,7 +3483,8 @@ host. `entia --executor ...` runs a command with effects as §12.7 says.
 7.26.9 **Not yet.** Other effects (`Db`, `Time`, `Random`, `Http`, `Log`);
 effects in jobs, endpoints and queries; supplying a stand-in effect in a
 test (`using`); operations inside expressions; commands with effects that
-create aggregates; `requires` in a command; a loop without a bound.
+create aggregates; `requires` in a command. (A loop without a bound came in
+M1: `repeat`, §7.51.)
 
 7.27 **Text from outside is text (decided 2026-12-10, U2).** Niklas,
 after seeing U1 run: the loop that `Console.ask` generated (reading a
@@ -6853,6 +6858,223 @@ that reads a value keeping a function; chaining into a kept function
 (`value |> rule.score()`); returning a function or keeping one in a
 `let` or a list.
 
+7.51 **`repeat`: asking until an answer is valid (decided 2026-12-20, M1).**
+A command often has to ask again until what a person types is valid. Decided
+by Niklas, 2026-12-20, in the thread "Ask until valid in commands": a loop
+without a bound is allowed in commands only, never in functions (functions
+still always end, §7.17.6); its form is `repeat { }`, a loop with no
+condition that only a `return` ends (rejected: a one-line `... until
+condition`, which hides a loop; a `while` that writes the question twice;
+`until condition { } else { }`; and words that leave the loop and carry on,
+`leave` and `break`, which are parked); what a round must do is said by the
+kind words of §7.32.1, never by the names of operations ("Console.ask is too
+narrow"): **every round waits for something from outside**. The details
+below are Claude's choices.
+
+```entia
+command askAge() {
+    uses {
+        Console
+    }
+
+    Console.write("Welcome.")
+    repeat {
+        let text := Console.ask("Your age?")
+        if isInt(text) {
+            let age := toInt(text)
+            if not (age < 0 or age > 150) {
+                Console.write("Thank you, {text} it is.")
+                return
+            }
+        }
+        Console.write("Please type a whole number from 0 to 150.")
+    }
+}
+```
+
+7.51.1 **The statement.** `repeat { block }` is a statement of the body of a
+command with effects (§7.26.4). `repeat` is a word only at the start of a
+statement and before `{` (§2): elsewhere it is a name. The block is a block of
+§7.17.2 in the command; its lets are in scope in it only. Running it runs the
+block again and again, each round with the `var`s as the round before left
+them, until a `return` ends the command, or the command fails (`EndOfInput`
+when an ask finds no line, §7.26.5). Nothing else ends the rounds, so a
+`repeat` is a statement that returns (§7.17.2): a statement after it in its
+block is `E0100`, at that statement ("nothing can follow a `repeat`: only a
+`return` ends its rounds"). The formatter lays it out as it lays out `for
+each`.
+
+7.51.2 **Every round waits.** A command that has a `repeat` is no longer
+proved to end: it ends when a person (or later another outside source) gives
+an answer that leads to a `return`. So that the only thing it can wait for is
+the outside, **every path through the block** must call an `immediate`
+operation that gives a value (§7.32.1; today `Console.ask`), or end the
+command, before the block ends. Precisely, a block waits when one of its
+statements waits, and a statement waits when it is
+
+- a `let`, `var` or assignment whose whole expression is a call of an
+  operation whose word is `immediate` and that has a result type;
+- a call of a command (§7.52.3) that always waits before it ends: every
+  run through its body, to its end or to a `return`, passes a statement
+  that waits in this sense first; its own `return` does not count, since
+  it ends only the called command (a command whose body is a `repeat` that
+  asks before each `return` qualifies, one that may return before it asks
+  does not; commands that call each other in a circle are `E0248`, so this
+  is well defined);
+- `return`, or another `repeat`;
+- an `if` with an `else` whose blocks both wait, or a `when` whose blocks
+  all wait.
+
+A `for each` waits never (it may run no round), nor does a call of a `read`
+operation (what it reads does not change while the command runs: §7.28.5),
+an `atomic` one (it changes only the command's own pending changes), an
+`immediate` one without a value, or a `defer`red one (§7.32.3). A `repeat`
+whose block does not wait is `E0312 may-not-end`, at `repeat`. `repeat` in
+the body of a function or an operator is `E0312` too, at `repeat`: a
+function always ends.
+
+7.51.3 **Proofs.** The proofs (§7.19.3) read the block once, for some
+round: every slot the block assigns (a `var` it changes, an answer) holds
+some valid value of its type, about which nothing else is known, and what
+the block does not change is what it was before the loop. An obligation that
+is not proved there is `E0311`. In a test, what holds on its path holds as
+for any `if` (§7.27.4): `toInt(text)` inside `if isInt(text)` is proved for
+every round.
+
+7.51.4 **Running, the run form and Lean.** In the compiled module a
+`repeat` is a loop that only a `return` or a failure leaves. The run form
+(§11.3) has the statement `{ "repeat": { "body": [ ... ] } }`; the Lean
+executor runs it as `Entia.Effects.cmdBlock` says (`repeatS`, `cmdRepeat`),
+round after round, with 2^64 rounds as the bound of its recursion (a run
+reads a line in every round, §7.51.2, so no run gets near it). Proved there,
+without `sorry`: effect soundness with `repeat` (`run_effects`, through
+`sound_repeat`: the rounds add only events of effects the `uses` block
+names). `repeat` in a function's block is never evaluated (`evalBlock`
+answers `stuck`, and the typing of §7.17 has no rule for it).
+
+7.51.5 **Not yet.** Leaving a `repeat` and carrying on in the same command
+(`break`, possibly with a value; parked by Niklas, 2026-12-20); a proof
+in Lean that every round of an accepted `repeat` reads a line. Commands
+used from other commands, which give a value and promise it with
+`ensures`, are §7.52 (M2).
+
+7.52 **Commands used from other commands (decided 2026-12-20, M2).**
+Asking until an answer is valid is written once and used by many commands.
+Decided by Niklas, 2026-12-20, in the thread "Ask until valid in commands":
+a reusable asking step is a command that gives a value and promises what
+holds of it, called from another command (`command askOption(question:
+Question): String { uses { Console } ensures { ... } repeat { ... } }`,
+called as `let text := askOption(question)`). The details below are
+Claude's choices.
+
+```entia
+command askOption(question: Question): String {
+    uses {
+        Console
+    }
+
+    ensures {
+        valid: isOptionNumber(result, question)
+    }
+
+    repeat {
+        let text := Console.ask(question.text)
+        if isOptionNumber(text, question) {
+            return text
+        }
+        let options := question.options
+        Console.write("Please type a number from 1 to {options}.")
+    }
+}
+
+command survey() {
+    uses {
+        Console
+    }
+
+    greet("Ann")
+    let often := Question { text := "How often (1-5)?", options := 5 }
+    let first := askOption(often)
+    let number := toInt(first)
+    Console.write("You picked {number}.")
+}
+```
+
+7.52.1 **Parameters of a called command.** A command with effects that
+another command calls may take a parameter of any type whose values can be
+handed over: any type but an aggregate, an entity, a function, or a list or
+`Option` of one of them (those are `E0900`, at the type). A parameter of a
+type that an argument from outside cannot be read as (§7.26.4) is allowed
+only when some command of the program calls the command; when none does it
+is `E0900` as §7.26.4 says. Such a command is not run from outside: the
+compiled module does not export it, and `entia run` of it is a usage error
+(exit 2, "`askOption` takes `question`, which no argument from outside can
+give; it runs when another command calls it"). A command whose parameters
+can all be read runs from outside as before, and may be called too.
+
+7.52.2 **Giving a value.** `command name(params): Type { ... }` gives a
+value of `Type` (a type of §7.52.1): its body ends with `return value` (the
+last statement, or a `repeat` or an `if` whose every path ends so; otherwise
+`E0100`, "expected `return expression` at the end of a command that gives a
+value"), and every `return` in it has a value of the type (`E0226`). A
+command without `: Type` gives nothing and its `return` has no value, as in
+§7.26.4. An `ensures` block may follow the `uses` block, written as a
+function's (§7.43) with `result` the value given: each promise is an
+obligation at every `return` (`E0311`, "cannot prove that the promise ... of
+`askOption` holds of what the command returns"), proved as §7.19.3 and
+§7.51.3 say. A command has no `requires`.
+
+7.52.3 **Calling a command.** A command with effects calls another one
+in two places only: as a statement of its own (`greet("Ann")`), and as the
+whole value of a `let`, a `var` or an assignment (`let first :=
+askOption(often)`). Its arguments are checked as a function's (count
+`E0230`, types `E0226`). Giving a `let` the call of a command that gives no
+value is `E0226` ("the command `greet` gives no value; call it as a
+statement of its own"), and calling a command that gives a value as a
+statement of its own is `E0226` too, at the call ("the command `ask` gives
+a value; name it: `let x := ask(...)`"): the value is never dropped. Anywhere else in an expression it is `E0247` ("`ask`
+is a command, not a function: call it as a statement of its own, or as the
+whole value of a `let`, a `var` or an assignment"); in a function or an
+operator it is `E0277` ("functions are pure: call it from a command"). A
+command without a `uses` block calls no command.
+
+7.52.4 **Effects and circles.** The effects of a called command are its
+`uses` block: the caller's `uses` block names each of them (`E0276`, at the
+call), and a `uses` entry used only through a called command counts as
+used (§7.26.3). A command that calls itself, directly or through others, is
+`E0248`, at the call that closes the circle, for each command on it.
+
+7.52.5 **Proofs.** After a call, the value given is some valid value of
+its type about which the caller knows the callee's `ensures`, with the
+arguments in place of the parameters, and nothing else. The callee's body
+is proved once, for any valid arguments; its parameters are known valid
+for their types (§7.23.5), as a function's are.
+
+7.52.6 **Running, the run form and Lean.** A call runs the callee's body
+with the argument values, then the caller goes on, with the value given in
+the slot of its `let`, `var` or assignment. A failure in the callee fails
+the caller, as a failure of an operation does (§7.26.6); the callee's
+deferred calls (§7.32.3) wait with the caller's for the end of the whole
+run, and run only when it ended well. In the compiled module a called
+command is a function of the module; it is exported (§12.5) only when all
+its parameters can be read from outside. The run form (§11.3) has the
+statement `{ "command": { "slot": k, "command": "askOption", "args": [ ...
+] } }` (no `slot` for a call as a statement), and a parameter that cannot be
+read from outside has no `base`. The Lean executor runs it as
+`Entia.Effects.cmdBlock` says (`Block.command`, `cmdAt`; `return` with a
+value ends a command that gives one): the depth of nested calls is bounded
+by the number of commands, which no run reaches since circles are `E0248`.
+Proved there, without `sorry`: effect soundness with calls (`cmdAt_effects`:
+a called command adds only events of effects its `uses` block names, hence
+of the caller's; `run_effects`, for every program whose commands meet
+`E0276` as §7.52.4 says, `WellUsed`).
+
+7.52.7 **Not yet.** A command calling itself; calling commands from a
+command without a `uses` block (one that creates aggregates or calls
+actions, §7.16); `requires` on a command; a Lean proof of the `ensures`
+promises (they are proved by the checker's prover, §7.19.3, as a
+function's).
+
 ## 8. Formatting
 
 8.1 `entia format [<path>...]` rewrites each `.entia` file (directories are
@@ -7218,8 +7440,8 @@ usage or I/O errors.
 | E0244 | used-after-delete | 7.16.2 | W1 |
 | E0245 | invalid-literal | 7.16.3 | W1 |
 | E0246 | duplicate-key | 7.16.3 | W1 |
-| E0247 | unknown-function | 7.17.4 | X1 |
-| E0248 | recursive-function | 7.17.4 | X1 |
+| E0247 | unknown-function | 7.17.4, 7.52.3 | X1 |
+| E0248 | recursive-function | 7.17.4, 7.52.4 | X1 |
 | E0249 | type-not-known | 7.17.5 | X1 |
 | E0250 | misplaced-shape | 7.18.2 | X2 |
 | E0251 | requires-without-parameters | 7.19.2 | X3 |
@@ -7246,8 +7468,8 @@ usage or I/O errors.
 | E0273 | duplicate-setting | 13.1 | B1 |
 | E0274 | start-not-a-command | 13.2 | B1 |
 | E0275 | effect-not-supported | 13.4 | B1 |
-| E0276 | effect-not-in-uses | 7.26.4 | U1 |
-| E0277 | effect-in-function | 7.26.4 | U1 |
+| E0276 | effect-not-in-uses | 7.26.4, 7.52.4 | U1 |
+| E0277 | effect-in-function | 7.26.4, 7.52.3 | U1 |
 | E0278 | answer-not-readable | 7.26.4 | retired in U2 |
 | E0279 | duplicate-effect | 7.26.3 | U1 |
 | E0280 | unused-effect | 7.26.3 | U1 |
@@ -7270,7 +7492,7 @@ usage or I/O errors.
 | E0300 | invariant-violated | 7.8 | E2 |
 | E0310 | rule-broken | 7.19.3 | X3 |
 | E0311 | cannot-prove | 7.19.3 | X3 |
-| E0312 | may-not-end | 7.19.6 | X4 |
+| E0312 | may-not-end | 7.19.6, 7.51.2 | X4 |
 | E0314 | not-rechecked | 7.48.1 | V5 |
 | W0301 | unreachable-state | 7.9 | E2 |
 | W0302 | dead-action | 7.9 | E2 (transitions until E3) |

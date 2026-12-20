@@ -1,0 +1,12 @@
+import standard {
+    value String
+}
+
+import standard.console {
+    effect Console
+}
+
+import standard.text {
+    function isInt(String)
+    function toInt(String)
+}

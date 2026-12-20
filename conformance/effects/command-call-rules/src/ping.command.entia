@@ -1,0 +1,8 @@
+command ping() {
+    uses {
+        Console
+    }
+
+    Console.write("ping")
+    pong()
+}

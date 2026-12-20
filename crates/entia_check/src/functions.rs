@@ -425,6 +425,8 @@ fn typed_block_calls(block: &[Stmt], out: &mut Vec<usize>) {
             Stmt::Defer(call) => typed_block_calls(std::slice::from_ref(call), out),
             Stmt::Ask { question, .. } => typed_calls(question, out),
             Stmt::Stop => {}
+            Stmt::Repeat { body } => typed_block_calls(body, out),
+            Stmt::Command { args, .. } => args.iter().for_each(|a| typed_calls(a, out)),
             Stmt::Create { args, .. } | Stmt::Act { args, .. } => {
                 args.iter().for_each(|a| typed_calls(a, out));
             }
@@ -452,6 +454,60 @@ pub(crate) struct EffectScope {
     /// Where a fix adds an effect to the `uses` block, and the text before
     /// and after the effect's name.
     add: Option<(Span, &'static str, &'static str)>,
+}
+
+/// What a call of a command with effects needs and gives (SPEC.md §7.52).
+#[derive(Debug, Clone)]
+pub(crate) struct CommandSig {
+    /// The types of its parameters; `None` for one that did not resolve.
+    params: Vec<Option<Ty>>,
+    /// It gives a value: `command name(...): Type`.
+    gives: bool,
+    /// The type of the value it gives, when it resolved.
+    result: Option<Ty>,
+    /// The effects its `uses` block names.
+    uses: Vec<String>,
+    /// Every run of it waits for something from outside before it ends
+    /// (SPEC.md §7.51.2): a call of it counts as waiting.
+    asks: bool,
+}
+
+/// How the runs of a block stand toward waiting for outside input
+/// (SPEC.md §7.51.2), for a call of a command.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Asked {
+    /// Every run through it has waited.
+    Yes,
+    /// Some run through it may end the command (`return`) without having
+    /// waited.
+    Escapes,
+    /// Neither: a run may come out of it at its end without having waited.
+    Not,
+}
+
+impl Asked {
+    /// The branches of an `if` or a `when`.
+    fn branches(all: impl IntoIterator<Item = Asked>) -> Asked {
+        let mut out = Asked::Yes;
+        for branch in all {
+            match branch {
+                Asked::Escapes => return Asked::Escapes,
+                Asked::Not => out = Asked::Not,
+                Asked::Yes => {}
+            }
+        }
+        out
+    }
+}
+
+/// Whether a value of this type can be given to a command or given back
+/// by one (SPEC.md §7.52.1): not an aggregate, an entity or a function.
+fn passable(ty: &Ty) -> bool {
+    match ty {
+        Ty::Aggregate(_) | Ty::Unidentified(_) | Ty::EntityRef(_) | Ty::Function { .. } => false,
+        Ty::List(inner) | Ty::Option(inner) => passable(inner),
+        _ => true,
+    }
 }
 
 /// Whether an argument of a command can be read as a value of this type
@@ -1790,6 +1846,39 @@ impl<'a> Checker<'a> {
             }
         }
 
+        // What a call of each command needs and gives (SPEC.md §7.52),
+        // before any function or command is checked: commands call each
+        // other, and a function's call of one is reported as such.
+        for file in files {
+            if let Some(command) = &file.syntax.command
+                && let Some(body) = &command.effects
+            {
+                let sig = self.command_sig(body);
+                self.commands.insert(command.name.text.clone(), sig);
+            }
+        }
+        // Which commands always wait before they end (SPEC.md §7.51.2):
+        // the least set closed under calls, so a circle (`E0248`) waits
+        // only through an operation.
+        loop {
+            let mut changed = false;
+            for file in files {
+                if let Some(command) = &file.syntax.command
+                    && let Some(body) = &command.effects
+                    && !self.commands[&command.name.text].asks
+                    && self.asked(&body.body) == Asked::Yes
+                {
+                    if let Some(sig) = self.commands.get_mut(&command.name.text) {
+                        sig.asks = true;
+                    }
+                    changed = true;
+                }
+            }
+            if !changed {
+                break;
+            }
+        }
+
         let mut out = Vec::new();
         for (path, function) in &declared[..plain] {
             if function.has_broken_members {
@@ -1819,6 +1908,7 @@ impl<'a> Checker<'a> {
                 }
             }
         }
+        self.command_cycles();
         // The data of change actions (SPEC.md §7.12.11).
         for file in files {
             if let Some(action) = &file.syntax.action
@@ -3596,35 +3686,44 @@ impl<'a> Checker<'a> {
                 ty => ty,
             };
             // Their values come from outside the program (SPEC.md §7.26.6).
+            // A command that another command calls may also take values
+            // that are not read from outside (SPEC.md §7.52.1).
             if let Some(ty) = &ty
                 && !readable(ty)
             {
+                let passes = passable(ty);
                 let construct = format!("command parameter of type {}", ty_text(ty));
-                self.report(
-                    Diagnostic::new(
-                        Code::NotYetSupported,
-                        path,
-                        param.ty.name.span,
-                        match ty {
-                            // SPEC.md §7.35.4.
-                            Ty::Identity { .. } => format!(
-                                "`{}` is a value of several fields, which a command does \
+                let diagnostic = Diagnostic::new(
+                    Code::NotYetSupported,
+                    path,
+                    param.ty.name.span,
+                    match ty {
+                        // SPEC.md §7.35.4.
+                        Ty::Identity { .. } => format!(
+                            "`{}` is a value of several fields, which a command does \
                                  not take as a parameter yet; take the fields and make it: \
                                  `{} {{ value := ... }}`",
-                                ty_text(ty),
-                                ty_text(ty)
-                            ),
-                            _ => format!(
-                                "a parameter of a command is {READABLE} so far; `{}` is not",
-                                ty_text(ty)
-                            ),
-                        },
-                    )
-                    .with_expected(READABLE)
-                    .with_found(construct),
-                );
+                            ty_text(ty),
+                            ty_text(ty)
+                        ),
+                        _ => format!(
+                            "a parameter of a command that runs from outside is \
+                                 {READABLE}; `{}` is not (a command that another command \
+                                 calls may take it)",
+                            ty_text(ty)
+                        ),
+                    },
+                )
+                .with_expected(READABLE)
+                .with_found(construct);
+                match passes {
+                    true => self
+                        .unreadable_params
+                        .push((command.name.text.clone(), diagnostic)),
+                    false => self.report(diagnostic),
+                }
             }
-            params.push((param.name.text.as_str(), ty.filter(readable)));
+            params.push((param.name.text.as_str(), ty.filter(passable)));
         }
         // The `uses` block (SPEC.md §7.26.3).
         let mut uses: Vec<String> = Vec::new();
@@ -3727,13 +3826,85 @@ impl<'a> Checker<'a> {
         };
         self.sites.clear();
         self.refine_sites.clear();
+        // The value it gives, and what it promises of it (SPEC.md §7.52.1,
+        // §7.52.2).
+        let result = body.result.as_ref().and_then(|written| {
+            self.type_ref(path, written);
+            let ty = self.resolve(written);
+            let ty = match ty {
+                Some(_) if self.is_aggregate(&written.name.text) => {
+                    Some(Ty::Aggregate(written.name.text.clone()))
+                }
+                ty => ty,
+            };
+            if let Some(ty) = &ty
+                && !passable(ty)
+            {
+                self.report(
+                    Diagnostic::new(
+                        Code::NotYetSupported,
+                        path,
+                        written.name.span,
+                        format!(
+                            "a command gives a value, not an aggregate, an entity or a \
+                             function; `{}` is not one yet",
+                            ty_text(ty)
+                        ),
+                    )
+                    .with_found(format!("command result of type {}", ty_text(ty))),
+                );
+            }
+            ty.filter(passable)
+        });
+        let mut ensures = Vec::new();
+        if let Some((first_rule, _)) = body.ensures.first() {
+            if let Some(taken) = body.params.iter().find(|p| p.name.text == RESULT) {
+                self.report(
+                    Diagnostic::new(
+                        Code::DuplicateParameter,
+                        path,
+                        taken.name.span,
+                        "in `ensures` the name `result` is what the command gives back; a \
+                         command with an `ensures` block cannot have a parameter of that name",
+                    )
+                    .with_related(path, first_rule.span, "the `ensures` block"),
+                );
+            }
+            scope.params.push((RESULT, result.clone()));
+            let mut named: HashMap<&str, Span> = HashMap::new();
+            for (name, e) in &body.ensures {
+                if let Some(span) = named.get(name.text.as_str()) {
+                    self.duplicate(Code::DuplicateInvariant, path, name, *span, "rule");
+                } else {
+                    named.insert(&name.text, name.span);
+                }
+                let typed = self.expr(cx, &scope, e, Expect::Type(&Ty::Bool));
+                self.sites.push(name.span);
+                let site = self.sites.len() - 1;
+                ensures.push(typed.expr.map(|expr| crate::run::Ensures {
+                    name: name.text.clone(),
+                    expr,
+                    site,
+                }));
+            }
+            scope.params.pop();
+        }
         let mut first: HashMap<&str, Span> = body
             .params
             .iter()
             .map(|p| (p.name.text.as_str(), p.name.span))
             .collect();
         let mut let_types = Vec::new();
-        let typed = self.block(cx, &mut scope, &mut first, &mut let_types, None, &body.body);
+        self.calling = Some((command.name.text.clone(), path.to_string()));
+        let typed = self.block(
+            cx,
+            &mut scope,
+            &mut first,
+            &mut let_types,
+            result.as_ref(),
+            &body.body,
+        );
+        self.calling = None;
         let effects = self.effects.take()?;
         // An effect no call uses (SPEC.md §7.26.3).
         if let Some(u) = &body.uses
@@ -3771,11 +3942,14 @@ impl<'a> Checker<'a> {
                 .iter()
                 .map(|(_, ty)| ty.clone())
                 .collect::<Option<Vec<_>>>()?,
-            result: None,
+            result: result.clone(),
             lets: let_types.clone(),
             sites: std::mem::take(&mut self.refine_sites),
-            ensures: Vec::new(),
+            ensures: ensures.into_iter().collect::<Option<Vec<_>>>()?,
         };
+        if body.result.is_some() && result.is_none() {
+            return None;
+        }
         Some(RunFunction {
             name: command.name.text.clone(),
             params: body
@@ -3789,7 +3963,9 @@ impl<'a> Checker<'a> {
                     })
                 })
                 .collect::<Option<Vec<_>>>()?,
-            result: Ty::Bool,
+            // A command that gives no value: its inner function answers
+            // a `Bool` (SPEC.md §7.52.1).
+            result: result.as_ref().map_or(Ty::Bool, Ty::erased),
             requires: Vec::new(),
             path: path.to_string(),
             sites: std::mem::take(&mut self.sites),
@@ -3798,6 +3974,245 @@ impl<'a> Checker<'a> {
             commits,
             refined,
         })
+    }
+
+    /// What a call of a command needs and gives (SPEC.md §7.52), without
+    /// reporting: its own check reports what is wrong in its header.
+    fn command_sig(&self, body: &EffectBody) -> CommandSig {
+        let ty_of = |written: &TypeRef| match self.resolve(written) {
+            Some(_) if self.is_aggregate(&written.name.text) => {
+                Some(Ty::Aggregate(written.name.text.clone()))
+            }
+            ty => ty,
+        };
+        CommandSig {
+            params: body.params.iter().map(|p| ty_of(&p.ty)).collect(),
+            gives: body.result.is_some(),
+            result: body.result.as_ref().and_then(ty_of),
+            uses: body
+                .uses
+                .iter()
+                .flat_map(|u| &u.names)
+                .filter(|n| self.library.is_effect(&n.text))
+                .map(|n| n.text.clone())
+                .collect(),
+            asks: false,
+        }
+    }
+
+    /// Whether `e` is a call of a command: a call by a name that is a
+    /// command and no function (SPEC.md §7.52.3).
+    fn is_command_call(&self, cx: &Cx<'_, 'a>, e: &ValueExpr) -> bool {
+        matches!(&e.ungrouped().kind, ValueExprKind::Call { name, .. }
+            if self.commands.contains_key(&name.text)
+                && !cx.signatures.contains_key(name.text.as_str()))
+    }
+
+    /// A call of a command, as a statement or as the whole value of a
+    /// `let`, a `var` or an assignment (SPEC.md §7.52.3): its arguments
+    /// and the type of the value it gives; `None` when it is reported.
+    fn command_call(
+        &mut self,
+        cx: &Cx<'_, 'a>,
+        scope: &Scope<'_>,
+        e: &ValueExpr,
+        named: bool,
+    ) -> Option<(String, Vec<Expr>, Option<Ty>)> {
+        let ValueExprKind::Call { name, args, close } = &e.ungrouped().kind else {
+            return None;
+        };
+        let sig = self.commands.get(&name.text)?.clone();
+        let skip = |checker: &mut Self| {
+            for arg in args {
+                checker.infer(cx, scope, arg, true);
+            }
+        };
+        let Some(effects) = &self.effects else {
+            self.report(
+                Diagnostic::new(
+                    Code::EffectInFunction,
+                    scope.path,
+                    name.span,
+                    format!(
+                        "`{}` is a command, and functions are pure: call it from a command",
+                        name.text
+                    ),
+                )
+                .with_expected("a command with effects")
+                .with_found(format!("command {}", name.text)),
+            );
+            skip(self);
+            return None;
+        };
+        let add = effects.add;
+        let missing: Vec<String> = sig
+            .uses
+            .iter()
+            .filter(|effect| !effects.uses.contains(effect))
+            .cloned()
+            .collect();
+        for effect in &sig.uses {
+            if !missing.contains(effect)
+                && let Some(effects) = &mut self.effects
+            {
+                effects.used.insert(effect.clone());
+            }
+        }
+        if !missing.is_empty() {
+            for effect in &missing {
+                self.report(
+                    Diagnostic::new(
+                        Code::EffectNotInUses,
+                        scope.path,
+                        name.span,
+                        format!(
+                            "the command `{}` uses the effect `{effect}`, which the `uses` block \
+                             of this command does not name",
+                            name.text
+                        ),
+                    )
+                    .with_expected(format!("`{effect}` in `uses`"))
+                    .with_found(format!("command {}", name.text))
+                    .with_fix(add.map(|(span, before, after)| entia_diagnostics::Fix {
+                        title: format!("add `{effect}` to `uses`"),
+                        edits: vec![entia_diagnostics::Edit {
+                            span,
+                            text: format!("{before}{effect}{after}"),
+                        }],
+                    })),
+                );
+            }
+            skip(self);
+            return None;
+        }
+        if let Some((caller, path)) = &self.calling {
+            self.command_calls
+                .push((caller.clone(), name.text.clone(), path.clone(), name.span));
+        }
+        if named && !sig.gives {
+            self.report(
+                Diagnostic::new(
+                    Code::TypeMismatch,
+                    scope.path,
+                    e.span,
+                    format!(
+                        "the command `{}` gives no value; call it as a statement of its own",
+                        name.text
+                    ),
+                )
+                .with_expected("a value")
+                .with_found(format!("{}(...), which gives none", name.text)),
+            );
+            skip(self);
+            return None;
+        }
+        if !named && sig.gives {
+            self.report(
+                Diagnostic::new(
+                    Code::TypeMismatch,
+                    scope.path,
+                    e.span,
+                    format!(
+                        "the command `{}` gives a value; name it: `let x := {}(...)`",
+                        name.text, name.text
+                    ),
+                )
+                .with_expected("a statement")
+                .with_found(format!("{}(...), which gives a value", name.text)),
+            );
+            skip(self);
+            return None;
+        }
+        if args.len() != sig.params.len() {
+            self.report(
+                Diagnostic::new(
+                    Code::ArgumentCount,
+                    scope.path,
+                    *close,
+                    format!(
+                        "`{}` takes {} argument(s), found {}",
+                        name.text,
+                        sig.params.len(),
+                        args.len()
+                    ),
+                )
+                .with_expected(sig.params.len().to_string())
+                .with_found(args.len().to_string()),
+            );
+            skip(self);
+            return None;
+        }
+        let typed: Vec<Option<Expr>> = args
+            .iter()
+            .zip(&sig.params)
+            .map(|(arg, ty)| match ty {
+                Some(ty) => self.check(cx, scope, arg, ty).expr,
+                None => {
+                    self.infer(cx, scope, arg, true);
+                    None
+                }
+            })
+            .collect();
+        let args = typed.into_iter().collect::<Option<Vec<_>>>()?;
+        if sig.gives && sig.result.is_none() {
+            return None;
+        }
+        Some((name.text.clone(), args, sig.result))
+    }
+
+    /// Commands that call themselves, through others or not, are `E0248`
+    /// at the first call of each (SPEC.md §7.52.4); parameters that are
+    /// not read from outside are reported for commands no command calls
+    /// (§7.52.1).
+    fn command_cycles(&mut self) {
+        let callees = |of: &str, calls: &[(String, String, String, Span)]| -> Vec<String> {
+            calls
+                .iter()
+                .filter(|(caller, ..)| caller == of)
+                .map(|(_, callee, ..)| callee.clone())
+                .collect()
+        };
+        let calls = std::mem::take(&mut self.command_calls);
+        let mut reported: HashSet<String> = HashSet::new();
+        for (caller, callee, path, span) in &calls {
+            if reported.contains(caller) {
+                continue;
+            }
+            // Whether `caller` is reached again from `callee`.
+            let mut seen: HashSet<String> = HashSet::new();
+            let mut todo = vec![callee.clone()];
+            let mut cycle = false;
+            while let Some(next) = todo.pop() {
+                if next == *caller {
+                    cycle = true;
+                    break;
+                }
+                if seen.insert(next.clone()) {
+                    todo.extend(callees(&next, &calls));
+                }
+            }
+            if cycle {
+                reported.insert(caller.clone());
+                self.report(
+                    Diagnostic::new(
+                        Code::RecursiveFunction,
+                        path,
+                        *span,
+                        format!(
+                            "the command `{caller}` calls itself through `{callee}`; a command \
+                             may not call itself yet"
+                        ),
+                    )
+                    .with_found(format!("command {callee}")),
+                );
+            }
+        }
+        let called: HashSet<&String> = calls.iter().map(|(_, callee, ..)| callee).collect();
+        for (command, diagnostic) in std::mem::take(&mut self.unreadable_params) {
+            if !called.contains(&command) {
+                self.report(diagnostic);
+            }
+        }
     }
 
     /// The operation `effect.name` of a call (SPEC.md §7.26.4): its
@@ -4050,6 +4465,92 @@ impl<'a> Checker<'a> {
     /// `defer Effect.name(args)` (SPEC.md §7.32.3): only in front of a
     /// call of an `immediate` operation, which the word in the operation's
     /// file says; the arguments are computed at the `defer`.
+    /// Whether every path through `block` calls an `immediate` operation
+    /// that gives a value, or ends the command, before the block ends
+    /// (SPEC.md §7.51). A loop inside may run no round, so it counts for
+    /// nothing.
+    /// Whether a statement waits for outside input by itself (SPEC.md
+    /// §7.51.2): it names the answer of an `immediate` operation that gives
+    /// a value, or it calls a command that always waits before it ends.
+    fn waits_here(&self, statement: &Statement) -> bool {
+        let value = match statement {
+            Statement::Let { value, .. }
+            | Statement::Var { value, .. }
+            | Statement::Assign { value, .. } => value,
+            Statement::Do(value) => {
+                return matches!(&value.ungrouped().kind, ValueExprKind::Call { name, .. }
+                    if self.commands.get(&name.text).is_some_and(|c| c.asks));
+            }
+            _ => return false,
+        };
+        match &value.ungrouped().kind {
+            ValueExprKind::Operation { effect, name, .. } => {
+                self.library.operation_kind(&effect.text, &name.text)
+                    == Some(OperationKind::Immediate)
+                    && self.library.operation_gives_value(&effect.text, &name.text)
+            }
+            ValueExprKind::Call { name, .. } => {
+                self.commands.get(&name.text).is_some_and(|c| c.asks)
+            }
+            _ => false,
+        }
+    }
+
+    /// How the runs of a command's block stand toward waiting (SPEC.md
+    /// §7.51.2): a called command counts as waiting only when every run
+    /// of it, to its end or to a `return`, has waited first; its own
+    /// `return` does not count.
+    fn asked(&self, block: &[Statement]) -> Asked {
+        for statement in block {
+            let here = match statement {
+                _ if self.waits_here(statement) => Asked::Yes,
+                Statement::Return(_) | Statement::Stop(_) => Asked::Escapes,
+                // Its rounds end only by a `return`: when each round waits
+                // before it, every run of the `repeat` has waited.
+                Statement::Repeat { body, .. } => match self.asked(body) {
+                    Asked::Yes => Asked::Yes,
+                    _ => Asked::Escapes,
+                },
+                Statement::If {
+                    then, otherwise, ..
+                } => Asked::branches([
+                    self.asked(then),
+                    otherwise.as_deref().map_or(Asked::Not, |o| self.asked(o)),
+                ]),
+                Statement::When { arms, .. } => {
+                    Asked::branches(arms.iter().map(|arm| self.asked(&arm.body)))
+                }
+                Statement::For { body, .. } | Statement::ForList { body, .. } => {
+                    match self.asked(body) {
+                        Asked::Escapes => Asked::Escapes,
+                        _ => Asked::Not,
+                    }
+                }
+                _ => Asked::Not,
+            };
+            if here != Asked::Not {
+                return here;
+            }
+        }
+        Asked::Not
+    }
+
+    fn waits(&self, block: &[Statement]) -> bool {
+        block.iter().any(|statement| match statement {
+            _ if self.waits_here(statement) => true,
+            Statement::Return(_) | Statement::Stop(_) | Statement::Repeat { .. } => true,
+            Statement::If {
+                then,
+                otherwise: Some(otherwise),
+                ..
+            } => self.waits(then) && self.waits(otherwise),
+            Statement::When { arms, .. } => {
+                !arms.is_empty() && arms.iter().all(|arm| self.waits(&arm.body))
+            }
+            _ => false,
+        })
+    }
+
     fn deferred(
         &mut self,
         cx: &Cx<'_, 'a>,
@@ -4206,6 +4707,47 @@ impl<'a> Checker<'a> {
         }
     }
 
+    /// The value a command gives, put in `slot` of type `ty` (`None`: it
+    /// was reported). For a type that is not the value's own, it is first
+    /// held in a slot of its own and then given as any expression of its
+    /// type is (SPEC.md §7.52.3).
+    fn command_into(
+        &mut self,
+        scope: &mut Scope<'a>,
+        let_types: &mut Vec<Option<Ty>>,
+        value: &ValueExpr,
+        call: Option<(String, Vec<Expr>, Option<Ty>)>,
+        slot: usize,
+        ty: Option<&Ty>,
+    ) -> Vec<Option<Stmt>> {
+        let Some((command, args, Some(given))) = call else {
+            return vec![None];
+        };
+        match ty {
+            None => vec![None],
+            Some(ty) if *ty == given => vec![Some(Stmt::Command {
+                slot: Some(slot),
+                command,
+                args,
+            })],
+            Some(ty) => {
+                let holder = scope.lets.len();
+                scope.lets.push(("", Some(given.clone())));
+                let_types.push(Some(given.clone()));
+                let held = Typed::of(given, Some(Expr::Let(holder)));
+                let typed = self.coerce(scope, value, held, ty);
+                vec![
+                    Some(Stmt::Command {
+                        slot: Some(holder),
+                        command,
+                        args,
+                    }),
+                    typed.expr.map(|value| Stmt::Let { slot, value }),
+                ]
+            }
+        }
+    }
+
     /// The slot of the `var` that `name` assigns; anything else is
     /// reported (SPEC.md §7.17.2).
     fn assigned(&mut self, scope: &Scope<'a>, name: &'a Name) -> Option<usize> {
@@ -4302,6 +4844,51 @@ impl<'a> Checker<'a> {
         };
         for statement in block {
             match statement {
+                // A call of a command (SPEC.md §7.52.3).
+                Statement::Do(value) if self.is_command_call(cx, value) => {
+                    let call = self.command_call(cx, scope, value, false);
+                    push(
+                        &mut out,
+                        call.map(|(command, args, _)| Stmt::Command {
+                            slot: None,
+                            command,
+                            args,
+                        }),
+                    );
+                }
+                Statement::Let { name, ty, value } | Statement::Var { name, ty, value }
+                    if self.is_command_call(cx, value) =>
+                {
+                    let declared = ty.as_ref().map(|ty| {
+                        self.type_ref(scope.path, ty);
+                        self.resolve(ty)
+                    });
+                    let call = self.command_call(cx, scope, value, true);
+                    let given = call.as_ref().and_then(|(_, _, ty)| ty.clone());
+                    let ty = match &declared {
+                        Some(ty) => ty.clone(),
+                        None => given.clone(),
+                    };
+                    self.fresh_name(scope, first, name);
+                    let slot = scope.lets.len();
+                    if matches!(statement, Statement::Var { .. }) {
+                        scope.vars.insert(slot);
+                    }
+                    scope.lets.push((name.text.as_str(), ty.clone()));
+                    let_types.push(ty.clone());
+                    let made = self.command_into(scope, let_types, value, call, slot, ty.as_ref());
+                    made.into_iter().for_each(|stmt| push(&mut out, stmt));
+                }
+                Statement::Assign { name, value } if self.is_command_call(cx, value) => {
+                    let call = self.command_call(cx, scope, value, true);
+                    let Some(slot) = self.assigned(scope, name) else {
+                        out = None;
+                        continue;
+                    };
+                    let ty = scope.lets[slot].1.clone();
+                    let made = self.command_into(scope, let_types, value, call, slot, ty.as_ref());
+                    made.into_iter().for_each(|stmt| push(&mut out, stmt));
+                }
                 Statement::Assign { name, value }
                     if matches!(value.ungrouped().kind, ValueExprKind::Operation { .. }) =>
                 {
@@ -4363,6 +4950,45 @@ impl<'a> Checker<'a> {
                             })
                         })(),
                     );
+                }
+                Statement::Repeat { span, body } => {
+                    // Only in a command, and every round waits for outside
+                    // input (SPEC.md §7.51).
+                    if self.effects.is_none() {
+                        self.report(
+                            Diagnostic::new(
+                                Code::MayNotEnd,
+                                scope.path,
+                                *span,
+                                "`repeat` may not end, and a function always ends: `repeat` is \
+                                 for commands; use `for each` here",
+                            )
+                            .with_expected("a statement that ends: `for each`, `if`, `let`")
+                            .with_found("repeat"),
+                        );
+                    } else if !self.waits(body) {
+                        self.report(
+                            Diagnostic::new(
+                                Code::MayNotEnd,
+                                scope.path,
+                                *span,
+                                "a round of this `repeat` may run without waiting for anything \
+                                 from outside, so it could go on forever: every round must call \
+                                 an `immediate` operation that gives a value, such as \
+                                 `Console.ask`, or a command that always waits for one before \
+                                 it ends",
+                            )
+                            .with_expected(
+                                "a call of an `immediate` operation that gives a value on every \
+                                 path of the body",
+                            )
+                            .with_found("repeat"),
+                        );
+                    }
+                    let floor = std::mem::replace(&mut self.loop_floor, scope.lets.len());
+                    let body = self.block(cx, scope, first, let_types, result, body);
+                    self.loop_floor = floor;
+                    push(&mut out, body.map(|body| Stmt::Repeat { body }));
                 }
                 Statement::Stop(_) => push(&mut out, Some(Stmt::Stop)),
                 Statement::Defer { span, call } => {
@@ -6666,6 +7292,47 @@ impl<'a> Checker<'a> {
                     self.chose(scope.path, name.span, &name.text, key);
                 }
                 let Some(signature) = cx.signatures.get(key) else {
+                    if self.commands.contains_key(&name.text) {
+                        // A command is called only where SPEC.md §7.52.3 says.
+                        let diagnostic = match self.effects {
+                            None => Diagnostic::new(
+                                Code::EffectInFunction,
+                                scope.path,
+                                name.span,
+                                format!(
+                                    "`{}` is a command, and functions are pure: call it from a command",
+                                    name.text
+                                ),
+                            )
+                            .with_expected("a command with effects")
+                            .with_found(format!("command {}", name.text)),
+                            Some(_) => Diagnostic::new(
+                                Code::UnknownFunction,
+                                scope.path,
+                                name.span,
+                                format!(
+                                    "`{}` is a command, not a function: call it as a statement of \
+                                     its own, or as the whole value of a `let`, a `var` or an assignment",
+                                    name.text
+                                ),
+                            )
+                            .with_expected("a function")
+                            .with_found(format!("command {}", name.text)),
+                        };
+                        self.report(diagnostic);
+                        if let Some((caller, path)) = &self.calling {
+                            self.command_calls.push((
+                                caller.clone(),
+                                name.text.clone(),
+                                path.clone(),
+                                name.span,
+                            ));
+                        }
+                        for arg in args {
+                            self.infer(cx, scope, arg, true);
+                        }
+                        return Typed::failed();
+                    }
                     if !cx.broken.contains(name.text.as_str()) {
                         self.report(
                             Diagnostic::new(

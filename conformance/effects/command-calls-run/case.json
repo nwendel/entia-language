@@ -1,0 +1,30 @@
+{
+  "milestone": "M2",
+  "spec": ["7.52", "7.52.1", "7.52.2", "7.52.3", "7.52.4", "7.52.5"],
+  "description": "A command calls other commands: `greet(\"Ann\")` on a line of its own runs it, and its deferred write waits for the end of the whole run; `let first := askOption(often)` runs the reusable asking command, which takes a value (`Question`) and gives the text its `return` gave; its `ensures` rule is known after the call, so `toInt(first)` needs no test. A failure in a called command (`EndOfInput`) fails the caller, and nothing deferred is written. A command whose parameter no argument from outside can give runs only when another command calls it: run directly it is a usage error (exit 2).",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "survey",
+      "stdin": "0\n2\nx\n3\n",
+      "stdout": "Hello Ann.\nHow often (1-5)? Please type a number from 1 to 5.\nHow often (1-5)? How much (1-3)? Please type a number from 1 to 3.\nHow much (1-3)? Your score is 5.\nGoodbye Ann.\n"
+    },
+    {
+      "command": "survey",
+      "stdin": "9\n",
+      "stdout": "Hello Ann.\nHow often (1-5)? Please type a number from 1 to 5.\nHow often (1-5)? \n{ \"command\": \"survey\", \"result\": \"failed\", \"failure\": { \"name\": \"EndOfInput\" } }\n",
+      "exit": 1
+    },
+    {
+      "command": "greet",
+      "arguments": ["Bo"],
+      "stdout": "Hello Bo.\nGoodbye Bo.\n"
+    },
+    {
+      "command": "askOption",
+      "stdout": "",
+      "exit": 2
+    }
+  ]
+}

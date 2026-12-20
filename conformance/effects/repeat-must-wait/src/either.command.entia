@@ -1,0 +1,14 @@
+command either() {
+    uses {
+        Console
+    }
+
+    repeat {
+        let first := Console.ask("First?")
+        if isInt(first) {
+            return
+        } else {
+            let second := Console.ask("Second?")
+        }
+    }
+}

@@ -1,0 +1,10 @@
+command viaAsk() {
+    uses {
+        Console
+    }
+
+    repeat {
+        let name := askName()
+        greet()
+    }
+}

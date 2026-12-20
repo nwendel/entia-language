@@ -1,0 +1,7 @@
+command quiet() {
+    uses {
+        MemoryDb
+    }
+
+    let name := ask("Name?")
+}

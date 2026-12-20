@@ -1,0 +1,72 @@
+{
+  "milestone": "M2",
+  "spec": [
+    "7.52.1",
+    "7.52.3",
+    "7.52.4"
+  ],
+  "description": "What a call of a command must meet: the caller's `uses` block names every effect of the command it calls (`quiet`, `E0276`; its unused `MemoryDb` is `E0280`); a command is called as a statement of its own or as the whole value of a `let`, `var` or assignment, never inside an expression (`inline`, `E0247`); a command that gives no value gives nothing to a `let` (`noValue`, `E0226`), and the value of one that gives a value is named, never dropped (`dropped`, `E0226`); a function calls no command (`twice`, `E0277`); commands that call each other in a circle are `E0248` (`ping`, `pong`); a command that gives a value ends with `return value` (`unfinished`, `E0100`); a parameter no argument from outside can give is `E0900` when no command calls its command (`show`).",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0226",
+      "file": "dropped.command.entia",
+      "line": 6,
+      "column": 5
+    },
+    {
+      "code": "E0247",
+      "file": "inline.command.entia",
+      "line": 6,
+      "column": 19
+    },
+    {
+      "code": "E0226",
+      "file": "noValue.command.entia",
+      "line": 6,
+      "column": 18
+    },
+    {
+      "code": "E0248",
+      "file": "ping.command.entia",
+      "line": 7,
+      "column": 5
+    },
+    {
+      "code": "E0248",
+      "file": "pong.command.entia",
+      "line": 6,
+      "column": 5
+    },
+    {
+      "code": "E0280",
+      "file": "quiet.command.entia",
+      "line": 3,
+      "column": 9
+    },
+    {
+      "code": "E0276",
+      "file": "quiet.command.entia",
+      "line": 6,
+      "column": 17
+    },
+    {
+      "code": "E0900",
+      "file": "show.command.entia",
+      "line": 1,
+      "column": 21
+    },
+    {
+      "code": "E0277",
+      "file": "twice.function.String.entia",
+      "line": 2,
+      "column": 12
+    },
+    {
+      "code": "E0100",
+      "file": "unfinished.command.entia",
+      "line": 7,
+      "column": 1
+    }
+  ]
+}
