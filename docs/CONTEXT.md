@@ -4154,6 +4154,35 @@ the language (no syntax, no intrinsic). Claude's picks (mechanics):
   be 0 when nothing counts, nor at least 1 when something does (the facts
   would make the solver's matching loop).
 
+### `countBy` and "at least once" over lists nobody knows (2026-12-20, Y2c)
+
+Niklas, 2026-12-19: "countBy over input lists and 'every item at least
+once' still can't be proved. This is the closest follow-up." The prover
+got smarter; nothing new in the language. Claude's picks (mechanics), SPEC
+§7.46.6-7:
+
+- **At least 1.** A count of 0s and 1s is at least 1 when some round of
+  its range counts, stated for every outer position but used by the
+  solver only where both the count and that round's condition are already
+  in the formula (no new terms, no matching loop). Lean `steps_point`.
+- **Appended lists read exactly.** A loop (no invariants of its own) that
+  appends at most one item a round to one list, item and condition not
+  reading that list: the new list is the old items plus, for each
+  appending round, one item, through two named functions (`rank`: place
+  to round, `place`: round to place) that are one to one. Order is not
+  stated (not needed); repeated calls are therefore equated as the same
+  call (Y3). Lean `picked_ranks` proves such functions exist.
+- **`countBy` rewritten** in plain Entia as "for each item that is the
+  first with its key, append key and `count`": what it gives is then
+  read exactly, so `Tags` with `countBy` is proved through `add`.
+- **`--certify`.** One more hint set for these formulas (the round a
+  place names, case splits, "for every round" facts at that round), tried
+  first for them; ~15 s for `Tags.add`. Not trusted (only guides Lean).
+- **Left.** That every item's key is among `countBy`'s keys (needs the
+  first item with each key; stated for every outer position it loops the
+  solver). A count reading an outer position known to be 0 when nothing
+  counts.
+
 ### `--certify` keeps work between runs (2026-12-19)
 
 Queued by Niklas ("faster certify is interesting", 2026-12-19): the

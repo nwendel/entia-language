@@ -567,7 +567,8 @@ fn for_every_with(mut body: String, w: &str, pattern: &[String]) -> Option<Strin
     let names = pattern.join(" ");
     // A pattern binds every name of the fact, or it is not one.
     let all = (0..binders.len() - 1).all(|i| names.contains(&format!("|sum all {}|", i + 1)));
-    (all && names.contains(w)).then(|| {
+    // A solver matches on applications, not on `if`s.
+    (all && names.contains(w) && !names.contains("(ite ")).then(|| {
         format!(
             "(forall ({}) (! {body} :pattern ({names})))",
             binders.join(" ")
@@ -578,7 +579,7 @@ fn for_every_with(mut body: String, w: &str, pattern: &[String]) -> Option<Strin
 /// A term of `cond` that applies a function to `w` itself (`(|item| w)`),
 /// to instantiate a fact about the round `w` with: arithmetic and logic
 /// are not terms a solver matches on.
-fn handle(cond: &str, w: &str) -> Option<String> {
+pub(super) fn handle(cond: &str, w: &str) -> Option<String> {
     fn find(s: &S, w: &str) -> Option<S> {
         let S::List(items) = s else { return None };
         let Some(S::Atom(head)) = items.first() else {
@@ -714,6 +715,67 @@ pub struct Sums {
     /// term. A constant `|sum at k|` is that term (`Sums::small`); a term
     /// that reads outer positions is kept small for all of them.
     pub points: Vec<(usize, String)>,
+    /// What holds where the sum is read (the guards of the rounds around
+    /// it): a round of a point outside its range is left out.
+    pub known: Vec<String>,
+}
+
+/// `t` as a name plus a number (`x`, `(+ x 2)`, `(- x 1)`, `3`; the name
+/// empty for a number).
+fn linear(t: &S) -> Option<(String, i128)> {
+    match t {
+        S::Atom(a) => Some(match numeral(a) {
+            Some(Rat(n, 1)) => (String::new(), n),
+            Some(_) => return None,
+            None => (a.clone(), 0),
+        }),
+        S::List(items) => match items.as_slice() {
+            [S::Atom(op), x, S::Atom(c)] if op == "+" || op == "-" => {
+                let Rat(c, 1) = numeral(c)? else { return None };
+                let (x, k) = linear(x)?;
+                Some((x, if op == "+" { k + c } else { k - c }))
+            }
+            [S::Atom(op), S::Atom(c), x] if op == "+" => {
+                let Rat(c, 1) = numeral(c)? else { return None };
+                let (x, k) = linear(x)?;
+                Some((x, k + c))
+            }
+            _ => Some((print(t), 0)),
+        },
+    }
+}
+
+/// Whether `a < b` follows from `known` at a glance: the same name, or a
+/// fact `x <= y` with `a`'s name in `x` and `b`'s in `y`.
+fn below(a: &str, b: &str, known: &[String]) -> bool {
+    let (Some((x, i)), Some((y, j))) = (
+        parse(a).as_ref().and_then(linear),
+        parse(b).as_ref().and_then(linear),
+    ) else {
+        return false;
+    };
+    if x == y {
+        return i < j;
+    }
+    fn facts(s: &S, out: &mut Vec<(S, S)>) {
+        let S::List(items) = s else { return };
+        match items.as_slice() {
+            [S::Atom(and), rest @ ..] if and == "and" => rest.iter().for_each(|r| facts(r, out)),
+            [S::Atom(le), l, r] if le == "<=" => out.push((l.clone(), r.clone())),
+            _ => {}
+        }
+    }
+    let mut pairs = Vec::new();
+    for k in known {
+        if let Some(s) = parse(k) {
+            facts(&s, &mut pairs);
+        }
+    }
+    pairs.iter().any(|(l, r)| match (linear(l), linear(r)) {
+        // a = x + i <= y' + (r_c - l_c) + i < b
+        (Some((lx, lc)), Some((ry, rc))) => lx == x && ry == y && rc + i - lc < j,
+        _ => false,
+    })
 }
 
 impl Sums {
@@ -998,6 +1060,10 @@ impl Sums {
         // [round = k] keeps the round k.
         if let Some(i) = atoms.iter().position(|a| point(a, round).is_some()) {
             let k = point(&atoms[i], round).expect("a point");
+            // A point past the range where the sum is read: no round.
+            if below(&hi, &k, &self.known) || below(&k, &lo, &self.known) {
+                return Some(zero);
+            }
             atoms.remove(i);
             let rest: Vec<Atom> = atoms
                 .iter()

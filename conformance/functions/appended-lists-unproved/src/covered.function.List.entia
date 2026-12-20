@@ -1,0 +1,10 @@
+/// Every item's key is among the keys `countBy` gives: true, but not proved
+/// yet (it needs the first item with each key, SPEC.md §7.46.7).
+function covered(items: List<String>): Bool {
+    ensures {
+        every: result
+    }
+
+    let counted := items |> countBy(lambda item => item)
+    return items |> all(lambda item => counted |> any(lambda c => c.key = item))
+}

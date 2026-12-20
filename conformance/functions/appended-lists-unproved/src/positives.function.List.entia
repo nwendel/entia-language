@@ -1,0 +1,15 @@
+/// Not every item is kept: the promise that as many are is false.
+function positives(items: List<Int>): List<Int> {
+    ensures {
+        sameCount: count(result) = count(items)
+    }
+
+    var kept: List<Int> := []
+    for each position in 1 to count(items) {
+        let item := items |> at(position)
+        if item >= 1 {
+            kept := kept |> append(item)
+        }
+    }
+    return kept
+}

@@ -1191,6 +1191,23 @@ uniqueness, then shared state together with effect implementations.
         `functions/counts-for-every-item-*`. Left: `countBy` over an
         unknown list (loop in a loop building a list; no promises), a
         count reading an outer position known to be 0 or at least 1.
+  - [x] Y2c `countBy` and "at least once" over lists nobody knows (SPEC
+        §7.46.6, §7.46.7; 2026-12-20; Niklas 2026-12-19: "countBy over
+        input lists and 'every item at least once' still can't be
+        proved"): a count of 0s and 1s is at least 1 when a round of its
+        range counts (Lean `steps_point`); a loop with no invariants that
+        only appends at most one item a round to one list is read
+        exactly (rounds that append one to one with the new places, Lean
+        `picked_ranks`); `countBy` rewritten in plain Entia as "append
+        each first key with its count". So `Tags` with `countBy` is
+        proved through `add` (0.1 s), `positives`/"every item at least
+        once" for input lists. `--certify`: a hint set for such lists
+        (round of a place, cases, instances), ~15 s for `Tags.add`. No
+        syntax, no intrinsic. Cases `functions/appended-lists-*`,
+        `functions/counts-at-least-once-proved`,
+        `standard/count-by-unknown-list*`. Left: every item's key among
+        `countBy`'s keys (needs a first witness), a count reading an
+        outer position known to be 0 when nothing counts.
   - [x] Y3 The same call gives the same result (SPEC §7.43.5;
         2026-12-19, for the questionnaire's scoring): where a proof reads
         a function twice on the same arguments (a value's invariant and

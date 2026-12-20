@@ -7,27 +7,18 @@ function countBy<Item: Type, Key: Value>(
     var counted: List<Counted<Key>> := []
     for each position in 1 to count(items) {
         let key := of(items |> at(position))
-        var next: List<Counted<Key>> := []
-        var found := false
-        for each other in 1 to count(counted) {
-            let earlier := counted |> at(other)
-            if earlier.key = key {
-                next := next |> append(Counted {
-                    key := key
-                    count := earlier.count + 1
-                })
-                found := true
-            } else {
-                next := next |> append(earlier)
+        var earlier := 0
+        for each before in 1 to position - 1 {
+            if of(items |> at(before)) = key {
+                earlier := earlier + 1
             }
         }
-        if not found {
-            next := next |> append(Counted {
+        if earlier = 0 {
+            counted := counted |> append(Counted {
                 key := key
-                count := 1
+                count := items |> count(lambda item => of(item) = key)
             })
         }
-        counted := next
     }
     return counted
 }

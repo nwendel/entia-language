@@ -770,6 +770,11 @@ pub fn theorem(index: usize, script: &str, tactic: &str) -> Result<String, Strin
     } else {
         String::new()
     };
+    let ranks = if tactic.contains("{ranks}") {
+        ranks(&mut plain, &reader.named, &r, &commands)?
+    } else {
+        String::new()
+    };
     // `{core}`: only the assertions the solver needed are kept (proof
     // side only: the statement keeps every one).
     let core = match tactic.contains("{core}") {
@@ -795,6 +800,7 @@ pub fn theorem(index: usize, script: &str, tactic: &str) -> Result<String, Strin
             .replace("{core}", &core)
             .replace("{subst}", &subst)
             .replace("{witnesses}", &witnesses)
+            .replace("{ranks}", &ranks)
             .replace("{products}", &products)
     );
     let mut proof = format!("obligation{index}Named");
@@ -1109,6 +1115,156 @@ fn witnesses(plain: &mut Reader, named: &[(S, String, S)]) -> Result<String, Str
     Ok(out)
 }
 
+/// For each named existential over one `Int`: when it holds, its witness
+/// `xI` is taken; the rounds a loop appended at the places it names
+/// (`rank xI`, SPEC.md §7.46.7), and the places in other lists of those
+/// rounds (`place (rank xI)`), are the terms every other named existential
+/// is given its body at; whether such a round is one a formula compares it
+/// with is a case of its own; and a fact "for every round that appends"
+/// (one that names `rank (place p)`) is given each such round, where its
+/// conditions follow (each proved by `grind` on its own).
+fn ranks(
+    plain: &mut Reader,
+    named: &[(S, String, S)],
+    r: &Rendered,
+    commands: &[S],
+) -> Result<String, String> {
+    let mut out = String::new();
+    let fns: Vec<&str> = r.binders.iter().map(|(n, _)| n.as_str()).collect();
+    let rank: Vec<&str> = fns
+        .iter()
+        .copied()
+        .filter(|n| n.starts_with("«rank "))
+        .collect();
+    let place = |rank: &str| format!("«place {}", &rank["«rank ".len()..]);
+    let lean_body =
+        |plain: &mut Reader, e: &S| -> Result<String, String> { plain.term(e, &mut Vec::new()) };
+    let places: Vec<String> = rank
+        .iter()
+        .map(|r| place(r))
+        .filter(|p| fns.contains(&p.as_str()))
+        .collect();
+    // What a round is compared with: `(= (|rank N| _) y)`, `y` closed.
+    fn compared(s: &S, out: &mut Vec<(String, S)>) {
+        let S::List(items) = s else { return };
+        if let [S::Atom(eq), a, b] = items.as_slice()
+            && eq == "="
+        {
+            for (x, y) in [(a, b), (b, a)] {
+                if let S::List(app) = x
+                    && let [S::Atom(f), _] = app.as_slice()
+                    && f.starts_with("|rank ")
+                    && !reads(y, "|each ")
+                    && !reads(y, "|sum ")
+                {
+                    let key = (f.clone(), y.clone());
+                    if !out.contains(&key) {
+                        out.push(key);
+                    }
+                }
+            }
+        }
+        items.iter().for_each(|i| compared(i, out));
+    }
+    fn reads(s: &S, name: &str) -> bool {
+        match s {
+            S::Atom(a) => a.starts_with(name),
+            S::List(items) => items.iter().any(|i| reads(i, name)),
+        }
+    }
+    let mut targets = Vec::new();
+    commands.iter().for_each(|c| compared(c, &mut targets));
+    let single = |e: &S| -> Option<String> {
+        let S::List(items) = e else { return None };
+        let [_, S::List(vars), _] = items.as_slice() else {
+            return None;
+        };
+        let [S::List(pair)] = vars.as_slice() else {
+            return None;
+        };
+        let [S::Atom(x), sort] = pair.as_slice() else {
+            return None;
+        };
+        (Sort::read(sort).ok()? == Sort::Int).then(|| x.clone())
+    };
+    // The facts "for every round that appends" (`picked`): by their names.
+    let every: Vec<usize> = r
+        .hypotheses
+        .iter()
+        .enumerate()
+        .filter(|(_, h)| {
+            h.starts_with("(∀ (") && places.iter().any(|p| h.contains(&format!("({p} «each")))
+        })
+        .map(|(k, _)| k)
+        .collect();
+    for (i, (_, n, e)) in named.iter().enumerate() {
+        // Only an existential over the places of an appended list.
+        let text = lean_body(plain, e)?;
+        let read: Vec<&&str> = rank
+            .iter()
+            .filter(|r| text.contains(&format!("({r} ")))
+            .collect();
+        // And only one the obligation itself reads: an assumed one says
+        // that no such place is there.
+        let goal = r.hypotheses.last().is_some_and(|h| h.contains(n.as_str()));
+        if single(e).is_none() || read.is_empty() || !goal {
+            continue;
+        }
+        let _ = write!(
+            out,
+            "all_goals by_cases w{i} : {n}\n  \
+             all_goals try (rw [e{i}] at w{i}; obtain ⟨x{i}, hx{i}⟩ := w{i})\n  "
+        );
+        let mut terms = Vec::new();
+        for r in &read {
+            let at = format!("({r} x{i})");
+            for p in &places {
+                terms.push(format!("({p} {at})"));
+            }
+            terms.push(at);
+        }
+        for (j, (_, m, f)) in named.iter().enumerate() {
+            let Some(y) = single(f).filter(|_| j != i) else {
+                continue;
+            };
+            let S::List(items) = f else { continue };
+            let body = &items[2];
+            for t in &terms {
+                let mut env = vec![Bound {
+                    symbol: y.clone(),
+                    sort: Sort::Int,
+                    value: Some(t.clone()),
+                }];
+                let b = plain.term(body, &mut env)?;
+                let _ = write!(
+                    out,
+                    "all_goals try (have : {b} → {m} := fun h => by rw [e{j}]; exact ⟨{t}, h⟩)\n  "
+                );
+            }
+        }
+        for (k, (f, y)) in targets.iter().enumerate() {
+            let lean = format!("«{}»", f.trim_matches('|'));
+            if !read.iter().any(|r| **r == lean) {
+                continue;
+            }
+            let y = plain.term(y, &mut Vec::new())?;
+            let _ = write!(
+                out,
+                "all_goals try by_cases c{i}_{k} : ({lean} x{i}) = {y}\n  "
+            );
+        }
+        for &h in &every {
+            for r in &read {
+                let _ = write!(
+                    out,
+                    "all_goals try (have := h{h} ({r} x{i}) (by grind))\n  "
+                );
+            }
+        }
+    }
+    Ok(out)
+}
+
 /// For an existential `exists ((x Int)) (and (and (<= lo x) (<= x hi)) ...)`
 /// with `lo` and `hi` written as numbers a few apart: each number and the
 /// body at it.
@@ -1311,7 +1467,7 @@ pub type Lines = Result<(usize, usize), String>;
 
 /// How Lean is asked to prove a theorem, tried in order, each with a budget
 /// of its own: an obligation not proved by one is tried with the next.
-pub const TRIES: [&str; 12] = [
+pub const TRIES: [&str; 13] = [
     "grind",
     "{products}grind",
     "{products}grind +splitImp (splits := 100)",
@@ -1324,6 +1480,7 @@ pub const TRIES: [&str; 12] = [
     "{witnesses}all_goals grind +splitImp (splits := 100) (gen := 3)",
     "{core}grind +splitImp (splits := 100) (gen := 3)",
     "{core}grind (splits := 100) (gen := 6)",
+    "{core}{ranks}all_goals grind (splits := 100)",
 ];
 
 /// One Lean file: the preamble, then a theorem per script, each proved by
@@ -1466,6 +1623,7 @@ fn recheck_remembering(
         let left: Vec<(usize, &str)> = left
             .into_iter()
             .filter(|&i| !tactic.contains("{products}") || nonlinear(scripts[i]))
+            .filter(|&i| !tactic.contains("{ranks}") || scripts[i].contains("|rank "))
             .map(|i| (i, tactic))
             .collect();
         if left.is_empty() {
@@ -1502,6 +1660,11 @@ fn recheck_remembering(
 /// deeper still.
 /// Like a remembered tactic, it only orders the tries.
 fn suggested(script: &str) -> Option<&'static str> {
+    // Lists a loop appended to (SPEC.md §7.46.7): the rounds at the places
+    // a formula names.
+    if script.contains("|rank ") {
+        return Some(TRIES[12]);
+    }
     if script.contains("|sum all ") {
         return Some(TRIES[10]);
     }

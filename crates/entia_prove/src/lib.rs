@@ -183,6 +183,10 @@ struct Unit<'p> {
     /// function on the same arguments gives the same result (SPEC.md
     /// §7.43.5).
     calls: Vec<(usize, Vec<Sym>, Sym)>,
+    /// Whether what has been read leaves something of a value open that
+    /// another reading may choose otherwise (the order of the items a
+    /// loop appended, `picked`): then two calls are said to be one.
+    loose: bool,
     /// How many lists there were when each reading "for every position"
     /// that is going on began: a list made inside one may differ at each
     /// position.
@@ -453,6 +457,18 @@ enum ListDef {
     /// the first time, so that the next round reads the name and not the
     /// whole list again.
     Rounded(usize),
+    /// `of` (`None`: no items, or items not known) and after its `count`
+    /// items, in order, `item` for each round of a loop that appended it
+    /// (SPEC.md §7.46.7): the `j`th of those is `item` with `round` the
+    /// round `rank(j)`. `since`: the lists made before the loop.
+    Picked {
+        of: Option<usize>,
+        count: String,
+        round: String,
+        item: Sym,
+        rank: String,
+        since: usize,
+    },
 }
 
 /// Where a reading "for every position" began: what was declared and
@@ -555,6 +571,7 @@ impl<'p> Unit<'p> {
             text_names: Vec::new(),
             texts: BTreeMap::new(),
             approximate: false,
+            loose: false,
             fresh: 0,
             obligations: Vec::new(),
             guards: Vec::new(),
@@ -717,6 +734,31 @@ impl<'p> Unit<'p> {
                     self.choose(&cond, a, b)
                 }
             },
+            ListDef::Picked {
+                of,
+                count,
+                round,
+                item,
+                rank,
+                since,
+            } => {
+                let j = match count.as_str() {
+                    "0" => position.to_string(),
+                    _ => format!("(- {position} {count})"),
+                };
+                let picked = self.renamed(item, &round, &format!("({rank} {j})"), since);
+                if count == "0" {
+                    return picked;
+                }
+                let earlier = match of {
+                    Some(of) => self.item_at(of, element, position),
+                    None => {
+                        self.approximate = true;
+                        self.answer(element)
+                    }
+                };
+                self.choose(&format!("(<= {position} {count})"), earlier, picked)
+            }
             ListDef::Rounded(of) => {
                 // Named only where a constant is one value (as in
                 // `defined`); otherwise read through.
@@ -1933,6 +1975,7 @@ impl<'p> Unit<'p> {
         // known: only then can two readings tell less than that the
         // results are one.
         let approximate = std::mem::replace(&mut self.approximate, false);
+        let loose = std::mem::replace(&mut self.loose, false);
         let mut env = Env {
             params: args,
             lets: vec![None; callee.let_types.len()],
@@ -1943,8 +1986,9 @@ impl<'p> Unit<'p> {
         self.stack.pop();
         let result = result.expect("a function returns").value;
         self.promised(callee, env.params, &result);
-        let unknown = self.approximate;
+        let unknown = self.approximate || self.loose;
         self.approximate |= approximate;
+        self.loose |= loose;
         if let Some(args) = remembered.filter(|_| unknown) {
             self.same_call(function, args, &result);
         }
@@ -2286,6 +2330,21 @@ impl<'p> Unit<'p> {
                 otherwise: of(self, otherwise),
             },
             ListDef::Rounded(o) => ListDef::Rounded(of(self, o)),
+            ListDef::Picked {
+                of: o,
+                count,
+                round,
+                item,
+                rank,
+                since: before,
+            } => ListDef::Picked {
+                of: o.map(|o| of(self, o)),
+                count: r(&count),
+                round,
+                item: self.renamed(item, from, to, since),
+                rank,
+                since: before,
+            },
         };
         self.lists.push(def);
         self.lists.len() - 1
@@ -2423,7 +2482,10 @@ impl<'p> Unit<'p> {
         }
         let mut values = Vec::new();
         for (s, delta, sort) in deltas {
-            let sum = self.sums.sum(from, to, &round, &delta, sort)?;
+            self.sums.known = self.guards.clone();
+            let sum = self.sums.sum(from, to, &round, &delta, sort);
+            self.sums.known.clear();
+            let sum = sum?;
             values.push((
                 s,
                 match env.lets[s].clone()? {
@@ -2434,6 +2496,153 @@ impl<'p> Unit<'p> {
             ));
         }
         Some(values)
+    }
+
+    /// Reads a loop whose rounds only append to one list declared before
+    /// it, each round at most one item, where neither the item nor whether
+    /// it is appended reads that list (SPEC.md §7.46.7): after the loop the
+    /// list has, after the items it had, the item of each round that
+    /// appends, in order. How many is the count of those rounds (§7.46.1);
+    /// the `j`th is the item of the round `rank(j)`, the one round that
+    /// appends at which `j` rounds have appended. `None` when the loop
+    /// does more, returns, or needs a value about which nothing is known.
+    fn picked(
+        &mut self,
+        env: &mut Env<'p>,
+        slot: usize,
+        from: &str,
+        to: &str,
+        body: &[FnStmt],
+        slots: &[usize],
+    ) -> Option<Vec<(usize, Sym)>> {
+        let [s] = slots else { return None };
+        let s = *s;
+        if !self.position.is_empty() || self.bound > 0 {
+            return None;
+        }
+        let (count, of) = match env.lets[s].clone()? {
+            Sym::Items(count, of) => (count, of),
+            list @ Sym::List(_) => {
+                let of = self.by_position(&list);
+                (Self::count(&list), of)
+            }
+            _ => return None,
+        };
+        self.fresh += 1;
+        // The list before the round: its count and items are names that
+        // the round must not read.
+        let name = format!("picked {}", self.fresh);
+        let marker = quoted(&name);
+        let since = self.lists.len();
+        self.lists.push(ListDef::Named(name.clone(), Vec::new()));
+        let round = self.each_name();
+        let range = format!("(and (<= {from} {round}) (<= {round} {to}))");
+        let before = env.lets.clone();
+        let guards = self.guards.len();
+        let mark = self.mark();
+        env.lets[slot] = Some(Sym::Int(round.clone()));
+        env.lets[s] = Some(Sym::Items(marker.clone(), Some(since)));
+        self.guards.push(range);
+        let returned = self.block(env, body, None);
+        self.guards.truncate(guards);
+        let after = std::mem::replace(&mut env.lets, before);
+        if !self.kept(&mark) || returned.is_some() {
+            return None;
+        }
+        let Some(Sym::Items(_, Some(list))) = after[s].clone() else {
+            return None;
+        };
+        let (cond, item) = self.appended(list, since)?;
+        let item = item?;
+        if cond.contains(&name) || Self::reads(&item, &name, since) {
+            return None;
+        }
+        self.fresh += 1;
+        let rank = quoted(&format!("rank {}", self.fresh));
+        let place = quoted(&format!("place {}", self.fresh));
+        self.funs.push((rank.clone(), 1, "Int"));
+        self.funs.push((place.clone(), 1, "Int"));
+        // How many: at least 0 and at most the rounds; every round when
+        // each appends. (Not as a sum of the rounds that append: no proof
+        // needs it yet, and its facts slow every proof that reads the list.)
+        self.fresh += 1;
+        let added = self.constant(&format!("appended {}", self.fresh), "Int", None);
+        let rounds = format!("(ite (<= {from} {to}) (+ (- {to} {from}) 1) 0)");
+        self.extra
+            .push(format!("(and (<= 0 {added}) (<= {added} {rounds}))"));
+        if cond == "true" {
+            self.extra.push(format!("(= {added} {rounds})"));
+        }
+        // The rounds that append and the places 1 to that count are one
+        // to one: `rank` gives the round of a place, `place` the place of
+        // a round (which of them is not said).
+        let j = self.each_name();
+        let at = format!("({rank} {j})");
+        self.extra.push(format!(
+            "(forall (({j} Int)) (! (=> (and (<= 1 {j}) (<= {j} {added})) (and (<= {from} {at}) \
+             (<= {at} {to}) {} (= ({place} {at}) {j}))) :pattern ({at})))",
+            cond.replace(&round, &at)
+        ));
+        let p = self.each_name();
+        let when = cond.replace(&round, &p);
+        let of_p = format!("({place} {p})");
+        let pattern = sums::handle(&when, &p).unwrap_or_else(|| of_p.clone());
+        self.extra.push(format!(
+            "(forall (({p} Int)) (! (=> (and (<= {from} {p}) (<= {p} {to}) {when}) (and (<= 1 \
+             {of_p}) (<= {of_p} {added}) (= ({rank} {of_p}) {p}))) :pattern ({pattern})))"
+        ));
+        let total = match count.as_str() {
+            "0" => added,
+            _ => format!("(+ {count} {added})"),
+        };
+        self.loose = true;
+        let list = self.derived(
+            total,
+            ListDef::Picked {
+                of,
+                count,
+                round,
+                item,
+                rank,
+                since,
+            },
+        );
+        Some(vec![(s, list)])
+    }
+
+    /// What the round made of the list `list`, which was the list `marker`
+    /// before it: when it appended (a condition) and what (`None`: it
+    /// appended nothing). `None` when it did more than append one item.
+    fn appended(&mut self, list: usize, marker: usize) -> Option<(String, Option<Sym>)> {
+        if list == marker {
+            return Some(("false".to_string(), None));
+        }
+        match self.lists[list].clone() {
+            ListDef::Append {
+                of: Some(of), item, ..
+            } if of == marker => Some(("true".to_string(), Some(item))),
+            ListDef::Choose {
+                cond,
+                then,
+                otherwise,
+            } => {
+                let (a, x) = self.appended(then, marker)?;
+                let (b, y) = self.appended(otherwise, marker)?;
+                let when = match (a.as_str(), b.as_str()) {
+                    ("true", "false") => cond.clone(),
+                    ("false", "true") => format!("(not {cond})"),
+                    _ if a == b => a.clone(),
+                    _ => format!("(ite {cond} {a} {b})"),
+                };
+                let item = match (x, y) {
+                    (Some(x), Some(y)) => Some(self.choose(&cond, x, y)),
+                    (x, None) => x,
+                    (None, y) => y,
+                };
+                Some((when, item))
+            }
+            _ => None,
+        }
     }
 
     /// The position, from 1, of the first entity of `list` whose field
@@ -2964,7 +3173,13 @@ impl<'p> Unit<'p> {
         // §7.46.1).
         let added = match slots.is_empty() {
             true => None,
-            false => self.added(env, slot, &from, &to, body, &slots),
+            false => self
+                .added(env, slot, &from, &to, body, &slots)
+                // A loop with invariants keeps what they say of it.
+                .or_else(|| match invariants.is_empty() {
+                    true => self.picked(env, slot, &from, &to, body, &slots),
+                    false => None,
+                }),
         };
         if let (Some(added), None) = (&added, path) {
             for (s, value) in added {
