@@ -1,0 +1,9 @@
+/// Not every key is counted twice.
+function wrong(items: List<String>): Bool {
+    ensures {
+        every: result
+    }
+
+    let counted := items |> countBy(lambda item => item)
+    return items |> all(lambda item => counted |> any(lambda c => c.key = item and c.count >= 2))
+}

@@ -1,0 +1,11 @@
+{
+  "milestone": "Y2d",
+  "spec": [
+    "7.46.8",
+    "7.41.5"
+  ],
+  "description": "Every item's key is among the keys `countBy` gives, for a list a function is given: for the item a counterexample would name, the first item with its key is named (SPEC.md §7.46.8), and that one gave the key. Re-checked by Lean.",
+  "verdict": "accepted",
+  "certify": true,
+  "diagnostics": []
+}

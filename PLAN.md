@@ -1208,6 +1208,16 @@ uniqueness, then shared state together with effect implementations.
         `standard/count-by-unknown-list*`. Left: every item's key among
         `countBy`'s keys (needs a first witness), a count reading an
         outer position known to be 0 when nothing counts.
+  - [x] Y2d Every item's key among `countBy`'s keys (SPEC §7.46.8;
+        2026-12-20; Niklas: "why does the proof still fail?" / "Yes
+        queue"): for a count of 0s and 1s reading one outer position, its
+        first round that counts is named, only for the positions a
+        counterexample of the goal names (no matching loop). Lean
+        `first_rounds`. Tried only when the proof without it fails (a
+        tenth of the budget first), so other proofs and their Lean
+        re-checks are unchanged. `covered` 0.3 s, Lean 7 s. Cases
+        `functions/first-rounds-*`. Left: `countBy` read inside the rule's
+        own lambda (aggregate invariant form).
   - [x] Y3 The same call gives the same result (SPEC §7.43.5;
         2026-12-19, for the questionnaire's scoring): where a proof reads
         a function twice on the same arguments (a value's invariant and

@@ -1,5 +1,5 @@
-/// Every item's key is among the keys `countBy` gives: true, but not proved
-/// yet (it needs the first item with each key, SPEC.md §7.46.7).
+/// Every item's key is among the keys `countBy` gives: the first item with
+/// it gave it (SPEC.md §7.46.8).
 function covered(items: List<String>): Bool {
     ensures {
         every: result

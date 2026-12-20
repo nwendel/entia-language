@@ -718,6 +718,23 @@ pub struct Sums {
     /// What holds where the sum is read (the guards of the rounds around
     /// it): a round of a point outside its range is left out.
     pub known: Vec<String>,
+    /// For a sum of 0s and 1s that reads one outer position: its first
+    /// round that is 1 (`|first N|` of that position) and what holds of
+    /// it, with `|sum all 1|` where the position goes (`Sums::firsts`).
+    pub firsts: Vec<First>,
+}
+
+/// The first round of a sum's range that is 1, as a function of the outer
+/// position the sum reads (SPEC.md §7.46.8).
+#[derive(Debug, Clone)]
+pub struct First {
+    /// The function's name, quoted.
+    pub name: String,
+    /// The function `P` of the sum.
+    pub prefix: usize,
+    /// When the sum is at least 1, the round is in the range, is 1, and
+    /// the sum before it is 0; `|sum all 1|` is the outer position.
+    pub fact: String,
 }
 
 /// `t` as a name plus a number (`x`, `(+ x 2)`, `(- x 1)`, `3`; the name
@@ -864,6 +881,113 @@ impl Sums {
                 let _ = writeln!(out, "(assert (= |sum at {i}| {t}))");
             }
         }
+    }
+
+    /// `goal` (the formula a proof refutes: it is asserted not to hold)
+    /// with, for every position a rule of it reads "for every position"
+    /// (the position a counterexample names), the first round of each sum
+    /// `read` names that reads one outer position, for that position
+    /// (SPEC.md §7.46.8). It holds for every position (the least round
+    /// that is 1 is such a round), so the goal means what it meant; stated
+    /// there only, it names one round for each, not one for every round it
+    /// names in turn.
+    pub fn firsts(&self, goal: &str, read: &str) -> String {
+        let facts: Vec<&First> = self
+            .firsts
+            .iter()
+            .filter(|f| read.contains(self.prefixes[f.prefix].name.as_str()))
+            .collect();
+        if facts.is_empty() {
+            return goal.to_string();
+        }
+        // `holds`: whether `s` is asserted to hold (else not to hold).
+        fn walk(s: &S, holds: bool, facts: &[&First]) -> S {
+            let S::List(items) = s else { return s.clone() };
+            let head = match items.first() {
+                Some(S::Atom(h)) => h.as_str(),
+                _ => return s.clone(),
+            };
+            let at = |i: usize, holds: bool| walk(&items[i], holds, facts);
+            let mut out = items.clone();
+            match (head, items.len()) {
+                ("not", 2) => out[1] = at(1, !holds),
+                ("and" | "or", _) => (1..items.len()).for_each(|i| out[i] = at(i, holds)),
+                ("=>", 3) => {
+                    out[1] = at(1, !holds);
+                    out[2] = at(2, holds);
+                }
+                ("ite", 4) => match (&items[2], &items[3]) {
+                    (S::Atom(t), S::Atom(f)) if t == "true" && f == "false" => {
+                        out[1] = at(1, holds)
+                    }
+                    (S::Atom(t), S::Atom(f)) if t == "false" && f == "true" => {
+                        out[1] = at(1, !holds)
+                    }
+                    _ => {}
+                },
+                // A position a counterexample names: `exists` that holds,
+                // `forall` that does not.
+                (q @ ("exists" | "forall"), 3) if (q == "exists") == holds => {
+                    let S::List(binders) = &items[1] else {
+                        return s.clone();
+                    };
+                    let mut stated = Vec::new();
+                    for b in binders {
+                        if let S::List(b) = b
+                            && let [S::Atom(v), S::Atom(sort)] = b.as_slice()
+                            && v.starts_with(EACH)
+                            && sort == "Int"
+                        {
+                            stated.extend(facts.iter().map(|f| f.fact.replace("|sum all 1|", v)));
+                        }
+                    }
+                    let body = at(2, holds);
+                    out[2] = match stated.is_empty() {
+                        true => body,
+                        false => {
+                            let facts =
+                                parse(&format!("(and {})", stated.join(" "))).expect("facts parse");
+                            let op = if q == "exists" { "and" } else { "=>" };
+                            S::List(vec![S::Atom(op.to_string()), facts, body])
+                        }
+                    };
+                }
+                (q @ ("exists" | "forall"), 3) => {
+                    let _ = q;
+                    out[2] = at(2, holds);
+                }
+                _ => {}
+            }
+            S::List(out)
+        }
+        match parse(goal) {
+            Some(g) => print(&walk(&g, false, &facts)),
+            None => goal.to_string(),
+        }
+    }
+
+    /// `script` (as `Unit::script` writes it: the goal, asserted not to
+    /// hold, last) with the first rounds of `firsts` in its goal, and
+    /// their functions declared. `None` when it gets none.
+    pub fn with_firsts(&self, script: &str) -> Option<String> {
+        let body = script.trim_end();
+        let start = body.rfind("\n(assert (not ").map(|i| i + 1).unwrap_or(0);
+        let last = &body[start..];
+        let goal = last.strip_prefix("(assert (not ")?.strip_suffix("))")?;
+        let read = &body[..start];
+        let more = self.firsts(goal, read);
+        if more == goal {
+            return None;
+        }
+        let mut out = String::new();
+        for first in &self.firsts {
+            if more.contains(first.name.as_str()) {
+                out.push_str(&format!("(declare-fun {} (Int) Int)\n", first.name));
+            }
+        }
+        out.push_str(read);
+        out.push_str(&format!("(assert (not {more}))\n"));
+        Some(out)
     }
 
     /// `script` (which has these sums in it, as `script` writes them)
@@ -1166,7 +1290,41 @@ impl Sums {
                     self.facts.push(fact);
                 }
             }
-            if outer(&format!("{} {lo} {hi}", args.join(" "))).is_empty() {
+            // The first round that is 1, for one outer position: stated
+            // only where a rule reads that position (`Sums::firsts`), so it
+            // is not stated again for the round it names.
+            let free = outer(&format!("{} {lo} {hi}", args.join(" ")));
+            if let [v] = free.as_slice() {
+                let p = &self.prefixes[k].name;
+                let name = format!("|first {}|", self.firsts.len() + 1);
+                let f = format!("({name} {v})");
+                let at_f = match args.is_empty() {
+                    true => format!("({p} {})", before(&f)),
+                    false => format!("({p} {} {})", args.join(" "), before(&f)),
+                };
+                let fact = format!(
+                    "(=> (<= 1 (- {top} {bottom})) (and (<= {lo} {f}) (<= {f} {hi}) {} (= {at_f} \
+                     {bottom})))",
+                    conds
+                        .iter()
+                        .map(|c| c.replace(w, &f))
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                )
+                .replace(v.as_str(), "|sum all 1|");
+                if !self
+                    .firsts
+                    .iter()
+                    .any(|x| x.fact.replace(&x.name, "") == fact.replace(&name, ""))
+                {
+                    self.firsts.push(First {
+                        name,
+                        prefix: k,
+                        fact,
+                    });
+                }
+            }
+            if free.is_empty() {
                 let conds: Vec<String> = atoms
                     .iter()
                     .map(|a| match a {
@@ -1261,6 +1419,64 @@ fn bound(a: &Atom, round: &str) -> Option<Bound> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn first_rounds_go_only_where_a_counterexample_names_a_position() {
+        let mut sums = Sums::default();
+        sums.prefixes.push(Prefix {
+            name: "|sum 1|".to_string(),
+            sort: Sort::Int,
+            template: String::new(),
+            arity: 1,
+        });
+        sums.firsts.push(First {
+            name: "|first 1|".to_string(),
+            prefix: 0,
+            fact: "(F |sum all 1| (|first 1| |sum all 1|))".to_string(),
+        });
+        let read = "(assert (= (|sum 1| 0 0) 0))";
+        // The goal is asserted not to hold: a rule "for every position"
+        // in it (a `forall`, or an `exists` under one `not`) names one.
+        assert_eq!(
+            sums.firsts("(forall ((|each 3| Int)) (G |each 3|))", read),
+            "(forall ((|each 3| Int)) (=> (and (F |each 3| (|first 1| |each 3|))) (G |each 3|)))"
+        );
+        assert_eq!(
+            sums.firsts("(not (exists ((|each 3| Int)) (G |each 3|)))", read),
+            "(not (exists ((|each 3| Int)) (and (and (F |each 3| (|first 1| |each 3|))) (G \
+             |each 3|))))"
+        );
+        assert_eq!(
+            sums.firsts(
+                "(ite (exists ((|each 3| Int)) (G |each 3|)) false true)",
+                read
+            ),
+            "(ite (exists ((|each 3| Int)) (and (and (F |each 3| (|first 1| |each 3|))) (G \
+             |each 3|))) false true)"
+        );
+        // Where it holds for some position only, or the sum is not read,
+        // or the binder is not a position: nothing.
+        for goal in [
+            "(exists ((|each 3| Int)) (G |each 3|))",
+            "(not (forall ((|each 3| Int)) (G |each 3|)))",
+            "(forall ((x Int)) (G x))",
+            "(ite (forall ((|each 3| Int)) (G |each 3|)) 1 2)",
+        ] {
+            assert_eq!(sums.firsts(goal, read), goal);
+        }
+        let goal = "(forall ((|each 3| Int)) (G |each 3|))";
+        assert_eq!(sums.firsts(goal, "(assert true)"), goal);
+        assert!(
+            sums.with_firsts(
+                "(assert true)\n(assert (not (forall ((|each 3| Int)) (G |each 3|))))\n"
+            )
+            .is_none()
+        );
+        let script = format!("{read}\n(assert (not {goal}))\n");
+        let more = sums.with_firsts(&script).expect("firsts");
+        assert!(more.starts_with("(declare-fun |first 1| (Int) Int)\n"));
+        assert!(more.ends_with("(assert (not (forall ((|each 3| Int)) (=> (and (F |each 3| (|first 1| |each 3|))) (G |each 3|)))))\n"));
+    }
 
     #[test]
     fn a_range_end_is_below_only_where_the_guards_say_so() {

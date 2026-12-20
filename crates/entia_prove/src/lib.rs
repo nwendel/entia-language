@@ -3926,8 +3926,13 @@ pub(crate) const TIMEOUT_MS: u32 = 20_000;
 
 /// The limits of one check: `BUDGET` and the backstop `TIMEOUT_MS`.
 pub(crate) fn limits() -> z3::Params {
+    limits_of(BUDGET)
+}
+
+/// The limits of one check with `budget` steps.
+fn limits_of(budget: u32) -> z3::Params {
     let mut params = z3::Params::new();
-    params.set_u32("rlimit", BUDGET);
+    params.set_u32("rlimit", budget);
     params.set_u32("timeout", TIMEOUT_MS);
     params
 }
@@ -3949,18 +3954,35 @@ fn solve_sums(script: &str, sums: &sums::Sums) -> Answer {
 }
 
 fn solve_sums_alone(script: &str, sums: &sums::Sums) -> Answer {
+    // With the first round of each sum for the positions the goal's rules
+    // read (SPEC.md §7.46.8) only when it is not proved without them: a
+    // proof is not given more to read than it needs. Without them, only
+    // a proof is looked for (examples are looked for with them).
+    let Some(more) = sums.with_firsts(script) else {
+        return solve_sums_once(script, sums, true);
+    };
+    if let answer @ Answer::Proved(..) = solve_sums_once(script, sums, false) {
+        return answer;
+    }
+    match solve_sums_once(&more, sums, true) {
+        Answer::Proved(used, proved) => Answer::Proved(used, Some(proved.unwrap_or(more))),
+        answer => answer,
+    }
+}
+
+fn solve_sums_once(script: &str, sums: &sums::Sums, examples: bool) -> Answer {
     // The rules of `length` and `trim` for all texts first stated for the
     // texts the script names only (SPEC.md §7.23.8): quick, and a model of
     // that is an example. What that leaves open is asked with the rules
     // for all texts.
     if let Some(ground) = grounded(script) {
-        match solve_script(&ground, sums) {
+        match solve_script(&ground, sums, examples) {
             Answer::Unknown => {}
             Answer::Proved(used, _) => return Answer::Proved(used, Some(ground)),
             answer => return answer,
         }
     }
-    solve_script(script, sums)
+    solve_script(script, sums, examples)
 }
 
 /// `length` is at least 0 (SPEC.md §7.23.7).
@@ -4093,10 +4115,15 @@ fn grounded(script: &str) -> Option<String> {
     Some(out)
 }
 
-fn solve_script(script: &str, sums: &sums::Sums) -> Answer {
+fn solve_script(script: &str, sums: &sums::Sums, examples: bool) -> Answer {
     let full = script.to_string();
     let solver = z3::Solver::new();
-    let params = limits();
+    // Looking only for a proof that may also be found with more facts: a
+    // tenth of the budget (that check comes after).
+    let params = match examples {
+        true => limits(),
+        false => limits_of(BUDGET / 10),
+    };
     if solver.set_params(&params).is_err() || solver.load_smtlib2(full.clone()).is_err() {
         return Answer::Unknown;
     }
@@ -4112,6 +4139,7 @@ fn solve_script(script: &str, sums: &sums::Sums) -> Answer {
                 None => Answer::Unknown,
             };
         }
+        z3::SatResult::Sat if !examples => return Answer::Unknown,
         z3::SatResult::Sat => {}
     }
     for limit in sums::SMALL {

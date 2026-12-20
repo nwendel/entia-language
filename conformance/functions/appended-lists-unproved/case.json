@@ -3,10 +3,9 @@
   "spec": [
     "7.46.7"
   ],
-  "description": "Wrong or not yet proved versions of `appended-lists-proved`: a loop that keeps only the positive items may keep fewer than it is given (`E0310`, with an example); that every item's key is among the keys `countBy` gives is true but not proved yet (`E0311`: it needs the first item with each key).",
+  "description": "A loop that keeps only the positive items may keep fewer than it is given (`E0310`, with an example).",
   "verdict": "rejected",
   "diagnostics": [
-    { "code": "E0311", "file": "covered.function.List.entia", "line": 5, "column": 9 },
     { "code": "E0310", "file": "positives.function.List.entia", "line": 4, "column": 9 }
   ]
 }
