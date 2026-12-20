@@ -1263,6 +1263,41 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_range_end_is_below_only_where_the_guards_say_so() {
+        // The same name: the numbers decide, off by one included.
+        assert!(below("(- |x| 1)", "|x|", &[]));
+        assert!(below("|x|", "(+ |x| 1)", &[]));
+        assert!(!below("|x|", "|x|", &[]));
+        assert!(!below("(+ |x| 1)", "|x|", &[]));
+        assert!(below("3", "4", &[]));
+        assert!(!below("4", "4", &[]));
+        // Other names: only through a guard `x <= n + c`.
+        let guard = ["(<= |x| (+ |n| 1))".to_string()];
+        assert!(below("(- |x| 1)", "(+ |n| 1)", &guard));
+        assert!(!below("|x|", "(+ |n| 1)", &guard));
+        assert!(below("|x|", "(+ |n| 2)", &guard));
+        let tight = ["(<= |x| |n|)".to_string()];
+        assert!(below("|x|", "(+ |n| 1)", &tight));
+        assert!(!below("|x|", "|n|", &tight));
+        // Inside `and`; a guard on other names, a negated or an `or`
+        // guard tells nothing.
+        let both = ["(and (<= 1 |x|) (<= |x| |n|))".to_string()];
+        assert!(below("|x|", "(+ |n| 1)", &both));
+        assert!(!below("|x|", "(+ |m| 1)", &both));
+        assert!(!below(
+            "|x|",
+            "(+ |n| 1)",
+            &["(not (<= |x| |n|))".to_string()]
+        ));
+        assert!(!below(
+            "|x|",
+            "(+ |n| 1)",
+            &["(or (<= |x| |n|) false)".to_string()]
+        ));
+        assert!(!below("|x|", "|y|", &[]));
+    }
+
+    #[test]
     fn rounds_that_add_are_read() {
         assert_eq!(delta("(+ |acc| (f p))", "|acc|").as_deref(), Some("(f p)"));
         assert_eq!(

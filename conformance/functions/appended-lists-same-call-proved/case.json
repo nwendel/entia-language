@@ -1,0 +1,11 @@
+{
+  "milestone": "Y2c",
+  "spec": [
+    "7.46.7",
+    "7.43.5"
+  ],
+  "description": "What `same-call-unproved`'s `otherSide` asked before Y2c, now proved: `left` holds the items of `kept(right)`, all positive, and the loop of `kept` is read exactly (SPEC.md §7.46.7), so `kept(left)` keeps every item of `left` and has a first item when `left` has one.",
+  "verdict": "accepted",
+  "certify": true,
+  "diagnostics": []
+}

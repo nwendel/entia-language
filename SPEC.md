@@ -5088,7 +5088,9 @@ that is the first with its key (no item before it has that key), that
 key with the count of the items that have it. So `keysOnce` above is
 proved through an action that appends a key the list does not contain
 (case `standard/count-by-unknown-list`). Not yet: that every item's key
-is among the keys it gives (`E0311`, §7.46.7).
+is among the keys it gives (`E0311`, §7.46.7). Written so, `countBy` reads its list
+about n²/2 times for n items at run time, however many keys there are
+(before Y2c n times the number of keys).
 
 7.41.6 **Pairing two lists (L6).** Niklas, 2026-12-15: the rules that
 check a questionnaire's texts against its definition (every question

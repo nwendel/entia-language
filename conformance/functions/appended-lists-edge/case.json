@@ -1,0 +1,12 @@
+{
+  "milestone": "Y2c",
+  "spec": [
+    "7.46.7",
+    "7.46.6"
+  ],
+  "description": "A count over the rounds 1 to `x` of a list with a 5 appended last: the appended item is left out of the count only where the guards put `x` before it. `edgeOk` (`x <= count(items)`) is proved to count nothing; `edge` (`x <= count(items) + 1`) is broken when `x` reaches the 5 (`E0310`, with an example).",
+  "verdict": "rejected",
+  "diagnostics": [
+    { "code": "E0310", "file": "edge.function.List.Int.entia", "line": 8, "column": 9 }
+  ]
+}
