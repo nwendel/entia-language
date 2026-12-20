@@ -1,0 +1,15 @@
+function main(): Bool {
+    let qs := [
+        Question {
+            key := "drinks"
+            askedWhen := yes
+        },
+    ]
+    return same(qs, Answer {
+        question := "a"
+        option := "yes"
+    }, Answer {
+        question := "a"
+        option := "no"
+    })
+}

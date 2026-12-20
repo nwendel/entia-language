@@ -1,0 +1,15 @@
+function pa(qs: List<Question>, s: Answer): List<Question> {
+    var asked: List<Question> := []
+    var seen: List<Answer> := [s]
+    for each position in 1 to count(qs) {
+        let q := qs |> at(position)
+        if q.askedWhen(seen) {
+            asked := asked |> append(q)
+        }
+        seen := seen |> append(Answer {
+            question := q.key
+            option := "x"
+        })
+    }
+    return asked
+}

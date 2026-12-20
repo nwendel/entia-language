@@ -3241,8 +3241,13 @@ impl<'p> Unit<'p> {
                 conclusion: same_counts,
                 want: want.clone(),
             });
-            // The same items too.
-            if me.element != them.element || !(me.with_prefix && them.with_prefix) {
+            // The same items too, for lists that start empty: what the
+            // rounds append is compared, not the items the lists start
+            // with.
+            if me.element != them.element
+                || !(me.with_prefix && them.with_prefix)
+                || me.count != "0"
+            {
                 continue;
             }
             let mark = self.mark();

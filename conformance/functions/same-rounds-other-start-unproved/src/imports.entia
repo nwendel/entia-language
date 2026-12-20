@@ -1,0 +1,13 @@
+import standard {
+    value Bool
+    value String
+    operator "="(Item, Item)
+}
+
+import standard.collections {
+    type List
+    function append(List, Item)
+    function at(List, Int)
+    function count(List)
+    function any(List, function)
+}

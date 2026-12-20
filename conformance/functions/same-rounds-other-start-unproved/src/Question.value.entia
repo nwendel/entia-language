@@ -1,0 +1,4 @@
+value Question {
+    key: String
+    askedWhen: function(List<Answer>): Bool
+}

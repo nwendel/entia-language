@@ -505,9 +505,9 @@ theorem first_rounds {β : Type} (f : β → Int → Int) (P : β → Int → In
 
 Two rounds that count give a count of at least 2 (`steps_two_points`).
 A loop whose test reads its own list as it was before the round has, for
-each round, the number of items `before` it: 0 at the first round, one
-more after each round that appends (`picked_before`); the place of the
-item a round appends is that number plus 1. Two loops over the same rounds
+each round, the number of items `before` it: the `c` items the list
+starts with at the first round, one more after each round that appends
+(`picked_before`); the item a round appends is the next one. Two loops over the same rounds
 that append in the same rounds append the same number of items, and their
 `rank`s agree (`picked_same_rounds`), since a round's place fixes it. -/
 
@@ -531,14 +531,15 @@ theorem steps_two_points (f : Int → Int) (P : Int → Int) (hP : ∀ t, P t - 
     omega
 
 /-- The number of items before each round: what the prover states of
-`before` (0 at the first round, one more after each round that appends,
-the count after the last round). -/
+`before` (the `c` items the list starts with at the first round, one
+more after each round that appends, `c` and the count after the last
+round). -/
 theorem picked_before (f : Int → Int) (P : Int → Int) (hP : ∀ t, P t - P (t - 1) = f t)
-    (lo hi : Int) :
-    ∃ before : Int → Int, before lo = 0 ∧
+    (c lo hi : Int) :
+    ∃ before : Int → Int, before lo = c ∧
       (∀ p, lo ≤ p → p ≤ hi → before (p + 1) = before p + f p) ∧
-      before (hi + 1) = P hi - P (lo - 1) := by
-  refine ⟨fun p => P (p - 1) - P (lo - 1), by simp, ?_, by simp⟩
+      before (hi + 1) = c + (P hi - P (lo - 1)) := by
+  refine ⟨fun p => c + (P (p - 1) - P (lo - 1)), by simp, ?_, by simp⟩
   intro p _ _
   have := hP p
   simp only [Int.add_sub_cancel]

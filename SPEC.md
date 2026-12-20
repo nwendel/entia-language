@@ -6390,8 +6390,9 @@ What the proofs read (mechanics):
 - **The list before the round.** A loop with no invariants whose test
   reads the list it appends to (§7.46.7 read only tests that do not) is
   read the same way, with one more function: `before(p)`, the number of
-  items appended before round `p` (0 at the first round, one more after
-  each round that appends, the count after the last round). The item a
+  items in the list before round `p` (the items it starts with at the
+  first round, one more after each round that appends, the count after
+  the last round). The item a
   round appends is at `before(p) + 1`, and the list the test reads in
   round `p` is the first `before(p)` items. A list appended in every
   round as the "earlier answers" are has its first items kept the same
@@ -6405,8 +6406,11 @@ What the proofs read (mechanics):
   `askedWhen` of the answers so far, and of the answers to the earlier
   questions, which the proofs show are the same list), a lemma is proved
   first: they append in the same rounds, the same number of items, and
-  their `rank`s (§7.46.7) agree. Only then is it used, as a fact, by the
-  rule. Each part of the lemma is proved on its own, with only the facts
+  their `rank`s (§7.46.7) agree. For two lists that start empty and
+  append the same item in each round, a second lemma says they hold the
+  same items before every round (lists that start with items are not
+  compared: their first items may differ). Only then is it used, as a
+  fact, by the rule. Each part of the lemma is proved on its own, with only the facts
   about the two loops; lemmas that need others are proved after those.
 - **Two rounds that count.** A count of 0s and 1s with two different
   rounds that count is at least 2. Stated for the positions the goal
