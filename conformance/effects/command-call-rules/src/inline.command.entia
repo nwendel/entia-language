@@ -1,0 +1,7 @@
+command inline() {
+    uses {
+        Console
+    }
+
+    Console.write(ask("Name?"))
+}

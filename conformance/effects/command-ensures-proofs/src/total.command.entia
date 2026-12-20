@@ -1,0 +1,10 @@
+command total() {
+    uses {
+        Console
+    }
+
+    let first := askNumber("First?")
+    let a := toInt(first)
+    let second := askAny("Second?")
+    let b := toInt(second)
+}

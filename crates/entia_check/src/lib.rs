@@ -77,6 +77,10 @@ fn checker_with<'a>(library: &'static standard::Library) -> Checker<'a> {
         choices: Choices::new(),
         effects: None,
         effect_commands: Vec::new(),
+        commands: HashMap::new(),
+        command_calls: Vec::new(),
+        unreadable_params: Vec::new(),
+        calling: None,
         action_data: Vec::new(),
         aggregate_rules: Vec::new(),
         loop_slots: HashSet::new(),
@@ -472,6 +476,18 @@ struct Checker<'a> {
     effects: Option<functions::EffectScope>,
     /// The commands with effects in their typed form (SPEC.md §7.26).
     effect_commands: Vec<run::Function>,
+    /// What a call of each command with effects needs and gives, by name
+    /// (SPEC.md §7.52).
+    commands: HashMap<String, functions::CommandSig>,
+    /// The calls of commands met so far: caller, callee, file and place
+    /// (SPEC.md §7.52.4).
+    command_calls: Vec<(String, String, String, Span)>,
+    /// Parameters of commands that cannot be read from outside, each with
+    /// its diagnostic: reported unless another command calls the command
+    /// (SPEC.md §7.52.1).
+    unreadable_params: Vec<(String, entia_diagnostics::Diagnostic)>,
+    /// The command whose body is being checked, and its file.
+    calling: Option<(String, String)>,
     /// The data of change actions (SPEC.md §7.12.11).
     action_data: Vec<run::ActionData>,
     /// The let slots of `for each` loops over a list in the command being

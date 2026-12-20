@@ -347,6 +347,20 @@ fn run_run(
                 "`--trace` is not supported for `{command}`, a command with effects"
             ));
         }
+        // A command that takes a value nothing outside can type runs only
+        // when another command calls it (SPEC.md §7.52.1).
+        if let Some((param, _)) = effects
+            .params
+            .iter()
+            .zip(&effects.refined.params)
+            .find(|(_, ty)| !entia_check::run::readable(ty))
+        {
+            return Err(format!(
+                "`{command}` takes `{}`, which no argument from outside can give; it runs \
+                 when another command calls it",
+                param.name
+            ));
+        }
         if arguments.len() != effects.params.len() {
             let names: Vec<&str> = effects.params.iter().map(|p| p.name.as_str()).collect();
             return Err(format!(
@@ -362,7 +376,7 @@ fn run_run(
         }
         if let Some(external) = executor {
             // Stores are not in the run form yet (SPEC.md §7.28.8).
-            if !entia_check::run::carried(effects) {
+            if !entia_check::run::carried(effects, &program.effect_commands) {
                 return Err(format!(
                     "`{command}` uses aggregates or stores, which the run form does not carry \
                      yet; an external executor cannot run it"

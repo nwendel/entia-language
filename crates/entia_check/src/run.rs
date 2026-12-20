@@ -998,6 +998,12 @@ impl Program {
     }
 }
 
+/// Whether an argument from outside can be read as a value of this type
+/// (SPEC.md §7.26.4, §7.52.1).
+pub fn readable(ty: &Ty) -> bool {
+    matches!(ty.plain(), Ty::Int | Ty::String | Ty::Bool) || matches!(ty, Ty::Identity { .. })
+}
+
 /// The name of a type a parameter of a command with effects may have
 /// (SPEC.md §7.26.4).
 pub fn readable_type_name(ty: &Ty) -> String {
@@ -1013,8 +1019,8 @@ pub fn readable_type_name(ty: &Ty) -> String {
 
 /// Whether the run form carries what a command with effects does: not yet
 /// when it has a statement of SPEC.md §7.28 (§7.28.8).
-pub fn carried(command: &Function) -> bool {
-    fn plain(body: &[FnStmt]) -> bool {
+pub fn carried(command: &Function, commands: &[Function]) -> bool {
+    fn plain(body: &[FnStmt], commands: &[Function], seen: &mut Vec<String>) -> bool {
         body.iter().all(|statement| match statement {
             FnStmt::Create { .. }
             | FnStmt::Act { .. }
@@ -1023,12 +1029,23 @@ pub fn carried(command: &Function) -> bool {
             | FnStmt::ForList { .. } => false,
             FnStmt::If {
                 then, otherwise, ..
-            } => plain(then) && plain(otherwise),
-            FnStmt::For { body, .. } | FnStmt::Repeat { body } => plain(body),
+            } => plain(then, commands, seen) && plain(otherwise, commands, seen),
+            FnStmt::For { body, .. } | FnStmt::Repeat { body } => plain(body, commands, seen),
+            // A called command is carried when its own body is (SPEC.md §7.52).
+            FnStmt::Command { command, .. } => {
+                if seen.contains(command) {
+                    return true;
+                }
+                seen.push(command.clone());
+                commands
+                    .iter()
+                    .find(|c| &c.name == command)
+                    .is_some_and(|c| plain(&c.body, commands, seen))
+            }
             _ => true,
         })
     }
-    plain(&command.body)
+    plain(&command.body, commands, &mut vec![command.name.clone()])
 }
 
 /// The base of a parameter of a command with effects (SPEC.md §7.26.4).
@@ -1055,7 +1072,10 @@ pub struct BoundaryParam {
     pub name: String,
     /// The name of its type, as a broken invariant names it.
     pub type_name: String,
-    pub base: Base,
+    /// `None` for a parameter that is not read from outside: the command
+    /// runs only when another command calls it (SPEC.md §7.52.1).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub base: Option<Base>,
     /// The rules of its type, base-most refinement first.
     pub rules: Vec<Rule>,
 }
@@ -1170,6 +1190,15 @@ pub enum FnStmt {
     /// `return` without a value: the command with effects ends (SPEC.md
     /// §7.26.4).
     Stop,
+    /// A call of the command `command` from a command (SPEC.md §7.52): its
+    /// arguments are computed, its body runs, and the value it gives, if
+    /// any, goes in slot `slot`. A failure in it fails the caller.
+    Command {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        slot: Option<usize>,
+        command: String,
+        args: Vec<Expr>,
+    },
     /// `repeat { body }` in a command with effects (SPEC.md §7.51): runs
     /// `body` again and again until it returns.
     Repeat {
@@ -1764,7 +1793,7 @@ fn effect_runs(files: &[File<'_>], program: &Program) -> Vec<EffectCommand> {
     program
         .effect_commands
         .iter()
-        .filter(|command| carried(command))
+        .filter(|command| carried(command, &program.effect_commands))
         .map(|command| EffectCommand {
             name: command.name.clone(),
             params: command
@@ -1773,12 +1802,15 @@ fn effect_runs(files: &[File<'_>], program: &Program) -> Vec<EffectCommand> {
                 .zip(&command.refined.params)
                 .map(|(param, ty)| BoundaryParam {
                     name: param.name.clone(),
-                    type_name: readable_type_name(ty),
+                    type_name: match ty.plain() {
+                        Ty::Int | Ty::String | Ty::Bool => readable_type_name(ty),
+                        _ => crate::functions::ty_text(ty),
+                    },
                     base: match ty.plain() {
-                        Ty::Int => Base::Int,
-                        Ty::String => Base::String,
-                        Ty::Bool => Base::Bool,
-                        other => unreachable!("a readable type, not {other:?}"),
+                        Ty::Int => Some(Base::Int),
+                        Ty::String => Some(Base::String),
+                        Ty::Bool => Some(Base::Bool),
+                        _ => None,
                     },
                     rules: program
                         .rule_chain(ty)

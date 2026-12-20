@@ -1,0 +1,19 @@
+import standard {
+    value Int
+    value String
+    value Bool
+    operator "<"(Int, Int)
+    operator ">"(Int, Int)
+    operator "+"(Int, Int)
+    operator "not"(Bool)
+    operator "or"(Bool, Bool)
+}
+
+import standard.console {
+    effect Console
+}
+
+import standard.text {
+    function isInt(String)
+    function toInt(String)
+}

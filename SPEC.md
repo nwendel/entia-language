@@ -3380,7 +3380,8 @@ play(seed: Int)`); a command without a `uses` block still may not
 (§7.16.1). Each parameter's type is `Int`, `String`, `Bool`, a
 refinement of one of them (§7.23), the identity of an entity (§7.14.9) or
 of an aggregate (§7.28.2); another type is reserved (`E0900`,
-construct `command parameter of type T`, at the type). Their values come
+construct `command parameter of type T`, at the type), unless another
+command calls the command (§7.52.1). Their values come
 from outside the program (§7.26.6) and are checked there.
 
 **Answers.** The result of `Console.ask` is a `String` (§7.27.1, U2; in U1
@@ -6945,10 +6946,124 @@ names). `repeat` in a function's block is never evaluated (`evalBlock`
 answers `stuck`, and the typing of §7.17 has no rule for it).
 
 7.51.5 **Not yet.** Leaving a `repeat` and carrying on in the same command
-(`break`, possibly with a value; parked by Niklas, 2026-12-20); commands
-used from other commands, which give a value and promise it with `ensures`
-(next, M2); a proof in Lean that every round of an accepted `repeat` reads
-a line.
+(`break`, possibly with a value; parked by Niklas, 2026-12-20); a proof
+in Lean that every round of an accepted `repeat` reads a line. Commands
+used from other commands, which give a value and promise it with
+`ensures`, are §7.52 (M2).
+
+7.52 **Commands used from other commands (decided 2026-12-20, M2).**
+Asking until an answer is valid is written once and used by many commands.
+Decided by Niklas, 2026-12-20, in the thread "Ask until valid in commands":
+a reusable asking step is a command that gives a value and promises what
+holds of it, called from another command (`command askOption(question:
+Question): String { uses { Console } ensures { ... } repeat { ... } }`,
+called as `let text := askOption(question)`). The details below are
+Claude's choices.
+
+```entia
+command askOption(question: Question): String {
+    uses {
+        Console
+    }
+    ensures {
+        valid: isOptionNumber(result, question)
+    }
+
+    repeat {
+        let text := Console.ask(question.text)
+        if isOptionNumber(text, question) {
+            return text
+        }
+        let options := question.options
+        Console.write("Please type a number from 1 to {options}.")
+    }
+}
+
+command survey() {
+    uses {
+        Console
+    }
+
+    greet("Ann")
+    let often := Question { text := "How often (1-5)?", options := 5 }
+    let first := askOption(often)
+    let number := toInt(first)
+    Console.write("You picked {number}.")
+}
+```
+
+7.52.1 **Parameters of a called command.** A command with effects that
+another command calls may take a parameter of any type whose values can be
+handed over: any type but an aggregate, an entity, a function, or a list or
+`Option` of one of them (those are `E0900`, at the type). A parameter of a
+type that an argument from outside cannot be read as (§7.26.4) is allowed
+only when some command of the program calls the command; when none does it
+is `E0900` as §7.26.4 says. Such a command is not run from outside: the
+compiled module does not export it, and `entia run` of it is a usage error
+(exit 2, "`askOption` takes `question`, which no argument from outside can
+give; it runs when another command calls it"). A command whose parameters
+can all be read runs from outside as before, and may be called too.
+
+7.52.2 **Giving a value.** `command name(params): Type { ... }` gives a
+value of `Type` (a type of §7.52.1): its body ends with `return value` (the
+last statement, or a `repeat` or an `if` whose every path ends so; otherwise
+`E0100`, "expected `return expression` at the end of a command that gives a
+value"), and every `return` in it has a value of the type (`E0226`). A
+command without `: Type` gives nothing and its `return` has no value, as in
+§7.26.4. An `ensures` block may follow the `uses` block, written as a
+function's (§7.43) with `result` the value given: each promise is an
+obligation at every `return` (`E0311`, "cannot prove that the promise ... of
+`askOption` holds of what the command returns"), proved as §7.19.3 and
+§7.51.3 say. A command has no `requires`.
+
+7.52.3 **Calling a command.** A command with effects calls another one
+in two places only: as a statement of its own (`greet("Ann")`), and as the
+whole value of a `let`, a `var` or an assignment (`let first :=
+askOption(often)`). Its arguments are checked as a function's (count
+`E0230`, types `E0226`). Giving a `let` the call of a command that gives no
+value is `E0226` ("the command `greet` gives no value; call it as a
+statement of its own"). Anywhere else in an expression it is `E0247` ("`ask`
+is a command, not a function: call it as a statement of its own, or as the
+whole value of a `let`, a `var` or an assignment"); in a function or an
+operator it is `E0277` ("functions are pure: call it from a command"). A
+command without a `uses` block calls no command.
+
+7.52.4 **Effects and circles.** The effects of a called command are its
+`uses` block: the caller's `uses` block names each of them (`E0276`, at the
+call), and a `uses` entry used only through a called command counts as
+used (§7.26.3). A command that calls itself, directly or through others, is
+`E0248`, at the call that closes the circle, for each command on it.
+
+7.52.5 **Proofs.** After a call, the value given is some valid value of
+its type about which the caller knows the callee's `ensures`, with the
+arguments in place of the parameters, and nothing else. The callee's body
+is proved once, for any valid arguments; its parameters are known valid
+for their types (§7.23.5), as a function's are.
+
+7.52.6 **Running, the run form and Lean.** A call runs the callee's body
+with the argument values, then the caller goes on, with the value given in
+the slot of its `let`, `var` or assignment. A failure in the callee fails
+the caller, as a failure of an operation does (§7.26.6); the callee's
+deferred calls (§7.32.3) wait with the caller's for the end of the whole
+run, and run only when it ended well. In the compiled module a called
+command is a function of the module; it is exported (§12.5) only when all
+its parameters can be read from outside. The run form (§11.3) has the
+statement `{ "command": { "slot": k, "command": "askOption", "args": [ ...
+] } }` (no `slot` for a call as a statement), and a parameter that cannot be
+read from outside has no `base`. The Lean executor runs it as
+`Entia.Effects.cmdBlock` says (`Block.command`, `cmdAt`; `return` with a
+value ends a command that gives one): the depth of nested calls is bounded
+by the number of commands, which no run reaches since circles are `E0248`.
+Proved there, without `sorry`: effect soundness with calls (`cmdAt_effects`:
+a called command adds only events of effects its `uses` block names, hence
+of the caller's; `run_effects`, for every program whose commands meet
+`E0276` as §7.52.4 says, `WellUsed`).
+
+7.52.7 **Not yet.** A command calling itself; calling commands from a
+command without a `uses` block (one that creates aggregates or calls
+actions, §7.16); `requires` on a command; a Lean proof of the `ensures`
+promises (they are proved by the checker's prover, §7.19.3, as a
+function's).
 
 ## 8. Formatting
 
@@ -7315,8 +7430,8 @@ usage or I/O errors.
 | E0244 | used-after-delete | 7.16.2 | W1 |
 | E0245 | invalid-literal | 7.16.3 | W1 |
 | E0246 | duplicate-key | 7.16.3 | W1 |
-| E0247 | unknown-function | 7.17.4 | X1 |
-| E0248 | recursive-function | 7.17.4 | X1 |
+| E0247 | unknown-function | 7.17.4, 7.52.3 | X1 |
+| E0248 | recursive-function | 7.17.4, 7.52.4 | X1 |
 | E0249 | type-not-known | 7.17.5 | X1 |
 | E0250 | misplaced-shape | 7.18.2 | X2 |
 | E0251 | requires-without-parameters | 7.19.2 | X3 |
@@ -7343,8 +7458,8 @@ usage or I/O errors.
 | E0273 | duplicate-setting | 13.1 | B1 |
 | E0274 | start-not-a-command | 13.2 | B1 |
 | E0275 | effect-not-supported | 13.4 | B1 |
-| E0276 | effect-not-in-uses | 7.26.4 | U1 |
-| E0277 | effect-in-function | 7.26.4 | U1 |
+| E0276 | effect-not-in-uses | 7.26.4, 7.52.4 | U1 |
+| E0277 | effect-in-function | 7.26.4, 7.52.3 | U1 |
 | E0278 | answer-not-readable | 7.26.4 | retired in U2 |
 | E0279 | duplicate-effect | 7.26.3 | U1 |
 | E0280 | unused-effect | 7.26.3 | U1 |

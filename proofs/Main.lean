@@ -822,22 +822,28 @@ def base (j : Json) : Except String Effects.Base := do
   | "bool" => pure .bool
   | other => throw s!"not a parameter type of a command: {other}"
 
-def effectCommand (inp : Input) (j : Json) : Except String Effects.ECommand := do
+def effectCommand (inp : Input) (commands : List String) (j : Json) :
+    Except String Effects.ECommand := do
   let params ← (← arr (← field j "params")).mapM fun p => do
     let rules ← (← arr (← field p "rules")).mapM fun r => do
       return (← str (← field r "name"), ← expr inp (← field r "expr"))
     return ({ name := ← str (← field p "name"), typeName := ← str (← field p "typeName"),
-              base := ← base (← field p "base"), rules } : Effects.Param)
+              base := ← (match field p "base" with
+                | .ok b => some <$> base b
+                | .error _ => pure none), rules } : Effects.Param)
   return {
     name := ← str (← field j "name")
     params
     uses := ← (← arr (← field j "uses")).mapM str
-    body := ← block inp (← arr (← field j "body")) }
+    body := ← blockIn { inp.names with commands } noHook (← arr (← field j "body")) }
 
 /-- The commands with effects of the run form; none before U1. -/
 def effectCommands (inp : Input) (j : Json) : Except String (List Effects.ECommand) :=
   match field j "effectCommands" with
-  | .ok cs => do (← arr cs).mapM (effectCommand inp)
+  | .ok cs => do
+    let cs ← arr cs
+    let names ← cs.mapM fun c => do str (← field c "name")
+    cs.mapM (effectCommand inp names)
   | .error _ => pure []
 
 /-! ### The result as JSON, members in the order of SPEC.md §12.4 -/
@@ -1112,15 +1118,19 @@ def ioConsole (lineStart firstLine : IO.Ref Bool) (kept : IO.Ref (List String)) 
 
 /-- Runs a command with effects with the console host. Exit code 0 when it
 ended, 1 when it failed. -/
-def runEffects (inp : Entia.Ref.Run.Input) (fns : List Entia.Run.RFunction) (c : Entia.Effects.ECommand)
+def runEffects (inp : Entia.Ref.Run.Input) (fns : List Entia.Run.RFunction)
+    (cmds : List Entia.Effects.ECommand) (c : Entia.Effects.ECommand)
     (args : List String) : IO UInt32 := do
+  if let some p := c.params.find? (·.base.isNone) then
+    IO.eprintln s!"entia-ref: `{c.name}` takes `{p.name}`, which no argument from outside can give; it runs when another command calls it"
+    return 2
   if args.length != c.params.length then
     IO.eprintln s!"entia-ref: `{c.name}` takes {c.params.length} argument(s), found {args.length}"
     return 2
   let lineStart ← IO.mkRef true
   let firstLine ← IO.mkRef true
   let kept ← IO.mkRef ([] : List String)
-  let outcome ← Entia.Effects.runCommand (ioConsole lineStart firstLine kept) fns c args
+  let outcome ← Entia.Effects.runCommand (ioConsole lineStart firstLine kept) fns cmds c args
   match Entia.Ref.Run.effectFailure inp c outcome with
   | none => return 0
   | some line =>
@@ -1170,7 +1180,7 @@ def runMain (args : List String) (audit : Bool) : IO UInt32 := do
       return (inp, functions, ← Entia.Ref.Run.effectCommands inp j) with
   | .ok (inp, functions, effects) =>
     if let some c := effects.find? (·.name == name) then
-      return ← runEffects inp functions c (arguments.getD [])
+      return ← runEffects inp functions effects c (arguments.getD [])
   | .error _ => pure ()
   if arguments.isSome then
     IO.eprintln s!"entia-ref: `{name}` is not a command with effects; it takes no arguments"

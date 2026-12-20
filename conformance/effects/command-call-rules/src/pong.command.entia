@@ -1,0 +1,7 @@
+command pong() {
+    uses {
+        Console
+    }
+
+    ping()
+}

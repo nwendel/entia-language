@@ -1,0 +1,3 @@
+function twice(text: String): String {
+    return ask(text)
+}

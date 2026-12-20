@@ -1,0 +1,4 @@
+value Question {
+    text: String
+    options: Int
+}

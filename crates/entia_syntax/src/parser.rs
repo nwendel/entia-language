@@ -57,6 +57,7 @@ pub fn parse(file: &str, tokens: &[Token], truncated: bool) -> Parse {
         member_start: 0,
         intrinsic: false,
         in_command: false,
+        command_result: false,
     };
     p.source_file();
     let mut diagnostics = p.out;
@@ -208,6 +209,8 @@ struct Parser<'a> {
     /// The statements being parsed are the body of a command with effects
     /// (SPEC.md §7.26.4).
     in_command: bool,
+    /// The command being parsed gives a value (SPEC.md §7.52.1).
+    command_result: bool,
 }
 
 type Item = fn(&mut Parser<'_>) -> SyntaxKind;
@@ -1563,6 +1566,13 @@ impl Parser<'_> {
         self.bump(); // command
         self.bump(); // name
         self.params();
+        // A command used from other commands may give a value (SPEC.md
+        // §7.52.1).
+        let gives = !self.failed() && self.at(TokenKind::Colon);
+        if gives {
+            self.bump();
+            type_ref(self);
+        }
         if !self.failed() && !self.at(TokenKind::LeftBrace) {
             self.error_unexpected("`{`");
         }
@@ -1587,9 +1597,31 @@ impl Parser<'_> {
                 self.member(uses_block);
                 self.block_broken |= self.member_failed;
             }
+            // What the value it gives is promised to be (SPEC.md §7.52.2).
+            if gives && self.peek_kind() == Some(TokenKind::Keyword(Keyword::Ensures)) {
+                self.member(function_ensures);
+                self.block_broken |= self.member_failed;
+            }
             self.in_command = true;
-            function_block(self);
+            self.command_result = gives;
+            let returned = function_block(self);
             self.in_command = false;
+            self.command_result = false;
+            if gives && !returned && !self.block_broken {
+                let found = self.found();
+                let diagnostic = Diagnostic::new(
+                    Code::UnexpectedToken,
+                    self.file,
+                    self.current_span(),
+                    format!(
+                        "expected `return expression` at the end of a command that gives a \
+                         value, found {found}"
+                    ),
+                )
+                .with_expected("`return`")
+                .with_found(found);
+                self.push(diagnostic);
+            }
             if self.peek_kind() == Some(TokenKind::RightBrace) {
                 self.bump();
             } else {
@@ -2781,9 +2813,11 @@ fn function_block(p: &mut Parser<'_>) -> bool {
     while p.peek_kind().is_some_and(|k| k != TokenKind::RightBrace) {
         let span = p.current_span();
         if p.peek_kind() == Some(TokenKind::Keyword(Keyword::Ensures)) {
-            let message = if p.in_command {
-                "a command has no `ensures` block: only a function gives a result to promise \
-                 something about"
+            let message = if p.in_command && !p.command_result {
+                "a command has no `ensures` block unless it gives a value: `command \
+                 name(...): Type`"
+            } else if p.in_command {
+                "a command has at most one `ensures` block, and it comes right after `uses`"
             } else {
                 "a function has at most one `ensures` block, and it comes before the \
                  statements of the body, after `requires`"
@@ -2967,11 +3001,20 @@ fn function_member(p: &mut Parser<'_>) -> SyntaxKind {
         p.finish_node();
         return SyntaxKind::FunctionDo;
     }
+    // `name(args)` as a statement of its own in a command: a call of a
+    // command that gives no value (SPEC.md §7.52.3).
+    if p.in_command
+        && p.peek_kind() == Some(TokenKind::LowerName)
+        && p.nth_kind(1) == Some(TokenKind::LeftParen)
+    {
+        value_expr(p);
+        return SyntaxKind::FunctionDo;
+    }
     // `return expression` (SPEC.md §7.17.2); in a command with effects
     // `return` alone, which ends the command (SPEC.md §7.26.4).
     if p.at_keyword(Keyword::Return) {
         p.bump();
-        if p.in_command {
+        if p.in_command && !p.command_result {
             let ends = p.peek_kind().is_none_or(|k| k == TokenKind::RightBrace) || p.on_new_line();
             if !ends {
                 p.error_unexpected(

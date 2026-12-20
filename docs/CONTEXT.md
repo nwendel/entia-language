@@ -4306,6 +4306,24 @@ The rule is said by kind words, not names ("Console.ask is too narrow"):
 every round calls an `immediate` operation that gives a value (or ends the
 command), so a `repeat` can only wait for the outside, never spin. `read`
 operations see data that does not change while the command runs, `atomic`
-ones only the command's own changes. SPEC §7.51. Next (same thread):
-commands used from other commands, giving a value promised with `ensures`
-(M2), which is how a command asks and then carries on.
+ones only the command's own changes. SPEC §7.51.
+
+### Commands used from other commands (2026-12-20, M2)
+
+Same thread, Niklas: "can we make 'ask until valid answer' a command which
+is used from the other command?" A command may give a value
+(`command askOption(question: Question): String`), promise what holds of
+it in an `ensures` block after `uses` (proved at each `return`, known to
+the caller), and is called from another command as a statement of its own
+(`greet("Ann")`) or as the whole value of a `let`/`var`/assignment
+(`let text := askOption(question)`). This is how a command asks until
+valid and then carries on. Claude's choices: the caller's `uses` must name
+every effect of the callee (E0276); no calls inside larger expressions
+(E0247 with a pointer to the two places), none from functions (E0277);
+no recursion between commands (E0248); a called command may take values
+of any type but aggregates, entities and functions, and a command with a
+parameter that outside input cannot give is not exported and runs only
+when called (E0900 if nothing calls it); a callee's deferred calls wait
+for the end of the whole run. Lean: `Block.command`, `cmdAt`, effect
+soundness with calls (`cmdAt_effects`, `run_effects` under `WellUsed`).
+SPEC §7.52.

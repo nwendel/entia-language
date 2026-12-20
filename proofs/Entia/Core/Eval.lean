@@ -162,6 +162,11 @@ inductive Block where
   `body` until one ends the command. The checker puts nothing after it, so
   `rest` is `done`. -/
   | repeatS (body rest : Block)
+  /-- A call of another command from a command (SPEC §7.52): `args` are
+  computed, the command at `callee` (its place in the program's commands)
+  runs on them, and the value it gives goes in let slot `k` when there is
+  one. -/
+  | command (k : Option Nat) (callee : Nat) (args : List Expr) (rest : Block)
   deriving Repr, Inhabited
 
 /-- A function (SPEC §7.17). -/
@@ -558,6 +563,8 @@ def evalBlock (call : Nat → List Value → Except Failure Value) (params : Lis
   | _, .stop => .error stuck
   -- `repeat` is not in a function's body (SPEC §7.51).
   | _, .repeatS _ _ => .error stuck
+  -- Commands are not called in a function's body (SPEC §7.52).
+  | _, .command _ _ _ _ => .error stuck
   | lets, .letS k e rest => do
     let v ← eval call params lets e
     evalBlock call params (setSlot lets k v) rest

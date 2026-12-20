@@ -1,0 +1,11 @@
+{
+  "milestone": "M2",
+  "spec": ["7.52.2", "7.52.5"],
+  "description": "A command that gives a value may promise rules of it in `ensures`: they are proved at its `return` (`askNumber` tests the answer in the same round of its `repeat`; `careless` returns any answer, `E0311`), and known to the caller after the call, so `toInt` of `askNumber`'s answer needs no test, while `askAny` promises nothing (`total`, `E0311`).",
+  "verdict": "rejected",
+  "certify": true,
+  "diagnostics": [
+    { "code": "E0311", "file": "careless.command.entia", "line": 6, "column": 9 },
+    { "code": "E0311", "file": "total.command.entia", "line": 9, "column": 14 }
+  ]
+}

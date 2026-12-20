@@ -1,0 +1,7 @@
+command unfinished(): String {
+    uses {
+        Console
+    }
+
+    Console.write("no value")
+}

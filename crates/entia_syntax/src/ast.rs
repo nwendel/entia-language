@@ -624,6 +624,10 @@ pub struct Command {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EffectBody {
     pub params: Vec<Param>,
+    /// The type of the value the command gives (SPEC.md §7.52.1).
+    pub result: Option<TypeRef>,
+    /// The `name: expression` lines of `ensures` (SPEC.md §7.52.2).
+    pub ensures: Vec<(Name, ValueExpr)>,
     /// `None` when the body does not begin with `uses`.
     pub uses: Option<Uses>,
     /// The statements after the `uses` block.
@@ -1870,13 +1874,34 @@ impl Lower<'_> {
             let open = tokens(node)
                 .find(|t| t.kind() == SyntaxKind::LeftBrace)
                 .map(|t| self.index.span(t.text_range()))?;
-            command.has_broken_members = params.is_none()
+            let result = match node.children().find(|n| n.kind() == SyntaxKind::Type) {
+                Some(n) => Some(self.type_ref(&n)?),
+                None => None,
+            };
+            let mut ensures = Vec::new();
+            let mut broken_rule = false;
+            for block in node.children().filter(|n| n.kind() == SyntaxKind::Ensures) {
+                for rule in block.children() {
+                    let name = self.name(&rule, SyntaxKind::LowerName);
+                    let value = rule.children().next().and_then(|n| self.value_expr(&n));
+                    match (rule.kind(), name, value) {
+                        (SyntaxKind::RequiresRule, Some(name), Some(value)) => {
+                            ensures.push((name, value))
+                        }
+                        _ => broken_rule = true,
+                    }
+                }
+            }
+            command.has_broken_members = broken_rule
+                || params.is_none()
                 || body.is_none()
                 || body.as_deref().is_some_and(|b| !Statement::well_formed(b))
                 || uses.as_ref().is_some_and(|u| u.names.is_empty())
                 || node.children().any(|n| n.kind() == SyntaxKind::Error);
             command.effects = Some(EffectBody {
                 params: params.unwrap_or_default(),
+                result,
+                ensures,
                 uses,
                 body: body.unwrap_or_default(),
                 open,

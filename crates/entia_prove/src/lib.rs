@@ -539,6 +539,7 @@ fn assigned(block: &[FnStmt], out: &mut Vec<usize>) {
             }
             FnStmt::Match { arms, .. } => arms.iter().for_each(|arm| assigned(arm, out)),
             FnStmt::Repeat { body } => assigned(body, out),
+            FnStmt::Command { slot, .. } => out.extend(*slot),
             FnStmt::Return(_) | FnStmt::Write(_) | FnStmt::Stop | FnStmt::Defer(_) => {}
         }
     }
@@ -2927,6 +2928,31 @@ impl<'p> Unit<'p> {
                     slot, list, body, ..
                 } => self.each(env, *slot, list, body, facts.as_deref()),
                 FnStmt::Repeat { body } => self.rounds(env, body, facts.as_deref()),
+                // A call of a command (SPEC.md §7.52.5): what it gives is
+                // some valid value of its type that keeps its `ensures`.
+                FnStmt::Command {
+                    slot,
+                    command,
+                    args,
+                } => {
+                    let args: Vec<Sym> = args
+                        .iter()
+                        .map(|a| self.eval(env, a, facts.as_deref()))
+                        .collect();
+                    if let Some(slot) = slot {
+                        let program = self.program;
+                        let callee = program
+                            .effect_commands
+                            .iter()
+                            .find(|c| c.name == *command)
+                            .expect("the checker found the command");
+                        let ty = callee.refined.result.as_ref().unwrap_or(&callee.result);
+                        let value = self.answer(ty);
+                        self.promised(callee, args, &value);
+                        env.lets[*slot] = Some(value);
+                    }
+                    None
+                }
                 FnStmt::If {
                     cond,
                     then,
@@ -3567,14 +3593,21 @@ impl<'p> Unit<'p> {
         for &s in &slots {
             env.lets[s] = Some(self.opaque(&function.refined.lets[s], "in the loop"));
         }
-        let returned = self.block(env, body, path);
+        self.block(env, body, path);
+        // The round that ends the command: read again, with no
+        // obligations, with values of its own. The statement returns when
+        // that round's `return` is reached: what gives it is known only of
+        // what follows the loop (a promise of `ensures`), never of the
+        // round read above.
+        for &s in &slots {
+            env.lets[s] = Some(self.opaque(&function.refined.lets[s], "in the loop"));
+        }
+        let returned = self.block(env, body, None);
         Some(match returned {
-            Some(ret) => Ret {
-                cond: "true".to_string(),
-                value: ret.value,
-            },
+            Some(ret) => ret,
+            // A block that never returns never ends the rounds.
             None => Ret {
-                cond: "true".to_string(),
+                cond: "false".to_string(),
                 value: Sym::Bool("true".to_string()),
             },
         })
@@ -4336,7 +4369,38 @@ fn prove_subject(program: &Program, subject: &Subject<'_>, out: &mut Vec<Diagnos
             );
         }
         Body::Command(k) => {
-            unit.block(&mut env, &program.effect_commands[k].body, Some(&[]));
+            let command = &program.effect_commands[k];
+            let returned = unit.block(&mut env, &command.body, Some(&[]));
+            // What a command that gives a value promises of it (SPEC.md
+            // §7.52.2), as for a function.
+            if let (Some(returned), false) = (returned, command.refined.ensures.is_empty()) {
+                let mut params = env.params.clone();
+                params.push(returned.value);
+                let inner = Env {
+                    params,
+                    lets: Vec::new(),
+                    function: None,
+                };
+                // A `return` inside a `repeat` is reached where its
+                // round's condition held (SPEC.md §7.51.3).
+                let path = match returned.cond.as_str() {
+                    "true" => Vec::new(),
+                    cond => vec![cond.to_string()],
+                };
+                for rule in &command.refined.ensures {
+                    let term = unit.boolean(&inner, &rule.expr, Some(&[]));
+                    unit.obligations.push(Obligation {
+                        site: rule.site,
+                        goal: Goal::Ensures {
+                            function: command.name.clone(),
+                            name: rule.name.clone(),
+                        },
+                        path: path.clone(),
+                        term,
+                        approximate: unit.approximate,
+                    });
+                }
+            }
         }
         Body::Action(function) => {
             unit.block(&mut env, &function.body, Some(&[]));
@@ -4463,11 +4527,20 @@ fn prove_subject(program: &Program, subject: &Subject<'_>, out: &mut Vec<Diagnos
                     Code::CannotProve,
                     subject.path,
                     span,
-                    format!(
-                        "cannot prove that {what} holds of what the function returns; state \
-                         what makes it true in its `requires`, in the `ensures` of a function \
-                         it calls, or in the `invariants` of a loop before the `return`"
-                    ),
+                    match subject.body {
+                        // A command has no `requires` (SPEC.md §7.52.2).
+                        Body::Command(_) => format!(
+                            "cannot prove that {what} holds of what the command returns; test \
+                             it before the `return`, or state what makes it true in the \
+                             `ensures` of a function or command it calls"
+                        ),
+                        _ => format!(
+                            "cannot prove that {what} holds of what the function returns; state \
+                             what makes it true in its `requires`, in the `ensures` of a \
+                             function it calls, or in the `invariants` of a loop before the \
+                             `return`"
+                        ),
+                    },
                 )
                 .with_rule(rule, Vec::new()),
             ),
