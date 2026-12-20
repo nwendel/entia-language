@@ -80,6 +80,13 @@ jobs:
         run: scripts/check.sh lean
       - name: Build Rust workspace
         run: cargo build --workspace
+      # The same for this job's `--certify` runs (the audited conformance
+      # suite's `"certify": true` cases): kept under a key of its own.
+      - uses: actions/cache@v6
+        with:
+          path: ~/.cache/entia
+          key: entia-reference-${{ github.run_id }}
+          restore-keys: entia-reference-
       - name: Tests, differential against Lean, audited conformance
         run: scripts/check.sh reference
       - name: Disk use
@@ -109,17 +116,19 @@ jobs:
         run: cd proofs && lean --version
       - name: Build Rust workspace
         run: cargo build --workspace
-      - name: Conformance suite (Rust implementation)
-        run: scripts/check.sh conformance
       # What `--certify` keeps between runs (SPEC.md §7.48.5): the Lean
       # reference compiled, and which tactic proved each obligation. It only
       # saves time; every proof is still checked by Lean. A new key each run
-      # (saved at the end), restored from the latest one.
+      # (saved at the end), restored from the latest one. Restored before
+      # the conformance suite, whose `"certify": true` cases re-check in
+      # Lean too.
       - uses: actions/cache@v6
         with:
           path: ~/.cache/entia
           key: entia-certify-${{ github.run_id }}
           restore-keys: entia-certify-
+      - name: Conformance suite (Rust implementation)
+        run: scripts/check.sh conformance
       - name: Every proof re-checked by Lean (--certify)
         run: scripts/check.sh certify
       - name: Disk use

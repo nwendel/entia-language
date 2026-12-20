@@ -1,0 +1,5 @@
+value Question {
+    key: Int
+    asked: Bool
+    options: List<Int>
+}

@@ -1,0 +1,13 @@
+/// For each answer, the option of its question it picked: the questions
+/// are asked again by the same call as in the rules of `Answers`.
+function pickedOptions(answers: Answers): List<Int> {
+    let asked := askedQuestions(answers.questions)
+    var picked: List<Int> := []
+    for each position in 0 to count(answers.answers) - 1 {
+        let answer := answers.answers |> at(position)
+        let question := asked |> at(position)
+        let option := question.options |> first(lambda option => option = answer.option)
+        picked := picked |> append(option)
+    }
+    return picked
+}

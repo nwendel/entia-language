@@ -1722,22 +1722,41 @@ fn recheck_remembering(
 ) -> Result<Vec<Outcome>, String> {
     let mut outcome = vec![Outcome::NotProved; scripts.len()];
     let mut proved_by: Vec<Option<&str>> = vec![None; scripts.len()];
-    let known: Vec<(usize, &str)> = (0..scripts.len())
-        .filter_map(|i| {
-            let tactic = remembered.and_then(|r| r.tactic(scripts[i]));
-            Some((i, tactic.or_else(|| suggested(scripts[i]))?))
+    // The tries to start with: the remembered one, else those suggested
+    // for the script's kind, one pass each.
+    let first: Vec<Vec<&str>> = (0..scripts.len())
+        .map(|i| match remembered.and_then(|r| r.tactic(scripts[i])) {
+            Some(tactic) => vec![tactic],
+            None => suggested(scripts[i]),
         })
         .collect();
-    // Only a proof counts from the remembered tries: anything else (not
-    // proved, cannot be stated with that tactic, Lean that stops) leaves
-    // the script to every try in order, as without the folder.
-    if !known.is_empty()
-        && let Ok(ran) = run(lean, scripts, &known)
-    {
+    // What a try of `TRIES` already gave a script before the tries in
+    // order (only "not proved"): Lean, with the same theorem and the same
+    // budget, gives it again, so that try is not run a second time.
+    let mut failed: Vec<Vec<&str>> = vec![Vec::new(); scripts.len()];
+    for pass in 0.. {
+        let known: Vec<(usize, &str)> = (0..scripts.len())
+            .filter(|&i| outcome[i] == Outcome::NotProved)
+            .filter_map(|i| Some((i, *first[i].get(pass)?)))
+            .collect();
+        if known.is_empty() {
+            break;
+        }
+        // Only a proof counts from these tries: anything else (not
+        // proved, cannot be stated with that tactic, Lean that stops)
+        // leaves the script to every try in order, as without them.
+        let Ok(ran) = run(lean, scripts, &known) else {
+            continue;
+        };
         for (i, o) in ran {
-            if o == Outcome::Rechecked {
-                proved_by[i] = known.iter().find(|(k, _)| *k == i).map(|(_, t)| *t);
-                outcome[i] = o;
+            let tactic = known.iter().find(|(k, _)| *k == i).map(|(_, t)| *t);
+            match o {
+                Outcome::Rechecked => {
+                    proved_by[i] = tactic;
+                    outcome[i] = o;
+                }
+                Outcome::NotProved => failed[i].extend(tactic.filter(|t| TRIES.contains(t))),
+                _ => {}
             }
         }
     }
@@ -1749,12 +1768,18 @@ fn recheck_remembering(
             break;
         }
         // With no product of two unknowns, `{products}` adds nothing.
-        let left: Vec<(usize, &str)> = left
+        let left: Vec<usize> = left
             .into_iter()
             .filter(|&i| !tactic.contains("{products}") || nonlinear(scripts[i]))
             .filter(|&i| !tactic.contains("{ranks}") || scripts[i].contains("|rank "))
-            .map(|i| (i, tactic))
             .collect();
+        // A try that did not prove the script before gives what it gave.
+        let (again, left): (Vec<usize>, Vec<usize>) =
+            left.into_iter().partition(|&i| failed[i].contains(&tactic));
+        for i in again {
+            outcome[i] = Outcome::NotProved;
+        }
+        let left: Vec<(usize, &str)> = left.into_iter().map(|i| (i, tactic)).collect();
         if left.is_empty() {
             continue;
         }
@@ -1778,8 +1803,9 @@ fn recheck_remembering(
     Ok(outcome)
 }
 
-/// The try of [`TRIES`] to start with for a script nothing is remembered
-/// of, when its kind is known to need it: a count or sum read for every
+/// The tries of [`TRIES`] to start with, in order, each in a pass of its
+/// own, for a script nothing is remembered of, when its kind is known to
+/// need them: a count or sum read for every
 /// position of an outer reading (SPEC.md §7.46.6) is stated for all those
 /// positions, and is found by E-matching only a few generations deep.
 /// An item of a list inside an item of a list (SPEC.md §7.43.5) is a
@@ -1787,29 +1813,31 @@ fn recheck_remembering(
 /// facts for every position of both lists, found with implications split
 /// or, through a named `exists` over an outer position, a few generations
 /// deeper still.
-/// Like a remembered tactic, it only orders the tries.
-fn suggested(script: &str) -> Option<&'static str> {
+/// Like a remembered tactic, they only order the tries.
+fn suggested(script: &str) -> Vec<&'static str> {
     // Lists a loop appended to (SPEC.md §7.46.7): the rounds at the places
-    // a formula names.
+    // a formula names; where the formula also relates such a list to
+    // another loop's (SPEC.md §7.46.9), the facts it needs, kept apart
+    // from the many it has.
     if script.contains("|rank ") {
-        return Some(TRIES[13]);
+        return vec![TRIES[13], TRIES[10]];
     }
     if script.contains("|sum all ") {
-        return Some(TRIES[10]);
+        return vec![TRIES[10]];
     }
     let inner = script
         .lines()
         .any(|l| l.starts_with("(declare-fun |") && l.contains("[]") && l.contains(" (Int Int"));
     if !inner {
-        return None;
+        return Vec::new();
     }
     // A named `exists` over an outer position chains through facts for
     // every position of other lists; otherwise splitting implications
     // finds the item at an outer position the formula reads.
-    Some(match outer_named(script) {
+    vec![match outer_named(script) {
         true => TRIES[11],
         false => TRIES[5],
-    })
+    }]
 }
 
 /// Whether a closed `exists` of the script, which a theorem names, is over
@@ -2249,6 +2277,51 @@ mod tests {
         assert_eq!(outcome, vec![Outcome::Rechecked]);
         // Proved by the first try, so nothing is remembered any more.
         assert!(!remembered.path(linear).exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A try that did not prove a script before the tries in order (here
+    /// a remembered one) is not run again among them: Lean would give the
+    /// same answer. `square` is not proved by `grind` alone, so Lean runs
+    /// twice (the remembered `grind`, then the products), not three times.
+    /// Needs Lean and a shell.
+    #[cfg(unix)]
+    #[test]
+    fn a_failed_try_is_not_run_again() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let lean = match lean_command() {
+            Ok(lean) => lean,
+            Err(why) if std::env::var_os("ENTIA_REQUIRE_LEAN").is_none() => {
+                eprintln!("skipped: {why}");
+                return;
+            }
+            Err(why) => panic!("{why}"),
+        };
+        let dir = std::env::temp_dir().join(format!("entia-tried-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let remembered = Remembered::in_folder(dir.join("tactics")).expect("a folder");
+        // A Lean that notes each run.
+        let counted = dir.join("lean.sh");
+        let runs = dir.join("runs");
+        std::fs::write(
+            &counted,
+            format!(
+                "#!/bin/sh\necho run >> '{}'\nexec {} \"$@\"\n",
+                runs.display(),
+                lean.join(" ")
+            ),
+        )
+        .expect("written");
+        std::fs::set_permissions(&counted, std::fs::Permissions::from_mode(0o755)).expect("mode");
+        let counted = vec![counted.to_string_lossy().into_owned()];
+        let square =
+            "(declare-const side Int)(assert (> side 2))(assert (not (> (* side side) 4)))";
+        remembered.keep(square, TRIES[0]);
+        let outcome = recheck_remembering(&counted, &[square], Some(&remembered)).expect("ran");
+        assert_eq!(outcome, vec![Outcome::Rechecked]);
+        assert_eq!(remembered.tactic(square), Some(TRIES[1]));
+        let runs = std::fs::read_to_string(&runs).expect("runs noted");
+        assert_eq!(runs.lines().count(), 2);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

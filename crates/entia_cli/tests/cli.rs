@@ -615,6 +615,63 @@ fn certify_rechecks_every_kind_of_proof() {
     );
 }
 
+/// A function called with the same arguments in two rules of a value and
+/// again in a function body is read once (SPEC.md §7.43.5): the theorems
+/// Lean is given name one copy of its loop, not one per call. Before,
+/// `found` of `first` in the questionnaire's `answeredValues` related three
+/// copies, which made Lean's re-check of it go past its budget. The
+/// stand-in for Lean keeps what it is given and checks nothing.
+#[cfg(unix)]
+#[test]
+fn certify_reads_the_same_call_once() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = scratch("same-call-read-once-lean");
+    let given = dir.join("given");
+    std::fs::create_dir_all(&given).expect("folder");
+    let lean = dir.join("lean.sh");
+    std::fs::write(
+        &lean,
+        format!(
+            "#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then echo \"Lean (version 4.24.0, test)\"; exit 0; fi\n\
+             cat > \"$(mktemp '{}/run.XXXXXX')\"\n",
+            given.display()
+        ),
+    )
+    .expect("write");
+    std::fs::set_permissions(&lean, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+    let program = case_program("functions/same-call-read-once-proved");
+    let output = Command::new(env!("CARGO_BIN_EXE_entia"))
+        .args(["check", program.to_str().unwrap(), "--certify"])
+        .env("ENTIA_LEAN", &lean)
+        .env("ENTIA_CACHE", dir.join("cache"))
+        .output()
+        .expect("runs");
+    let out = String::from_utf8_lossy(&output.stdout);
+    // Nothing is re-checked by the stand-in; every obligation was stated.
+    assert!(out.contains("error[E0314]"), "{out}");
+    let mut theorems = 0;
+    for entry in std::fs::read_dir(&given).expect("readable") {
+        let text = std::fs::read_to_string(entry.expect("entry").path()).expect("text");
+        for theorem in text.split("\ntheorem ").skip(1) {
+            theorems += 1;
+            let mut families: Vec<&str> = theorem
+                .match_indices("«rank ")
+                .map(|(i, _)| {
+                    let rest = &theorem[i..];
+                    &rest[..rest.find('»').map_or(rest.len(), |e| e + '»'.len_utf8())]
+                })
+                .collect();
+            families.sort_unstable();
+            families.dedup();
+            assert!(
+                families.len() <= 1,
+                "copies of `askedQuestions`' loop {families:?} in:\ntheorem {theorem}"
+            );
+        }
+    }
+    assert!(theorems > 0, "Lean was given no theorem");
+}
+
 /// Lean that ends well but says nothing of the constants re-checks none of
 /// them: each constant whose run checked its rules is `E0314` (SPEC.md
 /// §7.42.6.3).

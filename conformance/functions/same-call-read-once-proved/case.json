@@ -1,0 +1,11 @@
+{
+  "milestone": "Y3",
+  "spec": [
+    "7.43.5",
+    "7.48.7"
+  ],
+  "description": "Regression (2026-12-20, the questionnaire's `answeredValues`): `askedQuestions` builds its list in a loop and is called by both rules of `Answers` and by `pickedOptions`. The later calls are the first call's result itself (SPEC.md §7.43.5), so `found` of `first` is proved and re-checked by Lean from one copy of the loop. The CLI test `certify_reads_the_same_call_once` checks that the theorems Lean is given name one copy (three before).",
+  "verdict": "accepted",
+  "certify": true,
+  "diagnostics": []
+}
