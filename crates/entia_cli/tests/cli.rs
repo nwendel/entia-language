@@ -746,7 +746,7 @@ fn lists_built_round_by_round_stay_small() {
     let files = [
         (
             "imports.entia",
-            "import standard {\n    value Int\n    value String\n    operator \"=\"(Item, Item)\n    operator \"not\"(Bool)\n}\n\nimport standard.collections {\n    type List\n    function append(List, Item)\n    function at(List, Int)\n    function contains(List, Item)\n    function count(List)\n    function select(List, function)\n}\n",
+            "import standard {\n    value Int\n    value String\n    operator \"=\"(Item, Item)\n    operator \"not\"(Bool)\n}\n\nimport standard.collections {\n    type List\n    function append(List, Item)\n    function contains(List, Item)\n    function count(List)\n    function select(List, function)\n}\n",
         ),
         (
             "Entry.value.entia",
@@ -759,7 +759,7 @@ fn lists_built_round_by_round_stay_small() {
         ("Translation.english.constant.entia", constant.as_str()),
         (
             "distinct.function.List.entia",
-            "function distinct(items: List<String>): List<String> {\n    var seen: List<String> := []\n    for each position in 1 to count(items) {\n        let item := items |> at(position)\n        if not (seen |> contains(item)) {\n            seen := seen |> append(item)\n        }\n    }\n    return seen\n}\n",
+            "function distinct(items: List<String>): List<String> {\n    var seen: List<String> := []\n    for each item in items {\n        if not (seen |> contains(item)) {\n            seen := seen |> append(item)\n        }\n    }\n    return seen\n}\n",
         ),
         (
             "keysOnce.function.Int.entia",
