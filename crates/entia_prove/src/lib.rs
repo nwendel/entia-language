@@ -2164,11 +2164,14 @@ impl<'p> Unit<'p> {
     }
 
     /// Replaces the name `from` by the term `to` in every part of a value.
-    fn renamed(sym: Sym, from: &str, to: &str) -> Sym {
+    /// A list made since `since` (in a round whose number is `from`) is
+    /// made again with `to` in every part of it: its items may read the
+    /// name too (a list inside the item at that position, a changed list).
+    fn renamed(&mut self, sym: Sym, from: &str, to: &str, since: usize) -> Sym {
         let r = |term: String| term.replace(from, to);
-        let all = |syms: Vec<Sym>| -> Vec<Sym> {
+        let all = |this: &mut Self, syms: Vec<Sym>| -> Vec<Sym> {
             syms.into_iter()
-                .map(|s| Self::renamed(s, from, to))
+                .map(|s| this.renamed(s, from, to, since))
                 .collect()
         };
         match sym {
@@ -2176,27 +2179,134 @@ impl<'p> Unit<'p> {
             Sym::Int(t) => Sym::Int(r(t)),
             Sym::Dec(t) => Sym::Dec(r(t)),
             Sym::Text(t) => Sym::Text(r(t)),
-            Sym::Record(value, fields) => Sym::Record(value, all(fields)),
+            Sym::Record(value, fields) => Sym::Record(value, all(self, fields)),
             Sym::Option { some, value } => Sym::Option {
                 some: r(some),
-                value: Box::new(Self::renamed(*value, from, to)),
+                value: Box::new(self.renamed(*value, from, to, since)),
             },
-            Sym::List(items) => Sym::List(Rc::new(all(Rc::unwrap_or_clone(items)))),
+            Sym::List(items) => Sym::List(Rc::new(all(self, Rc::unwrap_or_clone(items)))),
+            Sym::Items(count, Some(list)) if list >= since => {
+                let list = self.renamed_list(list, from, to, since);
+                Sym::Items(r(count), Some(list))
+            }
             Sym::Items(count, list) => Sym::Items(r(count), list),
             Sym::Choice { tag, cases } => Sym::Choice {
                 tag: r(tag),
-                cases: all(cases),
+                cases: all(self, cases),
             },
-            Sym::Aggregate(fields) => Sym::Aggregate(all(fields)),
+            Sym::Aggregate(fields) => Sym::Aggregate(all(self, fields)),
             Sym::Entity {
                 entity,
                 fields,
                 tags,
             } => Sym::Entity {
                 entity,
-                fields: all(fields),
+                fields: all(self, fields),
                 tags: tags.into_iter().map(r).collect(),
             },
+        }
+    }
+
+    /// The list `list`, made since `since`, made again with the name
+    /// `from` replaced by the term `to` in every part of it (`renamed`).
+    fn renamed_list(&mut self, list: usize, from: &str, to: &str, since: usize) -> usize {
+        let r = |term: &str| term.replace(from, to);
+        let of = |this: &mut Self, of: usize| match of >= since {
+            true => this.renamed_list(of, from, to, since),
+            false => of,
+        };
+        let def = match self.lists[list].clone() {
+            ListDef::Named(name, outer) => {
+                // The same list at the same positions is the same one.
+                let key = (name, outer.iter().map(|p| r(p)).collect::<Vec<_>>());
+                if let Some(&known) = self.inner_lists.get(&key) {
+                    return known;
+                }
+                self.lists
+                    .push(ListDef::Named(key.0.clone(), key.1.clone()));
+                if !key.1.is_empty() {
+                    self.inner_lists.insert(key, self.lists.len() - 1);
+                }
+                return self.lists.len() - 1;
+            }
+            ListDef::Known(items) => {
+                let items = Rc::unwrap_or_clone(items)
+                    .into_iter()
+                    .map(|i| self.renamed(i, from, to, since))
+                    .collect();
+                ListDef::Known(Rc::new(items))
+            }
+            ListDef::Append { of: o, count, item } => ListDef::Append {
+                of: o.map(|o| of(self, o)),
+                count: r(&count),
+                item: self.renamed(item, from, to, since),
+            },
+            ListDef::Set {
+                of: o,
+                position,
+                item,
+            } => ListDef::Set {
+                of: of(self, o),
+                position: r(&position),
+                item: self.renamed(item, from, to, since),
+            },
+            ListDef::RemoveAt {
+                of: o,
+                position,
+                count,
+            } => ListDef::RemoveAt {
+                of: of(self, o),
+                position: r(&position),
+                count: r(&count),
+            },
+            ListDef::Map {
+                of: o,
+                item,
+                params,
+                lets,
+            } => ListDef::Map {
+                of: of(self, o),
+                item,
+                params: params
+                    .into_iter()
+                    .map(|p| self.renamed(p, from, to, since))
+                    .collect(),
+                lets: lets
+                    .into_iter()
+                    .map(|l| l.map(|l| self.renamed(l, from, to, since)))
+                    .collect(),
+            },
+            ListDef::Choose {
+                cond,
+                then,
+                otherwise,
+            } => ListDef::Choose {
+                cond: r(&cond),
+                then: of(self, then),
+                otherwise: of(self, otherwise),
+            },
+            ListDef::Rounded(o) => ListDef::Rounded(of(self, o)),
+        };
+        self.lists.push(def);
+        self.lists.len() - 1
+    }
+
+    /// Whether a value reads the name `name`: in a term, or through a list
+    /// made since `since`.
+    fn reads(sym: &Sym, name: &str, since: usize) -> bool {
+        let all = |syms: &[Sym]| syms.iter().any(|s| Self::reads(s, name, since));
+        match sym {
+            Sym::Bool(t) | Sym::Int(t) | Sym::Dec(t) | Sym::Text(t) => t.contains(name),
+            Sym::Record(_, fields) | Sym::Aggregate(fields) => all(fields),
+            Sym::Option { some, value } => some.contains(name) || Self::reads(value, name, since),
+            Sym::List(items) => all(items),
+            Sym::Items(count, list) => {
+                count.contains(name) || list.is_some_and(|list| list >= since)
+            }
+            Sym::Choice { tag, cases } => tag.contains(name) || all(cases),
+            Sym::Entity { fields, tags, .. } => {
+                all(fields) || tags.iter().any(|t| t.contains(name))
+            }
         }
     }
 
@@ -2217,6 +2327,7 @@ impl<'p> Unit<'p> {
         let range = format!("(and (<= {from} {round}) (<= {round} {to}))");
         let before = env.lets.clone();
         let guards = self.guards.len();
+        let since = self.lists.len();
         let mark = self.mark();
         env.lets[slot] = Some(Sym::Int(round.clone()));
         self.guards.push(range.clone());
@@ -2228,7 +2339,7 @@ impl<'p> Unit<'p> {
         }
         let Ret { cond, value } = returned?;
         let found = format!("(exists (({round} Int)) (and {range} {cond}))");
-        if value == Self::renamed(value.clone(), &round, "?") {
+        if !Self::reads(&value, &round, since) {
             return Some(Ret { cond: found, value });
         }
         // What is returned depends on the round: it is that of the first
@@ -2245,7 +2356,7 @@ impl<'p> Unit<'p> {
         ));
         Some(Ret {
             cond: found,
-            value: Self::renamed(value, &round, &first),
+            value: self.renamed(value, &round, &first, since),
         })
     }
 

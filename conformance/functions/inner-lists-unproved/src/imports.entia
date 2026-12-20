@@ -6,7 +6,9 @@ import standard {
 
 import standard.collections {
     type List
+    function all(List, function)
     function allPaired(List, List, function)
+    function append(List, Item)
     function any(List, function)
     function at(List, Int)
     function count(List)

@@ -1496,8 +1496,9 @@ fn recheck_remembering(
 /// position of an outer reading (SPEC.md §7.46.6) is stated for all those
 /// positions, and is found by E-matching only a few generations deep.
 /// An item of a list inside an item of a list (SPEC.md §7.43.5) is a
-/// function of two positions or more, and what is known of it follows
-/// through facts for every position of both lists: a few generations
+/// function of two positions or more: what is known of it follows from
+/// facts for every position of both lists, found with implications split
+/// or, through a named `exists` over an outer position, a few generations
 /// deeper still.
 /// Like a remembered tactic, it only orders the tries.
 fn suggested(script: &str) -> Option<&'static str> {
@@ -1507,7 +1508,36 @@ fn suggested(script: &str) -> Option<&'static str> {
     let inner = script
         .lines()
         .any(|l| l.starts_with("(declare-fun |") && l.contains("[]") && l.contains(" (Int Int"));
-    inner.then_some(TRIES[11])
+    if !inner {
+        return None;
+    }
+    // A named `exists` over an outer position chains through facts for
+    // every position of other lists; otherwise splitting implications
+    // finds the item at an outer position the formula reads.
+    Some(match outer_named(script) {
+        true => TRIES[11],
+        false => TRIES[5],
+    })
+}
+
+/// Whether a closed `exists` of the script, which a theorem names, is over
+/// an outer position, so that [`outer_instances`] gives it instances.
+fn outer_named(script: &str) -> bool {
+    let mut reader = Reader {
+        naming: true,
+        ..Reader::default()
+    };
+    let (Ok(_), Ok(commands)) = (render(&mut reader, script), parse(script)) else {
+        return false;
+    };
+    let mut plain = Reader {
+        symbols: reader.symbols.clone(),
+        ..Reader::default()
+    };
+    reader
+        .named
+        .iter()
+        .any(|(_, _, e)| outer_instances(&mut plain, e, &commands).is_ok_and(|v| !v.is_empty()))
 }
 
 /// Which tactic of [`TRIES`] proved a script, kept between runs: a file

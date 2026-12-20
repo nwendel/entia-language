@@ -1,0 +1,12 @@
+/// The last item of the list found is the position of the question.
+function lastTagged(questions: List<Keyed>): Int {
+    ensures {
+        positive: result >= 1
+    }
+
+    let tagged := taggedOf(questions, 3)
+    if count(tagged) >= 1 {
+        return tagged |> at(count(tagged))
+    }
+    return 1
+}

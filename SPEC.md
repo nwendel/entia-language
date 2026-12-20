@@ -5581,7 +5581,10 @@ by its name.
   wanted)` where `question` and `wanted` are the items at position 1. This
   holds at any depth (the values of a cell of a row of a sheet), and
   such a list is one argument for §7.43.5's same call: the list of the
-  item at one position is the same list each time it is read. With
+  item at one position is the same list each time it is read. A loop
+  that searches (below) and returns such a list, or a list made from it,
+  returns the list of the round that finds (`return question.options`
+  where `question.key = wanted`). With
   `--certify`, Lean is also given each existential about such lists at
   the outer positions the formula reads (§7.48).
 - *A loop that searches.* A `for each name in first to last` loop whose
@@ -6416,9 +6419,10 @@ with a count read for every position of an outer reading (§7.46.6) is
 tried that way first. An item of a list inside an item of a list
 (§7.43.5, Y4) is a function of two positions or more; a named `exists`
 over the outer position is also given its body at each outer position
-the formula reads outside every quantifier (eight at most), and a
-formula with such items is tried first from the solver's unsat core with
-matching deeper still (Y4, 2026-12-19). When the formula multiplies two unknowns (it is not linear),
+the formula reads outside every quantifier (eight at most). A formula
+with such items is tried first from the solver's unsat core with
+matching deeper still where it has such an `exists`, and with
+implications split where it has none (Y4, 2026-12-19). When the formula multiplies two unknowns (it is not linear),
 Lean is also given, for every two of its comparisons outside any
 `forall` or `exists` (each read as it is and as its negation), that the
 product of how far each holds is at least 0 (above 0 when both are

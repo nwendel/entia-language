@@ -1,0 +1,9 @@
+/// A question whose options are all positive.
+value Keyed {
+    key: Int
+    options: List<Int>
+
+    invariants {
+        positive: options |> all(lambda option => option >= 1)
+    }
+}

@@ -1,0 +1,12 @@
+/// Positive is not at least 2.
+function firstOption(questions: List<Keyed>): Int {
+    ensures {
+        large: result >= 2
+    }
+
+    let options := optionsOf(questions, 3)
+    if count(options) >= 1 {
+        return options |> at(1)
+    }
+    return 2
+}
