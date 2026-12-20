@@ -1,4 +1,4 @@
 function last(): String {
     let names := ["a", "b"] |> append("c")
-    return names |> at(count(names))
+    return names |> at(count(names) - 1)
 }

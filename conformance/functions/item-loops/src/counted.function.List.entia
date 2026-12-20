@@ -1,0 +1,13 @@
+/// Loop invariants hold on an item loop too; they read the `var`s, not the
+/// item.
+function counted(words: List<String>): Int {
+    var seen := 0
+    for each word in words {
+        invariants {
+            notNegative: seen >= 0
+        }
+
+        seen := seen + 1
+    }
+    return seen
+}

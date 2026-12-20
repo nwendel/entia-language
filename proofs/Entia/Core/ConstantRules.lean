@@ -142,7 +142,7 @@ def itself : Expr := .param 0
 
 /-- `at`'s rule `inRange` (SPEC.md §7.40.2) of the list and the position. -/
 def inRangeTest : Expr :=
-  .and (.order .ge false (.param 1) (.int 1)) (.order .le false (.param 1) (.count (.param 0)))
+  .and (.order .ge false (.param 1) (.int 0)) (.order .lt false (.param 1) (.count (.param 0)))
 
 def itemAtResult : Expr := .itemAt (.param 0) (.param 1)
 

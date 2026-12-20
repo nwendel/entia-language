@@ -1,7 +1,7 @@
 /// The positive items of a list, built in a loop.
 function kept(items: List<Int>): List<Int> {
     var result: List<Int> := []
-    for each position in 1 to count(items) {
+    for each position in 0 to count(items) - 1 {
         let item := items |> at(position)
         if item >= 1 {
             result := result |> append(item)

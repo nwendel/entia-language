@@ -3,7 +3,7 @@
   "spec": [
     "7.40"
   ],
-  "description": "`count`, `at` and `append` of the standard library walk and build a list in a function; a loop from 1 to the count proves each `at`.",
+  "description": "`count`, `at` and `append` of the standard library walk and build a list in a function; a loop from 0 to the count less one proves each `at`.",
   "verdict": "accepted",
   "diagnostics": [],
   "run": [

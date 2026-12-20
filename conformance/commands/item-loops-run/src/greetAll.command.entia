@@ -1,0 +1,9 @@
+command greetAll() {
+    uses {
+        Console
+    }
+
+    for each name in ["Ann", "Bo"] {
+        Console.write("Hello {name}.")
+    }
+}

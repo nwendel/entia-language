@@ -376,8 +376,8 @@ theorem Frame.Ok.evalFind {fr : Frame} (hfr : fr.Ok) (P L : List Value)
     (hck : fr.c.keys.getD l 0 = ent.key) (hf : field < fr.c.fields.length) (hk : k < fr.c.n) :
     eval fr.call P L (fr.c.find l k) =
       .ok (.int (match findKey ent (fr.r.entities fr.a l) (Run.arg (fr.args ++ fr.F) k) with
-        | some i => ((i + 1 : Nat) : Int)
-        | none => 0)) := by
+        | some i => ((i : Nat) : Int)
+        | none => -1)) := by
   have hf' : field < fr.a.fields.length := by rw [hfr.flen]; exact hf
   have h0 : P[0]? = some (.record fr.r.name fr.a.fields) := hpre _ _ hfr.before
   have hget : fr.a.fields[field]? = some (fr.a.fields.getD field .none) := by
@@ -891,14 +891,13 @@ theorem sim_R (fr : Frame) (hfr : fr.Ok) (s : RStmt) (next : Nat) (u : List (Opt
       · cases hexec
         rw [setList_of hrl] at hfo ⊢
         have hfl : field < cur.fields.length := by rw [hinv.flen]; exact hf
-        have hfd : ∀ U, eval fr.call (fr.P0 ++ U) L (fr.c.find l k) = .ok (.int ((i + 1 : Nat) : Int)) :=
+        have hfd : ∀ U, eval fr.call (fr.P0 ++ U) L (fr.c.find l k) = .ok (.int ((i : Nat) : Int)) :=
           fun U => by
             rw [hfr.evalFind (fr.P0 ++ U) L (fun i v h => prefix_get _ _ _ _ h) l k field ent hrl hcl
               hck hf hk, hfind]
         simp only [stepR]
         refine sim_ifT fr _ _ _ u U0 L lets _ (fun U => hfr.agrees.same ?_) ?_
         · simp [found, eval, hfd, bind, Except.bind, pure, Except.pure, OrderOp.holds]
-          omega
         · simp only [Ctx.before, hcl]
           refine sim_known fr hfr field hf u U0 lets cur _ L hinv _ ?_ rfl (by simp)
             (set_frame cur field _) hfo
@@ -909,7 +908,7 @@ theorem sim_R (fr : Frame) (hfr : fr.Ok) (s : RStmt) (next : Nat) (u : List (Opt
           have hget : fr.a.fields[field]? = some (fr.a.fields.getD field .none) := by
             simp [List.getD_eq_getElem?_getD, hf']
           simp only [eval, h0, hget, hfd U, entities_of hrl, bind, Except.bind, pure, Except.pure]
-          have hi : ((((i + 1 : Nat) : Int)).toNat - 1) = i := by omega
+          have hi : (((i : Nat) : Int)).toNat = i := by omega
           rw [hi]
           simp [List.getD_eq_getElem?_getD, hfl]
       · cases hexec
@@ -930,11 +929,11 @@ theorem sim_R (fr : Frame) (hfr : fr.Ok) (s : RStmt) (next : Nat) (u : List (Opt
         have hfl : field < cur.fields.length := by rw [hinv.flen]; exact hf
         have hf' : field < fr.a.fields.length := by rw [hfr.flen]; exact hf
         have hfdP : ∀ (P : List Value), (∀ (j : Nat) (v : Value), fr.P0[j]? = some v → P[j]? = some v) →
-            ∀ L', eval fr.call P L' (fr.c.find l k) = .ok (.int ((i + 1 : Nat) : Int)) :=
+            ∀ L', eval fr.call P L' (fr.c.find l k) = .ok (.int ((i : Nat) : Int)) :=
           fun P hpre L' => by
             rw [hfr.evalFind P L' hpre l k field ent hrl hcl hck hf hk, hfind]
         have hfd : ∀ U, eval fr.call (fr.P0 ++ U) L (fr.c.find l k) =
-            .ok (.int ((i + 1 : Nat) : Int)) :=
+            .ok (.int ((i : Nat) : Int)) :=
           fun U => hfdP _ (fun j v h => prefix_get _ _ _ _ h) L
         simp only [stepR]
         split
@@ -943,7 +942,6 @@ theorem sim_R (fr : Frame) (hfr : fr.Ok) (s : RStmt) (next : Nat) (u : List (Opt
           subst hnil
           refine sim_ifT fr _ _ _ u U0 L lets _ (fun U => hfr.agrees.same ?_) ?_
           · simp [found, eval, hfd, bind, Except.bind, pure, Except.pure, OrderOp.holds]
-            omega
           · -- The entity was in a source: `ok` stays true; the list gets the moved entity.
             simp only [hcl]
             have hlt : i < (fr.r.entities fr.a l).length := findIdx_lt _ _ _ hfind
@@ -977,8 +975,8 @@ theorem sim_R (fr : Frame) (hfr : fr.Ok) (s : RStmt) (next : Nat) (u : List (Opt
                   have hfind' := hfdP P hpre L
                   simp only [Ctx.before, hcl] at hfind' ⊢
                   simp only [eval, h0, hget, hfind', bind, Except.bind, pure, Except.pure]
-                  have hi : ((((i + 1 : Nat) : Int) - 1).toNat) = i := by omega
-                  have h1i : (1 : Int) ≤ ((i + 1 : Nat) : Int) := by omega
+                  have hi : (((i : Nat) : Int)).toNat = i := by omega
+                  have h1i : (0 : Int) ≤ ((i : Nat) : Int) := by omega
                   simp only [hi, hvi, h1i, ↓reduceIte]
                 have hany := isAny_eval fr.call _ L _ _ hx ss
                 rw [hsrc] at hany
@@ -994,7 +992,7 @@ theorem sim_R (fr : Frame) (hfr : fr.Ok) (s : RStmt) (next : Nat) (u : List (Opt
                 apply hagr.same
                 have hslot := hinv1.field field hf
                 simp only [eval, hslot, hfdP P hpre, bind, Except.bind, pure, Except.pure]
-                have hi : ((((i + 1 : Nat) : Int)).toNat - 1) = i := by omega
+                have hi : (((i : Nat) : Int)).toNat = i := by omega
                 rw [hi]
                 have hset : ∀ X : Value, (cur.fields.set field X).getD field .none = X := by
                   intro X; simp [List.getD_eq_getElem?_getD, hfl]
@@ -1025,7 +1023,7 @@ theorem sim_R (fr : Frame) (hfr : fr.Ok) (s : RStmt) (next : Nat) (u : List (Opt
       rw [setList_of hrl] at hfo ⊢
       have hfl : field < cur.fields.length := by rw [hinv.flen]; exact hf
       have hfd : ∀ U, eval fr.call (fr.P0 ++ U) L (fr.c.find l k) =
-          .ok (.int ((i + 1 : Nat) : Int)) := fun U => by
+          .ok (.int ((i : Nat) : Int)) := fun U => by
         rw [hfr.evalFind (fr.P0 ++ U) L (fun i v h => prefix_get _ _ _ _ h) l k field ent hrl hcl
           hck hf hk, hfind]
       -- What the value given is, read one parameter further on.
@@ -1065,7 +1063,6 @@ theorem sim_R (fr : Frame) (hfr : fr.Ok) (s : RStmt) (next : Nat) (u : List (Opt
         simp only
         refine sim_ifT fr _ _ _ u U0 L lets _ (fun U => hfr.agrees.same ?_) ?_
         · simp [found, eval, hfd, bind, Except.bind, pure, Except.pure, OrderOp.holds]
-          omega
         · simp only [hcl]
           refine sim_known fr hfr field hf u U0 lets cur _ L hinv _ ?_ rfl (by simp)
             (set_frame cur field _) hfo
@@ -1076,7 +1073,7 @@ theorem sim_R (fr : Frame) (hfr : fr.Ok) (s : RStmt) (next : Nat) (u : List (Opt
             ((((fr.a.fields.getD field .none).items.getD i .none)).toEnt.fields.getD f .none)
           simp only [eval, hslot, hfd U, evalFields, entities_of hrl, bind,
             Except.bind, pure, Except.pure]
-          have hi : ((((i + 1 : Nat) : Int)).toNat - 1) = i := by omega
+          have hi : (((i : Nat) : Int)).toNat = i := by omega
           rw [hi, hval]
           simp [replaceFields, List.getD_eq_getElem?_getD, hfl]
   | forEach l body =>

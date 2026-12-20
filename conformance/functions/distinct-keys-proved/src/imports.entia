@@ -3,7 +3,6 @@ import standard {
     value String
     value Int
     operator "<"(Int, Int)
-    operator "<="(Int, Int)
     operator ">="(Int, Int)
     operator "and"(Bool, Bool)
     operator "not"(Bool)

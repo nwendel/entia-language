@@ -1,0 +1,3 @@
+function totals(): List<Int> {
+    return [total([1, 2, 3, 4]), total([]), total([7])]
+}

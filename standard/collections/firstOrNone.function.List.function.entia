@@ -1,7 +1,6 @@
 /// The first item of a list for which `test` gives true, or none when there is no such item.
 function firstOrNone<Item: Type>(items: List<Item>, test: function(Item): Bool): Option<Item> {
-    for each position in 1 to count(items) {
-        let item := items |> at(position)
+    for each item in items {
         if test(item) {
             return item
         }

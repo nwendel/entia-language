@@ -7,7 +7,7 @@ function firstKey(items: List<String>): Bool {
         every: result
     }
 
-    let first := items |> at(1)
+    let first := items |> at(0)
     let counted := items |> countBy(lambda item => item)
     return counted |> all(lambda c => c.key = first)
 }

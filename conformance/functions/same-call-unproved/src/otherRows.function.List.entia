@@ -5,7 +5,7 @@ function otherRows(table: List<Row>): Bool {
     }
 
     if count(table) >= 2 {
-        return count(kept((table |> at(1)).items)) = count(kept((table |> at(2)).items))
+        return count(kept((table |> at(0)).items)) = count(kept((table |> at(1)).items))
     }
     return true
 }

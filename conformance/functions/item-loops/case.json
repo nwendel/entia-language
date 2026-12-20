@@ -1,0 +1,69 @@
+{
+  "milestone": "L8",
+  "spec": [
+    "7.17.2",
+    "7.40.2"
+  ],
+  "description": "`for each name in list` walks the items of a list in a function, in order, one round per item, with nothing for `at` to prove: an empty list runs no round, a `return` in a round ends the function, the list is read once before the first round (a `var` given a new list in the body does not change the items walked), and loop invariants hold on an item loop too. Positions start at 0: `at(0)` is the first item.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "totals",
+      "trace": false,
+      "output": {
+        "function": "totals",
+        "result": "ok",
+        "value": [
+          10,
+          0,
+          7
+        ]
+      }
+    },
+    {
+      "command": "firsts",
+      "trace": false,
+      "output": {
+        "function": "firsts",
+        "result": "ok",
+        "value": [
+          5,
+          0
+        ]
+      }
+    },
+    {
+      "command": "walked",
+      "trace": false,
+      "output": {
+        "function": "walked",
+        "result": "ok",
+        "value": [
+          1,
+          2,
+          3,
+          6
+        ]
+      }
+    },
+    {
+      "command": "countedWords",
+      "trace": false,
+      "output": {
+        "function": "countedWords",
+        "result": "ok",
+        "value": 3
+      }
+    },
+    {
+      "command": "ends",
+      "trace": false,
+      "output": {
+        "function": "ends",
+        "result": "ok",
+        "value": 7
+      }
+    }
+  ]
+}

@@ -7,7 +7,7 @@
   "verdict": "accepted",
   "diagnostics": [],
   "run": [
-    { "command": "main", "trace": false, "output": { "function": "main", "result": "ok", "value": 14 } },
+    { "command": "main", "trace": false, "output": { "function": "main", "result": "ok", "value": 9 } },
     { "command": "onConstant", "trace": false, "output": { "function": "onConstant", "result": "ok", "value": 14 } },
     { "command": "copies", "trace": false, "output": { "function": "copies", "result": "ok", "value": 42 } },
     { "command": "passes", "trace": false, "output": { "function": "passes", "result": "ok", "value": 11 } },

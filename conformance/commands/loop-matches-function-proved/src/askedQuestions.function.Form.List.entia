@@ -3,14 +3,14 @@
 function askedQuestions(form: Form, answers: List<Answer>): List<Question> {
     var asked: List<Question> := []
     var earlier: List<Answer> := []
-    for each position in 1 to count(form.questions) {
+    for each position in 0 to count(form.questions) - 1 {
         let question := form.questions |> at(position)
         if question.askedWhen(earlier) {
             asked := asked |> append(question)
         }
         let toIt := answers |> where(lambda answer => answer.question = question.key)
         if count(toIt) >= 1 {
-            earlier := earlier |> append(toIt |> at(1))
+            earlier := earlier |> append(toIt |> at(0))
         }
     }
     return asked

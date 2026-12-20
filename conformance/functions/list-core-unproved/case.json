@@ -4,7 +4,7 @@
     "7.40.2",
     "7.40.4"
   ],
-  "description": "The position given to `at` is proved to be from 1 to the count of the list.",
+  "description": "The position given to `at` is proved to be from 0 to the count of the list less one.",
   "verdict": "rejected",
   "diagnostics": [
     { "code": "E0310", "file": "past.function.entia", "line": 2, "column": 22 },

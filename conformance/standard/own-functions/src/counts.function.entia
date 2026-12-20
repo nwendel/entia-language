@@ -1,4 +1,4 @@
 function counts(): List<Int> {
-    let first := at(lines(), 1)
+    let first := at(lines(), 0)
     return [count(first), count(lines()), count(lines(), lambda line => line.quantity > 0), length(first), length("pear")]
 }

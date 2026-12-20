@@ -1,7 +1,7 @@
 /// The options of the first question with the key and its position after
 /// them: a list made in the round that returns it.
 function taggedOf(questions: List<Keyed>, wanted: Int): List<Int> {
-    for each position in 1 to count(questions) {
+    for each position in 0 to count(questions) - 1 {
         let question := questions |> at(position)
         if question.key = wanted {
             return question.options |> append(position)

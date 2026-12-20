@@ -1,4 +1,4 @@
 function has(): List<Bool> {
     let skus := lines() |> select(lambda line => line.sku)
-    return [skus |> contains("pear"), skus |> contains("fig"), lines() |> contains(lines() |> at(1))]
+    return [skus |> contains("pear"), skus |> contains("fig"), lines() |> contains(lines() |> at(0))]
 }

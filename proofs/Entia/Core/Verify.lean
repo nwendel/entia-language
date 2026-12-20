@@ -193,13 +193,13 @@ def Ctx.types (c : Ctx) (unknown : List (Option Nat)) : List Ty :=
 /-- The field of an owned list before the step. -/
 def Ctx.before (c : Ctx) (l : Nat) : Expr := .field (.param 0) (c.lists.getD l 0)
 
-/-- The position from 1 of the entity of owned list `l` whose identity is
-argument `k`, in the list before the step (`findKey`); 0 when none is. -/
+/-- The position from 0 of the entity of owned list `l` whose identity is
+argument `k`, in the list before the step (`findKey`); -1 when none is. -/
 def Ctx.find (c : Ctx) (l k : Nat) : Expr :=
   .listFind (c.before l) (c.keys.getD l 0) (.param (1 + k))
 
 /-- A position was found. -/
-def found (e : Expr) : Expr := .order .ge false e (.int 1)
+def found (e : Expr) : Expr := .order .ge false e (.int 0)
 
 /-- A value given to a field of an entity inside `listUpdate` or
 `listMap`, where the parameters are one place further on. -/
@@ -527,7 +527,7 @@ after it) read on the entity before the step: the entity `whole` with every
 field the field's parameter (§7.12.13). -/
 def ECtx.eachValue (c : ECtx) (e : Expr) : Expr :=
   .itemAt (.listMap (.list [.entityWith (.param c.whole)
-    ((List.range c.fields.length).map fun j => (j, .param (c.fields0 + j)))]) e) (.int 1)
+    ((List.range c.fields.length).map fun j => (j, .param (c.fields0 + j)))]) e) (.int 0)
 
 /-- A field given the value a loop worked out (`setEach`): the value's
 expression on the entity before the step, or unknown. -/

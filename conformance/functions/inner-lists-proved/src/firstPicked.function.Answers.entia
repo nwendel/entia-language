@@ -3,8 +3,8 @@
 /// options of every question.
 function firstPicked(answers: Answers): Int {
     if count(answers.picked) >= 1 {
-        let question := answers.questions |> at(1)
-        let wanted := answers.picked |> at(1)
+        let question := answers.questions |> at(0)
+        let wanted := answers.picked |> at(0)
         return question.options |> first(lambda option => option = wanted)
     }
     return 0

@@ -8,7 +8,7 @@ function allPaired<Item: Type, Other: Type>(
     if not (count(items) = count(others)) {
         return false
     }
-    for each position in 1 to count(items) {
+    for each position in 0 to count(items) - 1 {
         if not test(items |> at(position), others |> at(position)) {
             return false
         }

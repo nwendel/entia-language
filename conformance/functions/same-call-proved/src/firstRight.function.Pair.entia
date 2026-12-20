@@ -2,7 +2,7 @@
 function firstRight(pair: Pair): Int {
     let positives := kept(pair.right)
     if count(pair.left) >= 1 {
-        return positives |> at(1)
+        return positives |> at(0)
     }
     return 0
 }

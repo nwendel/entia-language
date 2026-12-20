@@ -6,9 +6,9 @@ function corner(sheet: Sheet): Int {
     }
 
     if count(sheet.rows) >= 1 {
-        let row := sheet.rows |> at(1)
+        let row := sheet.rows |> at(0)
         if count(row.cells) >= 1 {
-            return (row.cells |> at(1)).values |> at(1)
+            return (row.cells |> at(0)).values |> at(0)
         }
     }
     return 1

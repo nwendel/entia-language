@@ -1290,6 +1290,21 @@ uniqueness, then shared state together with effect implementations.
         `functions/kept*` (6). Left: function type inside a function
         type, a kept lambda reading a value that keeps a function,
         `value |> rule.score()`.
+  - [x] L8 Positions start at 0 and `for each item in list` (SPEC
+        §7.17.2, §7.40.2; Niklas 2026-12-20: 1-based positions
+        "unacceptable"): `items |> at(0)` is the first item, the last is
+        at `count(items) - 1`, `inRange: position >= 0 and position <
+        count(items)`; Lean, run form (`listFind` gives -1 when none),
+        code generator and prover count from 0. `for each item in list`
+        walks the items in functions and commands alike and means
+        exactly the loop `0 to count(list) - 1` with `let item := list
+        |> at(position)`, so the proofs read it as they read position
+        loops (no intrinsic, no new run-form statement; the commands'
+        own list loop is gone). `standard` walks items wherever it does
+        not need a position; `where` and `select` need no loop
+        invariant now. Cases updated in place; new `functions/item-loops`,
+        `functions/item-loops-errors`, `commands/item-loops-run`,
+        `commands/item-loop-matches-function-proved` (Lean re-checked).
   - [ ] Later for lambdas (§7.39.8): a generic function, one with
         `requires` or one of `standard` given by its name; lambdas with
         statements; functions kept in a `let` or a list.

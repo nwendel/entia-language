@@ -626,9 +626,9 @@ pub enum Expr {
     Trim(Box<Expr>),
     /// How many items a list has (SPEC.md §7.40.1).
     ListCount(Box<Expr>),
-    /// The item of the list `of` at `position`, the first at 1 (SPEC.md
-    /// §7.40.2). Called only where the position is proved to be from 1 to
-    /// the count.
+    /// The item of the list `of` at `position`, the first at 0 (SPEC.md
+    /// §7.40.2). Called only where the position is proved to be from 0 to
+    /// the count less one.
     ListAt {
         element: Ty,
         of: Box<Expr>,
@@ -697,8 +697,8 @@ pub enum Expr {
         entity: String,
         fields: Vec<(usize, Expr)>,
     },
-    /// The position, from 1, of the first entity of the list `of` whose
-    /// identity is `key`; 0 when there is none (SPEC.md §7.45.9). `field`
+    /// The position, from 0, of the first entity of the list `of` whose
+    /// identity is `key`; -1 when there is none (SPEC.md §7.45.9). `field`
     /// is the identity among the entity's fields. Only proof steps have
     /// it.
     ListFind {
@@ -707,7 +707,7 @@ pub enum Expr {
         field: usize,
         key: Box<Expr>,
     },
-    /// The list `of` with its item at `position` (from 1) made into
+    /// The list `of` with its item at `position` (from 0) made into
     /// `item`, which reads that item as parameter 0 and the parameters
     /// around it after it (SPEC.md §7.45.9). Only proof steps have it.
     ListUpdate {
@@ -723,7 +723,7 @@ pub enum Expr {
         dim: usize,
         target: usize,
     },
-    /// The list `of` without its item at `position` (from 1) (SPEC.md
+    /// The list `of` without its item at `position` (from 0) (SPEC.md
     /// §7.45.9). Only proof steps have it.
     ListRemoveAt {
         of: Box<Expr>,
@@ -1025,8 +1025,7 @@ pub fn carried(command: &Function, commands: &[Function]) -> bool {
             FnStmt::Create { .. }
             | FnStmt::Act { .. }
             | FnStmt::Store { .. }
-            | FnStmt::Identify { .. }
-            | FnStmt::ForList { .. } => false,
+            | FnStmt::Identify { .. } => false,
             FnStmt::If {
                 then, otherwise, ..
             } => plain(then, commands, seen) && plain(otherwise, commands, seen),
@@ -1252,14 +1251,6 @@ pub enum FnStmt {
         source: usize,
         aggregate: String,
         identity: Expr,
-    },
-    /// `for each x in list { body }` (SPEC.md §7.28.3): the element in
-    /// slot `slot`.
-    ForList {
-        slot: usize,
-        element: Ty,
-        list: Expr,
-        body: Vec<FnStmt>,
     },
 }
 

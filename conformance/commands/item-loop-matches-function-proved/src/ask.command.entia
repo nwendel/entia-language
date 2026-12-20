@@ -1,0 +1,17 @@
+/// Asks one question until the answer is one of its options.
+command ask(question: Question): String {
+    uses {
+        Console
+    }
+
+    ensures {
+        anOption: question.options |> any(lambda option => option = result)
+    }
+
+    repeat {
+        let text := Console.ask(question.key)
+        if question.options |> any(lambda option => option = text) {
+            return text
+        }
+    }
+}

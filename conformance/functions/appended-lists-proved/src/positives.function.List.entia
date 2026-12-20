@@ -7,7 +7,7 @@ function positives(items: List<Int>): List<Int> {
     }
 
     var kept: List<Int> := []
-    for each position in 1 to count(items) {
+    for each position in 0 to count(items) - 1 {
         let item := items |> at(position)
         if item >= 1 {
             kept := kept |> append(item)

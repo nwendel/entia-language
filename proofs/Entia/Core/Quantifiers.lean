@@ -12,7 +12,7 @@ run form the compiler makes from `standard`'s
 
 ```
 function all<Item: Type>(items: List<Item>, test: function(Item): Bool): Bool {
-    for each position in 1 to count(items) {
+    for each position in 0 to count(items) - 1 {
         if not test(items |> at(position)) {
             return false
         }
@@ -44,7 +44,8 @@ def itemTest (f : Nat) (caps : List Expr) : Expr :=
 /-- A loop over the positions of the list in parameter 0 that returns `r`
 as soon as `c` is true and `!r` after the last round. -/
 def scanBody (c : Expr) (r : Bool) : Block :=
-  .loop 0 (.int 1) (.count (.param 0)) (.ifS c (.ret (.bool r)) .done .done) (.ret (.bool (!r)))
+  .loop 0 (.int 0) (.arith .sub false (.count (.param 0)) (.int 1))
+    (.ifS c (.ret (.bool r)) .done .done) (.ret (.bool (!r)))
 
 /-- The body of `standard`'s `all` as the compiler writes it. -/
 def allBody (f : Nat) (caps : List Expr) : Block := scanBody (.not (itemTest f caps)) false
@@ -56,14 +57,14 @@ section
 variable (call : Nat → List Value → Except Failure Value) (params : List Value)
 variable {α : Type}
 
-/-- The rounds from position `j + 1` on: the loop returns `r` when `p`
+/-- The rounds from position `j` on: the loop returns `r` when `p`
 holds of some item from `j` on, and otherwise ends without returning. -/
 theorem scan_rounds (xs : List α) (p : α → Bool) (c : Expr) (r : Bool)
     (hc : ∀ (lets : List Value) (j : Nat) (h : j < xs.length),
-      lets[0]? = some (.int (j + 1)) → eval call params lets c = .ok (.bool (p xs[j]))) :
+      lets[0]? = some (.int j) → eval call params lets c = .ok (.bool (p xs[j]))) :
     ∀ (m j : Nat) (lets : List Value), j + m = xs.length →
       ∃ l, iterate (fun lets i => evalBlock call params (setSlot lets 0 (.int i))
-          (.ifS c (.ret (.bool r)) .done .done)) m ((j : Int) + 1) lets =
+          (.ifS c (.ret (.bool r)) .done .done)) m (j : Int) lets =
         if (xs.drop j).any p then .ok (.returned (.bool r)) else .ok (.next l) := by
   intro m
   induction m with
@@ -75,49 +76,54 @@ theorem scan_rounds (xs : List α) (p : α → Bool) (c : Expr) (r : Bool)
   | succ m ih =>
     intro j lets hj
     have hjl : j < xs.length := by omega
-    have hread : (setSlot lets 0 (.int ((j : Int) + 1)))[0]? = some (.int ((j : Int) + 1)) :=
+    have hread : (setSlot lets 0 (.int (j : Int)))[0]? = some (.int (j : Int)) :=
       slot_read lets 0 _
     have hcj := hc _ j hjl (by simpa using hread)
     have hdrop : xs.drop j = xs[j] :: xs.drop (j + 1) := List.drop_eq_getElem_cons hjl
     cases hp : p xs[j] with
     | true =>
       refine ⟨lets, ?_⟩
-      have hround : evalBlock call params (setSlot lets 0 (.int ((j : Int) + 1)))
+      have hround : evalBlock call params (setSlot lets 0 (.int (j : Int)))
           (.ifS c (.ret (.bool r)) .done .done) = .ok (.returned (.bool r)) :=
         if_true call params _ c _ _ _ _ (by rw [hcj, hp])
           (by simp [evalBlock, eval, pure, Except.pure, bind, Except.bind])
       rw [loop_returns _ m _ lets _ hround]
       rw [if_pos (by simp only [hdrop, List.any_cons, hp, Bool.true_or])]
     | false =>
-      have hround : evalBlock call params (setSlot lets 0 (.int ((j : Int) + 1)))
+      have hround : evalBlock call params (setSlot lets 0 (.int (j : Int)))
           (.ifS c (.ret (.bool r)) .done .done) =
-          .ok (.next (setSlot lets 0 (.int ((j : Int) + 1)))) := by
+          .ok (.next (setSlot lets 0 (.int (j : Int)))) := by
         rw [if_skipped call params _ c _ _ (by rw [hcj, hp])]
         simp [evalBlock]
-      obtain ⟨l, hl⟩ := ih (j + 1) (setSlot lets 0 (.int ((j : Int) + 1))) (by omega)
+      obtain ⟨l, hl⟩ := ih (j + 1) (setSlot lets 0 (.int (j : Int))) (by omega)
       refine ⟨l, ?_⟩
       rw [loop_round _ m _ lets _ hround]
-      have : ((j : Int) + 1 + 1) = (((j + 1 : Nat) : Int) + 1) := by omega
+      have : ((j : Int) + 1) = ((j + 1 : Nat) : Int) := by omega
       rw [this, hl]
       simp only [hdrop, List.any_cons, hp, Bool.false_or]
 
 /-- The whole loop over the list `xs.map enc` in parameter 0: `r` when `p`
-holds of some item, `!r` otherwise. -/
+holds of some item, `!r` otherwise. The last position, `count - 1`, is an
+`Int` of the run (it is, for every list a run can hold). -/
 theorem scan_body (xs : List α) (enc : α → Value) (more : List Value) (p : α → Bool)
-    (c : Expr) (r : Bool)
+    (c : Expr) (r : Bool) (hlen : xs.length ≤ 9223372036854775807)
     (hc : ∀ (lets : List Value) (j : Nat) (h : j < xs.length),
-      lets[0]? = some (.int (j + 1)) →
+      lets[0]? = some (.int j) →
         eval call (.list (xs.map enc) :: more) lets c = .ok (.bool (p xs[j]))) :
     evalBlock call (.list (xs.map enc) :: more) [] (scanBody c r) =
       .ok (.returned (.bool (if xs.any p then r else !r))) := by
   obtain ⟨l, hl⟩ := scan_rounds call (.list (xs.map enc) :: more) xs p c r hc xs.length 0 []
     (by omega)
-  have h1 : (((0 : Nat) : Int) + 1) = 1 := by omega
+  have h1 : ((0 : Nat) : Int) = 0 := by omega
   rw [h1, List.drop_zero] at hl
   unfold scanBody
   rw [evalBlock]
-  have hn : (((xs.map enc).length : Int) - 1 + 1).toNat = xs.length := by simp
-  simp only [eval, List.getElem?_cons_zero, bind, Except.bind, pure, Except.pure, hn]
+  have hsub : intArith .sub ((xs.map enc).length : Int) 1 =
+      .ok (((xs.map enc).length : Int) - 1) := by
+    simp only [intArith, checked, inRange, ArithOp.apply, List.length_map]
+    rw [if_pos (by simp only [Bool.and_eq_true, decide_eq_true_eq]; omega)]
+  have hn : (((xs.map enc).length : Int) - 1 - 0 + 1).toNat = xs.length := by simp
+  simp only [eval, List.getElem?_cons_zero, bind, Except.bind, pure, Except.pure, hsub, hn]
   rw [hl]
   cases xs.any p <;> simp [evalBlock, eval, pure, Except.pure, bind, Except.bind]
 
@@ -126,9 +132,9 @@ theorem itemTest_eval (xs : List α) (enc : α → Value) (more : List Value) (f
     (caps : List Expr) (cv : List Value) (t : α → Bool)
     (hcaps : ∀ lets, evalAll call (.list (xs.map enc) :: more) lets caps = .ok cv)
     (hcall : ∀ x ∈ xs, call f (enc x :: cv) = .ok (.bool (t x)))
-    (lets : List Value) (j : Nat) (h : j < xs.length) (hl : lets[0]? = some (.int (j + 1))) :
+    (lets : List Value) (j : Nat) (h : j < xs.length) (hl : lets[0]? = some (.int j)) :
     eval call (.list (xs.map enc) :: more) lets (itemTest f caps) = .ok (.bool (t xs[j])) := by
-  have hle : (1 : Int) ≤ (j : Int) + 1 := by omega
+  have hle : (0 : Int) ≤ (j : Int) := by omega
   simp [itemTest, eval, evalAll, hl, hle, h, hcaps, bind, Except.bind, pure, Except.pure,
     hcall xs[j] (List.getElem_mem h)]
 
@@ -136,10 +142,11 @@ theorem itemTest_eval (xs : List α) (enc : α → Value) (more : List Value) (f
 theorem all_body (xs : List α) (enc : α → Value) (more : List Value) (f : Nat)
     (caps : List Expr) (cv : List Value) (t : α → Bool)
     (hcaps : ∀ lets, evalAll call (.list (xs.map enc) :: more) lets caps = .ok cv)
-    (hcall : ∀ x ∈ xs, call f (enc x :: cv) = .ok (.bool (t x))) :
+    (hcall : ∀ x ∈ xs, call f (enc x :: cv) = .ok (.bool (t x)))
+    (hlen : xs.length ≤ 9223372036854775807) :
     evalBlock call (.list (xs.map enc) :: more) [] (allBody f caps) =
       .ok (.returned (.bool (xs.all t))) := by
-  have := scan_body call xs enc more (fun x => !t x) (.not (itemTest f caps)) false (fun lets j h hl => by
+  have := scan_body call xs enc more (fun x => !t x) (.not (itemTest f caps)) false hlen (fun lets j h hl => by
     simp [eval, itemTest_eval call xs enc more f caps cv t hcaps hcall lets j h hl, bind,
       Except.bind, pure, Except.pure])
   rw [allBody, this]
@@ -149,10 +156,11 @@ theorem all_body (xs : List α) (enc : α → Value) (more : List Value) (f : Na
 theorem any_body (xs : List α) (enc : α → Value) (more : List Value) (f : Nat)
     (caps : List Expr) (cv : List Value) (t : α → Bool)
     (hcaps : ∀ lets, evalAll call (.list (xs.map enc) :: more) lets caps = .ok cv)
-    (hcall : ∀ x ∈ xs, call f (enc x :: cv) = .ok (.bool (t x))) :
+    (hcall : ∀ x ∈ xs, call f (enc x :: cv) = .ok (.bool (t x)))
+    (hlen : xs.length ≤ 9223372036854775807) :
     evalBlock call (.list (xs.map enc) :: more) [] (anyBody f caps) =
       .ok (.returned (.bool (xs.any t))) := by
-  rw [anyBody, scan_body call xs enc more t _ true
+  rw [anyBody, scan_body call xs enc more t _ true hlen
     (itemTest_eval call xs enc more f caps cv t hcaps hcall)]
   cases xs.any t <;> rfl
 
@@ -163,20 +171,22 @@ dimension `d` against the states `ss`, `standard`'s `all` gives what
 theorem all_body_evalT (ts : TState) (line : Option (List Nat)) (l d : Nat) (ss : List Nat)
     (enc : List Nat → Value) (more : List Value) (f : Nat) (caps : List Expr) (cv : List Value)
     (hcaps : ∀ lets, evalAll call (.list ((ts.lists l).map enc) :: more) lets caps = .ok cv)
-    (hcall : ∀ e ∈ ts.lists l, call f (enc e :: cv) = .ok (.bool (ss.contains (e.getD d 0)))) :
+    (hcall : ∀ e ∈ ts.lists l, call f (enc e :: cv) = .ok (.bool (ss.contains (e.getD d 0))))
+    (hlen : (ts.lists l).length ≤ 9223372036854775807) :
     evalBlock call (.list ((ts.lists l).map enc) :: more) [] (allBody f caps) =
       .ok (.returned (.bool ((LExpr.all l d ss).evalT ts line))) := by
-  rw [all_body call (ts.lists l) enc more f caps cv _ hcaps hcall]
+  rw [all_body call (ts.lists l) enc more f caps cv _ hcaps hcall hlen]
   rfl
 
 /-- The model checker's `any`, like `all_body_evalT`. -/
 theorem any_body_evalT (ts : TState) (line : Option (List Nat)) (l d : Nat) (ss : List Nat)
     (enc : List Nat → Value) (more : List Value) (f : Nat) (caps : List Expr) (cv : List Value)
     (hcaps : ∀ lets, evalAll call (.list ((ts.lists l).map enc) :: more) lets caps = .ok cv)
-    (hcall : ∀ e ∈ ts.lists l, call f (enc e :: cv) = .ok (.bool (ss.contains (e.getD d 0)))) :
+    (hcall : ∀ e ∈ ts.lists l, call f (enc e :: cv) = .ok (.bool (ss.contains (e.getD d 0))))
+    (hlen : (ts.lists l).length ≤ 9223372036854775807) :
     evalBlock call (.list ((ts.lists l).map enc) :: more) [] (anyBody f caps) =
       .ok (.returned (.bool ((LExpr.any l d ss).evalT ts line))) := by
-  rw [any_body call (ts.lists l) enc more f caps cv _ hcaps hcall]
+  rw [any_body call (ts.lists l) enc more f caps cv _ hcaps hcall hlen]
   rfl
 
 end
@@ -192,7 +202,7 @@ def capOk : Expr → Bool
 /-- Whether a block is `allBody f caps` for some `f` and `caps` that
 `capOk` accepts. -/
 def isAllBody : Block → Bool
-  | .loop 0 (.int 1) (.count (.param 0))
+  | .loop 0 (.int 0) (.arith .sub false (.count (.param 0)) (.int 1))
       (.ifS (.not (.call _ (.itemAt (.param 0) (.letVal 0) :: caps))) (.ret (.bool false)) .done .done)
       (.ret (.bool true)) => caps.all capOk
   | _ => false
@@ -200,7 +210,7 @@ def isAllBody : Block → Bool
 /-- Whether a block is `anyBody f caps` for some `f` and `caps` that
 `capOk` accepts. -/
 def isAnyBody : Block → Bool
-  | .loop 0 (.int 1) (.count (.param 0))
+  | .loop 0 (.int 0) (.arith .sub false (.count (.param 0)) (.int 1))
       (.ifS (.call _ (.itemAt (.param 0) (.letVal 0) :: caps)) (.ret (.bool true)) .done .done)
       (.ret (.bool false)) => caps.all capOk
   | _ => false
@@ -223,13 +233,14 @@ theorem audited_all (call : Nat → List Value → Except Failure Value) (b : Bl
       ∀ {α : Type} (xs : List α) (enc : α → Value) (more cv : List Value) (t : α → Bool),
         evalAll call (.list (xs.map enc) :: more) [] caps = .ok cv →
         (∀ x ∈ xs, call f (enc x :: cv) = .ok (.bool (t x))) →
+        xs.length ≤ 9223372036854775807 →
         evalBlock call (.list (xs.map enc) :: more) [] b = .ok (.returned (.bool (xs.all t))) := by
   unfold isAllBody at hb
   split at hb
   · rename_i f caps
-    refine ⟨f, caps, rfl, fun xs enc more cv t hcv hcall => ?_⟩
+    refine ⟨f, caps, rfl, fun xs enc more cv t hcv hcall hlen => ?_⟩
     exact all_body call xs enc more f caps cv t
-      (fun lets => by rw [caps_fixed call _ caps hb lets, hcv]) hcall
+      (fun lets => by rw [caps_fixed call _ caps hb lets, hcv]) hcall hlen
   · simp at hb
 
 /-- What the audit buys for `any`, like `audited_all`. -/
@@ -239,13 +250,14 @@ theorem audited_any (call : Nat → List Value → Except Failure Value) (b : Bl
       ∀ {α : Type} (xs : List α) (enc : α → Value) (more cv : List Value) (t : α → Bool),
         evalAll call (.list (xs.map enc) :: more) [] caps = .ok cv →
         (∀ x ∈ xs, call f (enc x :: cv) = .ok (.bool (t x))) →
+        xs.length ≤ 9223372036854775807 →
         evalBlock call (.list (xs.map enc) :: more) [] b = .ok (.returned (.bool (xs.any t))) := by
   unfold isAnyBody at hb
   split at hb
   · rename_i f caps
-    refine ⟨f, caps, rfl, fun xs enc more cv t hcv hcall => ?_⟩
+    refine ⟨f, caps, rfl, fun xs enc more cv t hcv hcall hlen => ?_⟩
     exact any_body call xs enc more f caps cv t
-      (fun lets => by rw [caps_fixed call _ caps hb lets, hcv]) hcall
+      (fun lets => by rw [caps_fixed call _ caps hb lets, hcv]) hcall hlen
   · simp at hb
 
 end Entia.Run

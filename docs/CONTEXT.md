@@ -2319,8 +2319,9 @@ function it gives (`E0248`).
 
 L1b as built (SPEC §7.40), Claude's mechanics: three intrinsic
 functions of `standard` are the whole built-in core of lists: `count`,
-`at` (positions from 1, as `1 to count(items)` counts; the position is
-proved to be in the list, so nothing fails at run time) and `append`
+`at` (positions from 1 at the time, as `1 to count(items)` counts;
+from 0 since L8, see "Positions from 0, item loops" below; the position
+is proved to be in the list, so nothing fails at run time) and `append`
 (gives a new list). Everything else (`where`, `select`, `sum`, ...) is
 to be written in Entia on top of them, in `standard`. The proofs know
 the count of every list.
@@ -2412,7 +2413,7 @@ reading the body, not instead of it; a promise holds at a call only
 under the callee's `requires`; a function does not call itself in its
 `ensures`; `result` cannot be a parameter's name there; `ensures` is a
 reserved word. Wart to raise with him: a function must end with a
-`return`, so `first` ends with a `return items |> at(1)` that is never
+`return`, so `first` ends with a `return items |> at(0)` that is never
 reached (a body that may end where the proofs show it cannot be reached
 would remove it; needs the run form and Lean). Open: promises about each
 item of what `where` / `select` give (lists that `append` gave are
@@ -4377,3 +4378,35 @@ when called (E0900 if nothing calls it); a callee's deferred calls wait
 for the end of the whole run. Lean: `Block.command`, `cmdAt`, effect
 soundness with calls (`cmdAt_effects`, `run_effects` under `WellUsed`).
 SPEC §7.52.
+
+## Positions from 0, item loops (L8, 2026-12-20)
+
+DECIDED by Niklas 2026-12-20, on seeing `for each position in 1 to
+count(form.questions)`: 1-based list positions are "unacceptable"; "for
+each, but also lists are 0 indexed".
+
+- List positions start at 0: `items |> at(0)` is the first item, the
+  last is `items |> at(count(items) - 1)`; `at`'s `inRange` rule is
+  `position >= 0 and position < count(items)`. Every positional function
+  of `standard` follows (a position that finds nothing is -1). No
+  migration tooling (his standing rule); all code was changed directly.
+- `for each item in list { }` walks the items directly, in functions AND
+  commands (SPEC §7.17.2). It is not new compiler knowledge: the checker
+  writes it as the position loop `for each position in 0 to count(list)
+  - 1` whose rounds start with `let item := list |> at(position)` (a
+  hidden list `let` first when the list could change, e.g. a `var`), so
+  the prover proves item loops exactly as it proves position loops
+  (prover smarter, no new intrinsic). The item is not a `var`, and loop
+  invariants cannot read it.
+
+Claude's mechanics: the prover's own positions, ranks and places of
+built lists are 0-based too (Lean `Sums.picked_ranks`); ranges are
+written `(<= 0 j) (<= j (- n 1))`, the term a loop over `0 to
+count - 1` produces, because the Lean re-check (`--certify`) is
+sensitive to the form; a loop from a number runs `(ite (<= 0 n) n 0)`
+rounds (`sums::rounds`), so a loop over a list's positions runs exactly
+`count` rounds in the same term as the count, which Z3 needs to find
+examples. Lean's `itemAt`/`listFind`/`listUpdate`/`listRemoveAt` are
+0-based; the quantifier audit lemmas need lists shorter than 2^63 (the
+`count - 1` of the scan loop must not overflow).
+

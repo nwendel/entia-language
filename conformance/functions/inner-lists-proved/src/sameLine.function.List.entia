@@ -6,8 +6,8 @@ function sameLine(table: List<Line>): Bool {
     }
 
     if count(table) >= 1 {
-        let line := table |> at(1)
-        return count(kept(line.items)) = count(kept((table |> at(1)).items))
+        let line := table |> at(0)
+        return count(kept(line.items)) = count(kept((table |> at(0)).items))
     }
     return true
 }

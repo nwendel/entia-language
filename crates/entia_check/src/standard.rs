@@ -792,7 +792,7 @@ fn provided_functions() -> Vec<(String, Vec<Ty>, Ty)> {
 pub const OF_LIST: [&str; 3] = ["count", "at", "append"];
 
 /// The rule of `at` (SPEC.md §7.40.2): its name, and that the position is
-/// from 1 to the count of the list.
+/// from 0 to the count of the list less one.
 pub const IN_RANGE: &str = "inRange";
 
 /// Whether a function of lists is declared as the compiler provides it.
@@ -819,7 +819,7 @@ fn provided_of_list(function: &entia_syntax::ast::Function) -> bool {
                     && plain(&function.result, "Int")
                     && rules.is_empty()
             }
-            // `inRange: position >= 1 and position <= count(items)`.
+            // `inRange: position >= 0 and position < count(items)`.
             "at" => {
                 matches!(params.as_slice(), [a, b] if list(a) && plain(b, "Int"))
                     && plain(&function.result, "Item")

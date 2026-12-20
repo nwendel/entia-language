@@ -1,0 +1,11 @@
+function readsItem(numbers: List<Int>): Int {
+    var sum := 0
+    for each number in numbers {
+        invariants {
+            positive: number >= 0
+        }
+
+        sum := sum + number
+    }
+    return sum
+}

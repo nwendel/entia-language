@@ -3,5 +3,5 @@ function firstOf(numbers: List<Int>): Int {
         notEmpty: count(numbers) > 0
     }
 
-    return numbers |> at(1)
+    return numbers |> at(0)
 }

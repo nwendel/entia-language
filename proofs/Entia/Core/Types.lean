@@ -588,9 +588,9 @@ theorem eval_sound (hc : CallOk env call) (hp : HasTys env params Γ.params)
     | list hvs =>
       cases hp' with
       | int n =>
-        by_cases h1 : 1 ≤ n
+        by_cases h1 : 0 ≤ n
         · simp only [if_pos h1]
-          cases hi : (_ : List Value)[(n - 1).toNat]? with
+          cases hi : (_ : List Value)[n.toNat]? with
           | some v => exact HasTyAll.get hvs hi
           | none => exact Safe.unproved
         · simp only [if_neg h1]; exact Safe.unproved

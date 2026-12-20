@@ -1,0 +1,9 @@
+/// A `return` in a round ends the function.
+function firstAbove(numbers: List<Int>, least: Int): Int {
+    for each number in numbers {
+        if number > least {
+            return number
+        }
+    }
+    return 0
+}

@@ -5,7 +5,7 @@ function countBig(items: List<Int>): Int {
     }
 
     var found := 0
-    for each position in 1 to count(items) {
+    for each position in 0 to count(items) - 1 {
         if items |> at(position) > 10 {
             found := found + 1
         }

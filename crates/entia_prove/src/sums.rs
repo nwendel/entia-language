@@ -619,22 +619,47 @@ pub(super) fn handle(cond: &str, w: &str) -> Option<String> {
 /// `t - 1`, written as simply as `t` allows (`n` for `n + 1`, a number
 /// for a number), so that the same position is the same term.
 fn before(t: &str) -> String {
-    if let Some(S::Atom(a)) = parse(t)
-        && let Ok(n) = a.parse::<i64>()
-    {
-        return match n - 1 < 0 {
-            true => format!("(- {})", (n - 1).unsigned_abs()),
-            false => (n - 1).to_string(),
-        };
+    match parse(t).as_ref().and_then(linear) {
+        Some((x, k)) => rendered(&x, k - 1),
+        None => format!("(- {t} 1)"),
     }
-    if let Some(S::List(items)) = parse(t)
-        && let [S::Atom(plus), x, S::Atom(one)] = items.as_slice()
-        && plus == "+"
-        && one == "1"
-    {
-        return print(x);
+}
+
+/// `x + k` as [`linear`] reads it back: `x`, `(+ x 2)`, `(- x 1)`, a number.
+fn rendered(x: &str, k: i128) -> String {
+    match (x.is_empty(), k) {
+        (true, k) if k < 0 => format!("(- {})", k.unsigned_abs()),
+        (true, k) => k.to_string(),
+        (false, 0) => x.to_string(),
+        (false, k) if k > 0 => format!("(+ {x} {k})"),
+        (false, k) => format!("(- {x} {})", k.unsigned_abs()),
     }
-    format!("(- {t} 1)")
+}
+
+/// The end of a range written as simply as it allows: a number added to
+/// an `ite` goes into each side (`count - 1` of a list an `if` may have
+/// appended to is `(ite c count count-1)`, so each side is a range of its
+/// own), and numbers added to a name are one number (`(+ (- x 1) 1)` is
+/// `x`). So the last position of a list is the same term however it was
+/// written (positions start at 0, SPEC.md §7.40.2).
+fn shifted(t: &str) -> String {
+    let Some(S::List(items)) = parse(t) else {
+        return t.to_string();
+    };
+    if let [S::Atom(op), x, S::Atom(c)] = items.as_slice()
+        && (op == "+" || op == "-")
+        && numeral(c).is_some()
+        && let S::List(inner) = x
+        && let [S::Atom(ite), cond, a, b] = inner.as_slice()
+        && ite == "ite"
+    {
+        let side = |e: &S| shifted(&format!("({op} {} {c})", print(e)));
+        return format!("(ite {} {} {})", print(cond), side(a), side(b));
+    }
+    match linear(&S::List(items)) {
+        Some((x, k)) if !x.starts_with('(') || k != 0 => rendered(&x, k),
+        _ => t.to_string(),
+    }
 }
 
 /// `s` with each largest part that does not read `round` (and is not a
@@ -795,6 +820,58 @@ pub struct First {
     /// When the sum is at least 1, the round is in the range, is 1, and
     /// the sum before it is 0; `|sum all 1|` is the outer position.
     pub fact: String,
+}
+
+/// `script` with the rounds of each loop from a number, `(ite (<= from
+/// to) (+ (- to from) 1) 0)`, written `(ite (<= 0 n) n 0)` with `n` as
+/// simple as it gets (a loop over a list's positions, `0 to count - 1`,
+/// runs `(ite (<= 0 count) count 0)` rounds), or `None` when there is no
+/// such loop. The same numbers either way, so a model of one is a model
+/// of the other; Z3 finds examples more readily in this form (positions
+/// start at 0, SPEC.md §7.40.2).
+pub(crate) fn simple_rounds(script: &str) -> Option<String> {
+    fn rewrite(s: &S, changed: &mut bool) -> S {
+        let S::List(items) = s else {
+            return s.clone();
+        };
+        let items: Vec<S> = items.iter().map(|i| rewrite(i, changed)).collect();
+        if let [S::Atom(ite), S::List(test), S::List(plus), S::Atom(zero)] = items.as_slice()
+            && ite == "ite"
+            && zero == "0"
+            && let [S::Atom(le), from, to] = test.as_slice()
+            && le == "<="
+            && let [S::Atom(add), S::List(minus), S::Atom(one)] = plus.as_slice()
+            && add == "+"
+            && one == "1"
+            && let [S::Atom(sub), to2, from2] = minus.as_slice()
+            && sub == "-"
+            && to2 == to
+            && from2 == from
+            && let Some((f, i)) = linear(from)
+            && f.is_empty()
+            && let Some((x, k)) = linear(to)
+        {
+            *changed = true;
+            let n = rendered(&x, k - i + 1);
+            return parse(&format!("(ite (<= 0 {n}) {n} 0)")).unwrap_or(S::List(items));
+        }
+        S::List(items)
+    }
+    let mut changed = false;
+    let mut out = String::new();
+    for line in script.lines() {
+        match line.contains("(ite (<= ").then(|| parse(line)).flatten() {
+            Some(s) => {
+                let mut here = false;
+                let s = rewrite(&s, &mut here);
+                changed |= here;
+                out.push_str(&if here { print(&s) } else { line.to_string() });
+            }
+            None => out.push_str(line),
+        }
+        out.push('\n');
+    }
+    changed.then_some(out)
 }
 
 /// `t` as a name plus a number (`x`, `(+ x 2)`, `(- x 1)`, `3`; the name
@@ -1198,6 +1275,7 @@ impl Sums {
         term: &str,
         sort: Sort,
     ) -> Option<String> {
+        let (lo, hi) = (&shifted(lo), &shifted(hi));
         // A range that ends (or starts) one way or another, as a list that
         // an `if` may have appended to: the sum of each, so that each is
         // a range of its own (with its own steps).
@@ -1651,6 +1729,26 @@ mod tests {
             &["(or (<= |x| |n|) false)".to_string()]
         ));
         assert!(!below("|x|", "|y|", &[]));
+    }
+
+    #[test]
+    fn rounds_of_position_loops_are_the_count() {
+        let script =
+            "(declare-const c Int)\n(assert (<= x (ite (<= 0 (- c 1)) (+ (- (- c 1) 0) 1) 0)))\n";
+        assert_eq!(
+            simple_rounds(script).as_deref(),
+            Some("(declare-const c Int)\n(assert (<= x (ite (<= 0 c) c 0)))\n")
+        );
+        let from_one = "(assert (= r (ite (<= 1 n) (+ (- n 1) 1) 0)))";
+        assert_eq!(
+            simple_rounds(from_one).as_deref(),
+            Some("(assert (= r (ite (<= 0 n) n 0)))\n")
+        );
+        // Not from a number: left as it is.
+        assert_eq!(
+            simple_rounds("(assert (= r (ite (<= a b) (+ (- b a) 1) 0)))"),
+            None
+        );
     }
 
     #[test]

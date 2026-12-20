@@ -2,7 +2,7 @@
 function edge(items: List<Int>, x: Int): Int {
     requires {
         noFive: items |> all(lambda i => i <= 4)
-        inRange: x <= count(items) + 1
+        inRange: x <= count(items)
     }
     ensures {
         none: result = 0
@@ -10,7 +10,7 @@ function edge(items: List<Int>, x: Int): Int {
 
     let longer := items |> append(5)
     var counted := 0
-    for each before in 1 to x {
+    for each before in 0 to x {
         if (longer |> at(before)) = 5 {
             counted := counted + 1
         }
