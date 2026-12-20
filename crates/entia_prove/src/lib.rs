@@ -182,7 +182,7 @@ struct Unit<'p> {
     /// "for every position", with their arguments and results: the same
     /// function on the same arguments gives the same result (SPEC.md
     /// §7.43.5).
-    calls: Vec<(usize, Vec<Sym>, Sym)>,
+    calls: Vec<Call>,
     /// Whether what has been read leaves something of a value open that
     /// another reading may choose otherwise (the order of the items a
     /// loop appended, `picked`): then two calls are said to be one.
@@ -237,6 +237,24 @@ struct Unit<'p> {
     merges: Vec<Merge>,
     /// What was proved of them: facts of every obligation.
     merged: Vec<String>,
+}
+
+/// A call of a function read through, outside any reading "for every
+/// position" (`Prover::calls`).
+struct Call {
+    function: usize,
+    args: Vec<Sym>,
+    result: Sym,
+    /// Whether what its reading knows holds wherever the proof goes on:
+    /// it was read under no condition (`guards`) and in no round of a
+    /// loop (`rounds`), so every fact it stated holds unconditionally.
+    /// Then a later call of the same function on the same arguments is
+    /// its result again, without reading the body once more.
+    shared: bool,
+    /// Whether reading the body needed a value about which nothing is
+    /// known, and whether it left something open (`approximate`, `loose`).
+    approximate: bool,
+    loose: bool,
 }
 
 /// A lemma about two lists loops over the same rounds appended to: where
@@ -2133,6 +2151,24 @@ impl<'p> Unit<'p> {
             && self.calls.len() < REMEMBERED
             && args.iter().all(Self::numbered))
         .then(|| args.clone());
+        // The same function on the same arguments gives the same result
+        // (SPEC.md §7.43.5): where an earlier reading's facts hold
+        // unconditionally, its result is this one's, and the body is not
+        // read again. Reading it again would only name a second copy of
+        // what the first knows (each loop's rounds, the lists it builds),
+        // said to be the first by `same_call`: as true, but every proof
+        // about the two must then go through that link.
+        if let Some(args) = &remembered
+            && let Some(earlier) = self
+                .calls
+                .iter()
+                .find(|c| c.shared && c.function == function && Self::all_identical(&c.args, args))
+        {
+            let result = earlier.result.clone();
+            self.approximate |= earlier.approximate;
+            self.loose |= earlier.loose;
+            return result;
+        }
         // Whether reading the body needs a value about which nothing is
         // known: only then can two readings tell less than that the
         // results are one.
@@ -2148,11 +2184,12 @@ impl<'p> Unit<'p> {
         self.stack.pop();
         let result = result.expect("a function returns").value;
         self.promised(callee, env.params, &result);
-        let unknown = self.approximate || self.loose;
+        let (body_approximate, body_loose) = (self.approximate, self.loose);
+        let unknown = body_approximate || body_loose;
         self.approximate |= approximate;
         self.loose |= loose;
         if let Some(args) = remembered.filter(|_| unknown) {
-            self.same_call(function, args, &result);
+            self.same_call(function, args, &result, (body_approximate, body_loose));
         }
         result
     }
@@ -2214,7 +2251,7 @@ impl<'p> Unit<'p> {
     /// `function` on the same arguments. Reading the body again keeps
     /// what that reading knows; where it knows less than all (a list a
     /// loop builds), this says the two results are one.
-    fn same_call(&mut self, function: usize, args: Vec<Sym>, result: &Sym) {
+    fn same_call(&mut self, function: usize, args: Vec<Sym>, result: &Sym, read: (bool, bool)) {
         let ty = {
             let callee = self.function(function);
             callee
@@ -2227,8 +2264,8 @@ impl<'p> Unit<'p> {
         let earlier: Vec<Sym> = self
             .calls
             .iter()
-            .filter(|(f, a, _)| *f == function && Self::all_identical(a, &args))
-            .map(|(_, _, r)| r.clone())
+            .filter(|c| c.function == function && Self::all_identical(&c.args, &args))
+            .map(|c| c.result.clone())
             .collect();
         for before in earlier {
             let fact = self.same(&ty, &before, result);
@@ -2238,9 +2275,17 @@ impl<'p> Unit<'p> {
         if !self
             .calls
             .iter()
-            .any(|(f, a, _)| *f == function && Self::all_identical(a, &args))
+            .any(|c| c.function == function && Self::all_identical(&c.args, &args))
         {
-            self.calls.push((function, args, result.clone()));
+            let shared = self.guards.is_empty() && self.rounds.is_empty();
+            self.calls.push(Call {
+                function,
+                args,
+                result: result.clone(),
+                shared,
+                approximate: read.0,
+                loose: read.1,
+            });
         }
     }
 

@@ -1,0 +1,13 @@
+value Answers {
+    questions: List<Question>
+    answers: List<Answer>
+
+    invariants {
+        answersFollowQuestions: answers
+            |> allPaired(askedQuestions(questions), lambda answer, question =>
+                answer.question = question.key)
+        answersPickAnOption: answers
+            |> allPaired(askedQuestions(questions), lambda answer, question =>
+                question.options |> contains(answer.option))
+    }
+}

@@ -5648,6 +5648,19 @@ by its name.
   nothing more, and at most 64 calls are compared in one proof, so the
   proofs stay fast. Arguments count as the same where the proofs read
   them as the same terms (the same parameter, field or `let`).
+  Where the earlier call was read under no condition (outside every
+  `if` branch and every round of a loop the proofs read round by round,
+  §7.46.9), what its reading says holds wherever the proof goes on: a
+  later call on the same arguments is then that call's result itself,
+  and its body is not read again. Reading it again would only name a
+  second copy of what the first reading knows (the rounds of each loop,
+  the lists it builds, §7.46.7), said to be the first by the facts above,
+  and every proof about the two, Z3's and Lean's (§7.48), would have to
+  go through them. So an invariant `answersPickAnOption: answers |>
+  allPaired(askedQuestions(definition, answers), ...)` and a function
+  body that reads `askedQuestions(answers.definition, answers.answers)`
+  share one reading of `askedQuestions`; what the proofs accept is the
+  same either way.
 
 So `any` (§7.41), written in Entia as a loop that returns `true` at the
 first item that passes, means to the proofs "there is a position from 0
@@ -6784,6 +6797,23 @@ values, which Lean checks, so none is trusted. A value the solver named
 itself, inside its proof, has no Lean name and is left out. With these
 hints, Lean re-checks the small copy of the questionnaire's `fill`
 (§7.46.9) in under half a minute.
+
+7.48.7 **Tries in order, each once (2026-12-20).** A formula about
+items a loop picks (`rank`) is tried first as in §7.48.6 and, if that
+does not prove it, from the solver's unsat core with matching a few
+steps deeper (§7.48.1), each in a pass of its own, before the rest of
+the list in order: where such a formula also relates the lists of two
+loops (a command's loop and a function's, §7.46.9) the core is what
+proves it, and without it the formula went through every try of the
+list first. A try that did not prove a formula in those first passes
+is not run again when the list reaches it: with the same theorem and
+the same budget Lean gives the same answer. Neither changes what is
+re-checked; both only save tries that fail. With §7.43.5's same call
+read once, the questionnaire app (local example, console included)
+re-checks in 1 minute 9 seconds with an empty cache folder and 42
+seconds with a full one (6 minutes 52 seconds before, 4 processors,
+release build), and the 28 conformance cases with `"certify": true` in
+5 minutes instead of 11 with an empty folder.
 
 7.49 **Values with type parameters (decided 2026-12-15, X19).** Niklas,
 2026-12-15, picked three steps toward `countBy`; this is the first. A

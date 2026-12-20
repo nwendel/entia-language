@@ -1,0 +1,4 @@
+value Answer {
+    question: Int
+    option: Int
+}

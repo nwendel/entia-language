@@ -1,0 +1,10 @@
+/// The questions that are asked, built in a loop.
+function askedQuestions(questions: List<Question>): List<Question> {
+    var asked: List<Question> := []
+    for each question in questions {
+        if question.asked {
+            asked := asked |> append(question)
+        }
+    }
+    return asked
+}
