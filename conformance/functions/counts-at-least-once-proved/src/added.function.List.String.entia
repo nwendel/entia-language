@@ -1,0 +1,8 @@
+function added(items: List<String>, item: String): List<String> {
+    ensures {
+        itemCounted: result |> count(lambda y => y = item) >= 1
+        everyItemCounted: result |> all(lambda x => result |> count(lambda y => y = x) >= 1)
+    }
+
+    return items |> append(item)
+}

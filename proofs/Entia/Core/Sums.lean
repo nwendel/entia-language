@@ -353,6 +353,34 @@ theorem steps_stay (f : Int → Int) (P : Int → Int) (hP : ∀ t, P t - P (t -
   rw [e] at this
   exact this
 
+/-- A function whose steps are 0s and 1s does not go down. -/
+theorem steps_up (f : Int → Int) (P : Int → Int) (hP : ∀ t, P t - P (t - 1) = f t)
+    (h : ∀ i, f i = 0 ∨ f i = 1) (v u : Int) (hu : v ≤ u) : P v ≤ P u := by
+  have key : ∀ n : Nat, P v ≤ P (v + n) := by
+    intro n
+    induction n with
+    | zero => simp
+    | succ n ih =>
+      have hs := hP (v + ((n + 1 : Nat) : Int))
+      have e : v + ((n + 1 : Nat) : Int) - 1 = v + n := by omega
+      rw [e] at hs
+      rcases h (v + ((n + 1 : Nat) : Int)) with h0 | h1 <;> omega
+  have := key (u - v).toNat
+  have e : v + ((u - v).toNat : Int) = u := by omega
+  rw [e] at this
+  exact this
+
+/-- A sum of 0s and 1s is at least 1 when some number of its range has
+term 1: so an item is counted at least once by a count of the items equal
+to it (SPEC.md §7.46.6). -/
+theorem steps_point (f : Int → Int) (P : Int → Int) (hP : ∀ t, P t - P (t - 1) = f t)
+    (h : ∀ i, f i = 0 ∨ f i = 1) (lo hi w : Int) (hlo : lo ≤ w) (hhi : w ≤ hi)
+    (hw : f w = 1) : 1 ≤ P hi - P (lo - 1) := by
+  have a := steps_up f P hP h w hi hhi
+  have b := steps_up f P hP h (lo - 1) (w - 1) (by omega)
+  have c := hP w
+  omega
+
 end Entia.Sums
 
 /-! ## The loop that adds (SPEC.md §7.46.1) -/

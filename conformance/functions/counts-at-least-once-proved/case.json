@@ -1,0 +1,10 @@
+{
+  "milestone": "Y2c",
+  "spec": [
+    "7.46.6"
+  ],
+  "description": "Every item of a list is counted at least once by a count of the items equal to it, for a list a function is given and one it appends to: a count of 0s and 1s is at least 1 when some position of its range counts (`steps_point`). Re-checked by Lean.",
+  "verdict": "accepted",
+  "certify": true,
+  "diagnostics": []
+}
