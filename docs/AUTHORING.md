@@ -629,6 +629,10 @@ function demoMoney(): Money {
   before the first round (with `step` one below the first number) and
   after every round; after the loop it is known with `step` being the
   last number. See `examples/stock`.
+  With positions from 0 the name is -1 before the first round, so a
+  count of the rounds so far is `position + 1`:
+  `for each position in 0 to count(items) - 1 { invariants { counted:
+  seen = position + 1 } seen := seen + 1 }`.
 - A function may call itself. The compiler must then prove that it ends
   (`E0312` otherwise): some `Int` parameter, or the difference of two,
   must be at least 0 and get smaller at every call to itself, so guard

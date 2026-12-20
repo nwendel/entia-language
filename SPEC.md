@@ -2049,7 +2049,9 @@ statement is
   run form (§11.3) know it only in that form, so whatever is proved of a
   loop over the positions of a list is proved of a loop over its items.
   The block may start with invariants (§7.19.7); they read what is in
-  scope at the loop, not `name`;
+  scope at the loop, not `name`. What the loop means needs no import:
+  `count`, `at` and `-` are imported only where the program writes them
+  (a position loop `0 to count(list) - 1` imports `-`);
 - `return expression`, which ends the function with that value: its
   **result expression**, which must have the function's result type
   (§7.17.5);
