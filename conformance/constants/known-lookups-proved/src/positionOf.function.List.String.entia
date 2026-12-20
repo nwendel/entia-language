@@ -1,9 +1,9 @@
-/// The position of the question with `key`, 0 when there is none.
+/// The position of the question with `key`, -1 when there is none.
 function positionOf(questions: List<Question>, key: String): Int {
-    for each position in 1 to count(questions) {
+    for each position in 0 to count(questions) - 1 {
         if (questions |> at(position)).key = key {
             return position
         }
     }
-    return 0
+    return -1
 }

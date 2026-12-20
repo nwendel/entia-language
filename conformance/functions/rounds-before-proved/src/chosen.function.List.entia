@@ -1,12 +1,12 @@
 /// The positions whose limit is above how many were chosen before.
 function chosen(limits: List<Int>): List<Int> {
     ensures {
-        inRange: result |> all(lambda p => p >= 1 and p <= count(limits))
+        inRange: result |> all(lambda p => p >= 0 and p < count(limits))
         notLonger: count(result) <= count(limits)
     }
 
     var kept: List<Int> := []
-    for each position in 1 to count(limits) {
+    for each position in 0 to count(limits) - 1 {
         if count(kept) < (limits |> at(position)) {
             kept := kept |> append(position)
         }

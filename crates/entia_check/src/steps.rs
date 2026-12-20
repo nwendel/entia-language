@@ -374,7 +374,7 @@ impl<'a> Build<'a> {
             op: OrderOp::Ge,
             dec: false,
             left: Box::new(find),
-            right: Box::new(Expr::Int(1)),
+            right: Box::new(Expr::Int(0)),
         };
         let update = |position: Expr, item: Expr| FnStmt::Let {
             slot,
@@ -994,7 +994,7 @@ impl EntityBuild<'_> {
                 }),
                 item: Box::new(value.clone()),
             }),
-            position: Box::new(Expr::Int(1)),
+            position: Box::new(Expr::Int(0)),
         }
     }
 

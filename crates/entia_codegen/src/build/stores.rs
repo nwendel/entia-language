@@ -395,47 +395,6 @@ impl Gen<'_> {
                     }
                 }
             }
-            FnStmt::ForList {
-                slot, list, body, ..
-            } => {
-                let Ty::List(element) = self.expr_ty(function, list) else {
-                    unreachable!("`for each` over a list");
-                };
-                let rep = self.rep(&Ty::List(element.clone()));
-                let array = f.local(rep);
-                let n = f.local(ValType::I32);
-                let i = f.local(ValType::I32);
-                self.expr(f, function, lets, list);
-                f.set(array);
-                self.unless_failed(f, function, lets);
-                f.get(array);
-                f.ops([
-                    I::ArrayLen,
-                    I::LocalSet(n),
-                    I::I32Const(0),
-                    I::LocalSet(i),
-                    I::Block(BlockType::Empty),
-                    I::Loop(BlockType::Empty),
-                    I::LocalGet(i),
-                    I::LocalGet(n),
-                    I::I32GeU,
-                    I::BrIf(1),
-                ]);
-                f.get(array);
-                f.op(I::LocalGet(i));
-                self.element(f, &element);
-                f.set(lets[*slot]);
-                self.statements(f, function, lets, body);
-                f.ops([
-                    I::LocalGet(i),
-                    I::I32Const(1),
-                    I::I32Add,
-                    I::LocalSet(i),
-                    I::Br(0),
-                    I::End,
-                    I::End,
-                ]);
-            }
             _ => unreachable!("not a statement of SPEC.md §7.28"),
         }
     }
@@ -612,9 +571,7 @@ pub(super) fn stores_in(body: &[FnStmt]) -> Vec<String> {
                     walk(then, out);
                     walk(otherwise, out);
                 }
-                FnStmt::For { body, .. }
-                | FnStmt::ForList { body, .. }
-                | FnStmt::Repeat { body } => walk(body, out),
+                FnStmt::For { body, .. } | FnStmt::Repeat { body } => walk(body, out),
                 _ => {}
             }
         }

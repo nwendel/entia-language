@@ -2,8 +2,8 @@
 /// the second's.
 function otherQuestion(answers: Answers): Int {
     if count(answers.picked) >= 2 {
-        let question := answers.questions |> at(2)
-        let wanted := answers.picked |> at(1)
+        let question := answers.questions |> at(1)
+        let wanted := answers.picked |> at(0)
         return question.options |> first(lambda option => option = wanted)
     }
     return 0

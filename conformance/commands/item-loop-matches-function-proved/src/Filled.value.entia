@@ -1,0 +1,15 @@
+/// A filled-in form: one answer per question asked, in order, each
+/// picking one of its question's options.
+value Filled {
+    form: Form
+    answers: List<Answer>
+
+    invariants {
+        followQuestions: answers
+            |> allPaired(askedQuestions(form, answers), lambda answer, question =>
+                answer.question = question.key)
+        pickAnOption: answers
+            |> allPaired(askedQuestions(form, answers), lambda answer, question =>
+                question.options |> any(lambda option => option = answer.option))
+    }
+}

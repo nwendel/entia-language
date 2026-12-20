@@ -1,12 +1,12 @@
-/// The position of the question found may be past 1.
+/// The position of the question found may be past 0.
 function lastTagged(questions: List<Keyed>): Int {
     ensures {
-        first: result = 1
+        first: result = 0
     }
 
     let tagged := taggedOf(questions, 3)
     if count(tagged) >= 1 {
-        return tagged |> at(count(tagged))
+        return tagged |> at(count(tagged) - 1)
     }
-    return 1
+    return 0
 }

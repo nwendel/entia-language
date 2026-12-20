@@ -76,7 +76,7 @@ inductive Expr where
   | trim (e : Expr)
   /-- How many items a list has (SPEC §7.40.1). -/
   | count (e : Expr)
-  /-- The item of a list at a position, the first at 1, where the position
+  /-- The item of a list at a position, the first at 0, where the position
   is proved to be in the list (SPEC §7.40.2). -/
   | itemAt (e position : Expr)
   /-- The list with an item after its items (SPEC §7.40.3). -/
@@ -120,13 +120,13 @@ inductive Expr where
   /-- The entity `e` with dimension `dim` in state `target`, a state
   without fields (`Entia.Run.setDim` with nothing to fill). -/
   | entityMove (e : Expr) (dim target : Nat)
-  /-- The position from 1 of the first entity of the list `e` whose field
-  `field` is `key` (`Entia.Run.findKey`); 0 when there is none. -/
+  /-- The position from 0 of the first entity of the list `e` whose field
+  `field` is `key` (`Entia.Run.findKey`); -1 when there is none. -/
   | listFind (e : Expr) (field : Nat) (key : Expr)
-  /-- The list `e` with its item at `position` (from 1) made into `item`,
+  /-- The list `e` with its item at `position` (from 0) made into `item`,
   read with that item as parameter 0 before the others. -/
   | listUpdate (e position item : Expr)
-  /-- The list `e` without its item at `position` (from 1). -/
+  /-- The list `e` without its item at `position` (from 0). -/
   | listRemoveAt (e position : Expr)
   /-- Every item of the list `e` made into `item`, read with the item as
   parameter 0 before the others. -/
@@ -391,8 +391,8 @@ def eval (call : Nat → List Value → Except Failure Value) (params lets : Lis
     let p ← eval call params lets position
     match l, p with
     | .list vs, .int n =>
-      if 1 ≤ n then
-        match vs[(n - 1).toNat]? with
+      if 0 ≤ n then
+        match vs[n.toNat]? with
         | .some v => return v
         | .none => .error unproved
       else .error unproved
@@ -464,20 +464,20 @@ def eval (call : Nat → List Value → Except Failure Value) (params lets : Lis
     let l ← eval call params lets e
     let k ← eval call params lets key
     return .int (match findIdx (fun v => (v.toEnt.fields.getD f .none).eq k) l.items with
-      | .some i => (i + 1 : Nat)
-      | .none => 0)
+      | .some i => (i : Int)
+      | .none => -1)
   | .listUpdate e position item => do
     let l ← eval call params lets e
     match ← eval call params lets position with
     | .int n =>
-      let i := n.toNat - 1
+      let i := n.toNat
       let v ← eval call (l.items.getD i .none :: params) lets item
       return .list (l.items.set i v)
     | _ => .error stuck
   | .listRemoveAt e position => do
     let l ← eval call params lets e
     match ← eval call params lets position with
-    | .int n => return .list (l.items.eraseIdx (n.toNat - 1))
+    | .int n => return .list (l.items.eraseIdx n.toNat)
     | _ => .error stuck
   | .listMap e item => do
     let l ← eval call params lets e

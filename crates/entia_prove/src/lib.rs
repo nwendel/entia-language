@@ -555,8 +555,8 @@ enum ListDef {
     Rounded(usize),
     /// `of` (`None`: no items, or items not known) and after its `count`
     /// items, in order, `item` for each round of a loop that appended it
-    /// (SPEC.md §7.46.7): the `j`th of those is `item` with `round` the
-    /// round `rank(j)`. `since`: the lists made before the loop.
+    /// (SPEC.md §7.46.7): the one at place `j` (from 0) is `item` with
+    /// `round` the round `rank(j)`. `since`: the lists made before the loop.
     Picked {
         of: Option<usize>,
         count: String,
@@ -655,10 +655,6 @@ fn assigned(block: &[FnStmt], out: &mut Vec<usize>) {
             | FnStmt::Act { slot, .. }
             | FnStmt::Identify { slot, .. }
             | FnStmt::Store { slot, .. } => out.push(*slot),
-            FnStmt::ForList { slot, body, .. } => {
-                out.push(*slot);
-                assigned(body, out);
-            }
             FnStmt::Match { arms, .. } => arms.iter().for_each(|arm| assigned(arm, out)),
             FnStmt::Repeat { body } => assigned(body, out),
             FnStmt::Command { slot, .. } => out.extend(*slot),
@@ -776,13 +772,13 @@ impl<'p> Unit<'p> {
     /// of its parts is a function of the position.
     fn item_at(&mut self, list: usize, element: &Ty, position: &str) -> Sym {
         // At a known position of a list whose items are known, the item
-        // itself; outside 1 to the count, the last one, as below. Read
+        // itself; outside 0 to the count less one, the last one, as below. Read
         // without copying the list: a loop over a constant reads every
         // item.
         if let (ListDef::Known(items), Some(k)) = (&self.lists[list], literal(position)) {
             let n = items.len();
-            let k = usize::try_from(k).ok().filter(|k| (1..=n).contains(k));
-            return items[k.unwrap_or(n) - 1].clone();
+            let k = usize::try_from(k).ok().filter(|k| *k < n);
+            return items[k.unwrap_or(n - 1)].clone();
         }
         match self.lists[list].clone() {
             ListDef::Named(name, outer) => {
@@ -799,7 +795,7 @@ impl<'p> Unit<'p> {
             ListDef::Known(items) => {
                 let mut out = items.last().expect("a known list with items").clone();
                 for (k, item) in items.iter().enumerate().rev().skip(1) {
-                    out = self.choose(&format!("(= {position} {})", k + 1), item.clone(), out);
+                    out = self.choose(&format!("(= {position} {k})"), item.clone(), out);
                 }
                 out
             }
@@ -811,7 +807,7 @@ impl<'p> Unit<'p> {
                         self.answer(element)
                     }
                 };
-                self.choose(&format!("(= {position} (+ {count} 1))"), item, earlier)
+                self.choose(&format!("(= {position} {count})"), item, earlier)
             }
             ListDef::Set {
                 of,
@@ -829,7 +825,7 @@ impl<'p> Unit<'p> {
                 let before = self.item_at(of, element, position);
                 let after = self.item_at(of, element, &format!("(+ {position} 1)"));
                 self.choose(
-                    &format!("(or (< {position} {at}) (< {at} 1) (> {at} {count}))"),
+                    &format!("(or (< {position} {at}) (< {at} 0) (>= {at} {count}))"),
                     before,
                     after,
                 )
@@ -889,7 +885,7 @@ impl<'p> Unit<'p> {
                         self.answer(element)
                     }
                 };
-                self.choose(&format!("(<= {position} {count})"), earlier, picked)
+                self.choose(&format!("(< {position} {count})"), earlier, picked)
             }
             ListDef::Rounded(of) => {
                 // Named only where a constant is one value (as in
@@ -1268,8 +1264,8 @@ impl<'p> Unit<'p> {
                 self.valid(element, &item, &mut inner);
                 if self.kept(&mark) && !inner.is_empty() {
                     out.push(format!(
-                        "(forall (({position} Int)) (=> (and (<= 1 {position}) (<= {position} \
-                         {count})) (and true {})))",
+                        "(forall (({position} Int)) (=> (and (<= 0 {position}) (<= {position} (- \
+                         {count} 1))) (and true {})))",
                         inner.join(" ")
                     ));
                 }
@@ -1439,20 +1435,20 @@ impl<'p> Unit<'p> {
                     unreachable!("an Int position");
                 };
                 match list {
-                    // At a known position, the item itself; outside 1 to
-                    // the count, the last one, as below.
+                    // At a known position, the item itself; outside 0 to
+                    // the count less one, the last one, as below.
                     Sym::List(items) if !items.is_empty() && literal(&position).is_some() => {
                         let n = items.len();
                         let k = literal(&position)
                             .and_then(|k| usize::try_from(k).ok())
-                            .filter(|k| (1..=n).contains(k));
-                        items[k.unwrap_or(n) - 1].clone()
+                            .filter(|k| *k < n);
+                        items[k.unwrap_or(n - 1)].clone()
                     }
                     Sym::List(items) if !items.is_empty() => {
                         let mut items = items.iter().cloned().enumerate().rev();
                         let (_, mut item) = items.next().expect("an item");
                         for (k, earlier) in items {
-                            item = self.choose(&format!("(= {position} {})", k + 1), earlier, item);
+                            item = self.choose(&format!("(= {position} {k})"), earlier, item);
                         }
                         item
                     }
@@ -1568,7 +1564,7 @@ impl<'p> Unit<'p> {
                         let mut out = Vec::new();
                         for (k, old) in items.iter().cloned().enumerate() {
                             let new = changed(self, old.clone());
-                            let at = format!("(= {position} {})", k + 1);
+                            let at = format!("(= {position} {k})");
                             out.push(self.choose(&at, new, old));
                         }
                         Sym::List(Rc::new(out))
@@ -1602,7 +1598,7 @@ impl<'p> Unit<'p> {
                 };
                 let count = Self::count(&list);
                 let fewer = format!(
-                    "(ite (and (<= 1 {position}) (<= {position} {count})) (- {count} 1) {count})"
+                    "(ite (and (<= 0 {position}) (< {position} {count})) (- {count} 1) {count})"
                 );
                 match list {
                     Sym::Items(_, Some(of)) => self.derived(
@@ -2337,8 +2333,8 @@ impl<'p> Unit<'p> {
                     return counts;
                 }
                 format!(
-                    "(and {counts} (forall (({position} Int)) (=> (and (<= 1 {position}) \
-                     (<= {position} {m})) {items})))"
+                    "(and {counts} (forall (({position} Int)) (=> (and (<= 0 {position}) \
+                     (<= {position} (- {m} 1))) {items})))"
                 )
             }
             _ => "true".to_string(),
@@ -2893,15 +2889,15 @@ impl<'p> Unit<'p> {
             if cond == "true" {
                 state(self, format!("(= {added} {rounds})"));
             }
-            // The rounds that append and the places 1 to that count are
-            // one to one: `rank` gives the round of a place, `place` the
+            // The rounds that append and the places 0 to that count less
+            // one are one to one: `rank` gives the round of a place, `place` the
             // place of a round.
             let j = self.each_name();
             let at = format!("({rank_h} {j})");
             state(
                 self,
                 format!(
-                    "(forall (({j} Int)) (! (=> (and (<= 1 {j}) (<= {j} {added})) (and (<= \
+                    "(forall (({j} Int)) (! (=> (and (<= 0 {j}) (<= {j} (- {added} 1))) (and (<= \
                      {from} {at}) (<= {at} {to}) {} (= ({place_h} {at}) {j}))) :pattern ({at})))",
                     cond.replace(&round, &at)
                 ),
@@ -2914,7 +2910,7 @@ impl<'p> Unit<'p> {
                 self,
                 format!(
                     "(forall (({p} Int)) (! (=> (and (<= {from} {p}) (<= {p} {to}) {when}) (and \
-                     (<= 1 {of_p}) (<= {of_p} {added}) (= ({rank_h} {of_p}) {p}))) :pattern \
+                     (<= 0 {of_p}) (<= {of_p} (- {added} 1)) (= ({rank_h} {of_p}) {p}))) :pattern \
                      ({pattern})))"
                 ),
             );
@@ -2923,7 +2919,7 @@ impl<'p> Unit<'p> {
             // list of one reading, only once its rounds are read in order
             // ([`Unit::ordered`]): other proofs need not read it.
             if !outer.is_empty() {
-                let last = format!("(=> (<= 1 {added}) (<= {from} ({rank_h} {added})))");
+                let last = format!("(=> (<= 1 {added}) (<= {from} ({rank_h} (- {added} 1))))");
                 self.round_facts.push(format!(
                     "(forall ({binders}) (! {last} :pattern ({added})))"
                 ));
@@ -3008,7 +3004,7 @@ impl<'p> Unit<'p> {
                     return None;
                 }
                 self.extra.push(format!(
-                    "(forall (({x} Int)) (=> (and (<= 1 {x}) (<= {x} {total})) {same}))"
+                    "(forall (({x} Int)) (=> (and (<= 0 {x}) (<= {x} (- {total} 1))) {same}))"
                 ));
             }
         }
@@ -3119,8 +3115,9 @@ impl<'p> Unit<'p> {
         let (before, from, to, count) = (&l.before, &l.from, &l.to, &l.count);
         if !l.added.starts_with('(') {
             let (rank, added) = (&l.rank, &l.added);
-            self.extra
-                .push(format!("(=> (<= 1 {added}) (<= {from} ({rank} {added})))"));
+            self.extra.push(format!(
+                "(=> (<= 1 {added}) (<= {from} ({rank} (- {added} 1))))"
+            ));
         }
         self.funs.push((before.clone(), 1, "Int"));
         let q = self.each_name();
@@ -3146,8 +3143,8 @@ impl<'p> Unit<'p> {
         let step = l.cond.replace(&l.round, &q);
         let of_q = format!("({} {q})", l.place);
         self.extra.push(format!(
-            "(forall (({q} Int)) (! (=> (and (<= {from} {q}) (<= {q} {to}) {step}) (= {of_q} (+ \
-             (- ({before} {q}) {count}) 1))) :pattern ({of_q})))"
+            "(forall (({q} Int)) (! (=> (and (<= {from} {q}) (<= {q} {to}) {step}) (= {of_q} (- \
+             ({before} {q}) {count}))) :pattern ({of_q})))"
         ));
         self.extra.push(format!(
             "(=> (<= {from} {to}) (= {} (- ({before} (+ {to} 1)) {count})))",
@@ -3199,7 +3196,7 @@ impl<'p> Unit<'p> {
             let same_counts = format!(
                 "(and (= {} {}) (forall (({q} Int)) (! (=> (and (<= {from} {q}) (<= {q} (+ {to} \
                  1))) (= ({b1} {q}) ({b2} {q}))) :pattern (({b1} {q})) :pattern (({b2} {q})))) \
-                 (forall (({j} Int)) (! (=> (and (<= 1 {j}) (<= {j} {})) (= ({r1} {j}) ({r2} \
+                 (forall (({j} Int)) (! (=> (and (<= 0 {j}) (<= {j} (- {} 1))) (= ({r1} {j}) ({r2} \
                  {j}))) :pattern (({r1} {j})) :pattern (({r2} {j})))))",
                 me.added,
                 them.added,
@@ -3652,8 +3649,8 @@ impl<'p> Unit<'p> {
         }
     }
 
-    /// The position, from 1, of the first entity of `list` whose field
-    /// `field` is `key`; 0 when there is none (SPEC.md §7.45.9).
+    /// The position, from 0, of the first entity of `list` whose field
+    /// `field` is `key`; -1 when there is none (SPEC.md §7.45.9).
     fn find(&mut self, list: Sym, element: &Ty, field: usize, key: &Sym) -> Sym {
         let key_of = |unit: &mut Self, item: Sym| match item {
             Sym::Entity { fields, .. } => unit.equal(&fields[field], key),
@@ -3661,10 +3658,10 @@ impl<'p> Unit<'p> {
         };
         match list {
             Sym::List(items) => {
-                let mut found = "0".to_string();
+                let mut found = "(- 1)".to_string();
                 for (k, item) in items.iter().cloned().enumerate().rev() {
                     let same = key_of(self, item);
-                    found = format!("(ite {same} {} {found})", k + 1);
+                    found = format!("(ite {same} {k} {found})");
                 }
                 Sym::Int(found)
             }
@@ -3688,9 +3685,9 @@ impl<'p> Unit<'p> {
                     return Sym::Int(self.unknown("Int"));
                 }
                 self.extra.push(format!(
-                    "(or (and (= {found} 0) (forall (({each} Int)) (=> (and (<= 1 {each}) (<= \
-                     {each} {count})) (not {same_each})))) (and (<= 1 {found}) (<= {found} \
-                     {count}) {same_found} (forall (({each} Int)) (=> (and (<= 1 {each}) (< \
+                    "(or (and (= {found} (- 1)) (forall (({each} Int)) (=> (and (<= 0 {each}) (< \
+                     {each} {count})) (not {same_each})))) (and (<= 0 {found}) (< {found} \
+                     {count}) {same_found} (forall (({each} Int)) (=> (and (<= 0 {each}) (< \
                      {each} {found})) (not {same_each})))))"
                 ));
                 self.found.insert(memo, found.clone());
@@ -3929,9 +3926,6 @@ impl<'p> Unit<'p> {
                     }
                     None
                 }
-                FnStmt::ForList {
-                    slot, list, body, ..
-                } => self.each(env, *slot, list, body, facts.as_deref()),
                 FnStmt::Repeat { body } => self.rounds(env, body, facts.as_deref()),
                 // A call of a command (SPEC.md §7.52.5): what it gives is
                 // some valid value of its type that keeps its `ensures`.
@@ -4539,52 +4533,6 @@ impl<'p> Unit<'p> {
         }
     }
 
-    /// Reads `for each x in list` (SPEC.md §7.28.3): the body is read once,
-    /// for an element about which nothing is known but that it is valid;
-    /// the slots it assigns hold unknown valid values in that round and
-    /// after the loop.
-    fn each(
-        &mut self,
-        env: &mut Env<'p>,
-        slot: usize,
-        list: &Expr,
-        body: &[FnStmt],
-        path: Option<&[String]>,
-    ) -> Option<Ret> {
-        let function = env.function.expect("a loop is in a function");
-        self.eval(env, list, path);
-        let mut slots = Vec::new();
-        assigned(body, &mut slots);
-        slots.sort();
-        slots.dedup();
-        slots.retain(|s| env.lets[*s].is_some());
-        let before = env.lets.clone();
-        for &s in &slots {
-            env.lets[s] = Some(self.opaque(&function.refined.lets[s], "in the loop"));
-        }
-        let element = function.refined.lets[slot].clone();
-        env.lets[slot] = Some(self.answer(&element));
-        let returned = self.block(env, body, path);
-        env.lets = before;
-        for &s in &slots {
-            let after = self.opaque(&function.refined.lets[s], "after the loop");
-            let old = env.lets[s].take().expect("declared before the loop");
-            let unknown = self.unknown("Bool");
-            env.lets[s] = Some(self.choose(&unknown, after, old));
-        }
-        env.lets[slot] = None;
-        returned.map(|_| {
-            let unknown = self.unknown("Bool");
-            Ret {
-                cond: unknown,
-                value: self.opaque(
-                    function.refined.result.as_ref().unwrap_or(&function.result),
-                    "returned in the loop",
-                ),
-            }
-        })
-    }
-
     /// `repeat { body }` in a command (SPEC.md §7.51): the body is read
     /// once, for some round, in which every slot the body assigns holds
     /// some valid value of its type. Only a `return` ends the rounds, so
@@ -4668,8 +4616,8 @@ impl<'p> Unit<'p> {
             });
             return value;
         }
-        // The rule of `at` (SPEC.md §7.40.2): the position is from 1 to
-        // the count of the list.
+        // The rule of `at` (SPEC.md §7.40.2): the position is from 0 to
+        // the count of the list less one.
         if let Expr::ListAt {
             of: list, position, ..
         } = of
@@ -4688,7 +4636,7 @@ impl<'p> Unit<'p> {
                     name: entia_check::standard::IN_RANGE.to_string(),
                 },
                 path: facts.to_vec(),
-                term: format!("(and (>= {position} 1) (<= {position} {count}))"),
+                term: format!("(and (>= {position} 0) (< {position} {count}))"),
                 approximate,
             });
             return value;
@@ -5180,7 +5128,25 @@ fn solve_script(script: &str, sums: &sums::Sums, examples: bool) -> Answer {
     let before = steps(&solver);
     match solver.check() {
         z3::SatResult::Unsat => return Answer::Proved(steps(&solver).saturating_sub(before), None),
-        z3::SatResult::Unknown => return Answer::Unknown,
+        // An example may be found where the rounds of loops are written
+        // more simply (`count`, not `count - 1 - 0 + 1`); the script means
+        // the same, so its model is an example. Only looked for here: the
+        // proofs keep the form the Lean re-check reads.
+        z3::SatResult::Unknown => {
+            return match sums::simple_rounds(&full) {
+                Some(simple) if examples && sums.prefixes.is_empty() => {
+                    let solver = z3::Solver::new();
+                    if solver.set_params(&params).is_err() || solver.load_smtlib2(simple).is_err() {
+                        return Answer::Unknown;
+                    }
+                    match (solver.check(), solver.get_model()) {
+                        (z3::SatResult::Sat, Some(model)) => Answer::Broken(model.to_string()),
+                        _ => Answer::Unknown,
+                    }
+                }
+                _ => Answer::Unknown,
+            };
+        }
         z3::SatResult::Sat if sums.prefixes.is_empty() => {
             return match solver.get_model() {
                 Some(model) => Answer::Broken(model.to_string()),

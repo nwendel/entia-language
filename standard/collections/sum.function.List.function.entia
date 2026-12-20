@@ -1,8 +1,8 @@
 /// What `of` gives for the items of a list, added up: numbers, or anything else that can be added. The zero of the type for an empty list.
 function sum<Item: Type, Number: Addable>(items: List<Item>, of: function(Item): Number): Number {
     var total: Number := Number.zero
-    for each position in 1 to count(items) {
-        total := total + of(items |> at(position))
+    for each item in items {
+        total := total + of(item)
     }
     return total
 }

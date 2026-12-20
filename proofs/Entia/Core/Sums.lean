@@ -387,9 +387,10 @@ A loop whose rounds append one item where `c` holds leaves the items of
 the rounds where it holds, in order. The prover names two functions: `rank
 j`, the round of the `j`th appended item, and `place p`, the place of the
 item round `p` appended; it states only that they are one to one between
-the rounds that append and the places 1 to their count. Such functions
-exist for every `c` (`picked_ranks`): `place` counts the rounds that
-append up to `p`, and `rank j` is the round at which that count is `j`. -/
+the rounds that append and the places 0 to their count less one (places
+from 0, as positions are). Such functions exist for every `c`
+(`picked_ranks`): `place` counts the rounds that append before `p`, and
+`rank j` is the round before which that count is `j`. -/
 
 /-- Every count between 1 and the count up to `lo - 1 + k` is reached at
 a round that appends. -/
@@ -412,17 +413,18 @@ theorem steps_reach (f : Int → Int) (P : Int → Int) (hP : ∀ t, P t - P (t 
       · omega
       · exact ⟨lo - 1 + ((k + 1 : Nat) : Int), by omega, Int.le_refl _, h1', by omega⟩
 
-/-- The rounds that append and the places 1 to their count are one to
-one: what the prover states of `rank` and `place` (SPEC.md §7.46.7). -/
+/-- The rounds that append and the places 0 to their count less one are
+one to one: what the prover states of `rank` and `place` (SPEC.md
+§7.46.7). -/
 theorem picked_ranks (f : Int → Int) (P : Int → Int) (hP : ∀ t, P t - P (t - 1) = f t)
     (h : ∀ i, f i = 0 ∨ f i = 1) (lo hi : Int) :
     ∃ rank place : Int → Int,
-      (∀ j, 1 ≤ j → j ≤ P hi - P (lo - 1) →
+      (∀ j, 0 ≤ j → j < P hi - P (lo - 1) →
         lo ≤ rank j ∧ rank j ≤ hi ∧ f (rank j) = 1 ∧ place (rank j) = j) ∧
       (∀ p, lo ≤ p → p ≤ hi → f p = 1 →
-        1 ≤ place p ∧ place p ≤ P hi - P (lo - 1) ∧ rank (place p) = p) := by
+        0 ≤ place p ∧ place p < P hi - P (lo - 1) ∧ rank (place p) = p) := by
   classical
-  let place : Int → Int := fun p => P p - P (lo - 1)
+  let place : Int → Int := fun p => P p - P (lo - 1) - 1
   let rank : Int → Int := fun j =>
     if hj : ∃ p, lo ≤ p ∧ p ≤ hi ∧ f p = 1 ∧ place p = j then Classical.choose hj else 0
   -- Two rounds that append have other places.
@@ -444,12 +446,12 @@ theorem picked_ranks (f : Int → Int) (P : Int → Int) (hP : ∀ t, P t - P (t
       by_cases l : lo - 1 ≤ hi
       · exact l
       · have := this (by omega); omega
-    have reach := steps_reach f P hP h lo (hi - (lo - 1)).toNat j h1
+    have reach := steps_reach f P hP h lo (hi - (lo - 1)).toNat (j + 1) (by omega)
       (by have e : lo - 1 + ((hi - (lo - 1)).toNat : Int) = hi := by omega
-          rw [e]; exact h2)
+          rw [e]; omega)
     have ex : ∃ p, lo ≤ p ∧ p ≤ hi ∧ f p = 1 ∧ place p = j := by
       obtain ⟨p, a, b, c, d⟩ := reach
-      exact ⟨p, a, by omega, c, d⟩
+      exact ⟨p, a, by omega, c, by simp only [place]; omega⟩
     simp only [rank, dif_pos ex]
     exact Classical.choose_spec ex
   · intro p a b c
@@ -546,15 +548,15 @@ theorem picked_before (f : Int → Int) (P : Int → Int) (hP : ∀ t, P t - P (
   omega
 
 /-- Two `rank`s of the same rounds, each giving the round whose place
-(the number before it, plus 1) is `j`, agree: two loops over the same
+(the number before it, from 0) is `j`, agree: two loops over the same
 rounds that append in the same rounds append in the same order. -/
 theorem picked_same_rounds (f : Int → Int) (P : Int → Int) (hP : ∀ t, P t - P (t - 1) = f t)
     (h : ∀ i, f i = 0 ∨ f i = 1) (lo hi : Int) (r1 r2 : Int → Int)
-    (h1 : ∀ j, 1 ≤ j → j ≤ P hi - P (lo - 1) →
-      lo ≤ r1 j ∧ r1 j ≤ hi ∧ f (r1 j) = 1 ∧ P (r1 j - 1) - P (lo - 1) + 1 = j)
-    (h2 : ∀ j, 1 ≤ j → j ≤ P hi - P (lo - 1) →
-      lo ≤ r2 j ∧ r2 j ≤ hi ∧ f (r2 j) = 1 ∧ P (r2 j - 1) - P (lo - 1) + 1 = j) :
-    ∀ j, 1 ≤ j → j ≤ P hi - P (lo - 1) → r1 j = r2 j := by
+    (h1 : ∀ j, 0 ≤ j → j < P hi - P (lo - 1) →
+      lo ≤ r1 j ∧ r1 j ≤ hi ∧ f (r1 j) = 1 ∧ P (r1 j - 1) - P (lo - 1) = j)
+    (h2 : ∀ j, 0 ≤ j → j < P hi - P (lo - 1) →
+      lo ≤ r2 j ∧ r2 j ≤ hi ∧ f (r2 j) = 1 ∧ P (r2 j - 1) - P (lo - 1) = j) :
+    ∀ j, 0 ≤ j → j < P hi - P (lo - 1) → r1 j = r2 j := by
   intro j a b
   obtain ⟨p1, p2, p3, p4⟩ := h1 j a b
   obtain ⟨q1, q2, q3, q4⟩ := h2 j a b

@@ -4,9 +4,8 @@ function max<Item: Ordered>(items: List<Item>): Item {
         notEmpty: count(items) >= 1
     }
 
-    var greatest: Item := items |> at(1)
-    for each position in 1 to count(items) {
-        let item := items |> at(position)
+    var greatest: Item := items |> at(0)
+    for each item in items {
         if greatest < item {
             greatest := item
         }

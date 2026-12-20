@@ -9,12 +9,11 @@ function first<Item: Type>(items: List<Item>, test: function(Item): Bool): Item 
         passes: test(result)
     }
 
-    for each position in 1 to count(items) {
-        let item := items |> at(position)
+    for each item in items {
         if test(item) {
             return item
         }
     }
     // Never reached: `found` says that some item passes, so the loop returned it.
-    return items |> at(1)
+    return items |> at(0)
 }

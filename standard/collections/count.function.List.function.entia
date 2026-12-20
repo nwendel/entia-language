@@ -1,8 +1,8 @@
 /// How many items of a list `test` gives true for.
 function count<Item: Type>(items: List<Item>, test: function(Item): Bool): Int {
     var found := 0
-    for each position in 1 to count(items) {
-        if test(at(items, position)) {
+    for each item in items {
+        if test(item) {
             found := found + 1
         }
     }

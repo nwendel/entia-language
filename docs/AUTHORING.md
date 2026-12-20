@@ -569,9 +569,11 @@ function demoMoney(): Money {
   compares the count, and `(a + b) |> f()` needs its parentheses. A long
   chain goes on over lines that each start with `|>`.
 - Lists in a function: `count(items)`, `at(items, position)` (the first
-  item is at 1) and `append(items, item)` (gives a new list). Walk a
-  list with `for each position in 1 to count(items) { let item := items
-  |> at(position) ... }`; that loop proves every `at`. Elsewhere `at`
+  item is at 0, the last at `count(items) - 1`) and `append(items, item)`
+  (gives a new list). Walk a list with `for each item in items { ... }`;
+  when the position is needed, `for each position in 0 to count(items) -
+  1 { let item := items |> at(position) ... }`, a loop that proves every
+  `at`. Elsewhere `at`
   needs the position proved in the list, for example by `requires {
   notEmpty: count(items) > 0 }`. Start an empty list with its type:
   `var kept: List<Item> := []`.
@@ -611,6 +613,14 @@ function demoMoney(): Money {
 - `for each step in 1 to n { ... }` runs its block for 1, 2, ... n (not
   at all when n is below 1). Both ends are computed once. A `return`
   inside ends the function.
+- `for each item in items { ... }` runs its block once per item of a
+  list, in order (functions and commands alike); the list is read once,
+  before the first round. Prefer it to positions: it needs no `at` and
+  nothing to prove. Positions start at 0: `items |> at(0)` is the first
+  item, `items |> at(count(items) - 1)` the last, and a position loop is
+  `for each position in 0 to count(items) - 1` (import `-`). A loop's
+  invariants cannot read the item (they are checked before the first
+  round too).
 - The proofs do not run a loop. After it, they know nothing about the
   `var`s it assigns except what its invariants say. So when a value built
   after a loop must satisfy a rule, state what every round keeps true,
@@ -619,6 +629,10 @@ function demoMoney(): Money {
   before the first round (with `step` one below the first number) and
   after every round; after the loop it is known with `step` being the
   last number. See `examples/stock`.
+  With positions from 0 the name is -1 before the first round, so a
+  count of the rounds so far is `position + 1`:
+  `for each position in 0 to count(items) - 1 { invariants { counted:
+  seen = position + 1 } seen := seen + 1 }`.
 - A function may call itself. The compiler must then prove that it ends
   (`E0312` otherwise): some `Int` parameter, or the difference of two,
   must be at least 0 and get smaller at every call to itself, so guard

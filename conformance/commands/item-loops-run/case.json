@@ -1,0 +1,18 @@
+{
+  "milestone": "L8",
+  "spec": ["7.17.2"],
+  "description": "`for each name in list` walks the items of a list in a command, in order, one round per item; a reusable command called in each round (`askOption`) still has its `ensures` known after the call.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "survey",
+      "stdin": "0\n2\nx\n3\n",
+      "stdout": "How often (1-5)? Please type a number from 1 to 5.\nHow often (1-5)? How much (1-3)? Please type a number from 1 to 3.\nHow much (1-3)? Your score is 5.\n"
+    },
+    {
+      "command": "greetAll",
+      "stdout": "Hello Ann.\nHello Bo.\n"
+    }
+  ]
+}

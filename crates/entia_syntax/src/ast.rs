@@ -1108,11 +1108,13 @@ pub enum Statement {
         invariants: Vec<(Name, ValueExpr)>,
         body: Vec<Statement>,
     },
-    /// `for each name in list { body }` in a command with effects (SPEC.md
-    /// §7.28.3).
+    /// `for each name in list { body }`: every item of a list, in order
+    /// (SPEC.md §7.17.2).
     ForList {
         name: Name,
         list: ValueExpr,
+        /// What every round keeps true (SPEC.md §7.19.7).
+        invariants: Vec<(Name, ValueExpr)>,
         body: Vec<Statement>,
     },
     /// `repeat { body }` in a command with effects (SPEC.md §7.51): `span`
@@ -1182,8 +1184,14 @@ impl Statement {
                     out.extend(invariants.iter().map(|(_, e)| e));
                     Statement::exprs(body, out);
                 }
-                Statement::ForList { list, body, .. } => {
+                Statement::ForList {
+                    list,
+                    invariants,
+                    body,
+                    ..
+                } => {
                     out.push(list);
+                    out.extend(invariants.iter().map(|(_, e)| e));
                     Statement::exprs(body, out);
                 }
                 Statement::Repeat { body, .. } => Statement::exprs(body, out),
@@ -1718,6 +1726,29 @@ impl Lower<'_> {
     }
 
     /// The `n`th lowerName token of a node, counted from 0.
+    /// The invariants block of a `for each` loop (SPEC.md §7.19.7).
+    fn loop_invariants(&self, node: &SyntaxNode) -> Option<Vec<(Name, ValueExpr)>> {
+        node.children()
+            .flat_map(|n| {
+                if n.kind() == SyntaxKind::Invariants {
+                    n.children().collect::<Vec<_>>()
+                } else {
+                    vec![n]
+                }
+            })
+            .filter(|n| n.kind() == SyntaxKind::ValueInvariant)
+            .map(|n| {
+                let condition = n
+                    .children()
+                    .find(|n| n.kind() == SyntaxKind::ValueCondition)?;
+                Some((
+                    self.name(&n, SyntaxKind::LowerName)?,
+                    self.value_expr(&condition.children().next()?)?,
+                ))
+            })
+            .collect()
+    }
+
     fn nth_name(&self, node: &SyntaxNode, n: usize) -> Option<Name> {
         tokens(node)
             .filter(|t| t.kind() == SyntaxKind::LowerName)
@@ -2323,13 +2354,14 @@ impl Lower<'_> {
                         .count()
                         == 1 =>
                 {
-                    // `for each x in list { ... }` (SPEC.md §7.28.3).
+                    // `for each x in list { ... }` (SPEC.md §7.17.2).
                     let bound = child
                         .children()
                         .find(|n| n.kind() == SyntaxKind::ForBound)?;
                     out.push(Statement::ForList {
                         name: self.nth_name(&child, 2)?,
                         list: self.value_expr(&bound.children().next()?)?,
+                        invariants: self.loop_invariants(&child)?,
                         body: self.statements(&child)?,
                     });
                 }
@@ -2342,26 +2374,7 @@ impl Lower<'_> {
                         name: self.nth_name(&child, 2)?,
                         from: self.value_expr(&bounds.next()?.children().next()?)?,
                         to: self.value_expr(&bounds.next()?.children().next()?)?,
-                        invariants: child
-                            .children()
-                            .flat_map(|n| {
-                                if n.kind() == SyntaxKind::Invariants {
-                                    n.children().collect::<Vec<_>>()
-                                } else {
-                                    vec![n]
-                                }
-                            })
-                            .filter(|n| n.kind() == SyntaxKind::ValueInvariant)
-                            .map(|n| {
-                                let condition = n
-                                    .children()
-                                    .find(|n| n.kind() == SyntaxKind::ValueCondition)?;
-                                Some((
-                                    self.name(&n, SyntaxKind::LowerName)?,
-                                    self.value_expr(&condition.children().next()?)?,
-                                ))
-                            })
-                            .collect::<Option<Vec<_>>>()?,
+                        invariants: self.loop_invariants(&child)?,
                         body: self.statements(&child)?,
                     })
                 }

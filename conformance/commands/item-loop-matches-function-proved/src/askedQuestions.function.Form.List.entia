@@ -1,0 +1,16 @@
+/// The questions of a form that are asked, given the answers: each one's
+/// `askedWhen` sees the answers to the questions before it.
+function askedQuestions(form: Form, answers: List<Answer>): List<Question> {
+    var asked: List<Question> := []
+    var earlier: List<Answer> := []
+    for each question in form.questions {
+        if question.askedWhen(earlier) {
+            asked := asked |> append(question)
+        }
+        let toIt := answers |> where(lambda answer => answer.question = question.key)
+        if count(toIt) >= 1 {
+            earlier := earlier |> append(toIt |> at(0))
+        }
+    }
+    return asked
+}

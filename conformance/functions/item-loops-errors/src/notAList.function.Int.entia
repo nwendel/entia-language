@@ -1,0 +1,7 @@
+function notAList(number: Int): Int {
+    var sum := 0
+    for each digit in number {
+        sum := sum + digit
+    }
+    return sum
+}

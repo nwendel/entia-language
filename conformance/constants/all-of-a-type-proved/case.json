@@ -1,7 +1,7 @@
 {
   "milestone": "N7",
   "spec": ["7.42.9", "7.42.6"],
-  "description": "The proofs know the list `constantsOf()` gives, as a list of its constants written out: it has three languages, so `at(choice)` for 1 to 3 holds, `at(4)` does not, and one of them is Swedish.",
+  "description": "The proofs know the list `constantsOf()` gives, as a list of its constants written out: it has three languages, so `at(choice)` for 0 to 2 holds, `at(3)` does not, and one of them is Swedish.",
   "verdict": "rejected",
   "diagnostics": [
     { "code": "E0310", "file": "tooFar.function.entia", "line": 4, "column": 25 }

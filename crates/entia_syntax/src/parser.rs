@@ -3059,9 +3059,9 @@ fn function_for(p: &mut Parser<'_>) -> SyntaxKind {
         p.start_node(SyntaxKind::ForBound);
         value_expr(p);
         p.finish_node();
-    } else if p.in_command && p.at(TokenKind::LeftBrace) {
-        // `for each x in list { ... }` in a command with effects (SPEC.md
-        // §7.28.3).
+    } else if p.at(TokenKind::LeftBrace) {
+        // `for each x in list { ... }`: every item of a list (SPEC.md
+        // §7.17.2).
     } else if !p.failed() {
         p.error_unexpected("`to` and the last number");
     }

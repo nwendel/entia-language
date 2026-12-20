@@ -832,7 +832,7 @@ fn run_script<'p>(
                 Some(of) => {
                     let position = unit.constant("position", "Int", None);
                     let count = Unit::count(&after);
-                    assumed.push(format!("(<= 1 {position} {count})"));
+                    assumed.push(format!("(and (<= 0 {position}) (< {position} {count}))"));
                     let item = unit.item_at(of, &element, &position);
                     unit.entity_rule_on(rules, rule, &item)
                 }

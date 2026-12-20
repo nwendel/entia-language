@@ -1,0 +1,7 @@
+function isOptionNumber(text: String, question: Question): Bool {
+    if not isInt(text) {
+        return false
+    }
+    let number := toInt(text)
+    return not (number < 1 or number > question.options)
+}

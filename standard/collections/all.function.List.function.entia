@@ -1,6 +1,6 @@
 /// Whether `test` gives true for every item of a list. True for an empty list.
 function all<Item: Type>(items: List<Item>, test: function(Item): Bool): Bool {
-    for each position in 1 to count(items) {
+    for each position in 0 to count(items) - 1 {
         if not test(items |> at(position)) {
             return false
         }

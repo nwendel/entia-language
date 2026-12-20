@@ -1,6 +1,6 @@
 function only<Item: Type>(items: List<Item>, keep: function(Item): Bool): List<Item> {
     var kept: List<Item> := []
-    for each position in 1 to count(items) {
+    for each position in 0 to count(items) - 1 {
         let item := items |> at(position)
         if keep(item) {
             kept := kept |> append(item)

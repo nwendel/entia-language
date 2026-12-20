@@ -1,9 +1,9 @@
 /// The second row has cells where the first one does.
 function otherRow(rows: List<Row>): Int {
     if count(rows) >= 2 {
-        if count((rows |> at(1)).cells) >= 1 {
-            let row := rows |> at(2)
-            return (row.cells |> at(1)).values |> at(1)
+        if count((rows |> at(0)).cells) >= 1 {
+            let row := rows |> at(1)
+            return (row.cells |> at(0)).values |> at(0)
         }
     }
     return 0

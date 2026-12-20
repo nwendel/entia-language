@@ -2038,6 +2038,20 @@ statement is
   expressions of type `Int`; `name` is a let of type `Int` in the block.
   The block may start with invariants (§7.19.7). `for`, `each`, `to` and
   `var` are not reserved words;
+- `for each name in list { block }` (L8): the block runs once for every
+  item of `list`, an expression whose type is a list (`E0226`, expected `a
+  list`), in order, with the item in `name`, a let of the list's item
+  type. The list is worked out once, before the first round, so a round
+  that assigns the `var` the list was read from does not change the items
+  the loop walks. It means exactly `for each position in 0 to count(list)
+  - 1 { let name := list |> at(position) block }`, with `list` read once
+  and `position` a name nothing else can read: the proofs, the run and the
+  run form (§11.3) know it only in that form, so whatever is proved of a
+  loop over the positions of a list is proved of a loop over its items.
+  The block may start with invariants (§7.19.7); they read what is in
+  scope at the loop, not `name`. What the loop means needs no import:
+  `count`, `at` and `-` are imported only where the program writes them
+  (a position loop `0 to count(list) - 1` imports `-`);
 - `return expression`, which ends the function with that value: its
   **result expression**, which must have the function's result type
   (§7.17.5);
@@ -2380,6 +2394,12 @@ the `var`s the body assigns are otherwise unknown valid values; when
 `first > last` they are what they were (but for a loop that only adds to
 them, which is read exactly: §7.46.1). Invariants are not evaluated when
 the program runs.
+
+A loop over the items of a list (`for each name in list`, L8, §7.17.2)
+is read as the loop over its positions it means, from 0 to `count(list)
+- 1`: what is said here of the loop's name is said of that position,
+which no rule can read, so its invariants read only what is in scope at
+the loop.
 
 A loop with a `return` in its body may return some valid value of the
 result type; nothing else is known of it, unless the loop assigns no
@@ -3758,9 +3778,9 @@ result only as the whole value of a `let`, `var` or assignment):
   given to `insert`, or one whose identity the store has, fails the command
   with `AlreadyStored { id }`.
 
-`for each name in list { ... }` in a command with effects runs its body
-once for every element of a list, in order, with the element in `name`.
-The list is evaluated once. `name` cannot be assigned.
+`for each name in list { ... }` (§7.17.2) walks a list here as in a
+function, `FileDb.all()`'s too. `name` cannot be assigned, and no action
+is called on it (`E0226`).
 
 Within a run, what a command reads is what it wrote: `get`, `exists` and
 `all` see the aggregates it inserted and changed before.
@@ -4920,8 +4940,9 @@ reads a field of the aggregate by its name alone (§7.12.11).
 7.40 **Lists in functions: `count`, `at`, `append` (L1b).** The
 standard library declares three intrinsic functions (§7.21.1) for every
 list, and everything else about lists is written with them in Entia
-(§7.39): a function walks a list with a loop from 1 to its count
-(§7.17.2) and builds one with `append`.
+(§7.39): a function walks a list with `for each item in items`, or with
+a loop over its positions from 0 to its count less one (§7.17.2), and
+builds one with `append`.
 
 ```
 intrinsic function count<Item: Type>(items: List<Item>): Int
@@ -4938,10 +4959,11 @@ these (`E0200`). The first argument is a list (`E0226`, expected `a list`);
 7.40.1 **`count(items)`** is how many items the list has, an `Int`.
 
 7.40.2 **`at(items, position)`** is the item at the position: the first
-item is at 1, the last at `count(items)`, as a loop `for each position in
-1 to count(items)` counts. `position` is an `Int` (`E0226`). Its rule
-`inRange: position >= 1 and position <= count(items)` is proved at each
-call (§7.19.3), so a position outside the list never runs.
+item is at 0, the last at `count(items) - 1`, as a loop `for each position
+in 0 to count(items) - 1` counts (Niklas, 2026-12-20: positions start at
+0). `position` is an `Int` (`E0226`). Its rule `inRange: position >= 0
+and position < count(items)` is proved at each call (§7.19.3), so a
+position outside the list never runs.
 
 7.40.3 **`append(items, item)`** is a list with the items of `items` and
 then `item`, which has the type of the items (§7.17.5: a value for an
@@ -5225,7 +5247,7 @@ shape Addable<Item: Type> {
 
 function total<Item: Addable>(items: List<Item>): Item {
     var sum: Item := Item.zero
-    for each position in 1 to count(items) {
+    for each position in 0 to count(items) - 1 {
         sum := sum + (items |> at(position))
     }
     return sum
@@ -5261,12 +5283,12 @@ invariants {
 
 /// positionOf.function.List.String.entia
 function positionOf(questions: List<Question>, key: String): Int {
-    for each position in 1 to count(questions) {
+    for each position in 0 to count(questions) - 1 {
         if (questions |> at(position)).key = key {
             return position
         }
     }
-    return 0
+    return -1
 }
 ```
 
@@ -5289,8 +5311,8 @@ Nothing is new in the language, and no function is known by its name.
 One proof reads at most 100,000 rounds this way (a list of 316 items
 counted inside `all` over it; 20,000 before Y2a); past that, when the numbers are too far
 apart for an `Int`, and inside a reading "for every position" (§7.43.5),
-a loop is read as before, which may be `E0311`. A position outside 1 to
-the count of a written-out list reads its last item, however it is
+a loop is read as before, which may be `E0311`. A position outside 0 to
+the count less one of a written-out list reads its last item, however it is
 read (`at` requires a position inside).
 
 *Lists built round by round (Y2a, 2026-12-19).* A loop read this way
@@ -5490,8 +5512,8 @@ before `Language.swedish`). A type with no constants gives the empty list
   Language.swedish]`, checked as if the program had written it there. So
   it is run (§12.8) and proved as that list: the proofs know each
   constant's value (§7.42.6), and with it how many there are and each
-  item (a rule `at(choice)` with `choice` from 1 to 3 holds for three
-  languages, `at(4)` is `E0310`).
+  item (a rule `at(choice)` with `choice` from 0 to 2 holds for three
+  languages, `at(3)` is `E0310`).
 - **Cycles:** a constant of the type that reads the list, itself or
   through functions and other constants, uses itself: `E0248`, at the
   first in the cycle (§7.42.2).
@@ -5520,14 +5542,13 @@ function first<Item: Type>(items: List<Item>, test: function(Item): Bool): Item 
         passes: test(result)
     }
 
-    for each position in 1 to count(items) {
-        let item := items |> at(position)
+    for each item in items {
         if test(item) {
             return item
         }
     }
     // Never reached: `found` says that some item passes, so the loop returned it.
-    return items |> at(1)
+    return items |> at(0)
 }
 ```
 
@@ -5574,10 +5595,10 @@ by its name.
 - *The items of a list.* Of a list of which only the count is known (a
   parameter, an answer of a store), the item at a position is a value of
   its own for each position, the same each time it is read, and valid
-  for the positions from 1 to the count. A list that `append` gave has
+  for the positions from 0 to the count less one. A list that `append` gave has
   the appended item after the items of the list before, which keep
   their positions; so a loop invariant can say what every item of a
-  list the loop builds holds (`kept |> all(keep)` in `where`, §7.43.6).
+  list the loop builds holds (`kept |> all(keep)`, §7.43.6).
   A list a loop assigns is, after the loop and at the start of a round,
   a list about which only its invariants are known (§7.19.7).
 - *Lists inside items of lists (Y4).* A list that is a part of an item
@@ -5590,7 +5611,7 @@ by its name.
   invariants { pickAnOption: picked |> allPaired(questions, lambda key,
   question => question.options |> any(lambda option => option = key)) } }`
   proves `found` of `question.options |> first(lambda option => option =
-  wanted)` where `question` and `wanted` are the items at position 1. This
+  wanted)` where `question` and `wanted` are the items at position 0. This
   holds at any depth (the values of a cell of a row of a sheet), and
   such a list is one argument for §7.43.5's same call: the list of the
   item at one position is the same list each time it is read. A loop
@@ -5618,7 +5639,7 @@ by its name.
   list or a value a loop builds, §7.19.7): with
   `value Pair { left, right: List<Int>; invariants { sameItems: left |>
   allPaired(kept(right), lambda a, b => a = b) } }`, a function that
-  reads `kept(pair.right) |> at(1)` where `count(pair.left) >= 1` is
+  reads `kept(pair.right) |> at(0)` where `count(pair.left) >= 1` is
   proved, though `kept` builds its list with `append` in a loop. Calls
   read inside a reading "for every position" are not compared (a fact
   there would be one fact for every position). A list inside an item of
@@ -5629,11 +5650,11 @@ by its name.
   them as the same terms (the same parameter, field or `let`).
 
 So `any` (§7.41), written in Entia as a loop that returns `true` at the
-first item that passes, means to the proofs "there is a position from 1
-to the count whose item passes", and `all` "there is none whose item
+first item that passes, means to the proofs "there is a position from 0
+to the count less one whose item passes", and `all` "there is none whose item
 does not". That is why `first` above is proved: `found` says there is
 such a position, so the loop returns, and the last line is not reached
-(its `at(1)` is proved from the same fact). The proofs are Z3's, with
+(its `at(0)` is proved from the same fact). The proofs are Z3's, with
 quantifiers; one that Z3 does not finish is `E0311`.
 
 7.43.6 **In the standard library.** `first(items, test)` as above,
@@ -5647,12 +5668,12 @@ if lines |> any(lambda line => line.price > 4) {
 ```
 
 `where` promises `notLonger: count(result) <= count(items)` and `select`
-promises `sameCount: count(result) = count(items)`, each kept by an
-invariant of its loop; so `lines |> select(lambda line => line.price) |>
+promises `sameCount: count(result) = count(items)`, each proved from its
+loop over the items as it is read exactly (§7.46.7, no loop invariant is
+needed since L8); so `lines |> select(lambda line => line.price) |>
 min()` is proved for a list with an item.
-Since Y2a `where` also promises `allKept: result |> all(keep)`, kept by
-the loop invariant `allKept: kept |> all(keep)`: every item it keeps
-passes the test, for a list nobody knows:
+Since Y2a `where` also promises `allKept: result |> all(keep)`, proved
+the same way: every item it keeps passes the test, for a list nobody knows:
 
 ```entia
 function positive(numbers: List<Int>): List<Int> {
@@ -6018,7 +6039,7 @@ Other changes (a change inside an entity's own list, a move into a state
 with fields, a `for each` with other members) leave the field any list of
 its type. The run form says these with expressions only steps use
 (§11.3): `EntityState`, `EntityWith`, `EntityMove`, `ListFind` (the
-position from 1 of the entity with an identity, 0 when none),
+position from 0 of the entity with an identity, -1 when none),
 `ListUpdate`, `ListRemoveAt`, `ListMap` and `Choose`. The Lean reference
 makes the step again and proves that it says what the executor does
 (`sim_R` in `Entia/Core/VerifyAction.lean`, part of `action_sound`): the
@@ -6178,7 +6199,7 @@ function distinct(items: List<String>): List<String> {
     }
 
     var kept: List<String> := []
-    for each position in 1 to count(items) {
+    for each position in 0 to count(items) - 1 {
         invariants {
             once: kept |> all(lambda x => kept |> count(lambda y => y = x) = 1)
         }
@@ -6248,7 +6269,7 @@ function positives(items: List<Int>): List<Int> {
     }
 
     var kept: List<Int> := []
-    for each position in 1 to count(items) {
+    for each position in 0 to count(items) - 1 {
         let item := items |> at(position)
         if item >= 1 {
             kept := kept |> append(item)
@@ -6261,16 +6282,17 @@ function positives(items: List<Int>): List<Int> {
 After the loop the list has, after the items it had, one item for each
 round that appends: at least none and at most one for each round (one
 for every round when each appends). The proofs name two functions:
-`rank(j)`, the round that appended the `j`th of them, and `place(p)`,
-the place of the item round `p` appended; they state that the rounds
-that append and the places 1 to that count are one to one, and that the
+`rank(j)`, the round that appended the item at place `j` of them (places
+from 0, as positions), and `place(p)`, the place of the item round `p`
+appended; they state that the rounds that append and the places 0 to
+that count less one are one to one, and that the
 item at place `j` is what round `rank(j)` appends. They do not state in
 which order (no proof has needed it), so two calls on the same
 arguments are taken to give one result (§7.43.5). A loop with
 invariants of its own keeps what they say and is read as before.
 **[Lean: `Entia.Sums.picked_ranks` proves that such `rank` and `place`
 exist for every condition, `place` being the count of the rounds that
-append up to a round; that the prover writes these facts is trusted,
+append before a round; that the prover writes these facts is trusted,
 §7.19.4.]**
 
 `countBy` (§7.41.5) is written so: its loop appends, for each item that
@@ -6365,7 +6387,7 @@ command fill(form: Form) {
     }
 
     var answers: List<Answer> := []
-    for each position in 1 to count(form.questions) {
+    for each position in 0 to count(form.questions) - 1 {
         let question := form.questions |> at(position)
         if question.askedWhen(answers) {
             let option := ask(question)
@@ -7951,13 +7973,13 @@ Expr     ::= Bool b | Int n | Text s                    -- X1, §7.17; Text: Str
            | EntityState (of : Expr, entity, dim)       -- V2b, §7.45.9, steps and loop values (§7.12.13): the state the entity is in
            | EntityWith (of : Expr, entity, fields : [(FieldIndex, Expr)])   -- steps only; Param 0 inside is the entity before the step
            | EntityMove (of : Expr, entity, dim, target)   -- steps only: into a state without fields
-           | ListFind (of : Expr, entity, field : FieldIndex, key : Expr)   -- steps only: position from 1, 0 when none
+           | ListFind (of : Expr, entity, field : FieldIndex, key : Expr)   -- steps only: position from 0, -1 when none
            | ListUpdate (of : Expr, position : Expr, item : Expr)   -- steps only; Param 0 in item is the old item, the others one further on
            | ListRemoveAt (of : Expr, position : Expr) | ListMap (of : Expr, item : Expr)   -- steps only; Param 0 in item is the item
            | Choose (cond, then, otherwise : Expr)      -- steps and loop values (§7.12.13)
 Function ::= (name, params : [Field], result : Ty, requires : [(name, expr : Expr)], letTypes : [Ty], body : [FnStmt], commits : [Name])   -- commits: K1, §7.32.2, only for a command with effects, omitted when empty
 FnStmt   ::= Let (slot : LetIndex, value : Expr)            -- X4, §7.17.2; slots are numbered in the order the lets, vars and loops are written; an assignment is a Let on the var's slot
-           | For (slot : LetIndex, from, to : Expr, invariants : [(name, expr : Expr)], body : [FnStmt])   -- X5; invariants omitted when empty, not run
+           | For (slot : LetIndex, from, to : Expr, invariants : [(name, expr : Expr)], body : [FnStmt])   -- X5; invariants omitted when empty, not run; a loop over a list's items (L8, §7.17.2) is a For from 0 to the count less one whose body starts with a Let of ListAt
            | If (cond : Expr, then : [FnStmt], otherwise : [FnStmt])   -- `otherwise` is empty without an `else`
            | Return Expr
            | Write Expr | Ask (slot : LetIndex, question : Expr) | Stop   -- U1/U2, §7.26.4: only in a command with effects; Stop is `return` without a value

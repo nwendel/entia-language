@@ -3258,8 +3258,7 @@ impl Gen<'_> {
                 FnStmt::Create { .. }
                 | FnStmt::Act { .. }
                 | FnStmt::Store { .. }
-                | FnStmt::Identify { .. }
-                | FnStmt::ForList { .. } => {
+                | FnStmt::Identify { .. } => {
                     self.store_statement(f, function, lets, statement);
                 }
                 FnStmt::For {
@@ -3736,7 +3735,7 @@ impl Gen<'_> {
                 self.expr(f, function, lets, of);
                 f.ops([I::ArrayLen, I::I64ExtendI32U]);
             }
-            // The position is from 1, and proved to be in the list (SPEC.md
+            // The position is from 0, and proved to be in the list (SPEC.md
             // §7.40.2): outside it the read traps.
             Expr::ListAt {
                 element,
@@ -3917,9 +3916,9 @@ impl Gen<'_> {
         }
     }
 
-    /// The item at a position from 1 of a list, both on the stack.
+    /// The item at a position from 0 of a list, both on the stack.
     fn list_at(&mut self, f: &mut Fb, element: &Ty) {
-        f.ops([I::I64Const(1), I::I64Sub, I::I32WrapI64]);
+        f.ops([I::I32WrapI64]);
         self.element(f, element);
     }
 
@@ -4017,8 +4016,8 @@ impl Gen<'_> {
                 );
                 f.get(number);
             }
-            // The position is from 1 to the count of the list (SPEC.md
-            // §7.40.2).
+            // The position is from 0 to the count of the list less one
+            // (SPEC.md §7.40.2).
             Expr::ListAt {
                 element,
                 of: list,
@@ -4032,9 +4031,9 @@ impl Gen<'_> {
                 self.expr(f, function, lets, position);
                 f.set(at);
                 self.unless_failed(f, function, lets);
-                f.ops([I::LocalGet(at), I::I64Const(1), I::I64GeS, I::LocalGet(at)]);
+                f.ops([I::LocalGet(at), I::I64Const(0), I::I64GeS, I::LocalGet(at)]);
                 f.get(items);
-                f.ops([I::ArrayLen, I::I64ExtendI32U, I::I64LeS, I::I32And]);
+                f.ops([I::ArrayLen, I::I64ExtendI32U, I::I64LtS, I::I32And]);
                 self.test(
                     f,
                     function,
@@ -4843,9 +4842,7 @@ impl Gen<'_> {
                         called(then, out);
                         called(otherwise, out);
                     }
-                    FnStmt::For { body, .. }
-                    | FnStmt::ForList { body, .. }
-                    | FnStmt::Repeat { body } => called(body, out),
+                    FnStmt::For { body, .. } | FnStmt::Repeat { body } => called(body, out),
                     FnStmt::Match { arms, .. } => arms.iter().for_each(|arm| called(arm, out)),
                     _ => {}
                 }
@@ -5030,9 +5027,7 @@ fn defers(body: &[FnStmt]) -> bool {
         FnStmt::If {
             then, otherwise, ..
         } => defers(then) || defers(otherwise),
-        FnStmt::For { body, .. } | FnStmt::ForList { body, .. } | FnStmt::Repeat { body } => {
-            defers(body)
-        }
+        FnStmt::For { body, .. } | FnStmt::Repeat { body } => defers(body),
         FnStmt::Match { arms, .. } => arms.iter().any(|arm| defers(arm)),
         _ => false,
     })

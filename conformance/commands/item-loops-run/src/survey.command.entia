@@ -1,0 +1,23 @@
+/// Walks the questions themselves, in a command: one asking round per item.
+command survey() {
+    uses {
+        Console
+    }
+
+    let questions := [
+        Question {
+            text := "How often (1-5)?"
+            options := 5
+        },
+        Question {
+            text := "How much (1-3)?"
+            options := 3
+        },
+    ]
+    var total := 0
+    for each question in questions {
+        let answer := askOption(question)
+        total := total + toInt(answer)
+    }
+    Console.write("Your score is {total}.")
+}

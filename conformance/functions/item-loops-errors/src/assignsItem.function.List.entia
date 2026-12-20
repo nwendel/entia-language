@@ -1,0 +1,6 @@
+function assignsItem(numbers: List<Int>): Int {
+    for each number in numbers {
+        number := 3
+    }
+    return 0
+}

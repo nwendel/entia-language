@@ -4,7 +4,7 @@ function upTo(items: List<Int>, k: Int): Int {
     }
 
     var found := 0
-    for each position in 1 to count(items) {
+    for each position in 0 to count(items) - 1 {
         if position <= k and items |> at(position) > 0 {
             found := found + 1
         }

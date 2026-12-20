@@ -3,6 +3,6 @@ value Questionnaire {
     skips: List<Skip>
 
     invariants {
-        skipsGoForward: skips |> all(lambda skip => positionOf(questions, skip.after) >= 1 and positionOf(questions, skip.after) < positionOf(questions, skip.to))
+        skipsGoForward: skips |> all(lambda skip => positionOf(questions, skip.after) >= 0 and positionOf(questions, skip.after) < positionOf(questions, skip.to))
     }
 }

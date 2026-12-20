@@ -432,10 +432,6 @@ fn typed_block_calls(block: &[Stmt], out: &mut Vec<usize>) {
             }
             Stmt::Store { id, .. } => id.iter().for_each(|i| typed_calls(i, out)),
             Stmt::Identify { identity, .. } => typed_calls(identity, out),
-            Stmt::ForList { list, body, .. } => {
-                typed_calls(list, out);
-                typed_block_calls(body, out);
-            }
             Stmt::Match { of, arms } => {
                 typed_calls(of, out);
                 arms.iter().for_each(|arm| typed_block_calls(arm, out));
@@ -4917,8 +4913,16 @@ impl<'a> Checker<'a> {
                     };
                     push(&mut out, statement);
                 }
-                Statement::ForList { name, list, body } => {
-                    // `for each x in list` (SPEC.md §7.28.3).
+                Statement::ForList {
+                    name,
+                    list,
+                    invariants,
+                    body,
+                } => {
+                    // `for each x in list` (SPEC.md §7.17.2) is the loop
+                    // `for each position in 0 to count(list) - 1` whose
+                    // rounds start with `let x := list |> at(position)`: the
+                    // list is worked out once, before the first round.
                     let typed = self.expr(cx, scope, list, Expect::Free);
                     let element = match &typed.ty {
                         Some(Ty::List(element)) => Some((**element).clone()),
@@ -4929,24 +4933,73 @@ impl<'a> Checker<'a> {
                         }
                         None => None,
                     };
+                    // A list that cannot change (a parameter, a `let`, a
+                    // field of one) is read as it is; any other list is
+                    // kept in a slot of its own (a `var` may change in a
+                    // round, a call is made once).
+                    let items = match typed.expr {
+                        Some(e) if unchanging(&e, &scope.vars) => Some(e),
+                        Some(e) => {
+                            let holder = scope.lets.len();
+                            scope.lets.push(("", typed.ty.clone()));
+                            let_types.push(typed.ty.clone());
+                            push(
+                                &mut out,
+                                Some(Stmt::Let {
+                                    slot: holder,
+                                    value: e,
+                                }),
+                            );
+                            Some(Expr::Let(holder))
+                        }
+                        None => None,
+                    };
+                    let position = scope.lets.len();
+                    scope.lets.push(("", Some(Ty::Int)));
+                    let_types.push(Some(Ty::Int));
+                    // The invariants read what is in scope at the loop, not
+                    // the item, which the first round names (SPEC.md
+                    // §7.19.7).
+                    let kept = self.loop_invariants(cx, scope, invariants);
                     self.fresh_name(scope, first, name);
                     let slot = scope.lets.len();
                     scope.lets.push((name.text.as_str(), element.clone()));
                     let_types.push(element.clone());
+                    // An action is not called on a loop's name (SPEC.md
+                    // §7.28.2).
                     self.loop_slots.insert(slot);
                     let floor = std::mem::replace(&mut self.loop_floor, scope.lets.len());
                     let body = self.block(cx, scope, first, let_types, result, body);
                     self.loop_floor = floor;
                     first.remove(name.text.as_str());
                     scope.lets[slot].0 = "";
+                    let read = (|| {
+                        let item = self.at(
+                            list.span,
+                            Expr::ListAt {
+                                element: element.clone()?.erased(),
+                                of: Box::new(items.clone()?),
+                                position: Box::new(Expr::Let(position)),
+                            },
+                        );
+                        Some(Stmt::Let { slot, value: item })
+                    })();
                     push(
                         &mut out,
                         (|| {
-                            Some(Stmt::ForList {
-                                slot,
-                                element: element?.erased(),
-                                list: typed.expr?,
-                                body: body?,
+                            let mut rounds = vec![read?];
+                            rounds.extend(body?);
+                            Some(Stmt::For {
+                                slot: position,
+                                from: Expr::Int(0),
+                                to: Expr::Arith {
+                                    op: ArithOp::Sub,
+                                    dec: false,
+                                    left: Box::new(Expr::ListCount(Box::new(items?))),
+                                    right: Box::new(Expr::Int(1)),
+                                },
+                                invariants: kept?,
+                                body: rounds,
                             })
                         })(),
                     );
@@ -5113,32 +5166,7 @@ impl<'a> Checker<'a> {
                     let_types.push(Some(Ty::Int));
                     // The invariants read what is in scope at the loop, and
                     // the loop's name (SPEC.md §7.19.7).
-                    let mut named: HashMap<&str, Span> = HashMap::new();
-                    let mut kept = Some(Vec::new());
-                    for (invariant, e) in invariants {
-                        if let Some(span) = named.get(invariant.text.as_str()) {
-                            self.duplicate(
-                                Code::DuplicateInvariant,
-                                scope.path,
-                                invariant,
-                                *span,
-                                "invariant",
-                            );
-                        } else {
-                            named.insert(&invariant.text, invariant.span);
-                        }
-                        let typed = self.expr(cx, scope, e, Expect::Type(&Ty::Bool));
-                        self.sites.push(invariant.span);
-                        let site = self.sites.len() - 1;
-                        match (kept.as_mut(), typed.expr) {
-                            (Some(list), Some(expr)) => list.push(LoopInvariant {
-                                name: invariant.text.clone(),
-                                expr,
-                                site,
-                            }),
-                            _ => kept = None,
-                        }
-                    }
+                    let kept = self.loop_invariants(cx, scope, invariants);
                     let floor = std::mem::replace(&mut self.loop_floor, scope.lets.len());
                     let body = self.block(cx, scope, first, let_types, result, body);
                     self.loop_floor = floor;
@@ -5517,6 +5545,43 @@ impl<'a> Checker<'a> {
             .map(|b| b.flatten())
             .collect::<Option<Vec<_>>>()?;
         Some(Stmt::Match { of, arms })
+    }
+
+    /// The invariants of a loop (SPEC.md §7.19.7): `Bool` expressions over
+    /// what is in scope at the loop, with unique names.
+    fn loop_invariants(
+        &mut self,
+        cx: &Cx<'_, 'a>,
+        scope: &mut Scope<'a>,
+        invariants: &'a [(Name, ValueExpr)],
+    ) -> Option<Vec<LoopInvariant>> {
+        let mut named: HashMap<&str, Span> = HashMap::new();
+        let mut kept = Some(Vec::new());
+        for (invariant, e) in invariants {
+            if let Some(span) = named.get(invariant.text.as_str()) {
+                self.duplicate(
+                    Code::DuplicateInvariant,
+                    scope.path,
+                    invariant,
+                    *span,
+                    "invariant",
+                );
+            } else {
+                named.insert(&invariant.text, invariant.span);
+            }
+            let typed = self.expr(cx, scope, e, Expect::Type(&Ty::Bool));
+            self.sites.push(invariant.span);
+            let site = self.sites.len() - 1;
+            match (kept.as_mut(), typed.expr) {
+                (Some(list), Some(expr)) => list.push(LoopInvariant {
+                    name: invariant.text.clone(),
+                    expr,
+                    site,
+                }),
+                _ => kept = None,
+            }
+        }
+        kept
     }
 
     /// Marks a place where something is proved (SPEC.md §7.19.3).
@@ -8197,4 +8262,15 @@ fn arith(op: ArithOp, dec: bool, left: Option<Expr>, right: Option<Expr>) -> Opt
         left: Box::new(left?),
         right: Box::new(right?),
     })
+}
+
+/// Whether `e` reads only what no statement can change: a parameter, a
+/// `let` that is not a `var`, or fields of those.
+fn unchanging(e: &Expr, vars: &HashSet<usize>) -> bool {
+    match e {
+        Expr::Param(_) => true,
+        Expr::Let(slot) => !vars.contains(slot),
+        Expr::Field { of, .. } | Expr::At { of, .. } => unchanging(of, vars),
+        _ => false,
+    }
 }

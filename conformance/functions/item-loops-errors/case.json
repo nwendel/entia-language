@@ -1,0 +1,14 @@
+{
+  "milestone": "L8",
+  "spec": [
+    "7.17.2"
+  ],
+  "description": "`for each name in list` in a function: what follows `in` must be a list; the item is named for the body only, so a loop invariant cannot read it (it is checked before the first round too); it is not a `var`; and its name may not reuse a name in scope.",
+  "verdict": "rejected",
+  "diagnostics": [
+    { "code": "E0252", "file": "assignsItem.function.List.entia", "line": 3, "column": 9 },
+    { "code": "E0226", "file": "notAList.function.Int.entia", "line": 3, "column": 23 },
+    { "code": "E0240", "file": "readsItem.function.List.entia", "line": 5, "column": 23 },
+    { "code": "E0241", "file": "shadows.function.List.entia", "line": 3, "column": 14 }
+  ]
+}

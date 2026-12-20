@@ -1,0 +1,3 @@
+function countedWords(): Int {
+    return counted(["a", "b", "c"])
+}

@@ -1,0 +1,6 @@
+function shadows(numbers: List<Int>): Int {
+    let number := 1
+    for each number in numbers {
+    }
+    return number
+}

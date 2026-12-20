@@ -1,0 +1,11 @@
+{
+  "milestone": "L8",
+  "spec": [
+    "7.17.2",
+    "7.46.9"
+  ],
+  "description": "The form of `loop-matches-function-proved` with item loops (`for each question in form.questions`) in both the command and the function: an item loop is proved like the position loop it stands for, so the command's answers still follow the function's questions asked. Re-checked by Lean.",
+  "verdict": "accepted",
+  "certify": true,
+  "diagnostics": []
+}

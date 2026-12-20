@@ -6,7 +6,7 @@ function firstOption(questions: List<Keyed>): Int {
 
     let options := optionsOf(questions, 3)
     if count(options) >= 1 {
-        return options |> at(1)
+        return options |> at(0)
     }
     return 2
 }

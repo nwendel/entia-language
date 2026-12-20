@@ -1,0 +1,8 @@
+/// Walks the items themselves: no positions, nothing for `at` to prove.
+function total(numbers: List<Int>): Int {
+    var sum := 0
+    for each number in numbers {
+        sum := sum + number
+    }
+    return sum
+}

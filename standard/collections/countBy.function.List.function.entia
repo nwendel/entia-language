@@ -5,10 +5,10 @@ function countBy<Item: Type, Key: Value>(
     of: function(Item): Key
 ): List<Counted<Key>> {
     var counted: List<Counted<Key>> := []
-    for each position in 1 to count(items) {
+    for each position in 0 to count(items) - 1 {
         let key := of(items |> at(position))
         var earlier := 0
-        for each before in 1 to position - 1 {
+        for each before in 0 to position - 1 {
             if of(items |> at(before)) = key {
                 earlier := earlier + 1
             }

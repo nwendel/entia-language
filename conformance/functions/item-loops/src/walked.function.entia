@@ -1,0 +1,11 @@
+/// The list is read once, before the first round: changing the `var` inside
+/// the loop does not change the items walked.
+function walked(): List<Int> {
+    var numbers := [1, 2, 3]
+    var seen: List<Int> := []
+    for each number in numbers {
+        numbers := numbers |> append(number + 10)
+        seen := seen |> append(number)
+    }
+    return seen |> append(count(numbers))
+}
