@@ -462,6 +462,45 @@ theorem picked_ranks (f : Int → Int) (P : Int → Int) (hP : ∀ t, P t - P (t
     obtain ⟨q1, q2, q3, q4⟩ := Classical.choose_spec ex
     exact inj _ _ q1 q2 q3 a b c q4
 
+/-! ## The first round that counts (SPEC.md §7.46.8)
+
+For a count of 0s and 1s that is at least 1, the prover names its first
+round that counts: a round of its range whose term is 1 and before which
+the count is 0. It states that only for the positions a rule's
+counterexample names, as a function of that position; such a function
+exists (`first_rounds`). -/
+
+/-- A count of 0s and 1s that is at least 1 has a first round that
+counts. -/
+theorem first_round (f : Int → Int) (P : Int → Int) (hP : ∀ t, P t - P (t - 1) = f t)
+    (h : ∀ i, f i = 0 ∨ f i = 1) (lo hi : Int) (hc : 1 ≤ P hi - P (lo - 1)) :
+    ∃ w, lo ≤ w ∧ w ≤ hi ∧ f w = 1 ∧ P (w - 1) = P (lo - 1) := by
+  have hi' : lo - 1 ≤ hi := by
+    by_cases l : lo - 1 ≤ hi
+    · exact l
+    · have := steps_up f P hP h hi (lo - 1) (by omega); omega
+  have reach := steps_reach f P hP h lo (hi - (lo - 1)).toNat 1 (Int.le_refl _)
+    (by have e : lo - 1 + ((hi - (lo - 1)).toNat : Int) = hi := by omega
+        rw [e]; exact hc)
+  obtain ⟨w, a, b, c, d⟩ := reach
+  have s := hP w
+  exact ⟨w, a, by omega, c, by omega⟩
+
+/-- What the prover states of `first`, for every value `x` of the outer
+position (the range and the terms may read it). -/
+theorem first_rounds {β : Type} (f : β → Int → Int) (P : β → Int → Int)
+    (hP : ∀ x t, P x t - P x (t - 1) = f x t) (h : ∀ x i, f x i = 0 ∨ f x i = 1)
+    (lo hi : β → Int) :
+    ∃ first : β → Int, ∀ x, 1 ≤ P x (hi x) - P x (lo x - 1) →
+      lo x ≤ first x ∧ first x ≤ hi x ∧ f x (first x) = 1 ∧
+        P x (first x - 1) = P x (lo x - 1) := by
+  classical
+  refine ⟨fun x => if hc : 1 ≤ P x (hi x) - P x (lo x - 1) then
+      Classical.choose (first_round (f x) (P x) (hP x) (h x) (lo x) (hi x) hc) else 0, ?_⟩
+  intro x hc
+  simp only [dif_pos hc]
+  exact Classical.choose_spec (first_round (f x) (P x) (hP x) (h x) (lo x) (hi x) hc)
+
 end Entia.Sums
 
 /-! ## The loop that adds (SPEC.md §7.46.1) -/

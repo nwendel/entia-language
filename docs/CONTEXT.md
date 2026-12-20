@@ -4183,6 +4183,27 @@ got smarter; nothing new in the language. Claude's picks (mechanics), SPEC
   solver). A count reading an outer position known to be 0 when nothing
   counts.
 
+### The first round that counts (2026-12-20, Y2d)
+
+Niklas asked why "every item's key is among `countBy`'s keys" still
+failed, then queued the fix ("Yes queue"). Prover only, SPEC §7.46.8.
+Claude's picks (mechanics):
+
+- **Named only where a counterexample is.** "A count that is at least 1
+  has a first round that counts" is stated, as a function of the outer
+  position, only for the positions the goal's rules "for every item" would
+  break (conjoined to that rule's body; it holds for every position).
+  Stated for every position it loops the solver (tried in Y2c).
+- **Only when needed.** The proof is first tried without it (a tenth of
+  the budget, no example search), so proofs that don't need it, and their
+  Lean re-checks, are as before (with it always on, `Tags.add`'s Lean
+  re-check failed). Cost: an unprovable rule takes ~0.3 s longer.
+- **Lean**: `first_rounds` (existence). Trusted: that the prover writes
+  the fact.
+- **Left**: `countBy` written inside the rule's own lambda (aggregate
+  invariants can't `let`): loops inside a "for every position" reading are
+  not read exactly.
+
 ### `--certify` keeps work between runs (2026-12-19)
 
 Queued by Niklas ("faster certify is interesting", 2026-12-19): the

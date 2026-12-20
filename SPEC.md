@@ -5092,8 +5092,9 @@ its loop is read exactly since Y2c (§7.46.7): it appends, for each item
 that is the first with its key (no item before it has that key), that
 key with the count of the items that have it. So `keysOnce` above is
 proved through an action that appends a key the list does not contain
-(case `standard/count-by-unknown-list`). Not yet: that every item's key
-is among the keys it gives (`E0311`, §7.46.7). Written so, `countBy` reads its list
+(case `standard/count-by-unknown-list`), and that every item's key is
+among the keys it gives, where `countBy` is read outside the rule (a
+`let`; §7.46.8). Written so, `countBy` reads its list
 about n²/2 times for n items at run time, however many keys there are
 (before Y2c n times the number of keys).
 
@@ -6226,9 +6227,10 @@ no new counts. **[Lean: `Entia.Sums.steps_point`.]** `countBy` over a
 list nobody knows is §7.46.7.
 
 Not yet: a count that reads an outer position is not known to be 0 when
-nothing counts (only the sum of its steps is known), nor that a first
-round that counts exists: stated for every outer position, the solver
-would make a new count for every round it finds, without end.
+nothing counts (only the sum of its steps is known). That a first round
+that counts exists is stated only where a rule's counterexample names a
+position (§7.46.8): stated for every outer position, the solver would
+make a new count for every round it finds, without end.
 
 7.46.7 **Lists a loop appends to (Y2c, 2026-12-20).** Niklas,
 2026-12-19: "countBy over input lists and 'every item at least once'
@@ -6291,10 +6293,52 @@ case for each value the formula compares that round with, and the facts
 "for every round" at that round, each with its conditions proved by
 `grind` on its own (about 15 s for `Tags.add`).
 
-Not yet: that every item's key is among the keys `countBy` gives
-(`items |> all(lambda item => counted |> any(lambda c => c.key =
-of(item)))`, `E0311`, case `functions/appended-lists-unproved`): it
-needs the first item with each key, which §7.46.6 does not state.
+That every item's key is among the keys `countBy` gives is §7.46.8.
+
+7.46.8 **The first round that counts (Y2d, 2026-12-20).** Niklas,
+2026-12-20, on what Y2c left: "why does the proof still fail?", then
+"Yes queue". Nothing new is written. This is proved, for a list a
+function is given:
+
+```entia
+function covered(items: List<String>): Bool {
+    ensures {
+        every: result
+    }
+
+    let counted := items |> countBy(lambda item => item)
+    return items |> all(lambda item => counted |> any(lambda c => c.key = item))
+}
+```
+
+An item need not be the first with its key; the first one is, and it
+gave the key (§7.46.7). The proofs name it: for a count of 0s and 1s
+that reads one outer position (here the items before an item that have
+its key, for every item), `first(x)` is, when the count at `x` is at
+least 1, a round of its range that counts and before which the count is
+0. That is stated only for the positions a counterexample of the goal
+names (the item of a rule "for every item" the goal would break), as a
+condition of that rule there: it holds for every position, so the goal
+means what it did. Stated there only, the solver names one first round
+for each such position, not one for every round it names in turn (which
+would never end, §7.46.6). **[Lean: `Entia.Sums.first_rounds` proves
+that such a `first` exists for every count of 0s and 1s; that the prover
+writes the fact is trusted, §7.19.4.]**
+
+A proof is first looked for without these facts, with a tenth of the
+budget (§7.44.8), and with them only when that finds none: so a proof
+that does not need them is not given more to read, and Lean re-checks it
+as before. `covered` is proved in 0.3 s (release build) and re-checked
+by Lean in about 7 s. A rule that is false stays so (`E0311` for
+"every key at least twice", case `functions/first-rounds-unproved`); a
+rule that cannot be proved takes that tenth of the budget longer (about
+0.3 s).
+
+Not yet: `countBy` read inside the rule itself (`tags |> all(lambda tag
+=> tags |> countBy(lambda t => t) |> any(lambda c => c.key = tag))`, an
+aggregate's invariant): a loop inside a reading "for every position" is
+not read exactly (§7.46.7 reads one outside it), so that rule is still
+`E0311`.
 
 7.47 **Is the example reachable? (V4, 2026-12-13).** Niklas, 2026-12-13:
 "do v4". The proof of a change action (§7.44.3) is about one action: it
