@@ -2,6 +2,7 @@ command askOption(question: Question): String {
     uses {
         Console
     }
+
     ensures {
         valid: isOptionNumber(result, question)
     }

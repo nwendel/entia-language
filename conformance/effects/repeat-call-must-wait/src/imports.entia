@@ -1,0 +1,8 @@
+import standard {
+    value Bool
+    value String
+}
+
+import standard.console {
+    effect Console
+}

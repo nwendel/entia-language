@@ -1,0 +1,14 @@
+{
+  "milestone": "M2",
+  "spec": ["7.51.2", "7.52.3"],
+  "description": "A menu loop built on a reusable asking command: a call of `askChoice` waits for outside input, since every run of it asks before its `return`, so a round of `menu`'s `repeat` that calls it waits too; `askChoice` asks again until the choice is valid, and `menu` greets until `quit`.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "menu",
+      "stdin": "hello\nx\nhello\nquit\n",
+      "stdout": "Choice (hello, quit)? Hello!\nChoice (hello, quit)? Unknown choice.\nChoice (hello, quit)? Hello!\nChoice (hello, quit)? Bye.\n"
+    }
+  ]
+}

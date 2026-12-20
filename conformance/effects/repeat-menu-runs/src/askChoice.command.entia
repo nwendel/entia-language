@@ -1,0 +1,17 @@
+command askChoice(): String {
+    uses {
+        Console
+    }
+
+    ensures {
+        choice: isChoice(result)
+    }
+
+    repeat {
+        let text := Console.ask("Choice (hello, quit)?")
+        if isChoice(text) {
+            return text
+        }
+        Console.write("Unknown choice.")
+    }
+}

@@ -1,0 +1,14 @@
+command menu() {
+    uses {
+        Console
+    }
+
+    repeat {
+        let choice := askChoice()
+        if choice = "quit" {
+            Console.write("Bye.")
+            return
+        }
+        Console.write("Hello!")
+    }
+}

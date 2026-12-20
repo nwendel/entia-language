@@ -1,0 +1,3 @@
+function isChoice(text: String): Bool {
+    return text = "hello" or text = "quit"
+}

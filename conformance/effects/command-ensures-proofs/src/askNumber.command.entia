@@ -2,6 +2,7 @@ command askNumber(question: String): String {
     uses {
         Console
     }
+
     ensures {
         number: isInt(result)
     }

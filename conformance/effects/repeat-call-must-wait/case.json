@@ -1,0 +1,10 @@
+{
+  "milestone": "M2",
+  "spec": ["7.51.2"],
+  "description": "A call of a command counts as waiting only when every run of it, to its end or to a `return`, has waited first; its own `return` does not count. `maybeAsk` may return before it asks (`viaSkip`, `E0312`), `greet` never asks (`viaGreet`, `E0312`); `askName` always asks, so `viaAsk` is accepted.",
+  "verdict": "rejected",
+  "diagnostics": [
+    { "code": "E0312", "file": "viaGreet.command.entia", "line": 6, "column": 5 },
+    { "code": "E0312", "file": "viaSkip.command.entia", "line": 6, "column": 5 }
+  ]
+}

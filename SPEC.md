@@ -6914,6 +6914,13 @@ statements waits, and a statement waits when it is
 
 - a `let`, `var` or assignment whose whole expression is a call of an
   operation whose word is `immediate` and that has a result type;
+- a call of a command (§7.52.3) that always waits before it ends: every
+  run through its body, to its end or to a `return`, passes a statement
+  that waits in this sense first; its own `return` does not count, since
+  it ends only the called command (a command whose body is a `repeat` that
+  asks before each `return` qualifies, one that may return before it asks
+  does not; commands that call each other in a circle are `E0248`, so this
+  is well defined);
 - `return`, or another `repeat`;
 - an `if` with an `else` whose blocks both wait, or a `when` whose blocks
   all wait.
@@ -6965,6 +6972,7 @@ command askOption(question: Question): String {
     uses {
         Console
     }
+
     ensures {
         valid: isOptionNumber(result, question)
     }
@@ -7022,7 +7030,9 @@ whole value of a `let`, a `var` or an assignment (`let first :=
 askOption(often)`). Its arguments are checked as a function's (count
 `E0230`, types `E0226`). Giving a `let` the call of a command that gives no
 value is `E0226` ("the command `greet` gives no value; call it as a
-statement of its own"). Anywhere else in an expression it is `E0247` ("`ask`
+statement of its own"), and calling a command that gives a value as a
+statement of its own is `E0226` too, at the call ("the command `ask` gives
+a value; name it: `let x := ask(...)`"): the value is never dropped. Anywhere else in an expression it is `E0247` ("`ask`
 is a command, not a function: call it as a statement of its own, or as the
 whole value of a `let`, a `var` or an assignment"); in a function or an
 operator it is `E0277` ("functions are pure: call it from a command"). A

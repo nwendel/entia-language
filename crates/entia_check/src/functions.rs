@@ -467,6 +467,37 @@ pub(crate) struct CommandSig {
     result: Option<Ty>,
     /// The effects its `uses` block names.
     uses: Vec<String>,
+    /// Every run of it waits for something from outside before it ends
+    /// (SPEC.md §7.51.2): a call of it counts as waiting.
+    asks: bool,
+}
+
+/// How the runs of a block stand toward waiting for outside input
+/// (SPEC.md §7.51.2), for a call of a command.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Asked {
+    /// Every run through it has waited.
+    Yes,
+    /// Some run through it may end the command (`return`) without having
+    /// waited.
+    Escapes,
+    /// Neither: a run may come out of it at its end without having waited.
+    Not,
+}
+
+impl Asked {
+    /// The branches of an `if` or a `when`.
+    fn branches(all: impl IntoIterator<Item = Asked>) -> Asked {
+        let mut out = Asked::Yes;
+        for branch in all {
+            match branch {
+                Asked::Escapes => return Asked::Escapes,
+                Asked::Not => out = Asked::Not,
+                Asked::Yes => {}
+            }
+        }
+        out
+    }
 }
 
 /// Whether a value of this type can be given to a command or given back
@@ -1824,6 +1855,27 @@ impl<'a> Checker<'a> {
             {
                 let sig = self.command_sig(body);
                 self.commands.insert(command.name.text.clone(), sig);
+            }
+        }
+        // Which commands always wait before they end (SPEC.md §7.51.2):
+        // the least set closed under calls, so a circle (`E0248`) waits
+        // only through an operation.
+        loop {
+            let mut changed = false;
+            for file in files {
+                if let Some(command) = &file.syntax.command
+                    && let Some(body) = &command.effects
+                    && !self.commands[&command.name.text].asks
+                    && self.asked(&body.body) == Asked::Yes
+                {
+                    if let Some(sig) = self.commands.get_mut(&command.name.text) {
+                        sig.asks = true;
+                    }
+                    changed = true;
+                }
+            }
+            if !changed {
+                break;
             }
         }
 
@@ -3944,6 +3996,7 @@ impl<'a> Checker<'a> {
                 .filter(|n| self.library.is_effect(&n.text))
                 .map(|n| n.text.clone())
                 .collect(),
+            asks: false,
         }
     }
 
@@ -4416,18 +4469,75 @@ impl<'a> Checker<'a> {
     /// that gives a value, or ends the command, before the block ends
     /// (SPEC.md §7.51). A loop inside may run no round, so it counts for
     /// nothing.
-    fn waits(&self, block: &[Statement]) -> bool {
-        block.iter().any(|statement| match statement {
+    /// Whether a statement waits for outside input by itself (SPEC.md
+    /// §7.51.2): it names the answer of an `immediate` operation that gives
+    /// a value, or it calls a command that always waits before it ends.
+    fn waits_here(&self, statement: &Statement) -> bool {
+        let value = match statement {
             Statement::Let { value, .. }
             | Statement::Var { value, .. }
-            | Statement::Assign { value, .. } => match &value.ungrouped().kind {
-                ValueExprKind::Operation { effect, name, .. } => {
-                    self.library.operation_kind(&effect.text, &name.text)
-                        == Some(OperationKind::Immediate)
-                        && self.library.operation_gives_value(&effect.text, &name.text)
+            | Statement::Assign { value, .. } => value,
+            Statement::Do(value) => {
+                return matches!(&value.ungrouped().kind, ValueExprKind::Call { name, .. }
+                    if self.commands.get(&name.text).is_some_and(|c| c.asks));
+            }
+            _ => return false,
+        };
+        match &value.ungrouped().kind {
+            ValueExprKind::Operation { effect, name, .. } => {
+                self.library.operation_kind(&effect.text, &name.text)
+                    == Some(OperationKind::Immediate)
+                    && self.library.operation_gives_value(&effect.text, &name.text)
+            }
+            ValueExprKind::Call { name, .. } => {
+                self.commands.get(&name.text).is_some_and(|c| c.asks)
+            }
+            _ => false,
+        }
+    }
+
+    /// How the runs of a command's block stand toward waiting (SPEC.md
+    /// §7.51.2): a called command counts as waiting only when every run
+    /// of it, to its end or to a `return`, has waited first; its own
+    /// `return` does not count.
+    fn asked(&self, block: &[Statement]) -> Asked {
+        for statement in block {
+            let here = match statement {
+                _ if self.waits_here(statement) => Asked::Yes,
+                Statement::Return(_) | Statement::Stop(_) => Asked::Escapes,
+                // Its rounds end only by a `return`: when each round waits
+                // before it, every run of the `repeat` has waited.
+                Statement::Repeat { body, .. } => match self.asked(body) {
+                    Asked::Yes => Asked::Yes,
+                    _ => Asked::Escapes,
+                },
+                Statement::If {
+                    then, otherwise, ..
+                } => Asked::branches([
+                    self.asked(then),
+                    otherwise.as_deref().map_or(Asked::Not, |o| self.asked(o)),
+                ]),
+                Statement::When { arms, .. } => {
+                    Asked::branches(arms.iter().map(|arm| self.asked(&arm.body)))
                 }
-                _ => false,
-            },
+                Statement::For { body, .. } | Statement::ForList { body, .. } => {
+                    match self.asked(body) {
+                        Asked::Escapes => Asked::Escapes,
+                        _ => Asked::Not,
+                    }
+                }
+                _ => Asked::Not,
+            };
+            if here != Asked::Not {
+                return here;
+            }
+        }
+        Asked::Not
+    }
+
+    fn waits(&self, block: &[Statement]) -> bool {
+        block.iter().any(|statement| match statement {
+            _ if self.waits_here(statement) => true,
             Statement::Return(_) | Statement::Stop(_) | Statement::Repeat { .. } => true,
             Statement::If {
                 then,
@@ -4865,7 +4975,8 @@ impl<'a> Checker<'a> {
                                 "a round of this `repeat` may run without waiting for anything \
                                  from outside, so it could go on forever: every round must call \
                                  an `immediate` operation that gives a value, such as \
-                                 `Console.ask`",
+                                 `Console.ask`, or a command that always waits for one before \
+                                 it ends",
                             )
                             .with_expected(
                                 "a call of an `immediate` operation that gives a value on every \

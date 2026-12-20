@@ -1,0 +1,11 @@
+command maybeAsk(skip: Bool): String {
+    uses {
+        Console
+    }
+
+    if skip {
+        return "skipped"
+    }
+    let text := Console.ask("Name?")
+    return text
+}

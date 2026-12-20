@@ -1,0 +1,9 @@
+command viaGreet() {
+    uses {
+        Console
+    }
+
+    repeat {
+        greet()
+    }
+}

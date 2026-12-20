@@ -5,7 +5,7 @@
   "verdict": "rejected",
   "certify": true,
   "diagnostics": [
-    { "code": "E0311", "file": "careless.command.entia", "line": 6, "column": 9 },
+    { "code": "E0311", "file": "careless.command.entia", "line": 7, "column": 9 },
     { "code": "E0311", "file": "total.command.entia", "line": 9, "column": 14 }
   ]
 }
