@@ -1,0 +1,7 @@
+function same(qs: List<Question>, s: Answer, t: Answer): Bool {
+    ensures {
+        equal: result
+    }
+
+    return count(pa(qs, s)) = count(pb(qs, t))
+}

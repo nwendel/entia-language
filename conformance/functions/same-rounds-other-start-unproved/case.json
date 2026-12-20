@@ -1,0 +1,11 @@
+{
+  "milestone": "Y5",
+  "spec": [
+    "7.46.9"
+  ],
+  "description": "Two loops over the same rounds with the same test, whose lists of earlier answers start with different items (`[s]` and `[t]`): they need not append in the same rounds, so the counts stay unproved (`E0311`). Regression: the \"same items\" lemma once compared only what the rounds append, not the items the lists start with.",
+  "verdict": "rejected",
+  "diagnostics": [
+    { "code": "E0311", "file": "same.function.List.Answer.Answer.entia", "line": 3, "column": 9 }
+  ]
+}

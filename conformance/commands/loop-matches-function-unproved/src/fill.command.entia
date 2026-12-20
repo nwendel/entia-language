@@ -1,0 +1,24 @@
+/// Asks every question of a form, also those not asked given the answers
+/// so far: the answers then need not follow the questions asked.
+command fill(form: Form) {
+    uses {
+        Console
+    }
+
+    var answers: List<Answer> := []
+    for each position in 1 to count(form.questions) {
+        let question := form.questions |> at(position)
+        if count(answers) >= 0 {
+            let option := ask(question)
+            answers := answers |> append(Answer {
+                question := question.key
+                option := option
+            })
+        }
+    }
+    let filled := Filled {
+        form := form
+        answers := answers
+    }
+    Console.write("done")
+}

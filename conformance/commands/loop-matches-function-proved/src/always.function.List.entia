@@ -1,0 +1,3 @@
+function always(answers: List<Answer>): Bool {
+    return true
+}

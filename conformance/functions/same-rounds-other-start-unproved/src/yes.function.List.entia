@@ -1,0 +1,3 @@
+function yes(answers: List<Answer>): Bool {
+    return answers |> any(lambda answer => answer.option = "yes")
+}

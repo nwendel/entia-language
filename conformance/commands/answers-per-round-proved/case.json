@@ -1,0 +1,11 @@
+{
+  "milestone": "Y5",
+  "spec": [
+    "7.46.9",
+    "7.52"
+  ],
+  "description": "A command's loop appends, in some rounds, the answer of a command it calls there; that command's `ensures` holds of each answer, and the loop's test (fewer than 3 so far) bounds the list, so the value built from it keeps its invariants (SPEC.md §7.46.9). Re-checked by Lean.",
+  "verdict": "accepted",
+  "certify": true,
+  "diagnostics": []
+}

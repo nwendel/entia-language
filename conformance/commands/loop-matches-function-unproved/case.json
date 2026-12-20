@@ -1,0 +1,22 @@
+{
+  "milestone": "Y5",
+  "spec": [
+    "7.46.9"
+  ],
+  "description": "The same command asking every question, also those the function does not ask: the answers need not follow the questions asked, and both invariants stay unproved (`E0311`).",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0311",
+      "file": "fill.command.entia",
+      "line": 19,
+      "column": 19
+    },
+    {
+      "code": "E0311",
+      "file": "fill.command.entia",
+      "line": 19,
+      "column": 19
+    }
+  ]
+}

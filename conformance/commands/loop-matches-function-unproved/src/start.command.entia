@@ -1,0 +1,16 @@
+command start() {
+    uses {
+        Console
+    }
+
+    let form := Form {
+        questions := [
+            Question {
+                key := "drinks"
+                options := ["yes", "no"]
+                askedWhen := always
+            },
+        ]
+    }
+    fill(form)
+}

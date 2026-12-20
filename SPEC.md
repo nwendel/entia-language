@@ -6340,6 +6340,99 @@ aggregate's invariant): a loop inside a reading "for every position" is
 not read exactly (§7.46.7 reads one outside it), so that rule is still
 `E0311`.
 
+7.46.9 **A command's loop and a function's loop (Y5, 2026-12-20).**
+From the questionnaire app (step 3): a command asks the questions a
+form's `askedWhen` picks, given the answers so far, and builds a value
+whose invariants pair the answers with the questions a function picks the
+same way. Niklas picked "prove today's code": nothing new is written, the
+app is unchanged. This is proved:
+
+```entia
+value Filled {
+    form: Form
+    answers: List<Answer>
+
+    invariants {
+        followQuestions: answers
+            |> allPaired(askedQuestions(form, answers), lambda answer, question =>
+                answer.question = question.key)
+    }
+}
+
+command fill(form: Form) {
+    uses {
+        Console
+    }
+
+    var answers: List<Answer> := []
+    for each position in 1 to count(form.questions) {
+        let question := form.questions |> at(position)
+        if question.askedWhen(answers) {
+            let option := ask(question)
+            answers := answers |> append(Answer {
+                question := question.key
+                option := option
+            })
+        }
+    }
+    let filled := Filled {
+        form := form
+        answers := answers
+    }
+}
+```
+
+where `askedQuestions(form, answers)` loops over the same questions,
+appends a question when its `askedWhen` holds of the answers to the
+questions before it (`earlier`), and keys are once in a form (§7.46.6).
+What the proofs read (mechanics):
+
+- **The list before the round.** A loop with no invariants whose test
+  reads the list it appends to (§7.46.7 read only tests that do not) is
+  read the same way, with one more function: `before(p)`, the number of
+  items in the list before round `p` (the items it starts with at the
+  first round, one more after each round that appends, the count after
+  the last round). The item a
+  round appends is at `before(p) + 1`, and the list the test reads in
+  round `p` is the first `before(p)` items. A list appended in every
+  round as the "earlier answers" are has its first items kept the same
+  way. That a list of at least one item has its last item at a round of
+  the range is stated too.
+- **Answers per round.** A command called in a round (`ask(question)`)
+  gives one answer per round, kept by its `ensures` (§7.52), so a list
+  of answers appended in some rounds is read as one.
+- **Same rounds, same list.** Where two such loops run over the same
+  rounds, with the same test of the same items before them (here
+  `askedWhen` of the answers so far, and of the answers to the earlier
+  questions, which the proofs show are the same list), a lemma is proved
+  first: they append in the same rounds, the same number of items, and
+  their `rank`s (§7.46.7) agree. For two lists that start empty and
+  append the same item in each round, a second lemma says they hold the
+  same items before every round (lists that start with items are not
+  compared: their first items may differ). Only then is it used, as a
+  fact, by the rule. Each part of the lemma is proved on its own, with only the facts
+  about the two loops; lemmas that need others are proved after those.
+- **Two rounds that count.** A count of 0s and 1s with two different
+  rounds that count is at least 2. Stated for the positions the goal
+  names, like `first` (§7.46.8): keys once in a form then give that two
+  questions at different positions have different keys. It is given only
+  when the proof is not found with the first rounds alone, so proofs that
+  need only those read what they did before.
+- **Retries.** When the whole proof is not found, it is tried with only
+  the facts of the loops the goal reads, then the goal's parts one by one
+  (`and`, `if`), each within the budget. Lean re-checks each part. A
+  whole proof that takes more than half the budget (`W0310`, §7.44.8) is
+  also tried these ways, and replaced when they find one with room to
+  spare.
+
+`fill` is proved in about 6 s (release build), the questionnaire app's
+`answer` command likewise; Lean re-checks it (§7.48.6). Asking every
+question instead (no `askedWhen` test) stays `E0311`. **[Lean:
+`Entia.Sums.picked_before`, `picked_same_rounds` and `steps_two_points`
+prove that `before` exists, that two `rank`s of the same rounds agree,
+and the two-point count; that the prover writes these facts is trusted,
+§7.19.4.]**
+
 7.47 **Is the example reachable? (V4, 2026-12-13).** Niklas, 2026-12-13:
 "do v4". The proof of a change action (§7.44.3) is about one action: it
 assumes the invariants before it and proves them after it. An example
@@ -6652,6 +6745,23 @@ otherwise; it can be deleted at any time, and the next run then works as
 the first. Measured on the conformance suite (4 processors, release
 build): a run with an empty folder took 5 minutes, and a run after it 2
 minutes 14 seconds (11 minutes before the reference was kept compiled).
+
+7.48.6 **The solver's instances as hints (Y5, 2026-12-20).** A formula
+about items a loop picks (`rank`, §7.46.7, §7.46.9) is also tried a way
+that starts from the solver's own proof. Its assertions are first taken
+apart in Lean as the solver reads them (`and`, `not` of `or`, `=>` or
+`forall` (which names a position), `exists`, `if` with `true`/`false`
+branches), each step proved in the file. The formula's `forall`s are
+named, and the solver proves it again with its proof kept. The values at
+which that proof uses each `forall` are read from it (each step of the
+proof once; it is not printed whole, which is too slow for large proofs).
+Each becomes a step `have := <assertion> <values>` in Lean, after which
+the `forall`s are set aside and `grind` (with implications split) does
+the rest. The steps are only hints: each is the assertion applied to its
+values, which Lean checks, so none is trusted. A value the solver named
+itself, inside its proof, has no Lean name and is left out. With these
+hints, Lean re-checks the small copy of the questionnaire's `fill`
+(§7.46.9) in under half a minute.
 
 7.49 **Values with type parameters (decided 2026-12-15, X19).** Niklas,
 2026-12-15, picked three steps toward `countBy`; this is the first. A

@@ -1,0 +1,16 @@
+{
+  "milestone": "Y5",
+  "spec": [
+    "7.46.9"
+  ],
+  "description": "With the two positions allowed to be the same, the items need not differ (`E0311`).",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0311",
+      "file": "distinct.function.List.Int.Int.entia",
+      "line": 9,
+      "column": 9
+    }
+  ]
+}

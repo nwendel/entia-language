@@ -1,0 +1,10 @@
+{
+  "milestone": "Y5",
+  "spec": [
+    "7.46.9"
+  ],
+  "description": "Every key counted once by `countBy` means two items at different positions differ (SPEC.md §7.46.9: two rounds that count give a count of at least 2). Re-checked by Lean.",
+  "verdict": "accepted",
+  "certify": true,
+  "diagnostics": []
+}

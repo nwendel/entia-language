@@ -4204,6 +4204,35 @@ Claude's picks (mechanics):
   invariants can't `let`): loops inside a "for every position" reading are
   not read exactly.
 
+### A command's loop matches a function's loop (2026-12-20, Y5)
+
+From the questionnaire app (step 3): the `answer` command asks a question
+when `question.askedWhen(answers so far)` and builds
+`QuestionnaireAnswers`, whose invariants pair the answers with
+`askedQuestions(definition, answers)`. Niklas picked "prove today's code"
+(no change to `askedQuestions`); standing rule: prover over syntax. SPEC
+§7.46.9, §7.48.6. Claude's picks (mechanics):
+
+- **`before(p)`** for loops whose test reads their own list as it was
+  before the round; the place of an item is `before + 1`; the list read
+  is the first `before(p)` items.
+- **Lemmas first.** Two picked loops over the same rounds whose tests are
+  the same on the same lists: "same counts, same ranks" proved first
+  (each part on its own, only the two loops' facts, to a fixpoint), then
+  used as a fact. A rank equality was needed: Z3's search was brittle
+  without it.
+- **Retries** when the full proof fails: only the facts of the loops the
+  goal reads, then goal parts (`and`, `ite`) one by one; Lean re-checks
+  each part.
+- **Lean hints from the solver's proof**: hypotheses taken apart in
+  Lean, `forall`s named (`:qid`), Z3 re-run with proofs, its
+  `quant-inst` steps read by walking the proof graph (printing the
+  proof whole took >10 min), each a `have` Lean checks. The small app
+  copy re-checks in ~25 s (was 4 E0314 in ~6 min).
+- **Left**: a value Z3 names inside its own proof (a skolem of a goal
+  it splits) has no Lean name; that is why lemma parts are proved one by
+  one.
+
 ### `--certify` keeps work between runs (2026-12-19)
 
 Queued by Niklas ("faster certify is interesting", 2026-12-19): the

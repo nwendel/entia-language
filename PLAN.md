@@ -1218,6 +1218,19 @@ uniqueness, then shared state together with effect implementations.
         re-checks are unchanged. `covered` 0.3 s, Lean 7 s. Cases
         `functions/first-rounds-*`. Left: `countBy` read inside the rule's
         own lambda (aggregate invariant form).
+  - [x] Y5 A command's loop matches a function's loop (SPEC §7.46.9,
+        §7.48.6; 2026-12-20, questionnaire app step 3; Niklas picked
+        "prove today's code"): loops whose test reads their own list as
+        it was before the round (`before`), command answers per round,
+        "same rounds, same list" lemmas (same counts and ranks) proved
+        part by part before use, two-point counts at positions the goal
+        names, retries with only the goal's loops and goal parts one by
+        one. `--certify`: the solver's quantifier instances, read from
+        its proof, as Lean `have` steps. Lean `picked_before`,
+        `picked_same_rounds`, `steps_two_points`. No syntax, no
+        intrinsic. Cases `commands/loop-matches-function-*`,
+        `commands/answers-per-round-proved`,
+        `functions/distinct-keys-*`, `functions/rounds-before-proved`.
   - [x] Y3 The same call gives the same result (SPEC §7.43.5;
         2026-12-19, for the questionnaire's scoring): where a proof reads
         a function twice on the same arguments (a value's invariant and
