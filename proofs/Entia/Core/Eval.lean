@@ -158,6 +158,10 @@ inductive Block where
   | letS (k : Nat) (e : Expr) (rest : Block)
   | ifS (c : Expr) (thn els rest : Block)
   | loop (k : Nat) (a b : Expr) (body rest : Block)
+  /-- `repeat { body }` in a command with effects (SPEC §7.51): rounds of
+  `body` until one ends the command. The checker puts nothing after it, so
+  `rest` is `done`. -/
+  | repeatS (body rest : Block)
   deriving Repr, Inhabited
 
 /-- A function (SPEC §7.17). -/
@@ -552,6 +556,8 @@ def evalBlock (call : Nat → List Value → Except Failure Value) (params : Lis
   | _, .ask _ _ _ => .error stuck
   | _, .deferWrite _ _ => .error stuck
   | _, .stop => .error stuck
+  -- `repeat` is not in a function's body (SPEC §7.51).
+  | _, .repeatS _ _ => .error stuck
   | lets, .letS k e rest => do
     let v ← eval call params lets e
     evalBlock call params (setSlot lets k v) rest

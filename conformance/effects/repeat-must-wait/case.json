@@ -1,0 +1,12 @@
+{
+  "milestone": "M1",
+  "spec": ["7.51", "7.51.2"],
+  "description": "Every round of a `repeat` must wait for outside input: call an `immediate` operation that gives a value on every path, or end the command. Only writing, only a deferred write, an ask on one branch of an `if` without `else`, or an ask inside a `for each` (which may run no round) is `E0312` at `repeat`. Asking on both branches of an `if`, or returning on one and asking on the other, waits.",
+  "verdict": "rejected",
+  "diagnostics": [
+    { "code": "E0312", "file": "greet.command.entia", "line": 6, "column": 5 },
+    { "code": "E0312", "file": "later.command.entia", "line": 6, "column": 5 },
+    { "code": "E0312", "file": "maybe.command.entia", "line": 7, "column": 5 },
+    { "code": "E0312", "file": "rounds.command.entia", "line": 6, "column": 5 }
+  ]
+}

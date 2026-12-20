@@ -758,6 +758,7 @@ fn is_multi_line(kind: SyntaxKind) -> bool {
             | SyntaxKind::Requires
             | SyntaxKind::Ensures
             | SyntaxKind::FunctionFor
+            | SyntaxKind::FunctionRepeat
             | SyntaxKind::ForEach
             | SyntaxKind::IfMember
             | SyntaxKind::EffectDecl

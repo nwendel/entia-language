@@ -538,6 +538,7 @@ fn assigned(block: &[FnStmt], out: &mut Vec<usize>) {
                 assigned(body, out);
             }
             FnStmt::Match { arms, .. } => arms.iter().for_each(|arm| assigned(arm, out)),
+            FnStmt::Repeat { body } => assigned(body, out),
             FnStmt::Return(_) | FnStmt::Write(_) | FnStmt::Stop | FnStmt::Defer(_) => {}
         }
     }
@@ -2925,6 +2926,7 @@ impl<'p> Unit<'p> {
                 FnStmt::ForList {
                     slot, list, body, ..
                 } => self.each(env, *slot, list, body, facts.as_deref()),
+                FnStmt::Repeat { body } => self.rounds(env, body, facts.as_deref()),
                 FnStmt::If {
                     cond,
                     then,
@@ -3542,6 +3544,39 @@ impl<'p> Unit<'p> {
                     "returned in the loop",
                 ),
             }
+        })
+    }
+
+    /// `repeat { body }` in a command (SPEC.md §7.51): the body is read
+    /// once, for some round, in which every slot the body assigns holds
+    /// some valid value of its type. Only a `return` ends the rounds, so
+    /// nothing follows: the statement returns on every path, in some round
+    /// whose return condition held.
+    fn rounds(
+        &mut self,
+        env: &mut Env<'p>,
+        body: &[FnStmt],
+        path: Option<&[String]>,
+    ) -> Option<Ret> {
+        let function = env.function.expect("a loop is in a command");
+        let mut slots = Vec::new();
+        assigned(body, &mut slots);
+        slots.sort();
+        slots.dedup();
+        slots.retain(|s| env.lets[*s].is_some());
+        for &s in &slots {
+            env.lets[s] = Some(self.opaque(&function.refined.lets[s], "in the loop"));
+        }
+        let returned = self.block(env, body, path);
+        Some(match returned {
+            Some(ret) => Ret {
+                cond: "true".to_string(),
+                value: ret.value,
+            },
+            None => Ret {
+                cond: "true".to_string(),
+                value: Sym::Bool("true".to_string()),
+            },
         })
     }
 

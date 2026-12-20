@@ -1,0 +1,11 @@
+command unchecked() {
+    uses {
+        Console
+    }
+
+    repeat {
+        let text := Console.ask("Number?")
+        let number := toInt(text)
+        return
+    }
+}

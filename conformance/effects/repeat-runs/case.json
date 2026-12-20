@@ -1,0 +1,25 @@
+{
+  "milestone": "M1",
+  "spec": ["7.51", "7.51.1", "7.51.3"],
+  "description": "`repeat` asks again until a round ends the command with `return`: wrong answers get the program's message and a new question, the first valid one ends it; the `toInt` inside is proved from the `isInt` test of the same round; `EndOfInput` when the lines run out before a valid one.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "askAge",
+      "stdin": "old\n200\n-1\n42\n",
+      "stdout": "Welcome.\nYour age? Please type a whole number from 0 to 150.\nYour age? Please type a whole number from 0 to 150.\nYour age? Please type a whole number from 0 to 150.\nYour age? Thank you, 42 it is.\n"
+    },
+    {
+      "command": "askAge",
+      "stdin": "7\n",
+      "stdout": "Welcome.\nYour age? Thank you, 7 it is.\n"
+    },
+    {
+      "command": "askAge",
+      "stdin": "x\n",
+      "stdout": "Welcome.\nYour age? Please type a whole number from 0 to 150.\nYour age? \n{ \"command\": \"askAge\", \"result\": \"failed\", \"failure\": { \"name\": \"EndOfInput\" } }\n",
+      "exit": 1
+    }
+  ]
+}

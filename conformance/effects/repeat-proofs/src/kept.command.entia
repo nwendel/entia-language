@@ -1,0 +1,15 @@
+command kept() {
+    uses {
+        Console
+    }
+
+    let one := 1
+    repeat {
+        let small: Small := one
+        let text := Console.ask("Number?")
+        if isInt(text) {
+            let number := toInt(text)
+            return
+        }
+    }
+}

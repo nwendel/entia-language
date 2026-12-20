@@ -1,0 +1,18 @@
+command askAge() {
+    uses {
+        Console
+    }
+
+    Console.write("Welcome.")
+    repeat {
+        let text := Console.ask("Your age?")
+        if isInt(text) {
+            let age := toInt(text)
+            if not (age < 0 or age > 150) {
+                Console.write("Thank you, {text} it is.")
+                return
+            }
+        }
+        Console.write("Please type a whole number from 0 to 150.")
+    }
+}

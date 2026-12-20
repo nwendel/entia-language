@@ -3156,6 +3156,16 @@ impl Gen<'_> {
                 }
                 // A command with effects (SPEC.md §7.26.4, §7.26.5).
                 FnStmt::Stop => f.ops([I::I32Const(0), I::Return]),
+                // Rounds until a `return` (SPEC.md §7.51): nothing follows.
+                FnStmt::Repeat { body } => {
+                    f.op(I::Loop(BlockType::Empty));
+                    // After a failure nothing more is computed.
+                    f.ops([I::GlobalGet(self.overflow()), I::If(BlockType::Empty)]);
+                    self.leave(f, function, lets);
+                    f.op(I::End);
+                    self.statements(f, function, lets, body);
+                    f.ops([I::Br(0), I::End, I::Unreachable]);
+                }
                 FnStmt::Write(text) => {
                     let t = f.local(rf(BYTES));
                     self.expr(f, function, lets, text);
@@ -4919,7 +4929,9 @@ fn defers(body: &[FnStmt]) -> bool {
         FnStmt::If {
             then, otherwise, ..
         } => defers(then) || defers(otherwise),
-        FnStmt::For { body, .. } | FnStmt::ForList { body, .. } => defers(body),
+        FnStmt::For { body, .. } | FnStmt::ForList { body, .. } | FnStmt::Repeat { body } => {
+            defers(body)
+        }
         FnStmt::Match { arms, .. } => arms.iter().any(|arm| defers(arm)),
         _ => false,
     })

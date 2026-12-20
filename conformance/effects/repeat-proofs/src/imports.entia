@@ -1,0 +1,13 @@
+import standard {
+    value Int
+    operator "<="(Int, Int)
+}
+
+import standard.console {
+    effect Console
+}
+
+import standard.text {
+    function isInt(String)
+    function toInt(String)
+}

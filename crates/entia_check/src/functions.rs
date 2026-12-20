@@ -425,6 +425,7 @@ fn typed_block_calls(block: &[Stmt], out: &mut Vec<usize>) {
             Stmt::Defer(call) => typed_block_calls(std::slice::from_ref(call), out),
             Stmt::Ask { question, .. } => typed_calls(question, out),
             Stmt::Stop => {}
+            Stmt::Repeat { body } => typed_block_calls(body, out),
             Stmt::Create { args, .. } | Stmt::Act { args, .. } => {
                 args.iter().for_each(|a| typed_calls(a, out));
             }
@@ -4050,6 +4051,35 @@ impl<'a> Checker<'a> {
     /// `defer Effect.name(args)` (SPEC.md §7.32.3): only in front of a
     /// call of an `immediate` operation, which the word in the operation's
     /// file says; the arguments are computed at the `defer`.
+    /// Whether every path through `block` calls an `immediate` operation
+    /// that gives a value, or ends the command, before the block ends
+    /// (SPEC.md §7.51). A loop inside may run no round, so it counts for
+    /// nothing.
+    fn waits(&self, block: &[Statement]) -> bool {
+        block.iter().any(|statement| match statement {
+            Statement::Let { value, .. }
+            | Statement::Var { value, .. }
+            | Statement::Assign { value, .. } => match &value.ungrouped().kind {
+                ValueExprKind::Operation { effect, name, .. } => {
+                    self.library.operation_kind(&effect.text, &name.text)
+                        == Some(OperationKind::Immediate)
+                        && self.library.operation_gives_value(&effect.text, &name.text)
+                }
+                _ => false,
+            },
+            Statement::Return(_) | Statement::Stop(_) | Statement::Repeat { .. } => true,
+            Statement::If {
+                then,
+                otherwise: Some(otherwise),
+                ..
+            } => self.waits(then) && self.waits(otherwise),
+            Statement::When { arms, .. } => {
+                !arms.is_empty() && arms.iter().all(|arm| self.waits(&arm.body))
+            }
+            _ => false,
+        })
+    }
+
     fn deferred(
         &mut self,
         cx: &Cx<'_, 'a>,
@@ -4363,6 +4393,44 @@ impl<'a> Checker<'a> {
                             })
                         })(),
                     );
+                }
+                Statement::Repeat { span, body } => {
+                    // Only in a command, and every round waits for outside
+                    // input (SPEC.md §7.51).
+                    if self.effects.is_none() {
+                        self.report(
+                            Diagnostic::new(
+                                Code::MayNotEnd,
+                                scope.path,
+                                *span,
+                                "`repeat` may not end, and a function always ends: `repeat` is \
+                                 for commands; use `for each` here",
+                            )
+                            .with_expected("a statement that ends: `for each`, `if`, `let`")
+                            .with_found("repeat"),
+                        );
+                    } else if !self.waits(body) {
+                        self.report(
+                            Diagnostic::new(
+                                Code::MayNotEnd,
+                                scope.path,
+                                *span,
+                                "a round of this `repeat` may run without waiting for anything \
+                                 from outside, so it could go on forever: every round must call \
+                                 an `immediate` operation that gives a value, such as \
+                                 `Console.ask`",
+                            )
+                            .with_expected(
+                                "a call of an `immediate` operation that gives a value on every \
+                                 path of the body",
+                            )
+                            .with_found("repeat"),
+                        );
+                    }
+                    let floor = std::mem::replace(&mut self.loop_floor, scope.lets.len());
+                    let body = self.block(cx, scope, first, let_types, result, body);
+                    self.loop_floor = floor;
+                    push(&mut out, body.map(|body| Stmt::Repeat { body }));
                 }
                 Statement::Stop(_) => push(&mut out, Some(Stmt::Stop)),
                 Statement::Defer { span, call } => {

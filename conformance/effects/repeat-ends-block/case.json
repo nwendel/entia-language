@@ -1,0 +1,9 @@
+{
+  "milestone": "M1",
+  "spec": ["7.51", "7.51.1"],
+  "description": "Only a `return` ends the rounds of a `repeat`, so nothing can follow it in its block: `E0100` at the statement after it.",
+  "verdict": "rejected",
+  "diagnostics": [
+    { "code": "E0100", "file": "ask.command.entia", "line": 12, "column": 5 }
+  ]
+}

@@ -35,7 +35,8 @@ What is proved:
   kept texts are written after the body only when it ended well, in order;
   `run_effects` covers the deferred writes too.
 
-TRUSTED DEFINITIONS: `Console`, `endOfInput`, `CFlow`, `cmdIterate`,
+TRUSTED DEFINITIONS: `Console`, `endOfInput`, `CFlow`, `cmdIterate`, `cmdRepeat`,
+`repeatRounds`,
 `cmdBlock`, `Param`, `readArg`, `boundary`, `runCommand`, `Event`,
 `Event.effect`, `World`, `worldConsole`, `Block.effects`. They are the
 meaning of §7.26, §7.27 and §7.32.3; review them like spec text.
@@ -87,12 +88,30 @@ def cmdIterate (round : List Value → Int → ExceptT Failure m CFlow) :
     | .stopped => pure .stopped
     | .next lets => cmdIterate round n (i + 1) lets
 
+/-- Rounds of `repeat` (SPEC §7.51) until one ends the command: each gets
+the let slots the one before left. The count only bounds the recursion: it
+is far more rounds than any run reads lines, and every round of an
+accepted `repeat` reads one (SPEC §7.51). -/
+def cmdRepeat (round : List Value → ExceptT Failure m CFlow) :
+    Nat → List Value → ExceptT Failure m CFlow
+  | 0, _ => throw stuck
+  | n + 1, lets => do
+    match ← round lets with
+    | .stopped => pure .stopped
+    | .next lets => cmdRepeat round n lets
+
+/-- The bound of `cmdRepeat`: 2^64 rounds. -/
+def repeatRounds : Nat := 2 ^ 64
+
 /-- Runs a block of a command with effects: as `Entia.Run.evalBlock`, plus
 the operations and `return` without a value (SPEC §7.26.4). -/
 def cmdBlock (console : Console m) (call : Nat → List Value → Except Failure Value)
     (params : List Value) : List Value → Block → ExceptT Failure m CFlow
   | lets, .done => pure (.next lets)
   | _, .stop => pure .stopped
+  -- Only `return` ends the rounds; nothing follows (SPEC §7.51).
+  | lets, .repeatS body _ =>
+    cmdRepeat (fun lets => cmdBlock console call params lets body) repeatRounds lets
   -- `return` with a value is not in a command (SPEC §7.26.4).
   | _, .ret _ => throw stuck
   | lets, .write e rest => do
@@ -281,6 +300,7 @@ def _root_.Entia.Run.Block.effects : Block → List String
   | .letS _ _ rest => rest.effects
   | .ifS _ thn els rest => thn.effects ++ els.effects ++ rest.effects
   | .loop _ _ _ body rest => body.effects ++ rest.effects
+  | .repeatS body rest => body.effects ++ rest.effects
 
 /-! ## What is proved -/
 
@@ -446,6 +466,22 @@ theorem sound_iterate (uses : List String)
     | stopped => exact sound_pure uses _
     | next lets' => exact ih (i + 1) lets'
 
+theorem sound_repeat (uses : List String)
+    (round : List Value → ExceptT Failure (StateM World) CFlow)
+    (hr : ∀ lets, Sound uses (round lets)) :
+    ∀ n lets, Sound uses (cmdRepeat round n lets) := by
+  intro n
+  induction n with
+  | zero => intro lets; exact sound_throw uses _
+  | succ n ih =>
+    intro lets
+    simp only [cmdRepeat]
+    apply sound_bind uses _ _ (hr lets)
+    intro flow
+    cases flow with
+    | stopped => exact sound_pure uses _
+    | next lets' => exact ih lets'
+
 /-- **Effect soundness** (SPEC §7.26.8): a block whose operations are all
 of effects in `uses` performs, when it runs, only events of those effects;
 it only adds events, never takes any back. -/
@@ -530,6 +566,11 @@ theorem block_effects (uses : List String) (call : Nat → List Value → Except
       | stopped => exact sound_pure uses _
       | next l => exact hr l
     · exact sound_throw uses _
+  | repeatS body rest ihb _ =>
+    intro h lets
+    have hb := ihb (fun x hx => h x (by simp [Block.effects, hx]))
+    simp only [cmdBlock]
+    exact sound_repeat uses _ hb _ _
 
 /-- What a whole run does to the world, from the run of its body: when the
 body ended well the kept texts are written after it, and when it failed

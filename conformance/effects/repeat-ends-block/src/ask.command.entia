@@ -1,0 +1,13 @@
+command ask() {
+    uses {
+        Console
+    }
+
+    repeat {
+        let text := Console.ask("Number?")
+        if isInt(text) {
+            return
+        }
+    }
+    Console.write("Never.")
+}

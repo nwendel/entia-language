@@ -271,7 +271,8 @@ refines B` and `value H is A or B`) and as the concept of an import entry
 (`value Int`, §1.5.1). Everywhere else it is a name: a field, a parameter,
 a `let`, a `var`, a lambda's name. In the rules of a refinement `value` is
 the refined value itself (§7.23.2), so a field `value` of its base is read
-`value.value` there.
+`value.value` there. `repeat` is not reserved either (M1): it is a word
+only at the start of a statement, before `{` (§7.51).
 
 2.5 **Literals** (lexed in v0, used in later milestones):
 - Integer: `0` or `[1-9][0-9]*`, with optional `_` digit separators between
@@ -2169,7 +2170,8 @@ Any other mismatch is `E0226 type-mismatch`, at the expression, with the
 type expected and the type found. An expression whose own parts were
 reported is not reported again (§10.1).
 
-7.17.6 **What an expression means** is §12.8. Evaluation always ends, and
+7.17.6 **What an expression means** is §12.8. Evaluation always ends (a
+command may wait for ever, §7.51, a function never), and
 it can fail in one way only: a number outside the range of §12.8 is the
 failure `Overflow`.
 
@@ -3241,7 +3243,8 @@ with guess-the-number example": the word `effect`; the `uses` block as the
 first member of a command's body (a block "for now", over a one-line list);
 calls by the effect's name (`Console.write(...)`); one file per effect and
 one per operation (`Console.effect.entia`, `Console.write.operation.entia`);
-randomness is not an effect yet; loops stay bounded (no `repeat until`).
+randomness is not an effect yet; loops stay bounded (no `repeat until`; on
+2026-12-20 Niklas allowed `repeat` in commands, §7.51).
 The rest are Claude's choices.
 
 ```entia
@@ -3479,7 +3482,8 @@ host. `entia --executor ...` runs a command with effects as §12.7 says.
 7.26.9 **Not yet.** Other effects (`Db`, `Time`, `Random`, `Http`, `Log`);
 effects in jobs, endpoints and queries; supplying a stand-in effect in a
 test (`using`); operations inside expressions; commands with effects that
-create aggregates; `requires` in a command; a loop without a bound.
+create aggregates; `requires` in a command. (A loop without a bound came in
+M1: `repeat`, §7.51.)
 
 7.27 **Text from outside is text (decided 2026-12-10, U2).** Niklas,
 after seeing U1 run: the loop that `Console.ask` generated (reading a
@@ -6853,6 +6857,99 @@ that reads a value keeping a function; chaining into a kept function
 (`value |> rule.score()`); returning a function or keeping one in a
 `let` or a list.
 
+7.51 **`repeat`: asking until an answer is valid (decided 2026-12-20, M1).**
+A command often has to ask again until what a person types is valid. Decided
+by Niklas, 2026-12-20, in the thread "Ask until valid in commands": a loop
+without a bound is allowed in commands only, never in functions (functions
+still always end, §7.17.6); its form is `repeat { }`, a loop with no
+condition that only a `return` ends (rejected: a one-line `... until
+condition`, which hides a loop; a `while` that writes the question twice;
+`until condition { } else { }`; and words that leave the loop and carry on,
+`leave` and `break`, which are parked); what a round must do is said by the
+kind words of §7.32.1, never by the names of operations ("Console.ask is too
+narrow"): **every round waits for something from outside**. The details
+below are Claude's choices.
+
+```entia
+command askAge() {
+    uses {
+        Console
+    }
+
+    Console.write("Welcome.")
+    repeat {
+        let text := Console.ask("Your age?")
+        if isInt(text) {
+            let age := toInt(text)
+            if not (age < 0 or age > 150) {
+                Console.write("Thank you, {text} it is.")
+                return
+            }
+        }
+        Console.write("Please type a whole number from 0 to 150.")
+    }
+}
+```
+
+7.51.1 **The statement.** `repeat { block }` is a statement of the body of a
+command with effects (§7.26.4). `repeat` is a word only at the start of a
+statement and before `{` (§2): elsewhere it is a name. The block is a block of
+§7.17.2 in the command; its lets are in scope in it only. Running it runs the
+block again and again, each round with the `var`s as the round before left
+them, until a `return` ends the command, or the command fails (`EndOfInput`
+when an ask finds no line, §7.26.5). Nothing else ends the rounds, so a
+`repeat` is a statement that returns (§7.17.2): a statement after it in its
+block is `E0100`, at that statement ("nothing can follow a `repeat`: only a
+`return` ends its rounds"). The formatter lays it out as it lays out `for
+each`.
+
+7.51.2 **Every round waits.** A command that has a `repeat` is no longer
+proved to end: it ends when a person (or later another outside source) gives
+an answer that leads to a `return`. So that the only thing it can wait for is
+the outside, **every path through the block** must call an `immediate`
+operation that gives a value (§7.32.1; today `Console.ask`), or end the
+command, before the block ends. Precisely, a block waits when one of its
+statements waits, and a statement waits when it is
+
+- a `let`, `var` or assignment whose whole expression is a call of an
+  operation whose word is `immediate` and that has a result type;
+- `return`, or another `repeat`;
+- an `if` with an `else` whose blocks both wait, or a `when` whose blocks
+  all wait.
+
+A `for each` waits never (it may run no round), nor does a call of a `read`
+operation (what it reads does not change while the command runs: §7.28.5),
+an `atomic` one (it changes only the command's own pending changes), an
+`immediate` one without a value, or a `defer`red one (§7.32.3). A `repeat`
+whose block does not wait is `E0312 may-not-end`, at `repeat`. `repeat` in
+the body of a function or an operator is `E0312` too, at `repeat`: a
+function always ends.
+
+7.51.3 **Proofs.** The proofs (§7.19.3) read the block once, for some
+round: every slot the block assigns (a `var` it changes, an answer) holds
+some valid value of its type, about which nothing else is known, and what
+the block does not change is what it was before the loop. An obligation that
+is not proved there is `E0311`. In a test, what holds on its path holds as
+for any `if` (§7.27.4): `toInt(text)` inside `if isInt(text)` is proved for
+every round.
+
+7.51.4 **Running, the run form and Lean.** In the compiled module a
+`repeat` is a loop that only a `return` or a failure leaves. The run form
+(§11.3) has the statement `{ "repeat": { "body": [ ... ] } }`; the Lean
+executor runs it as `Entia.Effects.cmdBlock` says (`repeatS`, `cmdRepeat`),
+round after round, with 2^64 rounds as the bound of its recursion (a run
+reads a line in every round, §7.51.2, so no run gets near it). Proved there,
+without `sorry`: effect soundness with `repeat` (`run_effects`, through
+`sound_repeat`: the rounds add only events of effects the `uses` block
+names). `repeat` in a function's block is never evaluated (`evalBlock`
+answers `stuck`, and the typing of §7.17 has no rule for it).
+
+7.51.5 **Not yet.** Leaving a `repeat` and carrying on in the same command
+(`break`, possibly with a value; parked by Niklas, 2026-12-20); commands
+used from other commands, which give a value and promise it with `ensures`
+(next, M2); a proof in Lean that every round of an accepted `repeat` reads
+a line.
+
 ## 8. Formatting
 
 8.1 `entia format [<path>...]` rewrites each `.entia` file (directories are
@@ -7270,7 +7367,7 @@ usage or I/O errors.
 | E0300 | invariant-violated | 7.8 | E2 |
 | E0310 | rule-broken | 7.19.3 | X3 |
 | E0311 | cannot-prove | 7.19.3 | X3 |
-| E0312 | may-not-end | 7.19.6 | X4 |
+| E0312 | may-not-end | 7.19.6, 7.51.2 | X4 |
 | E0314 | not-rechecked | 7.48.1 | V5 |
 | W0301 | unreachable-state | 7.9 | E2 |
 | W0302 | dead-action | 7.9 | E2 (transitions until E3) |

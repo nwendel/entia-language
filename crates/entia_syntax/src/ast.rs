@@ -1111,6 +1111,12 @@ pub enum Statement {
         list: ValueExpr,
         body: Vec<Statement>,
     },
+    /// `repeat { body }` in a command with effects (SPEC.md §7.51): `span`
+    /// is the word `repeat`. Its rounds end only with a `return`.
+    Repeat {
+        span: Span,
+        body: Vec<Statement>,
+    },
     /// `else if` is an `otherwise` that holds one `If`.
     If {
         cond: ValueExpr,
@@ -1176,6 +1182,7 @@ impl Statement {
                     out.push(list);
                     Statement::exprs(body, out);
                 }
+                Statement::Repeat { body, .. } => Statement::exprs(body, out),
                 Statement::When { subject, arms, .. } => {
                     out.push(subject);
                     for arm in arms {
@@ -1200,7 +1207,8 @@ impl Statement {
     /// The statement returns on every path (SPEC.md §7.17.2).
     fn returns(&self) -> bool {
         match self {
-            Statement::Return(_) | Statement::Stop(_) => true,
+            // Only a `return` ends the rounds of a `repeat` (SPEC.md §7.51).
+            Statement::Return(_) | Statement::Stop(_) | Statement::Repeat { .. } => true,
             Statement::If {
                 then,
                 otherwise: Some(otherwise),
@@ -1227,7 +1235,9 @@ impl Statement {
                 Statement::well_formed(then)
                     && otherwise.as_deref().is_none_or(Statement::well_formed)
             }
-            Statement::For { body, .. } => Statement::well_formed(body),
+            Statement::For { body, .. } | Statement::Repeat { body, .. } => {
+                Statement::well_formed(body)
+            }
             Statement::When { arms, .. } => arms.iter().all(|a| Statement::well_formed(&a.body)),
             _ => true,
         });
@@ -2348,6 +2358,15 @@ impl Lower<'_> {
                     });
                 }
                 SyntaxKind::IfMember => out.push(self.function_if(&child)?),
+                SyntaxKind::FunctionRepeat => {
+                    let span = tokens(&child)
+                        .find(|t| t.kind() == SyntaxKind::LowerName && t.text() == "repeat")
+                        .map(|t| self.index.span(t.text_range()))?;
+                    out.push(Statement::Repeat {
+                        span,
+                        body: self.statements(&child)?,
+                    });
+                }
                 SyntaxKind::WhenStmt => {
                     let subject = child.children().find(|n| n.kind() == SyntaxKind::IfCond)?;
                     let arms = child

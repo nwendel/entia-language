@@ -612,7 +612,9 @@ pub(super) fn stores_in(body: &[FnStmt]) -> Vec<String> {
                     walk(then, out);
                     walk(otherwise, out);
                 }
-                FnStmt::For { body, .. } | FnStmt::ForList { body, .. } => walk(body, out),
+                FnStmt::For { body, .. }
+                | FnStmt::ForList { body, .. }
+                | FnStmt::Repeat { body } => walk(body, out),
                 _ => {}
             }
         }

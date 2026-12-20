@@ -1,0 +1,9 @@
+command later() {
+    uses {
+        Console
+    }
+
+    repeat {
+        defer Console.write("Bye.")
+    }
+}

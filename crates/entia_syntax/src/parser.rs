@@ -52,6 +52,7 @@ pub fn parse(file: &str, tokens: &[Token], truncated: bool) -> Parse {
         nesting: 0,
         member_failed: false,
         statement_returns: false,
+        statement_repeats: false,
         block_broken: false,
         member_start: 0,
         intrinsic: false,
@@ -196,6 +197,8 @@ struct Parser<'a> {
     member_failed: bool,
     /// The statement of a function just parsed returns on every path.
     statement_returns: bool,
+    /// The statement just parsed is a `repeat` (SPEC.md §7.51).
+    statement_repeats: bool,
     /// A statement of the function being parsed had a syntax error.
     block_broken: bool,
     /// The index of the first token of the member being parsed.
@@ -2773,6 +2776,7 @@ fn function_ensures(p: &mut Parser<'_>) -> SyntaxKind {
 /// (SPEC.md §7.17.2). Whether the block returns: its last statement does.
 fn function_block(p: &mut Parser<'_>) -> bool {
     let mut returned = false;
+    let mut repeated = false;
     let mut reported = false;
     while p.peek_kind().is_some_and(|k| k != TokenKind::RightBrace) {
         let span = p.current_span();
@@ -2830,15 +2834,22 @@ fn function_block(p: &mut Parser<'_>) -> bool {
                     Code::UnexpectedToken,
                     p.file,
                     span,
-                    "nothing can follow here: the block has already returned",
+                    match repeated {
+                        true => "nothing can follow a `repeat`: only a `return` ends its rounds",
+                        false => "nothing can follow here: the block has already returned",
+                    },
                 )
                 .with_expected("`}`")
                 .with_found(found),
             );
         }
         p.statement_returns = false;
+        p.statement_repeats = false;
         p.member(function_member);
         p.block_broken |= p.member_failed;
+        if p.statement_returns && !returned {
+            repeated = p.statement_repeats;
+        }
         returned |= p.statement_returns;
     }
     returned
@@ -2896,6 +2907,10 @@ fn function_member(p: &mut Parser<'_>) -> SyntaxKind {
     }
     if p.at_marker("for") && p.nth_token(1).is_some_and(|t| t.text == "each") {
         return function_for(p);
+    }
+    // `repeat { ... }` (SPEC.md §7.51); `repeat` is a word only before `{`.
+    if p.at_marker("repeat") && p.nth_kind(1) == Some(TokenKind::LeftBrace) {
+        return function_repeat(p);
     }
     // `var name := expression`: a name that can be assigned again.
     if p.at_marker("var") && p.nth_kind(1) == Some(TokenKind::LowerName) {
@@ -2975,7 +2990,7 @@ fn function_member(p: &mut Parser<'_>) -> SyntaxKind {
             "the result of a function is written `return expression`; name other values \
              with `let`",
         )
-        .with_expected("a statement: `let`, `var`, `if`, `for each` or `return`")
+        .with_expected("a statement: `let`, `var`, `if`, `for each`, `repeat` or `return`")
         .with_found(found);
         p.push(diagnostic);
     }
@@ -3020,6 +3035,19 @@ fn function_for(p: &mut Parser<'_>) -> SyntaxKind {
     SyntaxKind::FunctionFor
 }
 
+/// `repeat { statements }` (SPEC.md §7.51): rounds until a `return`; in
+/// a function the checker reports it (`E0312`). Nothing runs after it, so
+/// it returns.
+fn function_repeat(p: &mut Parser<'_>) -> SyntaxKind {
+    p.bump(); // repeat
+    p.bump(); // {
+    function_block(p);
+    p.close_brace();
+    p.statement_returns = true;
+    p.statement_repeats = true;
+    SyntaxKind::FunctionRepeat
+}
+
 /// `if condition { statements } else { statements }` in a function; `else
 /// if` chains (SPEC.md §7.17.2). The statement returns when it has an
 /// `else` and all its blocks return.
@@ -3049,6 +3077,7 @@ fn function_if(p: &mut Parser<'_>) -> SyntaxKind {
         p.finish_node();
     }
     p.statement_returns = returns;
+    p.statement_repeats = false;
     SyntaxKind::IfMember
 }
 
@@ -3080,6 +3109,7 @@ fn function_when(p: &mut Parser<'_>) -> SyntaxKind {
         p.close_brace();
     }
     p.statement_returns = returns && arms > 0;
+    p.statement_repeats = false;
     SyntaxKind::WhenStmt
 }
 

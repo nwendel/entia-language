@@ -1024,7 +1024,7 @@ pub fn carried(command: &Function) -> bool {
             FnStmt::If {
                 then, otherwise, ..
             } => plain(then) && plain(otherwise),
-            FnStmt::For { body, .. } => plain(body),
+            FnStmt::For { body, .. } | FnStmt::Repeat { body } => plain(body),
             _ => true,
         })
     }
@@ -1170,6 +1170,11 @@ pub enum FnStmt {
     /// `return` without a value: the command with effects ends (SPEC.md
     /// §7.26.4).
     Stop,
+    /// `repeat { body }` in a command with effects (SPEC.md §7.51): runs
+    /// `body` again and again until it returns.
+    Repeat {
+        body: Vec<FnStmt>,
+    },
     /// `defer` in front of a call of an `immediate` operation (SPEC.md
     /// §7.32.3): its arguments are computed here, and the call runs after
     /// the command ended well, in the order the deferred calls were met.

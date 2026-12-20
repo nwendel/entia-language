@@ -174,6 +174,8 @@ pub enum SyntaxKind {
     FunctionFor,
     /// The first or the last number of a `for each` in a function.
     ForBound,
+    /// `repeat { statements }` in a command with effects (SPEC.md §7.51).
+    FunctionRepeat,
     /// `function name(params): Type { ... }` (SPEC.md §7.17).
     FunctionDecl,
     /// `let name := expression` in a function.
@@ -276,7 +278,7 @@ pub enum SyntaxKind {
     Error,
 }
 
-const ALL: [SyntaxKind; 152] = {
+const ALL: [SyntaxKind; 153] = {
     use SyntaxKind::*;
     [
         Whitespace,
@@ -385,6 +387,7 @@ const ALL: [SyntaxKind; 152] = {
         FunctionAssign,
         FunctionFor,
         ForBound,
+        FunctionRepeat,
         FunctionDecl,
         FunctionLet,
         FunctionResult,

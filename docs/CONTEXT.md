@@ -4289,3 +4289,23 @@ fast.
   cold, most of it other proofs.
 - An `ite` with the same term on both sides is now that term (a list
   chosen between itself and an empty list read its items twice).
+
+### Asking until an answer is valid: `repeat` (2026-12-20, M1)
+
+Niklas, 2026-12-20, thread "Ask until valid in commands" (questionnaire gap
+M1). A loop without a bound is allowed **in commands only**, never in
+functions: functions still always end. The form is `repeat { }`, a loop
+with no condition that only `return` ends; the question, the check and the
+message for a wrong answer are each written once. Rejected on the way: a
+one-line `let text := Console.ask(...) until valid(text)` ("an implicit one
+line loop"), a `while` that writes the ask before and inside the loop ("i
+hate it"), `until valid { } else { }` ("unusual"), and a word that leaves
+the loop and carries on (`leave`: "more syntax, confusing compared to
+return"; `break` with a value, in all loops: parked, "revisit later").
+The rule is said by kind words, not names ("Console.ask is too narrow"):
+every round calls an `immediate` operation that gives a value (or ends the
+command), so a `repeat` can only wait for the outside, never spin. `read`
+operations see data that does not change while the command runs, `atomic`
+ones only the command's own changes. SPEC §7.51. Next (same thread):
+commands used from other commands, giving a value promised with `ensures`
+(M2), which is how a command asks and then carries on.
