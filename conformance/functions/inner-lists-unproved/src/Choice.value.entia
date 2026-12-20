@@ -1,0 +1,4 @@
+value Choice {
+    options: List<Int>
+    others: List<Int>
+}

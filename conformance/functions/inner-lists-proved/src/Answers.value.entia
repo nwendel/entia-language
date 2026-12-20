@@ -1,0 +1,10 @@
+/// One picked key per question, each one of that question's options.
+value Answers {
+    picked: List<Int>
+    questions: List<Question>
+
+    invariants {
+        pickAnOption: picked |> allPaired(questions, lambda key, question =>
+            question.options |> any(lambda option => option = key))
+    }
+}

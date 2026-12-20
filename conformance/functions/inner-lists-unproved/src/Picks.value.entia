@@ -1,0 +1,10 @@
+/// Each pick is among its choice's options; nothing is said of `others`.
+value Picks {
+    picked: List<Int>
+    choices: List<Choice>
+
+    invariants {
+        inOptions: picked |> allPaired(choices, lambda key, choice =>
+            choice.options |> any(lambda option => option = key))
+    }
+}

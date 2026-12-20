@@ -4231,6 +4231,32 @@ syntax or intrinsic.
   function is known by name.
 - Not compared inside a reading "for every position" (a fact there would
   hold for every position). The items of a list inside an item of a list
-  are not known by position at all yet: only counts are compared. That
-  limit is the next piece of work for the questionnaire (`first`'s
-  `found` over `question.options`).
+  were not known by position at all then: only counts were compared.
+  Done in Y4 (below).
+
+### Lists inside items of lists (2026-12-19, Y4)
+
+The questionnaire's scoring reads `question.options |> first(...)` for the
+question at a position, and needs what `QuestionnaireAnswers`' invariant
+says of every question's options. Niklas's standing rules: make the prover
+smarter, no new syntax or intrinsic, keep `--certify` in step, keep proofs
+fast.
+
+- The prover reads a list that is a part of an item of a list as it reads
+  a parameter's list: its count and items are functions of the positions
+  of the items it is inside, then of its own (`question.options` at
+  question p, option q is one value for each p and q). Any depth. The same
+  list at the same positions is the same list, so the same call (Y3)
+  compares calls given it, and results compare item by item at any depth.
+  General: no type or function is known by name.
+- `--certify`: Lean's `grind` names each closed `exists`, which hid the
+  instance the proof needs (the invariant's "no question without the
+  answer among its options" at the question read). Each such named
+  `exists` over an outer position is now also given its body at the outer
+  positions the formula reads (at most 8), each proved in the file. A
+  twelfth try (unsat core, `gen := 6`) is tried first for formulas with
+  such items: the questionnaire's `found` needs facts chained through two
+  same-call facts. Questionnaire app with `--certify`: about 1.5 min
+  cold, most of it other proofs.
+- An `ite` with the same term on both sides is now that term (a list
+  chosen between itself and an empty list read its items twice).

@@ -1,0 +1,10 @@
+{
+  "milestone": "Y4",
+  "spec": [
+    "7.43.5"
+  ],
+  "description": "The items of a list inside an item of a list are known by position too, as functions of both positions: an invariant that says every question's options hold its answer gives `found` of `first` over the first question's options; a value's invariant holds of every cell of every row of a sheet (three positions deep); and the same line's items read twice are one list, so the same call on them gives the same result. Lean re-checks every proof.",
+  "verdict": "accepted",
+  "certify": true,
+  "diagnostics": []
+}

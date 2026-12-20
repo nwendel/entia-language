@@ -1,0 +1,13 @@
+/// The same line's items read twice are one list, so the same call on
+/// them gives the same result (§7.43.5, Y3).
+function sameLine(table: List<Line>): Bool {
+    ensures {
+        same: result
+    }
+
+    if count(table) >= 1 {
+        let line := table |> at(1)
+        return count(kept(line.items)) = count(kept((table |> at(1)).items))
+    }
+    return true
+}

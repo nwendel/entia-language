@@ -1,0 +1,15 @@
+/// The first value of the first cell of the first row: there is one, by
+/// `Cell`'s invariant, and it is positive, by `Sheet`'s.
+function corner(sheet: Sheet): Int {
+    ensures {
+        positive: result >= 1
+    }
+
+    if count(sheet.rows) >= 1 {
+        let row := sheet.rows |> at(1)
+        if count(row.cells) >= 1 {
+            return (row.cells |> at(1)).values |> at(1)
+        }
+    }
+    return 1
+}

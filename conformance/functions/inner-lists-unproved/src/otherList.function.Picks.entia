@@ -1,0 +1,9 @@
+/// Another list of the same item.
+function otherList(picks: Picks): Int {
+    if count(picks.picked) >= 1 {
+        let choice := picks.choices |> at(1)
+        let wanted := picks.picked |> at(1)
+        return choice.others |> first(lambda other => other = wanted)
+    }
+    return 0
+}
