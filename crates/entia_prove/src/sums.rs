@@ -549,6 +549,73 @@ fn for_every(mut fact: String) -> String {
     format!("(forall ({}) {fact})", binders.join(" "))
 }
 
+/// `body` for every value of the outer positions it reads and of `w`,
+/// instantiated where every term of `pattern` is (each read with the same
+/// names). `None` when the pattern does not read them all.
+fn for_every_with(mut body: String, w: &str, pattern: &[String]) -> Option<String> {
+    let mut pattern: Vec<String> = pattern.to_vec();
+    let mut binders = Vec::new();
+    for (i, v) in outer(&body).iter().enumerate() {
+        let name = format!("|sum all {}|", i + 1);
+        body = body.replace(v.as_str(), &name);
+        for p in &mut pattern {
+            *p = p.replace(v.as_str(), &name);
+        }
+        binders.push(format!("({name} Int)"));
+    }
+    binders.push(format!("({w} Int)"));
+    let names = pattern.join(" ");
+    // A pattern binds every name of the fact, or it is not one.
+    let all = (0..binders.len() - 1).all(|i| names.contains(&format!("|sum all {}|", i + 1)));
+    // A solver matches on applications, not on `if`s.
+    (all && names.contains(w) && !names.contains("(ite ")).then(|| {
+        format!(
+            "(forall ({}) (! {body} :pattern ({names})))",
+            binders.join(" ")
+        )
+    })
+}
+
+/// A term of `cond` that applies a function to `w` itself (`(|item| w)`),
+/// to instantiate a fact about the round `w` with: arithmetic and logic
+/// are not terms a solver matches on.
+pub(super) fn handle(cond: &str, w: &str) -> Option<String> {
+    fn find(s: &S, w: &str) -> Option<S> {
+        let S::List(items) = s else { return None };
+        let Some(S::Atom(head)) = items.first() else {
+            return None;
+        };
+        let builtin = matches!(
+            head.as_str(),
+            "=" | "<"
+                | "<="
+                | ">"
+                | ">="
+                | "and"
+                | "or"
+                | "not"
+                | "=>"
+                | "ite"
+                | "+"
+                | "-"
+                | "*"
+                | "/"
+                | "div"
+                | "mod"
+                | "distinct"
+                | "forall"
+                | "exists"
+                | "let"
+                | "!"
+        );
+        if !builtin && items[1..].iter().any(|a| *a == S::Atom(w.to_string())) {
+            return Some(s.clone());
+        }
+        items[1..].iter().find_map(|i| find(i, w))
+    }
+    find(&parse(cond)?, w).map(|s| print(&s))
+}
+
 /// `t - 1`, written as simply as `t` allows (`n` for `n + 1`, a number
 /// for a number), so that the same position is the same term.
 fn before(t: &str) -> String {
@@ -648,6 +715,67 @@ pub struct Sums {
     /// term. A constant `|sum at k|` is that term (`Sums::small`); a term
     /// that reads outer positions is kept small for all of them.
     pub points: Vec<(usize, String)>,
+    /// What holds where the sum is read (the guards of the rounds around
+    /// it): a round of a point outside its range is left out.
+    pub known: Vec<String>,
+}
+
+/// `t` as a name plus a number (`x`, `(+ x 2)`, `(- x 1)`, `3`; the name
+/// empty for a number).
+fn linear(t: &S) -> Option<(String, i128)> {
+    match t {
+        S::Atom(a) => Some(match numeral(a) {
+            Some(Rat(n, 1)) => (String::new(), n),
+            Some(_) => return None,
+            None => (a.clone(), 0),
+        }),
+        S::List(items) => match items.as_slice() {
+            [S::Atom(op), x, S::Atom(c)] if op == "+" || op == "-" => {
+                let Rat(c, 1) = numeral(c)? else { return None };
+                let (x, k) = linear(x)?;
+                Some((x, if op == "+" { k + c } else { k - c }))
+            }
+            [S::Atom(op), S::Atom(c), x] if op == "+" => {
+                let Rat(c, 1) = numeral(c)? else { return None };
+                let (x, k) = linear(x)?;
+                Some((x, k + c))
+            }
+            _ => Some((print(t), 0)),
+        },
+    }
+}
+
+/// Whether `a < b` follows from `known` at a glance: the same name, or a
+/// fact `x <= y` with `a`'s name in `x` and `b`'s in `y`.
+fn below(a: &str, b: &str, known: &[String]) -> bool {
+    let (Some((x, i)), Some((y, j))) = (
+        parse(a).as_ref().and_then(linear),
+        parse(b).as_ref().and_then(linear),
+    ) else {
+        return false;
+    };
+    if x == y {
+        return i < j;
+    }
+    fn facts(s: &S, out: &mut Vec<(S, S)>) {
+        let S::List(items) = s else { return };
+        match items.as_slice() {
+            [S::Atom(and), rest @ ..] if and == "and" => rest.iter().for_each(|r| facts(r, out)),
+            [S::Atom(le), l, r] if le == "<=" => out.push((l.clone(), r.clone())),
+            _ => {}
+        }
+    }
+    let mut pairs = Vec::new();
+    for k in known {
+        if let Some(s) = parse(k) {
+            facts(&s, &mut pairs);
+        }
+    }
+    pairs.iter().any(|(l, r)| match (linear(l), linear(r)) {
+        // a = x + i <= y' + (r_c - l_c) + i < b
+        (Some((lx, lc)), Some((ry, rc))) => lx == x && ry == y && rc + i - lc < j,
+        _ => false,
+    })
 }
 
 impl Sums {
@@ -932,6 +1060,10 @@ impl Sums {
         // [round = k] keeps the round k.
         if let Some(i) = atoms.iter().position(|a| point(a, round).is_some()) {
             let k = point(&atoms[i], round).expect("a point");
+            // A point past the range where the sum is read: no round.
+            if below(&hi, &k, &self.known) || below(&k, &lo, &self.known) {
+                return Some(zero);
+            }
             atoms.remove(i);
             let rest: Vec<Atom> = atoms
                 .iter()
@@ -1011,8 +1143,30 @@ impl Sums {
             if !self.facts.contains(&fact) {
                 self.facts.push(fact);
             }
+            // At least 1 when some round of the range is 1 (`steps_point`):
+            // so an item is counted by a count of the items equal to it.
+            // Instantiated only for a sum that is read and a round whose
+            // term the formula names already: no new sums are made.
+            let w = "|sum round|";
+            let conds: Vec<String> = atoms
+                .iter()
+                .map(|a| match a {
+                    Atom::Ind(c) => c.replace(round, w),
+                    Atom::Term(_) => unreachable!("only indicators"),
+                })
+                .collect();
+            if let Some(handle) = conds.iter().find_map(|c| handle(c, w)) {
+                let body = format!(
+                    "(=> (and (<= {lo} {w}) (<= {w} {hi}) {}) (<= 1 (- {top} {bottom})))",
+                    conds.join(" ")
+                );
+                if let Some(fact) = for_every_with(body, w, &[top.clone(), handle])
+                    && !self.facts.contains(&fact)
+                {
+                    self.facts.push(fact);
+                }
+            }
             if outer(&format!("{} {lo} {hi}", args.join(" "))).is_empty() {
-                let w = "|sum round|";
                 let conds: Vec<String> = atoms
                     .iter()
                     .map(|a| match a {
@@ -1107,6 +1261,41 @@ fn bound(a: &Atom, round: &str) -> Option<Bound> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_range_end_is_below_only_where_the_guards_say_so() {
+        // The same name: the numbers decide, off by one included.
+        assert!(below("(- |x| 1)", "|x|", &[]));
+        assert!(below("|x|", "(+ |x| 1)", &[]));
+        assert!(!below("|x|", "|x|", &[]));
+        assert!(!below("(+ |x| 1)", "|x|", &[]));
+        assert!(below("3", "4", &[]));
+        assert!(!below("4", "4", &[]));
+        // Other names: only through a guard `x <= n + c`.
+        let guard = ["(<= |x| (+ |n| 1))".to_string()];
+        assert!(below("(- |x| 1)", "(+ |n| 1)", &guard));
+        assert!(!below("|x|", "(+ |n| 1)", &guard));
+        assert!(below("|x|", "(+ |n| 2)", &guard));
+        let tight = ["(<= |x| |n|)".to_string()];
+        assert!(below("|x|", "(+ |n| 1)", &tight));
+        assert!(!below("|x|", "|n|", &tight));
+        // Inside `and`; a guard on other names, a negated or an `or`
+        // guard tells nothing.
+        let both = ["(and (<= 1 |x|) (<= |x| |n|))".to_string()];
+        assert!(below("|x|", "(+ |n| 1)", &both));
+        assert!(!below("|x|", "(+ |m| 1)", &both));
+        assert!(!below(
+            "|x|",
+            "(+ |n| 1)",
+            &["(not (<= |x| |n|))".to_string()]
+        ));
+        assert!(!below(
+            "|x|",
+            "(+ |n| 1)",
+            &["(or (<= |x| |n|) false)".to_string()]
+        ));
+        assert!(!below("|x|", "|y|", &[]));
+    }
 
     #[test]
     fn rounds_that_add_are_read() {
@@ -1302,6 +1491,28 @@ mod tests {
             .unwrap();
         // The rounds before the last are the sum up to `n` itself.
         assert!(after.contains("(|sum 1| n)"), "{after}");
+    }
+
+    #[test]
+    fn an_item_is_counted_at_least_once_for_every_position() {
+        let mut sums = Sums::default();
+        // `|each 2|` is the position of an outer `all`.
+        let count = sums
+            .sum(
+                "1",
+                "n",
+                "|each 1|",
+                "(ite (= (|f| |each 1|) (|f| |each 2|)) 1 0)",
+                Sort::Int,
+            )
+            .unwrap();
+        let goal = format!(
+            "(forall ((|each 2| Int)) (=> (and (<= 1 |each 2|) (<= |each 2| n)) (>= {count} 1)))"
+        );
+        assert!(proved(&sums, DECLS, &goal, "true"));
+        // Not for a position past the end.
+        let past = count.replace("|each 2|", "(+ n 1)");
+        assert!(!proved(&sums, DECLS, &format!("(>= {past} 1)"), "true"));
     }
 
     #[test]

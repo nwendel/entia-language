@@ -1,0 +1,8 @@
+/// `countBy` gives at most one key for each item.
+function notLonger(items: List<String>): Bool {
+    ensures {
+        every: result
+    }
+
+    return count(items |> countBy(lambda item => item)) <= count(items)
+}

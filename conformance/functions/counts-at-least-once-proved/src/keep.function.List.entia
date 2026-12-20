@@ -1,0 +1,7 @@
+function keep(items: List<String>): List<String> {
+    ensures {
+        everyItemCounted: result |> all(lambda x => result |> count(lambda y => y = x) >= 1)
+    }
+
+    return items
+}

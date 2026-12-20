@@ -1,0 +1,11 @@
+{
+  "milestone": "Y2c",
+  "spec": [
+    "7.46.7",
+    "7.41.5"
+  ],
+  "description": "A loop that only appends to one list, at most one item a round, is read exactly, with no loop invariant (SPEC.md §7.46.7): `positives` promises that every item it keeps is positive and that it keeps no more than it was given. So is the loop of `countBy` over a list a function is given: every count it gives is at least 1, is the count of the items with its key, and it gives no more keys than items. Re-checked by Lean.",
+  "verdict": "accepted",
+  "certify": true,
+  "diagnostics": []
+}

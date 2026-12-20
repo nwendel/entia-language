@@ -2,11 +2,11 @@
   "milestone": "L5",
   "spec": [
     "7.41.5",
-    "7.46.6"
+    "7.46.6",
+    "7.46.7"
   ],
-  "description": "Over a list nobody knows when the program is built (an aggregate's field after `append`), a rule that every count `countBy` gives is 1 is not proved, even when the action requires the new tag to be new: `E0311` (`countBy` builds its list in a loop inside a loop, and promises nothing of its counts). The same rule written with `count` inside `all` is proved since Y2b (case `invariants/counts-for-every-item-proved`).",
-  "verdict": "rejected",
-  "diagnostics": [
-    { "code": "E0311", "file": "Tags.add.action.entia", "line": 1, "column": 13 }
-  ]
+  "description": "Over a list nobody knows when the program is built (an aggregate's field after `append`), the rule that every count `countBy` gives is 1 is proved through an action that requires the new tag to be new: `countBy`'s loop appends the key of each item that comes first with that key, and a loop that only appends is read exactly (SPEC.md §7.46.7, Y2c; before it this was `E0311`). Re-checked by Lean. Without the `requires`, case `standard/count-by-unknown-list-broken`.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "certify": true
 }

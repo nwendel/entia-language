@@ -1,0 +1,10 @@
+/// The count `countBy` gives for a key is the count of the items with that key.
+function exact(items: List<String>): Bool {
+    ensures {
+        every: result
+    }
+
+    return items
+        |> countBy(lambda item => item)
+        |> all(lambda counted => counted.count = items |> count(lambda item => item = counted.key))
+}

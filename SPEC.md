@@ -5081,10 +5081,16 @@ there. On a list written out of values a function is given, the keys are
 not known, so the count `countBy` has built is one of a few numbers; the
 proofs still read it round by round (§7.42.6.1), so `[a, b, c]` with
 keys that must differ holds `keysOnce` and `[a, a, a]` breaks a rule
-`counted.count <= 2`. Not yet: over a list nobody knows when the program is built (an
-aggregate's field after `append`), a count inside `all` is not read
-exactly, so such a rule is `E0311`, as it was written with `count`
-(§7.46.1).
+`counted.count <= 2`. Over a list nobody knows when the program is
+built (an aggregate's field after `append`, a list a function is given)
+its loop is read exactly since Y2c (§7.46.7): it appends, for each item
+that is the first with its key (no item before it has that key), that
+key with the count of the items that have it. So `keysOnce` above is
+proved through an action that appends a key the list does not contain
+(case `standard/count-by-unknown-list`). Not yet: that every item's key
+is among the keys it gives (`E0311`, §7.46.7). Written so, `countBy` reads its list
+about n²/2 times for n items at run time, however many keys there are
+(before Y2c n times the number of keys).
 
 7.41.6 **Pairing two lists (L6).** Niklas, 2026-12-15: the rules that
 check a questionnaire's texts against its definition (every question
@@ -6115,7 +6121,7 @@ E8, 2026-12-14; the worked example of docs/VERIFICATION.md §3.3 is
 proved with no hint.) The
 list functions with a lambda in an action's `requires` (`E0249` there);
 sums of `var`s of other types (`Money` with its own `+`); sums inside
-`countBy` over a list nobody knows (§7.46.6); a sum that is not at least
+a sum that is not at least
 0 because its terms are (only counts are bounded). The hints of
 docs/VERIFICATION.md §4 (`fact`, `lemma`, `using`) are not built: no case
 needs one yet.
@@ -6205,12 +6211,85 @@ or quicker than the `E0311` they gave before. With `--certify` Lean
 re-checks them (§7.48.1), from the assertions the solver needed: 1 s and
 4 s.
 
-Not yet: `countBy` (§7.41.5) over a list nobody knows: it builds a new
-list in a loop inside a loop, and its counts are not promised (`E0311`,
-case `standard/count-by-unknown-list`); the rule written with `count` as
-above is the one that is proved. A count that reads an outer position is
-not known to be 0 when nothing counts (only the sum of its steps is
-known), and no count is known to be at least 1 when an item counts.
+A count of 0s and 1s is at least 1 when a round of its range counts
+(`steps_point`, Y2c): `items |> all(lambda x => items |> count(lambda y
+=> y = x) >= 1)` is proved ("every item at least once", case
+`functions/counts-at-least-once-proved`). The fact is stated for every
+outer position and every round, and the solver uses it only for a count
+the formula reads and a round whose item it already names, so it makes
+no new counts. **[Lean: `Entia.Sums.steps_point`.]** `countBy` over a
+list nobody knows is §7.46.7.
+
+Not yet: a count that reads an outer position is not known to be 0 when
+nothing counts (only the sum of its steps is known), nor that a first
+round that counts exists: stated for every outer position, the solver
+would make a new count for every round it finds, without end.
+
+7.46.7 **Lists a loop appends to (Y2c, 2026-12-20).** Niklas,
+2026-12-19: "countBy over input lists and 'every item at least once'
+still can't be proved". Nothing new is written. A loop with no
+invariants of its own whose rounds only append to one list declared
+before it, at most one item a round, where neither the item nor whether
+it is appended reads that list, is read exactly (as a loop that only
+adds is, §7.46.1):
+
+```entia
+function positives(items: List<Int>): List<Int> {
+    ensures {
+        allPositive: result |> all(lambda item => item >= 1)
+        notLonger: count(result) <= count(items)
+    }
+
+    var kept: List<Int> := []
+    for each position in 1 to count(items) {
+        let item := items |> at(position)
+        if item >= 1 {
+            kept := kept |> append(item)
+        }
+    }
+    return kept
+}
+```
+
+After the loop the list has, after the items it had, one item for each
+round that appends: at least none and at most one for each round (one
+for every round when each appends). The proofs name two functions:
+`rank(j)`, the round that appended the `j`th of them, and `place(p)`,
+the place of the item round `p` appended; they state that the rounds
+that append and the places 1 to that count are one to one, and that the
+item at place `j` is what round `rank(j)` appends. They do not state in
+which order (no proof has needed it), so two calls on the same
+arguments are taken to give one result (§7.43.5). A loop with
+invariants of its own keeps what they say and is read as before.
+**[Lean: `Entia.Sums.picked_ranks` proves that such `rank` and `place`
+exist for every condition, `place` being the count of the rounds that
+append up to a round; that the prover writes these facts is trusted,
+§7.19.4.]**
+
+`countBy` (§7.41.5) is written so: its loop appends, for each item that
+is the first with its key, that key and the count of the items with it;
+an item is the first when the count of the items before it with its key
+is 0 (a loop that adds, §7.46.1). So the `Tags` invariant of §7.46.6
+written with `countBy`, `tags |> countBy(lambda tag => tag) |>
+all(lambda counted => counted.count = 1)`, is proved through `Tags.add`
+(requires that the tag is new) in 0.1 s (release build), and is
+`E0311` without that requirement (case
+`standard/count-by-unknown-list-broken`). A sum over the rounds before
+a round leaves out an item appended at the end when the round is at
+most the old count: the proofs drop such a term when the range's end is
+known from the guards (`x - 1 < n + 1` when `x <= n + 1`).
+
+With `--certify` Lean re-checks these proofs (§7.48) with one more set
+of hints, tried first for them: for the place the goal names, the round
+`rank` gives, the places the other appended lists give that round, a
+case for each value the formula compares that round with, and the facts
+"for every round" at that round, each with its conditions proved by
+`grind` on its own (about 15 s for `Tags.add`).
+
+Not yet: that every item's key is among the keys `countBy` gives
+(`items |> all(lambda item => counted |> any(lambda c => c.key =
+of(item)))`, `E0311`, case `functions/appended-lists-unproved`): it
+needs the first item with each key, which §7.46.6 does not state.
 
 7.47 **Is the example reachable? (V4, 2026-12-13).** Niklas, 2026-12-13:
 "do v4". The proof of a change action (§7.44.3) is about one action: it

@@ -353,6 +353,115 @@ theorem steps_stay (f : Int → Int) (P : Int → Int) (hP : ∀ t, P t - P (t -
   rw [e] at this
   exact this
 
+/-- A function whose steps are 0s and 1s does not go down. -/
+theorem steps_up (f : Int → Int) (P : Int → Int) (hP : ∀ t, P t - P (t - 1) = f t)
+    (h : ∀ i, f i = 0 ∨ f i = 1) (v u : Int) (hu : v ≤ u) : P v ≤ P u := by
+  have key : ∀ n : Nat, P v ≤ P (v + n) := by
+    intro n
+    induction n with
+    | zero => simp
+    | succ n ih =>
+      have hs := hP (v + ((n + 1 : Nat) : Int))
+      have e : v + ((n + 1 : Nat) : Int) - 1 = v + n := by omega
+      rw [e] at hs
+      rcases h (v + ((n + 1 : Nat) : Int)) with h0 | h1 <;> omega
+  have := key (u - v).toNat
+  have e : v + ((u - v).toNat : Int) = u := by omega
+  rw [e] at this
+  exact this
+
+/-- A sum of 0s and 1s is at least 1 when some number of its range has
+term 1: so an item is counted at least once by a count of the items equal
+to it (SPEC.md §7.46.6). -/
+theorem steps_point (f : Int → Int) (P : Int → Int) (hP : ∀ t, P t - P (t - 1) = f t)
+    (h : ∀ i, f i = 0 ∨ f i = 1) (lo hi w : Int) (hlo : lo ≤ w) (hhi : w ≤ hi)
+    (hw : f w = 1) : 1 ≤ P hi - P (lo - 1) := by
+  have a := steps_up f P hP h w hi hhi
+  have b := steps_up f P hP h (lo - 1) (w - 1) (by omega)
+  have c := hP w
+  omega
+
+/-! ## The items a loop appends (SPEC.md §7.46.7)
+
+A loop whose rounds append one item where `c` holds leaves the items of
+the rounds where it holds, in order. The prover names two functions: `rank
+j`, the round of the `j`th appended item, and `place p`, the place of the
+item round `p` appended; it states only that they are one to one between
+the rounds that append and the places 1 to their count. Such functions
+exist for every `c` (`picked_ranks`): `place` counts the rounds that
+append up to `p`, and `rank j` is the round at which that count is `j`. -/
+
+/-- Every count between 1 and the count up to `lo - 1 + k` is reached at
+a round that appends. -/
+theorem steps_reach (f : Int → Int) (P : Int → Int) (hP : ∀ t, P t - P (t - 1) = f t)
+    (h : ∀ i, f i = 0 ∨ f i = 1) (lo : Int) :
+    ∀ k : Nat, ∀ j, 1 ≤ j → j ≤ P (lo - 1 + k) - P (lo - 1) →
+      ∃ p, lo ≤ p ∧ p ≤ lo - 1 + k ∧ f p = 1 ∧ P p - P (lo - 1) = j := by
+  intro k
+  induction k with
+  | zero => intro j h1 h2; simp at h2; omega
+  | succ k ih =>
+    intro j h1 h2
+    have hs := hP (lo - 1 + ((k + 1 : Nat) : Int))
+    have e : lo - 1 + ((k + 1 : Nat) : Int) - 1 = lo - 1 + k := by omega
+    rw [e] at hs
+    by_cases hj : j ≤ P (lo - 1 + k) - P (lo - 1)
+    · obtain ⟨p, a, b, c, d⟩ := ih j h1 hj
+      exact ⟨p, a, by omega, c, d⟩
+    · rcases h (lo - 1 + ((k + 1 : Nat) : Int)) with h0 | h1'
+      · omega
+      · exact ⟨lo - 1 + ((k + 1 : Nat) : Int), by omega, Int.le_refl _, h1', by omega⟩
+
+/-- The rounds that append and the places 1 to their count are one to
+one: what the prover states of `rank` and `place` (SPEC.md §7.46.7). -/
+theorem picked_ranks (f : Int → Int) (P : Int → Int) (hP : ∀ t, P t - P (t - 1) = f t)
+    (h : ∀ i, f i = 0 ∨ f i = 1) (lo hi : Int) :
+    ∃ rank place : Int → Int,
+      (∀ j, 1 ≤ j → j ≤ P hi - P (lo - 1) →
+        lo ≤ rank j ∧ rank j ≤ hi ∧ f (rank j) = 1 ∧ place (rank j) = j) ∧
+      (∀ p, lo ≤ p → p ≤ hi → f p = 1 →
+        1 ≤ place p ∧ place p ≤ P hi - P (lo - 1) ∧ rank (place p) = p) := by
+  classical
+  let place : Int → Int := fun p => P p - P (lo - 1)
+  let rank : Int → Int := fun j =>
+    if hj : ∃ p, lo ≤ p ∧ p ≤ hi ∧ f p = 1 ∧ place p = j then Classical.choose hj else 0
+  -- Two rounds that append have other places.
+  have inj : ∀ p q, lo ≤ p → p ≤ hi → f p = 1 → lo ≤ q → q ≤ hi → f q = 1 →
+      place p = place q → p = q := by
+    intro p q _ _ hp _ _ hq e
+    rcases Int.lt_trichotomy p q with l | l | l
+    · have a := steps_up f P hP h p (q - 1) (by omega)
+      have b := hP q
+      simp only [place] at e; omega
+    · exact l
+    · have a := steps_up f P hP h q (p - 1) (by omega)
+      have b := hP p
+      simp only [place] at e; omega
+  refine ⟨rank, place, ?_, ?_⟩
+  · intro j h1 h2
+    have hi' : lo - 1 ≤ hi := by
+      have := steps_up f P hP h hi (lo - 1)
+      by_cases l : lo - 1 ≤ hi
+      · exact l
+      · have := this (by omega); omega
+    have reach := steps_reach f P hP h lo (hi - (lo - 1)).toNat j h1
+      (by have e : lo - 1 + ((hi - (lo - 1)).toNat : Int) = hi := by omega
+          rw [e]; exact h2)
+    have ex : ∃ p, lo ≤ p ∧ p ≤ hi ∧ f p = 1 ∧ place p = j := by
+      obtain ⟨p, a, b, c, d⟩ := reach
+      exact ⟨p, a, by omega, c, d⟩
+    simp only [rank, dif_pos ex]
+    exact Classical.choose_spec ex
+  · intro p a b c
+    have s := hP p
+    have u := steps_up f P hP h (lo - 1) (p - 1) (by omega)
+    have v := steps_up f P hP h p hi b
+    refine ⟨by simp only [place]; omega, by simp only [place]; omega, ?_⟩
+    have ex : ∃ q, lo ≤ q ∧ q ≤ hi ∧ f q = 1 ∧ place q = place p := ⟨p, a, b, c, rfl⟩
+    simp only [rank, dif_pos ex]
+    obtain ⟨q1, q2, q3, q4⟩ := Classical.choose_spec ex
+    exact inj _ _ q1 q2 q3 a b c q4
+
 end Entia.Sums
 
 /-! ## The loop that adds (SPEC.md §7.46.1) -/

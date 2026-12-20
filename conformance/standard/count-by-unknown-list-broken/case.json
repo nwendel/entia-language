@@ -1,0 +1,12 @@
+{
+  "milestone": "Y2c",
+  "spec": [
+    "7.41.5",
+    "7.46.7"
+  ],
+  "description": "`standard/count-by-unknown-list` without the action's `requires` that the new tag is new: appending a tag that is there already makes its count 2, so the rule that every count `countBy` gives is 1 is not proved (`E0311`).",
+  "verdict": "rejected",
+  "diagnostics": [
+    { "code": "E0311", "file": "Tags.add.action.entia", "line": 1, "column": 13 }
+  ]
+}
