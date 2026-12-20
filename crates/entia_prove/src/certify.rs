@@ -743,8 +743,11 @@ pub fn theorem(index: usize, script: &str, tactic: &str) -> Result<String, Strin
     for (x, y) in &reader.divisions {
         let _ = writeln!(helper, "  have := entiaDivMod {x} {y}");
     }
+    let commands = parse(script)?;
     for (i, (_, n, e)) in reader.named.iter().enumerate() {
-        for (value, body) in instances(&mut plain, e)? {
+        let mut values = instances(&mut plain, e)?;
+        values.extend(outer_instances(&mut plain, e, &commands)?);
+        for (value, body) in values {
             let _ = writeln!(
                 helper,
                 "  have : {body} → {n} := fun h => by rw [e{i}]; exact ⟨{value}, h⟩"
@@ -1142,6 +1145,110 @@ fn instances(reader: &mut Reader, e: &S) -> Result<Vec<(String, String)>, String
     Ok(out)
 }
 
+/// The most terms [`outer_instances`] gives an existential its body at.
+const OUTER_INSTANCES: usize = 8;
+
+/// For an existential `exists ((x Int)) ...` whose `x` is an outer position
+/// of a function of several positions (an item of a list inside an item of
+/// a list, SPEC.md §7.43.5), its body at each closed term the script gives
+/// as an outer position of such a function, outside every quantifier: the
+/// items the script reads. These are the instances `grind` would have to
+/// find by matching inside an existential it has named.
+fn outer_instances(
+    reader: &mut Reader,
+    e: &S,
+    commands: &[S],
+) -> Result<Vec<(String, String)>, String> {
+    let S::List(items) = e else {
+        return Ok(Vec::new());
+    };
+    let [_, S::List(vars), body] = items.as_slice() else {
+        return Ok(Vec::new());
+    };
+    let [S::List(pair)] = vars.as_slice() else {
+        return Ok(Vec::new());
+    };
+    let [S::Atom(x), sort] = pair.as_slice() else {
+        return Ok(Vec::new());
+    };
+    let sort = Sort::read(sort)?;
+    if sort != Sort::Int {
+        return Ok(Vec::new());
+    }
+    // The functions the script declares with several positions (not
+    // `<=`, `and`, ...).
+    let outer: BTreeSet<&String> = reader
+        .symbols
+        .iter()
+        .filter(|(_, (args, _))| args.len() >= 2)
+        .map(|(f, _)| f)
+        .collect();
+    // Whether `x`, or with `x` given, a closed term is an outer position
+    // of one of them.
+    fn outer_places(e: &S, outer: &BTreeSet<&String>, bound: &mut Vec<String>, out: &mut Vec<S>) {
+        let S::List(items) = e else { return };
+        if let [S::Atom(q), S::List(vars), rest @ ..] = items.as_slice()
+            && (q == "forall" || q == "exists")
+        {
+            let depth = bound.len();
+            for v in vars {
+                if let S::List(pair) = v
+                    && let Some(S::Atom(name)) = pair.first()
+                {
+                    bound.push(name.clone());
+                }
+            }
+            rest.iter().for_each(|r| outer_places(r, outer, bound, out));
+            bound.truncate(depth);
+            return;
+        }
+        if let [S::Atom(f), args @ ..] = items.as_slice()
+            && outer.contains(f)
+        {
+            for a in &args[..args.len() - 1] {
+                if closed(a, bound) && !out.contains(a) {
+                    out.push(a.clone());
+                }
+            }
+        }
+        items
+            .iter()
+            .for_each(|i| outer_places(i, outer, bound, out));
+    }
+    fn closed(e: &S, bound: &[String]) -> bool {
+        match e {
+            S::Atom(a) => !bound.contains(a),
+            S::List(items) => items.iter().all(|i| closed(i, bound)),
+        }
+    }
+    // `x` itself, bound by nothing inside the body.
+    let mut at = Vec::new();
+    outer_places(body, &outer, &mut Vec::new(), &mut at);
+    if !at.contains(&S::Atom(x.clone())) {
+        return Ok(Vec::new());
+    }
+    let mut found = Vec::new();
+    for c in commands {
+        if let S::List(items) = c
+            && let [S::Atom(assert), fact] = items.as_slice()
+            && assert == "assert"
+        {
+            outer_places(fact, &outer, &mut Vec::new(), &mut found);
+        }
+    }
+    let mut out = Vec::new();
+    for t in found.iter().take(OUTER_INSTANCES) {
+        let value = reader.term(t, &mut Vec::new())?;
+        let mut env = vec![Bound {
+            symbol: x.clone(),
+            sort,
+            value: Some(value.clone()),
+        }];
+        out.push((value, reader.term(body, &mut env)?));
+    }
+    Ok(out)
+}
+
 /// `lo` and `hi` of a body `(and (and (<= lo x) (<= x hi)) ...)`.
 fn range(body: &S, x: &str) -> Option<(i64, i64)> {
     let S::List(items) = body else { return None };
@@ -1204,7 +1311,7 @@ pub type Lines = Result<(usize, usize), String>;
 
 /// How Lean is asked to prove a theorem, tried in order, each with a budget
 /// of its own: an obligation not proved by one is tried with the next.
-pub const TRIES: [&str; 11] = [
+pub const TRIES: [&str; 12] = [
     "grind",
     "{products}grind",
     "{products}grind +splitImp (splits := 100)",
@@ -1216,6 +1323,7 @@ pub const TRIES: [&str; 11] = [
     "{witnesses}all_goals grind (splits := 100)",
     "{witnesses}all_goals grind +splitImp (splits := 100) (gen := 3)",
     "{core}grind +splitImp (splits := 100) (gen := 3)",
+    "{core}grind (splits := 100) (gen := 6)",
 ];
 
 /// One Lean file: the preamble, then a theorem per script, each proved by
@@ -1387,9 +1495,49 @@ fn recheck_remembering(
 /// of, when its kind is known to need it: a count or sum read for every
 /// position of an outer reading (SPEC.md §7.46.6) is stated for all those
 /// positions, and is found by E-matching only a few generations deep.
+/// An item of a list inside an item of a list (SPEC.md §7.43.5) is a
+/// function of two positions or more: what is known of it follows from
+/// facts for every position of both lists, found with implications split
+/// or, through a named `exists` over an outer position, a few generations
+/// deeper still.
 /// Like a remembered tactic, it only orders the tries.
 fn suggested(script: &str) -> Option<&'static str> {
-    script.contains("|sum all ").then_some(TRIES[10])
+    if script.contains("|sum all ") {
+        return Some(TRIES[10]);
+    }
+    let inner = script
+        .lines()
+        .any(|l| l.starts_with("(declare-fun |") && l.contains("[]") && l.contains(" (Int Int"));
+    if !inner {
+        return None;
+    }
+    // A named `exists` over an outer position chains through facts for
+    // every position of other lists; otherwise splitting implications
+    // finds the item at an outer position the formula reads.
+    Some(match outer_named(script) {
+        true => TRIES[11],
+        false => TRIES[5],
+    })
+}
+
+/// Whether a closed `exists` of the script, which a theorem names, is over
+/// an outer position, so that [`outer_instances`] gives it instances.
+fn outer_named(script: &str) -> bool {
+    let mut reader = Reader {
+        naming: true,
+        ..Reader::default()
+    };
+    let (Ok(_), Ok(commands)) = (render(&mut reader, script), parse(script)) else {
+        return false;
+    };
+    let mut plain = Reader {
+        symbols: reader.symbols.clone(),
+        ..Reader::default()
+    };
+    reader
+        .named
+        .iter()
+        .any(|(_, _, e)| outer_instances(&mut plain, e, &commands).is_ok_and(|v| !v.is_empty()))
 }
 
 /// Which tactic of [`TRIES`] proved a script, kept between runs: a file

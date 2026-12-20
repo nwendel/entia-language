@@ -1,0 +1,9 @@
+/// A list inside an item of a list inside an item of a list.
+value Sheet {
+    rows: List<Row>
+
+    invariants {
+        positive: rows |> all(lambda row =>
+            row.cells |> all(lambda cell => cell.values |> all(lambda value => value >= 1)))
+    }
+}

@@ -163,12 +163,15 @@ struct Unit<'p> {
     lists: Vec<ListDef>,
     /// What stands for the parts of the items of those lists: functions
     /// of a position, with the sort of what they give.
-    funs: Vec<(String, &'static str)>,
+    funs: Vec<(String, usize, &'static str)>,
     /// What stands for the functions kept in fields that are not known
     /// (SPEC.md §7.50.6): for a part of the result of each kept type, a
     /// function of the arguments and of the function kept, with the sorts
     /// it takes and the sort it gives.
     kept_funs: Vec<(String, Vec<&'static str>, &'static str)>,
+    /// The lists inside items of lists made so far, by name and the
+    /// positions of the item they are in.
+    inner_lists: HashMap<(String, Vec<String>), usize>,
     /// Whether a function kept in a field that is not known was called: a
     /// model is then no example, since no function written may give it.
     kept_called: bool,
@@ -184,9 +187,10 @@ struct Unit<'p> {
     /// that is going on began: a list made inside one may differ at each
     /// position.
     bound_lists: Vec<usize>,
-    /// A position: what `constant` makes is then a function of it, a part
-    /// of the item at that position.
-    position: Option<String>,
+    /// The positions of an item being made, outermost first (an item of
+    /// a list inside an item of a list has two): what `constant` makes is
+    /// then a function of them, a part of the item at those positions.
+    position: Vec<String>,
     /// How many readings "for every position" are going on (SPEC.md
     /// §7.43.5): inside one, nothing new may be assumed.
     bound: usize,
@@ -404,7 +408,10 @@ fn settled(sym: &Sym) -> bool {
 /// or one made from others by a change.
 #[derive(Debug, Clone)]
 enum ListDef {
-    Named(String),
+    /// A list of its own, by its name: its items are functions of the
+    /// positions of the items it is inside (none for a parameter's own
+    /// list), then of their own.
+    Named(String, Vec<String>),
     /// A list whose items are known one by one (`Sym::List`), read by
     /// position: past its end, its last item.
     Known(Rc<Vec<Sym>>),
@@ -561,11 +568,12 @@ impl<'p> Unit<'p> {
             lists: Vec::new(),
             funs: Vec::new(),
             kept_funs: Vec::new(),
+            inner_lists: HashMap::new(),
             kept_called: false,
             kept_lists: Vec::new(),
             calls: Vec::new(),
             bound_lists: Vec::new(),
-            position: None,
+            position: Vec::new(),
             bound: 0,
             found: HashMap::new(),
             sums: sums::Sums::default(),
@@ -628,9 +636,13 @@ impl<'p> Unit<'p> {
             return items[k.unwrap_or(n) - 1].clone();
         }
         match self.lists[list].clone() {
-            ListDef::Named(name) => {
+            ListDef::Named(name, outer) => {
+                // Its items are functions of the positions of the items
+                // it is inside, then of its own (SPEC.md §7.43.5).
                 let name = format!("{name}[]");
-                let outer = self.position.replace(position.to_string());
+                let mut positions = outer;
+                positions.push(position.to_string());
+                let outer = std::mem::replace(&mut self.position, positions);
                 let item = self.any(element, &name, false);
                 self.position = outer;
                 item
@@ -693,9 +705,12 @@ impl<'p> Unit<'p> {
                 then,
                 otherwise,
             } => match simplified(&cond) {
-                // What literals decide reads one side only.
+                // What literals decide reads one side only, and so does
+                // one list on either side (an empty list's items are
+                // never read).
                 Folded::Bool(true) => self.item_at(then, element, position),
                 Folded::Bool(false) => self.item_at(otherwise, element, position),
+                _ if then == otherwise => self.item_at(then, element, position),
                 _ => {
                     let a = self.item_at(then, element, position);
                     let b = self.item_at(otherwise, element, position);
@@ -705,7 +720,7 @@ impl<'p> Unit<'p> {
             ListDef::Rounded(of) => {
                 // Named only where a constant is one value (as in
                 // `defined`); otherwise read through.
-                if self.bound > 0 || self.position.is_some() {
+                if self.bound > 0 || !self.position.is_empty() {
                     return self.item_at(of, element, position);
                 }
                 let key = (list, position.to_string());
@@ -757,11 +772,11 @@ impl<'p> Unit<'p> {
 
     fn constant(&mut self, name: &str, sort: &'static str, show: Option<&str>) -> String {
         // A part of an item of a list: a function of the position.
-        if let Some(position) = &self.position {
+        if !self.position.is_empty() {
             let function = quoted(name);
-            let term = format!("({function} {position})");
-            if !self.funs.iter().any(|(f, _)| *f == function) {
-                self.funs.push((function, sort));
+            let term = format!("({function} {})", self.position.join(" "));
+            if !self.funs.iter().any(|(f, _, _)| *f == function) {
+                self.funs.push((function, self.position.len(), sort));
             }
             return term;
         }
@@ -836,13 +851,23 @@ impl<'p> Unit<'p> {
                 // `count(name)` (SPEC.md §7.40.4).
                 let text = format!("count({name})");
                 let count = self.constant(&text, "Int", show.then_some(text.as_str()));
-                // A list inside an item of a list: only its count, which
-                // `valid` says is at least 0.
-                if self.position.is_some() {
-                    return Sym::Items(count, None);
+                // A list inside an item of a list: its count and items
+                // are functions of the positions of that item, and `valid`
+                // says its count is at least 0. The same list at the same
+                // positions is the same one, so read again it is too.
+                if !self.position.is_empty() {
+                    let key = (name.to_string(), self.position.clone());
+                    if let Some(&list) = self.inner_lists.get(&key) {
+                        return Sym::Items(count, Some(list));
+                    }
+                    self.lists
+                        .push(ListDef::Named(key.0.clone(), key.1.clone()));
+                    self.inner_lists.insert(key, self.lists.len() - 1);
+                    return Sym::Items(count, Some(self.lists.len() - 1));
                 }
                 self.extra.push(format!("(>= {count} 0)"));
-                self.lists.push(ListDef::Named(name.to_string()));
+                self.lists
+                    .push(ListDef::Named(name.to_string(), Vec::new()));
                 Sym::Items(count, Some(self.lists.len() - 1))
             }
             Ty::Function { .. } => {
@@ -1057,6 +1082,11 @@ impl<'p> Unit<'p> {
             }
             // Every item of a list is valid (SPEC.md §7.43.5).
             (Ty::List(element), Sym::Items(count, Some(list))) => {
+                // A list inside an item of a list: its count is at least 0
+                // (a list of its own says so where it is made).
+                if matches!(&self.lists[*list], ListDef::Named(_, outer) if !outer.is_empty()) {
+                    out.push(format!("(>= {count} 0)"));
+                }
                 let position = self.each_name();
                 let mark = self.mark();
                 let item = self.item_at(*list, element, &position);
@@ -1895,7 +1925,7 @@ impl<'p> Unit<'p> {
         // are not known by position (inside an item of a list) may be
         // another list with the same count.
         let remembered = (self.bound == 0
-            && self.position.is_none()
+            && self.position.is_empty()
             && self.calls.len() < REMEMBERED
             && args.iter().all(Self::numbered))
         .then(|| args.clone());
@@ -2134,11 +2164,14 @@ impl<'p> Unit<'p> {
     }
 
     /// Replaces the name `from` by the term `to` in every part of a value.
-    fn renamed(sym: Sym, from: &str, to: &str) -> Sym {
+    /// A list made since `since` (in a round whose number is `from`) is
+    /// made again with `to` in every part of it: its items may read the
+    /// name too (a list inside the item at that position, a changed list).
+    fn renamed(&mut self, sym: Sym, from: &str, to: &str, since: usize) -> Sym {
         let r = |term: String| term.replace(from, to);
-        let all = |syms: Vec<Sym>| -> Vec<Sym> {
+        let all = |this: &mut Self, syms: Vec<Sym>| -> Vec<Sym> {
             syms.into_iter()
-                .map(|s| Self::renamed(s, from, to))
+                .map(|s| this.renamed(s, from, to, since))
                 .collect()
         };
         match sym {
@@ -2146,27 +2179,134 @@ impl<'p> Unit<'p> {
             Sym::Int(t) => Sym::Int(r(t)),
             Sym::Dec(t) => Sym::Dec(r(t)),
             Sym::Text(t) => Sym::Text(r(t)),
-            Sym::Record(value, fields) => Sym::Record(value, all(fields)),
+            Sym::Record(value, fields) => Sym::Record(value, all(self, fields)),
             Sym::Option { some, value } => Sym::Option {
                 some: r(some),
-                value: Box::new(Self::renamed(*value, from, to)),
+                value: Box::new(self.renamed(*value, from, to, since)),
             },
-            Sym::List(items) => Sym::List(Rc::new(all(Rc::unwrap_or_clone(items)))),
+            Sym::List(items) => Sym::List(Rc::new(all(self, Rc::unwrap_or_clone(items)))),
+            Sym::Items(count, Some(list)) if list >= since => {
+                let list = self.renamed_list(list, from, to, since);
+                Sym::Items(r(count), Some(list))
+            }
             Sym::Items(count, list) => Sym::Items(r(count), list),
             Sym::Choice { tag, cases } => Sym::Choice {
                 tag: r(tag),
-                cases: all(cases),
+                cases: all(self, cases),
             },
-            Sym::Aggregate(fields) => Sym::Aggregate(all(fields)),
+            Sym::Aggregate(fields) => Sym::Aggregate(all(self, fields)),
             Sym::Entity {
                 entity,
                 fields,
                 tags,
             } => Sym::Entity {
                 entity,
-                fields: all(fields),
+                fields: all(self, fields),
                 tags: tags.into_iter().map(r).collect(),
             },
+        }
+    }
+
+    /// The list `list`, made since `since`, made again with the name
+    /// `from` replaced by the term `to` in every part of it (`renamed`).
+    fn renamed_list(&mut self, list: usize, from: &str, to: &str, since: usize) -> usize {
+        let r = |term: &str| term.replace(from, to);
+        let of = |this: &mut Self, of: usize| match of >= since {
+            true => this.renamed_list(of, from, to, since),
+            false => of,
+        };
+        let def = match self.lists[list].clone() {
+            ListDef::Named(name, outer) => {
+                // The same list at the same positions is the same one.
+                let key = (name, outer.iter().map(|p| r(p)).collect::<Vec<_>>());
+                if let Some(&known) = self.inner_lists.get(&key) {
+                    return known;
+                }
+                self.lists
+                    .push(ListDef::Named(key.0.clone(), key.1.clone()));
+                if !key.1.is_empty() {
+                    self.inner_lists.insert(key, self.lists.len() - 1);
+                }
+                return self.lists.len() - 1;
+            }
+            ListDef::Known(items) => {
+                let items = Rc::unwrap_or_clone(items)
+                    .into_iter()
+                    .map(|i| self.renamed(i, from, to, since))
+                    .collect();
+                ListDef::Known(Rc::new(items))
+            }
+            ListDef::Append { of: o, count, item } => ListDef::Append {
+                of: o.map(|o| of(self, o)),
+                count: r(&count),
+                item: self.renamed(item, from, to, since),
+            },
+            ListDef::Set {
+                of: o,
+                position,
+                item,
+            } => ListDef::Set {
+                of: of(self, o),
+                position: r(&position),
+                item: self.renamed(item, from, to, since),
+            },
+            ListDef::RemoveAt {
+                of: o,
+                position,
+                count,
+            } => ListDef::RemoveAt {
+                of: of(self, o),
+                position: r(&position),
+                count: r(&count),
+            },
+            ListDef::Map {
+                of: o,
+                item,
+                params,
+                lets,
+            } => ListDef::Map {
+                of: of(self, o),
+                item,
+                params: params
+                    .into_iter()
+                    .map(|p| self.renamed(p, from, to, since))
+                    .collect(),
+                lets: lets
+                    .into_iter()
+                    .map(|l| l.map(|l| self.renamed(l, from, to, since)))
+                    .collect(),
+            },
+            ListDef::Choose {
+                cond,
+                then,
+                otherwise,
+            } => ListDef::Choose {
+                cond: r(&cond),
+                then: of(self, then),
+                otherwise: of(self, otherwise),
+            },
+            ListDef::Rounded(o) => ListDef::Rounded(of(self, o)),
+        };
+        self.lists.push(def);
+        self.lists.len() - 1
+    }
+
+    /// Whether a value reads the name `name`: in a term, or through a list
+    /// made since `since`.
+    fn reads(sym: &Sym, name: &str, since: usize) -> bool {
+        let all = |syms: &[Sym]| syms.iter().any(|s| Self::reads(s, name, since));
+        match sym {
+            Sym::Bool(t) | Sym::Int(t) | Sym::Dec(t) | Sym::Text(t) => t.contains(name),
+            Sym::Record(_, fields) | Sym::Aggregate(fields) => all(fields),
+            Sym::Option { some, value } => some.contains(name) || Self::reads(value, name, since),
+            Sym::List(items) => all(items),
+            Sym::Items(count, list) => {
+                count.contains(name) || list.is_some_and(|list| list >= since)
+            }
+            Sym::Choice { tag, cases } => tag.contains(name) || all(cases),
+            Sym::Entity { fields, tags, .. } => {
+                all(fields) || tags.iter().any(|t| t.contains(name))
+            }
         }
     }
 
@@ -2187,6 +2327,7 @@ impl<'p> Unit<'p> {
         let range = format!("(and (<= {from} {round}) (<= {round} {to}))");
         let before = env.lets.clone();
         let guards = self.guards.len();
+        let since = self.lists.len();
         let mark = self.mark();
         env.lets[slot] = Some(Sym::Int(round.clone()));
         self.guards.push(range.clone());
@@ -2198,7 +2339,7 @@ impl<'p> Unit<'p> {
         }
         let Ret { cond, value } = returned?;
         let found = format!("(exists (({round} Int)) (and {range} {cond}))");
-        if value == Self::renamed(value.clone(), &round, "?") {
+        if !Self::reads(&value, &round, since) {
             return Some(Ret { cond: found, value });
         }
         // What is returned depends on the round: it is that of the first
@@ -2215,7 +2356,7 @@ impl<'p> Unit<'p> {
         ));
         Some(Ret {
             cond: found,
-            value: Self::renamed(value, &round, &first),
+            value: self.renamed(value, &round, &first, since),
         })
     }
 
@@ -2237,7 +2378,7 @@ impl<'p> Unit<'p> {
         // Inside another reading "for every position" a sum depends on
         // that position too: its functions `P` take it (SPEC.md §7.46.6).
         // Where the parts of an item are being made, it is not read.
-        if self.position.is_some() {
+        if !self.position.is_empty() {
             return None;
         }
         let mut markers = Vec::new();
@@ -2359,7 +2500,11 @@ impl<'p> Unit<'p> {
 
     /// `choose` once literals have not decided `cond`.
     fn choose_on(&mut self, cond: &str, a: Sym, b: Sym) -> Sym {
-        let ite = |a: &str, b: &str| format!("(ite {cond} {a} {b})");
+        // Either side the same term: that term.
+        let ite = |a: &str, b: &str| match a == b {
+            true => a.to_string(),
+            false => format!("(ite {cond} {a} {b})"),
+        };
         match (a, b) {
             (Sym::Bool(a), Sym::Bool(b)) => Sym::Bool(ite(&a, &b)),
             (Sym::Int(a), Sym::Int(b)) => Sym::Int(ite(&a, &b)),
@@ -2949,7 +3094,7 @@ impl<'p> Unit<'p> {
         to: &str,
         body: &[FnStmt],
     ) -> Option<Option<Ret>> {
-        if self.bound > 0 || self.position.is_some() {
+        if self.bound > 0 || !self.position.is_empty() {
             return None;
         }
         let last_term = to;
@@ -3127,7 +3272,7 @@ impl<'p> Unit<'p> {
             Sym::Items(count, of) => {
                 let count = leaf(self, count, "Int");
                 let of = of.map(|of| match self.lists[of] {
-                    ListDef::Named(_) | ListDef::Known(_) | ListDef::Rounded(_) => of,
+                    ListDef::Named(..) | ListDef::Known(_) | ListDef::Rounded(_) => of,
                     _ => {
                         self.lists.push(ListDef::Rounded(of));
                         self.lists.len() - 1
@@ -3327,8 +3472,9 @@ impl<'p> Unit<'p> {
         for (name, sort) in &self.consts {
             let _ = writeln!(out, "(declare-const {name} {sort})");
         }
-        for (name, sort) in &self.funs {
-            let _ = writeln!(out, "(declare-fun {name} (Int) {sort})");
+        for (name, arity, sort) in &self.funs {
+            let ints = vec!["Int"; *arity].join(" ");
+            let _ = writeln!(out, "(declare-fun {name} ({ints}) {sort})");
         }
         for (_, name) in &self.kept_lists {
             let _ = writeln!(out, "(declare-const {name} Int)");

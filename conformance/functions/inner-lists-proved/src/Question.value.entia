@@ -1,0 +1,5 @@
+/// A question and the keys of its options.
+value Question {
+    key: Int
+    options: List<Int>
+}

@@ -5568,6 +5568,25 @@ by its name.
   list the loop builds holds (`kept |> all(keep)` in `where`, §7.43.6).
   A list a loop assigns is, after the loop and at the start of a round,
   a list about which only its invariants are known (§7.19.7).
+- *Lists inside items of lists (Y4).* A list that is a part of an item
+  of such a list (`question.options` of an item of `questions`) is read
+  the same way: its count and each of its items are values of their own
+  for each position of the item it is in and each position of its own,
+  the same each time they are read. So what an invariant says of every
+  item's list holds of the list of the item at a position:
+  `value Answers { picked: List<Int>; questions: List<Question>;
+  invariants { pickAnOption: picked |> allPaired(questions, lambda key,
+  question => question.options |> any(lambda option => option = key)) } }`
+  proves `found` of `question.options |> first(lambda option => option =
+  wanted)` where `question` and `wanted` are the items at position 1. This
+  holds at any depth (the values of a cell of a row of a sheet), and
+  such a list is one argument for §7.43.5's same call: the list of the
+  item at one position is the same list each time it is read. A loop
+  that searches (below) and returns such a list, or a list made from it,
+  returns the list of the round that finds (`return question.options`
+  where `question.key = wanted`). With
+  `--certify`, Lean is also given each existential about such lists at
+  the outer positions the formula reads (§7.48).
 - *A loop that searches.* A `for each name in first to last` loop whose
   body assigns no `var` declared before the loop does the same in a
   round whatever the rounds before did. It is read as: the loop returns
@@ -5590,10 +5609,9 @@ by its name.
   reads `kept(pair.right) |> at(1)` where `count(pair.left) >= 1` is
   proved, though `kept` builds its list with `append` in a loop. Calls
   read inside a reading "for every position" are not compared (a fact
-  there would be one fact for every position), nor calls given a list
-  inside an item of a list (it is known by its count only, so two such
-  lists cannot be told apart); of such a list in a result only the
-  counts are compared. Calls whose bodies the proofs read exactly need
+  there would be one fact for every position). A list inside an item of
+  a list is compared item by item too (Y4), so a list in a result is the
+  same list at every depth. Calls whose bodies the proofs read exactly need
   nothing more, and at most 64 calls are compared in one proof, so the
   proofs stay fast. Arguments count as the same where the proofs read
   them as the same terms (the same parameter, field or `let`).
@@ -6398,7 +6416,13 @@ solver needed (an unsat core of the formula, made small; the theorem
 still states them all, so this chooses where the proof starts and is not
 trusted), with Lean's matching of `forall`s a few steps deeper; a formula
 with a count read for every position of an outer reading (§7.46.6) is
-tried that way first. When the formula multiplies two unknowns (it is not linear),
+tried that way first. An item of a list inside an item of a list
+(§7.43.5, Y4) is a function of two positions or more; a named `exists`
+over the outer position is also given its body at each outer position
+the formula reads outside every quantifier (eight at most). A formula
+with such items is tried first from the solver's unsat core with
+matching deeper still where it has such an `exists`, and with
+implications split where it has none (Y4, 2026-12-19). When the formula multiplies two unknowns (it is not linear),
 Lean is also given, for every two of its comparisons outside any
 `forall` or `exists` (each read as it is and as its negation), that the
 product of how far each holds is at least 0 (above 0 when both are

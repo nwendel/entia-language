@@ -1,0 +1,11 @@
+/// The options of the first question with the key, found by a loop that
+/// searches.
+function optionsOf(questions: List<Keyed>, wanted: Int): List<Int> {
+    for each position in 1 to count(questions) {
+        let question := questions |> at(position)
+        if question.key = wanted {
+            return question.options
+        }
+    }
+    return []
+}

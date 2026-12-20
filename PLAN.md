@@ -1201,8 +1201,21 @@ uniqueness, then shared state together with effect implementations.
         calls it again. Lean: nothing new to state (re-checked by
         `--certify`). Cases `functions/same-call-*` (2). Left: inside a
         reading "for every position" calls are not compared; items of a
-        list inside an item of a list are not known by position (its own
-        piece of work).
+        list inside an item of a list were not known by position (done
+        in Y4).
+  - [x] Y4 Lists inside items of lists (SPEC §7.43.5; 2026-12-19, for
+        the questionnaire's scoring): the items of a list that is part of
+        an item of a list (`question.options`) are known by position,
+        as functions of the outer position(s) and their own, at any
+        depth. So what an invariant says of every question's options
+        holds of the options of the question at a position (`found` of
+        `first` in `answeredValues`), and such lists are arguments the
+        same call (Y3) compares. `--certify`: each named existential over
+        an outer position is given its body at the outer positions the
+        formula reads; a last try from the unsat core with deeper
+        matching, tried first for such formulas. No new syntax, no
+        intrinsic. Lean: nothing new to state (re-checked by
+        `--certify`). Cases `functions/inner-lists-*` (2).
   - [ ] Y2 What Y1 left (SPEC §7.43.8): a body that may end where the
         proofs show it is not reached (removes the dead `return` of
         `first`; run form and Lean); promises on actions, constructors and commands; counterexamples

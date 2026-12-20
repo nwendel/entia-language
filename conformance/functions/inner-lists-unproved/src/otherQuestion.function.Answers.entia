@@ -1,0 +1,10 @@
+/// The first answer is among the first question's options, not among
+/// the second's.
+function otherQuestion(answers: Answers): Int {
+    if count(answers.picked) >= 2 {
+        let question := answers.questions |> at(2)
+        let wanted := answers.picked |> at(1)
+        return question.options |> first(lambda option => option = wanted)
+    }
+    return 0
+}

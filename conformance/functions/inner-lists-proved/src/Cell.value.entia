@@ -1,0 +1,7 @@
+value Cell {
+    values: List<Int>
+
+    invariants {
+        notEmpty: count(values) >= 1
+    }
+}

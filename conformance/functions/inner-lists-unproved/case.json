@@ -1,0 +1,16 @@
+{
+  "milestone": "Y4",
+  "spec": [
+    "7.43.5"
+  ],
+  "description": "A list inside an item of a list is the list of that item only: the first answer is among the first question's options, not always among the second's; another list of the same item (`others`) holds nothing the invariant says of `options`; and the first row having cells says nothing of the second row's. A list a search loop returns from the round that finds (`question.options`, or that list with the position appended) is the one of that round only: its options are positive but not at least 2, and the position may be past 1. Each is shown by an example: the counts of lists for which the rule does not hold.",
+  "verdict": "rejected",
+  "diagnostics": [
+    { "code": "E0310", "file": "firstOption.function.List.entia", "line": 4, "column": 9 },
+    { "code": "E0310", "file": "lastTagged.function.List.entia", "line": 4, "column": 9 },
+    { "code": "E0310", "file": "otherList.function.Picks.entia", "line": 6, "column": 33 },
+    { "code": "E0310", "file": "otherQuestion.function.Answers.entia", "line": 7, "column": 36 },
+    { "code": "E0310", "file": "otherRow.function.List.entia", "line": 6, "column": 34 },
+    { "code": "E0310", "file": "otherRow.function.List.entia", "line": 6, "column": 51 }
+  ]
+}

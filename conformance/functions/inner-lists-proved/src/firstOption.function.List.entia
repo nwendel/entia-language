@@ -1,0 +1,12 @@
+/// An option of the question found is positive, by `Keyed`'s invariant.
+function firstOption(questions: List<Keyed>): Int {
+    ensures {
+        positive: result >= 1
+    }
+
+    let options := optionsOf(questions, 3)
+    if count(options) >= 1 {
+        return options |> at(1)
+    }
+    return 1
+}
