@@ -72,7 +72,9 @@ if ($pin -and (Get-Command rustup -ErrorAction SilentlyContinue)) {
     Info "using    Rust $channel (pinned in rust-toolchain.toml)"
     if (-not ((& rustup toolchain list) -match "^$([regex]::Escape($channel))-")) {
         Info "Rust $channel is not installed yet; installing it with rustup."
-        & rustup toolchain install $channel --profile minimal
+        $ErrorActionPreference = "Continue"
+        & rustup toolchain install $channel --profile minimal --component rustfmt --component clippy
+        $ErrorActionPreference = "Stop"
         if ($LASTEXITCODE -ne 0) { Warn "rustup could not install Rust $channel."; exit $LASTEXITCODE }
     }
 }

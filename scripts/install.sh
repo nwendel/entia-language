@@ -17,7 +17,7 @@ if [ -n "$channel" ] && command -v rustup >/dev/null 2>&1; then
   tc=("+$channel")
   if ! rustup toolchain list | grep -q "^$channel-"; then
     echo "Installing Rust $channel (pinned in rust-toolchain.toml) with rustup."
-    rustup toolchain install "$channel" --profile minimal
+    rustup toolchain install "$channel" --profile minimal --component rustfmt --component clippy
   fi
 fi
 echo "Building entia. The first build also builds the Z3 prover from source, which can take 30 minutes or more; later builds are quick."
