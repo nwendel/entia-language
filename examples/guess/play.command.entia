@@ -16,13 +16,13 @@ command play(seed: Int) {
             } else {
                 let hint := hintFor(number, secret)
                 when hint {
-                    is TooLow {
+                    is Hint.tooLow {
                         Console.write("Higher.")
                     }
-                    is TooHigh {
+                    is Hint.tooHigh {
                         Console.write("Lower.")
                     }
-                    is Correct {
+                    is Hint.correct {
                         if attempt = 1 {
                             Console.write("Correct! First try.")
                         } else {

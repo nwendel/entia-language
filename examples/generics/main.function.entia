@@ -1,7 +1,7 @@
 function main(): Int {
     let price := Money {
         amount := 5
-        currency := "SEK"
+        currency := Currency.sek
     }
     let other := pick(false, price, price with {
         amount := 7

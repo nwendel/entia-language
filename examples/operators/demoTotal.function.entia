@@ -1,7 +1,7 @@
 function demoTotal(): Money {
     let price := Money {
         amount := 100
-        currency := "SEK"
+        currency := Currency.sek
     }
     let fee := price with {
         amount := 12.50
