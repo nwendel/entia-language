@@ -1,6 +1,6 @@
 import standard {
     value String
-    operator "<>"(Item, Item)
+    operator "/="(Item, Item)
     operator "="(Item, Item)
 }
 

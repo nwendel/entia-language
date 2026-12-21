@@ -1,8 +1,8 @@
 function triple(a: Entry, b: Entry, c: Entry): Translation {
     requires {
-        ab: a.key <> b.key
-        ac: a.key <> c.key
-        bc: b.key <> c.key
+        ab: a.key /= b.key
+        ac: a.key /= c.key
+        bc: b.key /= c.key
     }
 
     return Translation {

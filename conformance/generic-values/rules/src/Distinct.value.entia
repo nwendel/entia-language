@@ -3,6 +3,6 @@ value Distinct<Item: Value> {
     second: Item
 
     invariants {
-        different: first <> second
+        different: first /= second
     }
 }

@@ -1,3 +1,3 @@
 function up(name: UserName, trimmed: TrimmedNotEmptyString, text: String): Bool {
-    return name = text and trimmed = name and name <> trimmed and text = name
+    return name = text and trimmed = name and name /= trimmed and text = name
 }

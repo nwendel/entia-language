@@ -754,7 +754,7 @@ pub enum UnaryOp {
 /// The word an operator has in the name of its file (SPEC.md §7.20.2),
 /// with two operands, or with one for `not`; `None` when the text is not
 /// an operator that a program can declare. `-` with one operand is
-/// `negate`, and the standard library's `=` and `<>` are `equal` and
+/// `negate`, and the standard library's `=` and `/=` are `equal` and
 /// `notEqual` ([`operator_name`]).
 pub fn operator_word(symbol: &str) -> Option<&'static str> {
     Some(match symbol {
@@ -779,7 +779,7 @@ pub fn operator_of_word(word: &str) -> Option<(&'static str, usize)> {
     match word {
         "negate" => return Some(("-", 1)),
         "equal" => return Some(("=", 2)),
-        "notEqual" => return Some(("<>", 2)),
+        "notEqual" => return Some(("/=", 2)),
         _ => {}
     }
     [
@@ -853,7 +853,7 @@ pub fn operator_name(symbol: &str, types: &[&str]) -> String {
     let word = match (symbol, types.len()) {
         ("-", 1) => "negate",
         ("=", _) => "equal",
-        ("<>", _) => "notEqual",
+        ("/=", _) => "notEqual",
         _ => operator_word(symbol).unwrap_or("operator"),
     };
     let mut out = format!("{word}.operator");
@@ -982,7 +982,7 @@ impl BinaryOp {
             BinaryOp::Or => "or",
             BinaryOp::And => "and",
             BinaryOp::Equal => "=",
-            BinaryOp::NotEqual => "<>",
+            BinaryOp::NotEqual => "/=",
             BinaryOp::Less => "<",
             BinaryOp::LessEqual => "<=",
             BinaryOp::Greater => ">",
@@ -4223,7 +4223,7 @@ mod tests {
         let file = lower_text(
             "function demo(a: Int, b: Money): Money {\n\
              let x := a + 2 * -3 - 1\n\
-             let ok := not x = 1 and a <= 3 or b.amount <> 2 implies true\n\
+             let ok := not x = 1 and a <= 3 or b.amount /= 2 implies true\n\
              return add(b, Money { amount := 1, currency := \"SEK\" }) with { amount := 12.50 }\n}\n",
         );
         let function = file.function.expect("a function");

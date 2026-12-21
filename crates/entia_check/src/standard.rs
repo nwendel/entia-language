@@ -154,7 +154,7 @@ pub enum Kind {
         result: Ty,
         meaning: Meaning,
     },
-    /// `=` or `<>`: for every value type.
+    /// `=` or `/=`: for every value type.
     OperatorOfValues {
         symbol: String,
         meaning: Meaning,
@@ -596,7 +596,7 @@ impl Library {
     }
 
     /// The operator `symbol` for operands of these types, with its result.
-    /// `=` and `<>` are for two operands of one type; whether that type
+    /// `=` and `/=` are for two operands of one type; whether that type
     /// can be compared is the checker's to say.
     pub fn operator(&self, symbol: &str, operands: &[Ty]) -> Option<(Ty, &Meaning)> {
         self.declarations.iter().find_map(|d| match &d.kind {
@@ -1259,7 +1259,7 @@ pub fn read(files: &[(&'static str, &'static str)]) -> Library {
             }
         } else if let Some((function, operator, item)) = file.function.as_ref().and_then(|f| {
             let operator = f.operator.as_ref()?;
-            matches!(operator.text.as_str(), "=" | "<>")
+            matches!(operator.text.as_str(), "=" | "/=")
                 .then(|| Some((f, operator, of_values(f)?)))?
         }) {
             let name = operator_name(&operator.text, &[item, item]);
@@ -1690,7 +1690,7 @@ mod tests {
     }
 
     const TWICE: &str = "function twice(a: Int): Int {\n    return a * 2\n}\n";
-    const DIFFER: &str = "function differ(a: String, b: String): Bool {\n    return a <> b\n}\n";
+    const DIFFER: &str = "function differ(a: String, b: String): Bool {\n    return a /= b\n}\n";
 
     #[test]
     fn an_operator_exists_when_its_file_does() {
@@ -1731,7 +1731,7 @@ mod tests {
         let changed = library(&[(
             "standard/notEqual.operator.Item.Item.entia",
             Some(
-                "/// Whether the two differ.\noperator \"<>\"<Item: Value>(a: Item, b: Item): \
+                "/// Whether the two differ.\noperator \"/=\"<Item: Value>(a: Item, b: Item): \
                  Bool {\n    return a = b\n}\n",
             ),
         )]);
@@ -1833,7 +1833,7 @@ mod tests {
         let twice = library(&[(
             "standard/notEqual.operator.Item.Item.entia",
             Some(
-                "/// Whether the two differ.\noperator \"<>\"<Item: Value>(a: Item, b: Item): \
+                "/// Whether the two differ.\noperator \"/=\"<Item: Value>(a: Item, b: Item): \
                  Bool {\n    return not (a = a)\n}\n",
             ),
         )]);

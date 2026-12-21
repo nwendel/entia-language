@@ -553,7 +553,7 @@ impl<'a> Checker<'a> {
         KeptRun { choices, values }
     }
 
-    /// `=` and `<>` with a lambda or the name of a function as a side
+    /// `=` and `/=` with a lambda or the name of a function as a side
     /// (SPEC.md §7.50.8): a lambda written there is a function of its own,
     /// never equal to another (`E0226`); the name of a function is read as
     /// where a field is given it, when the other side keeps a function.

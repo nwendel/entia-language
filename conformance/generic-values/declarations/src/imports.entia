@@ -1,7 +1,7 @@
 import standard {
     value Int
     value String
-    operator "<>"(Item, Item)
+    operator "/="(Item, Item)
 }
 
 import standard.collections {

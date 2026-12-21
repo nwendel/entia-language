@@ -1,4 +1,4 @@
 function b(who: Named, c: Customer): Customer {
-    let same := [who] <> [who]
+    let same := [who] /= [who]
     return who
 }

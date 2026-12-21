@@ -3,6 +3,6 @@ value Loose<Item: Type> {
     second: Item
 
     invariants {
-        different: first <> second
+        different: first /= second
     }
 }

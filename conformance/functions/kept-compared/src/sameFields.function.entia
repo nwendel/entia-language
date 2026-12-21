@@ -10,6 +10,6 @@ function sameFields(): List<Bool> {
         double = copy.score,
         copy.score = twice,
         Question.first.score = double,
-        Question.first.score <> Question.second.score
+        Question.first.score /= Question.second.score
     ]
 }

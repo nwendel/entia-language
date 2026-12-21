@@ -1044,10 +1044,12 @@ rest is decided and not yet in SPEC:
   in from outside. A command that receives a value breaking its rule is
   rejected before it runs, with a built-in failure naming the value and the
   rule (Claude's pick; authors write nothing).
-- **Comparisons use math symbols** (Niklas): `=`, `<>`, `<`, `<=`, `>`,
+- **Comparisons use math symbols** (Niklas): `=`, `/=`, `<`, `<=`, `>`,
   `>=`, one form only, no word forms such as `is at least`. The "no
-  C-style operators" rule is about cryptic ones like `??`. `<>` for not
-  equal is Claude's pick.
+  C-style operators" rule is about cryptic ones like `??`. Not equal was
+  first `<>` (Claude's pick); Niklas changed it to `/=` on 2026-12-21
+  (Ada style, matching `:=`). `<>` is no longer a token: no migration
+  and no special diagnostic for it, as for every old form.
 - **Operations on values are named functions** (Niklas), not `+` on values:
   `total := add(price, fee)`. No operator overloading stays. (Replaced
   2026-12-09: operators can be defined, see "Operators, intrinsics and
@@ -1263,7 +1265,7 @@ settled.
   front of values; a function is called with parentheses, so the operator
   `"not"` and a function `not(...)` can be told apart. The quotes stay
   (Claude's pick after the change of word): they keep symbol names apart
-  from angle brackets, as in `operator "<>"<Item: Value>(...)`.
+  from angle brackets, as in `operator "/="<Item: Value>(...)`.
 
   ```
   operator "+"(a: Money, b: Money): Money {
@@ -1292,7 +1294,7 @@ settled.
   `implies` skip their right side only in the built-in `Bool` form (the
   proofs use the left side as a fact); your own `"and"` on your own type
   is an ordinary operator that works out both sides.
-- **`"="` and `"<>"` are fixed** (Niklas: `=` on values is built in). The
+- **`"="` and `"/="` are fixed** (Niklas: `=` on values is built in). The
   standard library declares them once for every value, so a second `"="`
   for your value clashes. Proofs, `key` and `unique` rely on equal meaning
   the same. For a looser comparison write a named function.
@@ -1308,7 +1310,7 @@ settled.
   always available without naming it. Not `std` (no abbreviations), not
   `core` (that is the proven Core language).
 - **The less that is intrinsic the better.** The standard library is a
-  small intrinsic core plus regular Entia built on it (`"<>"` is
+  small intrinsic core plus regular Entia built on it (`"/="` is
   `not (left = right)`, `">"` is `b < a`), which is checked and proved
   like any program.
 - **`intrinsic` goes first, before the declaration** (Niklas, decided;
@@ -1326,7 +1328,7 @@ settled.
 
   intrinsic operator "/"(a: Decimal, b: Decimal): Decimal {
       requires {
-          notZero: b <> 0
+          notZero: b /= 0
       }
   }
 
@@ -1539,7 +1541,7 @@ chosen; each is cheap to change:
 - **The files do not drive the compiler yet.** It still types `1 + 2`
   from its own table. Reading the table from the files is worth doing
   when the folder also holds declarations with a body, which needs
-  type parameters (X8). Also waiting for X8: `=`, `<>`, `List`, `Option`,
+  type parameters (X8). Also waiting for X8: `=`, `/=`, `List`, `Option`,
   and `>` derived from `<`.
 - **`intrinsic` in a program** is `E0256`. Declaring `+` for two `Int`s
   in a program is `E0200` and names the standard file.
@@ -1553,7 +1555,7 @@ taken as yes to both the step and the brackets. Claude's picks:
 - **Limits `Type` and `Value` only for now.** `Entity` and `Aggregate`
   are recognised and reserved, since a function cannot take an entity
   yet. Inside functions every type is a value today, so the visible
-  difference is that only `Value` allows `=` and `<>`.
+  difference is that only `Value` allows `=` and `/=`.
 - **The body is checked once, for every type**, not once per use: an
   error is reported in the function, never at a call. Nothing is known of
   `Item` there (no fields, no `Item { }`, no `with`, no `+`).
@@ -1569,7 +1571,7 @@ taken as yes to both the step and the brackets. Claude's picks:
   open: it needs a limit that says "has `<`", which no built-in kind
   does. Candidates: a shape of the program as a limit, or a limit that
   names an operator. Niklas's choice when it comes up.
-- **`standard` now has its first plain Entia**: `<>` is `not (a = b)`,
+- **`standard` now has its first plain Entia**: `/=` is `not (a = b)`,
   checked like a program and compared with what the compiler does. `=`,
   `List` and `Option` are intrinsic there (`intrinsic type List<Item:
   Type>`). The compiler still does not read the folder at run time.
@@ -1583,7 +1585,7 @@ taken as yes to both the step and the brackets. Claude's picks:
   what an `intrinsic` can ask for (the meaning of `Int`, of `+` on two
   `Int`s, ...). Leave a file out and the type or operator is gone.
 - **An operator with a body means its body.** A use is checked as the
-  body with the operands in its place, so `a <> b` is `not (a = b)`
+  body with the operands in its place, so `a /= b` is `not (a = b)`
   because the file says so, not because the compiler knows it. Bodies
   are one `return` naming each parameter once, for now.
 - **Still built in, not derived:** `>` and `>=` stay intrinsic. Writing
@@ -1617,7 +1619,7 @@ Claude's picks:
 - An operator with `requires` does not fit (the shape cannot state the
   rule yet). So `Money` with `sameCurrency` on `<` is not `Ordered`; a
   shape that carries rules is the next step if that is wanted.
-- A limit by a shape also allows `=` and `<>`.
+- A limit by a shape also allows `=` and `/=`.
 - `>`, `<=`, `>=` on `Int` and `Decimal` stay `intrinsic` (they are the
   first "own operator for speed"), and a compiler test proves them equal
   to the bodies in `standard`.
@@ -1706,7 +1708,7 @@ Claude's picks (mechanics, each cheap to change):
   and `name < id` compiled, and an `ExternalId` passed as a `UserName`
   with nothing to prove. That is sound but hides the mix-ups refinements
   exist to catch. Now a sibling does not fit the other (`E0226`, naming the
-  shared base), and `=`, `<>`, `<`, `<=`, `>`, `>=` of siblings are
+  shared base), and `=`, `/=`, `<`, `<=`, `>`, `>=` of siblings are
   `E0226`. Up and down one chain is unchanged (`UserName` with
   `TrimmedNotEmptyString` or `String`). On purpose: pass it to a
   parameter of the shared base (`sameText(a: TrimmedNotEmptyString, b:
@@ -4474,7 +4476,7 @@ definition, `texts.definition = definition`, not its name as a string):
 results for every input" (uncheckable). `sumOfValues = total` is false
 even with identical bodies; a lambda written twice is two functions.
 Claude's mechanics: a lambda written once is one function, equal only when
-what it read (its captures) was equal, so `above(3) <> above(5)`; values
+what it read (its captures) was equal, so `above(3) /= above(5)`; values
 keeping functions compare like any values and stand for `Item: Value`;
 `rule.score = double` compares with a named function; a lambda or a
 function-taking parameter as a side is `E0226`. Run form unchanged (`=` of

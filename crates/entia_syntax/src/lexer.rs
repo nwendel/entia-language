@@ -119,7 +119,7 @@ pub enum TokenKind {
     Arrow,
     EqualEqual,
     Equals,
-    /// `<>`, not equal (SPEC.md §7.17.3).
+    /// `/=`, not equal (SPEC.md §7.17.3).
     NotEquals,
     LessEquals,
     GreaterEquals,
@@ -286,7 +286,7 @@ impl Lexer<'_> {
                 self.bump();
                 TokenKind::EqualEqual
             }
-            '<' if self.peek(1) == Some('>') => {
+            '/' if self.peek(1) == Some('=') => {
                 self.bump();
                 self.bump();
                 TokenKind::NotEquals
@@ -576,11 +576,25 @@ mod tests {
     }
 
     #[test]
+    fn not_equal_is_slash_equals() {
+        assert_eq!(
+            kinds("a /= b"),
+            [
+                TokenKind::LowerName,
+                TokenKind::NotEquals,
+                TokenKind::LowerName
+            ]
+        );
+        // `<>` is not a token: it is `<` then `>`.
+        assert_eq!(kinds("<>"), [TokenKind::LeftAngle, TokenKind::RightAngle]);
+    }
+
+    #[test]
     fn hyphen_is_not_part_of_a_name() {
         assert_eq!(codes("a - b"), [] as [&str; 0]);
         assert_eq!(codes("a-b"), ["E0001"]);
         assert_eq!(
-            kinds("a - b -1 a-1 <> <= >= + * < >"),
+            kinds("a - b -1 a-1 /= <= >= + * < >"),
             [
                 TokenKind::LowerName,
                 TokenKind::Minus,
