@@ -3515,10 +3515,46 @@ impl<'p> Unit<'p> {
     /// times deep. Gives the steps the hardest part took and the scripts
     /// proved (each a theorem for Lean).
     fn prove_parts(&self, script: &str, split: usize) -> Option<(u32, Vec<String>)> {
+        self.prove_parts_after(script, split, None)
+    }
+
+    /// The proof of `script` with only the facts about what its goal reads
+    /// (`focused`, tried as `prove_parts` tries them): the steps it took
+    /// and the script proved. One with room to spare if there is one, else
+    /// the one near the budget that took fewest steps.
+    fn prove_focused(&self, script: &str) -> Option<(u32, String)> {
+        let mut best: Option<(u32, String)> = None;
+        for depth in [0, usize::MAX] {
+            let Some(focused) = self.focused(script, depth) else {
+                continue;
+            };
+            if let Answer::Proved(used, proved) = solve_sums(&focused, &self.sums)
+                && best.as_ref().is_none_or(|(u, _)| used < *u)
+            {
+                best = Some((used, proved.unwrap_or(focused)));
+                if !fragile(used) {
+                    break;
+                }
+            }
+        }
+        best
+    }
+
+    /// `prove_parts`; with `focused`, the focused scripts were tried
+    /// already (`prove_focused`), with that proof near the budget if one
+    /// was found, so only the parts are left.
+    fn prove_parts_after(
+        &self,
+        script: &str,
+        split: usize,
+        focused: Option<Option<(u32, String)>>,
+    ) -> Option<(u32, Vec<String>)> {
+        let first_focused = focused.is_some();
         let mut tried: Vec<String> = Vec::new();
         // A proof near the budget is kept only if no other way is found
         // with room to spare.
-        let mut fallback: Option<(u32, Vec<String>)> = None;
+        let mut fallback: Option<(u32, Vec<String>)> =
+            focused.flatten().map(|(used, proved)| (used, vec![proved]));
         let mut found = |used: u32, scripts: Vec<String>| match fragile(used) {
             false => Some((used, scripts)),
             true => {
@@ -3528,7 +3564,7 @@ impl<'p> Unit<'p> {
                 None
             }
         };
-        if split < 2 {
+        if split < 2 && !first_focused {
             match solve_sums(script, &self.sums) {
                 Answer::Proved(used, proved) => {
                     if let Some(done) =
@@ -3543,6 +3579,9 @@ impl<'p> Unit<'p> {
             tried.push(script.to_string());
         }
         for depth in [0, usize::MAX] {
+            if first_focused {
+                break;
+            }
             let Some(focused) = self.focused(script, depth) else {
                 continue;
             };
@@ -5569,36 +5608,60 @@ fn prove_subject(program: &Program, subject: &Subject<'_>, out: &mut Vec<Diagnos
         let agrees = matches!(obligation.goal, Goal::Agrees { .. });
         let ensures = matches!(obligation.goal, Goal::Ensures { .. });
         let span = subject.sites[obligation.site];
-        let answer = match solve_sums(&script, &unit.sums) {
-            // Not known with every fact: each part of the goal on its own,
-            // with the facts about what it reads (SPEC.md §7.46.9).
-            Answer::Unknown => match unit.prove_parts(&script, 2) {
-                Some((used, scripts)) => {
-                    for script in &scripts {
-                        certify::record(subject.path, span, &what, Some(&rule), script);
-                    }
-                    Answer::Proved(used, Some(String::new()))
+        // Where some facts are about loops the goal does not read, a
+        // proof is first looked for quickly (a tenth of the budget) with
+        // every fact, then with only the facts about what the goal reads:
+        // a solver given every fact may spend its whole budget on what the
+        // proof does not need (SPEC.md §7.46.9).
+        let early = match unit.focused(&script, 0).is_some()
+            || unit.focused(&script, usize::MAX).is_some()
+        {
+            false => None,
+            true => match solve_lemma(&script, &unit.sums) {
+                Answer::Proved(used, proved) => {
+                    Some(Some((used, proved.unwrap_or(script.clone()))))
                 }
-                None => Answer::Unknown,
+                Answer::Broken(_) => None,
+                Answer::Unknown => Some(unit.prove_focused(&script)),
             },
-            Answer::Proved(used, proved) => match fragile(used) {
-                // Near the budget: the parts may be proved with room to
-                // spare, so a small change elsewhere does not break it.
-                true if let Some((parts, scripts)) = unit.prove_parts(&script, 2)
-                    && !fragile(parts) =>
-                {
-                    for script in &scripts {
-                        certify::record(subject.path, span, &what, Some(&rule), script);
+        };
+        let answer = match early {
+            Some(Some((used, proved))) if !fragile(used) => {
+                certify::record(subject.path, span, &what, Some(&rule), &proved);
+                Answer::Proved(used, None)
+            }
+            _ => match solve_sums(&script, &unit.sums) {
+                // Not known with every fact: each part of the goal on its own,
+                // with the facts about what it reads (SPEC.md §7.46.9); those
+                // with only the facts it reads were tried above when `early`.
+                Answer::Unknown => match unit.prove_parts_after(&script, 2, early.clone()) {
+                    Some((used, scripts)) => {
+                        for script in &scripts {
+                            certify::record(subject.path, span, &what, Some(&rule), script);
+                        }
+                        Answer::Proved(used, Some(String::new()))
                     }
-                    Answer::Proved(parts, None)
-                }
-                _ => {
-                    let script = proved.unwrap_or_else(|| script.clone());
-                    certify::record(subject.path, span, &what, Some(&rule), &script);
-                    Answer::Proved(used, None)
-                }
+                    None => Answer::Unknown,
+                },
+                Answer::Proved(used, proved) => match fragile(used) {
+                    // Near the budget: the parts may be proved with room to
+                    // spare, so a small change elsewhere does not break it.
+                    true if let Some((parts, scripts)) = unit.prove_parts(&script, 2)
+                        && !fragile(parts) =>
+                    {
+                        for script in &scripts {
+                            certify::record(subject.path, span, &what, Some(&rule), script);
+                        }
+                        Answer::Proved(parts, None)
+                    }
+                    _ => {
+                        let script = proved.unwrap_or_else(|| script.clone());
+                        certify::record(subject.path, span, &what, Some(&rule), &script);
+                        Answer::Proved(used, None)
+                    }
+                },
+                answer => answer,
             },
-            answer => answer,
         };
         match answer {
             Answer::Proved(used, _) => {

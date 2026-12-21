@@ -1239,6 +1239,16 @@ uniqueness, then shared state together with effect implementations.
         intrinsic. Cases `commands/loop-matches-function-*`,
         `commands/answers-per-round-proved`,
         `functions/distinct-keys-*`, `functions/rounds-before-proved`.
+  - [x] Y6 Quick tries first (SPEC §7.46.9; 2026-12-21, questionnaire
+        app's `answer`, found in PR 40; Niklas: "queue this too"): where
+        some facts are about loops the goal does not read, a tenth of the
+        budget with every fact, then only the facts of the goal's loops,
+        before the whole budget with every fact. Same verdicts, every
+        proof still re-checked by Lean. `answer` 3 s -> 1.2 s, the app's
+        check 4.9 s -> 2.4 s (release, 4 cores). Left: lemmas tried before
+        the lemma they need (about 0.3 s in `answer`), and the plain and
+        first-rounds lemma tries that fail before the one that proves
+        (about 0.6 s). No syntax, no intrinsic.
   - [x] Y3 The same call gives the same result (SPEC §7.43.5;
         2026-12-19, for the questionnaire's scoring): where a proof reads
         a function twice on the same arguments (a value's invariant and
