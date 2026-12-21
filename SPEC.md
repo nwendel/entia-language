@@ -6471,9 +6471,24 @@ What the proofs read (mechanics):
   whole proof that takes more than half the budget (`W0310`, §7.44.8) is
   also tried these ways, and replaced when they find one with room to
   spare.
+- **Quick tries first (Y6, 2026-12-21).** Where some facts are about
+  loops the goal does not read, the whole proof is first tried with a
+  tenth of the budget (as a lemma is, §7.46.8), then with only the facts
+  of the loops the goal reads, each with the whole budget; only when
+  neither finds a proof with room to spare does the whole proof get the
+  whole budget, and then the parts one by one, as above. A solver given
+  every fact can spend its whole budget on facts the proof does not
+  need: in the questionnaire app's `answer`, the rule that pairs the
+  answers with `askedQuestions` used the whole budget (1.3-2 s) before
+  the facts of its own loops alone proved it in 0.03 s. What is proved
+  does not change: every way tried before is still tried, a proof with
+  fewer facts is a proof with all of them, and Lean re-checks the script
+  that was proved (§7.48). Only which of the proofs is found first, and
+  so the script Lean reads, may differ. An example (`E0310`) is still
+  looked for with every fact and the whole budget.
 
 `fill` is proved in about 6 s (release build), the questionnaire app's
-`answer` command likewise; Lean re-checks it (§7.48.6). Asking every
+`answer` command in about 1 s since Y6 (3 s before); Lean re-checks it (§7.48.6). Asking every
 question instead (no `askedWhen` test) stays `E0311`. **[Lean:
 `Entia.Sums.picked_before`, `picked_same_rounds` and `steps_two_points`
 prove that `before` exists, that two `rank`s of the same rounds agree,
