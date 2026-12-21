@@ -839,3 +839,129 @@ fn lists_built_round_by_round_stay_small() {
         started.elapsed()
     );
 }
+
+/// `entia` in `dir` with the environment variable `ENTIA_PROGRESS` set to
+/// `progress`, or without it: (code, stdout, stderr).
+fn entia_progress(
+    dir: &std::path::Path,
+    args: &[&str],
+    progress: Option<&str>,
+) -> (i32, String, String) {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_entia"));
+    command.args(args).current_dir(dir);
+    match progress {
+        Some(value) => command.env("ENTIA_PROGRESS", value),
+        None => command.env_remove("ENTIA_PROGRESS"),
+    };
+    let output = command.output().expect("runs");
+    (
+        output.status.code().unwrap_or(-1),
+        String::from_utf8_lossy(&output.stdout).into_owned(),
+        String::from_utf8_lossy(&output.stderr).into_owned(),
+    )
+}
+
+/// SPEC.md §12.1.1: a line on stderr says what the tool does, and it is
+/// taken away before the output; stdout is the same with or without it.
+#[test]
+fn the_tool_shows_what_it_is_doing() {
+    let orders = PathBuf::from(example("orders"));
+    let plain = entia_progress(&orders, &["run", "shipOrder", "--compact"], None);
+    assert_eq!(plain.0, 0, "{}", plain.2);
+    // Not a terminal: no line.
+    assert!(!plain.2.contains("Checking"), "{}", plain.2);
+    let shown = entia_progress(&orders, &["run", "shipOrder", "--compact"], Some("always"));
+    assert_eq!(shown.0, 0, "{}", shown.2);
+    assert_eq!(shown.1, plain.1);
+    assert!(shown.2.starts_with("\rChecking... "), "{:?}", shown.2);
+    assert!(shown.2.contains("\rCompiling... "), "{:?}", shown.2);
+    // Taken away: the last thing on stderr blanks the line and goes back.
+    assert!(shown.2.ends_with(" \r"), "{:?}", shown.2);
+    let never = entia_progress(&orders, &["check"], Some("never"));
+    assert_eq!(never.0, 0, "{}", never.1);
+    assert!(never.2.is_empty(), "{:?}", never.2);
+    // `entia check` shows it too, and the proofs say how far they are.
+    let dir = scratch("progress");
+    std::fs::write(
+        dir.join("imports.entia"),
+        "import standard {\n    value Int\n    operator \">=\"(Int, Int)\n}\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("same.function.Int.entia"),
+        "function same(n: Int): Int {\n    requires {\n        notNegative: n >= 0\n    }\n\n    return n\n}\n",
+    )
+    .unwrap();
+    let (code, out, err) = entia_progress(&dir, &["check"], Some("always"));
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(err.contains("\rProving "), "{err:?}");
+    assert!(err.ends_with(" \r"), "{err:?}");
+    assert!(!out.contains('\r'), "{out:?}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// SPEC.md §12.1.1: Ctrl+C stops the tool while it proves. The solver
+/// used to catch it, give up the one proof it was on and go on.
+#[cfg(unix)]
+#[test]
+fn ctrl_c_stops_the_proofs() {
+    use std::os::unix::process::ExitStatusExt;
+    let dir = scratch("ctrl-c");
+    std::fs::write(
+        dir.join("imports.entia"),
+        "import standard {\n    value Int\n    value Bool\n    operator \"+\"(Int, Int)\n    \
+         operator \"*\"(Int, Int)\n    operator \">\"(Int, Int)\n    operator \"=\"(Item, Item)\n    \
+         operator \"and\"(Bool, Bool)\n    operator \"not\"(Bool)\n}\n",
+    )
+    .unwrap();
+    // Proofs the solver works on until its budget runs out (each about
+    // half a second): enough of them to be proving at any machine's speed.
+    for k in 0..40 {
+        std::fs::write(
+            dir.join(format!("cube{k}.function.Int.Int.Int.entia")),
+            format!(
+                "function cube{k}(x: Int, y: Int, z: Int): Bool {{\n    requires {{\n        \
+                 positive: x > 0 and y > 0 and z > 0\n    }}\n    ensures {{\n        \
+                 fermat: result\n    }}\n\n    return not (x * x * x + y * y * y = z * z * z)\n}}\n"
+            ),
+        )
+        .unwrap();
+    }
+    let mut child = Command::new(env!("CARGO_BIN_EXE_entia"))
+        .arg("check")
+        .current_dir(&dir)
+        .env("ENTIA_PROGRESS", "always")
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .expect("runs");
+    // Ctrl+C only once the solver works: before, it always stopped the tool.
+    let mut err = child.stderr.take().expect("piped");
+    let mut seen = Vec::new();
+    let mut byte = [0u8; 1];
+    while !String::from_utf8_lossy(&seen).contains("Proving") {
+        use std::io::Read;
+        assert_eq!(err.read(&mut byte).expect("reads"), 1, "no proofs began");
+        seen.push(byte[0]);
+    }
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    let sent = Command::new("kill")
+        .args(["-INT", &child.id().to_string()])
+        .status()
+        .expect("kill runs");
+    assert!(sent.success());
+    let started = std::time::Instant::now();
+    let status = loop {
+        if let Some(status) = child.try_wait().expect("waits") {
+            break status;
+        }
+        if started.elapsed() > std::time::Duration::from_secs(5) {
+            let _ = child.kill();
+            panic!("entia check went on after Ctrl+C");
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    };
+    // Stopped by the signal, not finished with a report.
+    assert_eq!(status.signal(), Some(2), "{status:?}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
