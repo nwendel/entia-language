@@ -982,11 +982,11 @@ impl FrontEnd {
     }
 
     fn with_files<T>(&self, f: impl FnOnce(&[entia_check::File<'_>]) -> T) -> T {
-        let files: Vec<entia_check::File<'_>> = self
-            .lowered
-            .iter()
-            .map(|(path, syntax)| entia_check::File { path, syntax })
-            .collect();
+        let files = entia_check::program_files(
+            self.lowered
+                .iter()
+                .map(|(path, syntax)| (path.as_str(), syntax)),
+        );
         f(&files)
     }
 }

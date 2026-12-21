@@ -1,0 +1,18 @@
+function missing(answer: AuditOption): Int {
+    var n := 0
+    when answer {
+        is AuditOption.never {
+            n := 1
+        }
+        is never {
+            n := 2
+        }
+        is AuditOption.never {
+            n := 3
+        }
+        is Size.small {
+            n := 4
+        }
+    }
+    return n
+}

@@ -128,6 +128,9 @@ pub enum Code {
     TransitionNotAllowed,
     UnknownConstant,
     ConstantFails,
+    /// An enumeration without cases, or two cases with one value (SPEC.md
+    /// §7.53.1).
+    InvalidEnumeration,
     InvariantViolated,
     RuleBroken,
     CannotProve,
@@ -241,6 +244,7 @@ impl Code {
             TransitionNotAllowed => ("E0294", "transition-not-allowed"),
             UnknownConstant => ("E0295", "unknown-constant"),
             ConstantFails => ("E0296", "constant-fails"),
+            InvalidEnumeration => ("E0297", "invalid-enumeration"),
             InvariantViolated => ("E0300", "invariant-violated"),
             RuleBroken => ("E0310", "rule-broken"),
             CannotProve => ("E0311", "cannot-prove"),

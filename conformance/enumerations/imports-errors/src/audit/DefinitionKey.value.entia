@@ -1,0 +1,5 @@
+value DefinitionKey refines String {
+    invariants {
+        notEmpty: length(value) > 0
+    }
+}

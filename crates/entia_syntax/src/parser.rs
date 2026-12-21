@@ -829,8 +829,8 @@ impl Parser<'_> {
     fn import_entry(&mut self) {
         let checkpoint = self.checkpoint();
         const EXPECTED: &str = "what to import: a concept (`value`, `shape`, `state`, `entity`, `aggregate`, \
-                                `type`, `function`, `operator` or `effect`) and a name, as in \
-                                `value Int`";
+                                `enumeration`, `type`, `function`, `operator` or `effect`) and a \
+                                name, as in `value Int`";
         let concept = match self.peek() {
             Some(t) => match t.kind {
                 // `value` is a word with this meaning only here and where
@@ -845,6 +845,8 @@ impl Parser<'_> {
                 TokenKind::LowerName if t.text == "operator" => Some("operator"),
                 TokenKind::LowerName if t.text == "effect" => Some("effect"),
                 TokenKind::LowerName if t.text == "constant" => Some("constant"),
+                // `enumeration AuditOption` (SPEC.md §7.53.6).
+                TokenKind::LowerName if t.text == "enumeration" => Some("enumeration"),
                 _ => None,
             },
             None => None,
@@ -1019,6 +1021,14 @@ impl Parser<'_> {
                 self.command_decl()
             }
             Some(TokenKind::Keyword(Keyword::Function)) => self.function_decl(),
+            // `enumeration` is a word with this meaning only here, before
+            // a name (SPEC.md §7.53.1).
+            Some(TokenKind::LowerName)
+                if self.at_marker("enumeration")
+                    && self.nth_kind(1) == Some(TokenKind::UpperName) =>
+            {
+                self.decl(SyntaxKind::EnumerationDecl, enumeration_member)
+            }
             // `constant` is a word with this meaning only here, before
             // `Type.name` (SPEC.md §7.42).
             Some(TokenKind::LowerName)
@@ -1122,6 +1132,24 @@ impl Parser<'_> {
         }
         // `refines` is a word with this meaning only here, after the name
         // of a value (SPEC.md §7.23).
+        // An enumeration always refines one base (SPEC.md §7.53.1).
+        if kind == SyntaxKind::EnumerationDecl {
+            if self.at_marker("refines") {
+                self.bump();
+                type_ref(self);
+                if self.at_keyword(Keyword::And) || self.at_keyword(Keyword::Or) {
+                    self.error_unexpected(
+                        "`{`: an enumeration refines one type, as in `enumeration AuditOption \
+                         refines String {`",
+                    );
+                }
+            } else {
+                self.error_unexpected(
+                    "`refines` and the type the enumeration refines, as in `enumeration \
+                     AuditOption refines String {`",
+                );
+            }
+        }
         if kind == SyntaxKind::ValueDecl && self.at_marker("refines") {
             self.bump();
             type_ref(self);
@@ -1826,6 +1854,23 @@ fn value_member(p: &mut Parser<'_>) -> SyntaxKind {
         Some(k) if is_unsupported_member(k) => unsupported_member(p),
         _ => {
             p.error_unexpected("a field `name: Type`");
+            SyntaxKind::Error
+        }
+    }
+}
+
+/// A case of an enumeration, `never := "never"` (SPEC.md §7.53.1): its
+/// value is an expression here, and the checker asks for a literal.
+fn enumeration_member(p: &mut Parser<'_>) -> SyntaxKind {
+    match p.peek_kind() {
+        Some(TokenKind::LowerName) if p.nth_kind(1) == Some(TokenKind::ColonEquals) => {
+            p.bump();
+            p.bump();
+            value_expr(p);
+            SyntaxKind::EnumerationCase
+        }
+        _ => {
+            p.error_unexpected("a case `name := value`, as in `never := \"never\"`");
             SyntaxKind::Error
         }
     }
@@ -3141,7 +3186,26 @@ fn function_when(p: &mut Parser<'_>) -> SyntaxKind {
             }
             p.start_node(SyntaxKind::WhenArm);
             p.bump(); // is
-            type_ref(p);
+            // `is AuditOption.never`: a case of an enumeration (SPEC.md
+            // §7.53.5).
+            if p.peek_kind() == Some(TokenKind::UpperName)
+                && p.nth_kind(1) == Some(TokenKind::Dot)
+                && p.nth_kind(2) == Some(TokenKind::LowerName)
+            {
+                p.start_node(SyntaxKind::ConstantExpr);
+                p.bump();
+                p.bump();
+                p.bump();
+                p.finish_node();
+            } else if p.peek_kind() == Some(TokenKind::LowerName)
+                && p.nth_kind(1) == Some(TokenKind::LeftBrace)
+            {
+                // `is never`: the checker says how a case is written
+                // (SPEC.md §7.53.5).
+                p.bump();
+            } else {
+                type_ref(p);
+            }
             if p.expect(TokenKind::LeftBrace, "`{`") {
                 returns &= function_block(p);
                 p.close_brace();

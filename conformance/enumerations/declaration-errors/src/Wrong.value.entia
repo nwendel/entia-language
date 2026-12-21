@@ -1,0 +1,3 @@
+enumeration Wrong refines String {
+    a := "a"
+}

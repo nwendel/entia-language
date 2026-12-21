@@ -1,0 +1,8 @@
+import standard {
+    value String
+    operator ">"(Int, Int)
+}
+
+import standard.text {
+    function length(String)
+}

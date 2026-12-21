@@ -1,0 +1,19 @@
+import standard {
+    value Int
+    value String
+    value Bool
+    constant Int.zero
+    function constantsOf()
+    operator ">"(Int, Int)
+    operator "+"(Int, Int)
+    operator "="(Item, Item)
+    operator "or"(Bool, Bool)
+}
+
+import standard.text {
+    function length(String)
+}
+
+import standard.collections {
+    type List
+}

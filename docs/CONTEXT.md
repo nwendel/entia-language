@@ -4410,3 +4410,40 @@ examples. Lean's `itemAt`/`listFind`/`listUpdate`/`listRemoveAt` are
 0-based; the quantifier audit lemmas need lists shorter than 2^63 (the
 `count - 1` of the scan loop must not overflow).
 
+
+## Enumerations (N8, decided 2026-12-20, built 2026-12-21; SPEC §7.53)
+
+DECIDED by Niklas 2026-12-20 (thread "Design several declarations in one
+file"): "an enum is a refinement with a closed amount of constants". Word
+`enumeration` (not `enum`, "doesn't sound like an Entia concept"; not
+`choice`, which stays the docs' word for `is A or B`). Own concept, own
+file, and it MUST refine a base ("yes it has to refine something"); choices
+of values without fields (`value TooLow`) stay as they are.
+
+```
+/// AuditOption.enumeration.entia
+enumeration AuditOption refines DefinitionKey {
+    never := "never"
+    daily := "daily"
+}
+```
+
+Claude's mechanics (told 2026-12-20, no objection):
+
+- It IS a refinement whose one rule is `isCase: value = "never" or value =
+  "daily"`, plus one constant per case (`AuditOption.never`). So it fits
+  wherever its base fits (the questionnaire engine's `key: DefinitionKey`
+  stays non-generic), base -> enumeration is an obligation proved at build
+  (E0310 when it can fail), sibling rules apply, it is its base when run,
+  and outside input is checked at the boundary (`BrokenInvariant`,
+  invariant `isCase`). Nothing new in the prover, Core, run form or Lean.
+- `when` must name every case, as `is AuditOption.never`: DECIDED by
+  Niklas 2026-12-21 (card), over the short `is never`; a case is written
+  the same way everywhere. The checker writes it as an `if` chain,
+  last block as `else`, which is right because the value meets `isCase`.
+- `constantsOf()` gives the cases in the order written (so `question2`
+  before `question10`), and only the cases.
+- Importing `enumeration X` brings the type and its cases; cases have no
+  entries of their own.
+- First milestone limits: case values are literals; base must be `Int` or
+  `String` at the bottom of its refinement chain; no own rules or fields.

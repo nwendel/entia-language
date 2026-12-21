@@ -1,0 +1,3 @@
+enumeration Many refines List<Int> {
+    one := 1
+}

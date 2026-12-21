@@ -935,6 +935,50 @@ Cases are program values (with or without fields) or `Bool`, `Int`,
 `when` takes a parameter or a `let`; on a `var` or an expression, and a
 choice as an aggregate field, are `E0900` for now.
 
+## Enumerations: a closed list of named values
+
+An **enumeration** is a refinement whose values are exactly its cases,
+each a named constant with a literal (SPEC.md §7.53). One file,
+`AuditOption.enumeration.entia`:
+
+```
+enumeration AuditOption refines DefinitionKey {
+    never := "never"
+    monthly := "monthly"
+    daily := "daily"
+}
+```
+
+- It always `refines` a base whose values are `Int` or `String`
+  underneath; a case's value is a literal of it, each value once
+  (`E0297`).
+- A case is written `AuditOption.never` everywhere, also in `when`:
+
+```
+when answer {
+    is AuditOption.never {
+        return 0
+    }
+    is AuditOption.monthly {
+        return 1
+    }
+    is AuditOption.daily {
+        return 4
+    }
+}
+```
+
+  Every case once (`E0283`, `E0284`), no `else`.
+- An `AuditOption` fits wherever a `DefinitionKey` does. A
+  `DefinitionKey` where an `AuditOption` is asked for must be proved to be
+  a case (rule `isCase`, `E0310`); from outside (a command's parameter)
+  it is checked and fails with `BrokenInvariant`.
+- `let options: List<AuditOption> := constantsOf()` gives the cases in the
+  order written.
+- Import it as `enumeration AuditOption`; its cases come with it.
+- Use a choice (above) when the cases carry fields of their own; use an
+  enumeration for a closed list of keys or codes.
+
 ## Not yet available
 
 Parameters of commands without effects, `load`, `requires` and results of commands, queries, `key` and `unique` on values, screens, permissions, `requires`/`where` on

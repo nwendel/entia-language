@@ -1,0 +1,6 @@
+function names(): String {
+    let near := stepName(Step.second)
+    let far := stepName(Step.tenth)
+    let back := stepName(Step.minus)
+    return "{near} {far} {back}"
+}

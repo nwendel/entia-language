@@ -1006,6 +1006,14 @@ yet; one milestone each:
       every position" are read as before; a rule that mixes a constant
       with unknown values keeps named round values, which Lean re-checks
       slowly (10 keys about 2 minutes before the folding).
+- [ ] N8 Enumerations (SPEC.md §7.53, decided by Niklas 2026-12-20 in
+      "Design several declarations in one file"): `enumeration X refines
+      Base { case := literal ... }` in `X.enumeration.entia`, a refinement
+      with the rule `isCase` and one constant per case; `when` names every
+      case (`is X.case`), written by the checker as an `if` chain;
+      `constantsOf()` gives the cases in the order written; `import ...
+      { enumeration X }` brings the cases. Nothing new in Core, the run
+      form or the prover. Lean: `Entia.Core.Enumeration.when_picks_case`.
 - [x] N7 Every constant of a type (SPEC.md §7.42.9, 2026-12-19, asked by
       Niklas 2026-12-18 as "a generic intrinsic function", questionnaire
       gap M8): `constantsOf()` in the standard library gives the constants

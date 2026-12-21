@@ -1,0 +1,6 @@
+function checked(key: DefinitionKey): AuditOption {
+    if key = "never" or key = "daily" or key = "weekly" or key = "monthly" {
+        return key
+    }
+    return AuditOption.never
+}

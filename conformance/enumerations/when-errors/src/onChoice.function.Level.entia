@@ -1,0 +1,10 @@
+function onChoice(level: Level): Int {
+    when level {
+        is Low {
+            return 0
+        }
+        is AuditOption.never {
+            return 1
+        }
+    }
+}

@@ -1,0 +1,4 @@
+enumeration Fielded refines String {
+    name: String
+    a := "a"
+}

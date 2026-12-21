@@ -1,0 +1,2 @@
+enumeration Empty refines String {
+}

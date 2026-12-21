@@ -1,0 +1,35 @@
+{
+  "milestone": "N8",
+  "spec": [
+    "7.53.6",
+    "7.53.2",
+    "7.26.6"
+  ],
+  "description": "An enumeration of another folder is imported as `enumeration AuditOption`, which brings its cases. As a command's parameter it is read as its base and checked against its rule: a text that is no case fails with `BrokenInvariant`, invariant `isCase`.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "score",
+      "arguments": [
+        "daily"
+      ],
+      "stdout": "every day\nthat is a lot\n"
+    },
+    {
+      "command": "score",
+      "arguments": [
+        "never"
+      ],
+      "stdout": "none\n"
+    },
+    {
+      "command": "score",
+      "arguments": [
+        "sometimes"
+      ],
+      "stdout": "{ \"command\": \"score\", \"result\": \"failed\", \"failure\": { \"name\": \"BrokenInvariant\", \"broken\": [ { \"parameter\": \"answer\", \"type\": \"AuditOption\", \"invariant\": \"isCase\" } ] } }\n",
+      "exit": 1
+    }
+  ]
+}

@@ -1,0 +1,23 @@
+command score(answer: AuditOption) {
+    uses {
+        Console
+    }
+
+    when answer {
+        is AuditOption.never {
+            Console.write("none")
+        }
+        is AuditOption.monthly {
+            Console.write("some")
+        }
+        is AuditOption.weekly {
+            Console.write("often")
+        }
+        is AuditOption.daily {
+            Console.write("every day")
+        }
+    }
+    if answer = AuditOption.daily {
+        Console.write("that is a lot")
+    }
+}

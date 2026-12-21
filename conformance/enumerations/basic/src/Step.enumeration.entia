@@ -1,0 +1,5 @@
+enumeration Step refines Int {
+    second := 2
+    tenth := 10
+    minus := -1
+}

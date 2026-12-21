@@ -56,6 +56,11 @@ pub enum SyntaxKind {
     ConstantDecl,
     /// `Int.zero`: a constant of a type (SPEC.md §7.42.3).
     ConstantExpr,
+    /// `enumeration Name refines Base { case := literal ... }` (SPEC.md
+    /// §7.53).
+    EnumerationDecl,
+    /// `never := "never"`: one case of an enumeration (SPEC.md §7.53.1).
+    EnumerationCase,
     AggregateDecl,
     EntityDecl,
     /// A declaration of a reserved kind (SPEC.md §9).
@@ -278,7 +283,7 @@ pub enum SyntaxKind {
     Error,
 }
 
-const ALL: [SyntaxKind; 153] = {
+const ALL: [SyntaxKind; 155] = {
     use SyntaxKind::*;
     [
         Whitespace,
@@ -322,6 +327,8 @@ const ALL: [SyntaxKind; 153] = {
         ShapeConstant,
         ConstantDecl,
         ConstantExpr,
+        EnumerationDecl,
+        EnumerationCase,
         AggregateDecl,
         EntityDecl,
         UnsupportedDecl,

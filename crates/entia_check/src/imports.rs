@@ -251,6 +251,8 @@ fn declared_in(
         && let Some(name) = &decl.name
     {
         let concept = match decl.kind {
+            // An enumeration brings its cases (SPEC.md §7.53.6).
+            DeclKind::Value if decl.enumeration.is_some() => "enumeration",
             DeclKind::Value => "value",
             DeclKind::Shape => "shape",
             DeclKind::Aggregate => "aggregate",
@@ -305,6 +307,17 @@ impl Declared {
             declared.folders.insert(folder.clone());
             if let Some((target, keys)) = declared_in(&folder, source.file.path, source.file.syntax)
             {
+                // The cases of an enumeration are used through its entry.
+                if let Some(decl) = &source.file.syntax.decl
+                    && let (Some(name), Some(enumeration)) = (&decl.name, &decl.enumeration)
+                {
+                    for case in &enumeration.cases {
+                        declared
+                            .constants
+                            .entry(format!("{}.{}", name.text, case.name.text))
+                            .or_insert_with(|| target.clone());
+                    }
+                }
                 declared.add(target, keys);
             }
         }
@@ -883,7 +896,13 @@ fn unknown_entry(
         .copied()
         .filter(|t| t.name == target.name)
         .collect();
+    // A case of an enumeration comes with its enumeration (SPEC.md
+    // §7.53.6).
+    let enumeration = declared.constants.get(&target.name).filter(|t| {
+        t.concept == "enumeration" && t.origin == target.origin && target.concept == "constant"
+    });
     let suggestion: Option<String> = match same_name.as_slice() {
+        _ if enumeration.is_some() => enumeration.map(|t| t.entry()),
         [one] => Some(one.entry()),
         [] => {
             let names = of_folder
@@ -913,15 +932,18 @@ fn unknown_entry(
     } else {
         format!("a declaration of `{}`", target.origin)
     };
-    Diagnostic::new(
-        Code::UnknownImport,
-        path,
-        entry.span,
-        format!("`{}` declares no `{}`", target.origin, target.entry()),
-    )
-    .with_expected(expected)
-    .with_found(target.entry())
-    .with_fix(suggestion.map(|text| Fix::replace(entry.span, text)))
+    let message = match enumeration {
+        Some(of) => format!(
+            "`{}` is a case of an enumeration and comes with it: import `{}`",
+            target.name,
+            of.entry()
+        ),
+        None => format!("`{}` declares no `{}`", target.origin, target.entry()),
+    };
+    Diagnostic::new(Code::UnknownImport, path, entry.span, message)
+        .with_expected(expected)
+        .with_found(target.entry())
+        .with_fix(suggestion.map(|text| Fix::replace(entry.span, text)))
 }
 
 fn file_start() -> Span {

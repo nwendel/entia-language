@@ -1,0 +1,7 @@
+function onRefinement(key: DefinitionKey): Int {
+    when key {
+        is AuditOption.never {
+            return 0
+        }
+    }
+}

@@ -1555,7 +1555,20 @@ impl<'a> Checker<'a> {
                     &function.params,
                 ),
             };
-            if named && required != stem {
+            // A case of an enumeration is declared in the enumeration's
+            // file (SPEC.md §7.53.3).
+            let case = is_constant(function)
+                && function
+                    .name
+                    .text
+                    .split_once('.')
+                    .is_some_and(|(owner, member)| {
+                        self.declared.get(owner).is_some_and(|d| d.path == *path)
+                            && self
+                                .enumeration_cases(owner)
+                                .is_some_and(|cases| cases.iter().any(|c| c.name.text == member))
+                    });
+            if named && required != stem && !case {
                 self.report(crate::file_name_mismatch(
                     path,
                     function.name.span,
@@ -5437,6 +5450,19 @@ impl<'a> Checker<'a> {
         };
         let choice = match ty {
             Some(Ty::Choice(choice)) => choice,
+            // `when` on an enumeration (SPEC.md §7.53.5).
+            Some(Ty::Refined { name: of, base }) if self.enumeration_cases(&of).is_some() => {
+                let subject = match scope.cases.get(&place) {
+                    Some((case, _)) => Expr::CaseOf {
+                        of: Box::new(place.expr()),
+                        case: *case,
+                    },
+                    None => place.expr(),
+                };
+                return self.enumeration_when(
+                    cx, scope, first, let_types, result, span, name, &of, &base, subject, arms,
+                );
+            }
             Some(other) => {
                 self.report(
                     Diagnostic::new(
@@ -5444,11 +5470,12 @@ impl<'a> Checker<'a> {
                         scope.path,
                         subject.span,
                         format!(
-                            "`when` branches on a choice; `{name}` has the type `{}`",
+                            "`when` branches on a choice or an enumeration; `{name}` has the \
+                             type `{}`",
                             ty_text(&other)
                         ),
                     )
-                    .with_expected("a choice")
+                    .with_expected("a choice or an enumeration")
                     .with_found(ty_text(&other)),
                 );
                 return unchecked(self, scope, first, let_types);
@@ -5463,7 +5490,11 @@ impl<'a> Checker<'a> {
         for arm in arms {
             let written = arm.case.name.text.as_str();
             let index = names.iter().position(|n| *n == written);
-            let (Some(k), None) = (index, &arm.case.args) else {
+            let (Some(k), None, None) = (index, &arm.case.args, &arm.member) else {
+                let written = match &arm.member {
+                    Some(member) => format!("{written}.{}", member.text),
+                    None => written.to_string(),
+                };
                 let list: Vec<String> = names.iter().map(|n| format!("`{n}`")).collect();
                 self.report(
                     Diagnostic::new(
@@ -5545,6 +5576,160 @@ impl<'a> Checker<'a> {
             .map(|b| b.flatten())
             .collect::<Option<Vec<_>>>()?;
         Some(Stmt::Match { of, arms })
+    }
+
+    /// `when name { is AuditOption.never { ... } ... }` on a value of an
+    /// enumeration (SPEC.md §7.53.5): every case once, written as `if`s
+    /// that compare the value with the cases' values in the order the
+    /// blocks are written, the last block as the `else`.
+    #[allow(clippy::too_many_arguments)]
+    fn enumeration_when(
+        &mut self,
+        cx: &Cx<'_, 'a>,
+        scope: &mut Scope<'a>,
+        first: &mut HashMap<&'a str, Span>,
+        let_types: &mut Vec<Option<Ty>>,
+        result: Option<&Ty>,
+        span: Span,
+        name: &str,
+        enumeration: &str,
+        base: &Ty,
+        subject: Expr,
+        arms: &'a [WhenArm],
+    ) -> Option<Stmt> {
+        let cases = self.enumeration_cases(enumeration).unwrap_or(&[]);
+        let names: Vec<String> = cases
+            .iter()
+            .map(|c| format!("{enumeration}.{}", c.name.text))
+            .collect();
+        let mut done: Vec<bool> = vec![false; cases.len()];
+        let mut blocks: Vec<(usize, Option<Vec<Stmt>>)> = Vec::new();
+        let mut broken = false;
+        for arm in arms {
+            let written = match &arm.member {
+                Some(member) => format!("{}.{}", arm.case.name.text, member.text),
+                None => arm.case.name.text.clone(),
+            };
+            let at = match &arm.member {
+                Some(member) => Span {
+                    start: arm.case.name.span.start,
+                    end: member.span.end,
+                },
+                None => arm.case.name.span,
+            };
+            let index = names.iter().position(|n| *n == written);
+            let Some(k) = index.filter(|_| arm.case.args.is_none()) else {
+                let list: Vec<String> = names.iter().map(|n| format!("`{n}`")).collect();
+                let hint = if arm.member.is_none() {
+                    "; a case is written with its enumeration's name"
+                } else {
+                    ""
+                };
+                self.report(
+                    Diagnostic::new(
+                        Code::NotACase,
+                        scope.path,
+                        at,
+                        format!(
+                            "`{written}` is not a case of `{enumeration}`{hint}; its cases are {}",
+                            list.join(", ")
+                        ),
+                    )
+                    .with_expected(names.join(", "))
+                    .with_found(written.clone()),
+                );
+                self.block(cx, scope, first, let_types, result, &arm.body);
+                broken = true;
+                continue;
+            };
+            if done[k] {
+                self.report(
+                    Diagnostic::new(
+                        Code::NotACase,
+                        scope.path,
+                        at,
+                        format!("`{written}` is named already in this `when`"),
+                    )
+                    .with_found(written.clone()),
+                );
+                self.block(cx, scope, first, let_types, result, &arm.body);
+                broken = true;
+                continue;
+            }
+            done[k] = true;
+            let body = self.block(cx, scope, first, let_types, result, &arm.body);
+            blocks.push((k, body));
+        }
+        let missing: Vec<&str> = names
+            .iter()
+            .zip(&done)
+            .filter(|(_, d)| !**d)
+            .map(|(n, _)| n.as_str())
+            .collect();
+        if !missing.is_empty() && !broken {
+            let list: Vec<String> = missing.iter().map(|n| format!("`{n}`")).collect();
+            self.report(
+                Diagnostic::new(
+                    Code::MissingCase,
+                    scope.path,
+                    span,
+                    format!(
+                        "this `when` on `{name}` must name every case of `{enumeration}`; \
+                         missing: {}",
+                        list.join(", ")
+                    ),
+                )
+                .with_expected(missing.join(", ")),
+            );
+        }
+        if broken || !missing.is_empty() {
+            return None;
+        }
+        let erased = base.erased();
+        let literal = |k: usize| -> Option<Expr> {
+            match &cases[k].value.ungrouped().kind {
+                ValueExprKind::String(text) => Some(Expr::Text(text.clone())),
+                ValueExprKind::Integer(digits) => digits.parse().ok().map(Expr::Int),
+                ValueExprKind::Unary {
+                    op: UnaryOp::Neg,
+                    of,
+                    ..
+                } => match &of.kind {
+                    ValueExprKind::Integer(digits) => {
+                        format!("-{digits}").parse().ok().map(Expr::Int)
+                    }
+                    _ => None,
+                },
+                _ => None,
+            }
+        };
+        // From the last block back: the last is the `else` of the one
+        // before it.
+        let mut blocks = blocks.into_iter().rev();
+        let (_, last) = blocks.next()?;
+        let mut chain = last?;
+        let mut only = true;
+        for (k, body) in blocks {
+            only = false;
+            chain = vec![Stmt::If {
+                cond: Expr::Equal {
+                    ty: erased.clone(),
+                    left: Box::new(subject.clone()),
+                    right: Box::new(literal(k)?),
+                },
+                then: body?,
+                otherwise: chain,
+            }];
+        }
+        // One case: its block runs, whatever the comparison says.
+        if only {
+            return Some(Stmt::If {
+                cond: Expr::Bool(true),
+                then: chain.clone(),
+                otherwise: chain,
+            });
+        }
+        chain.pop()
     }
 
     /// The invariants of a loop (SPEC.md §7.19.7): `Bool` expressions over

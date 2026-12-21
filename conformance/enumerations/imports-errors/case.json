@@ -1,0 +1,23 @@
+{
+  "milestone": "N8",
+  "spec": [
+    "7.53.6",
+    "1.5.4"
+  ],
+  "description": "A case has no import entry of its own: `constant AuditOption.never` is `E0264`, with a fix to `enumeration AuditOption`; the enumeration used without its entry is `E0262`.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0264",
+      "file": "imports.entia",
+      "line": 6,
+      "column": 5
+    },
+    {
+      "code": "E0262",
+      "file": "score.command.entia",
+      "line": 1,
+      "column": 23
+    }
+  ]
+}

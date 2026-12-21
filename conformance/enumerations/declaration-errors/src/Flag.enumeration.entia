@@ -1,0 +1,3 @@
+enumeration Flag refines Bool {
+    yes := true
+}

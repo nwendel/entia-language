@@ -1,0 +1,3 @@
+function same(): Bool {
+    return AuditOption.never = Language.english
+}

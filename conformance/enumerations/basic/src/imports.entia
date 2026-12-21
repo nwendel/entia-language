@@ -1,0 +1,15 @@
+import standard {
+    value Int
+    value String
+    function constantsOf()
+    operator ">"(Int, Int)
+    operator "+"(Int, Int)
+}
+
+import standard.text {
+    function length(String)
+}
+
+import standard.collections {
+    type List
+}

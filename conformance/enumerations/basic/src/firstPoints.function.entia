@@ -1,0 +1,3 @@
+function firstPoints(): Int {
+    return points(AuditOption.first)
+}
