@@ -8310,6 +8310,27 @@ it (§12.5). `entia build` and `entia run` on a folder with no `.entia`
 files exit with 2. A program that declares deployables is built and run
 as §13.3 says.
 
+12.1.1 **What the tool is doing** (2026-12-21). While `entia check`,
+`entia build` and `entia run` work, they show on stderr one line saying
+what they do and how long they have worked so far, written over as the
+work goes on: `Checking`, `Checking the states`, `Working out the
+constants`, `Proving 12 of 40` (the declarations whose proofs are done,
+of all), `Re-checking the proofs with Lean` (`--certify`), `Compiling`,
+each followed by `... 2.4 s`. The time keeps counting while one long step
+works. The line is taken away before anything else is printed: the
+diagnostics, the report, the result, `wrote <file>`, or the first thing a
+command with effects writes or asks; so what the tool prints is the same
+with or without it. The line is shown only when stderr is a terminal;
+`ENTIA_PROGRESS=always` shows it anyway, `ENTIA_PROGRESS=never` never
+does. Ctrl+C stops the tool at once at any point, proofs included: the
+solver does not catch it.
+
+The proofs of the declarations run on every processor, each with a
+solver of its own and its budget (§7.19.4), so what is proved, the
+diagnostics and their order do not depend on the machine or on how many
+run at once. `entia build` and `entia run` compile the program as the
+check left it (its constants worked out once, §7.42.6.2), not again.
+
 12.2 **A command run.** A run starts with no aggregates. The members of
 the command run in order (§7.16.2):
 

@@ -18,6 +18,7 @@
 //!   module (the conformance suite uses this to run the Lean reference).
 
 mod constants;
+mod progress;
 mod stores;
 use entia_check::imports::StandardState;
 use entia_diagnostics::{Diagnostic, Report, Verdict};
@@ -74,6 +75,12 @@ fn main() -> ExitCode {
         }
         args.drain(..2);
     }
+    if args
+        .first()
+        .is_some_and(|a| matches!(a.as_str(), "check" | "build" | "run"))
+    {
+        progress::start();
+    }
     let result = match args.split_first() {
         Some((command, _)) if matches!(command.as_str(), "help" | "--help" | "-h") => {
             println!("{HELP}\n{USAGE}");
@@ -99,6 +106,7 @@ fn main() -> ExitCode {
         Ok(true) => ExitCode::from(0),
         Ok(false) => ExitCode::from(1),
         Err(message) => {
+            progress::clear();
             eprintln!("{message}");
             ExitCode::from(2)
         }
@@ -128,6 +136,7 @@ fn run_check(args: &[String], model_checker: &ModelChecker) -> Result<bool, Stri
     }
     let dir = dir.unwrap_or_else(|| PathBuf::from("."));
     let report = check(&dir, model_checker, certify)?;
+    progress::clear();
     match format {
         Format::Json => println!("{}", report.to_json()),
         Format::Text => print_text(&report),
@@ -206,21 +215,14 @@ fn compile(
             "no .entia files in {shown}; give the program's folder, as in `entia run examples/orders`"
         ));
     }
-    let (report, reached) = check_reaching(dir, model_checker, certify)?;
-    if report.verdict != Verdict::Accepted {
+    let (report, _, checked) = check_reaching(dir, model_checker, certify)?;
+    let (Verdict::Accepted, Some(program)) = (report.verdict, checked) else {
         print_text(&report);
         return Ok(None);
-    }
-    let front = front_end(dir)?;
-    let mut program = front.with_files(entia_check::run::elaborate);
-    // The steps as they were proved, for the reference's audit.
-    entia_check::steps::with_reachable(&mut program, &reached);
-    // The constants were worked out by the check; again, for the code.
-    let failed = work_out_constants(&front, &mut program, None)?;
-    if !failed.is_empty() {
-        print_text(&Report::new(failed));
-        return Ok(None);
-    }
+    };
+    // The program as the check left it: the steps as they were proved,
+    // for the reference's audit, and every constant worked out.
+    progress::show("Compiling");
     let module = entia_codegen::compile(&program);
     Ok(Some((program, module)))
 }
@@ -249,6 +251,7 @@ fn run_build(args: &[String], model_checker: &ModelChecker) -> Result<bool, Stri
     };
     std::fs::write(&out, &module).map_err(|e| format!("cannot write {out}: {e}"))?;
     let commands: Vec<&str> = program.commands.iter().map(|c| c.name.as_str()).collect();
+    progress::clear();
     println!(
         "wrote {out}: {} bytes, {} command(s){}{}",
         module.len(),
@@ -414,6 +417,7 @@ fn run_run(
         None => execute(&module, command, trace).map_err(|e| format!("cannot run: {e:?}"))?,
     };
     let failed = output.contains("\"result\":\"failed\"");
+    progress::clear();
     println!("{}", if compact { output } else { pretty(&output) });
     Ok(!failed)
 }
@@ -632,6 +636,8 @@ fn console(
     );
     let instance = linker.instantiate(&mut store, &module)?;
     let run = instance.get_typed_func::<(), i32>(&mut store, command)?;
+    // The command talks to the console from here on.
+    progress::clear();
     let length = match run.call(&mut store, ()) {
         Ok(length) => length,
         // A store that cannot be read fails the command and changes
@@ -1055,18 +1061,30 @@ fn check(dir: &Path, model_checker: &ModelChecker, certify: bool) -> Result<Repo
     Ok(check_reaching(dir, model_checker, certify)?.0)
 }
 
-/// `check`, and what the model checker reached: one result per aggregate,
-/// then per level (none when the model checker did not run).
+/// `check`, what the model checker reached (one result per aggregate,
+/// then per level; none when the model checker did not run) and, for an
+/// accepted program, its run form as it was proved: with the steps the
+/// model checker reached and every constant worked out.
 fn check_reaching(
     dir: &Path,
     model_checker: &ModelChecker,
     certify: bool,
-) -> Result<(Report, Vec<entia_check::model::AggregateResult>), String> {
+) -> Result<
+    (
+        Report,
+        Vec<entia_check::model::AggregateResult>,
+        Option<entia_check::run::Program>,
+    ),
+    String,
+> {
+    progress::show("Checking");
     let mut front = front_end(dir)?;
     // What the model checker reached: a fact for the proofs of the
     // invariants that read data (SPEC.md §7.44.3).
     let mut reached = Vec::new();
+    let mut checked = None;
     if !front.has_errors() {
+        progress::show("Checking the states");
         let elaborated = front.with_files(entia_check::core::elaborate);
         let results = match model_checker {
             ModelChecker::BuiltIn => elaborated
@@ -1104,6 +1122,9 @@ fn check_reaching(
         // worked out: the Lean reference runs them again (SPEC.md
         // §7.42.6.2).
         let unfolded = certify.then(|| program.clone());
+        if !constants.is_empty() {
+            progress::show("Working out the constants");
+        }
         let folded = check_constants(&front, &mut program)?;
         let checked_by_run = folded.worked_out.clone();
         let mut failed = folded.diagnostics;
@@ -1145,6 +1166,7 @@ fn check_reaching(
             front.diagnostics.extend(failed);
         }
         if certify && !front.has_errors() {
+            progress::show("Re-checking the proofs with Lean");
             let unfolded = unfolded.expect("kept with --certify");
             let spans = constant_spans(&front);
             let (constants, proofs) = std::thread::scope(|scope| {
@@ -1163,8 +1185,11 @@ fn check_reaching(
             front.diagnostics.extend(constants?);
             front.diagnostics.extend(proofs);
         }
+        checked = Some(program);
     }
-    Ok((Report::new(front.diagnostics), reached))
+    let report = Report::new(front.diagnostics);
+    let accepted = report.verdict == Verdict::Accepted;
+    Ok((report, reached, checked.filter(|_| accepted)))
 }
 
 /// Whether any of these is an error.
@@ -1299,10 +1324,16 @@ fn prove(
     part: Part<'_>,
     certify: bool,
 ) -> Result<(Vec<Diagnostic>, Vec<Proved>), String> {
-    Ok(match certify {
-        true => entia_prove::prove_part_certified(program, part),
-        false => (entia_prove::prove_part(program, part), Vec::new()),
-    })
+    let progress = |at: entia_prove::Progress| {
+        let what = format!("Proving {} of {}", at.done, at.total);
+        match at.done {
+            0 => progress::show(&what),
+            _ => progress::update(&what),
+        }
+    };
+    Ok(entia_prove::prove_part_with(
+        program, part, certify, &progress,
+    ))
 }
 
 /// Has Lean re-check every proof of the solver (SPEC.md §7.48): one Lean
@@ -1531,6 +1562,7 @@ fn print_diagnostic(d: &Diagnostic) {
 }
 
 fn print_text(report: &Report) {
+    progress::clear();
     for d in &report.diagnostics {
         print_diagnostic(d);
     }
@@ -1613,6 +1645,7 @@ fn restore_standard(dir: &Path) {
     let folder = Path::new(".entia")
         .join("libraries")
         .join(entia_check::imports::STANDARD);
+    progress::clear();
     match write_standard(dir) {
         Ok(()) => eprintln!(
             "{done} {} (the standard library of this entia)",

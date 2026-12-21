@@ -4447,3 +4447,21 @@ Claude's mechanics (told 2026-12-20, no objection):
   entries of their own.
 - First milestone limits: case values are literals; base must be `Int` or
   `String` at the bottom of its refinement chain; no own rules or fields.
+
+## The tool shows what it is doing (2026-12-21, SPEC §12.1.1)
+
+Niklas ran the questionnaire app with `entia run start` on Windows: a long
+silent start, and Ctrl+C did nothing. He asked for feedback on what
+`entia build`/`run` are doing. Found: Z3 catches Ctrl+C itself during each
+check (its `ctrl_c` parameter, on by default), gives up that one check and
+the proofs go on, so Ctrl+C never stopped the tool; the proofs ran on one
+processor; and `build`/`run` read, checked and worked out the constants a
+second time after the check. Built (Claude's mechanics): one progress line
+on stderr when it is a terminal (`Proving 12 of 40... 2.4 s`, time keeps
+counting), taken away before any output; `ENTIA_PROGRESS=always|never`;
+Z3 `ctrl_c=false`; proofs per declaration on every processor (results and
+order unchanged: each proof has its own solver and a machine-independent
+budget); wasmtime compiles in parallel. Questionnaire app, release, 4
+cores: start 5.8 s -> 4.0 s; most of what is left is one 2.5 s proof in
+`answer` (a full-budget attempt that fails before a focused one works),
+a possible prover follow-up.

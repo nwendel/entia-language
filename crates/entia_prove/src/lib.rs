@@ -4945,6 +4945,9 @@ fn limits_of(budget: u32) -> z3::Params {
     let mut params = z3::Params::new();
     params.set_u32("rlimit", budget);
     params.set_u32("timeout", TIMEOUT_MS);
+    // Z3 would catch Ctrl+C itself while it solves, give up that one
+    // check and let the proofs go on: Ctrl+C stops the tool instead.
+    params.set_bool("ctrl_c", false);
     params
 }
 
@@ -6207,7 +6210,7 @@ pub fn prove_part_certified(
     program: &Program,
     part: Part<'_>,
 ) -> (Vec<Diagnostic>, Vec<certify::Proved>) {
-    certify::collect(|| prove_part(program, part))
+    prove_part_with(program, part, true, &|_| {})
 }
 
 /// Which obligations of a program to prove.
@@ -6231,7 +6234,96 @@ pub fn prove(program: &Program) -> Vec<Diagnostic> {
 
 /// `prove`, of the obligations `part` names.
 pub fn prove_part(program: &Program, part: Part<'_>) -> Vec<Diagnostic> {
+    prove_part_with(program, part, false, &|_| {}).0
+}
+
+/// How far the proofs are: `done` of `total` declarations proved.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Progress {
+    pub done: usize,
+    pub total: usize,
+}
+
+/// The proofs of one declaration (a function, an invariant, a step...).
+type Job<'p> = Box<dyn Fn(&mut Vec<Diagnostic>) + Send + Sync + 'p>;
+
+/// `prove_part`, on every processor, telling `progress` after each
+/// declaration; with `certify`, with every obligation the solver proved.
+/// Each proof has its own solver and a budget that does not depend on the
+/// machine, so what is proved is the same however many run at once; the
+/// diagnostics come in the order of their places and the proved
+/// obligations in the order of their declarations.
+pub fn prove_part_with(
+    program: &Program,
+    part: Part<'_>,
+    certify: bool,
+    progress: &(dyn Fn(Progress) + Sync),
+) -> (Vec<Diagnostic>, Vec<certify::Proved>) {
+    let jobs = jobs(program, part);
+    let total = jobs.len();
+    progress(Progress { done: 0, total });
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let done = std::sync::atomic::AtomicUsize::new(0);
+    type Outcome = (Vec<Diagnostic>, Vec<certify::Proved>);
+    let results: std::sync::Mutex<Vec<Option<Outcome>>> =
+        std::sync::Mutex::new((0..total).map(|_| None).collect());
+    let workers = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(1)
+        .min(total.max(1));
+    let work = || {
+        loop {
+            let k = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let Some(job) = jobs.get(k) else { break };
+            let run = || {
+                let mut out = Vec::new();
+                job(&mut out);
+                out
+            };
+            let outcome = match certify {
+                true => certify::collect(run),
+                false => (run(), Vec::new()),
+            };
+            results.lock().expect("no proof panicked")[k] = Some(outcome);
+            let done = done.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+            progress(Progress { done, total });
+        }
+    };
+    if workers <= 1 {
+        work();
+    } else {
+        std::thread::scope(|scope| {
+            let running: Vec<_> = (0..workers)
+                .map(|_| {
+                    std::thread::Builder::new()
+                        // Proofs go deep (nested terms, the solver's own
+                        // recursion): as much stack as the main thread.
+                        .stack_size(64 * 1024 * 1024)
+                        .spawn_scoped(scope, work)
+                        .expect("a proof thread starts")
+                })
+                .collect();
+            for worker in running {
+                if let Err(panic) = worker.join() {
+                    std::panic::resume_unwind(panic);
+                }
+            }
+        });
+    }
     let mut out = Vec::new();
+    let mut proved = Vec::new();
+    for outcome in results.into_inner().expect("no proof panicked") {
+        let (diagnostics, more) = outcome.expect("every proof ran");
+        out.extend(diagnostics);
+        proved.extend(more);
+    }
+    (finished(out), proved)
+}
+
+/// The proofs of the obligations `part` names, one per declaration, in
+/// the order they were always proved in.
+fn jobs<'p>(program: &'p Program, part: Part<'p>) -> Vec<Job<'p>> {
+    let mut jobs: Vec<Job<'p>> = Vec::new();
     for (index, function) in program.functions.iter().enumerate() {
         let wanted = match part {
             Part::All => true,
@@ -6241,42 +6333,46 @@ pub fn prove_part(program: &Program, part: Part<'_>) -> Vec<Diagnostic> {
         if !wanted {
             continue;
         }
-        let subject = Subject {
-            path: &function.path,
-            sites: &function.sites,
-            // With their refinements (SPEC.md §7.23.5).
-            params: function
-                .params
-                .iter()
-                .zip(&function.refined.params)
-                .map(|(p, ty)| (p.name.as_str(), ty))
-                .collect(),
-            requires: &function.requires,
-            refine_sites: &function.refined.sites,
-            body: Body::Function(index),
-        };
-        prove_subject(program, &subject, &mut out);
+        jobs.push(Box::new(move |out| {
+            let subject = Subject {
+                path: &function.path,
+                sites: &function.sites,
+                // With their refinements (SPEC.md §7.23.5).
+                params: function
+                    .params
+                    .iter()
+                    .zip(&function.refined.params)
+                    .map(|(p, ty)| (p.name.as_str(), ty))
+                    .collect(),
+                requires: &function.requires,
+                refine_sites: &function.refined.sites,
+                body: Body::Function(index),
+            };
+            prove_subject(program, &subject, out);
+        }));
     }
     if let Part::Only(_) = part {
-        return finished(out);
+        return jobs;
     }
     // The commands with effects: their parameters and answers are valid
     // (SPEC.md §7.26.4).
     for (index, command) in program.effect_commands.iter().enumerate() {
-        let subject = Subject {
-            path: &command.path,
-            sites: &command.sites,
-            params: command
-                .params
-                .iter()
-                .zip(&command.refined.params)
-                .map(|(p, ty)| (p.name.as_str(), ty))
-                .collect(),
-            requires: &[],
-            refine_sites: &command.refined.sites,
-            body: Body::Command(index),
-        };
-        prove_subject(program, &subject, &mut out);
+        jobs.push(Box::new(move |out| {
+            let subject = Subject {
+                path: &command.path,
+                sites: &command.sites,
+                params: command
+                    .params
+                    .iter()
+                    .zip(&command.refined.params)
+                    .map(|(p, ty)| (p.name.as_str(), ty))
+                    .collect(),
+                requires: &[],
+                refine_sites: &command.refined.sites,
+                body: Body::Command(index),
+            };
+            prove_subject(program, &subject, out);
+        }));
     }
     // The data of change actions: the rules on data hold, as `requires`
     // (SPEC.md §7.12.11).
@@ -6293,87 +6389,98 @@ pub fn prove_part(program: &Program, part: Part<'_>) -> Vec<Diagnostic> {
                 .filter_map(|c| c.data.as_ref()),
         )
     {
-        let subject = Subject {
-            path: &function.path,
-            sites: &function.sites,
-            params: function
-                .params
-                .iter()
-                .zip(&function.refined.params)
-                .map(|(p, ty)| (p.name.as_str(), ty))
-                .collect(),
-            requires: &function.requires,
-            refine_sites: &function.refined.sites,
-            body: Body::Action(function),
-        };
-        prove_subject(program, &subject, &mut out);
+        jobs.push(Box::new(move |out| {
+            let subject = Subject {
+                path: &function.path,
+                sites: &function.sites,
+                params: function
+                    .params
+                    .iter()
+                    .zip(&function.refined.params)
+                    .map(|(p, ty)| (p.name.as_str(), ty))
+                    .collect(),
+                requires: &function.requires,
+                refine_sites: &function.refined.sites,
+                body: Body::Action(function),
+            };
+            prove_subject(program, &subject, out);
+        }));
     }
     for invariant in &program.invariants {
-        let subject = Subject {
-            path: &invariant.path,
-            sites: &invariant.sites,
-            params: match invariant.refinement {
-                true => vec![("value", &program.refinements[invariant.value].base)],
-                false => program.values[invariant.value]
-                    .fields
-                    .iter()
-                    .zip(&program.value_fields[invariant.value])
-                    .map(|(f, ty)| (f.name.as_str(), ty))
-                    .collect(),
-            },
-            requires: &[],
-            refine_sites: &invariant.refined.sites,
-            body: Body::Expr(&invariant.expr),
-        };
-        prove_subject(program, &subject, &mut out);
+        jobs.push(Box::new(move |out| {
+            let subject = Subject {
+                path: &invariant.path,
+                sites: &invariant.sites,
+                params: match invariant.refinement {
+                    true => vec![("value", &program.refinements[invariant.value].base)],
+                    false => program.values[invariant.value]
+                        .fields
+                        .iter()
+                        .zip(&program.value_fields[invariant.value])
+                        .map(|(f, ty)| (f.name.as_str(), ty))
+                        .collect(),
+                },
+                requires: &[],
+                refine_sites: &invariant.refined.sites,
+                body: Body::Expr(&invariant.expr),
+            };
+            prove_subject(program, &subject, out);
+        }));
     }
     // The invariants of aggregates that read data (SPEC.md §7.44): what
     // their own expressions build and call, then that every constructor
     // and every change action keeps them.
     for aggregate in &program.aggregates {
         for rule in &aggregate.rules {
-            let tests: Vec<String> = (0..rule.tests.len()).map(|k| format!("#test{k}")).collect();
-            let subject = Subject {
-                path: &rule.path,
-                sites: &rule.sites,
-                params: aggregate
-                    .fields
-                    .iter()
-                    .map(|f| f.name.as_str())
-                    .chain(tests.iter().map(String::as_str))
-                    .zip(&rule.refined.params)
-                    .collect(),
-                requires: &[],
-                refine_sites: &rule.refined.sites,
-                body: Body::Expr(&rule.expr),
-            };
-            prove_subject(program, &subject, &mut out);
+            jobs.push(Box::new(move |out| {
+                let tests: Vec<String> =
+                    (0..rule.tests.len()).map(|k| format!("#test{k}")).collect();
+                let subject = Subject {
+                    path: &rule.path,
+                    sites: &rule.sites,
+                    params: aggregate
+                        .fields
+                        .iter()
+                        .map(|f| f.name.as_str())
+                        .chain(tests.iter().map(String::as_str))
+                        .zip(&rule.refined.params)
+                        .collect(),
+                    requires: &[],
+                    refine_sites: &rule.refined.sites,
+                    body: Body::Expr(&rule.expr),
+                };
+                prove_subject(program, &subject, out);
+            }));
         }
-        let owner = Owner {
-            name: &aggregate.name,
-            entity: false,
-            rules: &aggregate.rules,
-            aggregate: Some(aggregate),
-            list: &[],
-        };
         for step in &aggregate.steps {
-            prove_step(program, &owner, step, &mut out);
+            jobs.push(Box::new(move |out| {
+                let owner = Owner {
+                    name: &aggregate.name,
+                    entity: false,
+                    rules: &aggregate.rules,
+                    aggregate: Some(aggregate),
+                    list: &[],
+                };
+                prove_step(program, &owner, step, out);
+            }));
         }
         // The invariants of its entities at any depth (SPEC.md §7.45.3).
         for at in &aggregate.entity_steps {
-            let rules = program
-                .entity_rules
-                .iter()
-                .find(|r| r.entity == at.entity)
-                .expect("the rules of the entity of a step");
-            let owner = Owner {
-                name: &program.entities[at.entity].name,
-                entity: true,
-                rules: &rules.rules,
-                aggregate: Some(aggregate),
-                list: &at.path,
-            };
-            prove_step(program, &owner, &at.step, &mut out);
+            jobs.push(Box::new(move |out| {
+                let rules = program
+                    .entity_rules
+                    .iter()
+                    .find(|r| r.entity == at.entity)
+                    .expect("the rules of the entity of a step");
+                let owner = Owner {
+                    name: &program.entities[at.entity].name,
+                    entity: true,
+                    rules: &rules.rules,
+                    aggregate: Some(aggregate),
+                    list: &at.path,
+                };
+                prove_step(program, &owner, &at.step, out);
+            }));
         }
     }
     // The invariants of entities that read data: what their own
@@ -6382,61 +6489,68 @@ pub fn prove_part(program: &Program, part: Part<'_>) -> Vec<Diagnostic> {
     for rules in &program.entity_rules {
         let entity = &program.entities[rules.entity];
         for rule in &rules.rules {
-            let tests: Vec<String> = (0..rule.tests.len()).map(|k| format!("#test{k}")).collect();
-            let subject = Subject {
-                path: &rule.path,
-                sites: &rule.sites,
-                params: entity
-                    .fields
-                    .iter()
-                    .map(|f| f.name.as_str())
-                    .chain(tests.iter().map(String::as_str))
-                    .zip(&rule.refined.params)
-                    .collect(),
-                requires: &[],
-                refine_sites: &rule.refined.sites,
-                body: Body::Expr(&rule.expr),
-            };
-            prove_subject(program, &subject, &mut out);
+            jobs.push(Box::new(move |out| {
+                let tests: Vec<String> =
+                    (0..rule.tests.len()).map(|k| format!("#test{k}")).collect();
+                let subject = Subject {
+                    path: &rule.path,
+                    sites: &rule.sites,
+                    params: entity
+                        .fields
+                        .iter()
+                        .map(|f| f.name.as_str())
+                        .chain(tests.iter().map(String::as_str))
+                        .zip(&rule.refined.params)
+                        .collect(),
+                    requires: &[],
+                    refine_sites: &rule.refined.sites,
+                    body: Body::Expr(&rule.expr),
+                };
+                prove_subject(program, &subject, out);
+            }));
         }
-        let owner = Owner {
-            name: &entity.name,
-            entity: true,
-            rules: &rules.rules,
-            aggregate: None,
-            list: &[],
-        };
         for step in &rules.steps {
-            prove_step(program, &owner, step, &mut out);
+            jobs.push(Box::new(move |out| {
+                let owner = Owner {
+                    name: &entity.name,
+                    entity: true,
+                    rules: &rules.rules,
+                    aggregate: None,
+                    list: &[],
+                };
+                prove_step(program, &owner, step, out);
+            }));
         }
     }
     for at in &program.entity_uses {
-        prove_entity_use(program, at, &mut out);
+        jobs.push(Box::new(move |out| prove_entity_use(program, at, out)));
     }
     for agreement in &program.agreements {
         let names: Vec<String> = (0..agreement.params.len())
             .map(|k| agreement.names.get(k).cloned().unwrap_or_default())
             .collect();
-        let subject = Subject {
-            path: &agreement.path,
-            sites: &agreement.sites,
-            params: names
-                .iter()
-                .map(String::as_str)
-                .zip(&agreement.params)
-                .collect(),
-            requires: &[],
-            refine_sites: &[],
-            body: Body::Agrees {
-                expr: &agreement.expr,
-                site: agreement.site,
-                function: &agreement.name,
-                shape: &agreement.shape,
-            },
-        };
-        prove_subject(program, &subject, &mut out);
+        jobs.push(Box::new(move |out| {
+            let subject = Subject {
+                path: &agreement.path,
+                sites: &agreement.sites,
+                params: names
+                    .iter()
+                    .map(String::as_str)
+                    .zip(&agreement.params)
+                    .collect(),
+                requires: &[],
+                refine_sites: &[],
+                body: Body::Agrees {
+                    expr: &agreement.expr,
+                    site: agreement.site,
+                    function: &agreement.name,
+                    shape: &agreement.shape,
+                },
+            };
+            prove_subject(program, &subject, out);
+        }));
     }
-    finished(out)
+    jobs
 }
 
 /// The diagnostics in the order of their places, each once.
