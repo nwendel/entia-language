@@ -1,0 +1,7 @@
+function known(question: Question): Zero {
+    requires {
+        isFirst: question.score = Question.first.score
+    }
+
+    return question.score(4) - 8
+}

@@ -1375,7 +1375,16 @@ impl<'p> Unit<'p> {
             (Sym::List(_), Sym::List(_)) => "false".to_string(),
             (Sym::Choice { tag: a, cases: x }, Sym::Choice { tag: b, cases: y }) => {
                 let parts: Vec<String> = x.iter().zip(y).map(|(x, y)| self.equal(x, y)).collect();
-                let mut same = "false".to_string();
+                // A tag of no case is a function kept in a field that the
+                // program does not have yet (SPEC.md §7.50.6): such values
+                // are equal when every part is, as an unknown kept
+                // function's calls read them (`flatten`), so equal values
+                // give the same results and a value equals itself
+                // (§7.50.8). A choice of the program has no such tag.
+                let mut same = match parts.len() {
+                    0 => "true".to_string(),
+                    _ => format!("(and true {})", parts.join(" ")),
+                };
                 for (k, part) in parts.iter().enumerate().rev() {
                     same = format!("(ite (= {a} {k}) {part} {same})");
                 }
@@ -2051,7 +2060,25 @@ impl<'p> Unit<'p> {
             }
             Sym::Choice { tag, cases } => {
                 out.push(("Int", tag.clone()));
-                return cases.iter().all(|c| self.flatten(c, out));
+                // Only the case the tag names counts (all of them for a
+                // tag of no case), as `=` reads them (`equal`), so equal
+                // values give the same terms (SPEC.md §7.50.8).
+                let n = cases.len();
+                for (k, case) in cases.iter().enumerate() {
+                    let mut parts = Vec::new();
+                    if !self.flatten(case, &mut parts) {
+                        return false;
+                    }
+                    let counts = format!("(or (= {tag} {k}) (< {tag} 0) (>= {tag} {n}))");
+                    for (sort, term) in parts {
+                        let none = match sort {
+                            "Bool" => "false",
+                            "Real" => "0.0",
+                            _ => "0",
+                        };
+                        out.push((sort, format!("(ite {counts} {term} {none})")));
+                    }
+                }
             }
             Sym::List(items) => {
                 out.push(("Int", items.len().to_string()));

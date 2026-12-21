@@ -7017,10 +7017,9 @@ option of one) is `E0900`, construct `function kept in a let`, at the
 value; a result, a list item and an argument other than one for a
 parameter that takes a function never have a function type (`E0226`). A
 value that keeps a function somewhere in it (in a field, a field of a
-field, the items of a list field, a case of a choice) is never compared:
-`=` and `<>` on it are `E0226` (§7.17.5), and it does not stand for a
-type parameter limited to `Value` (`contains`, `Counted<...>`; §7.22.3,
-§7.49): `E0226`, saying which value keeps a function. It does not cross
+field, the items of a list field, a case of a choice) is compared as
+§7.50.8 says, and so stands for a type parameter limited to `Value`
+(`contains`, `Counted<...>`; §7.22.3, §7.49). It does not cross
 the edge of the program: it is not a field of an aggregate or an entity,
 nor a parameter of an action or a constructor (`E0900`, construct `value
 keeping a function as ...`, at the type), and a command with effects
@@ -7089,7 +7088,64 @@ constant the kept function is written in.
 a field of an aggregate, an entity, a shape or a state; a kept function
 that reads a value keeping a function; chaining into a kept function
 (`value |> rule.score()`); returning a function or keeping one in a
-`let` or a list.
+`let` or a list; comparing a parameter that takes a function (§7.50.8).
+
+7.50.8 **Comparing kept functions (decided 2026-12-21, L9).** Niklas,
+2026-12-21 (the questionnaire app, where the texts of a questionnaire
+should name the definition they belong to, `texts.definition =
+definition`, not its name as a string): two kept functions are equal
+when they are **the same written function**. It is never "the same
+results for every input", which cannot be checked: `sumOfValues =
+total` is false even where both bodies are the same, and a lambda
+written out twice is two functions. The rest is Claude's choices
+(mechanics); nothing new for Core, the code generator or Lean, and no
+intrinsic.
+
+```entia
+value QuestionnaireTexts {
+    definition: QuestionnaireDefinition
+    title: String
+}
+
+function textsOf(catalog: List<QuestionnaireTexts>, definition: QuestionnaireDefinition): List<QuestionnaireTexts> {
+    return catalog |> where(lambda texts => texts.definition = definition)
+}
+```
+
+- `=` and `<>` (§7.17.5) take two values that keep functions, as any
+  two values of the same type: equal when every field is equal, where
+  two fields that keep functions are equal when they keep the same
+  function. So a value keeping a function is compared, is found by
+  `contains`, and stands for a type parameter limited to `Value`.
+- Two kept functions are the same function when they are the same
+  function of the program (given by its name, §7.50.2), or the same
+  lambda, written once, **and** what it read where it was written
+  (§7.50.2) was equal then. `lambda answer => answer > limit` made by
+  `above(3)` and by `above(5)` is one written lambda that keeps
+  different limits, so they are not equal: they may give different
+  results. Made by `above(3)` twice, they are equal. A field given
+  another field (`askedWhen := other.askedWhen`) keeps the same
+  function as that field.
+- Two fields that keep functions of the same type may also be
+  compared themselves: `rule.score = other.score`. One side may be the
+  name of a function of the program, as it may be given to such a field
+  (§7.50.2): `rule.score = double`. A lambda written as a side is
+  `E0226`, at the lambda ("a lambda written here is a function of its
+  own, so it is never equal to another"), and so is a parameter that
+  takes a function (§7.39.1), which is not kept (§7.50.7).
+- **In the run form** a kept function is a case of a choice with the
+  values its function read (§7.50.5), so `=` there is the `=` of
+  choices, unchanged: the same case, and equal values.
+- **Proofs.** Where a kept function is known (a constant, a value made
+  where the proof sees it), `=` reads it exactly. Where it is not (a
+  parameter, an item of a list; §7.50.6), equal kept functions are one
+  function, so they give the same result on the same arguments; and
+  nothing else is known of them: neither that two unknown ones differ,
+  nor that an unknown one differs from the functions written in the
+  program (adding a definition cannot break a proof of the engine). A
+  value is always equal to itself. An unknown kept function found equal
+  to a written one (`question.score = double`) is not read through that
+  function: a rule that needs what it gives is `E0311`.
 
 7.51 **`repeat`: asking until an answer is valid (decided 2026-12-20, M1).**
 A command often has to ask again until what a person types is valid. Decided

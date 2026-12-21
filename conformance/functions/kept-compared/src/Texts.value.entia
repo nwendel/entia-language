@@ -1,0 +1,4 @@
+value Texts {
+    question: Question
+    title: String
+}

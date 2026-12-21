@@ -1,0 +1,10 @@
+function found(): List<Int> {
+    let questions := [Question.first, above(3)]
+    var hits := 0
+    for each question in [Question.first, Question.second, above(3), above(4)] {
+        if questions |> contains(question) {
+            hits := hits + 1
+        }
+    }
+    return [hits, textsOf(Question.second), textsOf(above(3)), textsOf(above(4))]
+}

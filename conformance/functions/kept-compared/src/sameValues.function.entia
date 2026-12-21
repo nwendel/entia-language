@@ -1,0 +1,15 @@
+function sameValues(): List<Bool> {
+    return [
+        Question.first = Question.first,
+        Question.first = Question.second,
+        above(3) = above(3),
+        above(3) = above(5),
+        above(3) <> above(5),
+        Question.second = Question.second with {
+            key := "2"
+        },
+        Question.second = Question.second with {
+            score := twice
+        }
+    ]
+}

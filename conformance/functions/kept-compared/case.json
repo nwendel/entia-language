@@ -1,0 +1,15 @@
+{
+  "milestone": "L9",
+  "spec": [
+    "7.50.4",
+    "7.50.8"
+  ],
+  "description": "Values that keep functions are compared: kept functions are equal when they are the same written function (a function of the program given by name, or one lambda written once) and what a lambda read was equal; `above(3) = above(5)` is false, the same lambda with other values. Two kept fields are compared, also with a function's name on either side; the same body under another name is another function. `contains` and `where` find values that keep functions.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    { "command": "sameValues", "trace": false, "output": { "function": "sameValues", "result": "ok", "value": [true, false, true, false, true, true, false] } },
+    { "command": "sameFields", "trace": false, "output": { "function": "sameFields", "result": "ok", "value": [true, true, true, true, false, false, true] } },
+    { "command": "found", "trace": false, "output": { "function": "found", "result": "ok", "value": [2, 1, 1, 0] } }
+  ]
+}

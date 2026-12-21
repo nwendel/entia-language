@@ -1,0 +1,10 @@
+function sameField(a: Question, b: Question): Zero {
+    requires {
+        same: a.askedWhen = b.askedWhen
+    }
+
+    if a.askedWhen([1]) = b.askedWhen([1]) {
+        return 0
+    }
+    return 1
+}
