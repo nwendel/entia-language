@@ -61,6 +61,22 @@ if (-not (Get-Command cargo -ErrorAction SilentlyContinue)) {
 Info "found    $((& cargo --version) -join ' ')"
 Info "found    $((& rustc --version) -join ' ')"
 
+# The repo pins its Rust version in rust-toolchain.toml. Name that version on
+# the cargo command line (cargo +<version>) so rustup does not warn that the
+# pin "implicitly overrode" the default toolchain. Same Rust either way.
+$tc = @()
+$pin = Select-String -Path (Join-Path $repo "rust-toolchain.toml") -Pattern '^\s*channel\s*=\s*"([^"]+)"' -ErrorAction SilentlyContinue | Select-Object -First 1
+if ($pin -and (Get-Command rustup -ErrorAction SilentlyContinue)) {
+    $channel = $pin.Matches[0].Groups[1].Value
+    $tc = @("+$channel")
+    Info "using    Rust $channel (pinned in rust-toolchain.toml)"
+    if (-not ((& rustup toolchain list) -match "^$([regex]::Escape($channel))-")) {
+        Info "Rust $channel is not installed yet; installing it with rustup."
+        & rustup toolchain install $channel --profile minimal
+        if ($LASTEXITCODE -ne 0) { Warn "rustup could not install Rust $channel."; exit $LASTEXITCODE }
+    }
+}
+
 Step "Step 2: checking what the Z3 prover build needs"
 # CMake and Python are only needed to compile Z3 itself. When an earlier run
 # already compiled it (its library is in the cargo target folder), cargo reuses
@@ -90,7 +106,7 @@ if ($ok) {
 }
 
 Step "Step 3: building entia WITH the Z3 prover"
-Info "command: cargo install --path $crate --locked --force"
+Info "command: cargo $tc install --path $crate --locked --force"
 if ($z3built) {
     Info "Z3 was built before, so this should be fairly quick."
 } else {
@@ -102,7 +118,7 @@ Info "cargo's own output follows:"
 Write-Host ""
 $ErrorActionPreference = "Continue"
 $t = Get-Date
-cargo install --path $crate --locked --force
+cargo @tc install --path $crate --locked --force
 $withProver = ($LASTEXITCODE -eq 0)
 Write-Host ""
 if ($withProver) {
@@ -114,11 +130,11 @@ if ($withProver) {
     Warn "The build with the prover FAILED (cargo exit code $LASTEXITCODE, see the messages above)."
     Took $t
     Step "Step 4: FALLING BACK to building entia WITHOUT the prover (--no-default-features)"
-    Info "command: cargo install --path $crate --locked --force --no-default-features"
+    Info "command: cargo $tc install --path $crate --locked --force --no-default-features"
     Info "cargo's own output follows:"
     Write-Host ""
     $t = Get-Date
-    cargo install --path $crate --locked --force --no-default-features
+    cargo @tc install --path $crate --locked --force --no-default-features
     if ($LASTEXITCODE -ne 0) {
         Warn "The build without the prover failed too (cargo exit code $LASTEXITCODE). Nothing was installed."
         exit $LASTEXITCODE
