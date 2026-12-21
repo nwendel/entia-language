@@ -747,7 +747,25 @@ pub fn theorem(index: usize, script: &str, tactic: &str) -> Result<String, Strin
         let _ = writeln!(helper, "  have := entiaDivMod {x} {y}");
     }
     let commands = parse(script)?;
+    // `{core}`: only the assertions the solver needed are kept (proof
+    // side only: the statement keeps every one), and only the named
+    // existentials they read, with their definitions and instances: the
+    // definition of one no kept assertion reads is something more for
+    // Lean to search, and nothing a proof from the core needs.
+    let kept = match tactic.contains("{core}") {
+        true => core(script),
+        false => None,
+    };
+    let read_by_core = |n: &str| {
+        kept.as_ref().is_none_or(|core| {
+            core.iter()
+                .any(|&k| r.hypotheses.get(k).is_some_and(|h| h.contains(n)))
+        })
+    };
     for (i, (_, n, e)) in reader.named.iter().enumerate() {
+        if !read_by_core(n) {
+            continue;
+        }
         let mut values = instances(&mut plain, e)?;
         values.extend(outer_instances(&mut plain, e, &commands)?);
         for (value, body) in values {
@@ -782,23 +800,23 @@ pub fn theorem(index: usize, script: &str, tactic: &str) -> Result<String, Strin
     } else {
         String::new()
     };
-    // `{core}`: only the assertions the solver needed are kept (proof
-    // side only: the statement keeps every one).
-    let core = match tactic.contains("{core}") {
-        true => match core(script) {
-            Some(core) => {
-                let cleared: Vec<String> = (0..r.hypotheses.len())
-                    .filter(|i| !core.contains(i))
-                    .map(|i| format!("h{i}"))
-                    .collect();
-                match cleared.is_empty() {
-                    true => String::new(),
-                    false => format!("clear {}\n  ", cleared.join(" ")),
-                }
+    let core = match &kept {
+        Some(core) => {
+            let cleared: Vec<String> = (0..reader.named.len())
+                .filter(|&i| !read_by_core(&reader.named[i].1))
+                .map(|i| format!("e{i}"))
+                .chain(
+                    (0..r.hypotheses.len())
+                        .filter(|i| !core.contains(i))
+                        .map(|i| format!("h{i}")),
+                )
+                .collect();
+            match cleared.is_empty() {
+                true => String::new(),
+                false => format!("clear {}\n  ", cleared.join(" ")),
             }
-            None => String::new(),
-        },
-        false => String::new(),
+        }
+        None => String::new(),
     };
     let _ = writeln!(
         helper,
@@ -2172,6 +2190,45 @@ mod tests {
         );
         assert!(text.contains("have := entiaIntSigns «x» «y»"), "{text}");
         assert!(text.contains("(«∃0» : Prop)"), "{text}");
+    }
+
+    /// `{core}` keeps the named existentials the solver's core reads, with
+    /// their definitions (and instances), and clears the others: here the
+    /// core is the two facts about `x`, and `«∃1»` (about `y`) is left out
+    /// of the proof (SPEC.md §7.48.1). The statement still has them all.
+    #[test]
+    fn core_keeps_only_the_named_existentials_it_reads() {
+        let script = "(declare-const |x| Int)(declare-const |y| Int)\
+                      (assert (exists ((|i| Int)) (and (>= |i| 0) (<= |i| 1) (> |i| |x|))))\
+                      (assert (not (exists ((|j| Int)) (and (>= |j| 0) (<= |j| 1) (> |j| |y|)))))\
+                      (assert (> |x| 5))";
+        let text = theorem(0, script, TRIES[10]).expect("stated");
+        assert!(text.contains("(e0 : «∃0» = "), "{text}");
+        assert!(text.contains("(e1 : «∃1» = "), "{text}");
+        assert!(text.contains("clear e1 h1\n"), "{text}");
+        // Without `{core}`, every one keeps its definition and instances.
+        let text = theorem(0, script, TRIES[5]).expect("stated");
+        assert!(!text.contains("clear"), "{text}");
+    }
+
+    /// The obligation `answersPickAnOption` of the questionnaire app's
+    /// `answer` command (the solver's script, focused, as recorded): with
+    /// the definitions of named existentials its core does not read,
+    /// `grind` gave up on it in every try (E0314); from its core alone
+    /// it is proved at once. Needs Lean, as the test below.
+    #[test]
+    fn core_without_unread_existentials_proves_the_questionnaire_answer() {
+        let lean = match lean_command() {
+            Ok(lean) => lean,
+            Err(why) if std::env::var_os("ENTIA_REQUIRE_LEAN").is_none() => {
+                eprintln!("skipped: {why}");
+                return;
+            }
+            Err(why) => panic!("{why}"),
+        };
+        let script = include_str!("../testdata/core-reads-few-named.smt2");
+        let ran = run(&lean, &[script], &[(0, TRIES[10])]).expect("Lean ran");
+        assert_eq!(ran, vec![(0, Outcome::Rechecked)]);
     }
 
     /// The core guarantee: a script with a model (as a wrong answer of the
