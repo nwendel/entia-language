@@ -4,7 +4,7 @@ function sameValues(): List<Bool> {
         Question.first = Question.second,
         above(3) = above(3),
         above(3) = above(5),
-        above(3) <> above(5),
+        above(3) /= above(5),
         Question.second = Question.second with {
             key := "2"
         },

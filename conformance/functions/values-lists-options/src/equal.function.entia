@@ -8,7 +8,7 @@ function equal(): List<Bool> {
         amount := 1.500
     }, m = m with {
         currency := "EUR"
-    }, m <> m, [1, 2] = [1, 2], [m] = [m, m], [m, m] <> [m], b = b, b = b with {
+    }, m /= m, [1, 2] = [1, 2], [m] = [m, m], [m, m] /= [m], b = b, b = b with {
         limit := none
-    }, b.limit = 5, b.limit = none, b.note <> none, "a" = "a", "a" <> "A", b.on = "2026-12-08", true = false, b.items = [], [] = b.items]
+    }, b.limit = 5, b.limit = none, b.note /= none, "a" = "a", "a" /= "A", b.on = "2026-12-08", true = false, b.items = [], [] = b.items]
 }

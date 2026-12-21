@@ -136,7 +136,7 @@ fn boolean(rng: &mut Rng, scope: &Scope, depth: usize) -> String {
         return rng.pick(&["true", "false"]).to_string();
     }
     let d = depth - 1;
-    let order = ["<", "<=", ">", ">=", "=", "<>"];
+    let order = ["<", "<=", ">", ">=", "=", "/="];
     match rng.below(10) {
         0 | 1 => format!(
             "({} {} {})",
@@ -153,7 +153,7 @@ fn boolean(rng: &mut Rng, scope: &Scope, depth: usize) -> String {
         4 => format!(
             "({} {} {})",
             money(rng, scope, d),
-            rng.pick(&["=", "<>"]),
+            rng.pick(&["=", "/="]),
             money(rng, scope, d)
         ),
         5 => format!("not {}", boolean(rng, scope, d)),

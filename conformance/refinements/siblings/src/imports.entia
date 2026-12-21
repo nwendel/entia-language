@@ -5,7 +5,7 @@ import standard {
     shape Ordered
     operator "<"(Int, Int)
     operator "<="(Int, Int)
-    operator "<>"(Item, Item)
+    operator "/="(Item, Item)
     operator "="(Item, Item)
     operator ">"(Int, Int)
     operator ">="(Item, Item)

@@ -41,7 +41,7 @@ with the milestone that implements it.
   }
   ```
 
-  `operator "+"(Int, Int)` does not bring `+` for `Decimal`; `=` and `<>`
+  `operator "+"(Int, Int)` does not bring `+` for `Decimal`; `=` and `/=`
   are written once for every value (`operator "="(Item, Item)`). An
   aggregate brings its actions. Literals (`1`, `"a"`, `true`, `none`,
   `[...]`) and words such as `if` and `is` need nothing. A missing import
@@ -642,7 +642,7 @@ function demoMoney(): Money {
   to the proofs of its callers. See `examples/fibonacci`.
 - `Name { field := x }` makes a value; `x with { field := y }` is a copy
   with those fields changed; `x.field` reads a field; `[a, b]` is a list.
-- Operators, loosest first: `implies`, `or`, `and`, `not`, then `=` `<>`
+- Operators, loosest first: `implies`, `or`, `and`, `not`, then `=` `/=`
   `<` `<=` `>` `>=`, then `+` `-`, then `*`, then `-x`. Use parentheses
   when in doubt. Write `a - b` with spaces.
 - `Int` and `Decimal` do not mix; a number literal becomes what the other
@@ -740,7 +740,7 @@ proved at every `+`, as for a call.
   (one operand). The words: `+` plus, `-` minus (negate with one operand),
   `*` times, `<` lessThan, `<=` atMost, `>` greaterThan, `>=` atLeast, and
   `not`, `and`, `or`, `implies` as they are.
-- Only these operators can be declared. `=` and `<>` are the same for
+- Only these operators can be declared. `=` and `/=` are the same for
   every value; write a function for another kind of equal. No new
   operators (`E0253`).
 - At least one parameter is a value of your program (`E0254`). What the
@@ -781,7 +781,7 @@ function pick<Item: Type>(first: Bool, a: Item, b: Item): Item {
 the arguments say what `Item` stands for.
 
 - The limit is `Type` (anything) or `Value` (can be compared with `=` and
-  `<>`), or a shape (next section). There is no bare `<Item>`. `Entity`
+  `/=`), or a shape (next section). There is no bare `<Item>`. `Entity`
   and `Aggregate` are reserved
   until functions take entities (`E0900`); anything else is `E0257`.
 - Several: `<Left: Type, Right: Value>`. Each must be in the type of a

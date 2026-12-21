@@ -361,7 +361,7 @@ yet; one milestone each:
       reaches Core. Not done, moved to X8: (a) the checker still types
       the built-in operators from its own table, not from the files;
       (b) no declarations with a body in `standard` yet (`>` from `<`
-      needs type parameters to be worth writing once); (c) `=`, `<>`,
+      needs type parameters to be worth writing once); (c) `=`, `/=`,
       `List`, `Option` have no file; (d) `entia check standard` reports
       `E0256` for every file, since the tool treats it as a program.
 - [x] X8 Generics on functions (2026-12-09; SPEC §7.22):
@@ -374,8 +374,8 @@ yet; one milestone each:
       function is also there with `String`, which proves it for every
       type, used or not. `E0257 unknown-limit`, `E0258
       type-parameter-not-in-parameters`. In `standard`: `intrinsic type` for
-      `List` and `Option`, `=` intrinsic and `<>` with a body, checked
-      against what the compiler makes of `<>`. 5 new cases
+      `List` and `Option`, `=` intrinsic and `/=` with a body, checked
+      against what the compiler makes of `/=`. 5 new cases
       (conformance/generics); examples/generics. No new Lean
       obligation: nothing new reaches Core. Not done: (a) limits
       `Entity`/`Aggregate` (`E0900`; functions take no entities yet);
@@ -412,11 +412,11 @@ yet; one milestone each:
       `entia_check::standard` reads the folder into a `Library` (what
       exists, and what each operator means: an intrinsic of the
       compiler, or its Entia body); the checker's type names, its typing
-      of `+ - * < <= > >= not and or implies = <>`, the function `length`
-      and Core's types all ask it. `<>` is now applied from its body `not (a = b)`, replacing
+      of `+ - * < <= > >= not and or implies = /=`, the function `length`
+      and Core's types all ask it. `/=` is now applied from its body `not (a = b)`, replacing
       the test that compared the two. The compiler's own lists are only
       what an `intrinsic` can ask for. Unit tests check a library with a
-      file left out or changed (`*` gone, `Date` gone, another `<>`).
+      file left out or changed (`*` gone, `Date` gone, another `/=`).
       Nothing below the checker changed; no new Lean obligation; all
       conformance outputs unchanged. Not done: (a) bodies are one
       `return` naming each parameter once; (b) `>` is still intrinsic,
@@ -627,7 +627,7 @@ yet; one milestone each:
       SPEC §7.23.1, §7.23.3, §7.23.4, CONTEXT "Refinements"): two
       refinements of one base where neither refines the other are not
       assigned to each other, also inside a `List` or an `Option`, and
-      not compared with `=`, `<>`, `<`, `<=`, `>`, `>=` (`E0226`, naming
+      not compared with `=`, `/=`, `<`, `<=`, `>`, `>=` (`E0226`, naming
       the shared base). Mixed on purpose through a parameter of the
       base. 2 conformance cases.
 - [x] X17 Typed `let` (decided and built 2026-12-10; SPEC §7.17.2,
@@ -1326,11 +1326,11 @@ uniqueness, then shared state together with effect implementations.
   - [x] L9 Kept functions are compared (SPEC §7.50.8; Niklas
         2026-12-21: "the same written function", never "the same
         results"): values that keep functions are compared with `=` and
-        `<>` and stand for `Item: Value` (`contains`); two kept fields are
+        `/=` and stand for `Item: Value` (`contains`); two kept fields are
         compared, also with a function's name as a side (`rule.score =
         double`); a lambda as a side, or a parameter that takes a
         function, is `E0226`. A lambda written once is one function, and
-        equal only with equal captures (`above(3) <> above(5)`). Nothing
+        equal only with equal captures (`above(3) /= above(5)`). Nothing
         new in the run form, the code generator or Lean: `=` of choices.
         Prover: choice values with a tag of no case (open-world kept
         functions) are equal when every part is, and unknown kept calls

@@ -481,7 +481,7 @@ struct Checker<'a> {
     /// of the standard library hide while it is checked.
     hidden: Vec<(&'a str, Declared<'a>)>,
     /// The files are those of the standard library (SPEC.md §7.21):
-    /// `intrinsic`, `=` and `<>`, and generic operators are
+    /// `intrinsic`, `=` and `/=`, and generic operators are
     /// theirs to declare.
     standard: bool,
     /// What the uses of operators and functions picked (SPEC.md §1.5.3).

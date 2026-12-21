@@ -1294,7 +1294,7 @@ impl<'a> Checker<'a> {
         }
     }
 
-    /// Why `=` and `<>` are not for this type, when they are not: it has
+    /// Why `=` and `/=` are not for this type, when they are not: it has
     /// a shape in it (SPEC.md §7.18.4), or a type parameter that stands
     /// for any type (§7.22.3).
     fn not_compared(&self, ty: &Ty) -> Option<String> {
@@ -2998,7 +2998,7 @@ impl<'a> Checker<'a> {
         }
         if operator_word(symbol).is_none() {
             let message = match symbol {
-                "=" | "<>" => format!(
+                "=" | "/=" => format!(
                     "`{symbol}` means the same for every value and cannot be declared; write \
                      a function for another kind of equal"
                 ),
@@ -5987,7 +5987,7 @@ impl<'a> Checker<'a> {
         Typed::failed()
     }
 
-    /// `=`, `<>` or a comparison of two different refinements of one base
+    /// `=`, `/=` or a comparison of two different refinements of one base
     /// (SPEC.md §7.23.4): reported, and `Bool` without a typed form.
     /// `None` for any other expression.
     fn siblings_compared(
@@ -8047,8 +8047,8 @@ impl<'a> Checker<'a> {
                     self.type_mismatch(scope, at, "something that can be compared", &found);
                     return Typed::of(Ty::Bool, None);
                 }
-                // `<>` is written in Entia, and was applied before; a
-                // standard library without it has no `<>`.
+                // `/=` is written in Entia, and was applied before; a
+                // standard library without it has no `/=`.
                 let ty = left.ty.or(right.ty).map(|t| t.erased());
                 if let Some(ty) = &ty {
                     self.chose_standard(scope.path, *op_span, op.text(), &[ty.clone(), ty.clone()]);

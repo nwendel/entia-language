@@ -1,3 +1,3 @@
 function unlessDifferent(a: Money, b: Money): Bool {
-    return a.currency <> b.currency or add(a, b) = add(b, a)
+    return a.currency /= b.currency or add(a, b) = add(b, a)
 }

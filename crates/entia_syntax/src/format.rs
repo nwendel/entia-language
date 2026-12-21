@@ -1446,12 +1446,12 @@ state S {
     #[test]
     fn functions_and_expressions() {
         let input = "function  demo ( a:Int,b : Money ,) :Money{let x:=a+2*-3-( 1 )\n\
-            let ok := not x=1 and a<=3 or b . amount<>2 implies x<a,let l:=[ 1,2, ] = []\n\
+            let ok := not x=1 and a<=3 or b . amount/=2 implies x<a,let l:=[ 1,2, ] = []\n\
             return add (b,Money{amount:=1,currency:=\"SEK\"})with{amount:=-12.50}}";
         let expected = "\
 function demo(a: Int, b: Money): Money {
     let x := a + 2 * -3 - (1)
-    let ok := not x = 1 and a <= 3 or b.amount <> 2 implies x < a
+    let ok := not x = 1 and a <= 3 or b.amount /= 2 implies x < a
     let l := [1, 2] = []
     return add(b, Money {
         amount := 1
@@ -2194,10 +2194,10 @@ action Account.move(city: String) {
 ";
         assert_eq!(fmt(input), expected);
         assert_eq!(fmt(expected), expected);
-        let value = "value V {\n    m: Money\n\n    invariants {\n        notOne: m <> Money { amount := 1 }\n    }\n}\n";
+        let value = "value V {\n    m: Money\n\n    invariants {\n        notOne: m /= Money { amount := 1 }\n    }\n}\n";
         assert_eq!(
             fmt(value),
-            "value V {\n    m: Money\n\n    invariants {\n        notOne: m <> Money {\n            amount := 1\n        }\n    }\n}\n"
+            "value V {\n    m: Money\n\n    invariants {\n        notOne: m /= Money {\n            amount := 1\n        }\n    }\n}\n"
         );
     }
 

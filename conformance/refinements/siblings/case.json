@@ -4,7 +4,7 @@
     "7.23.3",
     "7.23.4"
   ],
-  "description": "Two refinements of one base where neither refines the other (siblings) do not mix: not as a result, not inside a list, not through a type parameter, and not in `=`, `<>` or `<`. Each is `E0226`, naming the base they share.",
+  "description": "Two refinements of one base where neither refines the other (siblings) do not mix: not as a result, not inside a list, not through a type parameter, and not in `=`, `/=` or `<`. Each is `E0226`, naming the base they share.",
   "verdict": "rejected",
   "diagnostics": [
     {

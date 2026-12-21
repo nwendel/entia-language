@@ -289,9 +289,9 @@ concept of an import entry (§7.53.1).
   starts a name inside the text, `{name}` (§7.30.1); any other `{` is
   `E0006 invalid-name-in-text`.
 
-2.6 **Punctuation**: `{ } ( ) [ ] < > , : := . | |> => -> == = <> <= >= + - *`.
-`:=` is one token (§3.5), and so are `|>` (§7.38), `=>` (§7.39.2), `->`, `==`, `<>`, `<=` and `>=`: the
-longest one that fits is taken. `=`, `<>`, `<`, `<=`, `>`, `>=`, `+`, `-`
+2.6 **Punctuation**: `{ } ( ) [ ] < > , : := . | |> => -> == = /= <= >= + - *`.
+`:=` is one token (§3.5), and so are `|>` (§7.38), `=>` (§7.39.2), `->`, `==`, `/=`, `<=` and `>=`: the
+longest one that fits is taken. `=`, `/=`, `<`, `<=`, `>`, `>=`, `+`, `-`
 and `*` are the operators of expressions (§7.17.3); `==` is not used by
 the grammar and gets a `fix` to `=` there.
 
@@ -455,7 +455,7 @@ expression    = or_expr [ "implies" expression ] ;
 or_expr       = and_expr { "or" and_expr } ;
 and_expr      = not_expr { "and" not_expr } ;
 not_expr      = "not" not_expr | comparison ;
-comparison    = sum [ ( "=" | "<>" | "<" | "<=" | ">" | ">=" ) sum ]
+comparison    = sum [ ( "=" | "/=" | "<" | "<=" | ">" | ">=" ) sum ]
               | sum "is" "none"                   (* U2, §7.27.3: sum is a name *)
               | sum "is" state_set ;              (* S1, §7.7: a test of states *)
 sum           = product { ( "+" | "-" ) product } ;
@@ -1675,7 +1675,7 @@ on its own:
   `String` parameter, `let`, function result or text with names where an
   `Identity<OrderLine>` is expected is `E0226`, at the expression, also
   inside a `List` or an `Option`;
-- it is compared with `=` and `<>` only with an identity of the same
+- it is compared with `=` and `/=` only with an identity of the same
   entity or a literal (`E0226` at the other side otherwise);
 - the identities of two different entities never fit each other and are
   not compared, whatever their bases (`E0226`).
@@ -2113,7 +2113,7 @@ function fibonacciLoop(n: Int): Int {
 | `a or b` | `b` is not evaluated when `a` is true |
 | `a and b` | `b` is not evaluated when `a` is false |
 | `not a` | |
-| `a = b`, `a <> b` | equal, not equal (§12.3.1) |
+| `a = b`, `a /= b` | equal, not equal (§12.3.1) |
 | `a < b`, `a <= b`, `a > b`, `a >= b` | order |
 | `a + b`, `a - b` | left-associative |
 | `a * b` | left-associative |
@@ -2175,7 +2175,7 @@ the other; with two such sides the left one does. An Integer above
 - `<`, `<=`, `>`, `>=` take two `Int` or two `Decimal` and give `Bool`. On
   `String`, `Date` and `Instant` they are reserved (`E0900`, construct
   `ordering`, at the operator).
-- `=` and `<>` take two expressions of the same type and give `Bool`.
+- `=` and `/=` take two expressions of the same type and give `Bool`.
 - `not`, `and`, `or`, `implies` take `Bool` and give `Bool`.
 - `a.field`: `a` must be a value with that field (`E0224`, at the field
   name, with a `fix` to the closest field); the type is the field's.
@@ -2244,7 +2244,7 @@ arguments of functions yet (§12.8, limits).
 parameter, a let of it) can be read with `.field` (`E0224` for a field the
 shape does not list, also when the argument has it), named by a `let`, put
 in a `[ ]` list, and passed to a parameter it fits. It is not copied
-(`with` on it is `E0226`, at the expression), not compared (`=` and `<>`
+(`with` on it is `E0226`, at the expression), not compared (`=` and `/=`
 on a type that is or holds a shape are `E0226`, at the left side), and
 never a function's result (§7.18.2).
 
@@ -2454,7 +2454,7 @@ The standard library, `intrinsic`, type parameters and `Key` of the design
 7.20.1 **Which operators.** What is in the quotes is one of `+`, `-`, `*`,
 `<`, `<=`, `>`, `>=`, `not`, `and`, `or`, `implies`, written without
 spaces. Anything else is `E0253 unknown-operator`, at the quoted operator:
-`=` and `<>` mean the same for every value (§12.3.1) and cannot be
+`=` and `/=` mean the same for every value (§12.3.1) and cannot be
 declared, and a program cannot make new operators. Such a declaration is
 not checked further. `operator` is a word with this meaning only at the
 start of a declaration (it is not reserved); `operator` followed by
@@ -2467,12 +2467,12 @@ top-level declaration, one per file (§1.3), with the body of a function
 (§1.3.1): the word of the operator, `operator`, and its parameter types,
 with the words
 
-| `+` | `-` | `-` (one operand) | `*` | `<` | `<=` | `>` | `>=` | `=` | `<>` | `not` | `and` | `or` | `implies` |
+| `+` | `-` | `-` (one operand) | `*` | `<` | `<=` | `>` | `>=` | `=` | `/=` | `not` | `and` | `or` | `implies` |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | `plus` | `minus` | `negate` | `times` | `lessThan` | `atMost` | `greaterThan` | `atLeast` | `equal` | `notEqual` | `not` | `and` | `or` | `implies` |
 
 so `operator "+"(a: Money, b: Money)` is `plus.operator.Money.Money` and
-`operator "-"(a: Money)` is `negate.operator.Money` (`=` and `<>` are the
+`operator "-"(a: Money)` is `negate.operator.Money` (`=` and `/=` are the
 standard library's, §7.21.3). A file not so named is `E0213`, at the
 quoted operator. The name is unique among the
 functions, operators and commands of the program (`E0200`): there is at
@@ -2542,7 +2542,7 @@ standard { value Int }`, `operator "+"(Int, Int)` in such a block (§1.5).
 7.21.0 **Folders (decided 2026-12-13).** The basics stand in `standard`
 itself: `Bool`, `Int`, `Decimal`, `String`, `Option`, `Primitive`, the
 shapes `Type`, `Value`, `Ordered` and `Addable`, the operators of `Bool`, `Int` and `Decimal`, `remainder`,
-`Int.zero`, `Decimal.zero`, and the operators written once for any type (`=`, `<>`, `>`,
+`Int.zero`, `Decimal.zero`, and the operators written once for any type (`=`, `/=`, `>`,
 `<=`, `>=` on `Item`). The rest is in a folder by topic, imported by its
 path like any folder (§1.5.1): `standard.text` (`length`, `trim`, `isInt`,
 `toInt`, `TrimmedNotEmptyString`, the `StructuredString` values),
@@ -2613,8 +2613,8 @@ As of X8, with type parameters (§7.22):
   `intrinsic`;
 - `=` for every value: `intrinsic operator "="<Item: Value>(a: Item, b:
   Item): Bool`, in `equal.operator.Item.Item.entia`;
-- `<>` for every value, the first declaration with a body: `operator
-  "<>"<Item: Value>(a: Item, b: Item): Bool` with the body `return not (a
+- `/=` for every value, the first declaration with a body: `operator
+  "/="<Item: Value>(a: Item, b: Item): Bool` with the body `return not (a
   = b)`, in `notEqual.operator.Item.Item.entia`.
 
 As of X12 (§7.24): the shape `Ordered`, and `>`, `<=` and `>=` for every
@@ -2634,7 +2634,7 @@ value TrimmedNotEmptyString refines String {
 ```
 
 In the standard library an operator may have type parameters and may be
-`=` or `<>`; in a program neither (§7.22.2, §7.20.1).
+`=` or `/=`; in a program neither (§7.22.2, §7.20.1).
 
 A program cannot declare what the standard library declares: an operator
 whose name (§7.20.2) is that of a file of the standard library is `E0200`,
@@ -2654,11 +2654,11 @@ of each operator of §7.17.3 and of `length` (§7.23.7). So:
   operand types pick the declaration (§7.17.5); when none has them, the
   operand is `E0226`, expecting the types that have the operator
   (`` `Int` or `Decimal` ``). For `not`, `and`, `or`, `implies`, `=` and
-  `<>`, whose operand types are not in question, a missing declaration
+  `/=`, whose operand types are not in question, a missing declaration
   is `E0255` at the operator, naming the standard library;
 - an operator **with a body** means its body: a use is checked as the
   body's expression with the operands in place of the parameters, at
-  the place of the use, so its diagnostics are reported there. `a <> b`
+  the place of the use, so its diagnostics are reported there. `a /= b`
   is checked as `not (a = b)`. Such a body is one `return` whose
   expression uses only operators, literals and the parameters, each
   parameter once. Inside the standard library the operators keep the
@@ -2748,7 +2748,7 @@ has no type parameters yet: `E0900`, construct `generic operator`, at the first 
 7.22.3 **The body is checked for every type.** In the body nothing is
 known of a type parameter but its limit. An expression of a type parameter
 can be named, given as an argument, put in a list, returned, and, with
-the limit `Value`, compared with `=` and `<>`. It has no fields, is not
+the limit `Value`, compared with `=` and `/=`. It has no fields, is not
 written `Name { ... }`, has no copy `with { ... }`, and no arithmetic or
 ordering: each is `E0226` (`E0224` for a field). Comparing with the limit
 `Type` is `E0226`, and so is giving a type parameter limited to `Type`
@@ -2888,10 +2888,10 @@ shown false is `E0311`.
 operator or of an operator of the program (§7.20.4) is matched as its
 base, and the result has the operator's result type: `n + n` of two
 `PositiveInt` is an `Int`, which becomes a `PositiveInt` only where the
-place asks for one and the obligation is proved. For `=`, `<>` and a
+place asks for one and the obligation is proved. For `=`, `/=` and a
 comparison, the other side is read as the base, but two siblings
 (§7.23.3) are not compared: `name = id` of a `UserName` and an
-`ExternalId` is `E0226`, at the right side, as is `<>`, `<`, `<=`, `>`
+`ExternalId` is `E0226`, at the right side, as is `/=`, `<`, `<=`, `>`
 or `>=` of two siblings. Arithmetic of siblings is not limited: `net +
 tax` of two refinements of `Decimal` is a `Decimal`. An operator with a
 refinement as a parameter type is `E0254`, at the type.
@@ -3033,7 +3033,7 @@ In the body of the function a type parameter limited by a shape has the
 fields of the shape (read-only, §7.18.4), the operators and functions
 the shape asks for, with the results it states, what is written once
 for a shape that the limit itself fits (so `>=` with `Ordered`), and `=`
-and `<>` (as with the limit `Value`). Any other operator on it is
+and `/=` (as with the limit `Value`). Any other operator on it is
 `E0255`, at the operator. In the run form the function exists once for
 each list of types it is used with (§7.22.5), where each operator and
 function is the one of that type. What §7.19 proves is proved for each
@@ -3762,7 +3762,7 @@ with effects (§7.26.4), which no longer reserves them:
 `Identity<Aggregate>` is the type of an aggregate's identity (§7.33.2). A
 command with effects may have a parameter of that type (§7.26.4);
 `Identity` takes one type argument, an aggregate or an entity (`E0209`,
-`E0226`). Identities are compared with `=` and `<>`, with an identity of
+`E0226`). Identities are compared with `=` and `/=`, with an identity of
 the same aggregate or a literal of its base (§7.14.9).
 
 7.28.3 **The operations.** Each is called as §7.26.4 says (one with a
@@ -3979,7 +3979,7 @@ element of a list of the choice. It becomes the choice holding that case.
 Nothing else turns into a choice: `let hint := TooLow` has the type
 `TooLow`. A value of a refinement of a built-in case, or of a value case,
 fits as that case (`let parsed: ParsedNumber := guess` with `guess:
-Guess` and a case `Int`). `=` and `<>` compare two values of one choice:
+Guess` and a case `Int`). `=` and `/=` compare two values of one choice:
 equal when they hold the same case and those values are equal.
 
 7.29.5 **`when`.** In the body of a function or of a command with
@@ -4195,7 +4195,7 @@ read on the combination itself (`employee.email`), and a combination fits
 a shape (§7.18.3) by its fields.
 
 7.31.5 **Operators and comparisons.** A combination is compared with
-`=` and `<>` as any value: two combinations are equal when every field
+`=` and `/=` as any value: two combinations are equal when every field
 is. An operand next to an operand of another type is read as the side
 that type is, and next to a literal as its side without fields; then the
 operator of that side applies, and the result has its type: `message =
@@ -6885,7 +6885,7 @@ of them is not checked further.
 7.49.2 **Checked for every type.** The fields and rules of the value are
 checked once, with each type parameter known only by its limit, as the
 body of a generic function is (§7.22.3): a field of a type parameter
-limited to `Value` can be compared with `=` and `<>` in a rule, one
+limited to `Value` can be compared with `=` and `/=` in a rule, one
 limited to `Type` cannot (`E0226`). What is wrong is reported there,
 once, and nowhere else. The rules are proved where a value of each type
 is made, as for any value (§7.19.1).
@@ -7117,7 +7117,7 @@ function textsOf(catalog: List<QuestionnaireTexts>, definition: QuestionnaireDef
 }
 ```
 
-- `=` and `<>` (§7.17.5) take two values that keep functions, as any
+- `=` and `/=` (§7.17.5) take two values that keep functions, as any
   two values of the same type: equal when every field is equal, where
   two fields that keep functions are equal when they keep the same
   function. So a value keeping a function is compared, is found by
@@ -8308,7 +8308,7 @@ Invariant::= (value : ValueIndex, name, expr : Expr)   -- X3, §7.19.1; Param k 
 
 An `Expr` is what the checker made of an expression (§7.17.5): every
 literal has its type, a value given for an option is wrapped in `Some`,
-names are indices, `<>` is `Not (Equal ...)`, and `dec` says that an
+names are indices, `/=` is `Not (Equal ...)`, and `dec` says that an
 operator works on `Decimal`. `Let k` is the value of the function's let
 `k`; `lets[k]` may use the parameters and the lets before it. In an
 action's `Expr` (A2, §7.12.11), `Param 0` is the aggregate before the step,
@@ -8727,7 +8727,7 @@ nothing more runs. Each expression is evaluated as §7.17.3 says:
   arithmetic is exact for up to 18 digits. A result is written with its
   scale's digits after the point, at least one digit before it, and `-`
   in front when it is below zero (`-0.50`); zero has no sign.
-- `=` is §12.3.1 and `<>` its negation.
+- `=` is §12.3.1 and `/=` its negation.
 - `a and b` is false when `a` is false, otherwise `b`; `a or b` is true
   when `a` is true, otherwise `b`; `a implies b` is true when `a` is false,
   otherwise `b`. The right side is not evaluated when the left side

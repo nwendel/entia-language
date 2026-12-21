@@ -1,6 +1,6 @@
 constructor Customer.create(code: Identity<Customer>, name: String) {
     requires {
-        notBob: name <> "Bob"
+        notBob: name /= "Bob"
     }
 
     return Customer {

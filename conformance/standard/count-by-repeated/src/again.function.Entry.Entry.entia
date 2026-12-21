@@ -1,6 +1,6 @@
 function again(a: Entry, b: Entry): Translation {
     requires {
-        differ: a.key <> b.key
+        differ: a.key /= b.key
     }
 
     return Translation {
