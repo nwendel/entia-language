@@ -1,0 +1,8 @@
+enumeration Twice refines Int {
+    one := 1
+    uno := 1
+    one := 2
+    minus := -3
+    other := Int.zero
+    text := "x"
+}

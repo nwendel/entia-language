@@ -1,0 +1,13 @@
+function stepName(step: Step): String {
+    when step {
+        is Step.minus {
+            return "back"
+        }
+        is Step.tenth {
+            return "far"
+        }
+        is Step.second {
+            return "near"
+        }
+    }
+}

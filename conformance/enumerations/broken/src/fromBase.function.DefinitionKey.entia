@@ -1,0 +1,3 @@
+function fromBase(key: DefinitionKey): AuditOption {
+    return key
+}

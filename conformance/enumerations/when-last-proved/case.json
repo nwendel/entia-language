@@ -1,0 +1,29 @@
+{
+  "milestone": "N8",
+  "spec": [
+    "7.53.5",
+    "7.53.2"
+  ],
+  "description": "The last block of a `when` on an enumeration is the `else` of the `if`s before it; inside it the proofs know the value is the last case from the rule `isCase`, so `needsC(x)`, which requires `x = \"c\"`, is proved there. A `when` on an enumeration of one case runs its one block. Lean re-checks the proofs.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "certify": true,
+  "run": [
+    {
+      "command": "main",
+      "output": {
+        "function": "main",
+        "result": "ok",
+        "value": 3
+      }
+    },
+    {
+      "command": "one",
+      "output": {
+        "function": "one",
+        "result": "ok",
+        "value": 7
+      }
+    }
+  ]
+}

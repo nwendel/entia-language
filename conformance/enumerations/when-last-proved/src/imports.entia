@@ -1,0 +1,5 @@
+import standard {
+    value Int
+    value String
+    operator "="(Item, Item)
+}

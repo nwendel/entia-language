@@ -1,0 +1,3 @@
+enumeration Language refines DefinitionKey {
+    english := "never"
+}

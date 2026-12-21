@@ -1,0 +1,80 @@
+{
+  "milestone": "N8",
+  "spec": [
+    "7.53.1",
+    "7.53.2",
+    "7.53.3",
+    "7.53.4",
+    "7.53.5"
+  ],
+  "description": "An enumeration of a refinement of `String` and one of `Int` (with a negative case). Its cases are constants of it (`AuditOption.never`), its values fit where its base fits (`let key: DefinitionKey := answer`), and when the program runs it is its base (`\"never\"`). `when` names every case as `is AuditOption.never`, in any order, and runs the block of the case the value is. `constantsOf()` gives the cases in the order written (`[2, 10, -1]`, not by name), and not `AuditOption.first`, a constant of the enumeration that is no case.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "main",
+      "output": {
+        "function": "main",
+        "result": "ok",
+        "value": 6
+      }
+    },
+    {
+      "command": "options",
+      "output": {
+        "function": "options",
+        "result": "ok",
+        "value": [
+          "never",
+          "monthly",
+          "weekly",
+          "daily"
+        ]
+      }
+    },
+    {
+      "command": "keyOf",
+      "output": {
+        "function": "keyOf",
+        "result": "ok",
+        "value": "monthly"
+      }
+    },
+    {
+      "command": "AuditOption.never",
+      "output": {
+        "function": "AuditOption.never",
+        "result": "ok",
+        "value": "never"
+      }
+    },
+    {
+      "command": "steps",
+      "output": {
+        "function": "steps",
+        "result": "ok",
+        "value": [
+          2,
+          10,
+          -1
+        ]
+      }
+    },
+    {
+      "command": "firstPoints",
+      "output": {
+        "function": "firstPoints",
+        "result": "ok",
+        "value": 0
+      }
+    },
+    {
+      "command": "names",
+      "output": {
+        "function": "names",
+        "result": "ok",
+        "value": "near far back"
+      }
+    }
+  ]
+}

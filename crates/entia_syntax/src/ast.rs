@@ -264,6 +264,43 @@ pub struct Decl {
     pub type_parameters: Vec<TypeParameter>,
     /// Some member had a syntax error and was dropped.
     pub has_broken_members: bool,
+    /// The cases of an enumeration (SPEC.md §7.53): the declaration is
+    /// then the refinement it means, with the rule `isCase`; `None` for
+    /// any other declaration.
+    pub enumeration: Option<Enumeration>,
+}
+
+/// What an `enumeration` declares besides its refinement (SPEC.md §7.53).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Enumeration {
+    /// The word `enumeration`.
+    pub word: Span,
+    /// The cases, in the order written.
+    pub cases: Vec<EnumerationCase>,
+}
+
+/// `never := "never"` (SPEC.md §7.53.1).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EnumerationCase {
+    pub name: Name,
+    pub value: ValueExpr,
+}
+
+/// The name of the one rule of an enumeration (SPEC.md §7.53.2).
+pub const IS_CASE: &str = "isCase";
+
+/// Whether a case's value is a literal an enumeration takes (SPEC.md
+/// §7.53.1): a text, a number, or `-` before a number.
+pub fn enumeration_literal(value: &ValueExpr) -> bool {
+    match &value.ungrouped().kind {
+        ValueExprKind::String(_) | ValueExprKind::Integer(_) => true,
+        ValueExprKind::Unary {
+            op: UnaryOp::Neg,
+            of,
+            ..
+        } => matches!(of.kind, ValueExprKind::Integer(_)),
+        _ => false,
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -782,6 +819,15 @@ pub fn action_concept(kind: ActionKind) -> &'static str {
 }
 
 /// The word of a concept in a file name (SPEC.md §1.3).
+/// The word that starts a declaration: `enumeration` for an enumeration
+/// (SPEC.md §7.53.1), else the word of its kind.
+pub fn decl_concept_word(decl: &Decl) -> &'static str {
+    match decl.enumeration {
+        Some(_) => "enumeration",
+        None => concept_word(decl.kind),
+    }
+}
+
 pub fn concept_word(kind: DeclKind) -> &'static str {
     match kind {
         DeclKind::Value => "value",
@@ -849,7 +895,7 @@ pub fn operator_file_name(symbol: &str, params: &[Param]) -> String {
 pub fn required_file_name(file: &SourceFile) -> Option<String> {
     if let Some(decl) = &file.decl {
         let name = decl.name.as_ref()?;
-        return Some(format!("{}.{}", name.text, concept_word(decl.kind)));
+        return Some(format!("{}.{}", name.text, decl_concept_word(decl)));
     }
     if let Some(action) = &file.action {
         return Some(format!(
@@ -1153,7 +1199,12 @@ pub enum Statement {
 /// One `is Case { body }` of a `when` (SPEC.md §7.29.5).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WhenArm {
+    /// The case of a choice; for `is AuditOption.never` the type before
+    /// the dot.
     pub case: TypeRef,
+    /// `never` of `is AuditOption.never`: a case of an enumeration (SPEC.md
+    /// §7.53.5).
+    pub member: Option<Name>,
     pub body: Vec<Statement>,
 }
 
@@ -1271,6 +1322,9 @@ pub struct ConstantDecl {
     /// The type written after the name; `None` when the value says it.
     pub ty: Option<TypeRef>,
     pub value: ValueExpr,
+    /// A case of an enumeration (SPEC.md §7.53.3), declared in the
+    /// enumeration's file.
+    pub case: bool,
 }
 
 impl ConstantDecl {
@@ -1364,6 +1418,10 @@ pub struct SourceFile {
     pub constant: Option<ConstantDecl>,
     /// The file holds a constant that did not parse.
     pub broken_constant: bool,
+    /// The cases of an enumeration (SPEC.md §7.53.3), each as a file of
+    /// its own that holds the case's constant; the file itself holds the
+    /// enumeration's refinement in `decl`.
+    pub cases: Vec<SourceFile>,
     /// The names its `import` lines import, one entry per name, in source
     /// order (SPEC.md §1.5).
     pub imports: Vec<ImportEntry>,
@@ -1505,36 +1563,24 @@ pub fn lower_named(root: &SyntaxNode, text: &str, stem: &str, shared: &[String])
             SyntaxKind::OperationDecl => file.operation = lower.operation(&node),
             // A constant is checked and run as a function without
             // parameters named `Int.zero` (SPEC.md §7.42.6).
+            // An enumeration is its refinement, and a constant per case
+            // (SPEC.md §7.53.2).
+            SyntaxKind::EnumerationDecl if file.decl.is_none() => {
+                let (decl, constants) = lower.enumeration(&node);
+                file.decl = Some(decl);
+                file.cases = constants
+                    .into_iter()
+                    .map(|c| SourceFile {
+                        function: Some(constant_function(&c)),
+                        constant: Some(c),
+                        ..SourceFile::default()
+                    })
+                    .collect();
+            }
             SyntaxKind::ConstantDecl => {
                 file.constant = lower.constant(&node);
                 file.broken_constant = file.constant.is_none();
-                file.function = file.constant.as_ref().map(|c| Function {
-                    name: Name {
-                        text: c.full_name(),
-                        span: Span {
-                            start: c.owner.span.start,
-                            end: c.name.span.end,
-                        },
-                    },
-                    operator: None,
-                    intrinsic: None,
-                    type_parameters: Vec::new(),
-                    params: Vec::new(),
-                    // Without a type written, a stand-in named after the
-                    // constant; the checker reads the value's type.
-                    result: c.ty.clone().unwrap_or_else(|| TypeRef {
-                        name: Name {
-                            text: String::new(),
-                            span: c.name.span,
-                        },
-                        args: None,
-                    }),
-                    result_inferred: c.ty.is_none(),
-                    requires: Vec::new(),
-                    ensures: Vec::new(),
-                    body: vec![Statement::Return(c.value.clone())],
-                    has_broken_members: false,
-                });
+                file.function = file.constant.as_ref().map(constant_function);
             }
             SyntaxKind::ImportDecl => file.imports.extend(lower.imports(&node)),
             SyntaxKind::UnsupportedDecl => {
@@ -1546,6 +1592,38 @@ pub fn lower_named(root: &SyntaxNode, text: &str, stem: &str, shared: &[String])
         }
     }
     file
+}
+
+/// A constant is checked and run as a function without parameters named
+/// `Int.zero` (SPEC.md §7.42.6).
+fn constant_function(c: &ConstantDecl) -> Function {
+    Function {
+        name: Name {
+            text: c.full_name(),
+            span: Span {
+                start: c.owner.span.start,
+                end: c.name.span.end,
+            },
+        },
+        operator: None,
+        intrinsic: None,
+        type_parameters: Vec::new(),
+        params: Vec::new(),
+        // Without a type written, a stand-in named after the
+        // constant; the checker reads the value's type.
+        result: c.ty.clone().unwrap_or_else(|| TypeRef {
+            name: Name {
+                text: String::new(),
+                span: c.name.span,
+            },
+            args: None,
+        }),
+        result_inferred: c.ty.is_none(),
+        requires: Vec::new(),
+        ensures: Vec::new(),
+        body: vec![Statement::Return(c.value.clone())],
+        has_broken_members: false,
+    }
 }
 
 /// The text of a string literal token (SPEC.md §2.5), escapes resolved.
@@ -1795,6 +1873,7 @@ impl Lower<'_> {
             constants: Vec::new(),
             type_parameters: Vec::new(),
             has_broken_members: false,
+            enumeration: None,
         };
         match self.type_parameters(node) {
             Some(type_parameters) => decl.type_parameters = type_parameters,
@@ -1884,6 +1963,144 @@ impl Lower<'_> {
             }
         }
         decl
+    }
+
+    /// `enumeration Name refines Base { cases }` (SPEC.md §7.53.2): the
+    /// refinement it means, whose rule `isCase` says the value is one of
+    /// the cases' literals, and one constant per case.
+    fn enumeration(&self, node: &SyntaxNode) -> (Decl, Vec<ConstantDecl>) {
+        let word = tokens(node)
+            .find(|t| t.kind() == SyntaxKind::LowerName && t.text() == "enumeration")
+            .map(|t| self.index.span(t.text_range()))
+            .unwrap_or_else(|| self.index.span(node.text_range()));
+        let mut decl = Decl {
+            enumeration: Some(Enumeration {
+                word,
+                cases: Vec::new(),
+            }),
+            ..self.decl_without_members(node)
+        };
+        let filled = self.decl(node, DeclKind::Value);
+        decl.has_broken_members |= filled.has_broken_members;
+        decl.refines = filled.refines;
+        decl.sides = filled.sides;
+        decl.sides_refine = filled.sides_refine;
+        decl.body = None;
+        for case in node
+            .children()
+            .filter(|n| n.kind() == SyntaxKind::EnumerationCase)
+        {
+            let name = self.name(&case, SyntaxKind::LowerName);
+            let value = case.children().next().and_then(|n| self.value_expr(&n));
+            match (name, value, &mut decl.enumeration) {
+                (Some(name), Some(value), Some(enumeration)) => {
+                    enumeration.cases.push(EnumerationCase { name, value })
+                }
+                _ => decl.has_broken_members = true,
+            }
+        }
+        if node.children().any(|n| n.kind() == SyntaxKind::Error) {
+            decl.has_broken_members = true;
+        }
+        let cases = decl
+            .enumeration
+            .as_ref()
+            .map(|e| e.cases.clone())
+            .unwrap_or_default();
+        // `value = "never" or value = "daily"`, of the cases whose value
+        // is a literal; the checker reports the others.
+        let mut rule: Option<ValueExpr> = None;
+        for case in cases.iter().filter(|c| enumeration_literal(&c.value)) {
+            let span = case.value.span;
+            let equal = ValueExpr {
+                kind: ValueExprKind::Binary {
+                    op: BinaryOp::Equal,
+                    op_span: span,
+                    left: Box::new(ValueExpr {
+                        kind: ValueExprKind::Name("value".to_string()),
+                        span,
+                    }),
+                    right: Box::new(case.value.clone()),
+                },
+                span,
+            };
+            rule = Some(match rule {
+                None => equal,
+                Some(before) => ValueExpr {
+                    span: before.span,
+                    kind: ValueExprKind::Binary {
+                        op: BinaryOp::Or,
+                        op_span: span,
+                        left: Box::new(before),
+                        right: Box::new(equal),
+                    },
+                },
+            });
+        }
+        let Some(name) = decl.name.clone() else {
+            return (decl, Vec::new());
+        };
+        // Without its base (`E0100`) it means nothing more.
+        if decl.refines.is_none() {
+            decl.has_broken_members = true;
+            return (decl, Vec::new());
+        }
+        if let Some(expr) = rule {
+            decl.value_invariants.push(ValueInvariant {
+                name: Name {
+                    text: IS_CASE.to_string(),
+                    span: name.span,
+                },
+                expr,
+            });
+        }
+        let constants = cases
+            .into_iter()
+            .map(|case| ConstantDecl {
+                owner: Name {
+                    text: name.text.clone(),
+                    span: case.name.span,
+                },
+                ty: Some(TypeRef {
+                    name: Name {
+                        text: name.text.clone(),
+                        span: case.name.span,
+                    },
+                    args: None,
+                }),
+                name: case.name,
+                value: case.value,
+                case: true,
+            })
+            .collect();
+        (decl, constants)
+    }
+
+    /// A declaration of a value with its name and nothing else.
+    fn decl_without_members(&self, node: &SyntaxNode) -> Decl {
+        Decl {
+            kind: DeclKind::Value,
+            intrinsic: None,
+            name: self.name(node, SyntaxKind::UpperName),
+            fields: Vec::new(),
+            dimensions: Vec::new(),
+            invariants: Vec::new(),
+            value_invariants: Vec::new(),
+            data_invariants: Vec::new(),
+            refines: None,
+            cases: Vec::new(),
+            sides: Vec::new(),
+            sides_refine: false,
+            expanded: false,
+            instance_of: None,
+            instance_args: Vec::new(),
+            body: None,
+            signatures: Vec::new(),
+            constants: Vec::new(),
+            type_parameters: Vec::new(),
+            has_broken_members: false,
+            enumeration: None,
+        }
     }
 
     fn command(&self, node: &SyntaxNode) -> Option<Command> {
@@ -2138,6 +2355,7 @@ impl Lower<'_> {
             name: self.token_name(name),
             ty,
             value,
+            case: false,
         })
     }
 
@@ -2198,6 +2416,7 @@ impl Lower<'_> {
             constants: Vec::new(),
             type_parameters: Vec::new(),
             has_broken_members: false,
+            enumeration: None,
         }
     }
 
@@ -2411,9 +2630,41 @@ impl Lower<'_> {
                         .children()
                         .filter(|n| n.kind() == SyntaxKind::WhenArm)
                         .map(|arm| {
+                            if let Some(constant) = arm
+                                .children()
+                                .find(|n| n.kind() == SyntaxKind::ConstantExpr)
+                            {
+                                let owner = tokens(&constant)
+                                    .find(|t| t.kind() == SyntaxKind::UpperName)?;
+                                let member = tokens(&constant)
+                                    .find(|t| t.kind() == SyntaxKind::LowerName)?;
+                                return Some(WhenArm {
+                                    case: TypeRef {
+                                        name: self.token_name(&owner),
+                                        args: None,
+                                    },
+                                    member: Some(self.token_name(&member)),
+                                    body: self.statements(&arm)?,
+                                });
+                            }
+                            if let Some(word) = arm
+                                .children_with_tokens()
+                                .filter_map(|e| e.into_token())
+                                .find(|t| t.kind() == SyntaxKind::LowerName)
+                            {
+                                return Some(WhenArm {
+                                    case: TypeRef {
+                                        name: self.token_name(&word),
+                                        args: None,
+                                    },
+                                    member: None,
+                                    body: self.statements(&arm)?,
+                                });
+                            }
                             let case = arm.children().find(|n| n.kind() == SyntaxKind::Type)?;
                             Some(WhenArm {
                                 case: self.type_ref(&case)?,
+                                member: None,
                                 body: self.statements(&arm)?,
                             })
                         })

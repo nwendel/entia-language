@@ -392,6 +392,17 @@ impl<'a> Checker<'a> {
             .map(|(key, _)| *key)
             .collect();
         names.sort_unstable();
+        // The cases of an enumeration, in the order written, and only
+        // they (SPEC.md §7.53.4).
+        let ordered: Vec<String>;
+        if let Some(cases) = self.enumeration_cases(&owner) {
+            ordered = cases
+                .iter()
+                .map(|c| format!("{owner}.{}", c.name.text))
+                .filter(|full| names.contains(&full.as_str()))
+                .collect();
+            names = ordered.iter().map(String::as_str).collect();
+        }
         let items = names
             .into_iter()
             .map(|full| {

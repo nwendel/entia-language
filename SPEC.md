@@ -70,7 +70,7 @@ parameters, in order: `name.concept.Type1.Type2.entia`. `name` is the
 declared name (for an action or a constant its dotted name `Aggregate.name`, §7.12.9, §7.42.1;
 for an operator the word of §7.20.2), `concept` is the word that starts the
 declaration (`value`, `shape`, `aggregate`, `entity`, `action`, `command`,
-`function`, `operator`, `state`, `deployable`, `constant`; `type` for an `intrinsic type`, §7.21.1), and a
+`function`, `operator`, `state`, `deployable`, `constant`, `enumeration`; `type` for an `intrinsic type`, §7.21.1), and a
 type is written by its name alone (`List` for `List<Money>`):
 
 ```
@@ -82,6 +82,7 @@ OrderLine.entity.entia             entity OrderLine { ... }
 OrderLifecycle.state.entia         state OrderLifecycle { ... }
 Order.confirm.action.entia         action Order.confirm() { ... }
 Int.zero.constant.entia            constant Int.zero := 0
+AuditOption.enumeration.entia      enumeration AuditOption refines String { ... }
 shipOrder.command.entia            command shipOrder() { ... }
 total.function.entia               function total(): Int { ... }
 describe.function.Money.entia      function describe(of: Money): String { ... }
@@ -140,7 +141,7 @@ import inventory {
 ```
 
 An entry is written as the declaration starts: its concept (`value`,
-`shape`, `entity`, `aggregate`, `type` for an `intrinsic type`,
+`shape`, `entity`, `aggregate`, `enumeration`, `type` for an `intrinsic type`,
 `function`, `operator`) and its name (an operator in quotes), and for a
 function or an operator the types of its parameters in parentheses, each
 by its name alone (`List` for `List<Money>`, a stand-in by its name:
@@ -149,7 +150,8 @@ declaration, the one whose file is `name.concept.Type1.Type2.entia`
 (§1.3.1): `operator "+"(Int, Int)` is `plus.operator.Int.Int.entia`. The
 types of an entry pick the declaration; they are not imports themselves.
 An aggregate's actions come with it (`Order.confirm(...)` in a command
-needs `aggregate Order`). A command is not imported. The folders of a path
+needs `aggregate Order`), and an enumeration's cases with it
+(`AuditOption.never` needs `enumeration AuditOption`, §7.53.6). A command is not imported. The folders of a path
 are `lowerName`s: a folder with any other name, and the root folder
 itself, cannot be imported from.
 
@@ -272,7 +274,9 @@ refines B` and `value H is A or B`) and as the concept of an import entry
 a `let`, a `var`, a lambda's name. In the rules of a refinement `value` is
 the refined value itself (§7.23.2), so a field `value` of its base is read
 `value.value` there. `repeat` is not reserved either (M1): it is a word
-only at the start of a statement, before `{` (§7.51).
+only at the start of a statement, before `{` (§7.51). `enumeration` is not
+reserved either (N8): it is a word only at the start of a file and as the
+concept of an import entry (§7.53.1).
 
 2.5 **Literals** (lexed in v0, used in later milestones):
 - Integer: `0` or `[1-9][0-9]*`, with optional `_` digit separators between
@@ -322,7 +326,8 @@ import_entry  = ( "value" | "shape" | "state" | "entity" | "aggregate" | "type" 
               | "function" lowerName "(" [ UpperName { "," UpperName } ] ")"
               | "operator" String "(" [ UpperName { "," UpperName } ] ")"   (* X14, §1.5.1 *)
               | "effect" UpperName                              (* U1, §7.26.2 *)
-              | "constant" UpperName "." lowerName ;            (* N1, §7.42.4 *)
+              | "constant" UpperName "." lowerName              (* N1, §7.42.4 *)
+              | "enumeration" UpperName ;                       (* N8, §7.53.6 *)
 declaration   = value_decl | entity_decl | aggregate_decl | action_decl
               | command_decl                                    (* W1, §7.16 *)
               | function_decl                                   (* X1, §7.17 *)
@@ -330,8 +335,11 @@ declaration   = value_decl | entity_decl | aggregate_decl | action_decl
               | operator_decl                                   (* X6, §7.20 *)
               | state_decl                                      (* A2, §7.1 *)
               | deployable_decl                                 (* B1, §13 *)
-              | constant_decl ;                                 (* N1, §7.42 *)
+              | constant_decl                                   (* N1, §7.42 *)
+              | enumeration_decl ;                              (* N8, §7.53 *)
 constant_decl = "constant" UpperName "." lowerName [ ":" type ] ":=" expression ;  (* §7.42.1 *)
+enumeration_decl = "enumeration" UpperName "refines" type
+                "{" { lowerName ":=" literal NL } "}" ;          (* §7.53.1 *)
 deployable_decl = "deployable" lowerName "{" { lowerName ":=" lowerName NL } "}" ;  (* §13.1 *)
 (* X7, §7.21: in the standard library a value_decl, an operator_decl or a
    function_decl may begin with "intrinsic"; an intrinsic operator_decl
@@ -4031,6 +4039,9 @@ declaration. `proofs/Entia/Core/Expr.lean` gives them their meaning
 arm is the value (`caseOf_case`). The model checker and the external
 executor read them as the rest of the run form.
 
+A list of named values of one base, each case a constant with its value
+(`AuditOption.never := "never"`), is an enumeration (§7.53), not a choice.
+
 7.29.9 **Not yet.** A test of one case as an expression (`if hint is Correct
 { }`); inline choices without a name (`Int or NotANumber` as a type, which
 would make two such types with the same cases the same type); `value
@@ -5492,7 +5503,8 @@ whole program and every library it has, the standard library included
 (`constantsOf()` for `Int` has `Int.zero`), whichever folder declares them
 and with no import entry for them (§7.42.4): a constant is in the list by
 being declared. They are in the order of their names (`Language.english`
-before `Language.swedish`). A type with no constants gives the empty list
+before `Language.swedish`); the cases of an enumeration come in the order
+they are written, and only they (§7.53.4). A type with no constants gives the empty list
 (`List<String>`: `[]`).
 
 - **The type comes from the place** the list goes, as the type of
@@ -7281,6 +7293,180 @@ actions, §7.16); `requires` on a command; a Lean proof of the `ensures`
 promises (they are proved by the checker's prover, §7.19.3, as a
 function's).
 
+7.53 **Enumerations (decided 2026-12-20, N8).** Niklas, 2026-12-20, in the
+thread "Design several declarations in one file": the questionnaire keeps
+its keys (the ten AUDIT questions, the answer options) as one constant per
+file, and a list of keys a program knows in full is "a refinement with a
+closed amount of constants". He picked the word `enumeration` ("enumeration
+it is"; not `enum`, which "doesn't sound like an Entia concept", and not
+`choice`, which stays the docs' word for `is A or B`, §7.29), its own
+concept in its own file, and that an enumeration always refines a base
+("yes it has to refine something"): a choice whose cases carry nothing
+(`value TooLow`) stays as it is. The rest of this section is Claude's
+mechanics, told to Niklas on 2026-12-20 without objection.
+
+```entia
+/// AuditOption.enumeration.entia
+enumeration AuditOption refines DefinitionKey {
+    never := "never"
+    monthly := "monthly"
+    weekly := "weekly"
+    daily := "daily"
+}
+
+/// somewhere else
+let answer := AuditOption.weekly
+let key: DefinitionKey := answer
+
+when answer {
+    is AuditOption.never {
+        return 0
+    }
+    is AuditOption.monthly {
+        return 1
+    }
+    is AuditOption.weekly {
+        return 2
+    }
+    is AuditOption.daily {
+        return 4
+    }
+}
+```
+
+7.53.1 **Declaring.** `enumeration Name refines Base { case := literal
+... }`, one per file, in `Name.enumeration.entia` (§1.3.1; another name
+is `E0213`). `enumeration` is a word with this meaning only at the start
+of a file and as the concept of an import entry (§7.53.6); elsewhere it is
+a name. The header is that of a refinement (§7.23.1): `refines` and one
+base, which must be written (`enumeration Hint { ... }` is `E0100`,
+expecting `refines`); `refines A and B` is `E0100` too. The base is
+`Int`, `String`, or a refinement whose base is one of them, at any
+depth (`DefinitionKey refines String`). A base that is a `List`, an
+`Option`, a shape, an entity or an aggregate is `E0260
+invalid-refinement`, as for a refinement; any other value (`Bool`,
+`Decimal`, `Date`, `Instant`, a value with fields, a choice, a combination)
+is reserved (`E0900`, construct `enumeration of T`, at the base). An
+unknown base is `E0201`.
+
+The body holds the **cases**, one per line, in the order they are written:
+`name := literal`, a `lowerName` and a literal of the base's built-in type
+(a text for `String`, a number for `Int`, `-` before a number included).
+Any other member (a field, `invariants`) is `E0100`. It is `E0297
+invalid-enumeration`:
+
+- an enumeration without cases (at its name);
+- two cases with the same value (at the second value, naming the first
+  case).
+
+A case named twice is `E0200`, at the second. A literal of another type
+than the base's (`question1 := 1` with a `String` base) is `E0226`, at the
+literal. A value that is not a literal (another constant, an operator, a
+call) is reserved (`E0900`, construct `enumeration case that is not a
+literal`, at the value). The base's own rules must hold of every case:
+each case is a constant of the enumeration (§7.53.3), worked out and
+checked as any constant (§7.42.6.2), so `empty := ""` of a base that
+must not be empty is `E0310` at the case.
+
+7.53.2 **An enumeration is a refinement.** `enumeration AuditOption refines
+DefinitionKey { never := "never" daily := "daily" }` means exactly the
+refinement
+
+```entia
+value AuditOption refines DefinitionKey {
+    invariants {
+        isCase: value = "never" or value = "daily"
+    }
+}
+```
+
+with one constant per case (§7.53.3). Its one rule is named **`isCase`**,
+the name messages use. So everything of §7.23 holds of it, and nothing in
+the proofs, Core, the run form or Lean is new:
+
+- a value of the enumeration fits wherever its base fits, also inside a
+  `List` or an `Option` (`key := AuditOption.never` in a field `key:
+  DefinitionKey`);
+- a value of the base where the enumeration is expected is an obligation of
+  `isCase` (§7.23.3): proved when the program is built, `E0310` when it can
+  be false (`the invariant isCase of AuditOption does not hold here when
+  key = ""`), `E0311` when neither;
+- two enumerations of one base, and an enumeration and another refinement
+  of its base, are siblings (§7.23.3) and do not mix;
+- in the proofs, a value of the enumeration is one of its cases (§7.23.5);
+- when the program runs it is its base (§7.23.6): `entia run` writes
+  `AuditOption.never` as `"never"`;
+- text from outside is checked against it as against any refinement: a
+  command's parameter (§7.26.6) whose argument is no case fails with
+  `BrokenInvariant`, `"invariant": "isCase"`.
+
+An enumeration declares no rules of its own beyond `isCase` (not yet,
+§7.53.8).
+
+7.53.3 **Cases are constants.** Each case is a constant that belongs to the
+enumeration and is of it (§7.42): `AuditOption.never` is written and used
+as any constant (§7.42.3), its value is its literal, and the proofs know
+it exactly (§7.42.6). A constant file `AuditOption.never.constant.entia`
+beside the case is `E0200`. Other constants may belong to an enumeration
+(`constant AuditOption.first := AuditOption.never`, `constant
+AuditOption.count := 4`); they are not cases.
+
+7.53.4 **Every case: `constantsOf()`.** Where its place asks for a
+`List` of an enumeration (§7.42.9), `constantsOf()` gives the enumeration's
+cases, all of them and only them, **in the order they are written** (not by
+name, so `question2` comes before `question10`); a constant of the
+enumeration that is not a case is not in it.
+
+7.53.5 **`when` on an enumeration.** `when` (§7.29.5) branches on a value of
+an enumeration as on a choice. Each `is` names a case the way it is
+written everywhere else, `is AuditOption.never` (decided by Niklas,
+2026-12-21, over the short `is never`); every case must be named
+(`E0284 missing-case` at `when`, listing the missing cases in the order
+written), each once (`E0283 not-a-case` for a case named again, for a case
+of another type and for an `is` without the enumeration's name, whose
+message names the cases); there is no `else`. What §7.29.5 says of the
+subject (a parameter, a `let` or a loop's name; a `var` or an expression
+reserved), of the order of the blocks, and of a `when` that returns holds
+here too. Inside a block the name keeps the enumeration's type. A `when`
+on a choice with `is AuditOption.never`, or on an enumeration with `is
+TooLow`, is `E0283`; one on any other refinement or type is `E0282
+when-needs-a-choice`, whose message says it takes a choice or an
+enumeration.
+
+The checker writes the `when` as `if`s that compare the value with the
+cases' values in the order the blocks are written, the last block as the
+`else`: `if answer = "never" { ... } else if answer = "monthly" { ... }
+else { ... }`. The last block runs when the value is none of the other
+cases, which for a valid value (its rule `isCase`, §7.53.2) is exactly when
+it is the last case; the proofs know that rule (§7.23.5), so they read the
+same. Nothing new reaches the run form, Core or Lean. **[Lean: the `if`
+chain is Core; `Entia.Core.Enumeration.when_picks_case` proves that, for
+distinct case values and a value among them, the chain runs the block of
+the case equal to it.]**
+
+7.53.6 **Imports.** An enumeration of another folder or of a library is
+imported as `enumeration AuditOption` (§1.5.1); the entry brings the type
+and all its cases, which have no entries of their own (`constant
+AuditOption.never` is `E0264 unknown-import`, naming `enumeration
+AuditOption`). A file of the same folder needs nothing.
+
+```entia
+import questionnaire.audit {
+    enumeration AuditOption
+}
+```
+
+7.53.7 **Formatting.** `entia format` writes the header on one line and
+one case per line, `name := literal`, in the order written; it does not
+sort them.
+
+7.53.8 **Not yet.** A case whose value is not a literal; a base whose
+values are not `Int` or `String`; rules of an enumeration's own beyond
+`isCase`, and fields; a test of one case as an expression (`if answer is
+AuditOption.never`; `answer = AuditOption.never` works today). An
+enumeration without a base is not planned (Niklas, 2026-12-20): a choice
+of values without fields is written as in §7.29.
+
 ## 8. Formatting
 
 8.1 `entia format [<path>...]` rewrites each `.entia` file (directories are
@@ -7680,9 +7866,9 @@ usage or I/O errors.
 | E0279 | duplicate-effect | 7.26.3 | U1 |
 | E0280 | unused-effect | 7.26.3 | U1 |
 | E0281 | invalid-choice | 7.29.2 | C1 |
-| E0282 | when-needs-a-choice | 7.29.5 | C1 |
-| E0283 | not-a-case | 7.29.5 | C1 |
-| E0284 | missing-case | 7.29.5 | C1 |
+| E0282 | when-needs-a-choice | 7.29.5, 7.53.5 | C1 |
+| E0283 | not-a-case | 7.29.5, 7.53.5 | C1 |
+| E0284 | missing-case | 7.29.5, 7.53.5 | C1 |
 | E0285 | parameter-names-a-field | 7.12.1 | A1 |
 | E0286 | not-stored | 7.28.2 | retired 2026-12-11 (I8) |
 | E0287 | invalid-combination | 7.31 | X18 |
@@ -7695,6 +7881,7 @@ usage or I/O errors.
 | E0294 | transition-not-allowed | 7.1.1 | A2 |
 | E0295 | unknown-constant | 7.42.3, 7.42.5 | N1 |
 | E0296 | constant-fails | 7.42.6 | N1 |
+| E0297 | invalid-enumeration | 7.53.1 | N8 |
 | E0300 | invariant-violated | 7.8 | E2 |
 | E0310 | rule-broken | 7.19.3 | X3 |
 | E0311 | cannot-prove | 7.19.3 | X3 |

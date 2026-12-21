@@ -1,0 +1,23 @@
+{
+  "milestone": "N8",
+  "spec": [
+    "7.53.2",
+    "7.23.3"
+  ],
+  "description": "A value of the base where nothing shows it is a case, and a literal that is no case, break the rule `isCase` of the enumeration (`E0310`).",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "fromBase.function.DefinitionKey.entia",
+      "line": 2,
+      "column": 12
+    },
+    {
+      "code": "E0310",
+      "file": "literalBad.function.entia",
+      "line": 2,
+      "column": 12
+    }
+  ]
+}

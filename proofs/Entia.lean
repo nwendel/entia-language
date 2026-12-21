@@ -25,6 +25,7 @@ import Entia.Text.Int
 import Entia.Core.Effects
 import Entia.Core.Types
 import Entia.Core.Combination
+import Entia.Core.Enumeration
 import Entia.Core.Identity
 import Entia.Core.ActionData
 import Entia.Core.Quantifiers

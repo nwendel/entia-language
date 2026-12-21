@@ -1,0 +1,10 @@
+import standard {
+    value String
+    operator ">"(Int, Int)
+    operator "="(Item, Item)
+    operator "or"(Bool, Bool)
+}
+
+import standard.text {
+    function length(String)
+}

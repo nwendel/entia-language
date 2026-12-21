@@ -1,0 +1,6 @@
+enumeration AuditOption refines DefinitionKey {
+    never := "never"
+    monthly := "monthly"
+    weekly := "weekly"
+    daily := "daily"
+}

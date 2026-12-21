@@ -1,0 +1,13 @@
+function last(x: Opt): Int {
+    when x {
+        is Opt.a {
+            return 1
+        }
+        is Opt.b {
+            return 2
+        }
+        is Opt.c {
+            return needsC(x)
+        }
+    }
+}

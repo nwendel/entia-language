@@ -1,0 +1,7 @@
+function single(x: Only): Int {
+    when x {
+        is Only.one {
+            return 7
+        }
+    }
+}

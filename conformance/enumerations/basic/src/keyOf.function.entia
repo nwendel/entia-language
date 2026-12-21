@@ -1,0 +1,5 @@
+function keyOf(): DefinitionKey {
+    let answer := AuditOption.monthly
+    let key: DefinitionKey := answer
+    return key
+}

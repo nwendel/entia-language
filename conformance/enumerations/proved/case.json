@@ -1,0 +1,11 @@
+{
+  "milestone": "N8",
+  "spec": [
+    "7.53.2",
+    "7.23.3"
+  ],
+  "description": "A value of the base becomes the enumeration where the proofs show it is one of the cases: a literal that is a case, and a key tested against every case's value. Lean re-checks the proofs.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "certify": true
+}

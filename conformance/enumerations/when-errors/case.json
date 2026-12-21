@@ -1,0 +1,47 @@
+{
+  "milestone": "N8",
+  "spec": [
+    "7.53.5",
+    "7.29.5"
+  ],
+  "description": "`when` on an enumeration names each case once, as `is AuditOption.never` (`E0283` for `is never`, a case named again, or a case of another enumeration), and every case (`E0284`); a choice's `when` does not take an enumeration's case (`E0283`), and `when` on another refinement is `E0282`.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0283",
+      "file": "missing.function.AuditOption.entia",
+      "line": 7,
+      "column": 12
+    },
+    {
+      "code": "E0283",
+      "file": "missing.function.AuditOption.entia",
+      "line": 10,
+      "column": 12
+    },
+    {
+      "code": "E0283",
+      "file": "missing.function.AuditOption.entia",
+      "line": 13,
+      "column": 12
+    },
+    {
+      "code": "E0283",
+      "file": "onChoice.function.Level.entia",
+      "line": 6,
+      "column": 12
+    },
+    {
+      "code": "E0282",
+      "file": "onRefinement.function.DefinitionKey.entia",
+      "line": 2,
+      "column": 10
+    },
+    {
+      "code": "E0284",
+      "file": "partial.function.AuditOption.entia",
+      "line": 2,
+      "column": 5
+    }
+  ]
+}

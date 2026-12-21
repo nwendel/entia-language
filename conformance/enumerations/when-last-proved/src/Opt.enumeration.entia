@@ -1,0 +1,5 @@
+enumeration Opt refines String {
+    a := "a"
+    b := "b"
+    c := "c"
+}

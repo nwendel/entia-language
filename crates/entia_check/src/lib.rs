@@ -7,6 +7,7 @@ mod actions;
 mod combination;
 mod commands;
 pub mod core;
+mod enumeration;
 mod expansion;
 mod functions;
 mod generics;
@@ -20,7 +21,7 @@ pub mod steps;
 
 use entia_diagnostics::{Code, Diagnostic, Fix, Span};
 use entia_syntax::ast::{
-    Decl, DeclKind, Dimension, Expr, Field, Name, SourceFile, TypeRef, concept_word, tests_states,
+    Decl, DeclKind, Dimension, Expr, Field, Name, SourceFile, TypeRef, tests_states,
 };
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -29,6 +30,20 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 pub struct File<'a> {
     pub path: &'a str,
     pub syntax: &'a SourceFile,
+}
+
+/// The files of a program as the checker reads them: each file, and after
+/// an enumeration's file one file per case, with the same path, that holds
+/// the case's constant (SPEC.md §7.53.3).
+pub fn program_files<'a>(
+    lowered: impl IntoIterator<Item = (&'a str, &'a SourceFile)>,
+) -> Vec<File<'a>> {
+    let mut out = Vec::new();
+    for (path, syntax) in lowered {
+        out.push(File { path, syntax });
+        out.extend(syntax.cases.iter().map(|syntax| File { path, syntax }));
+    }
+    out
 }
 
 struct Declared<'a> {
@@ -811,13 +826,18 @@ impl<'a> Checker<'a> {
                 }
             }
             let stem = file_stem(file.path);
-            let required = format!("{}.{}", name.text, concept_word(decl.kind));
+            let required = format!(
+                "{}.{}",
+                name.text,
+                entia_syntax::ast::decl_concept_word(decl)
+            );
             if required != stem && decl.instance_of.is_none() {
                 let mut diagnostic =
                     file_name_mismatch(file.path, name.span, &name.text, stem, &required);
                 // `Money.value.entia` holding `value Mony`: the fix renames
                 // the declaration after its file.
-                if let Some(named) = stem.strip_suffix(&format!(".{}", concept_word(decl.kind)))
+                if let Some(named) =
+                    stem.strip_suffix(&format!(".{}", entia_syntax::ast::decl_concept_word(decl)))
                     && !named.contains('.')
                 {
                     diagnostic = diagnostic.with_fix(Some(Fix::replace(name.span, named)));
@@ -1199,6 +1219,9 @@ impl<'a> Checker<'a> {
         }
         if let Some(base) = &decl.refines {
             self.refinement(path, decl, base);
+        }
+        if decl.enumeration.is_some() {
+            self.enumeration(path, decl);
         }
         if decl.kind == DeclKind::Value && !decl.cases.is_empty() {
             self.choice(path, decl);
@@ -2170,9 +2193,8 @@ mod tests {
                 (path.to_string(), syntax)
             })
             .collect();
-        let files: Vec<File<'_>> = lowered
-            .iter()
-            .map(|(path, syntax)| File { path, syntax })
+        let files: Vec<File<'_>> = program_files(lowered.iter().map(|(p, s)| (p.as_str(), s)))
+            .into_iter()
             .collect();
         let mut out: Vec<_> = check(&files)
             .into_iter()
