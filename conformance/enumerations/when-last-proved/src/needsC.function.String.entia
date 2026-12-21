@@ -1,0 +1,7 @@
+function needsC(x: String): Int {
+    requires {
+        isC: x = "c"
+    }
+
+    return 3
+}

@@ -938,7 +938,16 @@ fn unknown_entry(
             target.name,
             of.entry()
         ),
-        None => format!("`{}` declares no `{}`", target.origin, target.entry()),
+        None => match same_name.as_slice() {
+            // `value AuditOption` of an enumeration (SPEC.md §7.53.6).
+            [one] if one.concept == "enumeration" => format!(
+                "`{}` is an enumeration of `{}`: import `{}`",
+                target.name,
+                target.origin,
+                one.entry()
+            ),
+            _ => format!("`{}` declares no `{}`", target.origin, target.entry()),
+        },
     };
     Diagnostic::new(Code::UnknownImport, path, entry.span, message)
         .with_expected(expected)

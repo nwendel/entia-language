@@ -5721,7 +5721,9 @@ impl<'a> Checker<'a> {
                 otherwise: chain,
             }];
         }
-        // One case: its block runs, whatever the comparison says.
+        // One case: its block runs. The run form has no plain block, so
+        // it is an `if` whose both sides are that block: either way the
+        // block runs, and the `when` returns when the block does.
         if only {
             return Some(Stmt::If {
                 cond: Expr::Bool(true),
