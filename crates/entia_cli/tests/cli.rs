@@ -930,11 +930,21 @@ fn ctrl_c_stops_the_proofs() {
     let mut child = Command::new(env!("CARGO_BIN_EXE_entia"))
         .arg("check")
         .current_dir(&dir)
+        .env("ENTIA_PROGRESS", "always")
         .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
+        .stderr(std::process::Stdio::piped())
         .spawn()
         .expect("runs");
-    std::thread::sleep(std::time::Duration::from_millis(500));
+    // Ctrl+C only once the solver works: before, it always stopped the tool.
+    let mut err = child.stderr.take().expect("piped");
+    let mut seen = Vec::new();
+    let mut byte = [0u8; 1];
+    while !String::from_utf8_lossy(&seen).contains("Proving") {
+        use std::io::Read;
+        assert_eq!(err.read(&mut byte).expect("reads"), 1, "no proofs began");
+        seen.push(byte[0]);
+    }
+    std::thread::sleep(std::time::Duration::from_millis(200));
     let sent = Command::new("kill")
         .args(["-INT", &child.id().to_string()])
         .status()

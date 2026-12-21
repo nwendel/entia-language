@@ -8325,10 +8325,11 @@ with or without it. The line is shown only when stderr is a terminal;
 does. Ctrl+C stops the tool at once at any point, proofs included: the
 solver does not catch it.
 
-The proofs of the declarations run on every processor, each with a
-solver of its own and its budget (§7.19.4), so what is proved, the
-diagnostics and their order do not depend on the machine or on how many
-run at once. `entia build` and `entia run` compile the program as the
+The proofs of the declarations run on up to eight processors at once,
+each with a solver of its own and its budget of steps (§7.19.4), so what
+is proved, the diagnostics and their order are the same as one at a time;
+only the backstop on time (far above what a proof within its budget
+takes) could be reached sooner on a busy machine. `entia build` and `entia run` compile the program as the
 check left it (its constants worked out once, §7.42.6.2), not again.
 
 12.2 **A command run.** A run starts with no aggregates. The members of

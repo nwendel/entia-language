@@ -637,7 +637,7 @@ fn console(
     let instance = linker.instantiate(&mut store, &module)?;
     let run = instance.get_typed_func::<(), i32>(&mut store, command)?;
     // The command talks to the console from here on.
-    progress::clear();
+    progress::stop();
     let length = match run.call(&mut store, ()) {
         Ok(length) => length,
         // A store that cannot be read fails the command and changes
@@ -836,6 +836,8 @@ fn external_execute(
 ) -> Result<String, String> {
     use std::io::Write;
     use std::process::{Command, Stdio};
+    // The child has the terminal from here on.
+    progress::stop();
     let mut child = Command::new(&executor[0])
         .args(&executor[1..])
         .arg("run")
@@ -880,6 +882,8 @@ fn external_console(
 ) -> Result<bool, String> {
     use std::io::Write;
     use std::process::{Command, Stdio};
+    // The child has the terminal from here on.
+    progress::stop();
     let mut child = Command::new(&executor[0])
         .args(&executor[1..])
         .arg("run")
@@ -1449,6 +1453,8 @@ fn external_model_check(
 ) -> Result<Vec<entia_check::model::AggregateResult>, String> {
     use std::io::Write;
     use std::process::{Command, Stdio};
+    // The child has the terminal from here on.
+    progress::stop();
     let mut child = Command::new(&command[0])
         .args(&command[1..])
         .stdin(Stdio::piped())

@@ -123,3 +123,10 @@ pub fn clear() {
         line.written = None;
     }
 }
+
+/// Takes the line away for good: the console belongs to a command or to
+/// another program from here on, and nothing draws over it again.
+pub fn stop() {
+    clear();
+    *LINE.lock().unwrap_or_else(|e| e.into_inner()) = None;
+}

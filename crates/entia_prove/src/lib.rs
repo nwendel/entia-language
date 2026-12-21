@@ -6244,6 +6244,9 @@ pub struct Progress {
     pub total: usize,
 }
 
+/// How many proofs run at once, at most.
+const MOST_PROVERS: usize = 8;
+
 /// The proofs of one declaration (a function, an invariant, a step...).
 type Job<'p> = Box<dyn Fn(&mut Vec<Diagnostic>) + Send + Sync + 'p>;
 
@@ -6267,14 +6270,32 @@ pub fn prove_part_with(
     type Outcome = (Vec<Diagnostic>, Vec<certify::Proved>);
     let results: std::sync::Mutex<Vec<Option<Outcome>>> =
         std::sync::Mutex::new((0..total).map(|_| None).collect());
+    // At most `MOST_PROVERS`: each has a solver of its own, and memory
+    // grows with each.
     let workers = std::thread::available_parallelism()
         .map(|n| n.get())
         .unwrap_or(1)
+        .min(MOST_PROVERS)
         .min(total.max(1));
+    // Set when a proof panicked: the others stop taking new ones.
+    let stopped = std::sync::atomic::AtomicBool::new(false);
     let work = || {
         loop {
+            if stopped.load(std::sync::atomic::Ordering::Relaxed) {
+                break;
+            }
             let k = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             let Some(job) = jobs.get(k) else { break };
+            // Stops the others when this proof panics.
+            struct Guard<'a>(&'a std::sync::atomic::AtomicBool);
+            impl Drop for Guard<'_> {
+                fn drop(&mut self) {
+                    if std::thread::panicking() {
+                        self.0.store(true, std::sync::atomic::Ordering::Relaxed);
+                    }
+                }
+            }
+            let _guard = Guard(&stopped);
             let run = || {
                 let mut out = Vec::new();
                 job(&mut out);
