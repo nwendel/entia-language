@@ -1,8 +1,8 @@
 function hintFor(guess: Guess, secret: Guess): Hint {
     if guess < secret {
-        return TooLow
+        return Hint.tooLow
     } else if guess > secret {
-        return TooHigh
+        return Hint.tooHigh
     }
-    return Correct
+    return Hint.correct
 }

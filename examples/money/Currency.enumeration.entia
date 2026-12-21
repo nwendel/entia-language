@@ -1,0 +1,4 @@
+enumeration Currency refines String {
+    sek := "SEK"
+    eur := "EUR"
+}

@@ -1,5 +1,6 @@
 import standard {
     value Int
+    value String
     function remainder(Int, Int)
     operator "*"(Int, Int)
     operator "+"(Int, Int)

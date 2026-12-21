@@ -1,6 +1,6 @@
 # Guess the number
 
-A command with effects (SPEC.md §7.26, §7.27, §7.29, §7.30): `play` says in its `uses` block
+A command with effects (SPEC.md §7.26, §7.27, §7.30, §7.53): `play` says in its `uses` block
 that it uses the `Console`, writes to the terminal with `Console.write` and
 reads what a person types with `Console.ask`. Functions stay pure:
 `secretFrom` computes the secret from the seed with `remainder`, and the
@@ -17,10 +17,11 @@ a number from 1 to 100.
   prover would refuse it.
 - After `if number < 1 or number > 100 { ... } else {`, `number` is from 1
   to 100, so passing it to `hintFor`, which takes a `Guess`, is proved.
-- `hintFor` gives a `Hint`, a choice (SPEC.md §7.29): `value Hint is TooLow
-  or TooHigh or Correct`, each case a value without fields in its own file.
-  `play` branches on it with `when hint { is TooLow { ... } ... }`, which
-  must name every case; the `is Correct` block ends the game with `return`.
+- `hintFor` gives a `Hint`, an enumeration (SPEC.md §7.53): `enumeration
+  Hint refines String { tooLow := "too low" ... }`, three cases in one
+  file, written `Hint.tooLow`. `play` branches on it with `when hint { is
+  Hint.tooLow { ... } ... }`, which must name every case; the `is
+  Hint.correct` block ends the game with `return`.
 - The game tells how many guesses it took with a name inside the text
   (SPEC.md §7.30): `"Correct! It took {attempt} guesses."`, where `attempt`
   is the name of the `for each`.

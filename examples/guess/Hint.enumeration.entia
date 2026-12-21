@@ -1,0 +1,5 @@
+enumeration Hint refines String {
+    tooLow := "too low"
+    tooHigh := "too high"
+    correct := "correct"
+}
