@@ -1,0 +1,7 @@
+function p2(a: Question, b: Question): Bool {
+    ensures {
+        holds: result
+    }
+
+    return a.score = b.score
+}

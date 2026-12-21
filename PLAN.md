@@ -1323,6 +1323,25 @@ uniqueness, then shared state together with effect implementations.
         invariant now. Cases updated in place; new `functions/item-loops`,
         `functions/item-loops-errors`, `commands/item-loops-run`,
         `commands/item-loop-matches-function-proved` (Lean re-checked).
+  - [x] L9 Kept functions are compared (SPEC §7.50.8; Niklas
+        2026-12-21: "the same written function", never "the same
+        results"): values that keep functions are compared with `=` and
+        `<>` and stand for `Item: Value` (`contains`); two kept fields are
+        compared, also with a function's name as a side (`rule.score =
+        double`); a lambda as a side, or a parameter that takes a
+        function, is `E0226`. A lambda written once is one function, and
+        equal only with equal captures (`above(3) <> above(5)`). Nothing
+        new in the run form, the code generator or Lean: `=` of choices.
+        Prover: choice values with a tag of no case (open-world kept
+        functions) are equal when every part is, and unknown kept calls
+        read only the named case's parts, so equal kept functions give
+        equal results. `=` on lists the proof does not know item by
+        item now reads the same each time (a function of counts and which
+        lists, also for a list inside an item "for every position"), so
+        `where` with such a test keeps `allKept`. No intrinsic. Cases
+        `functions/kept-compared`, `-proved` (Lean re-checked),
+        `-unproved`, `functions/compared-lists-proved`; `kept-errors`
+        updated.
   - [ ] Later for lambdas (§7.39.8): a generic function, one with
         `requires` or one of `standard` given by its name; lambdas with
         statements; functions kept in a `let` or a list.

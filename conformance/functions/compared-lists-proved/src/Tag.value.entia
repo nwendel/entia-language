@@ -1,0 +1,4 @@
+value Tag {
+    box: Box
+    name: String
+}

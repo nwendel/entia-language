@@ -1,0 +1,7 @@
+function scoreOf(texts: Texts, definition: Definition): Zero {
+    requires {
+        itsOwn: texts.definition = definition
+    }
+
+    return definition.score(definition.questions) - texts.definition.score(texts.definition.questions)
+}

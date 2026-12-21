@@ -1,0 +1,11 @@
+function uses(question: Question): Int {
+    let first := sameScore(question, question)
+    let second := sameField(question, question with {
+        key := "other"
+    })
+    let third := sameScore(above(3), above(3))
+    let fifth := sameField(Question.first, Question.second with {
+        askedWhen := Question.first.askedWhen
+    })
+    return first + second + third + fifth
+}

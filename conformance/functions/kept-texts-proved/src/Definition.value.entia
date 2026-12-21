@@ -1,0 +1,5 @@
+value Definition {
+    name: String
+    questions: List<Int>
+    score: function(List<Int>): Int
+}

@@ -1,0 +1,4 @@
+value Texts {
+    definition: Definition
+    title: String
+}

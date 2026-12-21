@@ -3,13 +3,13 @@
   "spec": [
     "7.19.3"
   ],
-  "description": "Nothing is known about a list that is a field, so an invariant that compares one is not proved for a copy; that is a rejection, not a run-time check.",
+  "description": "Little is known about lists the proof does not know item by item: that two of them are equal item by item (`allPaired`) does not tell that they are equal as lists, so the invariant comparing one with `[1]` is not proved for the copy, though it holds. That is a rejection, not a run-time check.",
   "verdict": "rejected",
   "diagnostics": [
     {
       "code": "E0311",
-      "file": "same.function.Bag.entia",
-      "line": 2,
+      "file": "same.function.Bag.Bag.entia",
+      "line": 6,
       "column": 12
     }
   ]

@@ -1,0 +1,8 @@
+function uses(question: Question, other: Question): Int {
+    let first := sameScore(question, other)
+    let second := sameScore(above(3), above(4))
+    let third := sameScore(Question.second, Question.second with {
+        score := lambda n => n + n
+    })
+    return first + second + third
+}

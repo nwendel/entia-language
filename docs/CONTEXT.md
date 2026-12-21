@@ -4465,3 +4465,20 @@ budget); wasmtime compiles in parallel. Questionnaire app, release, 4
 cores: start 5.8 s -> 4.0 s; most of what is left is one 2.5 s proof in
 `answer` (a full-budget attempt that fails before a focused one works),
 a possible prover follow-up.
+
+## Kept functions are compared (L9, 2026-12-21, SPEC §7.50.8)
+
+DECIDED by Niklas 2026-12-21 (questionnaire: texts should name their
+definition, `texts.definition = definition`, not its name as a string):
+`=` on kept functions means "the same written function", never "the same
+results for every input" (uncheckable). `sumOfValues = total` is false
+even with identical bodies; a lambda written twice is two functions.
+Claude's mechanics: a lambda written once is one function, equal only when
+what it read (its captures) was equal, so `above(3) <> above(5)`; values
+keeping functions compare like any values and stand for `Item: Value`;
+`rule.score = double` compares with a named function; a lambda or a
+function-taking parameter as a side is `E0226`. Run form unchanged (`=` of
+choices), Lean unchanged, no intrinsic. Prover: equal unknown kept
+functions give equal results; an unknown one equal to a written one is not
+read through it (`E0311`; would tie engine proofs to definitions).
+

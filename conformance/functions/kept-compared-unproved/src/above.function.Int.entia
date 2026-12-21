@@ -1,0 +1,7 @@
+function above(limit: Int): Question {
+    return Question {
+        key := "above"
+        askedWhen := lambda answers => answers |> any(lambda answer => answer > limit)
+        score := lambda answer => answer + limit
+    }
+}

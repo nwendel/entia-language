@@ -1,0 +1,5 @@
+constant Question.second := Question {
+    key := "2"
+    askedWhen := lambda answers => answers |> any(lambda answer => answer > 5)
+    score := double
+}

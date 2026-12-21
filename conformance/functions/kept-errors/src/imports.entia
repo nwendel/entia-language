@@ -8,5 +8,4 @@ import standard {
 
 import standard.collections {
     type List
-    function contains(List, Item)
 }

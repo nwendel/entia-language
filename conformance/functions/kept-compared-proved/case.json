@@ -1,0 +1,10 @@
+{
+  "milestone": "L9",
+  "spec": [
+    "7.50.8"
+  ],
+  "description": "The proofs read `=` on values and fields that keep functions: a value equals itself (also unknown ones), a copy that changes another field keeps the same functions, one lambda made with equal values is equal, and equal unknown kept functions give the same result on the same arguments.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "certify": true
+}

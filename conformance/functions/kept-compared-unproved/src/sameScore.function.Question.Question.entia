@@ -1,0 +1,7 @@
+function sameScore(a: Question, b: Question): Zero {
+    requires {
+        same: a = b
+    }
+
+    return a.score(3) - b.score(3)
+}

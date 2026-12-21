@@ -1,0 +1,15 @@
+function sameFields(): List<Bool> {
+    let copy := Question.first with {
+        key := "copy"
+        score := Question.second.score
+    }
+    return [
+        copy.score = Question.second.score,
+        copy.askedWhen = Question.first.askedWhen,
+        copy.score = double,
+        double = copy.score,
+        copy.score = twice,
+        Question.first.score = double,
+        Question.first.score <> Question.second.score
+    ]
+}

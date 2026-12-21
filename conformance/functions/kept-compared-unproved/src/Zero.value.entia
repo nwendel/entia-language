@@ -1,0 +1,5 @@
+value Zero refines Int {
+    invariants {
+        zero: value = 0
+    }
+}

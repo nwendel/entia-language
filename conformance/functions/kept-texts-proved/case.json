@@ -1,0 +1,10 @@
+{
+  "milestone": "L9",
+  "spec": [
+    "7.50.8"
+  ],
+  "description": "The questionnaire's shape: texts hold the definition they belong to, which keeps a function and a list; `catalog |> where(lambda texts => texts.definition = definition)` keeps `where`'s promises and the function's own (`allOfIt`), and a requires `texts.definition = definition` makes the two definitions' kept functions give the same score on their lists.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "certify": true
+}

@@ -1,0 +1,3 @@
+function inList(policy: Rule, pick: function(Int): Int): Bool {
+    return policy.limit = pick
+}

@@ -1,0 +1,18 @@
+function textsOf(question: Question): Int {
+    let catalog := [
+        Texts {
+            question := Question.first
+            title := "First"
+        },
+        Texts {
+            question := Question.second
+            title := "Second"
+        },
+        Texts {
+            question := above(3)
+            title := "Above three"
+        }
+    ]
+    let found := catalog |> where(lambda texts => texts.question = question)
+    return count(found)
+}

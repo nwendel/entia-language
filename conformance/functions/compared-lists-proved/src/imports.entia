@@ -1,0 +1,11 @@
+import standard {
+    value Int
+    value String
+    operator "="(Item, Item)
+    operator "implies"(Bool, Bool)
+}
+
+import standard.collections {
+    type List
+    function where(List, function)
+}

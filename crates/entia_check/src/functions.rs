@@ -1307,29 +1307,18 @@ impl<'a> Checker<'a> {
                 None if self.is_shape(name) => {
                     Some("a shape is not compared, compare its fields".to_string())
                 }
-                None => self.keeps_function(ty),
+                // A value that keeps a function is compared too: two
+                // kept functions are equal when they are the same written
+                // function (SPEC.md §7.50.8).
+                None => None,
             },
-            Ty::Choice(_) | Ty::Refined { .. } => self.keeps_function(ty),
             Ty::List(inner) | Ty::Option(inner) => self.not_compared(inner),
-            // A function is not compared (SPEC.md §7.50.4).
-            Ty::Function { .. } => Some("a function is not compared".to_string()),
             // Compare their ids or fields (SPEC.md §7.28.2).
             Ty::Aggregate(_) | Ty::Unidentified(_) => {
                 Some("an aggregate is not compared, compare its fields".to_string())
             }
             _ => None,
         }
-    }
-
-    /// Why a value that keeps a function is not compared (SPEC.md §7.50.4).
-    fn keeps_function(&self, ty: &Ty) -> Option<String> {
-        self.holds_function(ty).then(|| {
-            format!(
-                "`{}` keeps a function in a field, and a function is not compared; compare its \
-                 other fields",
-                ty_text(ty)
-            )
-        })
     }
 
     /// An argument for a parameter whose type is the shape `shape`: a
@@ -2419,19 +2408,7 @@ impl<'a> Checker<'a> {
                 names(ty, &mut out);
                 out
             };
-            // A value that keeps a function is not compared, so it does not
-            // stand for a value (SPEC.md §7.50.4).
-            let kept = (*value)
-                .then(|| self.keeps_function(ty))
-                .flatten()
-                .map(|why| {
-                    format!(
-                        "`{type_parameter}` of `{}` stands for a value; {why}",
-                        name.text
-                    )
-                });
-            let problem = kept.or_else(|| {
-                any(ty).into_iter().find_map(|n| match self.limits.get(&n) {
+            let problem = any(ty).into_iter().find_map(|n| match self.limits.get(&n) {
                 Some(false) if *value => Some(format!(
                     "`{n}` stands for any type, and `{type_parameter}` of `{}` stands for a value; \
                      give `{n}` the limit `Value`",
@@ -2442,7 +2419,6 @@ impl<'a> Checker<'a> {
                     "`{n}` is a shape; a type parameter does not stand for a shape"
                 )),
                 None => None,
-            })
             });
             if let Some(problem) = problem {
                 self.report(
@@ -8052,6 +8028,11 @@ impl<'a> Checker<'a> {
                 op_span,
             } => {
                 let (left_expr, right_expr) = (left, right);
+                if let Some(typed) =
+                    self.compared_functions(cx, scope, *op, left_expr, right_expr, *op_span, quiet)
+                {
+                    return typed;
+                }
                 let (left, right) = self.operands(cx, scope, left, right, quiet);
                 // Shapes are not compared: compare their fields (SPEC.md §7.18.4).
                 if let Some(ty) = left.ty.as_ref().or(right.ty.as_ref())
