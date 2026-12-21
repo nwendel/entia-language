@@ -3,6 +3,6 @@ value Bag {
     size: Int
 
     invariants {
-        empty: items = [] implies size = 0
+        one: items = [1] implies size = 1
     }
 }

@@ -7146,6 +7146,18 @@ function textsOf(catalog: List<QuestionnaireTexts>, definition: QuestionnaireDef
   value is always equal to itself. An unknown kept function found equal
   to a written one (`question.score = double`) is not read through that
   function: a rule that needs what it gives is `E0311`.
+- **Values with lists, in proofs.** This holds for every `=` on values
+  with lists, kept functions or not: where the items of a list are not
+  all known to the proof (a parameter's list, a list inside an item of a
+  list, also in a reading "for every position"), the proof reads `=` on
+  it the same way each time: a list is equal to itself, equal lists
+  have as many items, two lists of no items are equal, and otherwise two
+  such lists are equal or not as a function of their counts and of which
+  lists they are (a run found then is not shown as `E0310`, since it may
+  not be one). So a test read twice (`where` keeps the items its test
+  gives true for, and its promise `allKept` reads that test again) is
+  one answer, and `catalog |> where(lambda texts => texts.definition =
+  definition)` keeps its promises.
 
 7.51 **`repeat`: asking until an answer is valid (decided 2026-12-20, M1).**
 A command often has to ask again until what a person types is valid. Decided

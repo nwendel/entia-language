@@ -1,0 +1,3 @@
+function find(tags: List<Tag>, box: Box): List<Tag> {
+    return tags |> where(lambda tag => tag.box = box)
+}

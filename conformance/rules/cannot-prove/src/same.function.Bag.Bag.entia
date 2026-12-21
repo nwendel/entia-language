@@ -1,0 +1,9 @@
+function same(b: Bag, c: Bag): Bag {
+    requires {
+        sameItems: b.items = c.items
+    }
+
+    return c with {
+        size := b.size
+    }
+}

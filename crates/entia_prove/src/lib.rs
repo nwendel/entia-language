@@ -175,6 +175,9 @@ struct Unit<'p> {
     /// Whether a function kept in a field that is not known was called: a
     /// model is then no example, since no function written may give it.
     kept_called: bool,
+    /// Whether two lists whose items are not all known were compared:
+    /// a run the solver finds may then not be one (`equal`).
+    lists_compared: bool,
     /// What stands for a list given to an unknown kept function, by its
     /// number among `lists`: the same list, the same term.
     kept_lists: Vec<(usize, String)>,
@@ -725,6 +728,7 @@ impl<'p> Unit<'p> {
             kept_funs: Vec::new(),
             inner_lists: HashMap::new(),
             kept_called: false,
+            lists_compared: false,
             kept_lists: Vec::new(),
             calls: Vec::new(),
             bound_lists: Vec::new(),
@@ -1390,7 +1394,33 @@ impl<'p> Unit<'p> {
                 }
                 format!("(and (= {a} {b}) {same})")
             }
-            (Sym::List(_) | Sym::Items(..), Sym::List(_) | Sym::Items(..)) => self.unknown("Bool"),
+            // The same list is equal to itself; other lists whose items
+            // are not all known are equal or not by a function of what
+            // tells them apart (`flatten`), so the same comparison read
+            // twice (a test, then a promise about it) agrees with itself.
+            (Sym::Items(_, Some(x)), Sym::Items(_, Some(y))) if x == y => "true".to_string(),
+            (Sym::List(_) | Sym::Items(..), Sym::List(_) | Sym::Items(..)) => {
+                let (mut x, mut y) = (Vec::new(), Vec::new());
+                if !self.flatten(a, &mut x) || !self.flatten(b, &mut y) {
+                    return self.unknown("Bool");
+                }
+                // What it says of lists of some items is not their items:
+                // a run it allows may not be one (no `E0310`).
+                self.lists_compared = true;
+                let counts = format!("(= {} {})", x[0].1, y[0].1);
+                let empty = format!("(= {} 0)", x[0].1);
+                x.extend(y);
+                let sorts: Vec<&str> = x.iter().map(|(s, _)| *s).collect();
+                let function = quoted(&format!("same lists of {}", sorts.join(" ")));
+                if !self.kept_funs.iter().any(|(f, _, _)| *f == function) {
+                    self.kept_funs.push((function.clone(), sorts, "Bool"));
+                }
+                let terms: Vec<&str> = x.iter().map(|(_, t)| t.as_str()).collect();
+                format!(
+                    "(and {counts} (or {empty} ({function} {})))",
+                    terms.join(" ")
+                )
+            }
             (a, b) => unreachable!("compared {a:?} with {b:?}"),
         }
     }
@@ -2086,7 +2116,23 @@ impl<'p> Unit<'p> {
             }
             Sym::Items(count, Some(list)) => {
                 if self.bound_lists.first().is_some_and(|first| list >= first) {
-                    return false;
+                    // A list inside an item of a list is the one at those
+                    // positions, also in a reading "for every position":
+                    // a function of them tells it apart.
+                    let ListDef::Named(name, outer) = &self.lists[*list] else {
+                        return false;
+                    };
+                    if outer.is_empty() {
+                        return false;
+                    }
+                    let function = quoted(&format!("the list {name}"));
+                    if !self.funs.iter().any(|(f, _, _)| *f == function) {
+                        self.funs.push((function.clone(), outer.len(), "Int"));
+                    }
+                    let term = format!("({function} {})", outer.join(" "));
+                    out.push(("Int", count.clone()));
+                    out.push(("Int", term));
+                    return true;
                 }
                 let term = match self.kept_lists.iter().find(|(l, _)| l == list) {
                     Some((_, term)) => term.clone(),
@@ -5696,7 +5742,9 @@ fn prove_subject(program: &Program, subject: &Subject<'_>, out: &mut Vec<Diagnos
                     out.push(fragile_warning(subject.path, span, used, rule));
                 }
             }
-            Answer::Broken(model) if !obligation.approximate && !unit.kept_called => {
+            Answer::Broken(model)
+                if !obligation.approximate && !unit.kept_called && !unit.lists_compared =>
+            {
                 let values = unit.example(&model);
                 let example = values
                     .iter()
@@ -5908,7 +5956,7 @@ fn prove_step(program: &Program, owner: &Owner<'_>, step: &ProofStep, out: &mut 
                     out.push(fragile_warning(&step.path, step.site, used, rule));
                 }
             }
-            Answer::Broken(model) if !approximate && !unit.kept_called => {
+            Answer::Broken(model) if !approximate && !unit.kept_called && !unit.lists_compared => {
                 let (values, example) = described(step, unit.example(&model));
                 let ahead = match example.is_empty() {
                     true => String::new(),
@@ -6263,15 +6311,19 @@ fn prove_entity_use(program: &Program, at: &EntityUse, out: &mut Vec<Diagnostic>
                     out.push(fragile_warning(&at.path, at.site, used, found));
                 }
             }
-            Answer::Broken(_) if !obligation.approximate && !unit.kept_called => out.push(
-                Diagnostic::new(
-                    Code::RuleBroken,
-                    &at.path,
-                    at.site,
-                    format!("{what} does not hold for the arguments given"),
+            Answer::Broken(_)
+                if !obligation.approximate && !unit.kept_called && !unit.lists_compared =>
+            {
+                out.push(
+                    Diagnostic::new(
+                        Code::RuleBroken,
+                        &at.path,
+                        at.site,
+                        format!("{what} does not hold for the arguments given"),
+                    )
+                    .with_rule(found, Vec::new()),
                 )
-                .with_rule(found, Vec::new()),
-            ),
+            }
             Answer::Broken(_) | Answer::Unknown => out.push(
                 Diagnostic::new(
                     Code::CannotProve,

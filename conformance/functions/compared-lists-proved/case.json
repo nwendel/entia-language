@@ -1,0 +1,10 @@
+{
+  "milestone": "L9",
+  "spec": [
+    "7.50.8"
+  ],
+  "description": "`=` on values with lists whose items the proof does not know (a parameter's list, a list inside an item of a list) reads the same each time, also in a reading \"for every position\": `where` with such a test keeps its promises `notLonger` and `allKept`; a list equals itself, so a copy keeps a rule that compares its list; equal lists have as many items, and lists of no items are equal.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "certify": true
+}

@@ -1335,8 +1335,13 @@ uniqueness, then shared state together with effect implementations.
         Prover: choice values with a tag of no case (open-world kept
         functions) are equal when every part is, and unknown kept calls
         read only the named case's parts, so equal kept functions give
-        equal results. No intrinsic. Cases `functions/kept-compared`,
-        `-proved` (Lean re-checked), `-unproved`; `kept-errors` updated.
+        equal results. `=` on lists the proof does not know item by
+        item now reads the same each time (a function of counts and which
+        lists, also for a list inside an item "for every position"), so
+        `where` with such a test keeps `allKept`. No intrinsic. Cases
+        `functions/kept-compared`, `-proved` (Lean re-checked),
+        `-unproved`, `functions/compared-lists-proved`; `kept-errors`
+        updated.
   - [ ] Later for lambdas (§7.39.8): a generic function, one with
         `requires` or one of `standard` given by its name; lambdas with
         statements; functions kept in a `let` or a list.

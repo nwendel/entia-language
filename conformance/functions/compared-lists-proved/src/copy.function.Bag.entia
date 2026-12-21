@@ -1,4 +1,4 @@
-function same(b: Bag): Bag {
+function copy(b: Bag): Bag {
     return b with {
         size := b.size
     }

@@ -1,0 +1,8 @@
+value Bag {
+    items: List<Int>
+    size: Int
+
+    invariants {
+        empty: items = [] implies size = 0
+    }
+}
