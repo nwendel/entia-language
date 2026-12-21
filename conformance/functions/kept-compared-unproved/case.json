@@ -3,12 +3,13 @@
   "spec": [
     "7.50.8"
   ],
-  "description": "Nothing makes two unknown kept functions equal; one lambda made with other values, and a lambda with the same body written again, are not equal; and an unknown kept function equal to a written one is not read through it (E0311).",
+  "description": "Nothing makes two unknown kept functions equal; one lambda made with other values, and a lambda with the same body written again, are not equal; and an unknown kept function equal to a written one is not read through it; and two unknown kept functions are never shown as a run (E0310): one the solver picks may be a function the program does not have (E0311).",
   "verdict": "rejected",
   "diagnostics": [
-    { "code": "E0311", "file": "known.function.Question.entia", "line": 6, "column": 12 },
-    { "code": "E0311", "file": "uses.function.Question.Question.entia", "line": 2, "column": 18 },
-    { "code": "E0311", "file": "uses.function.Question.Question.entia", "line": 3, "column": 19 },
-    { "code": "E0311", "file": "uses.function.Question.Question.entia", "line": 4, "column": 18 }
+    {"code": "E0311", "file": "known.function.Question.entia", "line": 6, "column": 12},
+    {"code": "E0311", "file": "p2.function.Question.Question.entia", "line": 3, "column": 9},
+    {"code": "E0311", "file": "uses.function.Question.Question.entia", "line": 2, "column": 18},
+    {"code": "E0311", "file": "uses.function.Question.Question.entia", "line": 3, "column": 19},
+    {"code": "E0311", "file": "uses.function.Question.Question.entia", "line": 4, "column": 18}
   ]
 }

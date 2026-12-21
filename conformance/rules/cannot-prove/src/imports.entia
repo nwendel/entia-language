@@ -6,4 +6,5 @@ import standard {
 
 import standard.collections {
     type List
+    function allPaired(List, List, function)
 }

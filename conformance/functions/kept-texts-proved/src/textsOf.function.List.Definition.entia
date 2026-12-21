@@ -1,0 +1,8 @@
+function textsOf(catalog: List<Texts>, definition: Definition): List<Texts> {
+    ensures {
+        notMore: count(result) <= count(catalog)
+        allOfIt: result |> all(lambda texts => texts.definition = definition)
+    }
+
+    return catalog |> where(lambda texts => texts.definition = definition)
+}

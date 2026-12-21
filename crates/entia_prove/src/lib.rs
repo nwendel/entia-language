@@ -18,7 +18,7 @@ use entia_check::run::{
 };
 use entia_check::standard::StoreOp;
 use entia_diagnostics::{Code, Diagnostic, ExampleValue, Rule, Span};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::Write as _;
 use std::rc::Rc;
 
@@ -175,9 +175,13 @@ struct Unit<'p> {
     /// Whether a function kept in a field that is not known was called: a
     /// model is then no example, since no function written may give it.
     kept_called: bool,
-    /// Whether two lists whose items are not all known were compared:
-    /// a run the solver finds may then not be one (`equal`).
+    /// Whether two lists whose items are not all known, or two functions
+    /// kept in fields that are not known, were compared: a run the solver
+    /// finds may then not be one (`equal`), as a kept function it shows
+    /// may be one the program does not have.
     lists_compared: bool,
+    /// The tags of the functions kept in fields that are not known.
+    kept_tag_terms: HashSet<String>,
     /// What stands for a list given to an unknown kept function, by its
     /// number among `lists`: the same list, the same term.
     kept_lists: Vec<(usize, String)>,
@@ -729,6 +733,7 @@ impl<'p> Unit<'p> {
             inner_lists: HashMap::new(),
             kept_called: false,
             lists_compared: false,
+            kept_tag_terms: HashSet::new(),
             kept_lists: Vec::new(),
             calls: Vec::new(),
             bound_lists: Vec::new(),
@@ -1100,6 +1105,9 @@ impl<'p> Unit<'p> {
                     false => tag.clone(),
                 };
                 let tag = self.constant(&tag, "Int", show.then_some(shown.as_str()));
+                if kept {
+                    self.kept_tag_terms.insert(tag.clone());
+                }
                 if kept && show {
                     let names = cases
                         .iter()
@@ -1378,6 +1386,9 @@ impl<'p> Unit<'p> {
             (Sym::List(a), Sym::List(b)) if a.len() == b.len() => self.all_equal(a, b),
             (Sym::List(_), Sym::List(_)) => "false".to_string(),
             (Sym::Choice { tag: a, cases: x }, Sym::Choice { tag: b, cases: y }) => {
+                if self.kept_tag_terms.contains(a) || self.kept_tag_terms.contains(b) {
+                    self.lists_compared = true;
+                }
                 let parts: Vec<String> = x.iter().zip(y).map(|(x, y)| self.equal(x, y)).collect();
                 // A tag of no case is a function kept in a field that the
                 // program does not have yet (SPEC.md §7.50.6): such values
@@ -1398,7 +1409,7 @@ impl<'p> Unit<'p> {
             // are not all known are equal or not by a function of what
             // tells them apart (`flatten`), so the same comparison read
             // twice (a test, then a promise about it) agrees with itself.
-            (Sym::Items(_, Some(x)), Sym::Items(_, Some(y))) if x == y => "true".to_string(),
+            (Sym::Items(a, Some(x)), Sym::Items(b, Some(y))) if x == y => format!("(= {a} {b})"),
             (Sym::List(_) | Sym::Items(..), Sym::List(_) | Sym::Items(..)) => {
                 let (mut x, mut y) = (Vec::new(), Vec::new());
                 if !self.flatten(a, &mut x) || !self.flatten(b, &mut y) {
@@ -1409,6 +1420,11 @@ impl<'p> Unit<'p> {
                 self.lists_compared = true;
                 let counts = format!("(= {} {})", x[0].1, y[0].1);
                 let empty = format!("(= {} 0)", x[0].1);
+                // Two lists that are each told by one term: equal when the
+                // terms are, as a kept function's calls read them.
+                if let (Sym::Items(..), Sym::Items(..)) = (a, b) {
+                    return format!("(and {counts} (= {} {}))", x[1].1, y[1].1);
+                }
                 x.extend(y);
                 let sorts: Vec<&str> = x.iter().map(|(s, _)| *s).collect();
                 let function = quoted(&format!("same lists of {}", sorts.join(" ")));
@@ -2131,7 +2147,7 @@ impl<'p> Unit<'p> {
                     }
                     let term = format!("({function} {})", outer.join(" "));
                     out.push(("Int", count.clone()));
-                    out.push(("Int", term));
+                    out.push(("Int", format!("(ite (= {count} 0) 0 {term})")));
                     return true;
                 }
                 let term = match self.kept_lists.iter().find(|(l, _)| l == list) {
@@ -2142,8 +2158,9 @@ impl<'p> Unit<'p> {
                         term
                     }
                 };
+                // Lists of no items are one list: one term.
                 out.push(("Int", count.clone()));
-                out.push(("Int", term));
+                out.push(("Int", format!("(ite (= {count} 0) 0 {term})")));
             }
             Sym::Items(_, None) | Sym::Aggregate(_) | Sym::Entity { .. } => return false,
         }

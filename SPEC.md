@@ -7123,7 +7123,11 @@ function textsOf(catalog: List<QuestionnaireTexts>, definition: QuestionnaireDef
   (§7.50.2) was equal then. `lambda answer => answer > limit` made by
   `above(3)` and by `above(5)` is one written lambda that keeps
   different limits, so they are not equal: they may give different
-  results. Made by `above(3)` twice, they are equal. A field given
+  results. Made by `above(3)` twice, they are equal. A lambda written
+  in a generic function (§7.22) is one function for each type its
+  type parameters stand for, as the run form has it (§7.39.5): with
+  `box<Item: Value>(x: Item)` keeping `lambda answer => answer`,
+  `box(1) = box(2)` is true and `box(1) = box("a")` is false. A field given
   another field (`askedWhen := other.askedWhen`) keeps the same
   function as that field.
 - Two fields that keep functions of the same type may also be
@@ -7151,10 +7155,16 @@ function textsOf(catalog: List<QuestionnaireTexts>, definition: QuestionnaireDef
   all known to the proof (a parameter's list, a list inside an item of a
   list, also in a reading "for every position"), the proof reads `=` on
   it the same way each time: a list is equal to itself, equal lists
-  have as many items, two lists of no items are equal, and otherwise two
-  such lists are equal or not as a function of their counts and of which
-  lists they are (a run found then is not shown as `E0310`, since it may
-  not be one). So a test read twice (`where` keeps the items its test
+  have as many items, two lists of no items are equal, two lists the
+  proof tells apart only by which lists they are are equal when they are
+  the same as a kept function's calls read them (§7.50.6: so equal
+  values give their kept functions the same arguments), and a list of
+  known items is equal to another or not as a function of their counts,
+  items and which list the other is. That two lists are equal item by
+  item (`allPaired`) is not read as their `=`. A run found through such a
+  comparison, or through `=` on unknown kept functions, is not shown as
+  `E0310`, since it may not be one (it may need a function the program
+  does not keep). So a test read twice (`where` keeps the items its test
   gives true for, and its promise `allKept` reads that test again) is
   one answer, and `catalog |> where(lambda texts => texts.definition =
   definition)` keeps its promises.

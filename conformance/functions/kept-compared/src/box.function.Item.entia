@@ -1,0 +1,7 @@
+function box<Item: Value>(x: Item): Question {
+    return Question {
+        key := "box"
+        askedWhen := lambda answers => true
+        score := lambda answer => answer
+    }
+}
