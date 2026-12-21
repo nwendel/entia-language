@@ -6697,7 +6697,12 @@ signs, and an `exists` over a few whole numbers written in the formula
 its cases. A last try starts the proof from only the assertions the
 solver needed (an unsat core of the formula, made small; the theorem
 still states them all, so this chooses where the proof starts and is not
-trusted), with Lean's matching of `forall`s a few steps deeper; a formula
+trusted), with Lean's matching of `forall`s a few steps deeper. Such a
+proof keeps the named `exists` those assertions read, with their bodies
+and cases, and none of the others: a body no kept assertion reads is
+only more for Lean to search (the questionnaire's `answer` command, whose
+`answersPickAnOption` Lean gave up on with the bodies of the texts'
+`exists` kept, and re-checks in seconds without them; 2026-12-21). A formula
 with a count read for every position of an outer reading (§7.46.6) is
 tried that way first. An item of a list inside an item of a list
 (§7.43.5, Y4) is a function of two positions or more; a named `exists`
