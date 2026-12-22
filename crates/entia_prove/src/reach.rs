@@ -324,10 +324,9 @@ impl<'p> Unit<'p> {
                 .map(|(start, tag)| format!("(= {tag} {})", start.state))
                 .collect();
             parts.extend(guards_extra);
-            for guard in &create.guards {
-                if let Some(rule) = &guard.data {
-                    parts.push(self.boolean(&env, rule, None));
-                }
+            // A constructor's rules are all on data (`Create::rules`).
+            for rule in &create.rules {
+                parts.push(self.boolean(&env, rule, None));
             }
             if !create.path.is_empty() {
                 parts.push(self.boolean(&env, &create.way(), None));

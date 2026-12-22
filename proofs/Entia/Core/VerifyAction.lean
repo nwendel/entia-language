@@ -1985,15 +1985,59 @@ theorem mapM_ok_mem {α β ε : Type} (f : α → Except ε β) :
           obtain ⟨y', hy', hfy⟩ := mapM_ok_mem f zs ys' hzs x hm
           exact ⟨y', by simp [hy'], hfy⟩
 
+theorem mapM_ok_get {α β ε : Type} (f : α → Except ε β) :
+    ∀ (xs : List α) (ys : List β), xs.mapM f = .ok ys →
+      ∀ (k : Nat) x, xs[k]? = some x → ∃ y, ys[k]? = some y ∧ f x = .ok y
+  | [], ys, _, k, x, hx => by simp at hx
+  | z :: zs, ys, h, k, x, hx => by
+    simp only [List.mapM_cons, bind, Except.bind] at h
+    cases hz : f z with
+    | error e => simp [hz] at h
+    | ok y =>
+      simp only [hz] at h
+      cases hzs : zs.mapM f with
+      | error e => simp [hzs] at h
+      | ok ys' =>
+        simp only [hzs, pure, Except.pure, Except.ok.injEq] at h
+        subst h
+        cases k with
+        | zero => simp at hx; subst hx; exact ⟨y, by simp, hz⟩
+        | succ k =>
+          simp at hx
+          obtain ⟨y', hy', hf⟩ := mapM_ok_get f zs ys' hzs k x hx
+          exact ⟨y', by simpa using hy', hf⟩
+
+/-- The parts on data of an action's rules, as the step reads them (the
+expression `rules[k]`, §7.7.1), are what `prepare` filled in, with the
+step's parameters after the ones the rules read. -/
+theorem rules_fill (call : Nat → List Value → Except Failure Value) (rules : List Expr)
+    (P more : List Value) (vals : List Value)
+    (hv : rules.mapM (ruleValue call P) = .ok vals) :
+    ∀ k x, rules[k]? = some x →
+      eval call (P ++ more) [] x = .ok (.bool (valueOf vals (.value k))) := by
+  intro k x hx
+  obtain ⟨y, hy, hf⟩ := mapM_ok_get _ rules vals hv k x hx
+  simp only [ruleValue, bind, Except.bind] at hf
+  split at hf
+  · cases hf
+  · rename_i v hev
+    cases v <;> simp [pure, Except.pure] at hf
+    rename_i b
+    subst hf
+    have := eval_mono call x P (P ++ more) [] [] (.bool b) (Holds.prefix P more) (Holds.refl []) hev
+    rw [this]
+    simp [valueOf, List.getD_eq_getElem?_getD, hy, Value.eq]
+
 /-- What a run of `execD` that gives an aggregate went through. -/
 theorem execD_ok (call : Nat → List Value → Except Failure Value) (r : RAggregate)
     (act : RAction) (d : DAction) (a a' : AggVal) (args : List Value)
     (hdel : act.delete = false) (h : execD call r act d a args = .ok (some a')) :
-    ∃ guards lets body,
-      (act.guards.zip d.rules).mapM (dataGuard call
+    ∃ vals lets body,
+      d.rules.mapM (ruleValue call
         (before r a :: (args ++ d.tests.map (fun c => Value.bool (evalOn r a none c))))) =
-        .ok guards ∧
-      guardsHold r a (guards ++ act.guards.drop d.rules.length) = true ∧
+        .ok vals ∧
+      act.guards.all (valuesSet vals) = true ∧
+      guardsHold r a (act.guards.map (·.fill (valueOf vals))) = true ∧
       workAll call (before r a :: (args ++ (d.tests.map (fun c => Value.bool (evalOn r a none c)) ++
         d.reads.map (·.value a)))) r a [] d.body = .ok (lets, body) ∧
       execSs r a (args ++ lets) body a = .ok a' := by
@@ -2004,38 +2048,42 @@ theorem execD_ok (call : Nat → List Value → Except Failure Value) (r : RAggr
   · rename_i prep hp
     split at hp
     · cases hp
-    · rename_i guards hg
+    · rename_i vals hv
       split at hp
-      · rename_i hh
-        simp only [Except.ok.injEq] at hp
-        subst hp
-        simp only [exec] at h
-        have : guardsHold r a (guards ++ act.guards.drop d.rules.length) = false := by
-          simpa using hh
-        simp [this] at h
-      · rename_i hh
-        have hh' : guardsHold r a (guards ++ act.guards.drop d.rules.length) = true := by
-          simpa using hh
+      · cases hp
+      · rename_i hset
+        have hset' : act.guards.all (valuesSet vals) = true := by simpa using hset
         split at hp
-        · cases hp
-        · split at hp
+        · rename_i hh
+          simp only [Except.ok.injEq] at hp
+          subst hp
+          simp only [exec] at h
+          have : guardsHold r a (act.guards.map (·.fill (valueOf vals))) = false := by
+            simpa using hh
+          simp [this] at h
+        · rename_i hh
+          have hh' : guardsHold r a (act.guards.map (·.fill (valueOf vals))) = true := by
+            simpa using hh
+          split at hp
           · cases hp
-          · rename_i res hw
-            obtain ⟨lets, body⟩ := res
-            simp only [Except.ok.injEq] at hp
-            subst hp
-            simp only [exec, hh', hdel, ↓reduceIte, Bool.false_eq_true] at h
-            split at h
-            · rename_i result hx
-              refine ⟨guards, lets, body, hg, hh', hw, ?_⟩
-              simp only [finish] at h
+          · split at hp
+            · cases hp
+            · rename_i res hw
+              obtain ⟨lets, body⟩ := res
+              simp only [Except.ok.injEq] at hp
+              subst hp
+              simp only [exec, hh', hdel, ↓reduceIte, Bool.false_eq_true] at h
               split at h
-              · cases h
-              · split at h
+              · rename_i result hx
+                refine ⟨vals, lets, body, hv, hset', hh', hw, ?_⟩
+                simp only [finish] at h
+                split at h
                 · cases h
-                · simp only [Except.ok.injEq, Option.some.injEq] at h
-                  subst h; exact hx
-            · cases h
+                · split at h
+                  · cases h
+                  · simp only [Except.ok.injEq, Option.some.injEq] at h
+                    subst h; exact hx
+              · cases h
 
 /-! ## The start of a step -/
 
@@ -2184,7 +2232,7 @@ theorem action_sound (call : Nat → List Value → Except Failure Value)
     (hvalid : StepValid evalI T rules (actionStep r fields args.length ok act d invariants rules))
     (hrun : execD call r act d a args = .ok (some a')) :
     ∀ rule, rule ∈ rules → RuleOn evalI r rule a' := by
-  obtain ⟨guards, lets, body, hg, hh, hw, hx⟩ := execD_ok call r act d a a' args hdel hrun
+  obtain ⟨vals, lets, body, hv, hset, hh, hw, hx⟩ := execD_ok call r act d a a' args hdel hrun
   let c := actionCtx r fields args.length ok d
   let PW := before r a :: (args ++ (d.tests.map (fun c => Value.bool (evalOn r a none c)) ++
     d.reads.map (·.value a)))
@@ -2320,13 +2368,18 @@ theorem action_sound (call : Nat → List Value → Except Failure Value)
       eval call (PW ++ tagVals ++ U1) [] e = .ok (.bool (evalOn r a none t)) :=
     fun t e h => testExpr_eval call (PW ++ tagVals ++ U1) [] r a c.dims c.tag
       (fun i hi => htag0 i hi []) t e h
-  have hguard : ∀ g, g ∈ guards ++ act.guards.drop d.rules.length → evalOn r a none g = true :=
-    fun g hg' => List.all_eq_true.mp hh g hg'
+  have hguard : ∀ g, g ∈ act.guards → evalOn r a none (g.fill (valueOf vals)) = true :=
+    fun g hg' => List.all_eq_true.mp hh _ (List.mem_map_of_mem hg')
+  have hvals : ∀ k x, d.rules[k]? = some x →
+      eval call (PW ++ tagVals ++ U1) [] x = .ok (.bool (valueOf vals (.value k))) := by
+    intro k x hx
+    have := rules_fill call d.rules _ (d.reads.map (·.value a) ++ tagVals ++ U1) vals hv k x hx
+    simpa [PW, List.append_assoc] using this
   have hreq : ∀ e, e ∈ (actionStep r fields args.length ok act d invariants rules).requires →
       evalI (PW ++ tagVals ++ U1) [] e = some (.bool true) := by
     intro e he
     simp only [actionStep, List.mem_append] at he
-    rcases he with ((((hr | ht) | hg') | hl) | hk)
+    rcases he with (((hr | ht) | hg') | hk)
     · simp only [List.mem_map] at hr
       obtain ⟨⟨dim, i⟩, hm, rfl⟩ := hr
       have hi : r.dims[i]? = some dim := by simpa [List.mk_mem_zipIdx_iff_getElem?] using hm
@@ -2356,35 +2409,10 @@ theorem action_sound (call : Nat → List Value → Except Failure Value)
       rw [hte t e' he']
       simp [bind, Except.bind, pure, Except.pure, Value.eq]
     · simp only [List.mem_filterMap] at hg'
-      obtain ⟨⟨g, rl⟩, hm, hge⟩ := hg'
-      obtain ⟨y, hy, hdg⟩ := mapM_ok_mem _ _ _ hg (g, rl) hm
-      cases rl with
-      | none =>
-        simp only at hge
-        simp only [dataGuard, Except.ok.injEq] at hdg
-        subst hdg
-        apply hI.same
-        rw [hte _ _ hge, hguard _ (by simp [hy])]
-      | some e0 =>
-        simp only [Option.some.injEq] at hge
-        subst hge
-        cases hev : eval call (before r a :: (args ++ d.tests.map fun c =>
-            Value.bool (evalOn r a none c))) [] e0 with
-        | error f => simp [dataGuard, hev, bind, Except.bind] at hdg
-        | ok v =>
-          cases v <;> simp [dataGuard, hev, bind, Except.bind, pure, Except.pure] at hdg
-          rename_i b
-          subst hdg
-          have hb := hguard (.lit b) (by simp [hy])
-          simp only [evalOn] at hb
-          subst hb
-          have := hI _ [] e0 (.bool true) (d.reads.map (·.value a) ++ tagVals ++ U1) [] hev
-            (fun _ _ h => h)
-          simpa [PW, List.append_assoc] using this
-    · simp only [List.mem_filterMap] at hl
-      obtain ⟨g, hgm, hge⟩ := hl
+      obtain ⟨g, hgm, hge⟩ := hg'
       apply hI.same
-      rw [hte g e hge, hguard g (by simp [hgm])]
+      rw [testExpr_fill call (PW ++ tagVals ++ U1) [] r a c.dims c.tag (fun i hi => htag0 i hi [])
+        (d.rules[·]?) (valueOf vals) hvals g e hge, hguard g hgm]
     · simp only [List.mem_filterMap] at hk
       obtain ⟨x, hxm, hxe⟩ := hk
       apply hI.same

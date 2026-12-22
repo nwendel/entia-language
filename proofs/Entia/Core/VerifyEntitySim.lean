@@ -551,16 +551,6 @@ theorem etest_eval (call : Nat → List Value → Except Failure Value) (params 
     obtain ⟨v, hv, ho⟩ := hdata l p x hx hf.1 hf.2
     simp [eval, hv, evalOn, LExpr.fill, ho, bind, Except.bind, pure, Except.pure]
 
-/-- A condition with no atoms the run fills reads the same filled with
-`false`. -/
-theorem evalOn_fill_false (r : RAggregate) (a : AggVal) (ent : Option (List DimVal)) :
-    ∀ t : LExpr, evalOn r a ent (t.fill fun _ => false) = evalOn r a ent t
-  | .not t => by simp [LExpr.fill, evalOn, evalOn_fill_false r a ent t]
-  | .and t u => by simp [LExpr.fill, evalOn, evalOn_fill_false r a ent t, evalOn_fill_false r a ent u]
-  | .or t u => by simp [LExpr.fill, evalOn, evalOn_fill_false r a ent t, evalOn_fill_false r a ent u]
-  | .sub _ _ _ _ | .data _ _ | .value _ | .is _ _ | .lit _ | .all _ _ _ | .any _ _ _ | .each _ _
-  | .line _ _ => rfl
-
 /-- A condition of the step outside any loop: an expression with the
 condition's value, its parts on data read from the let slots the run worked
 out (§7.7.1), perhaps after one more unknown parameter. -/

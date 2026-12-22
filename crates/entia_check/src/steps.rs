@@ -17,6 +17,17 @@ use std::collections::HashMap;
 /// the state dimension `d` is in; `None` for one that reads an owned list
 /// or a loop's entity.
 pub fn test_expr(test: &TagExpr, tag: &dyn Fn(usize) -> Expr) -> Option<Expr> {
+    test_values(test, tag, &|_| None)
+}
+
+/// [`test_expr`] with each part on data (`Value(k)`, SPEC.md §7.7.1) read
+/// as the `Bool` expression `value(k)` (Lean `testExpr`).
+pub fn test_values(
+    test: &TagExpr,
+    tag: &dyn Fn(usize) -> Expr,
+    value: &dyn Fn(usize) -> Option<Expr>,
+) -> Option<Expr> {
+    let go = |e: &TagExpr| test_values(e, tag, value);
     Some(match test {
         TagExpr::Is(d, states) => states
             .iter()
@@ -27,23 +38,27 @@ pub fn test_expr(test: &TagExpr, tag: &dyn Fn(usize) -> Expr) -> Option<Expr> {
             })
             .reduce(|a, b| Expr::Or(Box::new(a), Box::new(b)))
             .unwrap_or(Expr::Bool(false)),
-        TagExpr::Not(e) => Expr::Not(Box::new(test_expr(e, tag)?)),
-        TagExpr::And(a, b) => Expr::And(Box::new(test_expr(a, tag)?), Box::new(test_expr(b, tag)?)),
-        TagExpr::Or(a, b) => Expr::Or(Box::new(test_expr(a, tag)?), Box::new(test_expr(b, tag)?)),
+        TagExpr::Not(e) => Expr::Not(Box::new(go(e)?)),
+        TagExpr::And(a, b) => Expr::And(Box::new(go(a)?), Box::new(go(b)?)),
+        TagExpr::Or(a, b) => Expr::Or(Box::new(go(a)?), Box::new(go(b)?)),
         TagExpr::Lit(b) => Expr::Bool(*b),
-        // The part on data of a condition: its let slot, read as `value =
-        // true` (SPEC.md §7.7.1, Lean `memberTest`).
-        TagExpr::Value(k) => Expr::Equal {
-            ty: Ty::Bool,
-            left: Box::new(Expr::Let(*k)),
-            right: Box::new(Expr::Bool(true)),
-        },
+        TagExpr::Value(k) => value(*k)?,
         TagExpr::All(..)
         | TagExpr::Any(..)
         | TagExpr::Each(..)
         | TagExpr::Line(..)
         | TagExpr::Sub(..)
         | TagExpr::Data(..) => return None,
+    })
+}
+
+/// The part on data of a condition outside any loop in a step's body: its
+/// let slot, read as `value = true` (SPEC.md §7.7.1, Lean `memberTest`).
+fn let_value(k: usize) -> Option<Expr> {
+    Some(Expr::Equal {
+        ty: Ty::Bool,
+        left: Box::new(Expr::Let(k)),
+        right: Box::new(Expr::Bool(true)),
     })
 }
 
@@ -203,11 +218,7 @@ fn create_step(
         action: create.name.clone(),
         create: true,
         params,
-        requires: create
-            .guards
-            .iter()
-            .filter_map(|g| g.data.clone())
-            .collect(),
+        requires: create.rules.clone(),
         holds: Vec::new(),
         let_types,
         body,
@@ -553,7 +564,7 @@ impl<'a> Build<'a> {
                     otherwise,
                 } => {
                     let tags = self.tags;
-                    let cond = match test_expr(cond, &|d| Expr::Param(tags + d)) {
+                    let cond = match test_values(cond, &|d| Expr::Param(tags + d), &let_value) {
                         Some(cond) => cond,
                         None => self.unknown(&Ty::Bool, &Ty::Bool),
                     };
@@ -759,11 +770,11 @@ fn action_step(
         }
     }
     // The action's rules hold, or it fails (SPEC.md §12.3).
+    // Each part on data is the rule's value (SPEC.md §7.7.1).
     for rule in &action.guards {
-        match &rule.data {
-            Some(data) => requires.push(data.clone()),
-            None => requires.extend(test_expr(&rule.cond, &before_tag)),
-        }
+        requires.extend(test_values(&rule.cond, &before_tag, &|k| {
+            action.rules.get(k).cloned()
+        }));
     }
     // The invariants on states hold in every state the aggregate reaches
     // (SPEC.md §7.8).
@@ -897,11 +908,7 @@ pub fn entity_create_step(
         params: create.params.clone(),
         // Its rules hold: they are read before it makes the entity, or
         // proved at the call (SPEC.md §7.45.4).
-        requires: create
-            .guards
-            .iter()
-            .filter_map(|g| g.data.clone())
-            .collect(),
+        requires: create.rules.clone(),
         holds: Vec::new(),
         let_types,
         body,
@@ -952,7 +959,10 @@ fn member_test(
     data: &dyn Fn(usize, usize) -> Option<Expr>,
 ) -> Option<Expr> {
     Some(match test {
-        TagExpr::Is(..) | TagExpr::Lit(_) | TagExpr::Value(_) => test_expr(test, tag)?,
+        TagExpr::Is(..) | TagExpr::Lit(_) => test_expr(test, tag)?,
+        // The part on data of a condition outside any loop: its let slot
+        // (Lean `memberTest`).
+        TagExpr::Value(_) => test_values(test, tag, &let_value)?,
         TagExpr::Line(d, states) => {
             let line = line?;
             test_expr(&TagExpr::Is(*d, states.clone()), line)?
@@ -1552,11 +1562,11 @@ fn entity_action_step(
             });
         }
     }
+    // Each part on data is the rule's value (SPEC.md §7.7.1).
     for rule in &action.guards {
-        match &rule.data {
-            Some(data) => requires.push(data.clone()),
-            None => requires.extend(test_expr(&rule.cond, &before_tag)),
-        }
+        requires.extend(test_values(&rule.cond, &before_tag, &|k| {
+            action.rules.get(k).cloned()
+        }));
     }
     for invariant in &aggregate.invariants {
         requires.extend(test_expr(&invariant.expr, &before_tag));

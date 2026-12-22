@@ -77,18 +77,22 @@ def isAny (t : Expr) : List Nat → Expr
 /-- A test of the aggregate's own states as an expression, `tag d` being
 the state dimension `d` (one of the `dims` dimensions) is in; none for a
 test that reads an owned list or a loop's entity. -/
-def testExpr (dims : Nat) (tag : Nat → Expr) : LExpr → Option Expr
+def testExpr (dims : Nat) (tag : Nat → Expr) (t : LExpr)
+    (value : Nat → Option Expr := fun _ => none) : Option Expr :=
+  match t with
   | .is d ss => if d < dims then some (isAny (tag d) ss) else none
-  | .not e => (testExpr dims tag e).map .not
+  | .not e => (testExpr dims tag e value).map .not
   | .and a b =>
-    match testExpr dims tag a, testExpr dims tag b with
+    match testExpr dims tag a value, testExpr dims tag b value with
     | some x, some y => some (.and x y)
     | _, _ => none
   | .or a b =>
-    match testExpr dims tag a, testExpr dims tag b with
+    match testExpr dims tag a value, testExpr dims tag b value with
     | some x, some y => some (.or x y)
     | _, _ => none
   | .lit b => some (.bool b)
+  -- The part on data of a rule (§7.7.1): the `Bool` expression `value k`.
+  | .value k => value k
   | _ => none
 
 /-- The rules on `fields`, their tests read with `tag`. -/
@@ -483,11 +487,8 @@ def actionStep (r : RAggregate) (fields : List Ty) (n ok : Nat) (act : RAction) 
   let tests := d.tests.zipIdx.filterMap fun (t, k) =>
     (testExpr c.dims c.tag t).map fun e => Expr.equal (.param (1 + n + k)) e
   -- The action's rules hold, or it fails (§12.3).
-  let guards := (act.guards.zip d.rules).filterMap fun (g, rule) =>
-    match rule with
-    | some e => some e
-    | none => testExpr c.dims c.tag g
-  let later := (act.guards.drop d.rules.length).filterMap (testExpr c.dims c.tag)
+  -- Each part on data is the rule's value (§7.7.1).
+  let guards := act.guards.filterMap (testExpr c.dims c.tag · (d.rules[·]?))
   -- The invariants on states hold in every state the aggregate reaches
   -- (§7.8).
   let known := invariants.filterMap (testExpr c.dims c.tag)
@@ -498,7 +499,7 @@ def actionStep (r : RAggregate) (fields : List Ty) (n ok : Nat) (act : RAction) 
     (List.range r.dims.length).map (fun i => .letS (c.tagSlot i) (c.tag i))
   let (body, unknown) := stepDs c d.body []
   { extra := r.dims.map (fun _ => Ty.int) ++ c.types unknown,
-    requires := ranges ++ tests ++ guards ++ later ++ known,
+    requires := ranges ++ tests ++ guards ++ known,
     holds := rulesAt c.dims rules before c.tag,
     body := start ++ body, ok,
     goals := rulesAt c.dims rules ((List.range fields.length).map fun k => .letVal (c.fieldSlot k))
@@ -786,11 +787,7 @@ def entityStep (r : RAggregate) (n ok : Nat) (act : RAction) (d : DAction)
     Expr.and (.order .ge false (tag i) (.int 0)) (.order .lt false (tag i) (.int dim.states.length))
   let tests := d.tests.zipIdx.filterMap fun (t, k) =>
     (testExpr r.dims.length aTag t).map fun x => Expr.equal (.param (1 + n + k)) x
-  let guards := (act.guards.zip d.rules).filterMap fun (g, rule) =>
-    match rule with
-    | some x => some x
-    | none => testExpr r.dims.length aTag g
-  let later := (act.guards.drop d.rules.length).filterMap (testExpr r.dims.length aTag)
+  let guards := act.guards.filterMap (testExpr r.dims.length aTag · (d.rules[·]?))
   let known := invariants.filterMap (testExpr r.dims.length aTag)
   let before := (List.range eFields.length).map fun k => Expr.param (fields0 + k)
   let start : List SStmt :=
@@ -805,7 +802,7 @@ def entityStep (r : RAggregate) (n ok : Nat) (act : RAction) (d : DAction)
     Expr.equal (.entityState (.param c.whole) i) (c.eTag i)
   some { extra := r.dims.map (fun _ => Ty.int) ++ eFields ++ e.dims.map (fun _ => Ty.int) ++
            [.entityRef e.name] ++ unknown,
-         requires := ranges aTag r.dims ++ ranges c.eTag e.dims ++ same ++ tests ++ guards ++ later ++
+         requires := ranges aTag r.dims ++ ranges c.eTag e.dims ++ same ++ tests ++ guards ++
            known,
          holds := rulesAt e.dims.length rules before c.eTag,
          body := start ++ body, ok,

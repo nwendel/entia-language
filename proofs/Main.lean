@@ -592,11 +592,8 @@ def actionData (inp : Input) (j : Json) : Except String (List (List DAction)) :=
   (← arr (← field j "aggregates")).mapM fun a => do
     (← arr (← field a "actions")).mapM fun x => do
       let n := (← arr (← field x "params")).length
-      let rules ← (← arr (← field x "guards")).mapM fun g =>
-        match g.getObjVal? "data" with
-        | .ok .null => pure none
-        | .ok e => do return some (← expr inp e)
-        | .error _ => pure none
+      -- The parts on data of the rules: `.value k` in a guard reads `rules[k]`.
+      let rules ← (← optArr x "rules").mapM (expr inp)
       let checks ← match field x "checks" with
         | .ok cs => (← arr cs).mapM fun c => do
             return (← nat (← field c "dim"), ← nats (← field c "sources"), ← nat (← field c "target"))
@@ -621,8 +618,16 @@ def actionData (inp : Input) (j : Json) : Except String (List (List DAction)) :=
 
 /-- What a constructor works out (SPEC.md §7.25.1). -/
 def dcreate (inp : Input) (c : Json) : Except String DCreate := do
+  -- A constructor's rules are all on data: each guard is `.value k`, the
+  -- part on data `rules[k]`.
+  let values ← (← optArr c "rules").mapM (expr inp)
   let rules ← (← optArr c "guards").mapM fun g => do
-    return (← str (← field g "name"), ← expr inp (← field g "data"))
+    match ← lexpr (← field g "cond") with
+    | .value k =>
+      match values[k]? with
+      | some e => return (← str (← field g "name"), e)
+      | none => throw "a constructor's rule reads a part on data it does not have"
+    | _ => throw "a constructor's rule is a part on data"
   return { rules, lets := ← (← optArr c "lets").mapM (expr inp),
            path := ← (← optArr c "path").mapM nat, next := ← (← optArr c "next").mapM nat }
 

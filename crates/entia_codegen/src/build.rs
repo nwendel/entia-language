@@ -326,6 +326,7 @@ impl<'m> MoveOf<'m> {
     }
 }
 
+#[derive(Clone)]
 struct ActionCx<'a> {
     aggregate: &'a Aggregate,
     /// The action's data (SPEC.md §7.12.11) and the local of each of its
@@ -1414,21 +1415,7 @@ impl Gen<'_> {
                     cur: 0,
                 },
             };
-            let broken = self.broken_start(&mut f);
-            for rule in &create.guards {
-                let e = rule.data.as_ref().expect("a constructor's rule reads data");
-                self.expr(&mut f, data, &lets, e);
-                self.data_failed(&mut f, &cx);
-                f.ops([I::I32Eqz, I::If(BlockType::Empty)]);
-                self.broken_entry(
-                    &mut f,
-                    broken,
-                    &format!("{{\"rule\":\"{}\"}}", rule.name),
-                    None,
-                );
-                f.op(I::End);
-            }
-            self.broken_end(&mut f, &cx, broken);
+            self.rules(&mut f, &cx, &create.guards, &create.rules);
         }
         // Its returns are tried in order (SPEC.md §7.57; a constructor
         // without `if` has one, whose way always holds): one is left as
@@ -1637,28 +1624,7 @@ impl Gen<'_> {
             f.set(*local);
         }
         // Every rule is read; the broken ones are named (SPEC.md §7.15.1).
-        if !action.guards.is_empty() {
-            let broken = self.broken_start(&mut f);
-            for rule in &action.guards {
-                match (&rule.data, cx.data) {
-                    (Some(e), Some(data)) => {
-                        self.expr(&mut f, data, &cx.lets, e);
-                        self.data_failed(&mut f, &cx);
-                    }
-                    _ => self.cond(&mut f, &cx, &rule.cond, None),
-                }
-                f.ops([I::I32Eqz, I::If(BlockType::Empty)]);
-                let entry = match &rule.action {
-                    None => format!("{{\"rule\":\"{}\"}}", rule.name),
-                    Some(action) => {
-                        format!("{{\"rule\":\"{}\",\"action\":\"{action}\"}}", rule.name)
-                    }
-                };
-                self.broken_entry(&mut f, broken, &entry, None);
-                f.op(I::End);
-            }
-            self.broken_end(&mut f, &cx, broken);
-        }
+        self.rules(&mut f, &cx, &action.guards, &action.rules);
         // The moves of a dimension whose state's fields are read, then the
         // fields (SPEC.md §7.12.12).
         for check in &action.checks {
@@ -2230,6 +2196,50 @@ impl Gen<'_> {
     }
 
     /// A tag expression on the state before the step; leaves an i32.
+    /// Every rule is read, the broken ones are named (SPEC.md §7.15.1):
+    /// first the parts on data, each worked out once (`Value(k)` reads
+    /// `rules[k]`, SPEC.md §7.7.1), then each rule as a condition.
+    fn rules(
+        &mut self,
+        f: &mut Fb,
+        cx: &ActionCx<'_>,
+        guards: &[entia_check::run::NamedRule],
+        rules: &[Expr],
+    ) {
+        if guards.is_empty() {
+            return;
+        }
+        let mut values = Vec::new();
+        for e in rules {
+            let data = cx
+                .data
+                .expect("a rule on data is read with the action's data");
+            self.expr(f, data, &cx.lets, e);
+            self.data_failed(f, cx);
+            let local = f.local(ValType::I32);
+            f.set(local);
+            values.push(local);
+        }
+        let read = ActionCx {
+            lets: values,
+            ..cx.clone()
+        };
+        let broken = self.broken_start(f);
+        for rule in guards {
+            self.cond(f, &read, &rule.cond, None);
+            f.ops([I::I32Eqz, I::If(BlockType::Empty)]);
+            let entry = match &rule.action {
+                None => format!("{{\"rule\":\"{}\"}}", rule.name),
+                Some(action) => {
+                    format!("{{\"rule\":\"{}\",\"action\":\"{action}\"}}", rule.name)
+                }
+            };
+            self.broken_entry(f, broken, &entry, None);
+            f.op(I::End);
+        }
+        self.broken_end(f, cx, broken);
+    }
+
     fn cond(&mut self, f: &mut Fb, cx: &ActionCx<'_>, expr: &TagExpr, entity: Option<&Target>) {
         match expr {
             TagExpr::Lit(b) => f.op(I::I32Const(i32::from(*b))),

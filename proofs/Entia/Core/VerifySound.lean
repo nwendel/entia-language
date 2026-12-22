@@ -128,35 +128,39 @@ theorem isAny_eval (params lets : List Value) (x : Expr) (s : Nat)
     simpa [isAny] using isAny_fold call params lets x s hx rest _ _ first
 
 /-- A test of the aggregate's own states, as an expression, is the test
-(§7.7), when `tag d` is the state dimension `d` is in. -/
-theorem testExpr_eval (params lets : List Value) (r : RAggregate) (a : AggVal) (dims : Nat)
+(§7.7), when `tag d` is the state dimension `d` is in; its parts on data
+(`.value k`, §7.7.1) are what the run fills in (`o`), when the expression
+`value k` gives each. -/
+theorem testExpr_fill (params lets : List Value) (r : RAggregate) (a : AggVal) (dims : Nat)
     (tag : Nat → Expr)
-    (htag : ∀ d, d < dims → eval call params lets (tag d) = .ok (.int (stateOf a.dims d))) :
-    ∀ (t : LExpr) (e : Expr), testExpr dims tag t = some e →
-      eval call params lets e = .ok (.bool (evalOn r a none t))
+    (htag : ∀ d, d < dims → eval call params lets (tag d) = .ok (.int (stateOf a.dims d)))
+    (value : Nat → Option Expr) (o : LExpr → Bool)
+    (hv : ∀ k x, value k = some x → eval call params lets x = .ok (.bool (o (.value k)))) :
+    ∀ (t : LExpr) (e : Expr), testExpr dims tag t value = some e →
+      eval call params lets e = .ok (.bool (evalOn r a none (t.fill o)))
   | .is d ss, e, h => by
     simp only [testExpr] at h
     split at h
     · rename_i hd
       simp only [Option.some.injEq] at h
       subst h
-      simpa [evalOn] using isAny_eval call params lets (tag d) _ (htag d hd) ss
+      simpa [evalOn, LExpr.fill] using isAny_eval call params lets (tag d) _ (htag d hd) ss
     · cases h
   | .not t, e, h => by
     simp only [testExpr, Option.map_eq_some_iff] at h
     obtain ⟨x, hx, rfl⟩ := h
-    simp [eval, testExpr_eval params lets r a dims tag htag t x hx, evalOn, bind, Except.bind,
-      pure, Except.pure]
+    simp [eval, testExpr_fill params lets r a dims tag htag value o hv t x hx, evalOn, LExpr.fill,
+      bind, Except.bind, pure, Except.pure]
   | .and t u, e, h => by
     simp only [testExpr] at h
     split at h
     · rename_i x y hx hy
       simp only [Option.some.injEq] at h
       subst h
-      have h1 := testExpr_eval params lets r a dims tag htag t x hx
-      have h2 := testExpr_eval params lets r a dims tag htag u y hy
-      cases h3 : evalOn r a none t <;> cases h4 : evalOn r a none u <;>
-        simp [eval, h1, h2, h3, h4, evalOn, bind, Except.bind, pure, Except.pure]
+      have h1 := testExpr_fill params lets r a dims tag htag value o hv t x hx
+      have h2 := testExpr_fill params lets r a dims tag htag value o hv u y hy
+      cases h3 : evalOn r a none (t.fill o) <;> cases h4 : evalOn r a none (u.fill o) <;>
+        simp [eval, h1, h2, h3, h4, evalOn, LExpr.fill, bind, Except.bind, pure, Except.pure]
     · cases h
   | .or t u, e, h => by
     simp only [testExpr] at h
@@ -164,19 +168,35 @@ theorem testExpr_eval (params lets : List Value) (r : RAggregate) (a : AggVal) (
     · rename_i x y hx hy
       simp only [Option.some.injEq] at h
       subst h
-      have h1 := testExpr_eval params lets r a dims tag htag t x hx
-      have h2 := testExpr_eval params lets r a dims tag htag u y hy
-      cases h3 : evalOn r a none t <;> cases h4 : evalOn r a none u <;>
-        simp [eval, h1, h2, h3, h4, evalOn, bind, Except.bind, pure, Except.pure]
+      have h1 := testExpr_fill params lets r a dims tag htag value o hv t x hx
+      have h2 := testExpr_fill params lets r a dims tag htag value o hv u y hy
+      cases h3 : evalOn r a none (t.fill o) <;> cases h4 : evalOn r a none (u.fill o) <;>
+        simp [eval, h1, h2, h3, h4, evalOn, LExpr.fill, bind, Except.bind, pure, Except.pure]
     · cases h
   | .lit b, e, h => by
     simp only [testExpr, Option.some.injEq] at h
     subst h
-    simp [eval, evalOn]
+    simp [eval, evalOn, LExpr.fill]
+  | .value k, e, h => by
+    simp only [testExpr] at h
+    simpa [evalOn, LExpr.fill] using hv k e h
   | .all _ _ _, e, h => by simp [testExpr] at h
   | .any _ _ _, e, h => by simp [testExpr] at h
   | .each _ _, e, h => by simp [testExpr] at h
   | .line _ _, e, h => by simp [testExpr] at h
+  | .sub _ _ _ _, e, h => by simp [testExpr] at h
+  | .data _ _, e, h => by simp [testExpr] at h
+
+/-- A test of the aggregate's own states, as an expression, is the test
+(§7.7), when `tag d` is the state dimension `d` is in. -/
+theorem testExpr_eval (params lets : List Value) (r : RAggregate) (a : AggVal) (dims : Nat)
+    (tag : Nat → Expr)
+    (htag : ∀ d, d < dims → eval call params lets (tag d) = .ok (.int (stateOf a.dims d)))
+    (t : LExpr) (e : Expr) (h : testExpr dims tag t = some e) :
+    eval call params lets e = .ok (.bool (evalOn r a none t)) := by
+  have := testExpr_fill call params lets r a dims tag htag (fun _ => none) (fun _ => false)
+    (fun _ _ h => by cases h) t e h
+  rwa [evalOn_fill_false] at this
 
 end
 
