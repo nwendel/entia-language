@@ -251,14 +251,14 @@ pub fn limits(elaborated: &Elaborated) -> Vec<Diagnostic> {
                         Some(classes) => format!(
                             "a `for each` in `{name}` counts {classes} classes of entities (a \
                          tag of the loop's entity and where the body takes it; conditions on \
-                         the entity's own lists give a tag several); more than \
+                         the entity's own lists or on its data give a tag several); more than \
                          {MAX_EACH_CLASSES} is not supported yet. Use fewer states, or fewer \
-                         conditions on the entity's lists in one `for each`"
+                         such conditions in one `for each`"
                         ),
                         None => format!(
                             "a `for each` in `{name}` reads more than {MAX_EACH_CLASSES} \
-                             different conditions on the loop entity's own lists; that is not \
-                             supported yet"
+                             different conditions on the loop entity's own lists or on its \
+                             data; that is not supported yet"
                         ),
                     },
                 )

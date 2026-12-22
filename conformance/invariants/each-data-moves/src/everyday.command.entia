@@ -1,0 +1,10 @@
+command everyday() {
+    let shelf := Shelf.create("s1")
+    shelf.addSlot(Slot.create("A", 0, []))
+    shelf.addSlot(Slot.create("B", 5, []))
+    shelf.addSlot(Slot.create("C", 2, []))
+    shelf.addSlot(Slot.create("D", 0, []))
+    shelf.markEmpty()
+    shelf.closeAbove(4)
+    shelf.refill(3)
+}

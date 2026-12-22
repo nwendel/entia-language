@@ -185,7 +185,12 @@ pub struct Dimension {
 /// loop's line inside a `for each` (line dimension, states); `Sub` reads
 /// one of the loop entity's own owned lists inside a `for each` (`true` for
 /// `all`, `false` for `any`; the entity's list, the dimension of that list's
-/// entities, states; SPEC.md §7.14.10).
+/// entities, states; SPEC.md §7.14.10); `Data` is a condition on data of
+/// the loop's entity inside a `for each` over the aggregate's owned list
+/// (list, number), which may hold for some entities and not for others
+/// (SPEC.md §7.56): in the run form its number is the let slot of the
+/// loop's value that holds it for every entity, in Core a number of its
+/// own per loop.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum TagExpr {
@@ -199,6 +204,7 @@ pub enum TagExpr {
     Each(usize, Box<TagExpr>),
     Line(usize, Vec<usize>),
     Sub(bool, usize, usize, Vec<usize>),
+    Data(usize, usize),
 }
 
 impl TagExpr {
@@ -216,14 +222,16 @@ impl TagExpr {
             | TagExpr::Any(..)
             | TagExpr::Each(..)
             | TagExpr::Line(..)
-            | TagExpr::Sub(..) => false,
+            | TagExpr::Sub(..)
+            | TagExpr::Data(..) => false,
         }
     }
 
-    /// The `Sub` atoms of the expression, in order, without repeats.
+    /// The `Sub` and `Data` atoms of the expression, which the tags of
+    /// the loop's entity do not decide, in order, without repeats.
     pub fn subs(&self, out: &mut Vec<TagExpr>) {
         match self {
-            TagExpr::Sub(..) => {
+            TagExpr::Sub(..) | TagExpr::Data(..) => {
                 if !out.contains(self) {
                     out.push(self.clone());
                 }
@@ -798,7 +806,8 @@ impl Names<'_> {
                 StmtKind::ForEach(each) if each.owner.is_some() => {}
                 StmtKind::ForEach(each) => {
                     let l = self.list(&each.list.text);
-                    let inner = self.body(&each.body, Some(l), calls);
+                    let mut inner = self.body(&each.body, Some(l), calls);
+                    number_data(&mut inner, &mut 0);
                     // `where c` is short for `if c { ... }` (SPEC.md §7.14.4).
                     let body = match &each.filter {
                         Some(c) => vec![Stmt::If {
@@ -810,6 +819,14 @@ impl Names<'_> {
                     };
                     out.push(Stmt::ForEach { list: l, body });
                 }
+                // A condition on data of the loop's entity: it may hold for
+                // some entities and not for others (SPEC.md §7.56); numbered
+                // once the loop is done.
+                StmtKind::If(i) if i.data.is_some() && line.is_some() => out.push(Stmt::If {
+                    cond: TagExpr::Data(line.unwrap_or(0), 0),
+                    then: self.body(&i.then, line, calls),
+                    otherwise: self.body(&i.otherwise, line, calls),
+                }),
                 StmtKind::If(i) => out.push(Stmt::If {
                     cond: self.expr(&i.cond, line),
                     then: self.body(&i.then, line, calls),
@@ -818,6 +835,26 @@ impl Names<'_> {
             }
         }
         out
+    }
+}
+
+/// Numbers the conditions on data of a `for each` body in the order
+/// written, from `next` (SPEC.md §7.56).
+fn number_data(body: &mut [Stmt], next: &mut usize) {
+    for stmt in body {
+        if let Stmt::If {
+            cond,
+            then,
+            otherwise,
+        } = stmt
+        {
+            if let TagExpr::Data(_, k) = cond {
+                *k = *next;
+                *next += 1;
+            }
+            number_data(then, next);
+            number_data(otherwise, next);
+        }
     }
 }
 

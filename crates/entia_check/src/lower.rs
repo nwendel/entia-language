@@ -271,7 +271,7 @@ pub fn lower_expr(layout: &Layout, e: &TagExpr) -> TagExpr {
                     TagExpr::And(Box::new(acc), Box::new(TagExpr::Is(list.base + t, vec![0])))
                 })
         }),
-        TagExpr::Line(..) | TagExpr::Sub(..) => TagExpr::Lit(false),
+        TagExpr::Line(..) | TagExpr::Sub(..) | TagExpr::Data(..) => TagExpr::Lit(false),
     }
 }
 
@@ -564,7 +564,8 @@ impl<'a> Lowering<'a> {
     /// `for each` (SPEC.md §7.14.4): per truth value of the aggregate-level
     /// atoms in its conditions, the outcomes of each line tag: the tag it
     /// ends in, or `None` for `fail`. A tag has one outcome unless the body
-    /// reads the loop entity's own lists (`Sub`, SPEC.md §7.14.10): those
+    /// reads the loop entity's own lists (`Sub`, SPEC.md §7.14.10) or its
+    /// data (`Data`, §7.56): those
     /// may hold for some entities of a tag and not for others, so the tag
     /// gets one outcome per way they can go. Per variant, one piece for
     /// every capped count of the entities of each touched tag with each of
@@ -685,7 +686,7 @@ fn each_classes(list: &ListLayout, pure: &[Stmt]) -> Classes {
     Classes { outcomes, touched }
 }
 
-/// The `Sub` atoms of the conditions of a `for each` body, in order,
+/// The `Sub` and `Data` atoms of the conditions of a `for each` body, in order,
 /// without repeats.
 fn body_subs(body: &[Stmt], out: &mut Vec<TagExpr>) {
     for stmt in body {
@@ -703,7 +704,8 @@ fn body_subs(body: &[Stmt], out: &mut Vec<TagExpr>) {
 }
 
 /// The most classes (SPEC.md §11.2) one `for each` may count, and the most
-/// distinct conditions on the loop entity's own lists (`Sub` atoms) it may
+/// distinct conditions on the loop entity's own lists or data (`Sub` and
+/// `Data` atoms) it may
 /// read: a `for each` has one piece per capped count of each class, so 8
 /// keeps it within what 8 entity tags give without such conditions
 /// (SPEC.md §7.14.10).
@@ -712,7 +714,7 @@ pub const MAX_EACH_CLASSES: usize = 8;
 /// The `for each` bodies of an aggregate's actions that go past
 /// [`MAX_EACH_CLASSES`], each as its action's index and the number of
 /// classes in its largest variant; `None` when it reads more distinct
-/// conditions on the loop entity's lists (`Sub` atoms) than that, which
+/// conditions on the loop entity's lists or data than that, which
 /// alone would be too many to try.
 pub fn each_limits(e: &AggregateDecl) -> Vec<(usize, Option<usize>)> {
     fn walk(layout: &Layout, body: &[Stmt], worst: &mut Option<usize>) {
@@ -822,7 +824,9 @@ fn cond_variants(cond: &TagExpr) -> Vec<(Vec<TagExpr>, TagExpr)> {
                 TagExpr::Lit(false),
             ),
         ],
-        TagExpr::Line(..) | TagExpr::Sub(..) | TagExpr::Lit(_) => vec![(Vec::new(), cond.clone())],
+        TagExpr::Line(..) | TagExpr::Sub(..) | TagExpr::Data(..) | TagExpr::Lit(_) => {
+            vec![(Vec::new(), cond.clone())]
+        }
         TagExpr::Not(e) => cond_variants(e)
             .into_iter()
             .map(|(g, c)| (g, TagExpr::Not(Box::new(c))))
@@ -884,7 +888,7 @@ fn body_variants(body: &[Stmt]) -> Vec<(Vec<TagExpr>, Vec<Stmt>)> {
 }
 
 /// A condition that reads only the loop's line, on a line with tag `tag`;
-/// `oracle` gives the `Sub` atoms, which the tag does not decide.
+/// `oracle` gives the `Sub` and `Data` atoms, which the tag does not decide.
 fn eval_line(
     list: &ListLayout,
     cond: &TagExpr,
@@ -893,7 +897,7 @@ fn eval_line(
 ) -> bool {
     match cond {
         TagExpr::Line(d, states) => states.contains(&list.digit(tag, *d)),
-        TagExpr::Sub(..) => oracle(cond),
+        TagExpr::Sub(..) | TagExpr::Data(..) => oracle(cond),
         TagExpr::Lit(b) => *b,
         TagExpr::Not(e) => !eval_line(list, e, tag, oracle),
         TagExpr::And(a, b) => eval_line(list, a, tag, oracle) && eval_line(list, b, tag, oracle),

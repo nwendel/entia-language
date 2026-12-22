@@ -1,0 +1,12 @@
+entity Slot {
+    identity slotId: String
+    count: Int
+    notes: List<Int>
+
+    status: SlotStatus
+
+    invariants {
+        nonNegative: count >= 0
+        emptyHoldsNothing: status is Empty implies count = 0
+    }
+}

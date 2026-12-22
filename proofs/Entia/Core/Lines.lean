@@ -44,6 +44,12 @@ inductive LExpr where
   /-- `x.list |> all(..)` (`all` true) or `any(..)` on one of the loop
   entity's own owned lists (§7.14.10): the tags do not decide it. -/
   | sub (all : Bool) (list dim : Nat) (states : List Nat)
+  /-- A condition on data of the loop's entity, inside `for each` over the
+  aggregate's owned list `list` (§7.56): the tags do not decide it, and it
+  may hold for some entities and not for others. In the run form `p` is the
+  argument that holds its value for every entity of the list before the
+  step, in list order (`Entia.Run.atomOf`); in Core a number of its own. -/
+  | data (list p : Nat)
   deriving Repr, DecidableEq, Inhabited
 
 /-- A member of a change action's body (SPEC §11). Inside `forEach`, `move`
@@ -189,6 +195,7 @@ def lowerExpr (lay : List ListLayout) : LExpr → TagExpr
     | none => .lit true
   | .line _ _ => .lit false
   | .sub _ _ _ _ => .lit false
+  | .data _ _ => .lit false
 
 /-! ## Branch paths -/
 
@@ -295,6 +302,7 @@ def condVariants : LExpr → List (List LExpr × LExpr)
   | .each l p => [([.each l p], .lit true), ([.not (.each l p)], .lit false)]
   | .line d ss => [([], .line d ss)]
   | .sub a l d ss => [([], .sub a l d ss)]
+  | .data l p => [([], .data l p)]
   | .lit b => [([], .lit b)]
   | .not e => (condVariants e).map fun (g, c) => (g, .not c)
   | .and a b => (condVariants a).flatMap fun (ga, ca) =>
@@ -328,10 +336,12 @@ def evalLine (list : ListLayout) (tag : Nat) : LExpr → Bool
   | .or a b => evalLine list tag a || evalLine list tag b
   | _ => false
 
-/-- The condition with its `sub` atoms (§7.14.10), which the tags do not
-decide, replaced by the values `o` gives them. -/
+/-- The condition with its `sub` atoms (§7.14.10) and `data` atoms
+(§7.56), which the tags do not decide, replaced by the values `o` gives
+them. -/
 def LExpr.fill (o : LExpr → Bool) : LExpr → LExpr
   | .sub a l d ss => .lit (o (.sub a l d ss))
+  | .data l p => .lit (o (.data l p))
   | .not e => .not (e.fill o)
   | .and a b => .and (a.fill o) (b.fill o)
   | .or a b => .or (a.fill o) (b.fill o)
@@ -365,9 +375,10 @@ def runBody (list : ListLayout) (tag : Nat) (o : LExpr → Bool) : List Stmt →
     | none => none
 end
 
-/-- The `sub` atoms of a condition, in order. -/
+/-- The `sub` and `data` atoms of a condition, in order. -/
 def LExpr.subs : LExpr → List LExpr
   | .sub a l d ss => [.sub a l d ss]
+  | .data l p => [.data l p]
   | .not e => e.subs
   | .and a b => a.subs ++ b.subs
   | .or a b => a.subs ++ b.subs
@@ -562,6 +573,7 @@ def LExpr.WfIn (e : LAggregate) (line : Option (List Nat)) : LExpr → Prop
   | .each l p => ∃ sizes ∈ e.lists[l]?, p.DimsIn sizes
   | .line d ss => ∃ sizes ∈ line, ∃ n ∈ sizes[d]?, ∀ s ∈ ss, s < n
   | .sub _ _ _ _ => line.isSome
+  | .data _ _ => line.isSome
 
 mutual
 def Stmt.WfIn (e : LAggregate) (line : Option (List Nat)) : Stmt → Prop

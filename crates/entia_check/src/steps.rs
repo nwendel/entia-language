@@ -35,7 +35,8 @@ pub fn test_expr(test: &TagExpr, tag: &dyn Fn(usize) -> Expr) -> Option<Expr> {
         | TagExpr::Any(..)
         | TagExpr::Each(..)
         | TagExpr::Line(..)
-        | TagExpr::Sub(..) => return None,
+        | TagExpr::Sub(..)
+        | TagExpr::Data(..) => return None,
     })
 }
 
@@ -303,8 +304,15 @@ impl<'a> Build<'a> {
     /// entity before the step as parameter 0 and the step's parameters
     /// after it (SPEC.md §7.45.9): a set field, a move into a state
     /// without fields where the entity is in a source (a filter), and
-    /// `if`. `None` for a member the steps do not follow.
-    fn each_item(&self, entity: &EntityDecl, body: &[Stmt], item: Expr) -> Option<Expr> {
+    /// `if`, whose condition on data (SPEC.md §7.56) is the loop's value
+    /// for the entity. `None` for a member the steps do not follow.
+    fn each_item(
+        &self,
+        list: usize,
+        entity: &EntityDecl,
+        body: &[Stmt],
+        item: Expr,
+    ) -> Option<Expr> {
         let mut item = item;
         let name = entity.name.clone();
         let state = |d: usize| Expr::EntityState {
@@ -340,11 +348,16 @@ impl<'a> Build<'a> {
                     otherwise,
                 } => {
                     let tags = self.tags;
-                    let cond = member_test(cond, &|d| Expr::Param(1 + tags + d), Some(&state))?;
+                    let data = |l: usize, slot: usize| match l == list {
+                        true => self.each.get(&slot).cloned(),
+                        false => None,
+                    };
+                    let cond =
+                        member_test(cond, &|d| Expr::Param(1 + tags + d), Some(&state), &data)?;
                     Expr::Choose {
                         cond: Box::new(cond),
-                        then: Box::new(self.each_item(entity, then, item.clone())?),
-                        otherwise: Box::new(self.each_item(entity, otherwise, item)?),
+                        then: Box::new(self.each_item(list, entity, then, item.clone())?),
+                        otherwise: Box::new(self.each_item(list, entity, otherwise, item)?),
                     }
                 }
                 _ => return None,
@@ -466,12 +479,12 @@ impl<'a> Build<'a> {
                     otherwise: vec![self.fails()],
                 }]
             }
-            Stmt::ForEach { body, values, .. } => {
+            Stmt::ForEach { list, body, values } => {
                 // Read where the loop gives them (SPEC.md §7.12.13).
                 for v in values {
                     self.each.insert(v.slot, v.value.clone());
                 }
-                match self.each_item(entity, body, Expr::Param(0)) {
+                match self.each_item(*list, entity, body, Expr::Param(0)) {
                     Some(item) => vec![FnStmt::Let {
                         slot,
                         value: Expr::ListMap {
@@ -926,13 +939,16 @@ fn rules_at(
 }
 
 /// A test of states inside the members that change the entity of a step:
-/// `Is` reads the aggregate's states, `Line` the states of the entity of
+/// `Is` reads the aggregate's states with `tag`, `Line` the entity of
 /// the `for each` it is in when that is the entity of the step (`line`),
-/// and anything else is not read (`None`).
+/// a condition on data the value `data` gives for its let slot, read as
+/// `value = true` (`Entia.Verify.memberTest`), and anything else is not
+/// read (`None`).
 fn member_test(
     test: &TagExpr,
     tag: &dyn Fn(usize) -> Expr,
     line: Option<&dyn Fn(usize) -> Expr>,
+    data: &dyn Fn(usize, usize) -> Option<Expr>,
 ) -> Option<Expr> {
     Some(match test {
         TagExpr::Is(..) | TagExpr::Lit(_) => test_expr(test, tag)?,
@@ -940,14 +956,19 @@ fn member_test(
             let line = line?;
             test_expr(&TagExpr::Is(*d, states.clone()), line)?
         }
-        TagExpr::Not(e) => Expr::Not(Box::new(member_test(e, tag, line)?)),
+        TagExpr::Data(l, slot) => Expr::Equal {
+            ty: Ty::Bool,
+            left: Box::new(data(*l, *slot)?),
+            right: Box::new(Expr::Bool(true)),
+        },
+        TagExpr::Not(e) => Expr::Not(Box::new(member_test(e, tag, line, data)?)),
         TagExpr::And(a, b) => Expr::And(
-            Box::new(member_test(a, tag, line)?),
-            Box::new(member_test(b, tag, line)?),
+            Box::new(member_test(a, tag, line, data)?),
+            Box::new(member_test(b, tag, line, data)?),
         ),
         TagExpr::Or(a, b) => Expr::Or(
-            Box::new(member_test(a, tag, line)?),
-            Box::new(member_test(b, tag, line)?),
+            Box::new(member_test(a, tag, line, data)?),
+            Box::new(member_test(b, tag, line, data)?),
         ),
         // The loop entity's own lists are not followed here.
         TagExpr::All(..) | TagExpr::Any(..) | TagExpr::Each(..) | TagExpr::Sub(..) => return None,
@@ -1001,7 +1022,7 @@ impl EntityBuild<'_> {
     /// parameters after it) read on the entity of the step before the
     /// step: the entity `whole` with every field the field's parameter
     /// (`Entia.Verify.ECtx.eachValue`).
-    fn on_entity(&self, field: usize, value: &Expr) -> Expr {
+    fn on_entity(&self, element: Ty, value: &Expr) -> Expr {
         let shape = self.shape();
         let name = shape.decl.name.clone();
         let entity = Expr::EntityWith {
@@ -1012,7 +1033,7 @@ impl EntityBuild<'_> {
                 .collect(),
         };
         Expr::ListAt {
-            element: shape.decl.fields[field].ty.clone(),
+            element,
             of: Box::new(Expr::ListMap {
                 of: Box::new(Expr::List {
                     element: Ty::EntityRef(name),
@@ -1035,17 +1056,24 @@ impl EntityBuild<'_> {
     }
 
     /// A condition the members read: an expression of the step, or a
-    /// parameter about which nothing is known.
+    /// parameter about which nothing is known. A condition on data of the
+    /// entity of the step, in a loop over a list of the aggregate, is the
+    /// loop's value for it (SPEC.md §7.56, `Entia.Verify.ECtx.cond`).
     fn cond(&mut self, test: &TagExpr, line: bool) -> Expr {
         let aggregate = self.build.tags;
         let entity = self.tags;
+        let data = |l: usize, slot: usize| match line && self.path == [l] {
+            true => self.vals.get(&slot).map(|e| self.on_entity(Ty::Bool, e)),
+            false => None,
+        };
         let read = match line {
             true => member_test(
                 test,
                 &|d| Expr::Param(aggregate + d),
                 Some(&|d| Expr::Param(entity + d)),
+                &data,
             ),
-            false => member_test(test, &|d| Expr::Param(aggregate + d), None),
+            false => member_test(test, &|d| Expr::Param(aggregate + d), None, &data),
         };
         match read {
             Some(e) => e,
@@ -1180,7 +1208,8 @@ impl EntityBuild<'_> {
                     // Only for an entity of a top-level list, as the Lean
                     // step (`ECtx.eachSet`).
                     Val::Each(slot) if self.path.len() == 1 => {
-                        self.vals.get(slot).map(|e| self.on_entity(*field, e))
+                        let ty = self.shape().decl.fields[*field].ty.clone();
+                        self.vals.get(slot).map(|e| self.on_entity(ty, e))
                     }
                     Val::Each(_) => None,
                     Val::Appended(_) | Val::Removed(_) => None,

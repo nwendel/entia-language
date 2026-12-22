@@ -84,7 +84,7 @@ def okTy (c : ECtx) (t : Ty) : Prop := t = .bool ∨ ∃ f, t = c.fields.getD f 
 theorem cond_extE (c : ECtx) (cond : LExpr) (line : Bool) (u : List Ty) :
     ∃ ks, (c.cond cond line u).2 = u ++ ks ∧ ∀ t, t ∈ ks → okTy c t := by
   unfold ECtx.cond
-  generalize memberTest _ _ cond = m
+  generalize memberTest _ _ _ cond = m
   cases m with
   | some e => exact ⟨[], by simp, by simp⟩
   | none => exact ⟨[.bool], by simp, by simp [okTy]⟩
@@ -477,16 +477,19 @@ theorem etest_eval (call : Nat → List Value → Except Failure Value) (params 
     (htag : ∀ d, d < aDims → eval call params lets (tag d) = .ok (.int (stateOf a.dims d)))
     (hline : line = true → ∀ d, d < eDims →
       eval call params lets (lineE d) = .ok (.int (stateOf ldims d)))
-    (hent : line = true → ent = some ldims) :
-    ∀ (t : LExpr) (e : Expr), condOk aDims eDims line t = true →
-      memberTest tag (if line then some lineE else none) t = some e →
-      eval call params lets e = .ok (.bool (evalOn r a ent t))
-  | .is d ss, e, hd, h => by
+    (hent : line = true → ent = some ldims)
+    (data : Nat → Nat → Option Expr) (o : LExpr → Bool) (n next : Nat)
+    (hdata : ∀ l p e, data l p = some e → n ≤ p → p - n < next →
+      ∃ v, eval call params lets e = .ok v ∧ o (.data l p) = Value.eq v (.bool true)) :
+    ∀ (t : LExpr) (e : Expr), condOk aDims eDims line t = true → dataFits n next t = true →
+      memberTest tag (if line then some lineE else none) data t = some e →
+      eval call params lets e = .ok (.bool (evalOn r a ent (t.fill o)))
+  | .is d ss, e, hd, hf, h => by
     simp only [memberTest, Option.some.injEq] at h
     subst h
     simp only [condOk, decide_eq_true_eq] at hd
-    simpa [evalOn] using isAny_eval call params lets (tag d) _ (htag d hd) ss
-  | .line d ss, e, hd, h => by
+    simpa [evalOn, LExpr.fill] using isAny_eval call params lets (tag d) _ (htag d hd) ss
+  | .line d ss, e, hd, hf, h => by
     cases line with
     | false => simp [memberTest] at h
     | true =>
@@ -494,67 +497,116 @@ theorem etest_eval (call : Nat → List Value → Except Failure Value) (params 
       subst h
       simp only [condOk, Bool.not_true, Bool.false_or, decide_eq_true_eq] at hd
       rw [hent rfl]
-      simpa [evalOn] using isAny_eval call params lets (lineE d) _ (hline rfl d hd) ss
-  | .lit b, e, _, h => by
+      simpa [evalOn, LExpr.fill] using isAny_eval call params lets (lineE d) _ (hline rfl d hd) ss
+  | .lit b, e, _, hf, h => by
     simp only [memberTest, Option.some.injEq] at h
     subst h
-    simp [eval, evalOn]
-  | .not t, e, hd, h => by
+    simp [eval, evalOn, LExpr.fill]
+  | .not t, e, hd, hf, h => by
+    simp only [dataFits] at hf
     simp only [memberTest, Option.map_eq_some_iff] at h
     obtain ⟨x, hx, rfl⟩ := h
     simp only [condOk] at hd
     simp [eval, etest_eval call params lets r a aDims eDims line tag lineE ldims ent htag hline
-      hent t x hd hx, evalOn, bind, Except.bind, pure, Except.pure]
-  | .and t u, e, hd, h => by
+      hent data o n next hdata t x hd hf hx, evalOn, LExpr.fill, bind, Except.bind, pure, Except.pure]
+  | .and t u, e, hd, hf, h => by
     simp only [condOk, Bool.and_eq_true] at hd
+    simp only [dataFits, Bool.and_eq_true] at hf
     simp only [memberTest] at h
     split at h
     · rename_i x y hx hy
       simp only [Option.some.injEq] at h
       subst h
       have h1 := etest_eval call params lets r a aDims eDims line tag lineE ldims ent htag hline
-        hent t x hd.1 hx
+        hent data o n next hdata t x hd.1 hf.1 hx
       have h2 := etest_eval call params lets r a aDims eDims line tag lineE ldims ent htag hline
-        hent u y hd.2 hy
-      cases h3 : evalOn r a ent t <;> cases h4 : evalOn r a ent u <;>
-        simp [eval, h1, h2, h3, h4, evalOn, bind, Except.bind, pure, Except.pure]
+        hent data o n next hdata u y hd.2 hf.2 hy
+      cases h3 : evalOn r a ent (t.fill o) <;> cases h4 : evalOn r a ent (u.fill o) <;>
+        simp [eval, h1, h2, h3, h4, evalOn, LExpr.fill, bind, Except.bind, pure, Except.pure]
     · cases h
-  | .or t u, e, hd, h => by
+  | .or t u, e, hd, hf, h => by
     simp only [condOk, Bool.and_eq_true] at hd
+    simp only [dataFits, Bool.and_eq_true] at hf
     simp only [memberTest] at h
     split at h
     · rename_i x y hx hy
       simp only [Option.some.injEq] at h
       subst h
       have h1 := etest_eval call params lets r a aDims eDims line tag lineE ldims ent htag hline
-        hent t x hd.1 hx
+        hent data o n next hdata t x hd.1 hf.1 hx
       have h2 := etest_eval call params lets r a aDims eDims line tag lineE ldims ent htag hline
-        hent u y hd.2 hy
-      cases h3 : evalOn r a ent t <;> cases h4 : evalOn r a ent u <;>
-        simp [eval, h1, h2, h3, h4, evalOn, bind, Except.bind, pure, Except.pure]
+        hent data o n next hdata u y hd.2 hf.2 hy
+      cases h3 : evalOn r a ent (t.fill o) <;> cases h4 : evalOn r a ent (u.fill o) <;>
+        simp [eval, h1, h2, h3, h4, evalOn, LExpr.fill, bind, Except.bind, pure, Except.pure]
     · cases h
-  | .all _ _ _, e, _, h => by simp [memberTest] at h
-  | .any _ _ _, e, _, h => by simp [memberTest] at h
-  | .each _ _, e, _, h => by simp [memberTest] at h
+  | .all _ _ _, e, _, hf, h => by simp [memberTest] at h
+  | .any _ _ _, e, _, hf, h => by simp [memberTest] at h
+  | .each _ _, e, _, hf, h => by simp [memberTest] at h
+  | .sub _ _ _ _, e, _, hf, h => by simp [memberTest] at h
+  | .data l p, e, _, hf, h => by
+    simp only [memberTest, Option.map_eq_some_iff] at h
+    obtain ⟨x, hx, rfl⟩ := h
+    simp only [dataFits, Bool.and_eq_true, decide_eq_true_eq] at hf
+    obtain ⟨v, hv, ho⟩ := hdata l p x hx hf.1 hf.2
+    simp [eval, hv, evalOn, LExpr.fill, ho, bind, Except.bind, pure, Except.pure]
+
+/-- A condition the step reads with no values for conditions on data has
+none of them. -/
+theorem memberTest_noData (tag : Nat → Expr) (line : Option (Nat → Expr))
+    (data : Nat → Nat → Option Expr) (hnone : ∀ l p, data l p = none) (n next : Nat) :
+    ∀ (t : LExpr) (e : Expr), memberTest tag line data t = some e → dataFits n next t = true
+  | .data l p, e, h => by simp [memberTest, hnone] at h
+  | .not t, e, h => by
+    simp only [memberTest, Option.map_eq_some_iff] at h
+    obtain ⟨x, hx, -⟩ := h
+    simpa [dataFits] using memberTest_noData tag line data hnone n next t x hx
+  | .and t u, e, h => by
+    simp only [memberTest] at h
+    split at h
+    · rename_i x y hx hy
+      simp [dataFits, memberTest_noData tag line data hnone n next t x hx,
+        memberTest_noData tag line data hnone n next u y hy]
+    · cases h
+  | .or t u, e, h => by
+    simp only [memberTest] at h
+    split at h
+    · rename_i x y hx hy
+      simp [dataFits, memberTest_noData tag line data hnone n next t x hx,
+        memberTest_noData tag line data hnone n next u y hy]
+    · cases h
+  | .sub _ _ _ _, _, _ | .is _ _, _, _ | .lit _, _, _ | .all _ _ _, _, _ | .any _ _ _, _, _
+  | .each _ _, _, _ | .line _ _, _, _ => by simp [dataFits]
+
+/-- A condition with no atoms the run fills reads the same filled with
+`false`. -/
+theorem evalOn_fill_false (r : RAggregate) (a : AggVal) (ent : Option (List DimVal)) :
+    ∀ t : LExpr, evalOn r a ent (t.fill fun _ => false) = evalOn r a ent t
+  | .not t => by simp [LExpr.fill, evalOn, evalOn_fill_false r a ent t]
+  | .and t u => by simp [LExpr.fill, evalOn, evalOn_fill_false r a ent t, evalOn_fill_false r a ent u]
+  | .or t u => by simp [LExpr.fill, evalOn, evalOn_fill_false r a ent t, evalOn_fill_false r a ent u]
+  | .sub _ _ _ _ | .data _ _ | .is _ _ | .lit _ | .all _ _ _ | .any _ _ _ | .each _ _ | .line _ _ => rfl
 
 /-- A condition of the step: an expression with the condition's value,
 perhaps after one more unknown parameter. -/
 theorem cond_evalE (fr : EFrame) (hfr : fr.Ok) (cond : LExpr) (line : Bool) (u : List Ty)
     (U0 L : List Value) (hU0 : U0.length = u.length) (ent : Option (List DimVal))
     (hok : condOk fr.r.dims.length fr.eDims line cond = true)
-    (hent : line = true → ent = some fr.x0.dims) :
+    (hent : line = true → ent = some fr.x0.dims) (hnl : line = false) :
     ∃ ks Ve, (fr.c.cond cond line u).2 = u ++ ks ∧ TKinds fr.TV ks Ve ∧
       ∀ U2, fr.evalI (fr.P0 ++ (U0 ++ Ve ++ U2)) L (fr.c.cond cond line u).1 =
         some (.bool (evalOn fr.r fr.a ent cond)) := by
+  subst hnl
   unfold ECtx.cond
-  generalize hm : memberTest _ _ cond = m
+  generalize hm : memberTest _ _ _ cond = m
   cases m with
   | some e =>
     refine ⟨[], [], by simp, .nil, ?_⟩
     intro U2
     apply hfr.agrees.same
-    apply etest_eval fr.call _ L fr.r fr.a fr.r.dims.length fr.eDims line _ fr.c.eTag
-      fr.x0.dims ent _ _ hent cond e hok hm
+    rw [← evalOn_fill_false]
+    apply etest_eval fr.call _ L fr.r fr.a fr.r.dims.length fr.eDims false _ fr.c.eTag
+      fr.x0.dims ent _ _ hent _ _ 0 0 (fun l p e h => by simp at h) cond e hok
+      (memberTest_noData _ _ _ (fun l p => by simp) 0 0 cond e hm) hm
     · intro d hd
       simp [eval, prefix_get _ _ _ _ (hfr.atag d hd)]
     · intro _ d hd
@@ -574,20 +626,24 @@ theorem cond_evalE_fill (fr : EFrame) (hfr : fr.Ok) (cond : LExpr) (line : Bool)
     (U0 L : List Value) (hU0 : U0.length = u.length) (ent : Option (List DimVal))
     (o : LExpr → Bool)
     (hok : condOk fr.r.dims.length fr.eDims line cond = true)
-    (hent : line = true → ent = some fr.x0.dims) :
+    (hent : line = true → ent = some fr.x0.dims)
+    (next : Nat) (hfd : dataFits fr.c.n next cond = true)
+    (hdata : ∀ U l p e, (if line ∧ fr.c.path = [fr.c.vList] ∧ l = fr.c.vList ∧ fr.c.n ≤ p then
+        (fr.c.vals.lookup (p - fr.c.n)).map fr.c.eachValue else none) = some e →
+      fr.c.n ≤ p → p - fr.c.n < next →
+      ∃ v, eval fr.call (fr.P0 ++ U) L e = .ok v ∧ o (.data l p) = Value.eq v (.bool true)) :
     ∃ ks Ve, (fr.c.cond cond line u).2 = u ++ ks ∧ TKinds fr.TV ks Ve ∧
       ∀ U2, fr.evalI (fr.P0 ++ (U0 ++ Ve ++ U2)) L (fr.c.cond cond line u).1 =
         some (.bool (evalOn fr.r fr.a ent (cond.fill o))) := by
   unfold ECtx.cond
-  generalize hm : memberTest _ _ cond = m
+  generalize hm : memberTest _ _ _ cond = m
   cases m with
   | some e =>
-    rw [memberTest_fill _ _ o cond e hm]
     refine ⟨[], [], by simp, .nil, ?_⟩
     intro U2
     apply hfr.agrees.same
     apply etest_eval fr.call _ L fr.r fr.a fr.r.dims.length fr.eDims line _ fr.c.eTag
-      fr.x0.dims ent _ _ hent cond e hok hm
+      fr.x0.dims ent _ _ hent _ o fr.c.n next (hdata _) cond e hok hfd hm
     · intro d hd
       simp [eval, prefix_get _ _ _ _ (hfr.atag d hd)]
     · intro _ d hd
@@ -600,6 +656,46 @@ theorem cond_evalE_fill (fr : EFrame) (hfr : fr.Ok) (cond : LExpr) (line : Bool)
     show (fr.P0 ++ _)[fr.c.unknown0 + u.length]? = _
     rw [← hfr.plen, unknown_get _ _ _ _ _ _ rfl hU0]
     simp
+
+/-- What the step reads for a condition on data (§7.56) is the value the
+run worked out for the entity before the step (`Entia.Run.atomOf`). -/
+theorem dataOk_each (fr : EFrame) (hfr : fr.Ok) (line : Bool) (ent : REntity) (Bd E : Ent)
+    (next : Nat) (hnext : next ≤ fr.c.ok) (L lets : List Value) (hinv : EInv fr lets E L)
+    (hF : ∀ j, j < next → fr.F.getD j .none = lets.getD j .none)
+    (hB : line = true → Bd = fr.x0) (U : List Value) :
+    ∀ l p e, (if line ∧ fr.c.path = [fr.c.vList] ∧ l = fr.c.vList ∧ fr.c.n ≤ p then
+        (fr.c.vals.lookup (p - fr.c.n)).map fr.c.eachValue else none) = some e →
+      fr.c.n ≤ p → p - fr.c.n < next →
+      ∃ v, eval fr.call (fr.P0 ++ U) L e = .ok v ∧
+        atomOf fr.r fr.a fr.A ent Bd (.data l p) = Value.eq v (.bool true) := by
+  intro l p x hx _ hfitp
+  split at hx
+  · rename_i hc
+    obtain ⟨hl, hpath, rfl, hnp⟩ := hc
+    obtain rfl := hB hl
+    simp only [Option.map_eq_some_iff] at hx
+    obtain ⟨e, hlook, rfl⟩ := hx
+    obtain ⟨lk, xs, hlk, hlkF, hmap, hFk⟩ := hfr.each hpath (p - fr.c.n) e hlook
+    have harg : Run.arg fr.A p = .list xs := by rw [hfr.slot p hnp, hFk]
+    have hmem := hfr.top fr.c.vList hpath
+    have hpick := pickEach_mapM _ _ xs hmap _ hmem
+    have hholds : Holds lk L := by
+      intro i v hi
+      have hil : i < lk.length := (List.getElem?_eq_some_iff.mp hi).1
+      rw [hinv.sync i (by omega), ← hF i (by omega), hlkF i v hi]
+    refine ⟨pickEach (fr.r.entities fr.a fr.c.vList) xs fr.x0.toValue, ?_, ?_⟩
+    · apply eachValue_eval fr.call fr.c _ L fr.x0 e _
+        (prefix_get _ _ _ _ hfr.whole)
+        (fun j hj => prefix_get _ _ _ _ (hfr.efield j hj)) hfr.x0len
+      obtain ⟨more, hmore⟩ := hfr.pw
+      apply eval_mono fr.call e _ _ lk L _ _ hholds hpick
+      rw [hmore, List.append_assoc]
+      exact (Holds.prefix fr.PW (more ++ U)).cons _
+    · rw [eq_true_atom]
+      simp only [atomOf, harg, Value.items]
+      generalize pickEach _ _ _ = v
+      cases v <;> rfl
+  · cases hx
 
 /-! ## Statements of the step and the run side by side -/
 
@@ -1503,8 +1599,14 @@ theorem sim_E : ∀ (s : EStmt) (dep : Nat) (each : Bool) (ent : REntity) (q ch 
         cases q with
         | nil => obtain ⟨_, hb0, _⟩ := hh.nil; rw [hb0]
         | cons l0 q => have := hh.hdep; rw [hs.path] at this; simp at this; omega
+      have hB : (dep == fr.c.path.length && each) = true → Bd = fr.x0 := by
+        intro h1
+        simp only [Bool.and_eq_true, beq_iff_eq] at h1
+        cases q with
+        | nil => exact hh.nil.2.1
+        | cons l0 q => have := hh.hdep; rw [hs.path] at this; simp at this; omega
       simp only [execE] at hx
-      cases hc : evalOn fr.r fr.a (some Bd.dims) (cond.fill (subOf ent Bd)) with
+      cases hc : evalOn fr.r fr.a (some Bd.dims) (cond.fill (atomOf fr.r fr.a fr.A ent Bd)) with
       | true =>
         rw [hc] at hx
         simp only [↓reduceIte] at hx
@@ -1516,7 +1618,9 @@ theorem sim_E : ∀ (s : EStmt) (dep : Nat) (each : Bool) (ent : REntity) (q ch 
         intro next u U0 L lets hfit hnext hF hinv hU0
         simp only [oneFits, Bool.and_eq_true] at hfit
         obtain ⟨ks0, Ve, hu1, hK0, heval⟩ :=
-          cond_evalE_fill fr hfr cond _ u U0 L hU0 (some Bd.dims) (subOf ent Bd) hcond hent
+          cond_evalE_fill fr hfr cond _ u U0 L hU0 (some Bd.dims) (atomOf fr.r fr.a fr.A ent Bd) hcond hent
+            next (by rw [← hs.acn]; exact hfit.1.1.2)
+            (dataOk_each fr hfr _ ent Bd _ next hnext L lets hinv hF hB)
         dsimp only
         rw [eStep_ite]
         apply simE_if fr hfr _ u _ ks0 U0 Ve L lets E' hU0 hu1 hK0 true
@@ -1537,7 +1641,9 @@ theorem sim_E : ∀ (s : EStmt) (dep : Nat) (each : Bool) (ent : REntity) (q ch 
         intro next u U0 L lets hfit hnext hF hinv hU0
         simp only [oneFits, Bool.and_eq_true] at hfit
         obtain ⟨ks0, Ve, hu1, hK0, heval⟩ :=
-          cond_evalE_fill fr hfr cond _ u U0 L hU0 (some Bd.dims) (subOf ent Bd) hcond hent
+          cond_evalE_fill fr hfr cond _ u U0 L hU0 (some Bd.dims) (atomOf fr.r fr.a fr.A ent Bd) hcond hent
+            next (by rw [← hs.acn]; exact hfit.1.1.2)
+            (dataOk_each fr hfr _ ent Bd _ next hnext L lets hinv hF hB)
         dsimp only
         rw [eStep_ite]
         apply simE_if fr hfr _ u _ ks0 U0 Ve L lets E' hU0 hu1 hK0 false
@@ -2645,7 +2751,7 @@ theorem esim_D : ∀ (s : DStmt) (next next' : Nat) (lets lets' : List Value) (r
               ?_⟩
             intro u U0 L hF hinv hU0
             obtain ⟨ks0, Ve, hu1, hK0, heval⟩ := cond_evalE fr hfr cond false u U0 L hU0 none hcok
-              (fun h => nomatch h)
+              (fun h => nomatch h) rfl
             simp only [hb0] at heval
             dsimp only
             rw [dStep_ite]
@@ -2673,7 +2779,7 @@ theorem esim_D : ∀ (s : DStmt) (next next' : Nat) (lets lets' : List Value) (r
               ?_⟩
             intro u U0 L hF hinv hU0
             obtain ⟨ks0, Ve, hu1, hK0, heval⟩ := cond_evalE fr hfr cond false u U0 L hU0 none hcok
-              (fun h => nomatch h)
+              (fun h => nomatch h) rfl
             simp only [hb0] at heval
             dsimp only
             rw [dStep_ite]

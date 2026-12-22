@@ -1038,9 +1038,20 @@ impl<'b> Body<'b> {
                 StmtKind::ForEach(ForEach {
                     owner: Some(owner), ..
                 }) => checker.report(not_a_loop_line(self.path, owner, Some(&name.text))),
-                // Under a condition on data only values are worked out, for
-                // now (SPEC.md §7.56); the condition is typed with the
-                // action's data.
+                // A condition on data decides per entity (SPEC.md §7.56);
+                // it is typed with the action's data. Not yet in a nested
+                // loop, where no expression is worked out (§7.12.13).
+                StmtKind::If(If {
+                    data: Some(data), ..
+                }) if nested => checker.report(
+                    Diagnostic::new(
+                        Code::NotYetSupported,
+                        self.path,
+                        data.span,
+                        "a condition on data inside a nested `for each` is not supported yet",
+                    )
+                    .with_found("expression in nested entity change"),
+                ),
                 StmtKind::If(
                     branch @ If {
                         data: Some(data), ..
@@ -1062,16 +1073,16 @@ impl<'b> Body<'b> {
                         continue;
                     }
                     if let Some(other) =
-                        not_a_value(&branch.then).or_else(|| not_a_value(&branch.otherwise))
+                        not_per_entity(&branch.then).or_else(|| not_per_entity(&branch.otherwise))
                     {
                         checker.report(
                             Diagnostic::new(
                                 Code::NotYetSupported,
                                 self.path,
                                 other.span,
-                                "under a condition on data inside `for each` only values are \
-                                 worked out for now (`line.field := expression`); move, \
-                                 append, remove or fail under a condition on states",
+                                "a nested `for each` under a condition on data inside \
+                                 `for each` is not supported yet; put it under a condition on \
+                                 states",
                             )
                             .with_found("data condition in for each"),
                         );
@@ -2057,17 +2068,16 @@ fn transitions_allow(checker: &mut Checker<'_>, path: &str, dimension: &Dimensio
 }
 
 /// The first member of a branch under a condition on data inside `for
-/// each` that is not a value worked out (SPEC.md §7.56), looking into the
-/// `if`s inside it.
-fn not_a_value(body: &[Stmt]) -> Option<&Stmt> {
+/// each` that is no change of the loop entity's own fields and states
+/// (SPEC.md §7.56), looking into the `if`s inside it: a nested `for each`
+/// is not yet supported there. What else is no member of a loop gets its
+/// own error.
+fn not_per_entity(body: &[Stmt]) -> Option<&Stmt> {
     body.iter().find_map(|stmt| match &stmt.kind {
-        StmtKind::Each {
-            change: LineChange::Compute { .. } | LineChange::Assign { .. },
-            ..
-        } => None,
+        StmtKind::ForEach(_) => Some(stmt),
         StmtKind::If(branch) => {
-            not_a_value(&branch.then).or_else(|| not_a_value(&branch.otherwise))
+            not_per_entity(&branch.then).or_else(|| not_per_entity(&branch.otherwise))
         }
-        _ => Some(stmt),
+        _ => None,
     })
 }

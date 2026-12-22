@@ -1,0 +1,66 @@
+{
+  "milestone": "X1b",
+  "spec": [
+    "7.56",
+    "11.2"
+  ],
+  "description": "Inside `for each`, an `if` on data may hold moves of the loop's entity and edits of its list fields, besides values: each entity whose condition is true takes the branch, the others the `else`. `markEmpty` moves only the slots with a count of 0 to `Empty`, and the proof of `emptyHoldsNothing` (`status is Empty implies count = 0`) needs that condition; `closeAbove` closes the slots above a limit and appends the limit to the notes of the others; `refill` nests an `if` on data in a test of states and gives a value and a move under it. The state check takes each condition as true for some entities and false for others, so `Empty` and `Closed` are reached (no `W` warning). In `everyday` slots A and D are emptied, B is closed, A, C and D get a note, and A and D are refilled.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "everyday",
+      "trace": false,
+      "output": {
+        "command": "everyday",
+        "result": "ok",
+        "aggregates": [
+          {
+            "aggregate": "Shelf",
+            "key": "s1",
+            "slots": [
+              {
+                "slotId": "A",
+                "count": 3,
+                "notes": [
+                  4
+                ],
+                "status": {
+                  "state": "Open"
+                }
+              },
+              {
+                "slotId": "B",
+                "count": 5,
+                "notes": [],
+                "status": {
+                  "state": "Closed"
+                }
+              },
+              {
+                "slotId": "C",
+                "count": 2,
+                "notes": [
+                  4
+                ],
+                "status": {
+                  "state": "Open"
+                }
+              },
+              {
+                "slotId": "D",
+                "count": 3,
+                "notes": [
+                  4
+                ],
+                "status": {
+                  "state": "Open"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

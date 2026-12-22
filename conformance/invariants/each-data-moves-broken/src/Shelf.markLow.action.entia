@@ -1,0 +1,7 @@
+action Shelf.markLow() {
+    for each slot in slots {
+        if slot.count < 2 {
+            slot.status: Open to Empty
+        }
+    }
+}

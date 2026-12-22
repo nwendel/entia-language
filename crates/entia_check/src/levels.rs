@@ -459,8 +459,13 @@ impl<'a> Projection<'_, 'a> {
                         otherwise: Vec::new(),
                     });
                 }
+                // A condition on the entity's data: either way (SPEC.md
+                // §7.56).
                 StmtKind::If(i) => out.push(Stmt::If {
-                    cond: self.cond(&i.cond, var, None, unknowns),
+                    cond: match i.data {
+                        Some(_) => TagExpr::Lit(unknowns.next()),
+                        None => self.cond(&i.cond, var, None, unknowns),
+                    },
                     then: self.target_stmts(var, &i.then, unknowns),
                     otherwise: self.target_stmts(var, &i.otherwise, unknowns),
                 }),

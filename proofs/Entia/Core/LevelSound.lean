@@ -42,7 +42,10 @@ def lv (ent : REntity) (e : Ent) : TState :=
     lists := fun l => if l < ent.lists.length then (e.items (ent.list l).1).map Value.tags else [] }
 
 /-- The real value of an atom read outside the entity, before the step. -/
-def realVal (r : RAggregate) (a : AggVal) : LExpr → Bool := fun e => evalOn r a none e
+def realVal (r : RAggregate) (a : AggVal) (args : List Value) (ent : REntity) (before : Ent) :
+    LExpr → Bool
+  | .data l p => atomOf r a args ent before (.data l p)
+  | e => evalOn r a none e
 
 theorem list_field_ne (ent : REntity) (hok : ent.Ok) (k l : Nat) (hk : k < ent.lists.length)
     (hl : l < ent.lists.length) (hne : k ≠ l) : (ent.list k).1 ≠ (ent.list l).1 := by
@@ -106,17 +109,18 @@ theorem lv_setDims (ent : REntity) (e : Ent) (dims : List DimVal) :
 /-- A condition in the target's loop body reads, in the level, what it reads
 on the entity: a condition on one of the entity's own lists is exact there
 (§7.14.10). -/
-theorem tcond_eval (r : RAggregate) (a : AggVal) (ent : REntity) (before : Ent) :
-    ∀ c : LExpr, (tcond (realVal r a) c).evalT (lv ent before) none =
-      evalOn r a (some before.dims) (c.fill (subOf ent before))
+theorem tcond_eval (r : RAggregate) (a : AggVal) (args : List Value) (ent : REntity)
+    (before : Ent) :
+    ∀ c : LExpr, (tcond (realVal r a args ent before) c).evalT (lv ent before) none =
+      evalOn r a (some before.dims) (c.fill (atomOf r a args ent before))
   | .is d ss => by simp [tcond, LExpr.fill, LExpr.evalT, realVal, evalOn]
-  | .not e => by simp [tcond, LExpr.fill, LExpr.evalT, evalOn, tcond_eval r a ent before e]
+  | .not e => by simp [tcond, LExpr.fill, LExpr.evalT, evalOn, tcond_eval r a args ent before e]
   | .and x y => by
-    simp [tcond, LExpr.fill, LExpr.evalT, evalOn, tcond_eval r a ent before x,
-      tcond_eval r a ent before y]
+    simp [tcond, LExpr.fill, LExpr.evalT, evalOn, tcond_eval r a args ent before x,
+      tcond_eval r a args ent before y]
   | .or x y => by
-    simp [tcond, LExpr.fill, LExpr.evalT, evalOn, tcond_eval r a ent before x,
-      tcond_eval r a ent before y]
+    simp [tcond, LExpr.fill, LExpr.evalT, evalOn, tcond_eval r a args ent before x,
+      tcond_eval r a args ent before y]
   | .lit b => by simp [tcond, LExpr.fill, LExpr.evalT, evalOn]
   | .all l d ss => by simp [tcond, LExpr.fill, LExpr.evalT, realVal, evalOn]
   | .any l d ss => by simp [tcond, LExpr.fill, LExpr.evalT, realVal, evalOn]
@@ -124,28 +128,31 @@ theorem tcond_eval (r : RAggregate) (a : AggVal) (ent : REntity) (before : Ent) 
   | .line d ss => by simp [tcond, LExpr.fill, LExpr.evalT, lv, evalOn, stateOf_eq]
   | .sub true l d ss => by
     by_cases hl : l < ent.lists.length <;>
-      simp [tcond, LExpr.fill, LExpr.evalT, lv, evalOn, subOf, REntity.itemsOf, hl, stateOf_eq,
-        List.all_map, Function.comp_def, Value.tags]
+      simp [tcond, LExpr.fill, LExpr.evalT, lv, evalOn, atomOf, subOf, REntity.itemsOf, hl,
+        stateOf_eq, List.all_map, Function.comp_def, Value.tags]
   | .sub false l d ss => by
     by_cases hl : l < ent.lists.length <;>
-      simp [tcond, LExpr.fill, LExpr.evalT, lv, evalOn, subOf, REntity.itemsOf, hl, stateOf_eq,
-        List.any_map, Function.comp_def, Value.tags]
+      simp [tcond, LExpr.fill, LExpr.evalT, lv, evalOn, atomOf, subOf, REntity.itemsOf, hl,
+        stateOf_eq, List.any_map, Function.comp_def, Value.tags]
+  | .data l p => by simp [tcond, LExpr.fill, LExpr.evalT, realVal, evalOn]
 
-theorem ccond_eval (r : RAggregate) (a : AggVal) (t : TState) (x : Ent) (o : LExpr → Bool) :
-    ∀ c : LExpr, ((ccond (realVal r a) c).fill o).evalT t (some (tagsOf x.dims)) =
+theorem ccond_eval (r : RAggregate) (a : AggVal) (args : List Value) (ent : REntity)
+    (before : Ent) (t : TState) (x : Ent) (o : LExpr → Bool) :
+    ∀ c : LExpr, ((ccond (realVal r a args ent before) c).fill o).evalT t (some (tagsOf x.dims)) =
       evalOn r a (some x.dims) (c.fill o)
   | .is d ss => by simp [ccond, LExpr.fill, LExpr.evalT, realVal, evalOn]
-  | .not e => by simp [ccond, LExpr.fill, LExpr.evalT, evalOn, ccond_eval r a t x o e]
+  | .not e => by simp [ccond, LExpr.fill, LExpr.evalT, evalOn, ccond_eval r a args ent before t x o e]
   | .and p q => by
-    simp [ccond, LExpr.fill, LExpr.evalT, evalOn, ccond_eval r a t x o p, ccond_eval r a t x o q]
+    simp [ccond, LExpr.fill, LExpr.evalT, evalOn, ccond_eval r a args ent before t x o p, ccond_eval r a args ent before t x o q]
   | .or p q => by
-    simp [ccond, LExpr.fill, LExpr.evalT, evalOn, ccond_eval r a t x o p, ccond_eval r a t x o q]
+    simp [ccond, LExpr.fill, LExpr.evalT, evalOn, ccond_eval r a args ent before t x o p, ccond_eval r a args ent before t x o q]
   | .lit b => by simp [ccond, LExpr.fill, LExpr.evalT, evalOn]
   | .all l d ss => by simp [ccond, LExpr.fill, LExpr.evalT, realVal, evalOn]
   | .any l d ss => by simp [ccond, LExpr.fill, LExpr.evalT, realVal, evalOn]
   | .each l p => by simp [ccond, LExpr.fill, LExpr.evalT, realVal, evalOn]
   | .line d ss => by simp [ccond, LExpr.fill, LExpr.evalT, evalOn, stateOf_eq]
   | .sub _ _ _ _ => by simp [ccond, LExpr.fill, LExpr.evalT, evalOn]
+  | .data _ _ => by simp [ccond, LExpr.fill, LExpr.evalT, evalOn]
 
 /-! ## A loop over one of the target's own lists -/
 
@@ -162,9 +169,9 @@ theorem execE_dims_lists (r : RAggregate) (ent : REntity) (a : AggVal) (args : L
 
 mutual
 theorem child_tags (r : RAggregate) (child : REntity) (a : AggVal) (args : List Value)
-    (t : TState) (v : Ent) :
+    (ent : REntity) (tb : Ent) (t : TState) (v : Ent) :
     ∀ (s : EStmt) (cur cur' : Ent), execE r child a args v s cur = .ok cur' →
-      eachBody t (tagsOf v.dims) (subOf child v) (cStmts (realVal r a) [s]) (tagsOf cur.dims) =
+      eachBody t (tagsOf v.dims) (atomOf r a args child v) (cStmts (realVal r a args ent tb) [s]) (tagsOf cur.dims) =
         some (tagsOf cur'.dims)
   | .move d ss tg fill, cur, cur', h => by
     simp only [execE] at h
@@ -182,10 +189,10 @@ theorem child_tags (r : RAggregate) (child : REntity) (a : AggVal) (args : List 
     simp only [execE] at h; cases h; simp [cStmts, eachBody]
   | .ite c thn els, cur, cur', h => by
     simp only [execE] at h
-    simp only [cStmts, eachBody, eachStmt, ccond_eval r a t v (subOf child v) c]
+    simp only [cStmts, eachBody, eachStmt, ccond_eval r a args ent tb t v (atomOf r a args child v) c]
     split at h
-    · next hb => simp [hb, child_tagsAll r child a args t v thn cur cur' h]
-    · next hb => simp [hb, child_tagsAll r child a args t v els cur cur' h]
+    · next hb => simp [hb, child_tagsAll r child a args ent tb t v thn cur cur' h]
+    · next hb => simp [hb, child_tagsAll r child a args ent tb t v els cur cur' h]
   | .fail _ _, _, _, h => by simp [execE] at h
   | .add l p, cur, cur', h => by
     rw [execE_dims_lists r child a args v _ _ rfl cur cur' h]; simp [cStmts, eachBody]
@@ -199,26 +206,26 @@ theorem child_tags (r : RAggregate) (child : REntity) (a : AggVal) (args : List 
     rw [execE_dims_lists r child a args v _ _ rfl cur cur' h]; simp [cStmts, eachBody]
 
 theorem child_tagsAll (r : RAggregate) (child : REntity) (a : AggVal) (args : List Value)
-    (t : TState) (v : Ent) :
+    (ent : REntity) (tb : Ent) (t : TState) (v : Ent) :
     ∀ (body : List EStmt) (cur cur' : Ent), execEs r child a args v body cur = .ok cur' →
-      eachBody t (tagsOf v.dims) (subOf child v) (cStmts (realVal r a) body) (tagsOf cur.dims) =
+      eachBody t (tagsOf v.dims) (atomOf r a args child v) (cStmts (realVal r a args ent tb) body) (tagsOf cur.dims) =
         some (tagsOf cur'.dims)
   | [], cur, cur', h => by simp only [execEs] at h; cases h; simp [cStmts, eachBody]
   | s :: rest, cur, cur', h => by
     simp only [execEs] at h
     split at h
     · next mid hm =>
-      rw [cStmts_cons, eachBody_append, child_tags r child a args t v s cur mid hm,
+      rw [cStmts_cons, eachBody_append, child_tags r child a args ent tb t v s cur mid hm,
         Option.bind_some]
-      exact child_tagsAll r child a args t v rest mid cur' h
+      exact child_tagsAll r child a args ent tb t v rest mid cur' h
     · cases h
 end
 
 theorem eachIn_tags (r : RAggregate) (child : REntity) (a : AggVal) (args : List Value)
-    (t : TState) (body : List EStmt) :
+    (ent : REntity) (tb : Ent) (t : TState) (body : List EStmt) :
     ∀ (items items' : List Value),
       eachIn (fun v => execEs r child a args v body v) items = .ok items' →
-      eachAll t (cStmts (realVal r a) body) (subsOf child items) (items.map Value.tags) =
+      eachAll t (cStmts (realVal r a args ent tb) body) (atomsOf r a args child items) (items.map Value.tags) =
         some (items'.map Value.tags)
   | [], items', h => by simp only [eachIn] at h; cases h; rfl
   | v :: rest, items', h => by
@@ -230,10 +237,11 @@ theorem eachIn_tags (r : RAggregate) (child : REntity) (a : AggVal) (args : List
       · cases h
       · next done hd =>
         cases h
-        have h1 := child_tagsAll r child a args t v.toEnt body v.toEnt e he
-        have h2 := eachIn_tags r child a args t body rest done hd
-        have h0 : subsOf child (v :: rest) 0 = subOf child v.toEnt := rfl
-        have hs : (fun i => subsOf child (v :: rest) (i + 1)) = subsOf child rest := rfl
+        have h1 := child_tagsAll r child a args ent tb t v.toEnt body v.toEnt e he
+        have h2 := eachIn_tags r child a args ent tb t body rest done hd
+        have h0 : atomsOf r a args child (v :: rest) 0 = atomOf r a args child v.toEnt := rfl
+        have hs : (fun i => atomsOf r a args child (v :: rest) (i + 1)) =
+            atomsOf r a args child rest := rfl
         simp only [List.map_cons, eachAll, h0, hs]
         rw [show v.tags = tagsOf v.toEnt.dims from rfl, h1, h2, tags_toValue]
 
@@ -267,7 +275,8 @@ theorem target_tags (r : RAggregate) (ent : REntity) (hent : ent.Ok) (a : AggVal
     ∀ (s : EStmt) (cur cur' : Ent), LoopOk ent s → FieldsOk ent cur →
       execE r ent a args before s cur = .ok cur' →
       FieldsOk ent cur' ∧
-        TBody (lv ent before) pick dims (tStmts (realVal r a) [s]) (lv ent cur) (lv ent cur')
+        TBody (lv ent before) pick dims (tStmts (realVal r a args ent before) [s]) (lv ent cur)
+          (lv ent cur')
   | .move d ss tg fill, cur, cur', _, hfo, h => by
     simp only [execE] at h
     simp only [tStmts]
@@ -306,7 +315,7 @@ theorem target_tags (r : RAggregate) (ent : REntity) (hent : ent.Ok) (a : AggVal
     simp only [execE] at h
     simp only [tStmts]
     obtain ⟨hthn, hels⟩ := hok
-    have hc := tcond_eval r a ent before c
+    have hc := tcond_eval r a args ent before c
     split at h
     · next hb =>
       obtain ⟨hfo', hb'⟩ := target_tagsAll r ent hent a args before pick dims thn cur cur' hthn hfo h
@@ -326,9 +335,9 @@ theorem target_tags (r : RAggregate) (ent : REntity) (hent : ent.Ok) (a : AggVal
       refine ⟨fieldsOk_setItems ent cur hfo _ _, ?_⟩
       rw [lv_setItems ent hent cur hfo l hl]
       simp only [tStmts]
-      refine .cons _ _ _ _ _ (TStmt.forEach l _ (subsOf (ent.list l).2 (before.items (ent.list l).1))
-        _ _ ?_) (.nil _)
-      have := eachIn_tags r (ent.list l).2 a args (lv ent before) b _ items hitems
+      refine .cons _ _ _ _ _ (TStmt.forEach l _
+        (atomsOf r a args (ent.list l).2 (before.items (ent.list l).1)) _ _ ?_) (.nil _)
+      have := eachIn_tags r (ent.list l).2 a args ent before (lv ent before) b _ items hitems
       simpa [lv, hl] using this
   | .add _ _, _, _, hok, _, _ => by simp [LoopOk] at hok
   | .drop _ _ _ _ _, _, _, hok, _, _ => by simp [LoopOk] at hok
@@ -340,7 +349,8 @@ theorem target_tagsAll (r : RAggregate) (ent : REntity) (hent : ent.Ok) (a : Agg
     ∀ (body : List EStmt) (cur cur' : Ent), (∀ s ∈ body, LoopOk ent s) → FieldsOk ent cur →
       execEs r ent a args before body cur = .ok cur' →
       FieldsOk ent cur' ∧
-        TBody (lv ent before) pick dims (tStmts (realVal r a) body) (lv ent cur) (lv ent cur')
+        TBody (lv ent before) pick dims (tStmts (realVal r a args ent before) body) (lv ent cur)
+          (lv ent cur')
   | [], cur, cur', _, hfo, h => by
     simp only [execEs] at h; cases h
     have hnil : TBody (lv ent before) pick dims [] (lv ent cur) (lv ent cur) := .nil _
@@ -377,6 +387,7 @@ theorem tcond_congr (v w : LExpr → Bool) :
   | .line d ss, _ => rfl
   | .sub true _ _ _, _ => rfl
   | .sub false _ _ _, _ => rfl
+  | .data l p, h => by simp [tcond, foreignT] at *; rw [h]
 
 theorem ccond_congr (v w : LExpr → Bool) :
     ∀ c : LExpr, (∀ e ∈ foreignT c, v e = w e) → ccond v c = ccond w c
@@ -394,6 +405,7 @@ theorem ccond_congr (v w : LExpr → Bool) :
   | .each l p, h => by simp [ccond, foreignT] at *; rw [h]
   | .line d ss, _ => rfl
   | .sub _ _ _ _, _ => rfl
+  | .data _ _, _ => rfl
 
 theorem cStmts_congr (v w : LExpr → Bool) :
     ∀ body : List EStmt, (∀ e ∈ foreignC body, v e = w e) → cStmts v body = cStmts w body
@@ -454,9 +466,9 @@ theorem loop_step (r : RAggregate) (ent : REntity) (hent : ent.Ok) (a : AggVal)
     (hfo : FieldsOk ent v) (h : execEs r ent a args v body v = .ok v')
     (pick : Nat → Nat) (dims : Nat → List (List Nat)) :
     ∃ b ∈ targetLoop body, TBody (lv ent v) pick dims b (lv ent v) (lv ent v') := by
-  obtain ⟨val, hval, hagree⟩ := valuations_complete (realVal r a) (foreignB body)
+  obtain ⟨val, hval, hagree⟩ := valuations_complete (realVal r a args ent v) (foreignB body)
   refine ⟨tStmts val body, List.mem_map.2 ⟨val, hval, rfl⟩, ?_⟩
-  rw [tStmts_congr val (realVal r a) body hagree]
+  rw [tStmts_congr val (realVal r a args ent v) body hagree]
   exact (target_tagsAll r ent hent a args v pick dims body v v' hok hfo h).2
 
 /-! ## A change by identity of the target -/

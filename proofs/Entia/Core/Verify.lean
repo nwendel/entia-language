@@ -128,18 +128,23 @@ def createStep (dims : Nat) (rules : List DataRule) (params : Nat) (c : RCreate)
 
 /-- A test of states inside the members that change the entity of a step:
 `is` reads the aggregate's states, `line` the states of the `for each`'s
-entity when that is the step's (`line`), and nothing else is read. -/
-def memberTest (tag : Nat → Expr) (line : Option (Nat → Expr)) : LExpr → Option Expr
+entity when that is the step's (`line`), a condition on data (§7.56) the
+value `data` gives it, read as `value = true` (the run takes the branch
+when the value worked out is `true`, `Entia.Run.atomOf`), and nothing else
+is read. -/
+def memberTest (tag : Nat → Expr) (line : Option (Nat → Expr))
+    (data : Nat → Nat → Option Expr := fun _ _ => none) : LExpr → Option Expr
   | .is d ss => some (isAny (tag d) ss)
   | .lit b => some (.bool b)
   | .line d ss => line.map fun l => isAny (l d) ss
-  | .not e => (memberTest tag line e).map .not
+  | .data l p => (data l p).map fun e => .equal e (.bool true)
+  | .not e => (memberTest tag line data e).map .not
   | .and a b =>
-    match memberTest tag line a, memberTest tag line b with
+    match memberTest tag line data a, memberTest tag line data b with
     | some x, some y => some (.and x y)
     | _, _ => none
   | .or a b =>
-    match memberTest tag line a, memberTest tag line b with
+    match memberTest tag line data a, memberTest tag line data b with
     | some x, some y => some (.or x y)
     | _, _ => none
   | _ => none
@@ -225,7 +230,8 @@ def oneItem (c : Ctx) (l0 : Nat) (vals : List (Nat × Expr)) : EStmt → Expr �
     else none
   | .ite cond thn els, item =>
     match memberTest (fun d => .param (1 + c.tags + d))
-        (some fun d => .entityState (.param 0) d) cond,
+        (some fun d => .entityState (.param 0) d)
+        (fun l p => if l == l0 && c.n ≤ p then vals.lookup (p - c.n) else none) cond,
       eachItem c l0 vals thn item, eachItem c l0 vals els item with
     | some e, some a, some b => some (.choose e a b)
     | _, _, _ => none
@@ -341,6 +347,16 @@ def memberDims (dims : Nat) : LExpr → Bool
   | .or a b => memberDims dims a && memberDims dims b
   | _ => true
 
+/-- Every condition on data in a condition of a `for each` member reads a
+value of the action's data worked out before (`next` is the first let slot
+not yet set, §7.56). -/
+def dataFits (n next : Nat) : LExpr → Bool
+  | .data _ p => n ≤ p && p - n < next
+  | .not e => dataFits n next e
+  | .and a b => dataFits n next a && dataFits n next b
+  | .or a b => dataFits n next a && dataFits n next b
+  | _ => true
+
 mutual
 /-- The values the members of a `for each` give fit (`valFits`), and its
 conditions test dimensions there are (`memberDims`). -/
@@ -350,7 +366,8 @@ def eachFits (c : Ctx) (next : Nat) : List EStmt → Bool
 
 def oneFits (c : Ctx) (next : Nat) : EStmt → Bool
   | .set _ v => valFits c next v
-  | .ite cond thn els => memberDims c.dims cond && eachFits c next thn && eachFits c next els
+  | .ite cond thn els => memberDims c.dims cond && dataFits c.n next cond &&
+    eachFits c next thn && eachFits c next els
   | .byKey _ _ x => oneFits c next x
   | .forEach _ body => eachFits c next body
   | .setEach _ _ p => c.n ≤ p && p - c.n < next
@@ -508,11 +525,23 @@ def ECtx.tagSlot (c : ECtx) (d : Nat) : Nat := c.ok + 1 + c.fields.length + d
 /-- The state of dimension `d` of the entity before the step. -/
 def ECtx.eTag (c : ECtx) (d : Nat) : Expr := .param (c.eTags + d)
 
+/-- The value `e` of a loop (parameter 0 the entity, the step's parameters
+after it) read on the entity before the step: the entity `whole` with every
+field the field's parameter (§7.12.13). -/
+def ECtx.eachValue (c : ECtx) (e : Expr) : Expr :=
+  .itemAt (.listMap (.list [.entityWith (.param c.whole)
+    ((List.range c.fields.length).map fun j => (j, .param (c.fields0 + j)))]) e) (.int 0)
+
 /-- A condition: an expression, or a parameter about which nothing is
-known (one more unknown of type `Bool`). -/
+known (one more unknown of type `Bool`). A condition on data of the
+step's entity, in a loop over a list of the aggregate, is the loop's value
+read on the entity before the step (§7.56, as `eachSet`). -/
 def ECtx.cond (c : ECtx) (test : LExpr) (line : Bool) (u : List Ty) : Expr × List Ty :=
   let read := memberTest (fun d => .param (c.aTags + d))
-    (if line then some c.eTag else none) test
+    (if line then some c.eTag else none)
+    (fun l p => if line ∧ c.path = [c.vList] ∧ l = c.vList ∧ c.n ≤ p then
+        (c.vals.lookup (p - c.n)).map c.eachValue
+      else none) test
   match read with
   | some e => (e, u)
   | none => (.param (c.unknown0 + u.length), u ++ [.bool])
@@ -521,13 +550,6 @@ def ECtx.cond (c : ECtx) (test : LExpr) (line : Bool) (u : List Ty) : Expr × Li
 (§7.45.5). -/
 def ECtx.unknownField (c : ECtx) (f : Nat) (u : List Ty) : List SStmt × List Ty :=
   ([.letS (c.fieldSlot f) (.param (c.unknown0 + u.length))], u ++ [c.fields.getD f .bool])
-
-/-- The value `e` of a loop (parameter 0 the entity, the step's parameters
-after it) read on the entity before the step: the entity `whole` with every
-field the field's parameter (§7.12.13). -/
-def ECtx.eachValue (c : ECtx) (e : Expr) : Expr :=
-  .itemAt (.listMap (.list [.entityWith (.param c.whole)
-    ((List.range c.fields.length).map fun j => (j, .param (c.fields0 + j)))]) e) (.int 0)
 
 /-- A field given the value a loop worked out (`setEach`): the value's
 expression on the entity before the step, or unknown. -/

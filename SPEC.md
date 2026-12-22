@@ -1267,7 +1267,7 @@ action Order.raisePrices(factor: Int) {
 - **Not yet** (`E0900`): an expression in a nested `for each` (`for each
   parcel in line.parcels`, `expression in nested entity change`), in a
   supplied state field of an entity (`expression in entity move`), and,
-  under an `if` on data inside `for each`, anything but values
+  under an `if` on data inside `for each`, a nested `for each`
   (`data condition in for each`, §7.56).
 - **Run form** (§11.3). A loop's values are its `ForEach`'s `values`,
   each a let slot and an expression in which `Param 0` is the entity before
@@ -7751,13 +7751,17 @@ parameters (§7.22.1).
 7.56 **Conditions on data inside `for each` (2026-12-22, X1b).** Inside
 `for each`, an `if` may test data (§7.14.6): its condition is an
 expression of `Bool` (`E0226`) that reads what a value of the loop reads
-(§7.12.13), the loop's entity included. Under it, for now, only values are
-given: `line.field := expression` and `line.field := parameter`; a move,
-an `append`, a `remove`, a nested `for each` or a `fail` under it is
-`E0900`, construct `data condition in for each`, at that member. A
-condition that tests states and data both (`slot.status is Open and
-slot.count < 3`) is `E0900` with the same construct, at the condition:
-inside `for each` one `if` tests states and another, inside it, data.
+(§7.12.13), the loop's entity included. Under it go values
+(`line.field := expression`, `line.field := parameter`), moves of the
+loop's entity (`slot.status: Open to Empty`) and edits of its list fields
+(`slot.notes.append(n)`), and `if`s of either kind (2026-12-22, X1b-3).
+Not yet (`E0900`): a nested `for each` under it (construct `data
+condition in for each`, at the nested loop), and an `if` on data inside a
+nested `for each` (construct `expression in nested entity change`, at the
+condition). A condition that tests states and data both (`slot.status is
+Open and slot.count < 3`) is `E0900`, construct `data condition in for
+each`, at the condition: inside `for each` one `if` tests states and
+another, inside it, data.
 
 ```entia
 action Shelf.level(target: Int) {
@@ -7775,6 +7779,16 @@ action Shelf.level(target: Int) {
 }
 ```
 
+```entia
+action Shelf.markEmpty() {
+    for each slot in slots {
+        if slot.count = 0 {
+            slot.status: Open to Empty
+        }
+    }
+}
+```
+
 7.56.1 **Meaning.** As §7.12.13 says for tests of states: the condition
 and the values are read on the entity before the step, for every entity
 of the list in list order, at the place of the loop among the action's
@@ -7782,15 +7796,34 @@ values, before any change. A condition is worked out for an entity only
 when the conditions on the way to it let the entity through, and a value
 only when all of them do; an entity a value does not reach keeps the
 field. So a value whose condition is false for an entity can never make
-the action fail for it (`Overflow`).
+the action fail for it (`Overflow`). Each entity takes the branch its own
+condition picks: a move or a list edit under it changes the entities whose
+condition is true (a move, as everywhere in `for each`, only those in one
+of its source states, §7.14.4), and the members of `else` the others.
 
 7.56.2 **Proofs.** As §7.12.13: a refinement of the field, and the
 invariants of the entity and of the aggregate, are proved for every
 entity, with each condition on the way to a value known true (or false,
-in `else`). `E0310` gives a run that gets there.
+in `else`). `E0310` gives a run that gets there. A move under the
+condition is proved with the condition known for that entity: with `if
+slot.count = 0`, `slot.status: Open to Empty` keeps `status is Empty
+implies count = 0`.
 
-7.56.3 **Run form** (§11.3). Nothing new: each value of the loop is
-`Choose (conditions, value, before)`, where `conditions` joins the tests
+The state check (§7.6, §11.2) does not see data: for each entity a
+condition on data may be true or false, so entities of one tag may split
+between the branches, as with a condition on the loop entity's own lists
+(§7.14.10). An invariant of states must hold for every such split.
+
+7.56.3 **Run form** (§11.3). Each condition on data is itself a value of
+the loop: a `Bool` worked out per entity, `Choose (conditions, condition,
+false)` with the conditions on the way to it. In the loop's body it is
+`If (Data (list, slot), then, else)`: the branch is picked by the value of
+that slot for the entity (Lean `atomOf`). In Core (§11) the condition is
+the atom `Data (list, k)`, the `k`-th condition on data of the loop in
+source order, which the state check lowers like `Sub` (§11.2) and a level
+check (§7.14.10) takes as unknown. A proof step (§7.44) reads it as the
+condition's value worked out for the entity, `= true`. Each value of the
+loop is `Choose (conditions, value, before)`, where `conditions` joins the tests
 of states and the conditions on data on the way with `and` (a condition
 of an `else` negated), and `before` is what the earlier values of the
 loop left the field as (the field itself when none gave it). The members
@@ -8010,8 +8043,8 @@ E5 reserves, with these construct names: `assign key` and `assign owned list` (�
 (§7.14.7), `call in if`, and `statement in a constructor` (§7.25.1); the
 condition on data it reserved (`expression`) is allowed since A2 (§7.12.11),
 which reserves `expression in constructor`, `expression in entity change`,
-`data condition in for each` (since X1b only anything but values under
-it, §7.56) and `data in private action`. W1 reserves `command parameters` (§7.16.1).
+`data condition in for each` (since X1b only a nested `for each` under
+it, and a condition on states and data both, §7.56) and `data in private action`. W1 reserves `command parameters` (§7.16.1).
 E7 reserves `more than 8 entity classes in for each` (§7.14.10).
 X3 reserves `value with invariants in a command` (§7.19.5). X10 reserves
 `refinement in a command` (§7.23.9). X1 reserves `ordering` (`<`, `<=`, `>`, `>=` on `String`, `Date` and
@@ -8277,6 +8310,8 @@ TagExpr   ::= Is DimIndex [StateIndex] | Not TagExpr | And TagExpr TagExpr
                                                        -- entity of the loop entity's own list
                                                        -- `list` (its list index in the entity) is
                                                        -- in one of the states (§7.14.10)
+            | Data (list : ListIndex, k : Nat)         -- inside ForEach: the loop's k-th condition
+                                                       -- on data (§7.56), either way per entity
 Move      ::= (dim : DimIndex, sources : [StateIndex], target : StateIndex)
 Stmt      ::= Move Move                                -- inside ForEach: of the loop's entity, a filter
             | Call ActionIndex
@@ -8324,7 +8359,7 @@ strings `"bool" "int" "decimal" "string" "date" "instant"` or an object
 `{"aggregateRef": name}`; a `TagExpr` is `{"is": [d, [s, ...]]}`, `{"not":
 e}`, `{"and": [a, b]}`, `{"or": [a, b]}`, `{"lit": b}`, `{"all": [l, d, [s,
 ...]]}`, `{"any": [l, d, [s, ...]]}`, `{"each": [l, e]}`, `{"line": [d,
-[s, ...]]}`, or `{"sub": [all, l, d, [s, ...]]}`. A `Stmt`
+[s, ...]]}`, `{"sub": [all, l, d, [s, ...]]}`, or `{"data": [l, k]}`. A `Stmt`
 is `{"move": Move}`, `{"call": k}`, `{"line": {"list", "dim", "sources",
 "target"}}`, `{"touch": l}`, `{"append": l}`, `{"remove": l}`, `{"forEach":
 {"list", "body"}}`, `{"if": {"cond", "then", "else"}}`, or `{"fail":
@@ -8398,9 +8433,10 @@ lowered guard. A public change action has, in order:
    conditions (the first atom varies slowest, true first; the atoms as
    assumed become requirements), per tag its **outcomes**: the tag its
    body gives an entity of that tag, or `Fail`, once for every truth value
-   of the `Sub` atoms of its conditions (each entity answers those on its
-   own lists; the assignments in increasing order of their bits, the first
-   atom the lowest bit), repeats dropped. Without `Sub` atoms every tag has
+   of the `Sub` and `Data` atoms of its conditions (each entity answers
+   those on its own lists and data; the assignments in increasing order of
+   their bits, the first atom the lowest bit), repeats dropped. Without
+   such atoms every tag has
    one outcome. Then the requirement that the count of every tag whose
    outcomes are all `Fail` is 0, and one alternative per combination of
    counts (lexicographic, 0 first) of the **classes**: every outcome of
@@ -8483,7 +8519,7 @@ RStmt    ::= Move (dim, sources, target, fill : [Fill]) -- inside ForEach: of th
            | Add (list, param) | Drop (list, key : ParamIndex, guard : TagExpr)  -- an owned list; guard: the entity's deletion
            | At (list, key : ParamIndex, change : RStmt)        -- change is a Move or a Set
            | ForEach (list, body : [RStmt], values? : [(slot : LetIndex, value : Expr)])  -- values: E8, §7.12.13; per entity of the list before the step, Param 0 the entity
-           | If (cond : TagExpr, then : [RStmt], else : [RStmt])
+           | If (cond : TagExpr, then : [RStmt], else : [RStmt])  -- inside ForEach, cond may hold Data (list, slot): the loop value in `slot` (§7.56.3)
            | Let (slot : LetIndex, value : Expr)        -- A2, §7.12.11: worked out before any change
            | IfData (slot : LetIndex, then : [RStmt], else : [RStmt])  -- A2: the Bool in `slot` picks
 RAction  ::= (name, params : [Field], delete : Bool, guards : [Guard], body : [RStmt], reads? : [StateRead], checks? : [MoveCheck])

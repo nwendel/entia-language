@@ -158,10 +158,11 @@ impl Rng {
                     let mut otherwise = free.clone();
                     // Often a condition on the loop entity's own lists
                     // alone (SPEC.md §7.14.10).
-                    let cond = if self.below(3) == 0 {
-                        TagExpr::Sub(self.below(2) == 0, 0, 0, vec![self.below(2)])
-                    } else {
-                        self.expr(shape, 1, Some(l))
+                    // Or a condition on its data (SPEC.md §7.56).
+                    let cond = match self.below(5) {
+                        0 => TagExpr::Sub(self.below(2) == 0, 0, 0, vec![self.below(2)]),
+                        1 | 2 => TagExpr::Data(l, self.below(2)),
+                        _ => self.expr(shape, 1, Some(l)),
                     };
                     out.push(Stmt::If {
                         cond,
@@ -504,7 +505,7 @@ fn holds(
         TagExpr::Any(l, d, states) => present(*l).iter().any(|t| states.contains(&t[*d])),
         TagExpr::Each(l, p) => present(*l).iter().all(|t| p.eval(t)),
         TagExpr::Line(d, states) => line.is_some_and(|(_, t, _)| states.contains(&t[*d])),
-        TagExpr::Sub(..) => line.is_some_and(|(_, _, answer)| answer(e)),
+        TagExpr::Sub(..) | TagExpr::Data(..) => line.is_some_and(|(_, _, answer)| answer(e)),
     }
 }
 
@@ -572,11 +573,12 @@ fn collect<'a>(
     Some(())
 }
 
-/// The conditions on the loop entity's own lists in a `for each` body.
+/// The conditions on the loop entity's own lists and data in a `for each`
+/// body.
 fn subs(body: &[Stmt], out: &mut Vec<TagExpr>) {
     fn of(e: &TagExpr, out: &mut Vec<TagExpr>) {
         match e {
-            TagExpr::Sub(..) => {
+            TagExpr::Sub(..) | TagExpr::Data(..) => {
                 if !out.contains(e) {
                     out.push(e.clone());
                 }
@@ -1026,6 +1028,13 @@ fn rust_and_reference_checkers_agree() {
         all(&|s| {
             let mut atoms = Vec::new();
             matches!(s, Stmt::ForEach { body, .. } if { subs(body, &mut atoms); !atoms.is_empty() })
+        }), // Conditions on the loop entity's data (SPEC.md §7.56).
+        all(&|s| {
+            let mut atoms = Vec::new();
+            matches!(s, Stmt::ForEach { body, .. } if {
+                subs(body, &mut atoms);
+                atoms.iter().any(|a| matches!(a, TagExpr::Data(..)))
+            })
         }),
     ];
     assert!(seen.iter().all(|&n| n > 50), "{seen:?}");

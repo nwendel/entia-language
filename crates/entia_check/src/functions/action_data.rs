@@ -60,16 +60,20 @@ pub(super) fn has_data(action: &Action) -> bool {
 }
 
 /// A value a `for each` works out for its entities (SPEC.md §7.12.13):
-/// the field, its expression, and the conditions on the way to it in the
-/// loop's body, each with the branch taken (`true`: `then`).
-pub(crate) type EachValue<'s> = (&'s Name, EachExpr<'s>, Vec<(Way<'s>, bool)>);
+/// the field (none for a condition), its expression, and the conditions on
+/// the way to it in the loop's body, each with the branch taken (`true`:
+/// `then`).
+pub(crate) type EachValue<'s> = (Option<&'s Name>, EachExpr<'s>, Vec<(Way<'s>, bool)>);
 
 /// What a `for each` gives a field: an expression, or, under a condition
-/// on data, a parameter (SPEC.md §7.56).
+/// on data, a parameter (SPEC.md §7.56); or a condition on data itself,
+/// which the loop works out for every entity too, so that the run form
+/// takes a branch per entity (§7.56).
 #[derive(Clone, Copy)]
 pub(crate) enum EachExpr<'s> {
     Value(&'s ValueExpr),
     Param(&'s Name),
+    Cond(&'s ValueExpr),
 }
 
 /// A condition on the way to a value of a `for each`: a test of states, or
@@ -81,9 +85,10 @@ pub(crate) enum Way<'s> {
 }
 
 /// The values a `for each` works out for each of its entities (SPEC.md
-/// §7.12.13): the fields its members give an expression, in the order the
-/// run form visits them (an `if`: its first branch, then its second). A
-/// nested `for each` gives none (`E0900`).
+/// §7.12.13): the fields its members give an expression and its conditions
+/// on data (§7.56), in the order the run form visits them (an `if` on
+/// data: its condition, then its first branch, then its second). A nested
+/// `for each` gives none (`E0900`).
 pub(crate) fn each_values(body: &[AstStmt]) -> Vec<EachValue<'_>> {
     let mut out = Vec::new();
     each_values_in(body, &mut Vec::new(), &mut out);
@@ -100,16 +105,19 @@ fn each_values_in<'s>(
             StmtKind::Each {
                 change: LineChange::Compute { field, value },
                 ..
-            } => out.push((field, EachExpr::Value(value), path.clone())),
+            } => out.push((Some(field), EachExpr::Value(value), path.clone())),
             StmtKind::Each {
                 change: LineChange::Assign { field, param },
                 ..
             } if path.iter().any(|(way, _)| matches!(way, Way::Data(_))) => {
-                out.push((field, EachExpr::Param(param), path.clone()));
+                out.push((Some(field), EachExpr::Param(param), path.clone()));
             }
             StmtKind::If(branch) => {
                 let way = match &branch.data {
-                    Some(data) => Way::Data(data),
+                    Some(data) => {
+                        out.push((None, EachExpr::Cond(data), path.clone()));
+                        Way::Data(data)
+                    }
                     None => Way::States(&branch.cond),
                 };
                 path.push((way, true));
@@ -890,11 +898,16 @@ impl<'a> Checker<'a> {
                         conditions.insert(cond as *const ValueExpr, typed.expr);
                     }
                     for (field, value, path) in computed {
-                        let ty = self.aggregate_field_type(&entity, field);
+                        let ty = match field {
+                            Some(field) => self.aggregate_field_type(&entity, field),
+                            None => Some(Ty::Bool),
+                        };
                         let e = match value {
                             EachExpr::Value(value) => {
                                 self.data_value(cx, scope, value, ty.as_ref())
                             }
+                            // Typed above, once.
+                            EachExpr::Cond(cond) => conditions[&(cond as *const ValueExpr)].clone(),
                             // Its type is checked with the action's changes.
                             // A parameter of `T` for an `Option<T>` field
                             // is `some` of it (SPEC.md §7.12.3).
@@ -959,12 +972,17 @@ impl<'a> Checker<'a> {
                             });
                         }
                         let e = e.filter(|_| !untyped);
+                        let span = match (field, value) {
+                            (Some(field), _) => field.span,
+                            (None, EachExpr::Cond(cond)) => cond.span,
+                            (None, _) => unreachable!("only a condition has no field"),
+                        };
                         if reads_aggregate {
                             self.report(
                                 Diagnostic::new(
                                     Code::NotYetSupported,
                                     scope.path,
-                                    field.span,
+                                    span,
                                     "inside `for each` a condition around a value tests the loop's \
                                      entity's states or the aggregate's, not both, for now; put \
                                      one `if` inside the other",
@@ -972,21 +990,27 @@ impl<'a> Checker<'a> {
                                 .with_found("aggregate test in for each"),
                             );
                         }
-                        let index = decl
-                            .and_then(|d| d.fields.iter().position(|f| f.name.text == field.text));
                         // The run form works the value out as a choice;
                         // the proof sees the tests as the way to it, so a
-                        // refinement is proved under them.
-                        let old = index.map(|index| {
-                            current
-                                .get(field.text.as_str())
-                                .cloned()
-                                .unwrap_or(Expr::EntityField {
-                                    of: Box::new(Expr::Param(param)),
-                                    entity: entity.clone(),
-                                    field: index,
+                        // refinement is proved under them. A condition an
+                        // entity does not reach is false for it: no branch
+                        // of it runs there.
+                        let old = match field {
+                            Some(field) => decl
+                                .and_then(|d| {
+                                    d.fields.iter().position(|f| f.name.text == field.text)
                                 })
-                        });
+                                .map(|index| {
+                                    current.get(field.text.as_str()).cloned().unwrap_or(
+                                        Expr::EntityField {
+                                            of: Box::new(Expr::Param(param)),
+                                            entity: entity.clone(),
+                                            field: index,
+                                        },
+                                    )
+                                }),
+                            None => Some(Expr::Bool(false)),
+                        };
                         let (run, proof) = match (e, guard, old) {
                             (Some(e), Some(g), Some(old)) => (
                                 Some(Expr::Choose {
@@ -998,7 +1022,7 @@ impl<'a> Checker<'a> {
                             ),
                             (e, _, _) => (e.clone(), e.map(|e| (e, None))),
                         };
-                        if let Some(run) = &run {
+                        if let (Some(run), Some(field)) = (&run, field) {
                             current.insert(field.text.as_str(), run.clone());
                         }
                         let slot = self.data_slot(scope, let_types, values, "", ty, run);

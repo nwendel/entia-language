@@ -1,0 +1,16 @@
+{
+  "milestone": "X1b",
+  "spec": [
+    "7.56"
+  ],
+  "description": "A move under an `if` on data inside `for each` is proved with the condition known for the entity, and no more: `markLow` moves the slots with a count below 2 to `Empty`, which breaks `emptyHoldsNothing` (`status is Empty implies count = 0`) for a slot with a count of 1 (`E0310`, with a run that gets there).",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "Shelf.markLow.action.entia",
+      "line": 1,
+      "column": 14
+    }
+  ]
+}

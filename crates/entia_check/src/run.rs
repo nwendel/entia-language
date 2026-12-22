@@ -1523,6 +1523,7 @@ pub fn elaborate(files: &[File<'_>]) -> Program {
                 values: std::cell::RefCell::new(std::collections::VecDeque::new()),
                 each: std::cell::RefCell::new(std::collections::VecDeque::new()),
                 under_data: std::cell::Cell::new(false),
+                each_list: std::cell::Cell::new(0),
             };
             let env: Env<'_> = a
                 .params
@@ -1632,6 +1633,7 @@ pub fn elaborate(files: &[File<'_>]) -> Program {
             values: std::cell::RefCell::new(std::collections::VecDeque::new()),
             each: std::cell::RefCell::new(std::collections::VecDeque::new()),
             under_data: std::cell::Cell::new(false),
+            each_list: std::cell::Cell::new(0),
         };
         let mut creates = Vec::new();
         let mut drafts = Vec::new();
@@ -1897,6 +1899,8 @@ struct Cx<'c> {
     /// Inside a branch of a condition on data inside `for each`, where a
     /// field given a parameter is a value too (SPEC.md §7.56).
     under_data: std::cell::Cell<bool>,
+    /// The owned list of the `for each` being expanded (SPEC.md §7.56).
+    each_list: std::cell::Cell<usize>,
 }
 
 /// A condition written on an entity's own dimensions (a deletion's
@@ -2367,16 +2371,26 @@ impl Cx<'_> {
                     let carried = self.data.get().map_or(&[][..], |d| d.carried.as_slice());
                     out.push(Self::mv(self.names.dims, m, env, &computed, carried));
                 }
-                // Inside `for each` only values are under a condition on
-                // data, each worked out as a choice for every entity
-                // (SPEC.md §7.56): the changes of both branches are made,
-                // each keeping the field of an entity its way does not
-                // reach.
+                // Inside `for each` a condition on data is worked out for
+                // every entity of the loop's list before the step, into a
+                // let slot (SPEC.md §7.56); each entity takes the branch
+                // its own value says.
                 StmtKind::If(i) if i.data.is_some() && line.is_some() => {
+                    let slot = self
+                        .each
+                        .borrow_mut()
+                        .pop_front()
+                        .expect("a condition on data worked out for every entity");
+                    let list = self.each_list.get();
                     let outer = self.under_data.replace(true);
-                    out.extend(self.body(&i.then, env, params, guards, line));
-                    out.extend(self.body(&i.otherwise, env, params, guards, line));
+                    let then = self.body(&i.then, env, params, guards, line);
+                    let otherwise = self.body(&i.otherwise, env, params, guards, line);
                     self.under_data.set(outer);
+                    out.push(Stmt::If {
+                        cond: TagExpr::Data(list, slot),
+                        then,
+                        otherwise,
+                    });
                 }
                 StmtKind::If(i) if i.data.is_some() => {
                     let (slot, value) = self.next_value();
@@ -2492,8 +2506,10 @@ impl Cx<'_> {
                         }
                     }
                     let outer = self.each.replace(slots);
+                    let outer_list = self.each_list.replace(list);
                     let inner = self.body(&each.body, env, params, guards, Some(entity));
                     self.each.replace(outer);
+                    self.each_list.set(outer_list);
                     let subs = self.loop_lists(entity);
                     let body = match &each.filter {
                         Some(c) => vec![Stmt::If {

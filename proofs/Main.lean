@@ -57,7 +57,9 @@ partial def tagExpr (j : Json) : Except String TagExpr :=
   (do return .lit (← (← field j "lit").getBool?)) <|>
   throw s!"not a condition on one entity: {j.compress}"
 
-partial def lexpr (j : Json) : Except String LExpr :=
+/-- A tag expression; in the run form a `data` atom names a let slot,
+which is argument `n` + slot (`n` the action's parameters, SPEC.md §7.56). -/
+partial def lexpr (j : Json) (n : Nat := 0) : Except String LExpr :=
   let atom (k : String) (make : Nat → Nat → List Nat → LExpr) : Except String LExpr := do
     match ← arr (← field j k) with
     | [l, d, ss] => return make (← nat l) (← nat d) (← (← arr ss).mapM nat)
@@ -66,14 +68,14 @@ partial def lexpr (j : Json) : Except String LExpr :=
     match ← arr (← field j "is") with
     | [d, ss] => return .is (← nat d) (← (← arr ss).mapM nat)
     | _ => throw "`is` takes [dimension, [states]]") <|>
-  (do return .not (← lexpr (← field j "not"))) <|>
+  (do return .not (← lexpr (← field j "not") n)) <|>
   (do
     match ← arr (← field j "and") with
-    | [a, b] => return .and (← lexpr a) (← lexpr b)
+    | [a, b] => return .and (← lexpr a n) (← lexpr b n)
     | _ => throw "`and` takes two operands") <|>
   (do
     match ← arr (← field j "or") with
-    | [a, b] => return .or (← lexpr a) (← lexpr b)
+    | [a, b] => return .or (← lexpr a n) (← lexpr b n)
     | _ => throw "`or` takes two operands") <|>
   (do return .lit (← (← field j "lit").getBool?)) <|>
   atom "all" .all <|> atom "any" .any <|>
@@ -89,6 +91,10 @@ partial def lexpr (j : Json) : Except String LExpr :=
     match ← arr (← field j "sub") with
     | [a, l, d, ss] => return .sub (← a.getBool?) (← nat l) (← nat d) (← (← arr ss).mapM nat)
     | _ => throw "`sub` takes [all, list, dimension, [states]]") <|>
+  (do
+    match ← arr (← field j "data") with
+    | [l, k] => return .data (← nat l) (n + (← nat k))
+    | _ => throw "`data` takes [list, slot]") <|>
   throw s!"not a tag expression: {j.compress}"
 
 def move (m : Json) : Except String Move := do
@@ -261,7 +267,7 @@ partial def estmt (n : Nat) (j : Json) (each : Option Nat := none) : Except Stri
     | _, _ => return .set f (← val n (← field s "value"))) <|>
   (do
     let i ← field j "if"
-    return .ite (← lexpr (← field i "cond")) (← (← arr (← field i "then")).mapM (estmt n · each))
+    return .ite (← lexpr (← field i "cond") n) (← (← arr (← field i "then")).mapM (estmt n · each))
       (← (← arr (← field i "else")).mapM (estmt n · each))) <|>
   (do
     let f ← field j "fail"
