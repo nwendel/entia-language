@@ -1031,40 +1031,14 @@ impl EntityBuild<'_> {
         self.build.ok + 1 + self.shape().decl.fields.len() + dim
     }
 
-    /// The value `value` of a loop (parameter 0 the entity, the step's
-    /// parameters after it) read on the entity of the step before the
-    /// step: the entity `whole` with every field the field's parameter
-    /// (`Entia.Verify.ECtx.eachValue`).
-    fn on_entity(&self, element: Ty, value: &Expr) -> Expr {
-        let shape = self.shape();
-        let name = shape.decl.name.clone();
-        let entity = Expr::EntityWith {
-            of: Box::new(Expr::Param(self.whole)),
-            entity: name.clone(),
-            fields: (0..shape.decl.fields.len())
-                .map(|k| (k, Expr::Param(self.fields + k)))
-                .collect(),
-        };
-        Expr::ListAt {
-            element,
-            of: Box::new(Expr::ListMap {
-                of: Box::new(Expr::List {
-                    element: Ty::EntityRef(name),
-                    items: vec![entity],
-                }),
-                item: Box::new(value.clone()),
-            }),
-            position: Box::new(Expr::Int(0)),
-        }
-    }
-
-    /// The value `item` of a loop nested `d` deep (parameter 0 the
-    /// entity, parameters 1 to `d` the entities of the loops around it, the
-    /// step's parameters after them) read on the entity of the step before
-    /// the step, where it reads none of the loops' entities around it:
-    /// parameters 1 to `d` are stand-ins never read
-    /// (`Entia.Verify.ECtx.eachNested`).
-    fn on_nested(&self, element: Ty, item: &Expr, d: usize) -> Expr {
+    /// The value `item` of a loop nested `d` deep, 0 for a value of the
+    /// loop's own entities (parameter 0 the entity, parameters 1 to `d`
+    /// the entities of the loops around it, the step's parameters after
+    /// them) read on the entity of the step before the step: the entity
+    /// `whole` with every field the field's parameter, where it reads none
+    /// of the loops' entities around it: parameters 1 to `d` are stand-ins
+    /// never read (`Entia.Verify.ECtx.eachValue`, `ECtx.eachNested`).
+    fn on_entity(&self, element: Ty, item: &Expr, d: usize) -> Expr {
         let shape = self.shape();
         let name = shape.decl.name.clone();
         let entity = Expr::EntityWith {
@@ -1101,14 +1075,15 @@ impl EntityBuild<'_> {
         out
     }
 
-    /// What the step reads for value `slot` of loop `l` when that loop is
-    /// nested at any depth and the step's entities are its: the value
+    /// What the step reads for value `slot` of loop `l` at any depth (0 for
+    /// a loop over an owned list of the aggregate) when the step's
+    /// entities are its: the value
     /// worked out for the entity, when it reads only the entity and the
     /// action's parameters, none of the loops' entities around it (SPEC.md
-    /// §7.12.13, `Entia.Verify.ECtx.nestedExpr`).
-    fn nested_value(&self, l: usize, slot: usize, element: Ty) -> Option<Expr> {
+    /// §7.12.13, `Entia.Verify.ECtx.loopExpr`).
+    fn loop_value(&self, l: usize, slot: usize, element: Ty) -> Option<Expr> {
         let (&o, rest) = self.path.split_first()?;
-        if rest.is_empty() || self.outer != Some(o) {
+        if self.outer != Some(o) {
             return None;
         }
         let top: Vec<usize> = self.top.iter().map(|(_, e)| *e).collect();
@@ -1143,7 +1118,7 @@ impl EntityBuild<'_> {
             k
         });
         match reads_around.get() {
-            false => Some(self.on_nested(element, value, d)),
+            false => Some(self.on_entity(element, value, d)),
             true => None,
         }
     }
@@ -1165,10 +1140,9 @@ impl EntityBuild<'_> {
     fn cond(&mut self, test: &TagExpr, line: bool) -> Expr {
         let aggregate = self.build.tags;
         let entity = self.tags;
-        let data = |l: usize, slot: usize| match (line, self.path == [l]) {
-            (true, true) => self.vals.get(&slot).map(|e| self.on_entity(Ty::Bool, e)),
-            (true, false) => self.nested_value(l, slot, Ty::Bool),
-            (false, _) => None,
+        let data = |l: usize, slot: usize| match line {
+            true => self.loop_value(l, slot, Ty::Bool),
+            false => None,
         };
         let read = match line {
             true => member_test(
@@ -1321,17 +1295,12 @@ impl EntityBuild<'_> {
                     Val::Param(p) => Some(Expr::Param(1 + p)),
                     Val::Let(slot) => Some(Expr::Let(*slot)),
                     Val::Some(p) => Some(Expr::Some(Box::new(Expr::Param(1 + p)))),
-                    // Only for an entity of a top-level list, as the Lean
-                    // step (`ECtx.eachSet`).
-                    Val::Each(slot) if self.path.len() == 1 => {
-                        let ty = self.shape().decl.fields[*field].ty.clone();
-                        self.vals.get(slot).map(|e| self.on_entity(ty, e))
-                    }
-                    // Or of a loop nested at any depth, reading only its
-                    // own entity (`ECtx.nestedExpr`).
+                    // Of a loop at any depth (0 for a loop over an owned
+                    // list of the aggregate), reading only its own entity
+                    // (`ECtx.loopExpr`).
                     Val::Each(slot) => {
                         let ty = self.shape().decl.fields[*field].ty.clone();
-                        self.each_list.and_then(|l| self.nested_value(l, *slot, ty))
+                        self.each_list.and_then(|l| self.loop_value(l, *slot, ty))
                     }
                     Val::Appended(_) | Val::Removed(_) => None,
                 };

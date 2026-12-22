@@ -71,7 +71,6 @@ fn checker_with<'a>(library: &'static standard::Library) -> Checker<'a> {
         refine_sites: Vec::new(),
         carried: Vec::new(),
         each: Vec::new(),
-        each_nested: Vec::new(),
         each_tests: HashMap::new(),
         read_params: usize::MAX,
         invariants: Vec::new(),
@@ -427,14 +426,12 @@ struct Checker<'a> {
     /// `field := field else fallback` in a move (SPEC.md §7.12.3.2).
     carried: Vec<usize>,
     /// The let slots of the action being checked that a loop works out for
-    /// each of its entities, with the parameter that is that entity
-    /// (SPEC.md §7.12.13).
-    each: Vec<(usize, usize)>,
-    /// Of those, the ones of a loop nested in it at any depth (SPEC.md
-    /// §7.12.13): the let slot and, per nested loop from the outermost in,
-    /// the parameter that is its entity and the field of the entity around
-    /// it that holds its list.
-    each_nested: Vec<(usize, Vec<(usize, usize)>)>,
+    /// each of its entities, at any depth (SPEC.md §7.12.13): the let
+    /// slot, the parameter that is that entity, and per loop it is nested
+    /// in below the outermost, from the outermost in, the parameter that
+    /// is that loop's entity and the field of the entity around it that
+    /// holds its list (empty for a loop over an owned list).
+    each: Vec<run::LoopValue>,
     /// The tests of the aggregate's states around loops' values of the
     /// action whose data is checked, by their condition: the parameter
     /// each is (SPEC.md §7.12.13).

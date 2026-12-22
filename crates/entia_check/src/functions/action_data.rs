@@ -444,7 +444,6 @@ impl<'a> Checker<'a> {
         // The entities of the loops with values come after (SPEC.md
         // §7.12.13).
         self.each.clear();
-        self.each_nested.clear();
         let first_each = scope.params.len();
         let mut let_types: Vec<Option<Ty>> = Vec::new();
         let mut values: Vec<(usize, Option<Expr>)> = Vec::new();
@@ -517,7 +516,6 @@ impl<'a> Checker<'a> {
             checks,
             named: Vec::new(),
             each: std::mem::take(&mut self.each),
-            each_nested: std::mem::take(&mut self.each_nested),
             path: Vec::new(),
             others: Vec::new(),
             checked: None,
@@ -701,7 +699,6 @@ impl<'a> Checker<'a> {
             checks: Vec::new(),
             named,
             each: Vec::new(),
-            each_nested: Vec::new(),
             path: Vec::new(),
             others: Vec::new(),
             checked: None,
@@ -846,7 +843,6 @@ impl<'a> Checker<'a> {
                     .map(|(name, slot)| (name, slot_of[&slot]))
                     .collect(),
                 each: Vec::new(),
-                each_nested: Vec::new(),
                 path: way,
                 others: Vec::new(),
                 checked: None,
@@ -1556,15 +1552,12 @@ impl<'a> Checker<'a> {
                         if carried {
                             self.carried.push(slot);
                         }
-                        self.each.push((slot, param));
-                        if !open.is_empty() {
-                            let chain = levels[1..]
-                                .iter()
-                                .zip(&open)
-                                .map(|(level, (_, list))| (level.param, *list))
-                                .collect();
-                            self.each_nested.push((slot, chain));
-                        }
+                        let chain = levels[1..]
+                            .iter()
+                            .zip(&open)
+                            .map(|(level, (_, list))| (level.param, *list))
+                            .collect();
+                        self.each.push((slot, param, chain));
                         match proof {
                             Some((e, Some((g, old)))) => out.push(Stmt::If {
                                 cond: g,

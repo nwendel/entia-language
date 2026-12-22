@@ -991,7 +991,7 @@ pub(crate) fn reads_lists(e: &Expr) -> bool {
 }
 
 /// The number of the loop over the owned lists at `path` from the
-/// aggregate (SPEC.md §7.12.13, Lean `RAggregate.nested`): the aggregate's
+/// aggregate (SPEC.md §7.12.13, Lean `loopPaths`): the aggregate's
 /// owned lists are loops 0 to n-1 (`top`); then, per owned list of the
 /// aggregate in order, every path of owned lists below its entity, a list
 /// before the lists of its entity. One numbering at every depth;

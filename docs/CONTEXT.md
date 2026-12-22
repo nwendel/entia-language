@@ -4706,8 +4706,13 @@ read through it (`E0311`; would tie engine proofs to definitions).
   are the action's own, worked out where the change is written (Rust
   `identity_supply`), as for the aggregate's list.
 - Proofs: one theorem for every depth (`pick_nest`, by induction on the
-  path; `nestedOk` reads a value that reads none of the outer entities
-  with `d` stand-ins, `standIns`, `skipsUpTo`, `eval_skips_mid`).
+  path; `loopOk` reads a value that reads none of the outer entities
+  with `d` stand-ins, `standIns`, `skipsUpTo`, `eval_skips_mid`). A loop
+  over an owned list is depth 0 of the same rule, with no path of its own
+  (review of PR 57): Lean `loopPaths` numbers every loop (`[o]` for owned
+  list `o`), `loopValue` and `ECtx.loopExpr` are one definition for every
+  depth; in Rust one list of loop values `(slot, entity, chain)` and one
+  `loop_value` in the proof steps.
   `entity_sound` now assumes `hunder` (the entities at any path below an
   aggregate's entities are entity values) in place of `hents` and
   `hents2`. Still open, as one deep: a value that reads an outer loop's

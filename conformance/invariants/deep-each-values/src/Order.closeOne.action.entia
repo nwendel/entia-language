@@ -1,0 +1,5 @@
+action Order.closeOne(line: Identity<OrderLine>, parcel: Identity<Parcel>, item: Identity<Item>, n: Int) {
+    lines[line].parcels[parcel].items[item].status: Held to Closed {
+        note := note else n * 2
+    }
+}

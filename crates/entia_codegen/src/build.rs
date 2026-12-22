@@ -396,16 +396,14 @@ struct Gen<'p> {
     /// failure (SPEC.md §7.12.11).
     in_action: bool,
     /// In the action being made: per let slot a loop works out for each
-    /// of its entities, the local of its array (SPEC.md §7.12.13); and
-    /// inside such a loop, the local of the entity's position.
-    each: HashMap<usize, u32>,
-    each_index: Option<u32>,
-    /// The let slots of the values of loops nested in a loop, with how
-    /// deep (SPEC.md §7.12.13): their arrays hold, per entity of the
+    /// of its entities, the local of its array and how deep the loop is
+    /// nested (SPEC.md §7.12.13): the array holds, per entity of the
     /// outermost loop, an array per entity of the next loop's list, and so
-    /// on down to the values; `indices` are the positions of the entities
-    /// of the loops around, the outermost first.
-    each_nested: HashMap<usize, usize>,
+    /// on down to the values (just the values at depth 0); and inside such
+    /// a loop, the local of the entity's position. `indices` are the
+    /// positions of the entities of the loops around, the outermost first.
+    each: HashMap<usize, (u32, usize)>,
+    each_index: Option<u32>,
     indices: Vec<u32>,
     /// The constants whose run checks their rules (SPEC.md §7.42.6.2), by
     /// name, with their index among the functions; empty in a module
@@ -423,11 +421,9 @@ struct Gen<'p> {
 fn each_slots(body: &[Stmt], out: &mut Vec<(usize, usize)>) {
     for stmt in body {
         match stmt {
-            Stmt::ForEach { values, .. } => out.extend(
-                values
-                    .iter()
-                    .map(|v| (v.slot, v.nested.as_ref().map_or(0, |(c, _)| c.len()))),
-            ),
+            Stmt::ForEach { values, .. } => {
+                out.extend(values.iter().map(|v| (v.slot, v.chain.len())))
+            }
             Stmt::If {
                 then, otherwise, ..
             }
@@ -488,7 +484,6 @@ fn compile_with(program: &Program, checked: &[usize]) -> (Vec<u8>, Vec<Check>) {
         in_action: false,
         each: HashMap::new(),
         each_index: None,
-        each_nested: HashMap::new(),
         indices: Vec::new(),
         checked: checked
             .iter()
@@ -1612,21 +1607,17 @@ impl Gen<'_> {
             .collect();
         // The arrays of the values loops work out (SPEC.md §7.12.13).
         self.each.clear();
-        self.each_nested.clear();
         if let Some(data) = &action.data {
             let mut slots = Vec::new();
             each_slots(&action.body, &mut slots);
             for (slot, depth) in slots {
                 let rep = self.nested_rep(&data.let_types[slot], depth);
                 let array = self.array_of(rep);
-                if depth > 0 {
-                    self.each_nested.insert(slot, depth);
-                }
                 let local = f.local(ValType::Ref(RefType {
                     nullable: true,
                     heap_type: HeapType::Concrete(array),
                 }));
-                self.each.insert(slot, local);
+                self.each.insert(slot, (local, depth));
             }
         }
         let cx = ActionCx {
@@ -2091,11 +2082,11 @@ impl Gen<'_> {
         let old = Self::old_list_of(f, &cx.target, array, field_slot);
         // Of a loop nested `d` deep: per entity, an array per entity of
         // its own list of ... the values (SPEC.md §7.12.13).
-        let chain: &[(usize, usize)] = value.nested.as_ref().map_or(&[], |(c, _)| c.as_slice());
-        let local = value.nested.as_ref().map_or(&value.local, |(_, l)| l);
+        let chain: &[(usize, usize)] = value.chain.as_slice();
+        let local = &value.local;
         let rep = self.nested_rep(&data.let_types[value.slot], chain.len());
         let values = self.array_of(rep);
-        let out = self.each[&value.slot];
+        let out = self.each[&value.slot].0;
         let i = f.local(ValType::I32);
         let n = f.local(ValType::I32);
         let held = f.local(rep);
@@ -2390,8 +2381,8 @@ impl Gen<'_> {
     /// one in the arrays of the entities of the loops around it, the
     /// outermost first.
     fn each_read(&mut self, f: &mut Fb, slot: usize, ty: &Ty) {
-        f.get(self.each[&slot]);
-        let d = self.each_nested.get(&slot).copied().unwrap_or(0);
+        let (array, d) = self.each[&slot];
+        f.get(array);
         let around = self.indices[self.indices.len() - 1 - d..self.indices.len() - 1].to_vec();
         for (k, index) in around.into_iter().enumerate() {
             f.get(index);

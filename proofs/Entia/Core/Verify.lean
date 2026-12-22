@@ -544,10 +544,6 @@ def ECtx.eachValue (c : ECtx) (e : Expr) : Expr :=
   .itemAt (.listMap (.list [.entityWith (.param c.whole)
     ((List.range c.fields.length).map fun j => (j, .param (c.fields0 + j)))]) e) (.int 0)
 
-/-- The loops nested in a loop over an owned list of the aggregate, at any
-depth, as `RAggregate.nested` numbers them. -/
-def ECtx.nestedAt (c : ECtx) : List (List Nat) := nestedPaths c.aRoot
-
 /-- `e` wrapped in `d` maps over a one-item list whose item is never read:
 inside, parameters 1 to `d` are stand-ins (§7.12.13). -/
 def standIns : Nat → Expr → Expr
@@ -582,16 +578,16 @@ def nestedItem (ent : REntity) : List Nat → Expr → Option Expr
 /-- Whether `e` reads none of the parameters 1 to `d`. -/
 def skipsUpTo (d : Nat) (e : Expr) : Bool := (List.range d).all fun j => e.skips (j + 1)
 
-/-- What the step reads for value `p` of nested loop `l` when the step's
-entity is one of that loop's (path `o :: q`, inside the loop over owned
-list `o`, one rule at every depth): the value worked out for it, when it
-reads only the entity and the step's parameters, none of the entities of
-the loops around it; otherwise nothing. -/
-def ECtx.nestedExpr (c : ECtx) (l p : Nat) : Option Expr :=
+/-- What the step reads for value `p` of loop `l` at any depth, when the
+step's entity is one of that loop's (path `o :: q` inside the loop over
+owned list `o`, `q` empty for that loop itself; one rule at every depth):
+the value worked out for it, when it reads only the entity and the step's
+parameters, none of the entities of the loops around it; otherwise
+nothing. -/
+def ECtx.loopExpr (c : ECtx) (l p : Nat) : Option Expr :=
   match c.path with
   | o :: q =>
-    if q ≠ [] ∧ o = c.vList ∧ c.aLists.length ≤ l ∧
-        c.nestedAt[l - c.aLists.length]? = some (o :: q) ∧ c.n ≤ p then
+    if o = c.vList ∧ (loopPaths c.aRoot)[l]? = some (o :: q) ∧ c.n ≤ p then
       match c.vals.lookup (p - c.n) with
       | some v =>
         match nestedItem (c.aRoot.getD o default).2 q v with
@@ -602,12 +598,9 @@ def ECtx.nestedExpr (c : ECtx) (l p : Nat) : Option Expr :=
   | [] => none
 
 /-- What the step reads for a condition on data `.data l p` of its own
-entity (`line`): the loop's value for it, or, in a nested loop at any
-depth, `nestedExpr`. -/
+entity (`line`): the loop's value for it (`loopExpr`). -/
 def ECtx.dataRead (c : ECtx) (line : Bool) (l p : Nat) : Option Expr :=
-  if line ∧ c.path = [c.vList] ∧ l = c.vList ∧ c.n ≤ p then
-    (c.vals.lookup (p - c.n)).map c.eachValue
-  else if line then c.nestedExpr l p else none
+  if line then c.loopExpr l p else none
 
 /-- A condition: an expression, or a parameter about which nothing is
 known (one more unknown of type `Bool`). A condition on data of the
@@ -628,13 +621,9 @@ def ECtx.unknownField (c : ECtx) (f : Nat) (u : List Ty) : List SStmt × List Ty
 /-- A field given the value a loop worked out (`setEach`): the value's
 expression on the entity before the step, or unknown. -/
 def ECtx.eachSet (c : ECtx) (f l p : Nat) (u : List Ty) : List SStmt × List Ty :=
-  if c.path = [c.vList] ∧ l = c.vList ∧ c.n ≤ p then
-    match c.vals.lookup (p - c.n) with
-    | some e => ([.letS (c.fieldSlot f) (c.eachValue e)], u)
-    | none => c.unknownField f u
-  else match c.nestedExpr l p with
-    | some e => ([.letS (c.fieldSlot f) e], u)
-    | none => c.unknownField f u
+  match c.loopExpr l p with
+  | some e => ([.letS (c.fieldSlot f) e], u)
+  | none => c.unknownField f u
 
 /-- The value of `field := v` on the entity. -/
 def ECtx.value (c : ECtx) (f : Nat) : Val → List Ty → List SStmt × List Ty

@@ -1,0 +1,9 @@
+action Order.twoIds(line: Identity<OrderLine>, parcel: Identity<Parcel>, item: Identity<Item>, n: Int) {
+    requires {
+        some: n >= 0
+    }
+
+    let k := n + 1
+    lines[line].parcels[parcel].weight := k * 10
+    lines[line].parcels[parcel].items[item].cost := k + 1000
+}

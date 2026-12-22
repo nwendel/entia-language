@@ -753,7 +753,7 @@ theorem sim_forEach (fr : Frame) (hfr : fr.Ok) (l : Nat) (vals : List (Nat × Ex
       have hll : l < fr.r.lists.length := (List.getElem?_eq_some_iff.1 hrl).1
       have hmap := eachEntity_map hfr hinv next hnext hF ent U body item l vals hbody hit
         (fr.r.entities fr.a l) items (hfr.ents l)
-        (fun w hw k e hk => by rw [RAggregate.loopValue, if_pos hll]; exact hvals U w hw k e hk)
+        (fun w hw k e hk => by rw [loopValue_list hll]; exact hvals U w hw k e hk)
         heach
       rw [entities_of hrl] at hmap
       have hb := hfr.evalBefore (fr.P0 ++ U) L (fun i v h => prefix_get _ _ _ _ h) field hf

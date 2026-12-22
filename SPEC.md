@@ -1382,13 +1382,13 @@ action Order.raisePrices(factor: Int) {
   A nested `ForEach` carries its number `loop`: the aggregate's owned lists
   are loops 0 to n-1, then, per owned list of the aggregate in order, every
   path of owned lists below its entity, a list before the lists of its
-  entity (`[o, i]`, `[o, i, j]`, ..., `[o, i']`; Lean `RAggregate.nested`).
+  entity (`[o, i]`, `[o, i, j]`, ..., `[o, i']`; Lean `loopPaths`).
   Inside it `Set (field, Each slot)` and `Data (loop, slot)` read the
   value of its entity, found among the values of all the entities at the
   loop's path, flattened `d` times, by the entity as it is before the step
   (Lean `loopValue`). The step of the innermost entity's own invariants
   reads it on the entity before the step, with stand-ins for the outer
-  entities that `item` must not read (`Entia.Verify.ECtx.nestedExpr`);
+  entities that `item` must not read (`Entia.Verify.ECtx.loopExpr`);
   otherwise the field is unknown.
 
 7.13 **Private actions (decided 2026-11-30, E4).** A
@@ -6160,7 +6160,8 @@ invariant holds after the action as the Lean executor runs it is proved
 (`Entia.Verify.entity_sound`, V2d): every entity of the list at the step's
 path after the action keeps the invariants, when they held before for the
 entities of that list and of the arguments, and every entity of an owned
-list is an entity value (`hents`, `hents2`, for the values of loops),
+list, and of every list below it at any depth, is an entity value
+(`hunder`, for the values of loops),
 for every action the audit
 accepts (it also checks `pathFits`: each owned list on the way is changed
 as a whole or by one identity, and an entity added is an argument). For

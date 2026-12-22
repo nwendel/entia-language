@@ -125,19 +125,20 @@ Queued, in this order:
     function"; only `standard` may), and an operator cannot take a `List`
     or an `Option` (`E0900`) while a function can. Fix: let programs
     declare them as `standard` does.
+10. Plain values into refined fields (two forms, found 2026-12-22,
+    queued by Niklas 2026-12-22; thread "Prove plain values fit refined
+    fields"): when the name is a parameter, the field (of the aggregate, of
+    an entity, or of a move's target state) needs exactly its type, so
+    `reason := n` with `n: Int` into a `Positive` field is `E0226`; any
+    other expression is proved to fit (`reason := n - 1`, `E0310` or
+    proved). Options split the same way: `note := limit` with `limit: Int`
+    into an `Option<Int>` field is `E0226`, while `note := limit + 0` is
+    wrapped. Inside, a parameter goes through its own run-form form
+    (`Param`) beside the values (`Let`, `Each`). Fix: a parameter is an
+    expression like any other.
 
 Noted for later, not queued (Niklas brings them up):
 
-- Two forms of `field := name` found 2026-12-22: when the name is a
-  parameter, the field (of the aggregate, of an entity, or of a move's
-  target state) needs exactly its type, so `reason := n` with `n: Int` into
-  a `Positive` field is `E0226`; any other expression is proved to fit
-  (`reason := n - 1`, `E0310` or proved). Options split the same way:
-  `note := limit` with `limit: Int` into an `Option<Int>` field is `E0226`,
-  while `note := limit + 0` is wrapped. Inside, a parameter goes through
-  its own run-form form (`Param`) beside the values (`Let`, `Each`).
-  Making both one form (a parameter is an expression like any other) is
-  its own piece of work.
 - Proving invariants of the outer entity or the aggregate over nested
   data through a nested loop (PLAN X1b-3; left open by the nested loops,
   2026-12-22).
@@ -492,9 +493,9 @@ step since 2026-12-08; one milestone each:
         data, and a nested `for each` under an `if` on data. A nested
         value is a value of the outer loop (`ListMap` over the inner list,
         Lean `loopValue` over every outer entity's list, nested loops
-        numbered after the owned lists, `RAggregate.nested`); the inner
+        numbered after the owned lists, `loopPaths`); the inner
         entity's own invariants are proved with it when it does not read
-        the outer entity (Lean `ECtx.nestedExpr`, `Expr.skips`,
+        the outer entity (Lean `ECtx.loopExpr`, `Expr.skips`,
         `eval_skip`). Still open: a value that reads the outer entity is
         proved from the field's type only for the inner entity's own
         invariants (`E0311` when not enough); an invariant of the outer
@@ -508,8 +509,10 @@ step since 2026-12-08; one milestone each:
         everywhere (checker levels, run form values with one `ListMap` per
         loop, loops numbered by path, `core::loop_number` / Lean
         `nestedPaths`, `loopValue` with `flatN`, wasm arrays per depth,
-        proof steps with stand-ins, Lean `pick_nest`, `nestedOk`). The two
-        open points above hold at every depth.
+        proof steps with stand-ins, Lean `pick_nest`, `loopOk`); a loop
+        over an owned list is its depth 0, with no path of its own (Lean
+        `loopPaths`, `ECtx.loopExpr`; Rust `steps.rs` `loop_value`). The
+        two open points above hold at every depth.
         Moves of an entity into a state with fields given by expressions
         done 2026-12-22 (§7.12.13 "Moves", 3 new cases, 1 rewritten): by
         identity, in `for each`, in a loop nested one deep and under `if`

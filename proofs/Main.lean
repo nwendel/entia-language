@@ -259,7 +259,7 @@ def optArr (j : Json) (k : String) : Except String (List Json) :=
   | .error _ => pure []
 
 /-- `each`: the owned list of the aggregate a top-level `for each` is over,
-or the number of a loop nested in it at any depth (`RAggregate.nested`), whose members
+or the number of a loop nested in it at any depth (`loopPaths`), whose members
 may read the values worked out for its entities (SPEC.md §7.12.13). -/
 partial def estmt (n : Nat) (j : Json) (each : Option Nat := none) : Except String EStmt :=
   (do
@@ -302,7 +302,7 @@ partial def estmt (n : Nat) (j : Json) (each : Option Nat := none) : Except Stri
     let f ← field j "forEach"
     -- A loop nested in a loop over an owned list of the aggregate, at any
     -- depth: its members read its own values by its number
-    -- (`RAggregate.nested`).
+    -- (`loopPaths`).
     let inner : Option Nat ← match f.getObjVal? "loop" with
       | .ok l => do let k ← nat l; pure (some k)
       | .error _ => pure none
