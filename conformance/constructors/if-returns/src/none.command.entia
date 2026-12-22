@@ -1,0 +1,3 @@
+command none() {
+    let order := Order.place("o6", 0, true, 1)
+}

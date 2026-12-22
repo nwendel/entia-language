@@ -1,0 +1,15 @@
+constructor Order.after(key: Identity<Order>, a: Bool) {
+    if a {
+        return Order {
+            key := key
+            total := 1
+            lifecycle: Rush
+        }
+        let x := 2
+    }
+    return Order {
+        key := key
+        total := 1
+        lifecycle: Rush
+    }
+}

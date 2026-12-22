@@ -1,0 +1,3 @@
+command normal() {
+    let order := Order.place("o3", 2, false, 1)
+}

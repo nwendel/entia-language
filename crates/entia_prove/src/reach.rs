@@ -24,7 +24,7 @@
 
 use super::*;
 use entia_check::core::Ty;
-use entia_check::run::Val;
+use entia_check::run::{Create, Val};
 use entia_diagnostics::Call;
 
 mod any;
@@ -91,18 +91,32 @@ fn has_unknown(step: &ProofStep) -> bool {
     step.params.iter().any(|p| p.name.starts_with("#unknown"))
 }
 
+/// The constructor of a step, and whether it is a draft: the steps of
+/// constructors come in the order of the creates and then the drafts, and
+/// the returns of one constructor with `if` share its name (SPEC.md §7.57).
+fn made_by<'a>(aggregate: &'a Aggregate, step: &ProofStep) -> (&'a Create, bool) {
+    let made: Vec<(&Create, bool)> = aggregate
+        .creates
+        .iter()
+        .map(|c| (c, false))
+        .chain(aggregate.drafts.iter().map(|c| (c, true)))
+        .collect();
+    aggregate
+        .run_steps
+        .iter()
+        .filter(|s| s.create)
+        .position(|s| std::ptr::eq(s, step))
+        .and_then(|k| made.get(k).copied())
+        .or_else(|| made.iter().find(|(c, _)| c.name == step.action).copied())
+        .expect("the constructor of a step")
+}
+
 /// The fields a constructor makes, as expressions of its step: its
 /// parameters, a parameter given to an option, or a value it worked out
 /// (SPEC.md §7.44.3); the identity a draft leaves out is its last
 /// parameter.
 fn made_fields(aggregate: &Aggregate, step: &ProofStep) -> Vec<Expr> {
-    let draft = aggregate.drafts.iter().any(|c| c.name == step.action);
-    let create = aggregate
-        .creates
-        .iter()
-        .chain(&aggregate.drafts)
-        .find(|c| c.name == step.action)
-        .expect("the constructor of a step");
+    let (create, draft) = made_by(aggregate, step);
     let mut fields: Vec<Expr> = create
         .fields
         .iter()
@@ -121,12 +135,7 @@ fn made_fields(aggregate: &Aggregate, step: &ProofStep) -> Vec<Expr> {
 
 /// The start state of every dimension after a constructor.
 fn start_tags(aggregate: &Aggregate, step: &ProofStep) -> Vec<String> {
-    let create = aggregate
-        .creates
-        .iter()
-        .chain(&aggregate.drafts)
-        .find(|c| c.name == step.action)
-        .expect("the constructor of a step");
+    let (create, _) = made_by(aggregate, step);
     create.start.iter().map(|s| s.state.to_string()).collect()
 }
 
@@ -252,6 +261,11 @@ impl<'p> Unit<'p> {
             .unwrap_or_default();
         let mut ways = Vec::new();
         for create in creates {
+            // A return of a constructor with `if`: the way to it is read
+            // from values this reading does not work out (SPEC.md §7.57).
+            if !create.path.is_empty() {
+                continue;
+            }
             let mut params: Vec<Option<Sym>> = vec![None; create.params.len()];
             let mut fits = true;
             let mut guards_extra = Vec::new();

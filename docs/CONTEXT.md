@@ -4530,6 +4530,38 @@ read through it (`E0311`; would tie engine proofs to definitions).
   needs a spelling; that is Niklas's choice, not taken.
 
 
+## `if` in constructors (X1b-2, 2026-12-22, SPEC §7.57)
+
+- DECIDED by Niklas 2026-12-22 (decision card in the X1b thread): "Each
+  branch returns, like functions". `if express { return Order { ...
+  lifecycle: Rush } }` then `return Order { ... lifecycle: Open }`; `else
+  if` / `else` as in functions; branches may pick different start states.
+  Works the same for constructors of aggregates and of entities (parity).
+- Mechanics (mine): each `return` becomes a run-form create of its own,
+  with its own let slots (the `let`s and conditions on its way, the
+  opposite of a condition for an `else`, then its values) and `path`, the
+  slots that must be `true` on the way. A command still calls the
+  constructor's first return; the other returns come after every
+  constructor's first, listed in its `next`. Running = rules once, then
+  try the returns in order, leaving one as soon as a slot of its path is
+  false (Lean `workWay`, `pickCreate`; codegen nested blocks). The common
+  part before the `if` is worked out again per return tried: pure and
+  deterministic, so the same values and the same failure; a value on a way
+  not taken is never worked out. Chosen over one create with a chosen
+  start state, which would have changed the run form's `RCreate`, Core's
+  `Create` and every Lean proof about them; with returns as creates, the
+  model checkers (Rust and Lean) start from every return's states for
+  free.
+- Proofs: the step of a return (§7.44.3) has `ok` = the conjunction of its
+  path (Lean `wayExpr`), so each return's invariants are proved with the
+  conditions on its way known. `create_sound` takes the path as a
+  hypothesis; `workWay_way` proves what `workWay` gives (the values
+  `workLets` gives, every path slot `true`). Refinements of the values
+  are proved once, in a function of the whole body whose branches return
+  (`checked`), not per return (no duplicate diagnostics).
+- A command without effects cannot use an entity constructor with `if`
+  (it "works values out", E0900), like one with `let`s.
+
 ## Conditions on data inside `for each` (X1b-3, 2026-12-22, SPEC §7.56)
 
 - `if slot.count > target { slot.count := target } else { ... }` inside

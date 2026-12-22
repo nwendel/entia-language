@@ -1,0 +1,15 @@
+constructor Order.scoped(key: Identity<Order>, n: Int) {
+    if n > 0 {
+        let extra := n + 1
+        return Order {
+            key := key
+            total := extra
+            lifecycle: Rush
+        }
+    }
+    return Order {
+        key := key
+        total := extra
+        lifecycle: Rush
+    }
+}

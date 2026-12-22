@@ -3228,8 +3228,10 @@ constructor Order.create(number: String, customer: Customer) {
   constructor's; only then is the aggregate made. A failed constructor
   ends its command like a failed action (§12.2). The invariants that read
   data are proved with the rules known (§7.44.3).
+- **`if`** (2026-12-22, X1b-2): a constructor may branch with `if`,
+  each branch ending with its own `return` (§7.57).
 - **Reserved today** (`E0900`): any other statement in a constructor
-  (`if`, loops, `fail`; construct `statement in a constructor`), a call
+  (loops, `fail`, `var`; construct `statement in a constructor`), a call
   (`call in constructor`) and `private constructor`. A constructor of an
   entity has the same members since X1b (§7.54); its `requires` is proved
   for the literals a command without effects gives it, at build time
@@ -3289,8 +3291,8 @@ start state with its fields (`{"entity": {"fields": [...], "dims":
 [{"state": 1, "fields": [...]}]}}`). `Drop` carries the guard of the
 entity's deletion (§11.3).
 
-7.25.5 **Open.** Statements in constructors and proving invariants on what
-they return; `Db.insert` / `Db.delete` with `needs Db` and `Deleted<T>`;
+7.25.5 **Open.** Statements in constructors other than `let` and `if`
+(§7.57); `Db.insert` / `Db.delete` with `needs Db` and `Deleted<T>`;
 proving a deletion's rules at each use instead of at run time; moving or
 copying an entity to another aggregate (parked, CONTEXT "Moving
 entities"); how a command shows a deletion's condition after `Db.load`;
@@ -7701,7 +7703,7 @@ it is not carried to the Lean executor yet (`"external": false`,
 §7.28.8).
 
 7.54.8 **Not yet.** Making an entity in an action (`lines.append(...)`
-takes an entity given as a parameter); `if` inside constructors.
+takes an entity given as a parameter). (`if` inside constructors: §7.57.)
 
 7.55 **Functions that read entities (2026-12-22, X1b).** Part of PLAN
 X1b. A parameter of a function may be an entity, or a list of
@@ -7829,6 +7831,88 @@ of an `else` negated), and `before` is what the earlier values of the
 loop left the field as (the field itself when none gave it). The members
 of both branches are the loop's changes, in order; each sets the field to
 its value, so the last one to give a field holds the value of every way.
+
+7.57 **`if` in constructors (2026-12-22, X1b-2).** Part of PLAN X1b. A
+constructor of an aggregate or of an entity may branch with `if`, as a
+function does (§7.17.2): `if condition { ... }`, `else if condition {
+... }` and `else { ... }`, and each branch ends with its own `return Type
+{ ... }`. What follows an `if` without `else` is its other way. The
+returns may start the dimensions in different start states.
+
+```entia
+constructor Order.place(key: Identity<Order>, quantity: Int, express: Bool) {
+    requires {
+        some: quantity > 0
+    }
+
+    let total := quantity * 10
+    if express {
+        return Order {
+            key := key
+            total := total + 5
+            lifecycle: Rush
+        }
+    }
+    return Order {
+        key := key
+        total := total
+        lifecycle: Open
+    }
+}
+```
+
+- The condition is an expression of `Bool` (`E0226`) of the parameters
+  and the `let`s before it (§7.25.1: a constructor reads no states); a
+  condition that is exactly `name is none` tells the other way, and what
+  follows an `if` whose branch returns, that the option holds something
+  (§7.27.4).
+- A branch holds `let`s, `if`s and one `return`, last; its `let`s are
+  seen inside it only, so two branches may use one name. The `requires`
+  block comes first in the body, never in a branch (`E0100`).
+- Every return follows §7.25.1: every field once, one start state per
+  dimension (`E0223`, `E0291`), and all of them `Type { ... }` or all
+  `Unidentified<Type> { ... }` (§7.34.2; `E0267` for a mix).
+- `E0267 constructor-return`: a branch of an `if` that does not end with
+  a return on every way through it (at the `if`), or a body that does not
+  (at the constructor's name: the last `if` needs an `else`, or a `return`
+  after it). Anything after a member that returns on every way is `E0100`,
+  as in a function.
+
+7.57.1 **Running** (§12.3). The rules are read first, all of them
+(`NotEnabled`, §7.25.1). Then the values are worked out in the order
+written, along the way the conditions pick: a `let`, a condition, and the
+values of the return reached. A value on a way not taken is never worked
+out, so it never makes the constructor fail (`Overflow`).
+
+7.57.2 **Proofs.** Each return is proved on its own: the refinements of
+its values (§7.19) and the invariants of what it makes that read data
+(§7.44.3, §7.45) hold with the rules and every condition on the way to it
+known (true, or false for an `else` and for what follows an `if` without
+`else`). The state check (§7.6) starts from the start states of every
+return: each return is a create of its own in Core, under the
+constructor's name, so a run that breaks an invariant of states may start
+in any of them (`E0300`).
+
+7.57.3 **Run form** (§11.3). Each return is an `RCreate` of its own, with
+its own let slots: in order, the `let`s and conditions on the way to it,
+for a condition whose `else` it is in also the condition's opposite (`not`
+of its slot), and its values. `path` lists the let slots that are `true`
+on the way to it. A command calls the constructor's first return, at the
+constructor's place among the creates; the others come after every
+constructor's first, and the first lists them in `next`. Running the
+constructor reads the rules of the first, then tries the returns in turn,
+the first first: their values are worked out in order and a return is left
+as soon as a slot of its `path` is not `true`; the first return whose
+values are all worked out is made (Lean `workWay`, `pickCreate`). A
+failure while working a value out ends the constructor. The step of a
+return (§7.44.3) holds where its way does: its `ok` slot is the
+conjunction of its `path` (`true` for none, Lean `wayExpr`). The prover
+proves the refinements in the constructor's body read once, as one
+function whose branches return.
+
+7.57.4 **Not yet.** A command without effects uses only constructors of
+entities that work nothing out (§7.54.6): one with `if` is `E0900` there,
+as one with `let`s is.
 
 ## 8. Formatting
 
@@ -8527,8 +8611,9 @@ StateRead ::= (dim : DimIndex, states : [(FieldIndex, isOption : Bool)?], unwrap
 MoveCheck ::= (dim : DimIndex, sources : [StateIndex], target : StateIndex)                -- A2, §7.12.12: checked after the guards, before the values
 Guard    ::= (name, action?, cond : TagExpr, data? : Expr)  -- A2: with `data`, a rule on data; `cond` is then true
 RCreate  ::= (name, params : [Field], fields : [Val], start : [(state, fields : [ParamIndex])],
-              guards? : [Guard], lets? : [Expr])     -- D2, §7.25.1: guards are rules on data; let k is
+              guards? : [Guard], lets? : [Expr],     -- D2, §7.25.1: guards are rules on data; let k is
                                                      -- Val Let k, and ParamIndex params + k in start
+              path? : [LetIndex], next? : [CreateIndex])  -- X1b-2, §7.57: a return of a constructor with `if`
 RAggregate ::= (name, fields, dims, lists : [FieldIndex], creates : [RCreate], actions : [RAction],
                 rules : [DataRule], steps : [ProofStep],                                   -- V1, §7.44
                 reachable? : [[StateIndex]],     -- V1b: the reachable own-state tuples, one per dims

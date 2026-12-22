@@ -662,7 +662,7 @@ impl<'a> Checker<'a> {
                             path,
                             name.span,
                             format!(
-                                "`{}` works values out (`let`, or an expression after `:=`); \
+                                "`{}` works values out (`let`, `if`, or an expression after `:=`); \
                                  a command with effects makes such an entity: `let x := {}(...)`",
                                 constructor.dotted_name(),
                                 constructor.dotted_name()
@@ -910,10 +910,12 @@ impl<'a> Checker<'a> {
     }
 }
 
-/// Whether a constructor works values out: a `let`, or a field or a field of
-/// a start state given an expression (SPEC.md §7.25.1, §7.54).
+/// Whether a constructor works values out: a `let`, an `if` (SPEC.md
+/// §7.57), or a field or a field of a start state given an expression
+/// (§7.25.1, §7.54).
 pub(crate) fn works_out(constructor: &entia_syntax::ast::Action) -> bool {
-    !constructor.computed_inits.is_empty()
+    constructor.branches.is_some()
+        || !constructor.computed_inits.is_empty()
         || constructor.starts.iter().any(|s| !s.computed.is_empty())
         || constructor
             .body

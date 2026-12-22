@@ -76,17 +76,96 @@ theorem prepareCreate_ok (d : DCreate) (args lets : List Value)
         · rfl
     · cases h
 
+/-- The way to a return holds (§7.57) where each of its conditions is
+`true`. -/
+theorem eval_way (params lets : List Value) :
+    ∀ path : List Nat, (∀ k ∈ path, lets[k]? = some (.bool true)) →
+      eval call params lets (wayExpr path) = .ok (.bool true)
+  | [], _ => by simp [wayExpr, eval]
+  | [k], h => by
+    have hk := h k (by simp)
+    simp [wayExpr, eval, hk]
+  | k :: k' :: rest, h => by
+    have hk := h k (by simp)
+    have ih := eval_way params lets (k' :: rest) (fun j hj => h j (List.mem_cons_of_mem _ hj))
+    simp only [wayExpr] at ih ⊢
+    simp [eval, hk, ih, bind, Except.bind, pure, Except.pure]
+
+/-- `workLets` puts one value after the ones before for each expression. -/
+theorem workLets_prefix (args : List Value) :
+    ∀ (es : List Expr) (L L' : List Value), workLets call args L es = .ok L' →
+      ∃ vs, L' = L ++ vs ∧ vs.length = es.length
+  | [], L, L', h => by
+    simp only [workLets, Except.ok.injEq] at h
+    exact ⟨[], by simp [h], rfl⟩
+  | e :: rest, L, L', h => by
+    simp only [workLets, bind, Except.bind] at h
+    cases hv : eval call args L e with
+    | error f => simp [hv] at h
+    | ok v =>
+      simp only [hv] at h
+      obtain ⟨vs, rfl, hvs⟩ := workLets_prefix args rest (L ++ [v]) L' h
+      exact ⟨v :: vs, by simp, by simp [hvs]⟩
+
+/-- What the values of a return whose way held (§7.57) went through: they
+are worked out as `workLets` does, and every condition on the way among
+them is `true`. -/
+theorem workWay_ok (args : List Value) (path : List Nat) :
+    ∀ (es : List Expr) (L L' : List Value), workWay call args path L es = .ok (some L') →
+      workLets call args L es = .ok L' ∧
+        ∀ k ∈ path, L.length ≤ k → k < L.length + es.length → L'[k]? = some (.bool true)
+  | [], L, L', h => by
+    simp only [workWay, Except.ok.injEq, Option.some.injEq] at h
+    subst h
+    exact ⟨by simp [workLets], fun k _ h1 h2 => by simp at h2; omega⟩
+  | e :: rest, L, L', h => by
+    simp only [workWay, bind, Except.bind] at h
+    cases hv : eval call args L e with
+    | error f => simp [hv] at h
+    | ok v =>
+      simp only [hv] at h
+      have hrun : workLets call args L (e :: rest) = workLets call args (L ++ [v]) rest := by
+        simp [workLets, bind, Except.bind, hv]
+      by_cases hc : (path.contains L.length && !isTrue v) = true
+      · rw [if_pos hc] at h
+        simp [pure, Except.pure] at h
+      · rw [if_neg hc] at h
+        obtain ⟨hw, hk⟩ := workWay_ok args path rest (L ++ [v]) L' h
+        refine ⟨by rw [hrun]; exact hw, ?_⟩
+        intro k hkp h1 h2
+        by_cases hkl : k = L.length
+        · subst hkl
+          have hin : path.contains L.length = true := by simpa using hkp
+          have htrue : isTrue v = true := by
+            cases ht : isTrue v
+            · simp [ht] at hc
+              exact absurd hkp hc
+            · rfl
+          obtain ⟨vs, rfl, _⟩ := workLets_prefix call args rest (L ++ [v]) L' hw
+          simp [isTrue_eq htrue]
+        · exact hk k hkp (by simp; omega) (by simp at h2 ⊢; omega)
+
+/-- A return whose way held (§7.57), from no values: its values are
+`workLets`'s and every condition on its way is `true`. -/
+theorem workWay_way (args : List Value) (path : List Nat) (es : List Expr) (L' : List Value)
+    (h : workWay call args path [] es = .ok (some L')) (hin : ∀ k ∈ path, k < es.length) :
+    workLets call args [] es = .ok L' ∧ ∀ k ∈ path, L'[k]? = some (.bool true) := by
+  obtain ⟨hw, hk⟩ := workWay_ok call args path es [] L' h
+  exact ⟨hw, fun k hkp => hk k hkp (by simp) (by simpa using hin k hkp)⟩
+
 /-- **A proved constructor makes an aggregate for which the invariants
 hold** (§7.44.2): when the step of a constructor is valid (what the prover
 proves) and the constructor's rules hold and its values are worked out
 (`prepareCreate`), every invariant that reads data holds for the aggregate
-it makes. -/
+it makes. For a return of a constructor with `if` (§7.57) the conditions on
+the way to it are `true` (`hway`, what `workWay` checks). -/
 theorem create_sound (hI : Agrees call evalI) (T : Nat → Value → Prop) (r : RAggregate)
     (dims : Nat) (rules : List DataRule) (c : RCreate) (d : DCreate) (args lets : List Value)
     (hfit : createFits args.length d.lets.length c = true)
     (hplain : rulesPlain dims rules = true)
     (hT : ∀ i v, args[i]? = some v → T i v)
     (hprep : prepareCreate call d args = .ok lets)
+    (hway : ∀ k ∈ d.path, lets[k]? = some (.bool true))
     (hvalid : StepValid evalI T rules (createStep dims rules args.length c d none)) :
     ∀ rule, rule ∈ rules → RuleOn evalI r rule (create c (args ++ lets)) := by
   intro rule hrule
@@ -97,14 +176,14 @@ theorem create_sound (hI : Agrees call evalI) (T : Nat → Value → Prop) (r : 
   let L := lets ++ [Value.bool true]
   have hbody : runSs evalI args [] (createStep dims rules args.length c d none).body = some L := by
     show runSs evalI args []
-      (d.lets.zipIdx.map (fun (e, k) => SStmt.letS k e) ++ [.letS d.lets.length (.bool true)]) = _
+      (d.lets.zipIdx.map (fun (e, k) => SStmt.letS k e) ++ [.letS d.lets.length (wayExpr d.path)]) = _
     rw [runSs_append]
     have hrun' : runSs evalI args [] (d.lets.zipIdx.map fun (e, k) => SStmt.letS k e) = some lets := by
       simpa using hrun
     rw [hrun']
     simp only []
-    rw [runSs_let _ _ _ _ _ _ _ (hI.same (show eval call args lets (.bool true) = .ok (.bool true)
-      by simp [eval])), ← hlen, setSlot_end]
+    rw [runSs_let _ _ _ _ _ _ _ (hI.same (eval_way call args lets d.path hway)), ← hlen,
+      setSlot_end]
     simp [runSs, L]
   have hok : L[(createStep dims rules args.length c d none).ok]? = some (.bool true) := by
     show (lets ++ [Value.bool true])[d.lets.length]? = _

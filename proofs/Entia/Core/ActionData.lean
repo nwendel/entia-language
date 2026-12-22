@@ -179,6 +179,13 @@ and the let slots before them. -/
 structure DCreate where
   rules : List (Name × Expr) := []
   lets : List Expr := []
+  /-- §7.57: of a constructor with `if`, the let slots of the conditions on
+  the way to this return. -/
+  path : List Nat := []
+  /-- §7.57: of a constructor with `if`, its other returns, by their place
+  among the constructors, tried in order when the way to this one does not
+  hold. -/
+  next : List Nat := []
   deriving Inhabited
 
 /-- The values in order: each one reads the parameters and the ones before
@@ -203,6 +210,37 @@ def prepareCreate (call : Nat → List Value → Except Failure Value) (d : DCre
   if broken.isEmpty then workLets call args [] d.lets
   else .error (notEnabled (broken.map fun (name, _) => [("rule", .text name)]))
 
+/-- The value `true`. -/
+def isTrue : Value → Bool
+  | .bool true => true
+  | _ => false
+
+theorem isTrue_eq {v : Value} (h : isTrue v = true) : v = .bool true := by
+  unfold isTrue at h
+  split at h
+  · rfl
+  · simp at h
+
+/-- §7.57: the values of one return of a constructor with `if`, worked out
+in order as `workLets` does; `none` as soon as one of the conditions on the
+way to it (`path`) is not `true`. -/
+def workWay (call : Nat → List Value → Except Failure Value) (args : List Value)
+    (path : List Nat) : List Value → List Expr → Except Failure (Option (List Value))
+  | lets, [] => .ok (some lets)
+  | lets, e :: rest => do
+    let v ← eval call args lets e
+    if path.contains lets.length && !isTrue v then return none
+    workWay call args path (lets ++ [v]) rest
+
+/-- §7.57: the first of the returns `cs` whose way holds, with its values. -/
+def pickCreate (call : Nat → List Value → Except Failure Value) (ds : List DCreate)
+    (args : List Value) : List Nat → Except Failure (Option (Nat × List Value))
+  | [] => .ok none
+  | c :: rest => do
+    match ← workWay call args (ds.getD c {}).path [] (ds.getD c {}).lets with
+    | some lets => return some (c, lets)
+    | none => pickCreate call ds args rest
+
 /-- `runStep` with actions and constructors that work values out: `data`
 holds, per aggregate and per action, what it works out, and `cdata` per
 aggregate and per constructor. A constructor's values are extra arguments
@@ -211,9 +249,22 @@ def runStepD (call : Nat → List Value → Except Failure Value) (program : Lis
     (data : List (List DAction)) (cdata : List (List DCreate)) (store : Store) :
     Step → Except Failure (Store × Traced)
   | .create bind aggregate c args =>
-    match prepareCreate call ((cdata.getD aggregate []).getD c {}) args with
-    | .error f => .error f
-    | .ok lets => runStep program store (.create bind aggregate c (args ++ lets))
+    let d := (cdata.getD aggregate []).getD c {}
+    if d.next.isEmpty then
+      match prepareCreate call d args with
+      | .error f => .error f
+      | .ok lets => runStep program store (.create bind aggregate c (args ++ lets))
+    else
+      -- A constructor with `if` (§7.57): its rules once, then its returns
+      -- in turn.
+      match prepareCreate call { d with lets := [] } args with
+      | .error f => .error f
+      | .ok _ =>
+        match pickCreate call (cdata.getD aggregate []) args (c :: d.next) with
+        | .error f => .error f
+        | .ok none => .error stuck
+        | .ok (some (c', lets)) =>
+          runStep program store (.create bind aggregate c' (args ++ lets))
   | .call target aggregate action args =>
     let r := program.getD aggregate {}
     match store.lets.getD target none with

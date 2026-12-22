@@ -1,0 +1,36 @@
+{
+  "milestone": "X1b",
+  "spec": [
+    "7.57",
+    "7.34.2",
+    "7.28.3"
+  ],
+  "description": "A constructor of an aggregate with a `generated identity` branches with `if`, each return an `Unidentified<Ticket>` in its own start state; the store gives each its identity.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "openTickets",
+      "stdout": "",
+      "db": {
+        "Ticket": [
+          {
+            "number": 1,
+            "note": "printer",
+            "priority": {
+              "state": "High"
+            }
+          },
+          {
+            "number": 2,
+            "note": "coffee",
+            "priority": {
+              "state": "Low"
+            }
+          }
+        ]
+      },
+      "external": false
+    }
+  ]
+}

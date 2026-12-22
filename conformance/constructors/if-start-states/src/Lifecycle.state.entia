@@ -1,0 +1,13 @@
+state Lifecycle {
+    start Open {
+    }
+    start Rush {
+    }
+    Done {
+    }
+
+    transitions {
+        Open to Done
+        Rush to Done
+    }
+}

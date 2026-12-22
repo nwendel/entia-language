@@ -1,0 +1,3 @@
+action Shipment.finish() {
+    lifecycle: Open or Rush to Done
+}

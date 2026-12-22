@@ -1,0 +1,10 @@
+state LineStatus {
+    start Open {
+    }
+    start Picked {
+    }
+
+    transitions {
+        Open to Picked
+    }
+}

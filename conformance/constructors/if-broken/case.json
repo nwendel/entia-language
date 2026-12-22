@@ -1,0 +1,17 @@
+{
+  "milestone": "X1b",
+  "spec": [
+    "7.57.2",
+    "7.44.3"
+  ],
+  "description": "Without `quantity <= 100` in the condition of the `Rush` return, the invariant `rushIsSmall` does not follow from what is known on the way to it: `E0310` at the constructor, with an example that takes that way.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "Order.place.constructor.entia",
+      "line": 1,
+      "column": 19
+    }
+  ]
+}

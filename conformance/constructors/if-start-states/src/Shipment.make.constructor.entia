@@ -1,0 +1,20 @@
+constructor Shipment.make(key: Identity<Shipment>, prepaid: Bool, rush: Bool) {
+    if rush {
+        return Shipment {
+            key := key
+            lifecycle: Rush
+            payment: Paid
+        }
+    } else if prepaid {
+        return Shipment {
+            key := key
+            lifecycle: Open
+            payment: Paid
+        }
+    }
+    return Shipment {
+        key := key
+        lifecycle: Open
+        payment: Unpaid
+    }
+}

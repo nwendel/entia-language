@@ -2,11 +2,11 @@
 //! §7.12.1–§7.12.4.
 
 use crate::{Checker, File, Resolver, Seen, not_a_loop_line, suggestion};
-use entia_diagnostics::{Code, Diagnostic, Fix};
+use entia_diagnostics::{Code, Diagnostic, Fix, Span};
 use entia_syntax::ast::{
-    Action, ActionKind, Call, ComputedInit, Decl, DeclKind, DeletionUse, Dimension, Field,
-    FieldEdit, FieldInit, ForEach, If, LineChange, Move, Name, Param, StateCase, Stmt, StmtKind,
-    Transition, TypeRef, action_concept,
+    Action, ActionKind, Call, ComputedInit, CtorStmt, Decl, DeclKind, DeletionUse, Dimension,
+    Field, FieldEdit, FieldInit, ForEach, If, LineChange, Move, Name, Param, StateCase, Stmt,
+    StmtKind, Transition, TypeRef, action_concept,
 };
 use std::collections::{HashMap, HashSet};
 
@@ -175,6 +175,71 @@ fn uncarried<'d>(dimension: &'d Dimension, sources: &[Name], target: &Name) -> V
 }
 
 impl<'a> Checker<'a> {
+    /// The `if`s of a constructor (SPEC.md §7.57): each branch ends with a
+    /// return on every way through it, and so does the body (`E0267`).
+    fn ctor_branches(&mut self, path: &str, action: &Action, tree: &[CtorStmt]) {
+        // What follows a member that returns is `E0100` already.
+        fn returns(block: &[CtorStmt]) -> bool {
+            block.iter().any(|stmt| match stmt {
+                CtorStmt::Return { .. } => true,
+                CtorStmt::If {
+                    then, otherwise, ..
+                } => returns(then) && !otherwise.is_empty() && returns(otherwise),
+                CtorStmt::Let(_) => false,
+            })
+        }
+        fn branches(block: &[CtorStmt], out: &mut Vec<Span>) {
+            for stmt in block {
+                if let CtorStmt::If {
+                    span,
+                    then,
+                    otherwise,
+                    ..
+                } = stmt
+                {
+                    // An `else if` is a branch of its own.
+                    let chained = matches!(otherwise.as_slice(), [CtorStmt::If { .. }]);
+                    if !returns(then) || (!otherwise.is_empty() && !chained && !returns(otherwise))
+                    {
+                        out.push(*span);
+                    }
+                    branches(then, out);
+                    branches(otherwise, out);
+                }
+            }
+        }
+        let mut open = Vec::new();
+        branches(tree, &mut open);
+        let ty = &action.aggregate.text;
+        for span in &open {
+            self.report(
+                Diagnostic::new(
+                    Code::ConstructorReturn,
+                    path,
+                    *span,
+                    format!(
+                        "each branch of an `if` in a constructor ends with `return {ty} {{ ... }}`"
+                    ),
+                )
+                .with_expected(format!("return {ty} {{ ... }}")),
+            );
+        }
+        if open.is_empty() && !returns(tree) {
+            self.report(
+                Diagnostic::new(
+                    Code::ConstructorReturn,
+                    path,
+                    action.name.span,
+                    format!(
+                        "a constructor returns on every way through its body: give the last `if` \
+                         an `else`, or end the body with `return {ty} {{ ... }}`"
+                    ),
+                )
+                .with_expected(format!("return {ty} {{ ... }}")),
+            );
+        }
+    }
+
     // ---- action files (SPEC.md §7.12.9) --------------------------------
 
     /// The actions by their file's stem, as `actions` gathers them, without
@@ -452,148 +517,176 @@ impl<'a> Checker<'a> {
                 );
             }
             ActionKind::New => {
-                // `return Type { ... }`: the type is the constructor's own
-                // (SPEC.md §7.25.1).
-                // `return Unidentified<Order> { ... }` (SPEC.md §7.34.2):
-                // of an aggregate whose identity is `generated`.
-                let generated = decl
-                    .fields
-                    .iter()
-                    .find(|f| f.identity.is_some() && f.generated.is_some())
-                    .filter(|_| decl.kind == DeclKind::Aggregate);
-                if let Some(wrapper) = &action.wrapper {
-                    if wrapper.text != "Unidentified" {
-                        self.report(
-                            Diagnostic::new(
-                                Code::ConstructorReturn,
-                                path,
-                                wrapper.span,
-                                format!(
-                                    "a constructor of `{0}` returns a `{0}` or an \
-                                     `Unidentified<{0}>`, not a `{1}<...>`",
-                                    action.aggregate.text, wrapper.text
-                                ),
-                            )
-                            .with_expected(format!("Unidentified<{}>", action.aggregate.text))
-                            .with_found(wrapper.text.clone())
-                            .with_fix(Some(Fix::replace(wrapper.span, "Unidentified"))),
-                        );
-                    } else if generated.is_none() {
-                        self.report(
-                            Diagnostic::new(
-                                Code::ConstructorReturn,
-                                path,
-                                wrapper.span,
-                                format!(
-                                    "only an aggregate with a `generated identity` has an \
-                                     `Unidentified<...>`; `{}` is made with its identity: \
-                                     `return {} {{ ... }}`",
-                                    action.aggregate.text, action.aggregate.text
-                                ),
-                            )
-                            .with_expected(action.aggregate.text.clone())
-                            .with_found(format!("Unidentified<{}>", action.aggregate.text)),
-                        );
-                    }
+                // A constructor with `if` returns on every way through it,
+                // each return made as a constructor's (SPEC.md §7.57).
+                if let Some(tree) = &action.branches
+                    && !action.has_broken_members
+                {
+                    self.ctor_branches(path, action, tree);
                 }
-                let unidentified = action.wrapper.is_some().then_some(generated).flatten();
-                match &action.returned {
-                    Some(returned) if returned.text != action.aggregate.text => {
+                let generated_wrapper = action.wrapper.is_some();
+                for one in action.returns() {
+                    let action = &*one;
+                    if action.wrapper.is_some() != generated_wrapper
+                        && let Some(returned) = &action.returned
+                    {
                         self.report(
                             Diagnostic::new(
                                 Code::ConstructorReturn,
                                 path,
                                 returned.span,
-                                format!(
-                                    "a constructor of `{}` returns a `{}`, not a `{}`",
-                                    action.aggregate.text, action.aggregate.text, returned.text
-                                ),
+                                "every return of a constructor gives the same type: all of them \
+                             `Unidentified<...>` or none",
                             )
-                            .with_expected(action.aggregate.text.clone())
-                            .with_found(returned.text.clone())
-                            .with_fix(Some(Fix::replace(
-                                returned.span,
-                                action.aggregate.text.clone(),
-                            ))),
+                            .with_found(returned.text.clone()),
                         );
-                    }
-                    None if !action.has_broken_members => {
-                        self.report(
-                            Diagnostic::new(
-                                Code::ConstructorReturn,
-                                path,
-                                action.name.span,
-                                format!(
-                                    "a constructor ends with `return {} {{ ... }}`",
-                                    action.aggregate.text
-                                ),
-                            )
-                            .with_expected(format!("return {} {{ ... }}", action.aggregate.text)),
-                        );
-                        return;
-                    }
-                    _ => {}
-                }
-                // A constructor of an aggregate or of an entity works its
-                // values out from its parameters (SPEC.md §7.25.1, §7.54).
-                let mut set = Seen::new();
-                for init in &action.computed_inits {
-                    if set.add(&init.field).is_some() {
-                        body.conflict(self, &init.field, "field");
                         continue;
                     }
-                    // The identity is a parameter: a command names the
-                    // aggregate by it (SPEC.md §7.16.3, §7.25.1).
-                    if let Some(field) = body.top_field(self, &init.field)
-                        && field.identity.is_some()
-                        && decl.kind == DeclKind::Aggregate
-                    {
-                        self.report(reserved(
+                    // `return Type { ... }`: the type is the constructor's own
+                    // (SPEC.md §7.25.1).
+                    // `return Unidentified<Order> { ... }` (SPEC.md §7.34.2):
+                    // of an aggregate whose identity is `generated`.
+                    let generated = decl
+                        .fields
+                        .iter()
+                        .find(|f| f.identity.is_some() && f.generated.is_some())
+                        .filter(|_| decl.kind == DeclKind::Aggregate);
+                    if let Some(wrapper) = &action.wrapper {
+                        if wrapper.text != "Unidentified" {
+                            self.report(
+                                Diagnostic::new(
+                                    Code::ConstructorReturn,
+                                    path,
+                                    wrapper.span,
+                                    format!(
+                                        "a constructor of `{0}` returns a `{0}` or an \
+                                     `Unidentified<{0}>`, not a `{1}<...>`",
+                                        action.aggregate.text, wrapper.text
+                                    ),
+                                )
+                                .with_expected(format!("Unidentified<{}>", action.aggregate.text))
+                                .with_found(wrapper.text.clone())
+                                .with_fix(Some(Fix::replace(wrapper.span, "Unidentified"))),
+                            );
+                        } else if generated.is_none() {
+                            self.report(
+                                Diagnostic::new(
+                                    Code::ConstructorReturn,
+                                    path,
+                                    wrapper.span,
+                                    format!(
+                                        "only an aggregate with a `generated identity` has an \
+                                     `Unidentified<...>`; `{}` is made with its identity: \
+                                     `return {} {{ ... }}`",
+                                        action.aggregate.text, action.aggregate.text
+                                    ),
+                                )
+                                .with_expected(action.aggregate.text.clone())
+                                .with_found(format!("Unidentified<{}>", action.aggregate.text)),
+                            );
+                        }
+                    }
+                    let unidentified = action.wrapper.is_some().then_some(generated).flatten();
+                    match &action.returned {
+                        Some(returned) if returned.text != action.aggregate.text => {
+                            self.report(
+                                Diagnostic::new(
+                                    Code::ConstructorReturn,
+                                    path,
+                                    returned.span,
+                                    format!(
+                                        "a constructor of `{}` returns a `{}`, not a `{}`",
+                                        action.aggregate.text, action.aggregate.text, returned.text
+                                    ),
+                                )
+                                .with_expected(action.aggregate.text.clone())
+                                .with_found(returned.text.clone())
+                                .with_fix(Some(Fix::replace(
+                                    returned.span,
+                                    action.aggregate.text.clone(),
+                                ))),
+                            );
+                        }
+                        None if !action.has_broken_members => {
+                            self.report(
+                                Diagnostic::new(
+                                    Code::ConstructorReturn,
+                                    path,
+                                    action.name.span,
+                                    format!(
+                                        "a constructor ends with `return {} {{ ... }}`",
+                                        action.aggregate.text
+                                    ),
+                                )
+                                .with_expected(format!(
+                                    "return {} {{ ... }}",
+                                    action.aggregate.text
+                                )),
+                            );
+                            continue;
+                        }
+                        _ => {}
+                    }
+                    // A constructor of an aggregate or of an entity works its
+                    // values out from its parameters (SPEC.md §7.25.1, §7.54).
+                    let mut set = Seen::new();
+                    for init in &action.computed_inits {
+                        if set.add(&init.field).is_some() {
+                            body.conflict(self, &init.field, "field");
+                            continue;
+                        }
+                        // The identity is a parameter: a command names the
+                        // aggregate by it (SPEC.md §7.16.3, §7.25.1).
+                        if let Some(field) = body.top_field(self, &init.field)
+                            && field.identity.is_some()
+                            && decl.kind == DeclKind::Aggregate
+                        {
+                            self.report(reserved(
                             path,
                             &init.field,
                             "computed identity",
                             "a constructor sets the identity from a parameter: `identity := param`",
                         ));
+                        }
                     }
-                }
-                for init in &action.inits {
-                    if set.add(&init.field).is_some() {
-                        body.conflict(self, &init.field, "field");
-                        continue;
-                    }
-                    // An `Unidentified<...>` has no identity to set.
-                    if let Some(identity) = unidentified
-                        && identity.name.text == init.field.text
-                    {
-                        self.report(
-                            Diagnostic::new(
-                                Code::ConstructorReturn,
-                                path,
-                                init.field.span,
-                                format!(
-                                    "an `Unidentified<{0}>` has no `{1}`: a store gives it; \
+                    for init in &action.inits {
+                        if set.add(&init.field).is_some() {
+                            body.conflict(self, &init.field, "field");
+                            continue;
+                        }
+                        // An `Unidentified<...>` has no identity to set.
+                        if let Some(identity) = unidentified
+                            && identity.name.text == init.field.text
+                        {
+                            self.report(
+                                Diagnostic::new(
+                                    Code::ConstructorReturn,
+                                    path,
+                                    init.field.span,
+                                    format!(
+                                        "an `Unidentified<{0}>` has no `{1}`: a store gives it; \
                                      to set it here, `return {0} {{ ... }}`",
-                                    action.aggregate.text, init.field.text
-                                ),
-                            )
-                            .with_found(init.field.text.clone()),
-                        );
-                        continue;
+                                        action.aggregate.text, init.field.text
+                                    ),
+                                )
+                                .with_found(init.field.text.clone()),
+                            );
+                            continue;
+                        }
+                        body.field_init(self, init);
                     }
-                    body.field_init(self, init);
-                }
-                let mut started = Seen::new();
-                for start in &action.starts {
-                    if started.add(&start.dimension).is_some() {
-                        body.conflict(self, &start.dimension, "dimension");
-                        continue;
-                    }
-                    if decl
-                        .fields
-                        .iter()
-                        .any(|f| f.name.text == start.dimension.text)
-                    {
-                        self.report(
+                    let mut started = Seen::new();
+                    for start in &action.starts {
+                        if started.add(&start.dimension).is_some() {
+                            body.conflict(self, &start.dimension, "dimension");
+                            continue;
+                        }
+                        if decl
+                            .fields
+                            .iter()
+                            .any(|f| f.name.text == start.dimension.text)
+                        {
+                            self.report(
                             Diagnostic::new(
                                 Code::UnknownField,
                                 path,
@@ -605,28 +698,28 @@ impl<'a> Checker<'a> {
                             )
                             .with_found(start.dimension.text.clone()),
                         );
-                        continue;
-                    }
-                    let Some(dimension) = resolver.dimension(self, &start.dimension) else {
-                        continue;
-                    };
-                    resolver.state(self, dimension, &start.state);
-                    if let Some(state) = dimension
-                        .states
-                        .iter()
-                        .find(|s| s.name.text == start.state.text)
-                    {
-                        // Only a `start` state (SPEC.md §7.12.4).
-                        if state.start.is_none()
-                            && dimension.states.iter().any(|s| s.start.is_some())
+                            continue;
+                        }
+                        let Some(dimension) = resolver.dimension(self, &start.dimension) else {
+                            continue;
+                        };
+                        resolver.state(self, dimension, &start.state);
+                        if let Some(state) = dimension
+                            .states
+                            .iter()
+                            .find(|s| s.name.text == start.state.text)
                         {
-                            let starts: Vec<String> = dimension
-                                .states
-                                .iter()
-                                .filter(|s| s.start.is_some())
-                                .map(|s| format!("`{}`", s.name.text))
-                                .collect();
-                            self.report(
+                            // Only a `start` state (SPEC.md §7.12.4).
+                            if state.start.is_none()
+                                && dimension.states.iter().any(|s| s.start.is_some())
+                            {
+                                let starts: Vec<String> = dimension
+                                    .states
+                                    .iter()
+                                    .filter(|s| s.start.is_some())
+                                    .map(|s| format!("`{}`", s.name.text))
+                                    .collect();
+                                self.report(
                                 Diagnostic::new(
                                     Code::NotAStartState,
                                     path,
@@ -641,61 +734,67 @@ impl<'a> Checker<'a> {
                                 .with_expected(starts.join(" or "))
                                 .with_found(start.state.text.clone()),
                             );
-                            continue;
+                                continue;
+                            }
+                            body.supplies(
+                                self,
+                                state,
+                                &start.state,
+                                (&start.supplies, &start.computed),
+                                &HashSet::new(),
+                                start.has_broken_supplies,
+                            );
                         }
-                        body.supplies(
-                            self,
-                            state,
-                            &start.state,
-                            (&start.supplies, &start.computed),
-                            &HashSet::new(),
-                            start.has_broken_supplies,
-                        );
                     }
-                }
-                if complete && !action.has_broken_members {
-                    let missing: Vec<&str> = decl
-                        .fields
-                        .iter()
-                        .map(|f| f.name.text.as_str())
-                        .filter(|f| !action.inits.iter().any(|i| i.field.text == *f))
-                        .filter(|f| !action.computed_inits.iter().any(|i| i.field.text == *f))
-                        // An `Unidentified<...>` leaves the identity out.
-                        .filter(|f| unidentified.is_none_or(|i| i.name.text != *f))
-                        .collect();
-                    // Every dimension is given its start state (SPEC.md
-                    // §7.25.1); none is filled in.
-                    let mut missing_states = Vec::new();
-                    for d in &decl.dimensions {
-                        if !action
-                            .starts
+                    if complete && !action.has_broken_members {
+                        let missing: Vec<&str> = decl
+                            .fields
                             .iter()
-                            .any(|s| s.dimension.text == d.name.text)
-                        {
-                            let example =
-                                d.states.first().map_or("State", |s| s.name.text.as_str());
-                            missing_states.push(format!(
-                                "a start state for `{}` (`{}: {example}`)",
-                                d.name.text, d.name.text
-                            ));
+                            .map(|f| f.name.text.as_str())
+                            .filter(|f| !action.inits.iter().any(|i| i.field.text == *f))
+                            .filter(|f| !action.computed_inits.iter().any(|i| i.field.text == *f))
+                            // An `Unidentified<...>` leaves the identity out.
+                            .filter(|f| unidentified.is_none_or(|i| i.name.text != *f))
+                            .collect();
+                        // Every dimension is given its start state (SPEC.md
+                        // §7.25.1); none is filled in.
+                        let mut missing_states = Vec::new();
+                        for d in &decl.dimensions {
+                            if !action
+                                .starts
+                                .iter()
+                                .any(|s| s.dimension.text == d.name.text)
+                            {
+                                let example =
+                                    d.states.first().map_or("State", |s| s.name.text.as_str());
+                                missing_states.push(format!(
+                                    "a start state for `{}` (`{}: {example}`)",
+                                    d.name.text, d.name.text
+                                ));
+                            }
                         }
-                    }
-                    if !missing.is_empty() || !missing_states.is_empty() {
-                        let mut what: Vec<String> =
-                            missing.iter().map(|f| format!("`{f}`")).collect();
-                        what.extend(missing_states);
-                        self.report(
-                            Diagnostic::new(
-                                Code::MissingField,
-                                path,
-                                action.name.span,
-                                format!(
-                                    "a constructor sets every field; missing {}",
-                                    what.join(", ")
-                                ),
-                            )
-                            .with_expected(what.join(", ")),
-                        );
+                        if !missing.is_empty() || !missing_states.is_empty() {
+                            let mut what: Vec<String> =
+                                missing.iter().map(|f| format!("`{f}`")).collect();
+                            what.extend(missing_states);
+                            // With `if`: at the return (SPEC.md §7.57).
+                            let at = match (&action.branches, &action.returned) {
+                                (Some(_), Some(returned)) => returned.span,
+                                _ => action.name.span,
+                            };
+                            self.report(
+                                Diagnostic::new(
+                                    Code::MissingField,
+                                    path,
+                                    at,
+                                    format!(
+                                        "a constructor sets every field; missing {}",
+                                        what.join(", ")
+                                    ),
+                                )
+                                .with_expected(what.join(", ")),
+                            );
+                        }
                     }
                 }
             }

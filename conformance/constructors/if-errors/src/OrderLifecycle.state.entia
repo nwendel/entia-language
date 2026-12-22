@@ -1,0 +1,14 @@
+state OrderLifecycle {
+    start Open {
+        day: Int
+    }
+    start Rush {
+    }
+    Closed {
+    }
+
+    transitions {
+        Open to Closed
+        Rush to Closed
+    }
+}

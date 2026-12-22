@@ -1,0 +1,17 @@
+{
+  "milestone": "X1b",
+  "spec": [
+    "7.57.4",
+    "7.54.6"
+  ],
+  "description": "A command without effects cannot use a constructor of an entity with `if`: it works values out (`E0900`).",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0900",
+      "file": "literal.command.entia",
+      "line": 2,
+      "column": 49
+    }
+  ]
+}

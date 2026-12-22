@@ -1,0 +1,3 @@
+action Order.close() {
+    lifecycle: Open or Rush to Closed
+}

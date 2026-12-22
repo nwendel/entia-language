@@ -1,0 +1,7 @@
+action Shipment.pay() {
+    requires {
+        done: lifecycle is Done
+    }
+
+    payment: Unpaid to Paid
+}

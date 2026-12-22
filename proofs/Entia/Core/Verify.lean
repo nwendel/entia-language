@@ -110,11 +110,19 @@ def createField (n : Nat) : Val → Expr
   | .some p => .some (.param p)
   | _ => .none
 
+/-- What must hold of the let slots for a return of a constructor with `if`
+to be made: every condition on the way to it (§7.57), `true` for none. -/
+def wayExpr : List Nat → Expr
+  | [] => .bool true
+  | [k] => .letVal k
+  | k :: rest => .and (.letVal k) (wayExpr rest)
+
 /-- The step of a constructor with `params` parameters (§7.44.3): its rules
 on data hold, its values `d.lets` are worked out in the let slots, then
-`ok`; every field is a parameter or a value and every dimension starts in
-the state named. With `draft` the identity, field `key` of type `keyTy`, is
-left out (§7.34.2): it is one more parameter. -/
+`ok`, which holds where the way to the return does (§7.57); every field is a
+parameter or a value and every dimension starts in the state named. With
+`draft` the identity, field `key` of type `keyTy`, is left out (§7.34.2): it
+is one more parameter. -/
 def createStep (dims : Nat) (rules : List DataRule) (params : Nat) (c : RCreate)
     (d : DCreate) (draft : Option (Nat × Ty)) : PStep :=
   let fields := c.fields.map (createField params)
@@ -123,7 +131,7 @@ def createStep (dims : Nat) (rules : List DataRule) (params : Nat) (c : RCreate)
     | none => (fields, [])
   let ok := d.lets.length
   { extra, requires := d.rules.map (·.2),
-    body := d.lets.zipIdx.map (fun (e, k) => .letS k e) ++ [.letS ok (.bool true)], ok,
+    body := d.lets.zipIdx.map (fun (e, k) => .letS k e) ++ [.letS ok (wayExpr d.path)], ok,
     goals := rulesAt dims rules fields fun d => .int ((c.start.getD d (0, [])).1) }
 
 /-- A test of states inside the members that change the entity of a step:

@@ -179,6 +179,15 @@ pub struct ActionData {
     /// The let slots a loop works out for each of its entities, with the
     /// parameter of `function` that is that entity (SPEC.md §7.12.13).
     pub each: Vec<(usize, usize)>,
+    /// Of a constructor with `if` (SPEC.md §7.57): the let slots of the
+    /// conditions on the way to this return, each `true` there.
+    pub path: Vec<usize>,
+    /// Of a constructor with `if`: the data of its returns after the first,
+    /// each in let slots of its own.
+    pub others: Vec<ActionData>,
+    /// Of a constructor with `if`: its whole body as one function, whose
+    /// branches return; what the prover proves the rules of the values in.
+    pub checked: Option<Function>,
 }
 
 /// A field of the state a dimension is in before the step, read by name in
@@ -280,6 +289,37 @@ pub struct Create {
     /// generator and the proofs read (SPEC.md §7.25.1).
     #[serde(skip)]
     pub data: Option<Function>,
+    /// Of a constructor with `if` (SPEC.md §7.57): the let slots of the
+    /// conditions on the way to this return. As the values are worked out,
+    /// one of them that is `false` leaves this return for the next one.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub path: Vec<usize>,
+    /// Of a constructor with `if`: its other returns, by their place among
+    /// the creates, tried in order when the way to this one does not hold.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub next: Vec<usize>,
+    /// One of the `next` returns of a constructor: not one a command calls.
+    #[serde(skip)]
+    pub alternative: bool,
+    /// Of a constructor with `if`: its whole body as one function, what the
+    /// prover proves the rules of its values in (`data` then only works
+    /// the first return out).
+    #[serde(skip)]
+    pub checked: Option<Function>,
+}
+
+impl Create {
+    /// What must hold of the let slots for the aggregate to be this
+    /// return's: every condition on the way to it (SPEC.md §7.57).
+    pub fn way(&self) -> Expr {
+        let mut slots = self.path.iter().rev();
+        match slots.next() {
+            None => Expr::Bool(true),
+            Some(last) => slots.fold(Expr::Let(*last), |rest, k| {
+                Expr::And(Box::new(Expr::Let(*k)), Box::new(rest))
+            }),
+        }
+    }
 }
 
 /// An invariant of an aggregate that reads data (SPEC.md §7.44). `Param k`
@@ -763,25 +803,34 @@ impl Expr {
     /// `item` of `ListUpdate` and `ListMap`, parameter 0 is the item and the
     /// others are one place further on.
     pub fn map_params(&self, f: &dyn Fn(usize) -> usize) -> Expr {
-        let m = |e: &Expr| Box::new(e.map_params(f));
-        let all = |es: &[Expr]| es.iter().map(|e| e.map_params(f)).collect::<Vec<_>>();
+        self.map_with(f, &|k| k)
+    }
+
+    /// The expression with every let slot `k` it reads made `f(k)`.
+    pub fn map_lets(&self, f: &dyn Fn(usize) -> usize) -> Expr {
+        self.map_with(&|k| k, f)
+    }
+
+    /// The expression with every parameter `k` it reads made `f(k)` and
+    /// every let slot `k` made `l(k)`.
+    fn map_with(&self, f: &dyn Fn(usize) -> usize, l: &dyn Fn(usize) -> usize) -> Expr {
+        let m = |e: &Expr| Box::new(e.map_with(f, l));
+        let all = |es: &[Expr]| es.iter().map(|e| e.map_with(f, l)).collect::<Vec<_>>();
         let pairs = |es: &[(usize, Expr)]| {
             es.iter()
-                .map(|(k, e)| (*k, e.map_params(f)))
+                .map(|(k, e)| (*k, e.map_with(f, l)))
                 .collect::<Vec<_>>()
         };
         let item = |e: &Expr| {
             let inner = |k: usize| if k == 0 { 0 } else { f(k - 1) + 1 };
-            Box::new(e.map_params(&inner))
+            Box::new(e.map_with(&inner, l))
         };
         match self {
             Expr::Param(k) => Expr::Param(f(*k)),
-            Expr::Bool(_)
-            | Expr::Int(_)
-            | Expr::Text(_)
-            | Expr::Dec(_)
-            | Expr::None { .. }
-            | Expr::Let(_) => self.clone(),
+            Expr::Bool(_) | Expr::Int(_) | Expr::Text(_) | Expr::Dec(_) | Expr::None { .. } => {
+                self.clone()
+            }
+            Expr::Let(k) => Expr::Let(l(*k)),
             Expr::Some(e) => Expr::Some(m(e)),
             Expr::List { element, items } => Expr::List {
                 element: element.clone(),
@@ -1502,7 +1551,7 @@ pub fn elaborate(files: &[File<'_>]) -> Program {
     // Every constructor of an entity as the run form gives it, as an
     // aggregate's (SPEC.md §7.25.1, §7.54), in path order.
     let no_actions: HashMap<&str, &AstAction> = HashMap::new();
-    let made: Vec<((String, String), Create)> = entity_actions(ActionKind::New)
+    let made: Vec<((String, String), Create, Vec<Create>)> = entity_actions(ActionKind::New)
         .map(|a| {
             let entity = program
                 .entities
@@ -1535,9 +1584,12 @@ pub fn elaborate(files: &[File<'_>]) -> Program {
                 .action_data
                 .iter()
                 .find(|d| d.aggregate == a.aggregate.text && d.action == a.name.text);
+            let mut others = Vec::new();
+            let first = cx.creates(a, cx.params(a), &env, data, &mut others);
             (
                 (a.aggregate.text.clone(), a.name.text.clone()),
-                cx.create(a, cx.params(a), &env, data),
+                first,
+                others,
             )
         })
         .collect();
@@ -1637,6 +1689,8 @@ pub fn elaborate(files: &[File<'_>]) -> Program {
         };
         let mut creates = Vec::new();
         let mut drafts = Vec::new();
+        let mut create_others = Vec::new();
+        let mut draft_others = Vec::new();
         let mut run_actions = Vec::new();
         for action in &actions {
             let params = cx.params(action);
@@ -1654,10 +1708,18 @@ pub fn elaborate(files: &[File<'_>]) -> Program {
             };
             match action.kind {
                 ActionKind::New if action.wrapper.is_some() => {
-                    drafts.push(cx.create(action, params, &env, constructor_data()))
+                    let mut others = Vec::new();
+                    drafts.push(cx.creates(action, params, &env, constructor_data(), &mut others));
+                    if !others.is_empty() {
+                        draft_others.push((drafts.len() - 1, others));
+                    }
                 }
                 ActionKind::New => {
-                    creates.push(cx.create(action, params, &env, constructor_data()))
+                    let mut others = Vec::new();
+                    creates.push(cx.creates(action, params, &env, constructor_data(), &mut others));
+                    if !others.is_empty() {
+                        create_others.push((creates.len() - 1, others));
+                    }
                 }
                 _ if action.private.is_some() => {}
                 kind => {
@@ -1692,6 +1754,8 @@ pub fn elaborate(files: &[File<'_>]) -> Program {
                 }
             }
         }
+        link_returns(&mut creates, create_others);
+        link_returns(&mut drafts, draft_others);
         program.aggregates.push(Aggregate {
             name: aggregate.name.clone(),
             fields: aggregate.fields.clone(),
@@ -1821,6 +1885,17 @@ pub fn elaborate(files: &[File<'_>]) -> Program {
     program.entity_uses = entity_uses(files, &typed.param_types, &typed.action_data);
     program.effect_runs = effect_runs(files, &program);
     program
+}
+
+/// Puts the other returns of constructors with `if` after every
+/// constructor's first, and lists them in its `next` (SPEC.md §7.57): a
+/// command calls a constructor by the place of its first return.
+fn link_returns(creates: &mut Vec<Create>, others: Vec<(usize, Vec<Create>)>) {
+    for (first, more) in others {
+        let start = creates.len();
+        creates[first].next = (start..start + more.len()).collect();
+        creates.extend(more);
+    }
 }
 
 /// The commands with effects as the run form gives them (SPEC.md §7.26.8).
@@ -2148,7 +2223,32 @@ impl Cx<'_> {
             guards,
             lets,
             data: data.map(|d| d.function.clone()),
+            path: data.map(|d| d.path.clone()).unwrap_or_default(),
+            next: Vec::new(),
+            alternative: false,
+            checked: data.and_then(|d| d.checked.clone()),
         }
+    }
+
+    /// Every return of a constructor as a create (SPEC.md §7.57): the
+    /// first, and the others, which `others` gets, to be put after every
+    /// constructor's first.
+    fn creates(
+        &self,
+        action: &AstAction,
+        params: Vec<Field>,
+        env: &Env<'_>,
+        data: Option<&ActionData>,
+        others: &mut Vec<Create>,
+    ) -> Create {
+        let returns = action.returns();
+        let first = self.create(&returns[0], params.clone(), env, data);
+        for (k, one) in returns.iter().enumerate().skip(1) {
+            let mut other = self.create(one, params.clone(), env, data.map(|d| &d.others[k - 1]));
+            other.alternative = true;
+            others.push(other);
+        }
+        first
     }
 
     /// The expansion of an action (SPEC.md §7.13.3): its guard joins
@@ -2756,7 +2856,7 @@ fn entity_rules(
     files: &[File<'_>],
     typed_rules: &[crate::functions::rules::TypedRule],
     param_types: &HashMap<(String, String), Vec<Ty>>,
-    made: &[((String, String), Create)],
+    made: &[((String, String), Create, Vec<Create>)],
 ) {
     let mut all = Vec::new();
     let mut program_creates = Vec::new();
@@ -2783,11 +2883,17 @@ fn entity_rules(
                 sites: r.sites.clone(),
             })
             .collect();
-        let creates: Vec<Create> = made
-            .iter()
-            .filter(|((owner, _), _)| *owner == entity.name)
-            .map(|(_, c)| c.clone())
-            .collect();
+        let mut creates: Vec<Create> = Vec::new();
+        let mut others = Vec::new();
+        for ((owner, _), first, more) in made {
+            if *owner == entity.name {
+                creates.push(first.clone());
+                if !more.is_empty() {
+                    others.push((creates.len() - 1, more.clone()));
+                }
+            }
+        }
+        link_returns(&mut creates, others);
         program_creates.push(creates.clone());
         if rules.is_empty() {
             continue;
