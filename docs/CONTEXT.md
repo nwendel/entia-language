@@ -4765,15 +4765,18 @@ read through it (`E0311`; would tie engine proofs to definitions).
   tests the states of an aggregate it holds (`order.status is Placed`).
   `when` and `is none` read a `var` once, without narrowing it.
 - Part b (mechanics, ours): inside, a condition or a rule is one
-  condition that keeps its tests of states and reads its part on data as
-  a value worked out before the step: `Value` outside a loop (a let slot,
-  or one of the action's `rules`), `Data` inside (one per entity). It is
-  `holds and (not fails or value)`, which is the value itself, so the
-  executor, the prover, the model checkers and Lean all read the same
-  condition; a checker takes `then` where it holds with the value `true`
-  and `else` where it fails with the value `false`. The run form's
-  `IfData`, the rule's separate `data` field and the checker's copy of an
-  action per way of its data conditions are gone.
+  condition whose part on data is a value worked out before the step,
+  the tests of states it reads included: `Value` outside a loop (a let
+  slot, or one of the action's `rules`), `Data` inside (one per entity).
+  A rule that reads data is just its value. An `if` with data is `holds
+  and (not fails or value)`, which is the value itself, so the executor,
+  the prover, the model checkers and Lean read the same condition; a
+  checker takes `then` where it holds with the value `true` and `else`
+  where it fails with the value `false`. The prover reads each test over
+  an owned list in it as one more unknown `Bool` (review round 1: one
+  unknown for the whole condition had lost its exact part on data). The
+  run form's `IfData`, the rule's separate `data` field and the checker's
+  copy of an action per way of its data conditions are gone.
 - Left for part c (PLAN step 1): an entity's deletion that reads data,
   and a test kept in a `let` read by the checkers as the `let`'s own test.
   A test of an outer loop's entity inside a nested loop, read as data by

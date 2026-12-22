@@ -1,0 +1,7 @@
+action Order.loopy() {
+    for each line in lines {
+        if not (lines |> any(lambda other => other.status is Open)) and line.quantity + total > 3 {
+            line.quantity := line.quantity + total - 3
+        }
+    }
+}

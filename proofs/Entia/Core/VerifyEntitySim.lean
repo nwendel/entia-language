@@ -84,9 +84,10 @@ def okTy (c : ECtx) (t : Ty) : Prop := t = .bool ∨ ∃ f, t = c.fields.getD f 
 theorem cond_extE (c : ECtx) (cond : LExpr) (line : Bool) (u : List Ty) :
     ∃ ks, (c.cond cond line u).2 = u ++ ks ∧ ∀ t, t ∈ ks → okTy c t := by
   unfold ECtx.cond
-  generalize memberTest _ _ _ cond = m
+  dsimp only
+  generalize memberTest _ _ _ cond _ = m
   cases m with
-  | some e => exact ⟨[], by simp, by simp⟩
+  | some e => exact ⟨cond.quants.map fun _ => .bool, by simp, by simp [okTy]⟩
   | none => exact ⟨[.bool], by simp, by simp [okTy]⟩
 
 theorem own_ext (c : ECtx) (l dep : Nat) (u : List Ty) :
@@ -481,9 +482,11 @@ theorem etest_eval (call : Nat → List Value → Except Failure Value) (params 
     (hent : line = true → ent = some ldims)
     (data : Nat → Nat → Option Expr) (o : LExpr → Bool) (n next : Nat)
     (hdata : ∀ l p e, data l p = some e → n ≤ p → p - n < next →
-      ∃ v, eval call params lets e = .ok v ∧ o (.data l p) = Value.eq v (.bool true)) :
+      ∃ v, eval call params lets e = .ok v ∧ o (.data l p) = Value.eq v (.bool true))
+    (quant : LExpr → Option Expr)
+    (hq : ∀ q x, quant q = some x → eval call params lets x = .ok (.bool (evalOn r a ent q))) :
     ∀ (t : LExpr) (e : Expr), condOk aDims eDims line t = true → dataFits n next t = true →
-      memberTest tag (if line then some lineE else none) data t = some e →
+      memberTest tag (if line then some lineE else none) data t quant = some e →
       eval call params lets e = .ok (.bool (evalOn r a ent (t.fill o)))
   | .is d ss, e, hd, hf, h => by
     simp only [memberTest, Option.some.injEq] at h
@@ -509,7 +512,7 @@ theorem etest_eval (call : Nat → List Value → Except Failure Value) (params 
     obtain ⟨x, hx, rfl⟩ := h
     simp only [condOk] at hd
     simp [eval, etest_eval call params lets r a aDims eDims line tag lineE ldims ent htag hline
-      hent data o n next hdata t x hd hf hx, evalOn, LExpr.fill, bind, Except.bind, pure, Except.pure]
+      hent data o n next hdata quant hq t x hd hf hx, evalOn, LExpr.fill, bind, Except.bind, pure, Except.pure]
   | .and t u, e, hd, hf, h => by
     simp only [condOk, Bool.and_eq_true] at hd
     simp only [dataFits, Bool.and_eq_true] at hf
@@ -519,9 +522,9 @@ theorem etest_eval (call : Nat → List Value → Except Failure Value) (params 
       simp only [Option.some.injEq] at h
       subst h
       have h1 := etest_eval call params lets r a aDims eDims line tag lineE ldims ent htag hline
-        hent data o n next hdata t x hd.1 hf.1 hx
+        hent data o n next hdata quant hq t x hd.1 hf.1 hx
       have h2 := etest_eval call params lets r a aDims eDims line tag lineE ldims ent htag hline
-        hent data o n next hdata u y hd.2 hf.2 hy
+        hent data o n next hdata quant hq u y hd.2 hf.2 hy
       cases h3 : evalOn r a ent (t.fill o) <;> cases h4 : evalOn r a ent (u.fill o) <;>
         simp [eval, h1, h2, h3, h4, evalOn, LExpr.fill, bind, Except.bind, pure, Except.pure]
     · cases h
@@ -534,15 +537,27 @@ theorem etest_eval (call : Nat → List Value → Except Failure Value) (params 
       simp only [Option.some.injEq] at h
       subst h
       have h1 := etest_eval call params lets r a aDims eDims line tag lineE ldims ent htag hline
-        hent data o n next hdata t x hd.1 hf.1 hx
+        hent data o n next hdata quant hq t x hd.1 hf.1 hx
       have h2 := etest_eval call params lets r a aDims eDims line tag lineE ldims ent htag hline
-        hent data o n next hdata u y hd.2 hf.2 hy
+        hent data o n next hdata quant hq u y hd.2 hf.2 hy
       cases h3 : evalOn r a ent (t.fill o) <;> cases h4 : evalOn r a ent (u.fill o) <;>
         simp [eval, h1, h2, h3, h4, evalOn, LExpr.fill, bind, Except.bind, pure, Except.pure]
     · cases h
-  | .all _ _ _, e, _, hf, h => by simp [memberTest] at h
-  | .any _ _ _, e, _, hf, h => by simp [memberTest] at h
-  | .each _ _, e, _, hf, h => by simp [memberTest] at h
+  | .all l d ss, e, _, hf, h => by
+    simp only [memberTest, Option.map_eq_some_iff] at h
+    obtain ⟨x, hx, rfl⟩ := h
+    cases hb : evalOn r a ent (.all l d ss) <;>
+      simp [eval, hq _ _ hx, hb, LExpr.fill, bind, Except.bind, pure, Except.pure, Value.eq]
+  | .any l d ss, e, _, hf, h => by
+    simp only [memberTest, Option.map_eq_some_iff] at h
+    obtain ⟨x, hx, rfl⟩ := h
+    cases hb : evalOn r a ent (.any l d ss) <;>
+      simp [eval, hq _ _ hx, hb, LExpr.fill, bind, Except.bind, pure, Except.pure, Value.eq]
+  | .each l p, e, _, hf, h => by
+    simp only [memberTest, Option.map_eq_some_iff] at h
+    obtain ⟨x, hx, rfl⟩ := h
+    cases hb : evalOn r a ent (.each l p) <;>
+      simp [eval, hq _ _ hx, hb, LExpr.fill, bind, Except.bind, pure, Except.pure, Value.eq]
   | .sub _ _ _ _, e, _, hf, h => by simp [memberTest] at h
   | .data l p, e, _, hf, h => by
     simp only [memberTest, Option.map_eq_some_iff] at h
@@ -550,6 +565,26 @@ theorem etest_eval (call : Nat → List Value → Except Failure Value) (params 
     simp only [dataFits, Bool.and_eq_true, decide_eq_true_eq] at hf
     obtain ⟨v, hv, ho⟩ := hdata l p x hx hf.1 hf.2
     simp [eval, hv, evalOn, LExpr.fill, ho, bind, Except.bind, pure, Except.pure]
+
+/-- Every unknown `Bool` of a test over an owned list is a `Bool`. -/
+theorem tkinds_quants (fr : EFrame) (hfr : fr.Ok) (ent : Option (List DimVal)) :
+    ∀ qs : List LExpr, TKinds fr.TV (qs.map fun _ => .bool)
+      (qs.map fun q => .bool (evalOn fr.r fr.a ent q))
+  | [] => .nil
+  | _ :: qs => .cons (hfr.bool _) (tkinds_quants fr hfr ent qs)
+
+/-- The unknown `Bool`s of the tests over owned lists, read as the tests. -/
+theorem quantParam_evalE (fr : EFrame) (hfr : fr.Ok) (ent : Option (List DimVal))
+    (cond : LExpr) (u : List Ty) (U0 L U2 : List Value) (hU0 : U0.length = u.length) :
+    ∀ q x, quantParam cond.quants (fr.c.unknown0 + u.length) q = some x →
+      eval fr.call (fr.P0 ++ (U0 ++ cond.quants.map (fun q => .bool (evalOn fr.r fr.a ent q)) ++ U2))
+        L x = .ok (.bool (evalOn fr.r fr.a ent q)) := by
+  apply quantParam_eval
+  intro i q hq
+  have hlt : i < (cond.quants.map fun q => Value.bool (evalOn fr.r fr.a ent q)).length := by
+    simpa using (List.getElem?_eq_some_iff.mp hq).1
+  rw [← hfr.plen, unknown_get' _ _ _ _ _ _ i rfl hU0 hlt]
+  simp [hq]
 
 /-- A condition of the step outside any loop: an expression with the
 condition's value, its parts on data read from the let slots the run worked
@@ -563,14 +598,16 @@ theorem cond_evalE (fr : EFrame) (hfr : fr.Ok) (cond : LExpr) (u : List Ty)
       ∀ U2, fr.evalI (fr.P0 ++ (U0 ++ Ve ++ U2)) L (fr.c.cond cond false u).1 =
         some (.bool (evalOn fr.r fr.a none (cond.fill (valueOf lets)))) := by
   unfold ECtx.cond
-  generalize hm : memberTest _ _ _ cond = m
+  dsimp only
+  generalize hm : memberTest _ _ _ cond _ = m
   cases m with
   | some e =>
-    refine ⟨[], [], by simp, .nil, ?_⟩
+    refine ⟨_, _, by simp, tkinds_quants fr hfr none cond.quants, ?_⟩
     intro U2
     apply hfr.agrees.same
     apply topTest_eval fr.call _ L fr.r fr.a fr.r.dims.length fr.eDims _ _
-      (fun l p => rfl) _ _ cond e hok (valuesSet_read cond lets L hset hlets) hm
+      (fun l p => rfl) _ _ _ (quantParam_evalE fr hfr none cond u U0 L U2 hU0) cond e hok
+      (valuesSet_read cond lets L hset hlets) hm
     intro d hd
     simp [eval, prefix_get _ _ _ _ (hfr.atag d hd)]
   | none =>
@@ -598,14 +635,16 @@ theorem cond_evalE_fill (fr : EFrame) (hfr : fr.Ok) (cond : LExpr) (line : Bool)
       ∀ U2, fr.evalI (fr.P0 ++ (U0 ++ Ve ++ U2)) L (fr.c.cond cond line u).1 =
         some (.bool (evalOn fr.r fr.a ent (cond.fill o))) := by
   unfold ECtx.cond
-  generalize hm : memberTest _ _ _ cond = m
+  dsimp only
+  generalize hm : memberTest _ _ _ cond _ = m
   cases m with
   | some e =>
-    refine ⟨[], [], by simp, .nil, ?_⟩
+    refine ⟨_, _, by simp, tkinds_quants fr hfr ent cond.quants, ?_⟩
     intro U2
     apply hfr.agrees.same
     apply etest_eval fr.call _ L fr.r fr.a fr.r.dims.length fr.eDims line _ fr.c.eTag
-      fr.x0.dims ent _ _ hent _ o fr.c.n next (hdata _) cond e hok hfd hm
+      fr.x0.dims ent _ _ hent _ o fr.c.n next (hdata _) _
+      (quantParam_evalE fr hfr ent cond u U0 L U2 hU0) cond e hok hfd hm
     · intro d hd
       simp [eval, prefix_get _ _ _ _ (hfr.atag d hd)]
     · intro _ d hd

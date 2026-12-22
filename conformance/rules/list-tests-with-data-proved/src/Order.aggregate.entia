@@ -1,0 +1,11 @@
+aggregate Order {
+    identity key: String
+    total: Int
+    lines: List<OrderLine>
+
+    lifecycle: OrderLifecycle
+
+    invariants {
+        nonNegative: total >= 0
+    }
+}

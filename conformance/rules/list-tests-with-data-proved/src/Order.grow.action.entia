@@ -1,0 +1,9 @@
+action Order.grow() {
+    requires {
+        ok: not (lines |> any(lambda line => line.status is Open)) and total > 3
+    }
+
+    for each line in lines {
+        line.quantity := line.quantity + total - 3
+    }
+}

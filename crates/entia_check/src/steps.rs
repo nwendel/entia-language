@@ -271,6 +271,20 @@ impl<'a> Build<'a> {
 
     /// A parameter about which nothing is known but its type: what a
     /// change that the steps do not say leaves behind.
+    /// A condition `quant_read` read: its unknown `Bool`s, or one unknown
+    /// `Bool` for the whole condition when it could not be read.
+    fn cond_of(&mut self, (read, quants): (Option<Expr>, usize)) -> Expr {
+        match read {
+            Some(e) => {
+                for _ in 0..quants {
+                    self.unknown(&Ty::Bool, &Ty::Bool);
+                }
+                e
+            }
+            None => self.unknown(&Ty::Bool, &Ty::Bool),
+        }
+    }
+
     fn unknown(&mut self, ty: &Ty, refined: &Ty) -> Expr {
         self.params.push(Field {
             name: format!("#unknown{}", self.params.len()),
@@ -372,8 +386,13 @@ impl<'a> Build<'a> {
                         true => self.each.get(&slot).cloned(),
                         false => None,
                     };
-                    let cond =
-                        member_test(cond, &|d| Expr::Param(1 + tags + d), Some(&state), &data)?;
+                    let cond = member_test(
+                        cond,
+                        &|d| Expr::Param(1 + tags + d),
+                        Some(&state),
+                        &data,
+                        &|_| None,
+                    )?;
                     Expr::Choose {
                         cond: Box::new(cond),
                         then: Box::new(self.each_item(list, entity, then, item.clone())?),
@@ -564,10 +583,10 @@ impl<'a> Build<'a> {
                     otherwise,
                 } => {
                     let tags = self.tags;
-                    let cond = match test_values(cond, &|d| Expr::Param(tags + d), &let_value) {
-                        Some(cond) => cond,
-                        None => self.unknown(&Ty::Bool, &Ty::Bool),
-                    };
+                    let read = quant_read(cond, self.params.len(), |test, quant| {
+                        member_test(test, &|d| Expr::Param(tags + d), None, &|_, _| None, quant)
+                    });
+                    let cond = self.cond_of(read);
                     out.push(FnStmt::If {
                         cond,
                         then: self.block(then),
@@ -957,7 +976,9 @@ fn member_test(
     tag: &dyn Fn(usize) -> Expr,
     line: Option<&dyn Fn(usize) -> Expr>,
     data: &dyn Fn(usize, usize) -> Option<Expr>,
+    quant: &dyn Fn(&TagExpr) -> Option<Expr>,
 ) -> Option<Expr> {
+    let go = |e: &TagExpr| member_test(e, tag, line, data, quant);
     Some(match test {
         TagExpr::Is(..) | TagExpr::Lit(_) => test_expr(test, tag)?,
         // The part on data of a condition outside any loop: its let slot
@@ -972,18 +993,51 @@ fn member_test(
             left: Box::new(data(*l, *slot)?),
             right: Box::new(Expr::Bool(true)),
         },
-        TagExpr::Not(e) => Expr::Not(Box::new(member_test(e, tag, line, data)?)),
-        TagExpr::And(a, b) => Expr::And(
-            Box::new(member_test(a, tag, line, data)?),
-            Box::new(member_test(b, tag, line, data)?),
-        ),
-        TagExpr::Or(a, b) => Expr::Or(
-            Box::new(member_test(a, tag, line, data)?),
-            Box::new(member_test(b, tag, line, data)?),
-        ),
+        // A test over an owned list: the `Bool` the step gives it.
+        TagExpr::All(..) | TagExpr::Any(..) | TagExpr::Each(..) => Expr::Equal {
+            ty: Ty::Bool,
+            left: Box::new(quant(test)?),
+            right: Box::new(Expr::Bool(true)),
+        },
+        TagExpr::Not(e) => Expr::Not(Box::new(go(e)?)),
+        TagExpr::And(a, b) => Expr::And(Box::new(go(a)?), Box::new(go(b)?)),
+        TagExpr::Or(a, b) => Expr::Or(Box::new(go(a)?), Box::new(go(b)?)),
         // The loop entity's own lists are not followed here.
-        TagExpr::All(..) | TagExpr::Any(..) | TagExpr::Each(..) | TagExpr::Sub(..) => return None,
+        TagExpr::Sub(..) => return None,
     })
+}
+
+/// The tests over owned lists of a condition (`All`, `Any`, `Each`), in
+/// order (Lean `LExpr.quants`).
+fn quants(test: &TagExpr, out: &mut Vec<TagExpr>) {
+    match test {
+        TagExpr::All(..) | TagExpr::Any(..) | TagExpr::Each(..) => out.push(test.clone()),
+        TagExpr::Not(e) => quants(e, out),
+        TagExpr::And(a, b) | TagExpr::Or(a, b) => {
+            quants(a, out);
+            quants(b, out);
+        }
+        _ => {}
+    }
+}
+
+/// A condition of a step outside the loops it maps (Lean `Ctx.cond`,
+/// `ECtx.cond`), as `read` says it with each test over an owned list the
+/// unknown `Bool` from parameter `base` on (the first of equal tests
+/// stands for all), and how many of those it takes.
+fn quant_read(
+    test: &TagExpr,
+    base: usize,
+    read: impl Fn(&TagExpr, &dyn Fn(&TagExpr) -> Option<Expr>) -> Option<Expr>,
+) -> (Option<Expr>, usize) {
+    let mut qs = Vec::new();
+    quants(test, &mut qs);
+    let quant = |q: &TagExpr| {
+        qs.iter()
+            .position(|x| x == q)
+            .map(|i| Expr::Param(base + i))
+    };
+    (read(test, &quant), qs.len())
 }
 
 /// How a change reaches the entity of a step: by its identity (a move
@@ -1149,19 +1203,18 @@ impl EntityBuild<'_> {
             true => self.loop_value(l, slot, Ty::Bool),
             false => None,
         };
-        let read = match line {
+        let base = self.build.params.len();
+        let read = quant_read(test, base, |test, quant| match line {
             true => member_test(
                 test,
                 &|d| Expr::Param(aggregate + d),
                 Some(&|d| Expr::Param(entity + d)),
                 &data,
+                quant,
             ),
-            false => member_test(test, &|d| Expr::Param(aggregate + d), None, &data),
-        };
-        match read {
-            Some(e) => e,
-            None => self.build.unknown(&Ty::Bool, &Ty::Bool),
-        }
+            false => member_test(test, &|d| Expr::Param(aggregate + d), None, &data, quant),
+        });
+        self.build.cond_of(read)
     }
 
     /// The members of the aggregate's body, or of a `for each` over

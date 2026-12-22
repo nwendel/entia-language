@@ -1,0 +1,9 @@
+action Order.spread() {
+    if lines |> any(lambda line => line.status is Open) or total > 3 {
+        total := total
+    } else {
+        for each line in lines {
+            line.quantity := line.quantity + 3 - total
+        }
+    }
+}

@@ -1,0 +1,12 @@
+constructor Order.create(key: Identity<Order>, total: Int, lines: List<OrderLine>) {
+    requires {
+        some: total > 0
+    }
+
+    return Order {
+        key := key
+        total := total
+        lines := lines
+        lifecycle: Draft
+    }
+}

@@ -854,17 +854,22 @@ choice of the data parts makes it true.
   `if lines |> all(lambda line => line.status is Picked) and total > 3 {
   lifecycle: Draft to Confirmed }` confirms only where every line is
   picked, as the same `requires` would.
-  The run form has one kind of `if` and one kind of rule, and keeps this
-  reading beside the value: a condition or rule with data is `holds and
-  (not fails or value)`, with `holds` and `fails` the two readings above
-  and `value` its part on data, worked out before the step (`Data` inside
-  `for each`, one per entity; `Value` outside, one let slot or one of the
-  action's `rules`). That is the value itself whenever it is worked out,
-  so the executor, the prover and the Lean reference read the same tests
-  of states the model checker read, and a checker takes `then` where the
-  condition with `Value` read as `true` holds and `else` where the
-  negation with `Value` read as `false` holds (`TagExpr::bound`, Lean
-  `LExpr.bound`). **[Lean]**
+  The run form has one kind of `if` and one kind of rule: a condition
+  whose part on data is a value worked out before the step, with the
+  tests of states the value reads in it. A rule that reads data is that
+  value (`Value k`, the `Bool` of one of the action's `rules`), so the
+  executor and the prover read it exactly. An `if` with data keeps the
+  reading above beside its value: `holds and (not fails or value)`, with
+  `holds` and `fails` the two readings above and `value` its part on data
+  (`Value`, a let slot, outside any loop; `Data` inside `for each`, one
+  per entity), which is the value itself, so the Lean reference checks
+  the same tests of states the model checker read. A checker takes
+  `then` where the condition holds with the value read as `true` and
+  `else` where its negation holds with the value read as `false`
+  (`TagExpr::bound`, Lean `LExpr.bound`). The prover reads the condition
+  with its value exact and each test over an owned list (`all`, `any`,
+  `each`) one more unknown `Bool`, equal tests sharing one, so nothing it
+  knows of the data is lost (§11.3). **[Lean]**
 - An invariant with data (of an aggregate, §7.44, or of an entity, §7.45)
   is proved for every constructor and action instead of model-checked.
 
@@ -8791,15 +8796,15 @@ RStmt    ::= Move (dim, sources, target, fill : [Fill]) -- inside ForEach: of th
            | Add (list, param) | Drop (list, key : ParamIndex, guard : TagExpr)  -- an owned list; guard: the entity's deletion
            | At (list, key : ParamIndex, change : RStmt)        -- change is a Move or a Set
            | ForEach (list, body : [RStmt], values? : [(slot : LetIndex, value : Expr)], loop : Nat)  -- values: E8, §7.12.13; per entity of the list before the step, Param 0 the entity; loop: the loop's number at any depth, its list for a loop over an owned list of the aggregate (X1b)
-           | If (cond : TagExpr, then : [RStmt], else : [RStmt])  -- the one `if` (§7.7.1): cond keeps its tests of states; its part
-                                                        -- on data is Data (list, slot) inside ForEach (§7.56.3), Value slot outside
+           | If (cond : TagExpr, then : [RStmt], else : [RStmt])  -- the one `if` (§7.7.1): with data, its tests of states beside its
+                                                        -- part on data, Value slot outside a loop, Data (list, slot) inside ForEach (§7.56.3)
            | Let (slot : LetIndex, value : Expr)        -- A2, §7.12.11: worked out before any change
 RAction  ::= (name, params : [Field], delete : Bool, guards : [Guard], rules? : [Expr], body : [RStmt], reads? : [StateRead], checks? : [MoveCheck])
 StateRead ::= (dim : DimIndex, states : [(FieldIndex, isOption : Bool)?], unwrap : Bool)   -- A2, §7.12.12: per state of the dimension
 MoveCheck ::= (dim : DimIndex, sources : [StateIndex], target : StateIndex)                -- A2, §7.12.12: checked after the guards, before the values
-Guard    ::= (name, action?, cond : TagExpr)  -- the one kind of rule (§7.7.1): cond keeps its tests of states; its part on
-                                             -- data is Value k, the Bool that rules[k] of the action or constructor
-                                             -- comes to before the step (§12.3 step 1)
+Guard    ::= (name, action?, cond : TagExpr)  -- the one kind of rule (§7.7.1): a rule on states is its tests; a rule that
+                                             -- reads data is Value k, the Bool that rules[k] of the action or
+                                             -- constructor comes to before the step (§12.3 step 1)
 RCreate  ::= (name, params : [Field], fields : [Val], start : [(state, fields : [ParamIndex])],
               guards? : [Guard], rules? : [Expr], lets? : [Expr],  -- D2, §7.25.1: each guard is Value k; let k is
                                                      -- Val Let k, and ParamIndex params + k in start
@@ -8919,8 +8924,10 @@ rule of `holds` is true of its arguments, after `body` either let slot
   on a list of values set the field's slot, a change of an owned list
   sets it as §7.45.9 says, and every other change sets the slot of the
   field it changes to an `#unknown` parameter. `goals`:
-  every rule on the slots. A condition that reads an owned list is an
-  `#unknown` `Bool`.
+  every rule on the slots. In a condition each test over an owned list
+  (`all`, `any`, `each`) is one more `#unknown` `Bool`, the first of equal
+  tests standing for all; a condition the step cannot otherwise say is
+  one `#unknown` `Bool`.
 
 11.4 **Levels** (E7a, §7.14.10). `Program` gets `levels : [AggregateDecl]`,
 one per entity that owns lists of entities, in file path order, written

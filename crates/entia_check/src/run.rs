@@ -2361,18 +2361,13 @@ impl Cx<'_> {
             .unwrap_or_default()
             .iter()
             .enumerate();
-        // One kind of rule (SPEC.md §7.7.1): its tests of states as they
-        // are, its part on data the value worked out before the step.
+        // One kind of rule (SPEC.md §7.7.1): a rule on states is its
+        // tests; a rule that reads data is its value, worked out before
+        // the step with its tests of states in it.
         for rule in &action.requires {
             let cond = if rule.reads_data() {
                 let (k, _) = data.next().expect("a typed rule on data");
-                crate::core::either_way(
-                    self.names
-                        .expr(&entia_syntax::ast::may_hold(&rule.reading), None),
-                    self.names
-                        .expr(&entia_syntax::ast::may_fail(&rule.reading), None),
-                    TagExpr::Value(k),
-                )
+                TagExpr::Value(k)
             } else {
                 self.names.expr(&rule.reading, None)
             };

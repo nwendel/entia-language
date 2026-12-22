@@ -1,0 +1,9 @@
+command flow() {
+    let order := Order.create("o1", 10, [OrderLine.create("L1", 2)])
+    order.pick("L1")
+    order.drain()
+    order.shrink()
+    order.grow()
+    order.loopy()
+    order.spread()
+}

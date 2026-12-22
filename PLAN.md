@@ -107,7 +107,12 @@ ten steps queued before were pieces of three general rules; rule 10):
      Rust checker's per-way copies of an action (`data_variants`) are
      gone. Proved in Lean: `testExpr_fill`, `topTest_eval`,
      `LExpr.bound_wf`, `execD_ok` with the filled rules. Case
-     `rules/one-rule-form`.
+     `rules/one-rule-form`. Review round 1: a rule or an `if` that mixes
+     data with a test over a list was lost to the prover; a rule is now
+     its value, and the prover reads each test over a list in a condition
+     as one more unknown `Bool` (Lean `quantParam`, `cond_eval`,
+     `cond_evalE`), so the part on data stays exact (case
+     `rules/list-tests-with-data-proved`).
    - [ ] Part c (open, next in this thread): a rule of an entity's
      deletion that reads data (`E0900` today, case
      `rules/entity-deletion-data-not-yet`): its value is worked out before

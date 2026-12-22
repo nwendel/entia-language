@@ -146,7 +146,9 @@ value `data` gives it, read as `value = true` (the run takes the branch
 when the value worked out is `true`, `Entia.Run.atomOf`), and nothing else
 is read. -/
 def memberTest (tag : Nat → Expr) (line : Option (Nat → Expr))
-    (data : Nat → Nat → Option Expr := fun _ _ => none) : LExpr → Option Expr
+    (data : Nat → Nat → Option Expr) (t : LExpr)
+    (quant : LExpr → Option Expr := fun _ => none) : Option Expr :=
+  match t with
   | .is d ss => some (isAny (tag d) ss)
   | .lit b => some (.bool b)
   | .line d ss => line.map fun l => isAny (l d) ss
@@ -154,16 +156,37 @@ def memberTest (tag : Nat → Expr) (line : Option (Nat → Expr))
   -- The part on data of a condition outside any loop (§7.7.1): its let
   -- slot, read as `value = true` (`Entia.Run.valueOf`).
   | .value k => some (.equal (.letVal k) (.bool true))
-  | .not e => (memberTest tag line data e).map .not
+  -- A test over an owned list: the `Bool` the step gives it (`quant`),
+  -- read as `value = true`.
+  | .all l d ss => (quant (.all l d ss)).map fun e => .equal e (.bool true)
+  | .any l d ss => (quant (.any l d ss)).map fun e => .equal e (.bool true)
+  | .each l p => (quant (.each l p)).map fun e => .equal e (.bool true)
+  | .not e => (memberTest tag line data e quant).map .not
   | .and a b =>
-    match memberTest tag line data a, memberTest tag line data b with
+    match memberTest tag line data a quant, memberTest tag line data b quant with
     | some x, some y => some (.and x y)
     | _, _ => none
   | .or a b =>
-    match memberTest tag line data a, memberTest tag line data b with
+    match memberTest tag line data a quant, memberTest tag line data b quant with
     | some x, some y => some (.or x y)
     | _, _ => none
-  | _ => none
+  | .sub _ _ _ _ => none
+
+/-- The tests over owned lists of a condition (`all`, `any`, `each`), in
+order: each one more unknown `Bool` of a step (`Ctx.cond`, `ECtx.cond`). -/
+def _root_.Entia.Core.LExpr.quants : LExpr → List LExpr
+  | .all l d ss => [.all l d ss]
+  | .any l d ss => [.any l d ss]
+  | .each l p => [.each l p]
+  | .not e => e.quants
+  | .and a b => a.quants ++ b.quants
+  | .or a b => a.quants ++ b.quants
+  | _ => []
+
+/-- The unknown `Bool` of a test over an owned list: the parameter `base`
+past the first of `qs` that is that test. -/
+def quantParam (qs : List LExpr) (base : Nat) (q : LExpr) : Option Expr :=
+  (qs.idxOf? q).map fun i => .param (base + i)
 
 /-- A condition tests a dimension the aggregate has, and, where it reads
 the step's entity (`line`), one the entity has. -/
@@ -221,10 +244,15 @@ def Ctx.unknownField (c : Ctx) (f : Nat) (unknown : List (Option Nat)) :
   ([.letS (c.fieldSlot f) (c.unknown unknown)], unknown ++ [some f])
 
 /-- A condition: its tests of the aggregate's states and its parts on data
-(`memberTest`), or a parameter when it reads an owned list. -/
+(`memberTest`), each test over an owned list one more unknown `Bool`; or
+one unknown `Bool` for the whole condition when it reads what the step
+cannot say. -/
 def Ctx.cond (c : Ctx) (cond : LExpr) (unknown : List (Option Nat)) : Expr × List (Option Nat) :=
-  match if condOk c.dims 0 false cond then memberTest c.tag none (fun _ _ => none) cond else none with
-  | some e => (e, unknown)
+  let qs := cond.quants
+  match if condOk c.dims 0 false cond then
+      memberTest c.tag none (fun _ _ => none) cond (quantParam qs (c.tags + c.dims + unknown.length))
+    else none with
+  | some e => (e, unknown ++ qs.map fun _ => none)
   | none => (c.unknown unknown, unknown ++ [none])
 
 /-- The types of the unknown parameters. -/
@@ -620,15 +648,18 @@ entity (`line`): the loop's value for it (`loopExpr`). -/
 def ECtx.dataRead (c : ECtx) (line : Bool) (l p : Nat) : Option Expr :=
   if line then c.loopExpr l p else none
 
-/-- A condition: an expression, or a parameter about which nothing is
-known (one more unknown of type `Bool`). A condition on data of the
+/-- A condition: an expression, each test over an owned list one more
+unknown `Bool`, or a parameter about which nothing is known (one more
+unknown of type `Bool`). A condition on data of the
 step's entity, in a loop over a list of the aggregate, is the loop's value
 read on the entity before the step (§7.56, as `eachSet`). -/
 def ECtx.cond (c : ECtx) (test : LExpr) (line : Bool) (u : List Ty) : Expr × List Ty :=
+  let qs := test.quants
   let read := memberTest (fun d => .param (c.aTags + d))
     (if line then some c.eTag else none) (c.dataRead line) test
+    (quantParam qs (c.unknown0 + u.length))
   match read with
-  | some e => (e, u)
+  | some e => (e, u ++ qs.map fun _ => .bool)
   | none => (.param (c.unknown0 + u.length), u ++ [.bool])
 
 /-- A field of the entity left unknown: a change of one of its owned lists

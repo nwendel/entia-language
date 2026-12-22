@@ -250,6 +250,13 @@ theorem unknown_get {α : Type} (P U0 U1 U2 : List α) (n m : Nat) (hP : P.lengt
   congr 1
   omega
 
+theorem unknown_get' {α : Type} (P U0 U1 U2 : List α) (n m i : Nat) (hP : P.length = n)
+    (hU : U0.length = m) (hi : i < U1.length) : (P ++ (U0 ++ U1 ++ U2))[n + m + i]? = U1[i]? := by
+  rw [List.getElem?_append_right (by omega), List.append_assoc,
+    List.getElem?_append_right (by omega), List.getElem?_append_left (by omega)]
+  congr 1
+  omega
+
 theorem Frame.Ok.param {fr : Frame} (h : fr.Ok) (U L : List Value) (i : Nat) (v : Value)
     (hv : (fr.P0 ++ U)[i]? = some v) : fr.evalI (fr.P0 ++ U) L (.param i) = some v :=
   h.agrees.same (by simp [eval, hv])
@@ -497,14 +504,38 @@ theorem memberTest_eval (call : Nat → List Value → Except Failure Value) (pa
 /-- A condition outside any loop as the step reads it (`Ctx.cond`): its tests
 of the aggregate's states, and its parts on data their let slots, read as
 `value = true` (§7.7.1). -/
+theorem idxOf_get {α : Type} [DecidableEq α] : ∀ (qs : List α) (q : α) (i : Nat),
+    qs.idxOf? q = some i → qs[i]? = some q
+  | [], q, i, h => by simp at h
+  | x :: xs, q, i, h => by
+    rw [List.idxOf?_cons] at h
+    by_cases hx : x = q
+    · subst hx; simp at h; subst h; simp
+    · simp [hx] at h
+      obtain ⟨j, hj, rfl⟩ := h
+      simpa using idxOf_get xs q j hj
+
+/-- The unknown `Bool`s of the tests over owned lists, given what the
+tests are, read as the tests (`quantParam`). -/
+theorem quantParam_eval (call : Nat → List Value → Except Failure Value) (params lets : List Value)
+    (r : RAggregate) (a : AggVal) {ent : Option (List DimVal)} (qs : List LExpr) (base : Nat)
+    (hp : ∀ i q, qs[i]? = some q → params[base + i]? = some (.bool (evalOn r a ent q))) :
+    ∀ q x, quantParam qs base q = some x → eval call params lets x = .ok (.bool (evalOn r a ent q)) := by
+  intro q x h
+  simp only [quantParam, Option.map_eq_some_iff] at h
+  obtain ⟨i, hi, rfl⟩ := h
+  simp [eval, hp i q (idxOf_get qs q i hi)]
+
 theorem topTest_eval (call : Nat → List Value → Except Failure Value) (params lets : List Value)
     (r : RAggregate) (a : AggVal) (dims eDims : Nat) (tag : Nat → Expr)
     (data : Nat → Nat → Option Expr) (hnone : ∀ l p, data l p = none) (o : LExpr → Bool)
-    (htag : ∀ d, d < dims → eval call params lets (tag d) = .ok (.int (stateOf a.dims d))) :
+    (htag : ∀ d, d < dims → eval call params lets (tag d) = .ok (.int (stateOf a.dims d)))
+    (quant : LExpr → Option Expr)
+    (hq : ∀ q x, quant q = some x → eval call params lets x = .ok (.bool (evalOn r a none q))) :
     ∀ (t : LExpr) (e : Expr), condOk dims eDims false t = true →
       (∀ k, LExpr.value k ∈ t.subs →
         ∃ v, lets[k]? = some v ∧ o (.value k) = Value.eq v (.bool true)) →
-      memberTest tag none data t = some e →
+      memberTest tag none data t quant = some e →
       eval call params lets e = .ok (.bool (evalOn r a none (t.fill o)))
   | .is d ss, e, hd, _, h => by
     simp only [memberTest, Option.some.injEq] at h
@@ -524,7 +555,7 @@ theorem topTest_eval (call : Nat → List Value → Except Failure Value) (param
     simp only [memberTest, Option.map_eq_some_iff] at h
     obtain ⟨x, hx, rfl⟩ := h
     simp only [condOk] at hd
-    simp [eval, topTest_eval call params lets r a dims eDims tag data hnone o htag t x hd
+    simp [eval, topTest_eval call params lets r a dims eDims tag data hnone o htag quant hq t x hd
       (fun k hk => hv k (by simpa [LExpr.subs] using hk)) hx, evalOn, LExpr.fill, bind,
       Except.bind, pure, Except.pure]
   | .and t u, e, hd, hv, h => by
@@ -534,9 +565,9 @@ theorem topTest_eval (call : Nat → List Value → Except Failure Value) (param
     · rename_i x y hx hy
       simp only [Option.some.injEq] at h
       subst h
-      have h1 := topTest_eval call params lets r a dims eDims tag data hnone o htag t x hd.1
+      have h1 := topTest_eval call params lets r a dims eDims tag data hnone o htag quant hq t x hd.1
         (fun k hk => hv k (by simp [LExpr.subs, hk])) hx
-      have h2 := topTest_eval call params lets r a dims eDims tag data hnone o htag u y hd.2
+      have h2 := topTest_eval call params lets r a dims eDims tag data hnone o htag quant hq u y hd.2
         (fun k hk => hv k (by simp [LExpr.subs, hk])) hy
       cases h3 : evalOn r a none (t.fill o) <;> cases h4 : evalOn r a none (u.fill o) <;>
         simp [eval, h1, h2, h3, h4, evalOn, LExpr.fill, bind, Except.bind, pure, Except.pure]
@@ -548,18 +579,30 @@ theorem topTest_eval (call : Nat → List Value → Except Failure Value) (param
     · rename_i x y hx hy
       simp only [Option.some.injEq] at h
       subst h
-      have h1 := topTest_eval call params lets r a dims eDims tag data hnone o htag t x hd.1
+      have h1 := topTest_eval call params lets r a dims eDims tag data hnone o htag quant hq t x hd.1
         (fun k hk => hv k (by simp [LExpr.subs, hk])) hx
-      have h2 := topTest_eval call params lets r a dims eDims tag data hnone o htag u y hd.2
+      have h2 := topTest_eval call params lets r a dims eDims tag data hnone o htag quant hq u y hd.2
         (fun k hk => hv k (by simp [LExpr.subs, hk])) hy
       cases h3 : evalOn r a none (t.fill o) <;> cases h4 : evalOn r a none (u.fill o) <;>
         simp [eval, h1, h2, h3, h4, evalOn, LExpr.fill, bind, Except.bind, pure, Except.pure]
     · cases h
   | .line _ _, e, _, _, h => by simp [memberTest] at h
   | .data _ _, e, _, _, h => by simp [memberTest, hnone] at h
-  | .all _ _ _, e, _, _, h => by simp [memberTest] at h
-  | .any _ _ _, e, _, _, h => by simp [memberTest] at h
-  | .each _ _, e, _, _, h => by simp [memberTest] at h
+  | .all l d ss, e, _, _, h => by
+    simp only [memberTest, Option.map_eq_some_iff] at h
+    obtain ⟨x, hx, rfl⟩ := h
+    cases hb : evalOn r a none (.all l d ss) <;>
+      simp [eval, hq _ _ hx, hb, LExpr.fill, bind, Except.bind, pure, Except.pure, Value.eq]
+  | .any l d ss, e, _, _, h => by
+    simp only [memberTest, Option.map_eq_some_iff] at h
+    obtain ⟨x, hx, rfl⟩ := h
+    cases hb : evalOn r a none (.any l d ss) <;>
+      simp [eval, hq _ _ hx, hb, LExpr.fill, bind, Except.bind, pure, Except.pure, Value.eq]
+  | .each l p, e, _, _, h => by
+    simp only [memberTest, Option.map_eq_some_iff] at h
+    obtain ⟨x, hx, rfl⟩ := h
+    cases hb : evalOn r a none (.each l p) <;>
+      simp [eval, hq _ _ hx, hb, LExpr.fill, bind, Except.bind, pure, Except.pure, Value.eq]
   | .sub _ _ _ _, e, _, _, h => by simp [memberTest] at h
 
 /-- The parts on data of a condition the run worked out are let slots the
@@ -1492,6 +1535,7 @@ theorem stepR_ext (c : Ctx) (s : RStmt) (u : List (Option Nat)) :
 theorem cond_ext (c : Ctx) (cond : LExpr) (u : List (Option Nat)) :
     ∃ ks, (c.cond cond u).2 = u ++ ks := by
   unfold Ctx.cond
+  dsimp only
   split <;> simp
 
 
@@ -1541,8 +1585,15 @@ theorem execSs_one (r : RAggregate) (a : AggVal) (args : List Value) (x : RStmt)
   simp only [execSs]
   cases execS r a args x cur <;> rfl
 
+/-- Every unknown `Bool` of a test over an owned list is a `Bool`. -/
+theorem kinds_quants (FO : Nat → Value → Prop) (r : RAggregate) (a : AggVal) :
+    ∀ qs : List LExpr, Kinds FO (qs.map fun _ => none) (qs.map fun q => .bool (evalOn r a none q))
+  | [] => .nil
+  | _ :: qs => .cons ⟨_, rfl⟩ (kinds_quants FO r a qs)
+
 /-- A condition of an `if`, as the step reads it: an expression with the
-condition's value, perhaps after one more unknown parameter. -/
+condition's value, after one unknown `Bool` per test over an owned list,
+or after one unknown parameter for the whole condition. -/
 theorem cond_eval (fr : Frame) (hfr : fr.Ok) (cond : LExpr) (u : List (Option Nat))
     (U0 L lets : List Value) (hU0 : U0.length = u.length) (hset : valuesSet lets cond = true)
     (hlets : ∀ (k : Nat) (w : Value), lets[k]? = some w → L[k]? = some w) :
@@ -1550,17 +1601,26 @@ theorem cond_eval (fr : Frame) (hfr : fr.Ok) (cond : LExpr) (u : List (Option Na
       ∀ U2, fr.evalI (fr.P0 ++ (U0 ++ Ve ++ U2)) L (fr.c.cond cond u).1 =
         some (.bool (evalOn fr.r fr.a none (cond.fill (valueOf lets)))) := by
   unfold Ctx.cond
+  dsimp only
   split
   · rename_i e he
     split at he
     · rename_i hc
-      refine ⟨[], [], by simp, .nil, ?_⟩
+      let Ve := cond.quants.map fun q => Value.bool (evalOn fr.r fr.a none q)
+      refine ⟨cond.quants.map fun _ => none, Ve, by simp, kinds_quants _ _ _ _, ?_⟩
       intro U2
       apply hfr.agrees.same
-      apply topTest_eval fr.call _ L fr.r fr.a fr.c.dims 0 fr.c.tag _ (fun _ _ => rfl) _ _ cond e hc
+      apply topTest_eval fr.call _ L fr.r fr.a fr.c.dims 0 fr.c.tag _ (fun _ _ => rfl) _ _
+        (quantParam cond.quants (fr.c.tags + fr.c.dims + u.length)) _ cond e hc
         (valuesSet_read cond lets L hset hlets) he
-      intro d hd
-      simp [Ctx.tag, eval, prefix_get _ _ _ _ (hfr.tagv d hd)]
+      · intro d hd
+        simp [Ctx.tag, eval, prefix_get _ _ _ _ (hfr.tagv d hd)]
+      · apply quantParam_eval
+        intro i q hq
+        have hlt : i < Ve.length := by
+          simpa [Ve] using (List.getElem?_eq_some_iff.mp hq).1
+        rw [unknown_get' _ _ _ _ _ _ i hfr.plen hU0 hlt]
+        simp [Ve, hq]
     · cases he
   · refine ⟨[none], [.bool (evalOn fr.r fr.a none (cond.fill (valueOf lets)))], by simp,
       .cons ⟨_, rfl⟩ .nil, ?_⟩
