@@ -1800,7 +1800,11 @@ pub fn elaborate(files: &[File<'_>]) -> Program {
                             state_tests::of_action(decl, action)
                                 .into_iter()
                                 .map(|p| state_tests::atom(decl, p))
-                                .chain(crate::functions::each_tests(&action.body).into_iter().cloned())
+                                .chain(
+                                    crate::functions::each_tests(&action.body)
+                                        .into_iter()
+                                        .cloned(),
+                                )
                                 .map(|t| cx.names.expr(&t, None))
                                 .collect()
                         },

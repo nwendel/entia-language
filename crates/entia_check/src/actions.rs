@@ -5,8 +5,8 @@ use crate::{Checker, File, Resolver, Seen, not_a_loop_line, suggestion};
 use entia_diagnostics::{Code, Diagnostic, Fix, Span};
 use entia_syntax::ast::{
     Action, ActionKind, Call, ComputedInit, CtorStmt, Decl, DeclKind, DeletionUse, Dimension,
-    Field, FieldEdit, FieldInit, ForEach, LineChange, Move, Name, Param, StateCase, Stmt,
-    StmtKind, Transition, TypeRef, action_concept,
+    Field, FieldEdit, FieldInit, ForEach, LineChange, Move, Name, Param, StateCase, Stmt, StmtKind,
+    Transition, TypeRef, action_concept,
 };
 use std::collections::{HashMap, HashSet};
 

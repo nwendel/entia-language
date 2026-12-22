@@ -6456,7 +6456,8 @@ impl<'a> Checker<'a> {
                     Some(Ty::EntityRef(_))
                 ) =>
             {
-                let Some(Ty::EntityRef(entity)) = self.peek(cx, scope, inner).map(|t| t.plain().clone())
+                let Some(Ty::EntityRef(entity)) =
+                    self.peek(cx, scope, inner).map(|t| t.plain().clone())
                 else {
                     unreachable!("an entity")
                 };
@@ -7244,12 +7245,16 @@ impl<'a> Checker<'a> {
                 let ValueExprKind::Name(name) = &of.ungrouped().kind else {
                     let typed = self.infer(cx, scope, of, quiet);
                     return match typed.ty {
-                        Some(Ty::Option(_)) => Typed::of(
-                            Ty::Bool,
-                            typed.expr.map(|of| Expr::IsNone(Box::new(of))),
-                        ),
+                        Some(Ty::Option(_)) => {
+                            Typed::of(Ty::Bool, typed.expr.map(|of| Expr::IsNone(Box::new(of))))
+                        }
                         Some(ty) => {
-                            self.type_mismatch(scope, of, "an option", &format!("`{}`", ty_text(&ty)));
+                            self.type_mismatch(
+                                scope,
+                                of,
+                                "an option",
+                                &format!("`{}`", ty_text(&ty)),
+                            );
                             Typed::of(Ty::Bool, None)
                         }
                         None => Typed::of(Ty::Bool, None),

@@ -371,12 +371,7 @@ impl<'a> Projection<'_, 'a> {
     /// `for each var in list { body }` over entities of `entity`: when they
     /// are the target, the body run on one of them; else the nested loops
     /// that reach the target, along every branch path of the body.
-    fn each(
-        &self,
-        entity: &'a Decl,
-        var: &str,
-        body: &'a [AstStmt],
-    ) -> Vec<Vec<Stmt>> {
+    fn each(&self, entity: &'a Decl, var: &str, body: &'a [AstStmt]) -> Vec<Vec<Stmt>> {
         if decl_name(entity) == self.target {
             return self.target_loop(var, body);
         }

@@ -1917,9 +1917,7 @@ impl Lower<'_> {
             })
             .filter(|n| n.kind() == SyntaxKind::Invariant)
             .map(|n| {
-                let condition = n
-                    .children()
-                    .find(|n| n.kind() == SyntaxKind::Condition)?;
+                let condition = n.children().find(|n| n.kind() == SyntaxKind::Condition)?;
                 Some((
                     self.name(&n, SyntaxKind::LowerName)?,
                     self.value_expr(&condition.children().next()?)?,

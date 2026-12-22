@@ -22,7 +22,6 @@ use std::collections::{HashMap, HashSet};
 /// name a program can write.
 pub const EACH: &str = "#each";
 
-
 /// Whether an action has data of its own to work out.
 pub(super) fn has_data(action: &Action) -> bool {
     fn change(c: &LineChange) -> bool {

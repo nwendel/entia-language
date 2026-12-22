@@ -58,7 +58,9 @@ Running:
 
 - Item 1 below, one kind of condition (thread "Use one kind of
   condition everywhere"), started 2026-12-22. Before it, loops at any
-  depth merged 2026-12-22 (pull request 57, X1b-3).
+  depth merged 2026-12-22 (pull request 57, X1b-3). Built in two parts:
+  part a (the language and the front end) is in review; part b (inside
+  the run form and Lean) follows in the same thread.
 
 Queued, in this order (reordered by Niklas 2026-12-22, "for now yes",
 after the thread "Make the queued steps general" found that seven of the
@@ -80,6 +82,29 @@ ten steps queued before were pieces of three general rules; rule 10):
    (`tests`, §7.7.1). Merged by layer: the prover and Lean take the one
    form first, then the front end moves over and the old form is
    removed, so a program never has two forms.
+   - [x] Part a, 2026-12-22 (SPEC §7.7, §7.7.1): every rule and
+     condition is one `Bool` expression in the front end (one kind of
+     invariant and rule, one `if`; `where c` is `if c`). A test of the
+     aggregate's states anywhere in a value is worked out on its tags
+     before the step (one `Bool` per dimension and state, at most 64); a
+     test `e.d is S` of an entity reads the entity, also in a lambda
+     with several tests. Works in `let`, lambdas, `where`, an `if` in
+     `for each`, invariants that test an owned list with data, and an
+     aggregate's deletion. `when` and `is none` take any expression.
+     Lean types `e.d is S` inside a function. Cases
+     `rules/states-and-data-everywhere`, `choices/when-on-expression`,
+     `rules/entity-deletion-data-not-yet`.
+   - [ ] Part b (open): inside, the run form and Lean still have two
+     conditions (`If` on tags beside `IfData`, rules on tags beside rules
+     on data, a loop's tests lifted on their own, `each_tests`); they
+     become one `if` and one kind of rule whose tests of states are
+     values. With it: a rule of an entity's deletion that reads data
+     (`E0900` today), and a condition around a value in `for each` that
+     tests the aggregate's states and the entity's both (`E0900`,
+     `aggregate test in for each`).
+   - Left to step 2: the older commands have no expressions, so a test
+     of states there (`order.lifecycle is Draft`) waits for the one kind
+     of command.
 2. One kind of command (decided 2026-12-22): effects are optional on the
    one kind; the older commands without effects, which only take
    literals, are retired and everything moves over. Deleting an
@@ -1716,13 +1741,14 @@ current queue is in "Now and next".)
   - [x] Q2 Rules that mix states and data in one rule (SPEC §7.7.1):
         the run form, the code generator and Lean evaluate a test of
         states inside an expression; the model checker takes the data
-        part as "may hold". Only `requires` and `if` of change actions;
-        invariants, deletions, `where` and `if` in `for each` stay
-        `E0900` (invariants that read data wait for V1).
+        part as "may hold". Only `requires` and `if` of change actions
+        then; everywhere since "One kind of condition" (2026-12-22).
   - [x] Prove in Lean that the model checker's reading of `all` / `any`
         equals their `standard` definitions (SPEC §7.7,
         `Quantifiers.lean`, audited per instance).
-  - [ ] Lambdas with several tests of states (Core `Each`).
+  - [x] Lambdas with several tests of states: done 2026-12-22 by "One
+        kind of condition" part a (data for the model checker, run as an
+        expression).
 - [x] N1 Constants (SPEC §7.42, thread "Design and build constants";
       Niklas 2026-12-12: only on a type, values are constant expressions
       proved and worked out at build, "like comp time ... but without
