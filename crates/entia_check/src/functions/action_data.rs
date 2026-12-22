@@ -1271,7 +1271,9 @@ impl<'a> Checker<'a> {
                                     continue;
                                 };
                                 let list = levels[0].decl.and_then(|d| {
-                                    d.fields.iter().position(|f| f.name.text == nested.list.text)
+                                    d.fields
+                                        .iter()
+                                        .position(|f| f.name.text == nested.list.text)
                                 });
                                 let Some(list) = list else {
                                     scope.params[level.param].0 = "";
@@ -1420,7 +1422,9 @@ impl<'a> Checker<'a> {
                             (e, _, _) => (e.clone(), e.map(|e| (e, None))),
                         };
                         if let (Some(run), Some(field)) = (&run, field) {
-                            levels[level].current.insert(field.text.as_str(), run.clone());
+                            levels[level]
+                                .current
+                                .insert(field.text.as_str(), run.clone());
                         }
                         let slot = self.data_slot(scope, let_types, values, "", ty, run);
                         self.each.push((slot, param));

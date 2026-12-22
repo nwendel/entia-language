@@ -1320,8 +1320,7 @@ impl EntityBuild<'_> {
                     // entity (`ECtx.nestedExpr`).
                     Val::Each(slot) => {
                         let ty = self.shape().decl.fields[*field].ty.clone();
-                        self.each_list
-                            .and_then(|l| self.nested_value(l, *slot, ty))
+                        self.each_list.and_then(|l| self.nested_value(l, *slot, ty))
                     }
                     Val::Appended(_) | Val::Removed(_) => None,
                 };
