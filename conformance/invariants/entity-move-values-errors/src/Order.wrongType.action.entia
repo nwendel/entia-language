@@ -1,0 +1,7 @@
+action Order.wrongType() {
+    for each line in lines {
+        line.status: Open to Closed {
+            note := line.price > 0
+        }
+    }
+}

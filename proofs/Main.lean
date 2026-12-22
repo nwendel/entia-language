@@ -227,11 +227,18 @@ def val (n : Nat) (j : Json) : Except String Val :=
   (do return .removed (← nat (← field j "removed"))) <|>
   throw s!"not a value: {j.compress}"
 
-def fill (n : Nat) (j : Json) : Except String Fill :=
+/-- `each`: inside `for each`, the loop (as in `estmt`), whose values a
+field may take (SPEC.md §7.12.13). -/
+def fill (n : Nat) (j : Json) (each : Option Nat := none) : Except String Fill :=
   match j with
   | .str "carry" => pure .carry
   | .str "carryOption" => pure .carryOption
-  | _ => (do return .param (← nat (← field j "param"))) <|>
+  | _ => (do
+      match each, field j "each", field j "carryElseEach" with
+      | some l, .ok k, _ => return .each l (n + (← nat k))
+      | some l, _, .ok k => return .carryElseEach l (n + (← nat k))
+      | _, _, _ => throw "not a value of a loop") <|>
+    (do return .param (← nat (← field j "param"))) <|>
     (do return .carryElse (n + (← nat (← field j "carryElse")))) <|>
     (do return .param (n + (← nat (← field j "let")))) <|> throw s!"not a fill: {j.compress}"
 
@@ -258,7 +265,7 @@ partial def estmt (n : Nat) (j : Json) (each : Option Nat := none) : Except Stri
   (do
     let m ← field j "move"
     return .move (← nat (← field m "dim")) (← nats (← field m "sources"))
-      (← nat (← field m "target")) (← (← arr (← field m "fill")).mapM (fill n))) <|>
+      (← nat (← field m "target")) (← (← arr (← field m "fill")).mapM (fill n · each))) <|>
   (do
     let s ← field j "set"
     let f ← nat (← field s "field")

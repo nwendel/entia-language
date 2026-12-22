@@ -1,0 +1,11 @@
+state Phase {
+    start Open {
+    }
+    Done {
+        note: Option<Int>
+    }
+
+    transitions {
+        Open to Done
+    }
+}

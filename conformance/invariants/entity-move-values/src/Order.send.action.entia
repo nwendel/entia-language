@@ -1,0 +1,9 @@
+action Order.send(rate: Int) {
+    for each line in lines {
+        for each parcel in line.parcels {
+            parcel.shipping: Packed to Sent {
+                cost := parcel.weight * line.price + rate
+            }
+        }
+    }
+}

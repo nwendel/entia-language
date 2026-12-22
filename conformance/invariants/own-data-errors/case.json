@@ -4,7 +4,7 @@
     "7.12.13",
     "7.14.4"
   ],
-  "description": "What a value worked out from an entity's own data may not do yet, or at all (§7.12.13): an expression in a `for each` nested two deep (`E0900`, expression in nested entity change; one deep is supported since X1b), in a supplied field of the entity's new state (`E0900`, expression in entity move), for the identity (`E0900`, assign key) or an owned list (`E0900`, assign owned list); a value of the wrong type (`E0226`); a loop named like a parameter (`E0221`) or a field (`E0241`). A value under one condition that tests both the aggregate's states and the loop entity's is not yet supported (`aggregateTest`, E0900, `aggregate test in for each`; a test of the aggregate's states alone is allowed since X1b); a plain parameter under such a test builds (`plainAggregateTest`).",
+  "description": "What a value worked out from an entity's own data may not do yet, or at all (§7.12.13): an expression in a `for each` nested two deep (`E0900`, expression in nested entity change; one deep is supported since X1b), for the identity (`E0900`, assign key) or an owned list (`E0900`, assign owned list); a value of the wrong type (`E0226`); a loop named like a parameter (`E0221`) or a field (`E0241`). A value under one condition that tests both the aggregate's states and the loop entity's is not yet supported (`aggregateTest`, E0900, `aggregate test in for each`; a test of the aggregate's states alone is allowed since X1b); a plain parameter under such a test builds (`plainAggregateTest`).",
   "verdict": "rejected",
   "diagnostics": [
     {
@@ -24,12 +24,6 @@
       "file": "Order.clashField.action.entia",
       "line": 2,
       "column": 14
-    },
-    {
-      "code": "E0900",
-      "file": "Order.hold.action.entia",
-      "line": 4,
-      "column": 13
     },
     {
       "code": "E0900",

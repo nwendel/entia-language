@@ -1,0 +1,11 @@
+state ItemState {
+    start Open {
+    }
+    Closed {
+        note: Int
+    }
+
+    transitions {
+        Open to Closed
+    }
+}

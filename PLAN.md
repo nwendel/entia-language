@@ -38,30 +38,42 @@ merged only after an independent review.
 
 Running:
 
-- Expressions in nested `for each` loops (X1b-3): built 2026-12-22, in
-  review; when it merges, item 1 below is next. Left open by it (not
-  queued): proving invariants of the outer entity or the aggregate over
-  nested data through a nested loop (PLAN X1b-3).
+- Computing fields when an entity moves into a state with fields (X1b-3,
+  §7.12.13): built 2026-12-22, in review; when it merges, item 1 below is
+  next. Left open by it (not queued): expressions in a change of an entity
+  in an entity's list by identity (`lines[line].parcels[parcel]`) and in a
+  `for each` nested two deep, for the entity's fields and its state's
+  fields alike (`E0900`).
 
 Queued, in this order:
 
-1. Computing fields when an entity moves into a state with fields (X1b-3,
-   §7.12.13).
-2. Private actions with data, arguments that are expressions, calls
+1. Private actions with data, arguments that are expressions, calls
    inside `if` (X1b-4).
-3. References to an aggregate are written `Identity<Order>` (decided
+2. References to an aggregate are written `Identity<Order>` (decided
    by Niklas 2026-12-22; CONTEXT "A type name means the whole thing"),
    wherever a reference can be written: fields of aggregates, entities,
    values and state cases, inside `List` and `Option`, and parameters.
    Every program, case and example is rewritten (no migrations).
-4. Functions that take a whole aggregate (decided 2026-12-22, X1b-5):
+3. Functions that take a whole aggregate (decided 2026-12-22, X1b-5):
    `function size(order: Order)` reads the order the command loaded and
    passed in; functions never load.
-5. One kind of command (decided 2026-12-22): effects are optional on the
+4. One kind of command (decided 2026-12-22): effects are optional on the
    one kind; the older commands without effects, which only take
    literals, are retired and everything moves over.
 
 Noted for later, not queued (Niklas brings them up):
+
+- Two forms of `field := name` found 2026-12-22: when the name is a
+  parameter, the field (of the aggregate, of an entity, or of a move's
+  target state) needs exactly its type, so `reason := n` with `n: Int` into
+  a `Positive` field is `E0226`; any other expression is proved to fit
+  (`reason := n - 1`, `E0310` or proved). Inside, a parameter goes through
+  its own run-form form (`Param`) beside the values (`Let`, `Each`).
+  Making both one form (a parameter is an expression like any other) is
+  its own piece of work.
+- Proving invariants of the outer entity or the aggregate over nested
+  data through a nested loop (PLAN X1b-3; left open by the nested loops,
+  2026-12-22).
 
 - The syntax of state moves (`slot.status: Open to Empty`, the "for now"
   pick of 2026-12-12): Niklas is not happy with how it looks; to be
@@ -414,9 +426,21 @@ step since 2026-12-08; one milestone each:
         never proved through a nested loop, values or only moves of
         states (`E0311`; the moves part predates this, case
         `invariants/nested-each-outer-invariants-errors`); expressions and `if` on
-        data in a loop nested two deep (`E0900`); entity moves into a
-        state with fields worked out from the entity's data (queued, "Now
-        and next" 1).
+        data in a loop nested two deep (`E0900`).
+        Moves of an entity into a state with fields given by expressions
+        done 2026-12-22 (§7.12.13 "Moves", 3 new cases, 1 rewritten): by
+        identity, in `for each`, in a loop nested one deep and under `if`
+        on states or data, and `field := field else fallback`, through
+        the same values as the entity's own fields. Inside a loop the
+        value is an option per entity, something for an entity in one of
+        the move's sources (`Choose (test, Some e, None)`), read by
+        `Fill::Each` / `CarryElseEach` (Lean `Fill.each`,
+        `Fill.carryElseEach`, `fillFields` takes the loop's pick); by
+        identity a let slot (`Fill::Let`, `CarryElse`), as for the
+        aggregate. `none` after `:=` in any move is the empty option (it was
+        `E0225`). Still `E0900`: a change by identity of an entity in an
+        entity's list (`lines[line].parcels[parcel]`) and a loop nested two
+        deep, for fields and state fields alike.
   - [ ] X1b-4 Private actions with data, arguments that are expressions,
         calls inside `if` (§7.12.11, §7.13.2, §7.14.6). Queued.
   - [ ] X1b-5 Functions that take an aggregate or an entity (§7.17.1,

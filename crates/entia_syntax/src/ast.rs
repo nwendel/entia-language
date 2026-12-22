@@ -3979,10 +3979,7 @@ impl Lower<'_> {
 /// In an action's body, turns `field := name` and a state's `field :=
 /// name` where `name` is not one of `params` into the expression `name`.
 fn name_values(body: &mut [Stmt], params: &[String]) {
-    let expr = |name: &Name| ValueExpr {
-        kind: ValueExprKind::Name(name.text.clone()),
-        span: name.span,
-    };
+    let expr = named_value;
     for stmt in body {
         match &mut stmt.kind {
             StmtKind::Edit(FieldEdit::Assign { field, param }) if !params.contains(&param.text) => {
@@ -3991,23 +3988,49 @@ fn name_values(body: &mut [Stmt], params: &[String]) {
                     value: expr(param),
                 });
             }
-            StmtKind::Move(m) => {
-                let (keep, named): (Vec<FieldInit>, Vec<FieldInit>) =
-                    std::mem::take(&mut m.supplies)
-                        .into_iter()
-                        .partition(|s| params.contains(&s.param.text));
-                m.supplies = keep;
-                m.computed.extend(named.iter().map(|s| ComputedInit {
-                    field: s.field.clone(),
-                    value: expr(&s.param),
-                }));
+            StmtKind::Move(m) => name_supplies(m, params),
+            // A move of an entity, by identity or inside `for each`
+            // (SPEC.md §7.12.13).
+            StmtKind::Line { change, .. } | StmtKind::Each { change, .. } => {
+                let mut change = change;
+                while let LineChange::Nested { change: inner, .. } = change {
+                    change = inner.as_mut();
+                }
+                if let LineChange::Move(m) = change {
+                    name_supplies(m, params);
+                }
             }
             StmtKind::If(i) => {
                 name_values(&mut i.then, params);
                 name_values(&mut i.otherwise, params);
             }
+            StmtKind::ForEach(each) => name_values(&mut each.body, params),
             _ => {}
         }
+    }
+}
+
+/// A move's `field := name` where `name` is not one of `params`, as the
+/// expression `name`.
+fn name_supplies(m: &mut Move, params: &[String]) {
+    let (keep, named): (Vec<FieldInit>, Vec<FieldInit>) = std::mem::take(&mut m.supplies)
+        .into_iter()
+        .partition(|s| params.contains(&s.param.text));
+    m.supplies = keep;
+    m.computed.extend(named.iter().map(|s| ComputedInit {
+        field: s.field.clone(),
+        value: named_value(&s.param),
+    }));
+}
+
+/// `name` after `:=` as an expression: `none`, or what the name means.
+fn named_value(name: &Name) -> ValueExpr {
+    ValueExpr {
+        kind: match name.text.as_str() {
+            "none" => ValueExprKind::None,
+            text => ValueExprKind::Name(text.to_string()),
+        },
+        span: name.span,
     }
 }
 

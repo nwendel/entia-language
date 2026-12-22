@@ -803,26 +803,16 @@ impl<'a> Checker<'a> {
     }
 }
 
-/// A field of an entity in a `for each` nested two deep given by an
-/// expression: not yet (SPEC.md §7.12.13).
+/// A field of an entity, or of the state a move takes it to, given by an
+/// expression in a `for each` nested two deep or by identity in an
+/// entity's list: not yet (SPEC.md §7.12.13).
 fn computed_in_entity(path: &str, at: &Name) -> Diagnostic {
     reserved(
         path,
         at,
         "expression in nested entity change",
-        "inside a `for each` nested two deep a change takes a parameter for now: \
-         `field := param`",
-    )
-}
-
-/// A state field of an entity given by an expression: not yet (SPEC.md
-/// §7.12.13).
-fn computed_in_move(path: &str, at: &Name) -> Diagnostic {
-    reserved(
-        path,
-        at,
-        "expression in entity move",
-        "a field of an entity's new state takes a parameter for now: `field := param`",
+        "a change of an entity in a `for each` nested two deep, or by identity in a list of \
+         an entity, takes a parameter for now: `field := param`",
     )
 }
 
@@ -992,11 +982,14 @@ impl<'b> Body<'b> {
                 StmtKind::Each { line: used, .. } if used.text != name.text => {
                     checker.report(not_a_loop_line(self.path, used, Some(&name.text)));
                 }
+                // A state's fields are worked out like the entity's own
+                // fields, in a loop nested one deep at most (SPEC.md
+                // §7.12.13).
                 StmtKind::Each {
                     change: LineChange::Move(m),
                     ..
-                } if !m.computed.is_empty() => {
-                    checker.report(computed_in_move(self.path, &m.computed[0].field));
+                } if depth > 1 && !m.computed.is_empty() => {
+                    checker.report(computed_in_entity(self.path, &m.computed[0].field));
                 }
                 StmtKind::Each {
                     change: LineChange::Move(m),
@@ -1324,8 +1317,8 @@ impl<'b> Body<'b> {
         nested: bool,
     ) {
         match change {
-            LineChange::Move(m) if !m.computed.is_empty() => {
-                checker.report(computed_in_move(self.path, &m.computed[0].field));
+            LineChange::Move(m) if nested && !m.computed.is_empty() => {
+                checker.report(computed_in_entity(self.path, &m.computed[0].field));
             }
             LineChange::Move(m) => {
                 if !changed.dimensions.insert(&m.dimension.text) {

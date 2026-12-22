@@ -1,0 +1,20 @@
+command demo() {
+    let order := Order.create(
+        "o1",
+        [
+            OrderLine.create("L1", 5, [Parcel.create("P1", 2)]),
+            OrderLine.create("L2", 7, []),
+            OrderLine.create("L3", 2, []),
+            OrderLine.create("L4", 3, []),
+            OrderLine.create("L5", 9, [])
+        ]
+    )
+    order.holdOne("L3", 4)
+    order.closeCheap(4)
+    order.holdAbove(8)
+    order.holdAtPrice()
+    order.closeDear(6)
+    order.closeOne("L3", 99)
+    order.send(10)
+    order.finish()
+}

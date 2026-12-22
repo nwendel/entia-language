@@ -1570,10 +1570,11 @@ theorem entAt_setItems_get {ls : List (Nat × REntity)} {l0 f0 : Nat} {e0 : REnt
   rw [entAt_cons _ _ _ _ _ _ f0 e0 hl0, setItems_same _ _ _ hf, hitem]
 
 theorem setDim_state (dims : List DimVal) (decl : List Dimension) (old : List DimVal)
-    (args : List Value) (d t : Nat) (fill : List Fill) (hd : d < dims.length) :
-    (setDim dims decl old args d t fill).length = dims.length ∧
-      stateOf (setDim dims decl old args d t fill) d = t ∧
-      ∀ i, i ≠ d → stateOf (setDim dims decl old args d t fill) i = stateOf dims i := by
+    (args : List Value) (pick : Nat → Nat → Value) (d t : Nat) (fill : List Fill)
+    (hd : d < dims.length) :
+    (setDim dims decl old args pick d t fill).length = dims.length ∧
+      stateOf (setDim dims decl old args pick d t fill) d = t ∧
+      ∀ i, i ≠ d → stateOf (setDim dims decl old args pick d t fill) i = stateOf dims i := by
   unfold setDim
   exact ⟨List.length_set .., (stateOf_set _ _ _ hd).1, (stateOf_set _ _ _ hd).2⟩
 
@@ -1686,7 +1687,7 @@ theorem sim_E : ∀ (s : EStmt) (dep : Nat) (each : Bool) (ent : REntity) (q ch 
         simp only [Except.ok.injEq] at hx
         subst hx
         have hdlen : d < Cd.dims.length := by rw [hinv.dlen]; exact hd
-        obtain ⟨h1, h2, h3⟩ := setDim_state Cd.dims ent.dims fr.x0.dims fr.A d t fill hdlen
+        obtain ⟨h1, h2, h3⟩ := setDim_state Cd.dims ent.dims fr.x0.dims fr.A _ d t fill hdlen
         exact .inl ⟨hc, rfl, h1, h2, h3⟩
       · rename_i hc
         simp only [Except.ok.injEq] at hx
@@ -1995,9 +1996,9 @@ theorem sim_E : ∀ (s : EStmt) (dep : Nat) (each : Bool) (ent : REntity) (q ch 
           rw [hgetv] at hsrc
           have hilt : i < (Cd.items f0).length := (List.getElem?_eq_some_iff.mp hw).1
           have hitem : ((Cd.items f0).set i ({ w.toEnt with
-              dims := (setDim w.toEnt.dims e0.dims v.toEnt.dims fr.A d t fill) } : Ent).toValue)[i]? =
+              dims := (setDim w.toEnt.dims e0.dims v.toEnt.dims fr.A noPick d t fill) } : Ent).toValue)[i]? =
               some ({ w.toEnt with
-                dims := (setDim w.toEnt.dims e0.dims v.toEnt.dims fr.A d t fill) } : Ent).toValue := by
+                dims := (setDim w.toEnt.dims e0.dims v.toEnt.dims fr.A noPick d t fill) } : Ent).toValue := by
             simp [hilt]
           have htgt := entAt_setItems_get (q := q) (ch := ch') hl0 hf0 hitem
           rw [hx] at htgt
@@ -2013,7 +2014,7 @@ theorem sim_E : ∀ (s : EStmt) (dep : Nat) (each : Bool) (ent : REntity) (q ch 
               · exact hd
               · simp [hdep1, hd] at hdd
             refine ⟨{ w.toEnt with
-                dims := (setDim w.toEnt.dims e0.dims v.toEnt.dims fr.A d t fill) },
+                dims := (setDim w.toEnt.dims e0.dims v.toEnt.dims fr.A noPick d t fill) },
               by rw [htgt]; simp [entAt, toEnt_toValue'], ?_, ?_⟩
             · intro j h1 h2 h3
               have := h3 (dep, LUse.key k) (by simp)
@@ -2024,7 +2025,7 @@ theorem sim_E : ∀ (s : EStmt) (dep : Nat) (each : Bool) (ent : REntity) (q ch 
               rw [if_pos (by simpa using hdl1), hwE, hvx]
               rw [hvx] at hsrc
               have hdlen : d < E.dims.length := by rw [hinv.dlen]; exact hd
-              obtain ⟨h1, h2, h3⟩ := setDim_state E.dims e0.dims fr.x0.dims fr.A d t fill hdlen
+              obtain ⟨h1, h2, h3⟩ := setDim_state E.dims e0.dims fr.x0.dims fr.A noPick d t fill hdlen
               exact sim_moveKey fr hfr d hd ss t u U0 L lets E _ hinv hsrc rfl h1 h2 h3
           | cons l1 q1 =>
             have hdl1 : ¬ (fr.c.path[dep]? == some l ∧ (dep + 1 == fr.c.path.length) = true) := by
@@ -2040,7 +2041,7 @@ theorem sim_E : ∀ (s : EStmt) (dep : Nat) (each : Bool) (ent : REntity) (q ch 
               omega
             apply out_same (fr := fr) (uc := uc) _ (fun u => by simp [eStep, hdl, hne1])
             have hfx : ({ w.toEnt with
-                dims := (setDim w.toEnt.dims e0.dims v.toEnt.dims fr.A d t fill) } : Ent).fields =
+                dims := (setDim w.toEnt.dims e0.dims v.toEnt.dims fr.A noPick d t fill) } : Ent).fields =
                 w.toEnt.fields := rfl
             rw [htgt, toEnt_toValue', entAt_fields _ _ _ _ _ (by simp) hfx]
             exact hchild.now

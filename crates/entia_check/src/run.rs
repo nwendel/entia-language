@@ -51,6 +51,14 @@ pub enum Fill {
     /// something (what it holds, for a `T` field), and otherwise the
     /// fallback worked out in this let slot.
     CarryElse(usize),
+    /// Inside `ForEach`: the value the action worked out for the loop's
+    /// entity, in the table of this let slot, which holds an option per
+    /// entity, something for each entity in one of the move's sources
+    /// (SPEC.md §7.12.13).
+    Each(usize),
+    /// Inside `ForEach`: `CarryElse` with the fallback the action worked
+    /// out for the loop's entity, as in `Each`.
+    CarryElseEach(usize),
 }
 
 /// A member of an expanded body. Inside `ForEach`, `Move` and `Set` change
@@ -2331,12 +2339,15 @@ impl Cx<'_> {
         self.body(&action.body, env, params, guards, None)
     }
 
+    /// `computed`: the let slot of each field given after `:=`, which
+    /// inside `for each` (`each`) holds a value per entity of the loop.
     fn mv(
         dims: &[Dimension],
         m: &AstMove,
         env: &Env<'_>,
         computed: &[(String, usize)],
         carried: &[usize],
+        each: bool,
     ) -> Stmt {
         let core = Names::mv(dims, m);
         let fill = dims[core.dim].states[core.target]
@@ -2347,10 +2358,11 @@ impl Cx<'_> {
                     Some(supply) => Fill::Param(env[supply.param.text.as_str()]),
                     None if computed.iter().any(|(n, _)| *n == f.name) => {
                         let (_, slot) = computed.iter().find(|(n, _)| *n == f.name).expect("found");
-                        if carried.contains(slot) {
-                            Fill::CarryElse(*slot)
-                        } else {
-                            Fill::Let(*slot)
+                        match (carried.contains(slot), each) {
+                            (true, false) => Fill::CarryElse(*slot),
+                            (true, true) => Fill::CarryElseEach(*slot),
+                            (false, false) => Fill::Let(*slot),
+                            (false, true) => Fill::Each(*slot),
                         }
                     }
                     None => {
@@ -2400,7 +2412,25 @@ impl Cx<'_> {
         let lists = self.entity_lists(entity);
         let owned = |name: &str| lists.iter().position(|(l, _)| l == name);
         match change {
-            LineChange::Move(m) => Self::mv(&entity.dims, m, env, &[], &[]),
+            // Inside `for each`, each field given after `:=` is a value the
+            // loop works out for every entity (SPEC.md §7.12.13); by
+            // identity, the move is one of the action's body (`body`).
+            LineChange::Move(m) => {
+                let computed: Vec<(String, usize)> = m
+                    .computed
+                    .iter()
+                    .map(|supply| {
+                        let slot = self
+                            .each
+                            .borrow_mut()
+                            .pop_front()
+                            .expect("a value of a state's field for every entity");
+                        (supply.field.text.clone(), slot)
+                    })
+                    .collect();
+                let carried = self.data.get().map_or(&[][..], |d| d.carried.as_slice());
+                Self::mv(&entity.dims, m, env, &computed, carried, true)
+            }
             // Inside `for each`, the value worked out for the entity; by
             // identity, the value in the next let slot (SPEC.md §7.12.13).
             LineChange::Assign { field, .. } if self.under_data.get() => Stmt::Set {
@@ -2507,7 +2537,7 @@ impl Cx<'_> {
                         computed.push((supply.field.text.clone(), slot));
                     }
                     let carried = self.data.get().map_or(&[][..], |d| d.carried.as_slice());
-                    out.push(Self::mv(self.names.dims, m, env, &computed, carried));
+                    out.push(Self::mv(self.names.dims, m, env, &computed, carried, false));
                 }
                 // Inside `for each` a condition on data is worked out for
                 // every entity of the loop's list before the step, into a
@@ -2594,6 +2624,35 @@ impl Cx<'_> {
                         .map(|(p, a)| (p.name.text.as_str(), env[a.text.as_str()]))
                         .collect();
                     out.extend(self.expand(callee, &inner, params, guards));
+                }
+                // A move of the entity whose target state's fields are
+                // worked out: like a move of the aggregate (SPEC.md
+                // §7.12.13).
+                StmtKind::Line {
+                    list,
+                    key,
+                    change: LineChange::Move(m),
+                } if !m.computed.is_empty() => {
+                    let mut computed = Vec::new();
+                    for supply in &m.computed {
+                        let (slot, value) = self.next_value();
+                        out.push(Stmt::Let { slot, value });
+                        computed.push((supply.field.text.clone(), slot));
+                    }
+                    let list = self.names.list(&list.text);
+                    let carried = self.data.get().map_or(&[][..], |d| d.carried.as_slice());
+                    out.push(Stmt::At {
+                        list,
+                        key: env[key.text.as_str()],
+                        change: Box::new(Self::mv(
+                            &self.entity(list).dims,
+                            m,
+                            env,
+                            &computed,
+                            carried,
+                            false,
+                        )),
+                    });
                 }
                 StmtKind::Line { list, key, change } => {
                     if let LineChange::Compute { .. } = change {

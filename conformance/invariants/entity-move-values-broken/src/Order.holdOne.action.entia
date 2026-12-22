@@ -1,0 +1,6 @@
+action Order.holdOne(line: Identity<OrderLine>, n: Int) {
+    lines[line].status: Open to Held {
+        reason := n - 1
+        note := none
+    }
+}

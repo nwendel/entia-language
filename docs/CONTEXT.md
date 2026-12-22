@@ -4641,6 +4641,29 @@ read through it (`E0311`; would tie engine proofs to definitions).
   assumption, `hents2` (entities in an entity's lists are entity values),
   beside `hents`.
 
+## Computed fields when an entity moves state (X1b-3, 2026-12-22, SPEC §7.12.13)
+
+- A field of the state a move takes an entity to takes any expression,
+  wherever the entity's own fields do: by identity, in `for each`, in a
+  loop nested one deep, under `if` on states or data; `field := field
+  else fallback` too. Nothing new to write: `line.status: Open to Held {
+  reason := line.price + n }` simply builds now.
+- Mechanics settled here (one path, Niklas's rule of 2026-12-22): the value
+  is one of the loop's values like `line.f := e`; because a move is a
+  filter, the loop holds an `Option` per entity, something only for an
+  entity in a source (`Choose (test, Some e, None)`), so an entity the
+  move does not reach never works the value out (no `Overflow` from it).
+  Run form `Fill::Each` / `CarryElseEach` (Lean `Fill.each`,
+  `Fill.carryElseEach`; `fillFields`/`setDim` take a `pick` for the loop's
+  values, `noPick` outside loops). By identity it is a let slot like the
+  aggregate's move. Refinements of the state's fields are proved under the
+  move's sources and the `if`s, with the entity's invariants assumed.
+- Found on the way: `none` after `:=` in a move (aggregate's too) was read
+  as an unknown name (`E0225`); now the empty option. Left `E0900` for
+  fields and state fields alike: by identity inside an entity's list, and
+  loops two deep. Noted for later: `field := param` needs the exact type,
+  while any other expression is proved to fit (two forms).
+
 ## A type name means the whole thing (decided 2026-12-22, not built yet)
 
 - Niklas, 2026-12-22 (X1b thread), first for functions: `function

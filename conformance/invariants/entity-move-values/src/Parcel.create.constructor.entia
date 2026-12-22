@@ -1,0 +1,7 @@
+constructor Parcel.create(parcelId: Identity<Parcel>, weight: Int) {
+    return Parcel {
+        parcelId := parcelId
+        weight := weight
+        shipping: Packed
+    }
+}

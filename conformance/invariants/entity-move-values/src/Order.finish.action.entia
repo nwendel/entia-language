@@ -1,0 +1,5 @@
+action Order.finish() {
+    phase: Open to Done {
+        note := none
+    }
+}

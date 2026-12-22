@@ -1,0 +1,5 @@
+entity Item {
+    identity itemId: String
+    weight: Int
+    packing: ItemState
+}
