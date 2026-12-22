@@ -1158,6 +1158,10 @@ theorem work_uses (c : UCtx) (call : Nat → List Value → Except Failure Value
         subst hu
         simp only [work] at hw
         split at hw
+        · cases hw
+        have hc' : condOk c.aDims c.eDims false (cond.fill (valueOf lets)) = true := by
+          rw [condOk_fill]; simpa using hc
+        split at hw
         · cases ht : workAll call P r a lets thn with
           | error f => simp [ht, bind, Except.bind] at hw
           | ok res =>
@@ -1167,7 +1171,7 @@ theorem work_uses (c : UCtx) (call : Nat → List Value → Except Failure Value
             obtain ⟨_, rfl⟩ := hw
             obtain ⟨u', hu', hsub⟩ := workAll_uses c call P thn lets l1 t u1 ht h1
             refine ⟨u' ++ [], ?_, fun y hy => by simp at hy; simp [hsub y hy]⟩
-            simp [rUsesAll, rUses, hc, hu']
+            simp [rUsesAll, rUses, hc', hu']
         · cases ht : workAll call P r a lets els with
           | error f => simp [ht, bind, Except.bind] at hw
           | ok res =>
@@ -1177,22 +1181,8 @@ theorem work_uses (c : UCtx) (call : Nat → List Value → Except Failure Value
             obtain ⟨_, rfl⟩ := hw
             obtain ⟨u', hu', hsub⟩ := workAll_uses c call P els lets l1 t u2 ht h2
             refine ⟨[] ++ u', ?_, fun y hy => by simp at hy; simp [hsub y hy]⟩
-            simp [rUsesAll, rUses, hc, hu']
+            simp [rUsesAll, rUses, hc', hu']
       · cases hu
-  | .ifData k thn els, lets, lets', rs, u, hw, hu => by
-    simp only [dUses] at hu
-    split at hu
-    · rename_i u1 u2 h1 h2
-      simp only [Option.some.injEq] at hu
-      subst hu
-      simp only [work] at hw
-      split at hw
-      · obtain ⟨u', hu', hsub⟩ := workAll_uses c call P thn lets lets' rs u1 hw h1
-        exact ⟨u', hu', fun y hy => by simp [hsub y hy]⟩
-      · obtain ⟨u', hu', hsub⟩ := workAll_uses c call P els lets lets' rs u2 hw h2
-        exact ⟨u', hu', fun y hy => by simp [hsub y hy]⟩
-      · cases hw
-    · cases hu
   | .forEachD l vals body, lets, lets', rs, u, hw, hu => by
     simp only [dUses] at hu
     simp only [work] at hw

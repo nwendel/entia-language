@@ -426,9 +426,6 @@ fn each_slots(body: &[Stmt], out: &mut Vec<(usize, usize)>) {
             }
             Stmt::If {
                 then, otherwise, ..
-            }
-            | Stmt::IfData {
-                then, otherwise, ..
             } => {
                 each_slots(then, out);
                 each_slots(otherwise, out);
@@ -2047,19 +2044,6 @@ impl Gen<'_> {
                         self.each_value(f, cx, data, *list, value);
                     }
                 }
-                Stmt::IfData {
-                    slot,
-                    then,
-                    otherwise,
-                    ..
-                } => {
-                    f.get(cx.lets[*slot]);
-                    f.op(I::If(BlockType::Empty));
-                    self.work_out(f, cx, data, then);
-                    f.op(I::Else);
-                    self.work_out(f, cx, data, otherwise);
-                    f.op(I::End);
-                }
                 _ => {}
             }
         }
@@ -2285,6 +2269,9 @@ impl Gen<'_> {
             // The condition on data worked out for the loop's entity
             // (SPEC.md §7.56).
             TagExpr::Data(_, slot) => self.each_read(f, *slot, &Ty::Bool),
+            // The part on data of a condition, worked out before the step
+            // (SPEC.md §7.7.1).
+            TagExpr::Value(slot) => f.get(cx.lets[*slot]),
         }
     }
 
@@ -2844,19 +2831,6 @@ impl Gen<'_> {
         match stmt {
             // Worked out before (`work_out`).
             Stmt::Let { .. } => {}
-            Stmt::IfData {
-                slot,
-                then,
-                otherwise,
-                ..
-            } => {
-                f.get(cx.lets[*slot]);
-                f.op(I::If(BlockType::Empty));
-                self.stmts(f, cx, then, entity);
-                f.op(I::Else);
-                self.stmts(f, cx, otherwise, entity);
-                f.op(I::End);
-            }
             Stmt::Move {
                 dim,
                 sources,

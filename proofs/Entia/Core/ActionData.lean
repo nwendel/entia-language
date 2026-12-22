@@ -16,7 +16,8 @@ in front of `Entia.Run.exec`, which stays as it is:
 2. When every rule holds, the moves of a dimension whose state's fields
    the values read are checked (`NotEnabled`, §7.12.12), then every value
    along the way the conditions choose is worked out, in the order written, again on the aggregate before the step
-   (`work`). A `let` gives a slot; a condition on data picks its branch;
+   (`work`). A `let` gives a slot; a condition reads its parts on data
+   from the slots before it (`valueOf`) and picks its branch;
    a `for each` with values works each of them out for every entity of
    its list before the step, in list order (§7.12.13, `workEach`).
 3. What is left is an ordinary action (`RAction`) whose values are extra
@@ -27,7 +28,7 @@ So an action fails with what step 1 or step 2 found before any `NotFound`,
 plain `RAction`, so everything `Entia.RunProofs` proves of `exec` holds of
 it.
 
-TRUSTED DEFINITIONS: `DStmt`, `StateRead`, `DAction`, `StateRead.value`, `before`, `workEach`, `work`, `workAll`,
+TRUSTED DEFINITIONS: `DStmt`, `valueOf`, `valuesSet`, `StateRead`, `DAction`, `StateRead.value`, `before`, `workEach`, `work`, `workAll`,
 `prepare`, `execD`, `DCreate`, `workLets`, `prepareCreate`, `runStepD`, `runStepsD`
 and `runD`. They are the meaning of
 §7.12.11 and §12.3; review them like spec text.
@@ -43,10 +44,10 @@ inductive DStmt where
   | plain (s : RStmt)
   /-- `let`, or a value after `:=`: slot `slot` is `value`. -/
   | letS (slot : Nat) (value : Expr)
-  /-- `if` on states, with members that may work values out. -/
+  /-- `if` (§7.7.1), with members that may work values out: its tests of
+  states read the aggregate before the step, and its parts on data
+  (`LExpr.value`) the let slots worked out before it. -/
   | ite (cond : LExpr) (thn els : List DStmt)
-  /-- `if` on data: slot `slot` holds the condition's value. -/
-  | ifData (slot : Nat) (thn els : List DStmt)
   /-- `for each` over owned list `list` whose members give fields values
   worked out from the entity (§7.12.13): per value its let slot and its
   expression, in which parameter 0 is the entity before the step and
@@ -103,6 +104,18 @@ def workEach (call : Nat → List Value → Except Failure Value) (params vs : L
     let xs ← vs.mapM fun w => eval call (w :: params) lets e
     workEach call params vs (setSlot lets k (.list xs)) rest
 
+/-- The parts on data of a condition outside any loop (§7.7.1): let slot
+`k` holds `true`. -/
+def valueOf (lets : List Value) : LExpr → Bool
+  | .value k => (lets.getD k .none).eq (.bool true)
+  | _ => false
+
+/-- Every part on data of the condition is a let slot already worked out. -/
+def valuesSet (lets : List Value) (c : LExpr) : Bool :=
+  c.subs.all fun
+    | .value k => k < lets.length
+    | _ => true
+
 mutual
 /-- Works out the values of one member on the way the conditions choose:
 the let slots after it and the plain members to run. -/
@@ -112,18 +125,16 @@ def work (call : Nat → List Value → Except Failure Value) (params : List Val
   | lets, .letS k e => do
     let v ← eval call params lets e
     return (setSlot lets k v, [])
+  -- Its parts on data are the values worked out before it.
   | lets, .ite c thn els =>
+    if !valuesSet lets c then .error stuck else
+    let c := c.fill (valueOf lets)
     if evalOn r a none c then do
       let (lets, t) ← workAll call params r a lets thn
       return (lets, [.ite c t []])
     else do
       let (lets, e) ← workAll call params r a lets els
       return (lets, [.ite c [] e])
-  | lets, .ifData k thn els =>
-    match lets[k]? with
-    | some (.bool true) => workAll call params r a lets thn
-    | some (.bool false) => workAll call params r a lets els
-    | _ => .error stuck
   | lets, .forEachD l vals body => do
     let lets ← workEach call params (r.entities a l) lets vals
     return (lets, [.forEach l body])

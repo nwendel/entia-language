@@ -147,6 +147,9 @@ def memberTest (tag : Nat → Expr) (line : Option (Nat → Expr))
   | .lit b => some (.bool b)
   | .line d ss => line.map fun l => isAny (l d) ss
   | .data l p => (data l p).map fun e => .equal e (.bool true)
+  -- The part on data of a condition outside any loop (§7.7.1): its let
+  -- slot, read as `value = true` (`Entia.Run.valueOf`).
+  | .value k => some (.equal (.letVal k) (.bool true))
   | .not e => (memberTest tag line data e).map .not
   | .and a b =>
     match memberTest tag line data a, memberTest tag line data b with
@@ -157,6 +160,27 @@ def memberTest (tag : Nat → Expr) (line : Option (Nat → Expr))
     | some x, some y => some (.or x y)
     | _, _ => none
   | _ => none
+
+/-- A condition tests a dimension the aggregate has, and, where it reads
+the step's entity (`line`), one the entity has. -/
+def condOk (aDims eDims : Nat) (line : Bool) : LExpr → Bool
+  | .is d _ => d < aDims
+  | .line d _ => !line || d < eDims
+  | .not x => condOk aDims eDims line x
+  | .and x y => condOk aDims eDims line x && condOk aDims eDims line y
+  | .or x y => condOk aDims eDims line x && condOk aDims eDims line y
+  | _ => true
+
+/-- Filling in the atoms the run fills keeps what a condition tests. -/
+theorem condOk_fill (aDims eDims : Nat) (line : Bool) (o : LExpr → Bool) :
+    ∀ c : LExpr, condOk aDims eDims line (c.fill o) = condOk aDims eDims line c
+  | .not x => by simp [LExpr.fill, condOk, condOk_fill aDims eDims line o x]
+  | .and x y => by
+    simp [LExpr.fill, condOk, condOk_fill aDims eDims line o x, condOk_fill aDims eDims line o y]
+  | .or x y => by
+    simp [LExpr.fill, condOk, condOk_fill aDims eDims line o x, condOk_fill aDims eDims line o y]
+  | .is _ _ | .line _ _ | .lit _ | .all _ _ _ | .any _ _ _ | .each _ _ | .sub _ _ _ _
+  | .data _ _ | .value _ => by simp [LExpr.fill, condOk]
 
 /-! ## Change actions -/
 
@@ -192,9 +216,10 @@ def Ctx.unknownField (c : Ctx) (f : Nat) (unknown : List (Option Nat)) :
     List SStmt × List (Option Nat) :=
   ([.letS (c.fieldSlot f) (c.unknown unknown)], unknown ++ [some f])
 
-/-- A condition on states, or a parameter when it reads an owned list. -/
+/-- A condition: its tests of the aggregate's states and its parts on data
+(`memberTest`), or a parameter when it reads an owned list. -/
 def Ctx.cond (c : Ctx) (cond : LExpr) (unknown : List (Option Nat)) : Expr × List (Option Nat) :=
-  match testExpr c.dims c.tag cond with
+  match if condOk c.dims 0 false cond then memberTest c.tag none (fun _ _ => none) cond else none with
   | some e => (e, unknown)
   | none => (c.unknown unknown, unknown ++ [none])
 
@@ -323,10 +348,6 @@ def stepD (c : Ctx) : DStmt → List (Option Nat) → List SStmt × List (Option
     let (t, u) := stepDs c thn u
     let (f, u) := stepDs c els u
     ([.ifS e t f], u)
-  | .ifData k thn els, u =>
-    let (t, u) := stepDs c thn u
-    let (f, u) := stepDs c els u
-    ([.ifS (.letVal k) t f], u)
   -- §7.12.13: each value, for every entity of the list before the step,
   -- then the loop with the values read.
   | .forEachD l vals body, u =>
@@ -351,6 +372,7 @@ def valFits (c : Ctx) (next : Nat) : Val → Bool
 member is of one of its dimensions. -/
 def memberDims (dims : Nat) : LExpr → Bool
   | .is d _ => d < dims
+  | .value _ => false
   | .not e => memberDims dims e
   | .and a b => memberDims dims a && memberDims dims b
   | .or a b => memberDims dims a && memberDims dims b
@@ -361,6 +383,7 @@ value of the action's data worked out before (`next` is the first let slot
 not yet set, §7.56). -/
 def dataFits (n next : Nat) : LExpr → Bool
   | .data _ p => n ≤ p && p - n < next
+  | .value _ => false
   | .not e => dataFits n next e
   | .and a b => dataFits n next a && dataFits n next b
   | .or a b => dataFits n next a && dataFits n next b
@@ -428,12 +451,6 @@ def fits (c : Ctx) : DStmt → Nat → Option Nat
     match allFit c thn next with
     | some next => allFit c els next
     | none => none
-  | .ifData k thn els, next =>
-    if k < next then
-      match allFit c thn next with
-      | some next => allFit c els next
-      | none => none
-    else none
   | .forEachD l vals body, next =>
     match slotsFit c vals next with
     | some next => if plainFits c next (.forEach l body) then some next else none
@@ -720,10 +737,6 @@ def dStep (c : ECtx) : DStmt → List Ty → List SStmt × List Ty × Bool
     let (t, u, ch1) := dSteps c thn u
     let (f, u, ch2) := dSteps c els u
     ([.ifS e t f], u, ch1 || ch2)
-  | .ifData k thn els, u =>
-    let (t, u, ch1) := dSteps c thn u
-    let (f, u, ch2) := dSteps c els u
-    ([.ifS (.letVal k) t f], u, ch1 || ch2)
   -- §7.12.13: the values of the loop, as in `stepD`.
   | .forEachD l vals body, u =>
     let (s, u, ch) := rStep { c with vals, vList := l } (.forEach l body) u
@@ -847,15 +860,6 @@ def listsApart : List (Nat × REntity) → List Nat → Bool
     | some (_, e) => listsApart e.lists rest
     | none => false
 
-/-- A condition tests a dimension the aggregate has, and, where it reads
-the step's entity (`line`), one the entity has. -/
-def condOk (aDims eDims : Nat) (line : Bool) : LExpr → Bool
-  | .is d _ => d < aDims
-  | .line d _ => !line || d < eDims
-  | .not x => condOk aDims eDims line x
-  | .and x y => condOk aDims eDims line x && condOk aDims eDims line y
-  | .or x y => condOk aDims eDims line x && condOk aDims eDims line y
-  | _ => true
 
 /-- `dep` lists down `path`, on it. -/
 def onPath (path : List Nat) (dep l : Nat) : Bool := dep < path.length && path[dep]? == some l
@@ -966,10 +970,6 @@ def dUses (c : UCtx) : DStmt → Option (List (Nat × LUse))
   | .letS _ _ => some []
   | .ite cond thn els =>
     if !condOk c.aDims c.eDims false cond then none else
-    match dUsesAll c thn, dUsesAll c els with
-    | some a, some b => some (a ++ b)
-    | _, _ => none
-  | .ifData _ thn els =>
     match dUsesAll c thn, dUsesAll c els with
     | some a, some b => some (a ++ b)
     | _, _ => none

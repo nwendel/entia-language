@@ -74,17 +74,6 @@ pub enum Stmt {
         slot: usize,
         value: Expr,
     },
-    /// `if` on data: the `Bool` in let slot `slot` (SPEC.md §7.12.11).
-    /// `holds`: where the model checker reads that it may be true, the
-    /// condition's tests of states with its parts on data taken as they
-    /// need (SPEC.md §7.7.1); the Lean checker reads `then` there.
-    IfData {
-        slot: usize,
-        holds: TagExpr,
-        then: Vec<Stmt>,
-        #[serde(rename = "else")]
-        otherwise: Vec<Stmt>,
-    },
     Move {
         dim: usize,
         sources: Vec<usize>,
@@ -144,6 +133,9 @@ pub enum Stmt {
         #[serde(rename = "loop")]
         number: usize,
     },
+    /// `if` (SPEC.md §7.7.1): `cond` reads the states before the step;
+    /// its parts on data are `Data` atoms inside `for each` and `Value`
+    /// atoms outside, worked out before the step.
     If {
         cond: TagExpr,
         then: Vec<Stmt>,
@@ -2630,16 +2622,25 @@ impl Cx<'_> {
                     let (slot, value) = self.next_value();
                     out.push(Stmt::Let { slot, value });
                     let subs = line.map(|e| self.loop_lists(e)).unwrap_or_default();
-                    let holds = self.names.expr_in(
-                        &entia_syntax::ast::may_hold(&i.reading),
-                        line.map(|e| core::LoopEntity {
-                            dims: &e.dims,
-                            lists: &subs,
-                        }),
+                    let tags = |e: &entia_syntax::ast::Expr| {
+                        self.names.expr_in(
+                            e,
+                            line.map(|e| core::LoopEntity {
+                                dims: &e.dims,
+                                lists: &subs,
+                            }),
+                        )
+                    };
+                    // As inside `for each`: its tests of states stay
+                    // readable beside its value, which decides (SPEC.md
+                    // §7.7.1).
+                    let cond = core::either_way(
+                        tags(&entia_syntax::ast::may_hold(&i.reading)),
+                        tags(&entia_syntax::ast::may_fail(&i.reading)),
+                        TagExpr::Value(slot),
                     );
-                    out.push(Stmt::IfData {
-                        slot,
-                        holds,
+                    out.push(Stmt::If {
+                        cond,
                         then: self.body(&i.then, env, params, guards, line),
                         otherwise: self.body(&i.otherwise, env, params, guards, line),
                     });

@@ -17,8 +17,7 @@
 use crate::File;
 use crate::core::{
     Action, AggregateDecl, AggregateSource, Create, Declared, Dimension, Invariant, Names,
-    OwnedList, Stmt, TagExpr, data_variants, dimensions, fields, line_type, reads_lists,
-    start_states, sub_lists,
+    OwnedList, Stmt, TagExpr, dimensions, fields, line_type, reads_lists, start_states, sub_lists,
 };
 use entia_diagnostics::Span;
 use entia_syntax::ast::{
@@ -153,20 +152,20 @@ fn level(
             if a.kind != ActionKind::Change || a.private.is_some() {
                 continue;
             }
-            for variant in data_variants(&a.body) {
-                for body in project.action(&variant, &top) {
-                    if body.is_empty() {
-                        continue;
-                    }
-                    level_actions.push(Action {
-                        name: format!("{aggregate_name}.{}", a.name.text),
-                        delete: false,
-                        private: false,
-                        guard: TagExpr::Lit(true),
-                        body,
-                    });
-                    action_spans.push((action_path.to_string(), a.name.span));
+            // Every `if` above the target's loop is taken both ways
+            // (`paths`), on data or not.
+            for body in project.action(&a.body, &top) {
+                if body.is_empty() {
+                    continue;
                 }
+                level_actions.push(Action {
+                    name: format!("{aggregate_name}.{}", a.name.text),
+                    delete: false,
+                    private: false,
+                    guard: TagExpr::Lit(true),
+                    body,
+                });
+                action_spans.push((action_path.to_string(), a.name.span));
             }
         }
     }

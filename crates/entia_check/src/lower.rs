@@ -271,7 +271,9 @@ pub fn lower_expr(layout: &Layout, e: &TagExpr) -> TagExpr {
                     TagExpr::And(Box::new(acc), Box::new(TagExpr::Is(list.base + t, vec![0])))
                 })
         }),
-        TagExpr::Line(..) | TagExpr::Sub(..) | TagExpr::Data(..) => TagExpr::Lit(false),
+        TagExpr::Line(..) | TagExpr::Sub(..) | TagExpr::Data(..) | TagExpr::Value(..) => {
+            TagExpr::Lit(false)
+        }
     }
 }
 
@@ -407,10 +409,14 @@ impl<'a> Lowering<'a> {
                 then,
                 otherwise,
             } => {
-                let cond = lower_expr(&self.layout, cond);
-                let mut out = prefixed(cond.clone(), self.paths(then, via, fuel, false));
+                // `then` where the condition may hold, `else` where it may
+                // fail: with parts on data, both may (SPEC.md §7.7.1).
+                let mut out = prefixed(
+                    lower_expr(&self.layout, &cond.bound(true)),
+                    self.paths(then, via, fuel, false),
+                );
                 out.extend(prefixed(
-                    TagExpr::Not(Box::new(cond)),
+                    TagExpr::Not(Box::new(lower_expr(&self.layout, &cond.bound(false)))),
                     self.paths(otherwise, via, fuel, false),
                 ));
                 out
@@ -824,7 +830,11 @@ fn cond_variants(cond: &TagExpr) -> Vec<(Vec<TagExpr>, TagExpr)> {
                 TagExpr::Lit(false),
             ),
         ],
-        TagExpr::Line(..) | TagExpr::Sub(..) | TagExpr::Data(..) | TagExpr::Lit(_) => {
+        TagExpr::Line(..)
+        | TagExpr::Sub(..)
+        | TagExpr::Data(..)
+        | TagExpr::Value(..)
+        | TagExpr::Lit(_) => {
             vec![(Vec::new(), cond.clone())]
         }
         TagExpr::Not(e) => cond_variants(e)
@@ -897,7 +907,7 @@ fn eval_line(
 ) -> bool {
     match cond {
         TagExpr::Line(d, states) => states.contains(&list.digit(tag, *d)),
-        TagExpr::Sub(..) | TagExpr::Data(..) => oracle(cond),
+        TagExpr::Sub(..) | TagExpr::Data(..) | TagExpr::Value(..) => oracle(cond),
         TagExpr::Lit(b) => *b,
         TagExpr::Not(e) => !eval_line(list, e, tag, oracle),
         TagExpr::And(a, b) => eval_line(list, a, tag, oracle) && eval_line(list, b, tag, oracle),

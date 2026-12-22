@@ -138,12 +138,14 @@ def tcond (val : LExpr → Bool) : LExpr → LExpr
   | e => .lit (val e)
 
 /-- A condition in a loop over one of the target's own lists: the loop
-entity's states, lists and data stay `line`, `sub` and `data`, every other
-atom is `val` of it. -/
+entity's states, lists and data stay `line`, `sub` and `data`, and so do
+the parts on data the run fills in (`value`); every other atom is `val` of
+it. -/
 def ccond (val : LExpr → Bool) : LExpr → LExpr
   | .line d ss => .line d ss
   | .sub a l d ss => .sub a l d ss
   | .data l p => .data l p
+  | .value k => .value k
   | .not e => .not (ccond val e)
   | .and a b => .and (ccond val a) (ccond val b)
   | .or a b => .or (ccond val a) (ccond val b)

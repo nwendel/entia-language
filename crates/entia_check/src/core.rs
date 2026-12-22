@@ -190,7 +190,9 @@ pub struct Dimension {
 /// (list, number), which may hold for some entities and not for others
 /// (SPEC.md §7.56): in the run form its number is the let slot of the
 /// loop's value that holds it for every entity, in Core a number of its
-/// own per loop.
+/// own per loop. `Value` is the part on data of a condition outside any
+/// loop (SPEC.md §7.7.1): the `Bool` in a let slot, worked out before the
+/// step; only the run form has it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum TagExpr {
@@ -205,6 +207,7 @@ pub enum TagExpr {
     Line(usize, Vec<usize>),
     Sub(bool, usize, usize, Vec<usize>),
     Data(usize, usize),
+    Value(usize),
 }
 
 impl TagExpr {
@@ -223,7 +226,22 @@ impl TagExpr {
             | TagExpr::Each(..)
             | TagExpr::Line(..)
             | TagExpr::Sub(..)
-            | TagExpr::Data(..) => false,
+            | TagExpr::Data(..)
+            | TagExpr::Value(..) => false,
+        }
+    }
+
+    /// The condition with its parts on data (`Value`, SPEC.md §7.7.1)
+    /// taken as `high` asks, by where they stand: `true` where they may
+    /// make it hold, `false` where they may make it fail (Lean
+    /// `LExpr.bound`). A condition without them is itself.
+    pub fn bound(&self, high: bool) -> TagExpr {
+        match self {
+            TagExpr::Value(_) => TagExpr::Lit(high),
+            TagExpr::Not(e) => TagExpr::Not(Box::new(e.bound(!high))),
+            TagExpr::And(a, b) => TagExpr::And(Box::new(a.bound(high)), Box::new(b.bound(high))),
+            TagExpr::Or(a, b) => TagExpr::Or(Box::new(a.bound(high)), Box::new(b.bound(high))),
+            e => e.clone(),
         }
     }
 
@@ -901,6 +919,18 @@ impl Names<'_> {
                     then: self.body(&i.then, line, calls),
                     otherwise: self.body(&i.otherwise, line, calls),
                 }),
+                // Outside any loop, as in the run form: its part on data is
+                // a `Value` atom, which the checker takes either way
+                // (`TagExpr::bound`); its number is not read here.
+                StmtKind::If(i) if i.data().is_some() => out.push(Stmt::If {
+                    cond: either_way(
+                        self.expr(&entia_syntax::ast::may_hold(&i.reading), line),
+                        self.expr(&entia_syntax::ast::may_fail(&i.reading), line),
+                        TagExpr::Value(0),
+                    ),
+                    then: self.body(&i.then, line, calls),
+                    otherwise: self.body(&i.otherwise, line, calls),
+                }),
                 StmtKind::If(i) => out.push(Stmt::If {
                     cond: self.expr(&i.reading, line),
                     then: self.body(&i.then, line, calls),
@@ -960,71 +990,6 @@ fn number_data(body: &mut [Stmt], next: &mut usize) {
             number_data(otherwise, next);
         }
     }
-}
-
-/// The bodies an action has with each condition on data taken one way or
-/// the other: one body when it has none.
-pub(crate) fn data_variants(body: &[AstStmt]) -> Vec<Vec<AstStmt>> {
-    let mut out: Vec<Vec<AstStmt>> = vec![Vec::new()];
-    for stmt in body {
-        let ways: Vec<AstStmt> = match &stmt.kind {
-            StmtKind::If(i) if i.data().is_some() => {
-                // Each branch is a way of its own, taken where the
-                // condition may hold (`then`) or may fail (`else`) for some
-                // values of its parts on data (SPEC.md §7.7.1); elsewhere
-                // the way changes nothing.
-                let mut ways = Vec::new();
-                let readings = [
-                    entia_syntax::ast::may_hold(&i.reading),
-                    entia_syntax::ast::may_fail(&i.reading),
-                ];
-                for (branch, reading) in [&i.then, &i.otherwise].into_iter().zip(readings) {
-                    for variant in data_variants(branch) {
-                        let mut then = stmt.clone();
-                        if let StmtKind::If(w) = &mut then.kind {
-                            w.cond = entia_syntax::ast::ValueExpr {
-                                kind: entia_syntax::ast::ValueExprKind::Bool(true),
-                                span: w.cond.span,
-                            };
-                            w.reading = reading.clone();
-                            w.then = variant;
-                            w.otherwise = Vec::new();
-                        }
-                        ways.push(then);
-                    }
-                }
-                ways
-            }
-            StmtKind::If(i) => {
-                let thens = data_variants(&i.then);
-                let elses = data_variants(&i.otherwise);
-                let mut ways = Vec::new();
-                for t in &thens {
-                    for e in &elses {
-                        let mut way = stmt.clone();
-                        if let StmtKind::If(w) = &mut way.kind {
-                            w.then = t.clone();
-                            w.otherwise = e.clone();
-                        }
-                        ways.push(way);
-                    }
-                }
-                ways
-            }
-            _ => vec![stmt.clone()],
-        };
-        out = out
-            .iter()
-            .flat_map(|before| {
-                ways.iter().map(move |way| {
-                    let mut next = before.clone();
-                    next.push(way.clone());
-                    next
-                })
-            })
-            .collect();
-    }
-    out
 }
 
 /// Whether a tag expression has a quantifier (SPEC.md §7.14.5).
@@ -1112,7 +1077,6 @@ fn aggregate(
     let mut creates = Vec::new();
     let mut other_creates = Vec::new();
     let mut core_actions = Vec::new();
-    let mut extra = Vec::new();
     let mut action_spans = Vec::new();
     // Calls name change actions by their position in `actions` (Core).
     let position: HashMap<&str, usize> = actions
@@ -1147,32 +1111,18 @@ fn aggregate(
                 }
             }
             ActionKind::Change | ActionKind::Delete => {
-                // A condition on data may be either way: each way is an
-                // action of its own for the checker, under the same name
-                // (SPEC.md §7.12.11). Its rules on data are left out, so
-                // it may run whenever its rules on the states hold.
-                let mut variants = data_variants(&a.body).into_iter();
-                let first = variants.next().unwrap_or_default();
+                // A condition on data may be either way: the lowering
+                // takes each branch where it may (SPEC.md §7.7.1). Its rules
+                // on data are left out, so it may run whenever its rules on
+                // the states hold.
                 core_actions.push(Action {
                     name: a.name.text.clone(),
                     delete: a.kind == ActionKind::Delete,
                     private: a.private.is_some(),
                     guard: guard.clone(),
-                    body: names.body(&first, None, &position),
+                    body: names.body(&a.body, None, &position),
                 });
                 action_spans.push((path.to_string(), a.name.span));
-                for body in variants {
-                    extra.push((
-                        Action {
-                            name: a.name.text.clone(),
-                            delete: a.kind == ActionKind::Delete,
-                            private: a.private.is_some(),
-                            guard: guard.clone(),
-                            body: names.body(&body, None, &position),
-                        },
-                        (path.to_string(), a.name.span),
-                    ));
-                }
             }
         }
     }
@@ -1189,11 +1139,6 @@ fn aggregate(
             name: String::new(),
             start: firsts,
         });
-    }
-    // After every declared action, so that calls keep their positions.
-    for (action, span) in extra {
-        core_actions.push(action);
-        action_spans.push(span);
     }
     // An invariant that reads data is proved, not model-checked (SPEC.md
     // §7.7, §7.44).

@@ -31,6 +31,13 @@ pub fn test_expr(test: &TagExpr, tag: &dyn Fn(usize) -> Expr) -> Option<Expr> {
         TagExpr::And(a, b) => Expr::And(Box::new(test_expr(a, tag)?), Box::new(test_expr(b, tag)?)),
         TagExpr::Or(a, b) => Expr::Or(Box::new(test_expr(a, tag)?), Box::new(test_expr(b, tag)?)),
         TagExpr::Lit(b) => Expr::Bool(*b),
+        // The part on data of a condition: its let slot, read as `value =
+        // true` (SPEC.md §7.7.1, Lean `memberTest`).
+        TagExpr::Value(k) => Expr::Equal {
+            ty: Ty::Bool,
+            left: Box::new(Expr::Let(*k)),
+            right: Box::new(Expr::Bool(true)),
+        },
         TagExpr::All(..)
         | TagExpr::Any(..)
         | TagExpr::Each(..)
@@ -540,16 +547,6 @@ impl<'a> Build<'a> {
                     slot: *slot,
                     value: value.clone(),
                 }),
-                Stmt::IfData {
-                    slot,
-                    then,
-                    otherwise,
-                    ..
-                } => out.push(FnStmt::If {
-                    cond: Expr::Let(*slot),
-                    then: self.block(then),
-                    otherwise: self.block(otherwise),
-                }),
                 Stmt::If {
                     cond,
                     then,
@@ -652,9 +649,6 @@ fn each_types(body: &[Stmt], mut lets: Vec<Ty>) -> Vec<Ty> {
                     }
                 }
                 Stmt::If {
-                    then, otherwise, ..
-                }
-                | Stmt::IfData {
                     then, otherwise, ..
                 } => {
                     walk(then, lets);
@@ -958,7 +952,7 @@ fn member_test(
     data: &dyn Fn(usize, usize) -> Option<Expr>,
 ) -> Option<Expr> {
     Some(match test {
-        TagExpr::Is(..) | TagExpr::Lit(_) => test_expr(test, tag)?,
+        TagExpr::Is(..) | TagExpr::Lit(_) | TagExpr::Value(_) => test_expr(test, tag)?,
         TagExpr::Line(d, states) => {
             let line = line?;
             test_expr(&TagExpr::Is(*d, states.clone()), line)?
@@ -1189,16 +1183,6 @@ impl EntityBuild<'_> {
             Stmt::Let { slot, value } => vec![FnStmt::Let {
                 slot: *slot,
                 value: value.clone(),
-            }],
-            Stmt::IfData {
-                slot,
-                then,
-                otherwise,
-                ..
-            } => vec![FnStmt::If {
-                cond: Expr::Let(*slot),
-                then: self.block(then, depth, reach),
-                otherwise: self.block(otherwise, depth, reach),
             }],
             Stmt::If {
                 cond,

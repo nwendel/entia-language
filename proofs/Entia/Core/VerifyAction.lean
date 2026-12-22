@@ -452,6 +452,7 @@ theorem memberTest_eval (call : Nat → List Value → Except Failure Value) (pa
     obtain ⟨x, hx, rfl⟩ := h
     obtain ⟨v, hv, ho⟩ := hdata l p x hx
     simp [eval, hv, evalOn, LExpr.fill, ho, bind, Except.bind, pure, Except.pure]
+  | .value _, _, hd, _ => by simp [memberDims] at hd
   | .not t, e, hd, h => by
     simp only [memberTest, Option.map_eq_some_iff] at h
     obtain ⟨x, hx, rfl⟩ := h
@@ -492,6 +493,88 @@ theorem memberTest_eval (call : Nat → List Value → Except Failure Value) (pa
   | .any _ _ _, e, _, h => by simp [memberTest] at h
   | .each _ _, e, _, h => by simp [memberTest] at h
   | .sub _ _ _ _, e, _, h => by simp [memberTest] at h
+
+/-- A condition outside any loop as the step reads it (`Ctx.cond`): its tests
+of the aggregate's states, and its parts on data their let slots, read as
+`value = true` (§7.7.1). -/
+theorem topTest_eval (call : Nat → List Value → Except Failure Value) (params lets : List Value)
+    (r : RAggregate) (a : AggVal) (dims eDims : Nat) (tag : Nat → Expr)
+    (data : Nat → Nat → Option Expr) (hnone : ∀ l p, data l p = none) (o : LExpr → Bool)
+    (htag : ∀ d, d < dims → eval call params lets (tag d) = .ok (.int (stateOf a.dims d))) :
+    ∀ (t : LExpr) (e : Expr), condOk dims eDims false t = true →
+      (∀ k, LExpr.value k ∈ t.subs →
+        ∃ v, lets[k]? = some v ∧ o (.value k) = Value.eq v (.bool true)) →
+      memberTest tag none data t = some e →
+      eval call params lets e = .ok (.bool (evalOn r a none (t.fill o)))
+  | .is d ss, e, hd, _, h => by
+    simp only [memberTest, Option.some.injEq] at h
+    subst h
+    simp only [condOk, decide_eq_true_eq] at hd
+    simpa [evalOn, LExpr.fill] using isAny_eval call params lets (tag d) _ (htag d hd) ss
+  | .lit b, e, _, _, h => by
+    simp only [memberTest, Option.some.injEq] at h
+    subst h
+    simp [eval, evalOn, LExpr.fill]
+  | .value k, e, _, hv, h => by
+    simp only [memberTest, Option.some.injEq] at h
+    subst h
+    obtain ⟨v, hk, ho⟩ := hv k (by simp [LExpr.subs])
+    simp [eval, hk, evalOn, LExpr.fill, ho, bind, Except.bind, pure, Except.pure]
+  | .not t, e, hd, hv, h => by
+    simp only [memberTest, Option.map_eq_some_iff] at h
+    obtain ⟨x, hx, rfl⟩ := h
+    simp only [condOk] at hd
+    simp [eval, topTest_eval call params lets r a dims eDims tag data hnone o htag t x hd
+      (fun k hk => hv k (by simpa [LExpr.subs] using hk)) hx, evalOn, LExpr.fill, bind,
+      Except.bind, pure, Except.pure]
+  | .and t u, e, hd, hv, h => by
+    simp only [condOk, Bool.and_eq_true] at hd
+    simp only [memberTest] at h
+    split at h
+    · rename_i x y hx hy
+      simp only [Option.some.injEq] at h
+      subst h
+      have h1 := topTest_eval call params lets r a dims eDims tag data hnone o htag t x hd.1
+        (fun k hk => hv k (by simp [LExpr.subs, hk])) hx
+      have h2 := topTest_eval call params lets r a dims eDims tag data hnone o htag u y hd.2
+        (fun k hk => hv k (by simp [LExpr.subs, hk])) hy
+      cases h3 : evalOn r a none (t.fill o) <;> cases h4 : evalOn r a none (u.fill o) <;>
+        simp [eval, h1, h2, h3, h4, evalOn, LExpr.fill, bind, Except.bind, pure, Except.pure]
+    · cases h
+  | .or t u, e, hd, hv, h => by
+    simp only [condOk, Bool.and_eq_true] at hd
+    simp only [memberTest] at h
+    split at h
+    · rename_i x y hx hy
+      simp only [Option.some.injEq] at h
+      subst h
+      have h1 := topTest_eval call params lets r a dims eDims tag data hnone o htag t x hd.1
+        (fun k hk => hv k (by simp [LExpr.subs, hk])) hx
+      have h2 := topTest_eval call params lets r a dims eDims tag data hnone o htag u y hd.2
+        (fun k hk => hv k (by simp [LExpr.subs, hk])) hy
+      cases h3 : evalOn r a none (t.fill o) <;> cases h4 : evalOn r a none (u.fill o) <;>
+        simp [eval, h1, h2, h3, h4, evalOn, LExpr.fill, bind, Except.bind, pure, Except.pure]
+    · cases h
+  | .line _ _, e, _, _, h => by simp [memberTest] at h
+  | .data _ _, e, _, _, h => by simp [memberTest, hnone] at h
+  | .all _ _ _, e, _, _, h => by simp [memberTest] at h
+  | .any _ _ _, e, _, _, h => by simp [memberTest] at h
+  | .each _ _, e, _, _, h => by simp [memberTest] at h
+  | .sub _ _ _ _, e, _, _, h => by simp [memberTest] at h
+
+/-- The parts on data of a condition the run worked out are let slots the
+step has, with the values `valueOf` reads (§7.7.1). -/
+theorem valuesSet_read (cond : LExpr) (lets L : List Value)
+    (hset : valuesSet lets cond = true)
+    (hlets : ∀ (k : Nat) (w : Value), lets[k]? = some w → L[k]? = some w) :
+    ∀ k, LExpr.value k ∈ cond.subs →
+      ∃ v, L[k]? = some v ∧ valueOf lets (.value k) = Value.eq v (.bool true) := by
+  intro k hk
+  have hlt : k < lets.length := by
+    have := List.all_eq_true.mp hset _ hk
+    simpa using this
+  refine ⟨lets[k], hlets k _ (by simp [hlt]), ?_⟩
+  simp [valueOf, List.getD_eq_getElem?_getD, hlt]
 
 /-- What a value given in a member is, read one parameter further on. -/
 theorem Frame.Ok.inner {fr : Frame} (hfr : fr.Ok) {lets : List Value} {cur : AggVal}
@@ -1268,14 +1351,6 @@ theorem fits_mono (c : Ctx) : ∀ (s : DStmt) (next next' : Nat), fits c s next 
     · rename_i n1 h1
       exact Nat.le_trans (allFit_mono c thn next n1 h1) (allFit_mono c els n1 next' h)
     · cases h
-  | .ifData k thn els, next, next', h => by
-    simp only [fits] at h
-    split at h
-    · split at h
-      · rename_i n1 h1
-        exact Nat.le_trans (allFit_mono c thn next n1 h1) (allFit_mono c els n1 next' h)
-      · cases h
-    · cases h
   | .forEachD l vals body, next, next', h => by
     simp only [fits] at h
     split at h
@@ -1349,6 +1424,8 @@ theorem work_len (c : Ctx) (call : Nat → List Value → Except Failure Value) 
       have hm2 := allFit_mono c els n1 next' hfit
       simp only [work] at h
       split at h
+      · cases h
+      split at h
       · obtain ⟨res, ht, h⟩ := bind_ok h
         simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at h
         obtain ⟨rfl, _⟩ := h
@@ -1358,20 +1435,6 @@ theorem work_len (c : Ctx) (call : Nat → List Value → Except Failure Value) 
         simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at h
         obtain ⟨rfl, _⟩ := h
         exact workAll_len c call P r a els n1 next' lets res.1 res.2 hfit (by omega) ht
-    · cases hfit
-  | .ifData k thn els, next, next', lets, lets', rs, hfit, hlen, h => by
-    simp only [fits] at hfit
-    split at hfit
-    · split at hfit
-      · rename_i n1 h1
-        have hm1 := allFit_mono c thn next n1 h1
-        have hm2 := allFit_mono c els n1 next' hfit
-        simp only [work] at h
-        split at h
-        · have := workAll_len c call P r a thn next n1 lets lets' rs h1 hlen h; omega
-        · exact workAll_len c call P r a els n1 next' lets lets' rs hfit (by omega) h
-        · cases h
-      · cases hfit
     · cases hfit
   | .forEachD l vals body, next, next', lets, lets', rs, hfit, hlen, h => by
     simp only [fits] at hfit
@@ -1444,12 +1507,6 @@ theorem stepD_ext (c : Ctx) : ∀ (s : DStmt) (u : List (Option Nat)),
     have e : (stepD c (.ite cond thn els) u).2 =
         (stepDs c els (stepDs c thn (c.cond cond u).2).2).2 := by simp [stepD]
     exact ⟨k1 ++ k2 ++ k3, by rw [e, h3, h2, h1]; simp⟩
-  | .ifData k thn els, u => by
-    obtain ⟨k2, h2⟩ := stepDs_ext c thn u
-    obtain ⟨k3, h3⟩ := stepDs_ext c els (stepDs c thn u).2
-    have e : (stepD c (.ifData k thn els) u).2 = (stepDs c els (stepDs c thn u).2).2 := by
-      simp [stepD]
-    exact ⟨k2 ++ k3, by rw [e, h3, h2]; simp⟩
   | .forEachD l vals body, u => by
     simp only [stepD, Ctx.forEachStep]; split <;> simp [Ctx.unknownField]
 
@@ -1487,20 +1544,26 @@ theorem execSs_one (r : RAggregate) (a : AggVal) (args : List Value) (x : RStmt)
 /-- A condition of an `if`, as the step reads it: an expression with the
 condition's value, perhaps after one more unknown parameter. -/
 theorem cond_eval (fr : Frame) (hfr : fr.Ok) (cond : LExpr) (u : List (Option Nat))
-    (U0 L : List Value) (hU0 : U0.length = u.length) :
+    (U0 L lets : List Value) (hU0 : U0.length = u.length) (hset : valuesSet lets cond = true)
+    (hlets : ∀ (k : Nat) (w : Value), lets[k]? = some w → L[k]? = some w) :
     ∃ ks Ve, (fr.c.cond cond u).2 = u ++ ks ∧ Kinds fr.FO ks Ve ∧
       ∀ U2, fr.evalI (fr.P0 ++ (U0 ++ Ve ++ U2)) L (fr.c.cond cond u).1 =
-        some (.bool (evalOn fr.r fr.a none cond)) := by
+        some (.bool (evalOn fr.r fr.a none (cond.fill (valueOf lets)))) := by
   unfold Ctx.cond
   split
   · rename_i e he
-    refine ⟨[], [], by simp, .nil, ?_⟩
-    intro U2
-    apply hfr.agrees.same
-    apply testExpr_eval fr.call _ L fr.r fr.a fr.c.dims fr.c.tag _ cond e he
-    intro d hd
-    simp [Ctx.tag, eval, prefix_get _ _ _ _ (hfr.tagv d hd)]
-  · refine ⟨[none], [.bool (evalOn fr.r fr.a none cond)], by simp, .cons ⟨_, rfl⟩ .nil, ?_⟩
+    split at he
+    · rename_i hc
+      refine ⟨[], [], by simp, .nil, ?_⟩
+      intro U2
+      apply hfr.agrees.same
+      apply topTest_eval fr.call _ L fr.r fr.a fr.c.dims 0 fr.c.tag _ (fun _ _ => rfl) _ _ cond e hc
+        (valuesSet_read cond lets L hset hlets) he
+      intro d hd
+      simp [Ctx.tag, eval, prefix_get _ _ _ _ (hfr.tagv d hd)]
+    · cases he
+  · refine ⟨[none], [.bool (evalOn fr.r fr.a none (cond.fill (valueOf lets)))], by simp,
+      .cons ⟨_, rfl⟩ .nil, ?_⟩
     intro U2
     apply hfr.param
     show (fr.P0 ++ _)[fr.c.tags + fr.c.dims + u.length]? = _
@@ -1611,6 +1674,8 @@ theorem work_frame (c : Ctx) (call : Nat → List Value → Except Failure Value
     · rename_i n1 h1
       simp only [work] at h
       split at h
+      · cases h
+      split at h
       · cases ht : workAll call P r a lets thn with
         | error f => simp [ht, bind, Except.bind] at h
         | ok res =>
@@ -1627,20 +1692,6 @@ theorem work_frame (c : Ctx) (call : Nat → List Value → Except Failure Value
           intro j hj
           exact workAll_frame c call P r a els n1 next' lets l1 t hfit ht j
             (Nat.lt_of_lt_of_le hj (allFit_mono c thn next n1 h1))
-    · cases hfit
-  | .ifData k thn els, next, next', lets, lets', rs, hfit, h => by
-    simp only [fits] at hfit
-    split at hfit
-    · split at hfit
-      · rename_i n1 h1
-        simp only [work] at h
-        split at h
-        · exact workAll_frame c call P r a thn next n1 lets lets' rs h1 h
-        · intro j hj
-          exact workAll_frame c call P r a els n1 next' lets lets' rs hfit h j
-            (Nat.lt_of_lt_of_le hj (allFit_mono c thn next n1 h1))
-        · cases h
-      · cases hfit
     · cases hfit
   | .forEachD l vals body, next, next', lets, lets', rs, hfit, h => by
     simp only [fits] at hfit
@@ -1690,12 +1741,6 @@ theorem stepD_ite (c : Ctx) (cond : LExpr) (thn els : List DStmt) (u : List (Opt
       ([.ifS (c.cond cond u).1 (stepDs c thn (c.cond cond u).2).1
           (stepDs c els (stepDs c thn (c.cond cond u).2).2).1],
         (stepDs c els (stepDs c thn (c.cond cond u).2).2).2) := by
-  simp [stepD]
-
-theorem stepD_ifData (c : Ctx) (k : Nat) (thn els : List DStmt) (u : List (Option Nat)) :
-    stepD c (.ifData k thn els) u =
-      ([.ifS (.letVal k) (stepDs c thn u).1 (stepDs c els (stepDs c thn u).2).1],
-        (stepDs c els (stepDs c thn u).2).2) := by
   simp [stepD]
 
 /-- An `if` of the step: the branch the run takes is the one the
@@ -1791,9 +1836,13 @@ theorem sim_D (fr : Frame) (hfr : fr.Ok) :
     split at hfit
     · rename_i n1 h1
       have hn1 := allFit_mono fr.c els n1 next' hfit
-      obtain ⟨ks0, Ve, hu1, hK0, heval⟩ := cond_eval fr hfr cond u U0 L hU0
-      rw [stepD_ite]
       simp only [work] at hw
+      split at hw
+      · cases hw
+      rename_i hset
+      simp only [Bool.not_eq_true', Bool.not_eq_false] at hset
+      obtain ⟨ks0, Ve, hu1, hK0, heval⟩ := cond_eval fr hfr cond u U0 L lets hU0 hset hinv.lets
+      rw [stepD_ite]
       apply sim_if fr hfr _ u _ ks0 U0 Ve L lets' cur' hU0 hu1 hK0 _ heval thn els
       · intro hb U0' hlen
         rw [if_pos hb] at hw
@@ -1822,37 +1871,6 @@ theorem sim_D (fr : Frame) (hfr : fr.Ok) :
           exact sim_Ds fr hfr els n1 next' _ U0' lets l1 t cur cur' L hlen hfit hok ht hF hx hinv
             (by have := allFit_mono fr.c thn next n1 h1; omega)
     · cases hfit
-  | .ifData k thn els, next, next', u, U0, lets, lets', rs, cur, cur', L, hU0, hfit, hok, hw,
-      hF, hx, hinv, hll => by
-    simp only [fits] at hfit
-    split at hfit
-    · rename_i hk
-      split at hfit
-      · rename_i n1 h1
-        have hn1 := allFit_mono fr.c els n1 next' hfit
-        rw [stepD_ifData]
-        simp only [work] at hw
-        split at hw
-        · rename_i hkv
-          have heval : ∀ U2, fr.evalI (fr.P0 ++ (U0 ++ [] ++ U2)) L (.letVal k) =
-              some (.bool true) := fun U2 => hfr.letVal _ L k _ (hinv.lets k _ hkv)
-          apply sim_if fr hfr _ u u [] U0 [] L lets' cur' hU0 (by simp) .nil true heval thn els
-          · intro _ U0' hlen
-            exact sim_Ds fr hfr thn next n1 _ U0' lets lets' rs cur cur' L hlen h1 (by omega) hw
-              (fun j hj => hF j (by omega)) hx hinv hll
-          · intro h; cases h
-        · rename_i hkv
-          have heval : ∀ U2, fr.evalI (fr.P0 ++ (U0 ++ [] ++ U2)) L (.letVal k) =
-              some (.bool false) := fun U2 => hfr.letVal _ L k _ (hinv.lets k _ hkv)
-          apply sim_if fr hfr _ u u [] U0 [] L lets' cur' hU0 (by simp) .nil false heval thn els
-          · intro h; cases h
-          · intro _ U0' hlen
-            exact sim_Ds fr hfr els n1 next' _ U0' lets lets' rs cur cur' L hlen hfit hok hw hF hx
-              hinv (by have := allFit_mono fr.c thn next n1 h1; omega)
-        · cases hw
-      · cases hfit
-    · cases hfit
-
   | .forEachD l vals body, next, next', u, U0, lets, lets', rs, cur, cur', L, hU0, hfit, hok,
       hw, hF, hx, hinv, hll => by
     simp only [fits] at hfit
@@ -2067,14 +2085,6 @@ theorem fits_le (c : Ctx) : ∀ (s : DStmt) (next next' : Nat), fits c s next = 
     split at h
     · rename_i n1 h1
       exact allFit_le c els n1 next' h (allFit_le c thn next n1 h1 hn)
-    · cases h
-  | .ifData k thn els, next, next', h, hn => by
-    simp only [fits] at h
-    split at h
-    · split at h
-      · rename_i n1 h1
-        exact allFit_le c els n1 next' h (allFit_le c thn next n1 h1 hn)
-      · cases h
     · cases h
   | .forEachD l vals body, next, next', h, hn => by
     simp only [fits] at h
